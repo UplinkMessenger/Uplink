@@ -658,7 +658,7 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   opened from the app. Relay limits: a file 2 GB, a space and the store by quota, per-address limits, reservations
   released after 10 minutes. Tests: circles_test, circles_trust_test, circle_list_test, circles_screens_test,
   files_space_test, files_space_screen_test, relay files_test and files_limits_test.
-  - **A Files store that is let go writes no list after** (2026-11-29; found making a test steady that failed now and
+  - **A Files store that is let go writes no list after** (0.12.70, 2026-11-29; found making a test steady that failed now and
     then when every test ran at once: "Directory not empty", as it deleted its own folder). A space's list is written
     a moment after it changes, by another isolate (`lib/inbox/kept_writer.dart`, 300 ms after the last change).
     `FilesStore.clear` stopped the polling and the listening and left that be, and `wipe` (signed out with everything
@@ -2038,7 +2038,7 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   all from the phone every time, just fetching updates in the background"). A
   computer can read, send text, mark read, pin, mute and archive; it cannot delete, block, change encryption or
   send pictures. The relay is on our server since 2026-11-14 (`wss://ghost-sms.com/relay`).
-  - **A text that waited stays in the conversation as it is sent** (2026-11-29; found making a test steady that failed
+  - **A text that waited stays in the conversation as it is sent** (0.12.70, 2026-11-29; found making a test steady that failed
     now and then on a busy machine). What was typed while the phone was away is sent as it comes back
     (`LinkCalls._flush`, `lib/desktop/remote.dart`). The phone's answer took the text out of those waiting, and the
     conversation was then read from what the computer keeps, which has not got it until the phone has been read again:
