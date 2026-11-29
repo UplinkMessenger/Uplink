@@ -33,7 +33,8 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
-- **Wallet: coins sent to a friend from a chat, from your own wallet** (not released yet, 2026-11-28; Matt: "Is it
+- **Wallet: coins sent to a friend from a chat, from your own wallet** (0.12.59, 2026-11-28, built without a
+  WalletConnect project id, so connecting says it isn't set up yet; Matt: "Is it
   possible to make a plugin to enable a crypto wallet in app through wallet connect or metamask or something with the
   ability to send crypto between friends within the app?", then "Support Monad and Ethereum sends, go ahead with this
   and call the plugin whatever wallet provider we use or just Wallet"). A plugin of the app's own, off until added
