@@ -25,6 +25,9 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.12.66', '2026-11-29', [
+    'Fixed: a circle\'s picture could look blurry, most of all a round logo with clear corners seen in the circle\'s settings on a computer. It is drawn sharp now. If yours still looks soft in a browser, choose the picture again.',
+  ]),
   ReleaseNotes('0.12.65', '2026-11-29', [
     'Usage sharing: Uplink now tells us which buttons you press and which pages you open, with your username, so we can see what\'s used and what\'s confusing. Never what you write, your files, your contacts or anyone else\'s name. Turn it off in Settings › Share usage.',
     'Circles can greet new members: choose a space in the circle\'s settings, and when someone joins it says so there, with Wave beside it to welcome them in your own name.',
