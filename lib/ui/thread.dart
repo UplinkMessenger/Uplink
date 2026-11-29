@@ -87,6 +87,7 @@ import 'schedule_ui.dart';
 import '../scheduled.dart' show ScheduleTarget;
 import 'translated_card.dart';
 import 'paste_images.dart';
+import '../analytics/analytics.dart';
 
 /// One conversation: its messages oldest at the top, newest by the composer.
 class ThreadScreen extends StatefulWidget {
@@ -600,6 +601,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final to = _people.map((p) => p.address).toList();
     if (to.isEmpty) return;
     final files = List<String>.of(_attachments);
+    Analytics.instance.capture(UsageEvent.messageSent, {'chat': 'thread', 'files': files.length});
     final pending = body.isEmpty && files.isEmpty ? null : _showPending(body, files: files);
     setState(() => _sending = true);
     HapticFeedback.lightImpact();
@@ -765,6 +767,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// back into a reaction (lib/reactions.dart).
   Future<void> _react(Message m, String emoji) async {
     final mine = (_folded.reactions[m.key] ?? const <Reaction>[]).any((r) => r.by.isEmpty && r.emoji == emoji);
+    Analytics.instance.capture(UsageEvent.reactionAdded, {'chat': 'thread', 'on': !mine});
     HapticFeedback.lightImpact();
     if (!mine) Sounds.instance.play(UiSound.reaction);
     try {
@@ -1104,6 +1107,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// are (lib/friends/file_card.dart; Matt, 2026-11-25: "also allow sending pictures and attachements to ghost
   /// users"). Throws with the reason where they did not go.
   Future<void> _sendFilesToFriend(String address, List<String> picks) async {
+    Analytics.instance.capture(UsageEvent.fileShared, {'chat': 'friend', 'count': picks.length});
     // The files are kept on this device's relay, and a friend who lives on another asks their own for them.
     final friend = _soulsFriend;
     if (friend != null && Buddies.instance.elsewhere(friend)) throw _NotSent('${friend.shown} is on another relay. Pictures and files can only be sent to friends on yours for now');

@@ -91,6 +91,7 @@ import 'thread.dart' show LinkedText;
 import 'schedule_ui.dart';
 import '../scheduled.dart' show ScheduleTarget;
 import '../l10n/words.dart';
+import '../analytics/analytics.dart';
 
 /// A hangout: its chat, who is in it, and its call (Matt, 2026-11-15: "add a chat to hangouts so the whole group can
 /// send messages to the hangout as well as voice and video"; roles: "Implement a permissions system similar to
@@ -956,6 +957,7 @@ class _HangoutChatState extends State<HangoutChat> {
       return;
     }
     if (room.send(_text.text, mentions: _text.mentions, reply: _replying)) {
+      Analytics.instance.capture(UsageEvent.messageSent, {'chat': 'space', 'reply': _replying != null});
       _text.clear();
       if (_replying != null) setState(() => _replying = null);
     }
