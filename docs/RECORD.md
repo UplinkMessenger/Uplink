@@ -33,6 +33,19 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Someone with no username is asked to pick one** (0.12.69, 2026-11-29; Matt: "make it so that if a user hasn't
+  picked a username they get a prompt to set a username in a drawer with iconography and whatnot";
+  `lib/ui/username_prompt.dart`). A drawer from the foot of the window: an @ mark, "Pick your username", three things
+  it is for with an icon each (friends can add you, circles and their spaces, only the username is shared), a field
+  that says "You'll be @name" as it is typed, Save (`Me.claimUsername`, as Settings › Me › Profile) and Not now.
+  - **Who and when** (`usernamePromptDue`, asked by the shell at its first frame): `Me` is loaded and has no username,
+    the name is this install's to choose (not a paired computer that follows its phone, `Sms.followsPhone`), and it was
+    not put off in the last seven days (`username_prompt_at`). Closing it without a username puts it off. New phones,
+    computers on their own and the browser already start by choosing one (lib/standalone/welcome.dart), so this reaches
+    a phone set up before usernames were asked for, or one that gave its name up.
+  - **Only in the app itself** (`usernamePromptLive`, set by lib/main.dart, lib/desktop/main.dart and lib/web/app.dart):
+    the first build opened the drawer over every test that draws the list with no username, twelve of them.
+  - Tests: `test/username_prompt_test.dart`; pictures `test/shots/username-prompt-*.png`. Not seen in the running app.
 - **Someone new is asked into the alpha testers' circle** (0.12.68, 2026-11-29; Matt: "add a full width banner that
   pops up for new users inviting them to join the alpha circle"; `lib/ui/circles/alpha_invite.dart`). A strip across
   the whole top of the window (`AlphaInviteBanner` in the shell's stack, under a call ringing and a friend's invite):
