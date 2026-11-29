@@ -507,6 +507,19 @@ class Circles extends ChangeNotifier {
         ));
   }
 
+  /// Makes [seed] the space where [c]'s newcomers are greeted (null: none).
+  Future<bool> setGreetSpace(Circle c, String? seed) {
+    if (!can(c, CirclePerm.circle) || (seed != null && c.space(seed) == null)) return Future.value(false);
+    return _publish(c, (m) => m.next(extra: m.withGreetSpace(seed)));
+  }
+
+  /// Who [c]'s greeting space asks this device's person to welcome, oldest first: each join heard since this device
+  /// came into the circle (lib/circles/welcome.dart greetSpace).
+  List<CircleSystemNote> greetingsIn(Circle c) {
+    final since = _joinedAt[c.seed] ?? 0;
+    return [for (final n in _notes[c.seed] ?? const <CircleSystemNote>[]) if (n.kind == SystemNoteKind.joined && n.at > since) n];
+  }
+
   /// Whether [space] is a read-only space of its circle.
   bool isReadOnly(VoiceChannel space) {
     final s = circleOf(space)?.space(space.seed);
