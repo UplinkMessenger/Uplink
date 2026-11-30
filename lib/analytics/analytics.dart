@@ -75,7 +75,7 @@ class Analytics {
   void start(AppState app, {required String appVersion}) {
     _app = app;
     _version = appVersion;
-    _ci = !PlatformInfo.isWeb && Platform.environment['GITHUB_ACTIONS'] == 'true';
+    _ci = PlatformInfo.environment['GITHUB_ACTIONS'] == 'true';
     GlacierPressable.onAnyPress = _pressed;
     Me.instance.addListener(_meChanged);
     _named = Me.instance.username;
