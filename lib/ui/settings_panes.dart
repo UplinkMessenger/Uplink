@@ -434,7 +434,7 @@ List<SettingsSection> _ownSections() => [
     hue: 'coral',
     group: 'app',
     when: adminOffered,
-    summary: (m) => 'Souls and badges',
+    summary: (m) => 'Stardust and badges',
     page: adminPane,
   ),
   SettingsSection(
