@@ -120,13 +120,23 @@ enum NameStyle { texture, gradient, shimmer, glow, rainbow, thruster }
 /// One piece in the catalog: its kind, the id it is sent as, and what it is called.
 @immutable
 class Cosmetic {
-  const Cosmetic(this.kind, this.id, this.label, this.accent, {this.second, this.style = NameStyle.texture, this.pack});
+  const Cosmetic(this.kind, this.id, this.label, this.accent, {this.second, this.style = NameStyle.texture, this.pack, this.price});
   final CosmeticKind kind;
   final String id;
   final String label;
 
   /// The pack it comes in, given to some people only ([CosmeticPack]); null for a piece anyone may wear.
   final CosmeticPack? pack;
+
+  /// Its price in the shop, in Stardust (lib/ui/shop_page.dart; the relay charges its own, Handles.shopPrices); null for
+  /// a piece not sold. A piece with a price is worn only by someone who bought it.
+  final int? price;
+
+  /// What it is bought as, and kept as bought: '<kind>:<id>'.
+  String get shopId => '${kind.wire}:$id';
+
+  /// Whether someone holding [held] (Me.held: their packs and what they bought) may put it on.
+  bool openTo(Iterable<String> held) => (pack == null || pack!.heldBy(held)) && (price == null || held.contains(shopId));
 
   /// Its colour: what the stand-in is drawn in until its art is in the build, and a name effect's own.
   final Color accent;
@@ -233,27 +243,34 @@ class CosmeticCatalog {
   ];
 
   /// The pieces of [kind], in the catalog's order.
-  static List<Cosmetic> of(CosmeticKind kind) => [for (final c in all) if (c.kind == kind) c];
+  static List<Cosmetic> of(CosmeticKind kind) => [for (final c in [...all, ...testPieces]) if (c.kind == kind) c];
 
-  /// Every piece of [kind] as the picker lists it for someone holding [special]: what they may put on first (their
-  /// packs' pieces, then everyone's), then the pieces of packs they don't have, to be seen and not worn.
-  static List<Cosmetic> listed(CosmeticKind kind, Iterable<String> special) => [
-        ...offered(kind, special),
+  /// Every piece of [kind] as the picker lists it for someone holding [held]: what they may put on first, then the pieces
+  /// of packs they don't have and those in the shop they haven't bought, to be seen and not worn.
+  static List<Cosmetic> listed(CosmeticKind kind, Iterable<String> held) => [
+        ...offered(kind, held),
         for (final c in of(kind))
-          if (c.pack != null && !c.pack!.heldBy(special)) c,
+          if (!c.openTo(held)) c,
       ];
 
-  /// The pieces of [kind] someone holding the badges [special] may put on: every piece in no pack, and those of the
-  /// packs they have, the packs' first.
-  static List<Cosmetic> offered(CosmeticKind kind, Iterable<String> special) {
-    final mine = of(kind).where((c) => c.pack == null || c.pack!.heldBy(special)).toList();
-    return [...mine.where((c) => c.pack != null), ...mine.where((c) => c.pack == null)];
+  /// The pieces of [kind] someone holding [held] (Me.held) may put on: every piece in no pack and not sold, those of
+  /// the packs they have and those they bought, theirs first.
+  static List<Cosmetic> offered(CosmeticKind kind, Iterable<String> held) {
+    final mine = of(kind).where((c) => c.openTo(held)).toList();
+    return [...mine.where((c) => c.pack != null || c.price != null), ...mine.where((c) => c.pack == null && c.price == null)];
   }
+
+  /// Every piece sold in the shop, in the catalog's order.
+  static List<Cosmetic> get forSale => [for (final c in [...all, ...testPieces]) if (c.price != null) c];
+
+  /// Pieces a test adds to the catalog (one for sale, before any is).
+  @visibleForTesting
+  static List<Cosmetic> testPieces = [];
 
   /// The piece [id] of [kind]; null for none, or one this build does not know (a newer build's).
   static Cosmetic? find(CosmeticKind kind, String id) {
     if (id.isEmpty) return null;
-    for (final c in all) {
+    for (final c in [...all, ...testPieces]) {
       if (c.kind == kind && c.id == id) return c;
     }
     return null;
