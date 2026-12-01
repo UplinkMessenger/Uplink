@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../../platform_info.dart';
 import 'lora_carrier.dart';
 import 'mesh_link_usb.dart';
 
@@ -12,18 +13,18 @@ import 'mesh_link_usb.dart';
 MeshLink? meshLinkFor(String where) {
   final w = where.trim();
   if (w.isEmpty) return null;
-  if (w == LoraCarrier.usb) return Platform.isAndroid ? AndroidUsbMeshLink() : null;
+  if (w == LoraCarrier.usb) return PlatformInfo.isAndroid ? AndroidUsbMeshLink() : null;
   final port = w.startsWith('serial:') ? w.substring(7) : w;
-  if (port.startsWith('/dev/')) return Platform.isMacOS || Platform.isLinux ? SerialMeshLink(port) : null;
+  if (port.startsWith('/dev/')) return PlatformInfo.isMacOS || PlatformInfo.isLinux ? SerialMeshLink(port) : null;
   return tcpMeshLink(w);
 }
 
 /// Where a board could be found from here now, as [meshLinkFor] takes them: the USB serial ports on a computer, and
 /// `usb` on an Android phone with a board plugged in. For Settings.
 Future<List<String>> boardPlaces() async {
-  if (Platform.isAndroid) return (await AndroidUsbMeshLink.boards()).isEmpty ? const [] : const [LoraCarrier.usb];
-  if (!Platform.isMacOS && !Platform.isLinux) return const [];
-  final names = Platform.isMacOS ? RegExp(r'^cu\.(usbserial|SLAB_USBtoUART|usbmodem|wchusbserial)') : RegExp(r'^tty(USB|ACM)\d');
+  if (PlatformInfo.isAndroid) return (await AndroidUsbMeshLink.boards()).isEmpty ? const [] : const [LoraCarrier.usb];
+  if (!PlatformInfo.isMacOS && !PlatformInfo.isLinux) return const [];
+  final names = PlatformInfo.isMacOS ? RegExp(r'^cu\.(usbserial|SLAB_USBtoUART|usbmodem|wchusbserial)') : RegExp(r'^tty(USB|ACM)\d');
   try {
     return [
       await for (final e in Directory('/dev').list())
