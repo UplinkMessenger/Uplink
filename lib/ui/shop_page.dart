@@ -24,7 +24,11 @@ import 'souls.dart' show SoulFlame, soulsCount;
 
 /// The call to the shop on the profile page: your Stardust, and a press into the shop.
 class ShopCta extends StatelessWidget {
-  const ShopCta({super.key});
+  const ShopCta({super.key, this.onOpen});
+
+  /// What a press does, where the shop must open some other way (from a sheet that closes first); into the shop over
+  /// this page otherwise.
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +37,7 @@ class ShopCta extends StatelessWidget {
       listenable: Me.instance,
       builder: (context, _) => GlacierPressable(
         key: const ValueKey('profile-shop'),
-        onPressed: () => push<void>(context, (_) => const ShopPage()),
+        onPressed: onOpen ?? () => push<void>(context, (_) => const ShopPage()),
         semanticLabel: '${'Shop'.t}, ${soulsCount(Me.instance.souls)} ${'Stardust'.t}',
         builder: (context, state) => Container(
           padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(3)),

@@ -95,6 +95,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('You got 25 stardust: Found the crash'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
+    // The shop, from the sheet (Matt, 2026-11-30: "also show the CTA for the shop where stardust is rendered"): the
+    // sheet goes and the shop opens.
+    expect(find.byKey(const ValueKey('profile-shop')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('profile-shop')));
+    await tester.tap(find.byKey(const ValueKey('profile-shop')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byKey(const ValueKey('shop-page')), findsOneWidget);
+    expect(find.byKey(const ValueKey('souls-sheet')), findsNothing);
     Me.instance.seedSouls(0);
   });
 
