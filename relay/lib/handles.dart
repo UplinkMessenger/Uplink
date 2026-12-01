@@ -1023,7 +1023,7 @@ class Handles {
           (_adminConns[id] ??= {})[tell] = now;
           _say('${id.substring(0, 6)} signed in to the admin page');
           tell({'dir': 'admin', 'ok': true});
-        case 'admin-users' || 'admin-give' || 'admin-badge' || 'admin-log' || 'admin-pack':
+        case 'admin-users' || 'admin-give' || 'admin-badge' || 'admin-log' || 'admin-pack' || 'admin-own':
           // The admin page itself, for a connection signed in to it: everyone known here, the log of what was given,
           // giving or taking souls, and giving or taking a special badge (the person is told at once where connected).
           if (!_adminHere(id, tell)) return tell({'dir': said['dir'], 'ok': false, 'err': 'Sign in to the admin page first.'});
@@ -1056,6 +1056,19 @@ class Handles {
               _changed();
               _here[to]?.call(_soulsMessage(to, badge: on ? badge : null, gift: gift));
               tell({'dir': 'admin-badge', 'ok': true, 'to': to, 'special': specialOf(to)});
+            case 'admin-own':
+              // A shop item given to them for nothing (a name effect, say: 'ne:<id>'), or taken back: what they own,
+              // as if bought, told at once where they are connected and at their next hello otherwise.
+              final to = said['to'], item = said['item'], on = said['on'] == true;
+              if (to is! String || to.isEmpty || item is! String || !_itemShape.hasMatch(item)) return tell({'dir': 'admin-own', 'ok': false, 'err': 'No such item.'});
+              final mine = _owned[to] ??= [];
+              if (on && !mine.contains(item)) mine.add(item);
+              if (!on) mine.remove(item);
+              if (mine.isEmpty) _owned.remove(to);
+              _grant(to, {'item': item, 'on': on});
+              _changed();
+              _here[to]?.call(_soulsMessage(to));
+              tell({'dir': 'admin-own', 'ok': true, 'to': to, 'owned': ownedOf(to)});
             case 'admin-pack':
               // A cosmetic pack given to them or taken back, told to them at once where they are connected and at their
               // next hello otherwise. Their app keeps a pack once told it, so taking one back stops it being told, no

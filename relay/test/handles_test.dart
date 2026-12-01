@@ -341,6 +341,17 @@ void main() {
     await a.said(bob, {'dir': 'admin-pack', 'to': bob, 'pack': 'other', 'on': true});
     expect(last(bob, 'admin-pack'), containsPair('ok', false));
     expect(a.packsOf(alice), ['alpha']);
+    // A shop item given for nothing: owned as if bought, told at once, and taken back again.
+    await a.said(alice, {'dir': 'admin-own', 'to': bob, 'item': 'ne:prism', 'on': true});
+    expect(last(alice, 'admin-own'), containsPair('owned', ['ne:prism']));
+    expect(last(bob, 'souls')!['owned'], ['ne:prism']);
+    expect(a.soulsOf(bob), 0, reason: 'nothing taken for a gift');
+    await a.said(alice, {'dir': 'admin-own', 'to': bob, 'item': 'nope', 'on': true});
+    expect(last(alice, 'admin-own'), containsPair('ok', false));
+    await a.said(bob, {'dir': 'admin-own', 'to': bob, 'item': 'ne:embers', 'on': true});
+    expect(last(bob, 'admin-own'), containsPair('ok', false), reason: 'the admin alone');
+    await a.said(alice, {'dir': 'admin-own', 'to': bob, 'item': 'ne:prism', 'on': false});
+    expect(a.ownedOf(bob), isEmpty);
     // Kept across a restart.
     a.save();
     a = Handles(dataDir: dir, config: adminConfig, fetch: net.fetch)..load();
