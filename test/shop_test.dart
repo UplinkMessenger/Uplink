@@ -30,7 +30,7 @@ void main() {
 
   test('a piece with a price is sold, and worn only once bought', () {
     CosmeticCatalog.testPieces = [_aurora];
-    expect(CosmeticCatalog.forSale.single.id, 'test-aurora');
+    expect(CosmeticCatalog.forSale.map((c) => c.id), containsAll(['test-aurora', 'prism', 'ghost-trail']), reason: 'the gift name effects are sold too');
     expect(_aurora.shopId, 'ne:test-aurora');
     expect(_aurora.openTo(const []), isFalse);
     expect(_aurora.openTo(const ['ne:test-aurora']), isTrue);
@@ -39,7 +39,7 @@ void main() {
     expect(CosmeticCatalog.offered(CosmeticKind.name, const ['ne:test-aurora']).first.id, 'test-aurora', reason: 'yours first');
   });
 
-  testWidgets('the profile\'s shop button opens the shop; with nothing for sale it says more are coming', (tester) async {
+  testWidgets('the profile\'s shop button opens the shop, which sells the gift name effects', (tester) async {
     final h = await SpaceHarness.load(tester);
     Me.instance.seedSouls(1250);
     await h.shoot(tester, const GhostPage(title: 'Profile', body: Padding(padding: EdgeInsets.all(16), child: ShopCta())), 'shop-cta');
@@ -47,7 +47,9 @@ void main() {
     await tester.tap(_key('profile-shop'));
     await _settle(tester);
     expect(_key('shop-page'), findsOneWidget);
-    expect(_key('shop-soon'), findsOneWidget);
+    expect(_key('shop-soon'), findsNothing);
+    expect(_key('shop-item-prism'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('buying: asked first, the relay\'s answer taken (Stardust and what is owned), then Put on', (tester) async {
@@ -62,7 +64,9 @@ void main() {
     await h.shoot(tester, const ShopPage(), 'shop-page');
     expect(_key('shop-item-test-aurora'), findsOneWidget);
     expect(_key('shop-price-test-aurora'), findsOneWidget);
-    expect(find.text('500'), findsOneWidget);
+    expect(tester.widget<Text>(_key('shop-price-test-aurora')).data, '500');
+    await tester.ensureVisible(_key('shop-action-test-aurora'));
+    await tester.pump();
     await tester.tap(_key('shop-action-test-aurora'));
     await _settle(tester);
     expect(find.text('Buy Test Aurora for 500 Stardust?'), findsOneWidget);
@@ -85,6 +89,8 @@ void main() {
       return const {'ok': false};
     };
     await h.shoot(tester, const ShopPage(), 'shop-page-short');
+    await tester.ensureVisible(_key('shop-action-test-aurora'));
+    await tester.pump();
     await tester.tap(_key('shop-action-test-aurora'));
     await _settle(tester);
     expect(find.text('You need 380 more Stardust for that.'), findsOneWidget);

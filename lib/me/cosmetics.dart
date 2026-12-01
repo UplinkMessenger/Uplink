@@ -114,8 +114,9 @@ enum CosmeticKind {
 }
 
 /// How a name effect is drawn: a texture from the art ([texture]), or the app's own ([gradient], a slow
-/// [shimmer] across it, a [glow], a [rainbow] that turns, or a [thruster] firing off its end: lib/ui/ion_name.dart).
-enum NameStyle { texture, gradient, shimmer, glow, rainbow, thruster }
+/// [shimmer] across it, a [glow], a [rainbow] that turns, a [thruster] firing off its end (lib/ui/ion_name.dart), or a
+/// GPU [shader] of its own, shaders/names/<id>.frag (lib/ui/shader_name.dart).
+enum NameStyle { texture, gradient, shimmer, glow, rainbow, thruster, shader }
 
 /// One piece in the catalog: its kind, the id it is sent as, and what it is called.
 @immutable
@@ -202,6 +203,32 @@ class CosmeticCatalog {
     Cosmetic(CosmeticKind.frame, 'space-station', 'Space Station', Color(0xFFC9CDD3), second: Color(0xFFF2C230), pack: CosmeticPack.alpha),
     // The Ion Thruster, a blue ion plume off the end of the name (lib/ui/ion_name.dart).
     Cosmetic(CosmeticKind.name, 'ion-thruster', 'Ion Thruster', Color(0xFF46AAFF), second: Color(0xFF8CCFFF), style: NameStyle.thruster, pack: CosmeticPack.alpha),
+    // The gift name effects (Matt, 2026-11-30: "come up with 5 new name effects I can give out to people that show up
+    // as locked but can be gifted through the admin panel", then his picks from the "Gift Name Effects" preview page):
+    // each a GPU shader (lib/ui/shader_name.dart), sold in the shop for 500 Stardust or given from the admin page.
+    Cosmetic(CosmeticKind.name, 'prism', 'Prism', Color(0xFFFFFFFF), second: Color(0xFF9AF0FF), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'embers', 'Embers', Color(0xFFFF7A1A), second: Color(0xFFFFD23F), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'nebula', 'Nebula', Color(0xFF8A4DFF), second: Color(0xFF4FD8FF), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'quantum', 'Quantum', Color(0xFF66E6FF), second: Color(0xFFEEF3F8), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'ghost-trail', 'Ghost Trail', Color(0xFFEEF3F8), second: Color(0xFF99BFFF), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'gold-drip', 'Gold Drip', Color(0xFFCC8C1A), second: Color(0xFFFFE680), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'kaleidoscope', 'Kaleidoscope', Color(0xFFFF6AD5), second: Color(0xFF6AE3FF), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'holo-card', 'Holo Card', Color(0xFFFF9AE6), second: Color(0xFF9AF0FF), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'shadow-clones', 'Shadow Clones', Color(0xFFEEF3F8), second: Color(0xFFFF6AD5), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'spotlight', 'Spotlight', Color(0xFFFFF2CC), second: Color(0xFF8A8A8A), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'hearts', 'Hearts', Color(0xFFFF6699), second: Color(0xFFFFB3C8), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'shards', 'Shards', Color(0xFF6AE3FF), second: Color(0xFFFFC34D), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'blue-flame', 'Blue Flame', Color(0xFF3366FF), second: Color(0xFFB3E0FF), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'god-rays', 'God Rays', Color(0xFFFFD980), second: Color(0xFFFFFFFF), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'rainbow-flame', 'Rainbow Flame', Color(0xFFFF4D4D), second: Color(0xFF4D7BFF), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'one-bit', '1-Bit', Color(0xFFFFD966), second: Color(0xFF473880), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'chroma-pulse', 'Chroma Pulse', Color(0xFFFF3355), second: Color(0xFF33CCFF), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'moonlight', 'Moonlight', Color(0xFFE5EBFF), second: Color(0xFF8C99BF), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'sakura', 'Sakura', Color(0xFFFF8CB3), second: Color(0xFFFFD9E6), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'crystal', 'Crystal', Color(0xFFB3E6FF), second: Color(0xFFFFB3F0), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'velvet', 'Velvet', Color(0xFF5A1473), second: Color(0xFFD98CF2), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'scanner', 'Scanner', Color(0xFFFF2626), second: Color(0xFFEEF3F8), style: NameStyle.shader, price: 500),
+    Cosmetic(CosmeticKind.name, 'demo-plasma', 'Demo Plasma', Color(0xFF33FF99), second: Color(0xFFFF33CC), style: NameStyle.shader, price: 500),
     // Picture borders: a ring on the picture's edge.
     Cosmetic(CosmeticKind.border, 'silver-filigree', 'Silver filigree', _silver),
     Cosmetic(CosmeticKind.border, 'neon-tube', 'Neon', _magenta),
