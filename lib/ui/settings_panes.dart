@@ -376,8 +376,12 @@ List<SettingsSection> _ownSections() => [
   ),
   SettingsSection(
     id: 'network',
-    // The routes run on the phone; a computer speaks through it.
-    where: SettingsWhere.phone,
+    // The routes run wherever the app's own network does: the phone, and a computer or an iPhone of its own, or one
+    // paired that took the phone's identity for its own network (Sms.ownNetwork). A computer that only follows its
+    // phone speaks through it and has none. It was the phone's alone, so a computer that runs its routes (Direct on by
+    // default since 0.12.87, LoRa by USB since 0.12.88) could neither see nor switch them (Matt, 2026-12-01: "routes
+    // doesn't show up on desktop"). Not in a browser, whose routes aren't the person's to choose.
+    when: (m) => Sms.ownNetwork && !Sms.browser,
     // "Routes", not "Network": Connections is your linked accounts, and this is how messages travel (Matt, 2026-11-19:
     // "Rename 'Network' to 'Routes'").
     label: 'Routes',
