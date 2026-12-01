@@ -330,12 +330,18 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The number on the Archive ring: archived conversations with something unread, texts and networks' alike.
   int get _archiveBadge => archivedUnread.value + Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.where((c) => c.unread > 0).length);
 
-  /// The Mac's dock icon badge: how many things are unread across messages, circles and the archive.
+  /// The Mac's dock icon badge: how many things are unread across messages, circles and the archive. Sent only when
+  /// the number changes: what it listens to (calls among them) tells of far more than unread counts.
   void _updateBadge() {
     if (!PlatformInfo.isMacOS) return;
     final n = messagesUnread.value + _archiveBadge + Circles.instance.all.fold<int>(0, (n, c) => n + Circles.instance.unread(c));
+    if (n == _badgeShown) return;
+    _badgeShown = n;
     unawaited(MacPlatform.setBadge(n));
   }
+
+  /// The number last put on the dock icon; null before the first.
+  int? _badgeShown;
 
   bool _wide = false;
 
