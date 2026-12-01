@@ -2023,5 +2023,17 @@
   "wc256e504": "Usuń Claude",
   "wf022c388": "Użyj tej tablicy",
   "wf2010e60": "Baza danych Notion, w której Claude może wyświetlać i zgłaszać błędy oraz pomysły. Czyta też resztę Notion kręgu.",
-  "wf99f938b": "https://www.notion.so/…"
+  "wf99f938b": "https://www.notion.so/…",
+  "w2bba805e": "Piszesz @Claude fix i co jest nie tak, a Claude Code zmienia kod Uplink na tym komputerze, na własnej gałęzi (branch).",
+  "w44e12b8c": "Maksymalny koszt jednej poprawki",
+  "w57540bac": "/Users/you/Development/Uplink",
+  "w60cacd92": "Poprawki z czatu",
+  "w67f8150b": "Przyjmuj poprawki z czatu",
+  "w6d2b515c": "Poprawki",
+  "w757b8817": "Ile najwyżej może kosztować poprawka",
+  "w89ae570c": "Użyj tego folderu",
+  "w91c2474b": "Zlecane w",
+  "wf3c418d8": "Poprawki są zlecane w",
+  "wfbf596eb": "Kod Uplink",
+  "wfc15e37f": "Folder Twojej lokalnej kopii (checkout) Uplink na tym komputerze. Każda poprawka to nowy worktree w jego folderze .claude/worktrees."
 }

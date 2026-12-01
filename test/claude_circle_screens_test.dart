@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
@@ -5,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/claude.dart';
+import 'package:ghost_messaging/circles/claude_fix.dart';
+import 'package:ghost_messaging/ui/claude_ui.dart' show ClaudeFixScreen;
 import 'package:ghost_messaging/mentions.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
@@ -115,6 +118,28 @@ void main() {
       expect(find.byKey(const ValueKey('circle-claude-everyone')), findsOneWidget);
       expect(find.text('Claude Opus 5.5'), findsOneWidget);
     }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Fixes from chat: on, the space asked in, what a fix may spend, and the code\'s folder', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    ClaudeHost.instance = ClaudeHost.forTest(
+      secrets: MemoryFsStore()..kept['claude_fix_${'c8' * 32}'] = jsonEncode(ClaudeFixSetup(on: true, repo: '/Users/ava/Development/Uplink', space: general.seed, budget: 10).toJson()),
+      send: (_, _, _, _) async => (status: 200, body: '{}'),
+    );
+    ClaudeFixer.instance.reset();
+    final c = await join(tester, owner);
+    for (final dark in [false, true]) {
+      await h.shoot(tester, ClaudeFixScreen(seed: c.seed), 'claude-fixes', dark: dark);
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      if (autoUpdateGoldenFiles) await h.again(tester, 'claude-fixes', dark: dark);
+      expect(find.text('#general'), findsOneWidget);
+      expect(find.text('\$10'), findsOneWidget);
+    }
+    ClaudeFixer.instance.reset();
     await tester.pumpWidget(const SizedBox());
   });
 }

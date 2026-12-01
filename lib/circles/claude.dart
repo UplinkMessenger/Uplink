@@ -48,6 +48,7 @@ import '../voice/hangout.dart';
 import '../voice/remote_call.dart' show thisDeviceWord;
 import '../voice/voice.dart' show VoiceChannel;
 import 'circles.dart';
+import 'claude_fix.dart';
 import 'claude_notion.dart';
 import '../plugins/notion.dart' show NotionCircle;
 
@@ -339,6 +340,8 @@ class ClaudeHost extends ChangeNotifier {
     final key = await keyFor(c.seed);
     if (key == null) return;
     final circle = Circles.instance.bySeed(c.seed) ?? c;
+    // "@Claude fix …" from the owner in the space set for it: Uplink's code changed on this computer (claude_fix.dart).
+    if (await (fixer ?? ClaudeFixer.instance).take(room, circle, m, me: Circles.instance.signer?.id ?? '')) return;
     final String words;
     if (!circle.manifest.permsIn(m.from, room.channel.seed).contains(CirclePerm.claude)) {
       words = 'Sorry, only people whose role has Ask Claude can ask me things in ${room.channel.name}.';
@@ -454,6 +457,9 @@ class ClaudeHost extends ChangeNotifier {
     }
     return out.reversed.toList();
   }
+
+  /// What takes "@Claude fix …" up; a test's own, or the app's.
+  ClaudeFixer? fixer;
 
   /// Makes Claude's tools for a question; a test's own, or null for the circle's Notion.
   ClaudeNotionTools? Function(HangoutRoom room, Circle c, HangoutMessage m)? toolsFor;

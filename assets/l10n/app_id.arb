@@ -2023,5 +2023,17 @@
   "wc256e504": "Keluarkan Claude",
   "wf022c388": "Gunakan papan ini",
   "wf2010e60": "Database Notion tempat Claude bisa mendaftar dan mencatat bug serta ide. Claude juga membaca bagian Notion lingkaran lainnya.",
-  "wf99f938b": "https://www.notion.so/…"
+  "wf99f938b": "https://www.notion.so/…",
+  "w2bba805e": "Anda menulis @Claude fix dan apa yang salah, lalu Claude Code mengubah kode Uplink di komputer ini, di branch-nya sendiri.",
+  "w44e12b8c": "Batas biaya satu perbaikan",
+  "w57540bac": "/Users/you/Development/Uplink",
+  "w60cacd92": "Perbaikan dari chat",
+  "w67f8150b": "Terima perbaikan dari chat",
+  "w6d2b515c": "Perbaikan",
+  "w757b8817": "Biaya maksimal satu perbaikan",
+  "w89ae570c": "Gunakan folder ini",
+  "w91c2474b": "Diminta di",
+  "wf3c418d8": "Perbaikan diminta di",
+  "wfbf596eb": "Kode Uplink",
+  "wfc15e37f": "Folder salinan lokal (checkout) Uplink Anda di komputer ini. Setiap perbaikan adalah worktree baru di dalam folder .claude/worktrees-nya."
 }

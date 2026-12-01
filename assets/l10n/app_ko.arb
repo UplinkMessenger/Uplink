@@ -2023,5 +2023,17 @@
   "wc256e504": "Claude 내보내기",
   "wf022c388": "이 보드 사용",
   "wf2010e60": "Claude가 버그와 아이디어를 목록으로 보고 등록할 수 있는 Notion 데이터베이스입니다. 서클의 나머지 Notion도 읽습니다.",
-  "wf99f938b": "https://www.notion.so/…"
+  "wf99f938b": "https://www.notion.so/…",
+  "w2bba805e": "@Claude fix와 무엇이 잘못됐는지 적으면 Claude Code가 이 컴퓨터에서 Uplink의 코드를 자체 브랜치에서 변경합니다.",
+  "w44e12b8c": "수정 한 건당 최대 비용",
+  "w57540bac": "/Users/you/Development/Uplink",
+  "w60cacd92": "채팅에서 받는 수정",
+  "w67f8150b": "채팅에서 수정 받기",
+  "w6d2b515c": "수정",
+  "w757b8817": "수정 한 건이 쓸 수 있는 최대 금액",
+  "w89ae570c": "이 폴더 사용",
+  "w91c2474b": "요청하는 곳",
+  "wf3c418d8": "수정을 요청하는 곳",
+  "wfbf596eb": "Uplink의 코드",
+  "wfc15e37f": "이 컴퓨터에 있는 Uplink 로컬 사본(체크아웃)의 폴더입니다. 각 수정은 그 .claude/worktrees 폴더 아래의 새 worktree입니다."
 }

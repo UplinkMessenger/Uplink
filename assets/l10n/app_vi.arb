@@ -2023,5 +2023,17 @@
   "wc256e504": "Đưa Claude ra",
   "wf022c388": "Dùng bảng này",
   "wf2010e60": "Một cơ sở dữ liệu Notion nơi Claude có thể liệt kê và ghi lại lỗi và ý tưởng. Claude cũng đọc phần Notion còn lại của vòng kết nối.",
-  "wf99f938b": "https://www.notion.so/…"
+  "wf99f938b": "https://www.notion.so/…",
+  "w2bba805e": "Bạn viết @Claude fix và điều gì đang sai, rồi Claude Code sửa mã của Uplink trên máy tính này, trên một branch riêng.",
+  "w44e12b8c": "Chi phí tối đa cho một lần sửa",
+  "w57540bac": "/Users/you/Development/Uplink",
+  "w60cacd92": "Bản sửa từ cuộc trò chuyện",
+  "w67f8150b": "Nhận bản sửa từ cuộc trò chuyện",
+  "w6d2b515c": "Bản sửa",
+  "w757b8817": "Số tiền tối đa một lần sửa được tiêu",
+  "w89ae570c": "Dùng thư mục này",
+  "w91c2474b": "Yêu cầu trong",
+  "wf3c418d8": "Bản sửa được yêu cầu trong",
+  "wfbf596eb": "Mã của Uplink",
+  "wfc15e37f": "Thư mục chứa bản sao cục bộ (checkout) Uplink của bạn trên máy tính này. Mỗi lần sửa là một worktree mới trong thư mục .claude/worktrees của nó."
 }

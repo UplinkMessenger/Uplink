@@ -10,11 +10,13 @@ import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../circles/claude.dart';
+import '../circles/claude_fix.dart';
 import '../plugins/notion.dart' show NotionCircle, NotionPlugin;
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../platform_info.dart';
+import '../voice/voice.dart' show SpaceKind;
 import 'common.dart';
 import '../l10n/words.dart';
 
@@ -153,6 +155,15 @@ class ClaudeCircleSection extends StatelessWidget {
               },
             ),
           ),
+          // Fixing Uplink from the chat, on the computer that answers (lib/circles/claude_fix.dart).
+          if (here && ClaudeFixer.canHere && c.manifest.ownerId == me)
+            SettingRow(
+              key: const ValueKey('circle-claude-fixes'),
+              icon: AppIcon(Lucide.gitBranch, size: 18),
+              label: 'Fixes from chat',
+              hint: const Tr('You write @Claude fix and what\'s wrong, and Claude Code changes Uplink\'s code on this computer, on a branch of its own.'),
+              onPress: () => push<void>(context, (_) => ClaudeFixScreen(seed: c.seed)),
+            ),
           if (edit)
             SettingRow(
               key: const ValueKey('circle-claude-remove'),
@@ -361,6 +372,140 @@ class _ClaudeBoardScreenState extends State<ClaudeBoardScreen> {
             ),
         ]),
       ),
+    );
+  }
+}
+
+/// Fixes from chat, for one circle, on this computer: on or off, the folder of Uplink's code, the space fixes are asked
+/// for in, and what one may spend.
+class ClaudeFixScreen extends StatefulWidget {
+  const ClaudeFixScreen({super.key, required this.seed});
+  final String seed;
+
+  @override
+  State<ClaudeFixScreen> createState() => _ClaudeFixScreenState();
+}
+
+class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
+  final _repo = TextEditingController();
+  ClaudeFixSetup? _s;
+  String? _problem;
+
+  @override
+  void initState() {
+    super.initState();
+    ClaudeFixer.instance.setupFor(widget.seed).then((s) {
+      if (!mounted) return;
+      setState(() => _s = s);
+      _repo.text = s.repo;
+    });
+  }
+
+  @override
+  void dispose() {
+    _repo.dispose();
+    super.dispose();
+  }
+
+  Future<void> _keep(ClaudeFixSetup s) async {
+    await ClaudeFixer.instance.keep(widget.seed, s);
+    if (mounted) setState(() => _s = s);
+  }
+
+  Future<void> _saveRepo() async {
+    final s = _s;
+    if (s == null) return;
+    final why = await ClaudeFixer.instance.checkRepo(_repo.text);
+    if (!mounted) return;
+    setState(() => _problem = why);
+    if (why == null) {
+      await _keep(s.copyWith(repo: _repo.text.trim()));
+      if (mounted) toast(context, 'Fixes are made in that folder');
+    }
+  }
+
+  String _dollars(double d) => '\$${d.toStringAsFixed(0)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final c = Circles.instance.bySeed(widget.seed);
+    final s = _s;
+    final pad = EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom);
+    final spaces = c == null ? const <CircleSpace>[] : [for (final x in c.spaces) if (x.kind == SpaceKind.text) x];
+    final space = spaces.where((x) => x.seed == s?.space).firstOrNull;
+    return GhostPage(
+      title: 'Fixes from chat',
+      body: s == null || c == null
+          ? const SizedBox.shrink()
+          : SettingsPaneScope(
+              finder: SettingsFinder(),
+              child: ListView(padding: pad, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: [
+                SettingsCallout(
+                  icon: AppIcon(Lucide.info, size: 18),
+                  child: Text('Write @Claude fix and what\'s wrong in ${space == null ? 'the space chosen below' : '#${space.name}'}, or answer a bug report with it. Claude Code works on this computer, in a worktree of its own on a new branch, and says in the chat what it changed. It can edit files, run flutter, dart and git, and commit; it can\'t push. Only you, as ${c.name}\'s owner, can ask, and only while the app is open here. It uses Claude Code as it is signed in on this computer.'),
+                ),
+                SizedBox(height: t.space(4)),
+                PaneSection(title: 'Fixes', children: [
+                  SettingRow(
+                    key: const ValueKey('claude-fix-on'),
+                    icon: AppIcon(Lucide.gitBranch, size: 18),
+                    label: 'Take fixes from chat',
+                    control: GlacierSwitch(checked: s.on, ariaLabel: 'Take fixes from chat', onCheckedChange: (v) => _keep(s.copyWith(on: v))),
+                  ),
+                  SettingRow(
+                    key: const ValueKey('claude-fix-space'),
+                    icon: AppIcon(Lucide.hash, size: 18),
+                    label: 'Asked for in',
+                    value: Text(space == null ? 'Choose' : '#${space.name}'),
+                    onPress: () => showChoices(context, title: 'Fixes are asked for in', choices: [
+                      for (final x in spaces) Choice('#${x.name}', x.seed == s.space ? Lucide.check : Lucide.hash, () => _keep(s.copyWith(space: x.seed))),
+                    ]),
+                  ),
+                  SettingRow(
+                    key: const ValueKey('claude-fix-budget'),
+                    icon: AppIcon(Lucide.gauge, size: 18),
+                    label: 'Most a fix may spend',
+                    value: Text(_dollars(s.budget)),
+                    onPress: () => showChoices(context, title: 'Most one fix may spend', choices: [
+                      for (final b in ClaudeFixSetup.budgets) Choice(_dollars(b), b == s.budget ? Lucide.check : Lucide.gauge, () => _keep(s.copyWith(budget: b))),
+                    ]),
+                  ),
+                ]),
+                SizedBox(height: t.space(5)),
+                PaneSection(
+                  title: 'Uplink\'s code',
+                  description: const Tr('The folder of your checkout of Uplink on this computer. Each fix is a new worktree under its .claude/worktrees folder.'),
+                  children: [
+                    SettingRowBox(
+                      child: GlacierInput(
+                        key: const ValueKey('claude-fix-repo'),
+                        controller: _repo,
+                        placeholder: '/Users/you/Development/Uplink'.t,
+                        ariaLabel: 'The folder of Uplink\'s code',
+                        autoCorrect: false,
+                        autoCapitalize: TextCapitalization.none,
+                        size: GlacierFieldSize.md,
+                        onChange: (_) => setState(() {}),
+                        onSubmitted: (_) => _saveRepo(),
+                      ),
+                    ),
+                    SettingRow(
+                      key: const ValueKey('claude-fix-repo-save'),
+                      icon: AppIcon(Lucide.check, size: 18),
+                      label: 'Use this folder',
+                      disabled: _repo.text.trim().isEmpty || _repo.text.trim() == s.repo,
+                      onPress: _saveRepo,
+                    ),
+                  ],
+                ),
+                if (_problem != null)
+                  Padding(
+                    padding: EdgeInsets.only(top: t.space(3)),
+                    child: Text(_problem!, key: const ValueKey('claude-fix-problem'), style: pageText(t, t.fontSize('sm'), color: t.danger, height: 1.4)),
+                  ),
+              ]),
+            ),
     );
   }
 }

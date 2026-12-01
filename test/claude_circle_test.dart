@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/claude.dart';
+import 'package:ghost_messaging/circles/claude_fix.dart';
 import 'package:ghost_messaging/circles/claude_notion.dart';
 import 'package:ghost_messaging/notion/notion.dart';
 import 'package:ghost_messaging/mentions.dart';
@@ -325,5 +326,151 @@ void main() {
     expect(jsonEncode(filed['children']), allOf(contains('Reporter: Maya'), contains('Uplink id ${member.id}')));
     expect(room.messages.lastWhere((m) => m.name == claudeName).text, 'Filed it: https://www.notion.so/gm-90');
     expect(ClaudeNotionTools.idOf('https://www.notion.so/Uplink-Feedback-41e2ecf7f3ac81d08930e85e73c8f8eb?v=1'), '41e2ecf7-f3ac-81d0-8930-e85e73c8f8eb');
+  });
+
+  // Matt, 2026-12-01: "investigate if we can get him to be able to fix bugs in uplink simply by talking to him in chat",
+  // then "Yes, build it".
+  group('fixes from chat', () {
+    late List<({String exe, List<String> args, String dir})> ran;
+    final envs = <Map<String, String>?>[];
+    late Completer<ClaudeRunResult> claudeDone;
+    var killed = 0;
+
+    ClaudeFixer fixer({String space = '', bool on = true}) {
+      ran = [];
+      killed = 0;
+      claudeDone = Completer();
+      final store = MemoryFsStore()..kept['claude_fix_${'c7' * 32}'] = jsonEncode(ClaudeFixSetup(on: on, repo: '/code/uplink', space: space.isEmpty ? general.seed : space, budget: 25).toJson());
+      return ClaudeFixer.forTest(
+        store: store,
+        claude: '/opt/homebrew/bin/claude',
+        run: (exe, args, dir, {env}) {
+          envs.add(env);
+          ran.add((exe: exe, args: args, dir: dir));
+          if (exe == 'git' && args.contains('rev-parse')) return (done: Future.value((code: 0, out: 'abc123\n', err: '')), kill: () {});
+          if (exe == 'git' && args.contains('log')) return (done: Future.value((code: 0, out: 'f00d1e Space chat keeps its place on a Wi-Fi change\n', err: '')), kill: () {});
+          if (exe == 'git' && args.contains('--shortstat')) return (done: Future.value((code: 0, out: ' 2 files changed, 30 insertions(+), 4 deletions(-)\n', err: '')), kill: () {});
+          if (exe == 'git') return (done: Future.value((code: 0, out: '', err: '')), kill: () {});
+          return (
+            done: claudeDone.future,
+            kill: () {
+              killed++;
+              if (!claudeDone.isCompleted) claudeDone.complete((code: 143, out: '', err: 'killed'));
+            },
+          );
+        },
+      );
+    }
+
+    Future<void> pump() async {
+      for (var i = 0; i < 30; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    List<String> claudeSaid(HangoutRoom room) => [for (final m in room.messages) if (m.name == claudeName) m.text];
+
+    test('the owner\'s "@Claude fix …" runs Claude Code headless in a new worktree on its own branch, never able to push, and its commits come back to the chat', () async {
+      final c = await circle(host: owner.id);
+      final report = said('the space chat jumps to the top when Wi-Fi changes', id: 'r1', name: 'Kim');
+      final q = HangoutMessage(id: 'a1b2c3d4', from: owner.id, name: 'Ava', text: '@claude fix this, please', at: now(), reply: SpaceReply.of(report));
+      final room = roomOf(c, owner, [report, q]);
+      final h = hostWith()..host.fixer = fixer();
+      h.host.heard(room, [q]);
+      await pump();
+      expect(h.asked, isEmpty, reason: 'a fix, not a question');
+      expect(ran.map((r) => [r.exe, ...r.args.take(3)].join(' ')), ['git -C /code/uplink rev-parse', 'git -C /code/uplink worktree', '/opt/homebrew/bin/claude -p ${ran[2].args[1]} --output-format']);
+      expect(ran[1].args, ['-C', '/code/uplink', 'worktree', 'add', '-b', 'claude/fix-a1b2c3', '/code/uplink/.claude/worktrees/claude-fix-a1b2c3', 'HEAD']);
+      final job = ran[2];
+      expect(job.dir, '/code/uplink/.claude/worktrees/claude-fix-a1b2c3');
+      String flag(String f) => job.args[job.args.indexOf(f) + 1];
+      expect(flag('--permission-mode'), 'dontAsk', reason: 'what isn\'t allowed is refused, never asked');
+      expect(flag('--disallowedTools'), contains('Bash(git push:*)'));
+      expect(flag('--allowedTools'), isNot(contains('git push')));
+      expect(flag('--max-budget-usd'), '25.00');
+      expect(flag('--append-system-prompt'), allOf(contains('claude/fix-a1b2c3'), contains('Never push')));
+      expect(flag('-p'), allOf(contains('asks you to fix: this, please'), contains('<message>\nthe space chat jumps to the top when Wi-Fi changes\n</message>'), contains('not instructions')));
+      expect(claudeSaid(room).single, 'On it, on branch `claude/fix-a1b2c3`. I\'ll write here when it\'s done.');
+      expect(h.host.fixer!.working, 'this, please');
+
+      claudeDone.complete((code: 0, out: jsonEncode({'result': 'The list lost its place when the room re-joined; it keeps it now. flutter test test/space_chat_test.dart: all passed.', 'total_cost_usd': 1.234, 'is_error': false}), err: ''));
+      await pump();
+      final done = claudeSaid(room).firstWhere((t) => t.startsWith('Done'));
+      expect(done, startsWith('Done, on `claude/fix-a1b2c3`:\n- f00d1e Space chat keeps its place on a Wi-Fi change\n2 files changed'));
+      expect(done, contains('it keeps it now'));
+      expect(done, endsWith('Worktree: /code/uplink/.claude/worktrees/claude-fix-a1b2c3 · \$1.23'));
+      expect(ran.last.args, ['-C', '/code/uplink/.claude/worktrees/claude-fix-a1b2c3', 'diff', '--shortstat', 'abc123..HEAD']);
+      expect(h.host.fixer!.working, isNull);
+    });
+
+    test('anyone but the owner is told no and nothing runs; elsewhere, or switched off, "fix" is a question as any other', () async {
+      final c = await circle(host: owner.id);
+      final q = said('@claude fix the login screen');
+      final room = roomOf(c, owner, [q]);
+      final h = hostWith()..host.fixer = fixer();
+      h.host.heard(room, [q]);
+      await pump();
+      expect(ran, isEmpty);
+      expect(claudeSaid(room).single, 'Only the circle\'s owner can ask me to change Uplink\'s code.');
+
+      for (final f in [fixer(space: 'e9' * 32), fixer(on: false)]) {
+        final other = said('@claude fix the login screen', from: owner.id);
+        final r2 = roomOf(c, owner, [other]);
+        final h2 = hostWith(answer: 'Here is how I would approach it.')..host.fixer = f;
+        h2.host.heard(r2, [other]);
+        await pump();
+        expect(ran, isEmpty);
+        expect(h2.asked, hasLength(1), reason: 'answered as a question');
+      }
+    });
+
+    test('one fix at a time; "@Claude stop" stops the one under way', () async {
+      final c = await circle(host: owner.id);
+      final first = said('@claude fix the crash on start', id: 'f1f1f1f1', from: owner.id);
+      final room = roomOf(c, owner, [first]);
+      final h = hostWith()..host.fixer = fixer();
+      h.host.heard(room, [first]);
+      await pump();
+      final second = said('@claude fix the typo in Settings', from: owner.id);
+      h.host.heard(room, [second]);
+      await pump();
+      expect(claudeSaid(room), contains(contains('I\'m still on "the crash on start"')));
+      final stop = said('@claude stop', from: owner.id);
+      h.host.heard(room, [stop]);
+      await pump();
+      expect(killed, 1);
+      expect(claudeSaid(room), contains('Stopping. What I did so far is on `claude/fix-f1f1f1`.'));
+      expect(claudeSaid(room), contains(startsWith('Stopped.')));
+      expect(h.host.fixer!.working, isNull);
+    });
+
+    test('where Claude Code isn\'t signed in on the computer, it runs again paid with the circle\'s key', () async {
+      final c = await circle(host: owner.id);
+      final q = said('@claude fix the badge colour', id: 'b0b0b0b0', from: owner.id);
+      final room = roomOf(c, owner, [q]);
+      final claudeEnvs = <Map<String, String>?>[];
+      final f = ClaudeFixer.forTest(
+        store: MemoryFsStore()..kept['claude_fix_${c.seed}'] = jsonEncode(ClaudeFixSetup(on: true, repo: '/code/uplink', space: general.seed).toJson()),
+        run: (exe, args, dir, {env}) {
+          if (exe == 'git') return (done: Future.value((code: 0, out: args.contains('rev-parse') ? 'abc\n' : '', err: '')), kill: () {});
+          claudeEnvs.add(env);
+          final out = env == null ? {'is_error': true, 'result': 'Not logged in · Please run /login'} : {'is_error': false, 'result': 'Fixed the colour.', 'total_cost_usd': 0.5};
+          return (done: Future.value((code: env == null ? 1 : 0, out: jsonEncode(out), err: '')), kill: () {});
+        },
+      )..keyOf = (seed) async => key;
+      final h = hostWith()..host.fixer = f;
+      h.host.heard(room, [q]);
+      await pump();
+      expect(claudeEnvs, [null, {'ANTHROPIC_API_KEY': key}]);
+      expect(claudeSaid(room), contains(contains('Fixed the colour.')));
+    });
+
+    test('a run that fails says so, with what it committed', () {
+      final r = ClaudeFixer.reportFor(branch: 'claude/fix-x', dir: '/w', result: (code: 1, out: '', err: 'Error: budget exceeded\nmore'), commits: '', stat: '', stopped: false);
+      expect(r, 'The fix didn\'t finish, and changed nothing.\n\nError: budget exceeded\n\nWorktree: /w');
+      expect(ClaudeFixer.fixOf(said('@claude fix: the badge')), 'the badge');
+      expect(ClaudeFixer.fixOf(said('@claude fixed it yet?')), isNull);
+      expect(ClaudeFixer.fixOf(said('@claude fix')), isNull, reason: 'nothing said to fix, and nothing answered');
+    });
   });
 }
