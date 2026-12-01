@@ -7,6 +7,7 @@ import 'add_me.dart' show askToAdd;
 import '../circles/invite_word.dart';
 import '../invites/invite_relay.dart' show InviteRelayError;
 import 'whats_new.dart' show showWhatsNewIfUpdated;
+import 'pack_gift.dart' show showPackGiftsIfDue;
 import 'circles/blend_invite.dart' show openBlendInvite;
 import 'circles/alpha_invite.dart' show AlphaInviteBanner;
 import 'username_prompt.dart' show maybePromptUsername;
@@ -392,9 +393,15 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     });
     // What's new, once after an update (Matt, 2026-11-19: "Implement a changelog that pops up ever time a new update is
     // released with release notes"): a moment after the frame is up, over it.
-    Future<void>.delayed(const Duration(milliseconds: 600), () {
-      if (mounted) unawaited(showWhatsNewIfUpdated(context));
+    // Then a cosmetic pack given to this person, once (lib/ui/pack_gift.dart; Matt, 2026-11-30: the Alpha pack for the
+    // alpha testers), and again whenever the badges that give one arrive later from the relay.
+    Future<void>.delayed(const Duration(milliseconds: 600), () async {
+      if (!mounted) return;
+      await showWhatsNewIfUpdated(context);
+      _packsReady = true;
+      _packGifts();
     });
+    Me.instance.addListener(_packGifts);
     // The circles' invite words this device may change, claimed again so the relay keeps them (it lets one go a year
     // after it was last set; lib/circles/invite_word.dart): once the hub is likely reached.
     _renewWords = Timer(const Duration(seconds: 30), () {
@@ -678,6 +685,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   @override
   void dispose() {
+    Me.instance.removeListener(_packGifts);
     FriendCalls.instance.ended.removeListener(_callEnded);
     _ringActions?.cancel();
     unawaited(_names?.cancel());
@@ -737,6 +745,15 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// Opens [page] in the pane, in place of whatever was there. [thread] is the conversation it is, for the list to
   /// mark; [showing] is the pill's ring it is ('new', 'contacts', 'settings'), for the pill to fill; [section] is
   /// the section of Settings it is, for Settings' list to mark.
+  /// Whether what's new has been shown (or wasn't due), so a pack's gift never opens over it.
+  bool _packsReady = false;
+
+  /// Says a cosmetic pack this person has and hasn't been told of: Customize opens Profile, where Look puts it on.
+  void _packGifts() {
+    if (!mounted || !_packsReady) return;
+    unawaited(showPackGiftsIfDue(context, customize: () => show(const ProfileScreen(), showing: 'profile')));
+  }
+
   void show(Widget page, {int? thread, String? showing, String? section}) {
     final nav = _pane.currentState;
     if (nav == null) {
