@@ -80,6 +80,24 @@ flutter:
     - shaders/names/velvet.frag
     - shaders/names/scanner.frag
     - shaders/names/demo-plasma.frag
+    # The shader decorations and profile effects (lib/ui/shader_cosmetics.dart).
+    - shaders/decorations/aurora-ring.frag
+    - shaders/decorations/fire-crown.frag
+    - shaders/decorations/galaxy-swirl.frag
+    - shaders/decorations/glitch.frag
+    - shaders/decorations/corona.frag
+    - shaders/decorations/saturn.frag
+    - shaders/decorations/nebula-ring.frag
+    - shaders/decorations/diamond-ring.frag
+    - shaders/effects/aurora.frag
+    - shaders/effects/nebula.frag
+    - shaders/effects/thunderstorm.frag
+    - shaders/effects/god-rays.frag
+    - shaders/effects/meteor-shower.frag
+    - shaders/effects/ink-drift.frag
+    - shaders/effects/solar-wind.frag
+    - shaders/effects/fireworks.frag
+    - shaders/effects/love.frag
   assets:
     # Ghost.md's stylesheets, read by the token engine over Glacier's own (lib/main.dart).
     - assets/css/ink.css
