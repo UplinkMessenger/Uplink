@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/accent.dart';
 import 'package:ghost_messaging/account/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
@@ -48,6 +49,7 @@ import 'package:ghost_messaging/ui/screen_share.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/settings_panes.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
+import 'package:ghost_messaging/ui/special_badges.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/ui/text_scale.dart';
 import 'package:ghost_messaging/ui/thread.dart';
@@ -582,6 +584,41 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
     semantics.dispose();
+  });
+
+  // GMFB-81: the Uplink team's badge is Uplink's logo: large, then as the badges are drawn on a profile.
+  testWidgets('team-badge', (tester) async {
+    _quietPhone();
+    final accents = await _sheets(tester);
+    await _pump(
+      tester,
+      accents,
+      Builder(builder: (context) {
+        final t = context.tokens;
+        final team = specialBadge('team')!;
+        return ColoredBox(
+          color: t.color('app-paper'),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 132,
+                  height: 132,
+                  decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(32)),
+                  child: Center(child: AppIcon(team.icon, size: 96, color: t.color('app-ink'))),
+                ),
+                const SizedBox(height: 28),
+                Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [for (final b in specialBadges) SpecialBadgeChip(badge: b)]),
+              ]),
+            ),
+          ),
+        );
+      }),
+      _dark(),
+      key: 'team-badge',
+    );
+    await _snap(tester, 'team-badge');
   });
 
   group('files', () {
