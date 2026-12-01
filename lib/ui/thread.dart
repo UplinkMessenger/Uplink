@@ -211,7 +211,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// Who [id] is, typing here: a member of the group by the name it has for them, or the friend this is with.
-  String _typistName(String id) => _ghost?.member(id)?.label ?? (_people.length == 1 ? _people.first.label : 'Someone');
+  /// Never "You": even from another device, a typing indicator names the person.
+  String _typistName(String id) {
+    final m = _ghost?.member(id);
+    if (m != null) return m.name ?? (m.shown.isEmpty ? 'Someone' : m.shown);
+    return _people.length == 1 ? _people.first.label : 'Someone';
+  }
 
   /// This device's typing, told to whoever [_typingChat] is.
   late final _typingOut = TypingOut((on) {
