@@ -456,6 +456,19 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  // GMFB-82: someone on Uplink with nothing known beyond their name, their card with no empty bar under the name.
+  testWidgets('profile-card-plain', (tester) async {
+    _quietPhone();
+    final accents = await _sheets(tester);
+    await _pump(tester, accents, Builder(builder: (context) => GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => showProfile(context, ProfileSubject.ghost(id: 'b' * 32, name: 'Sam Rivera')), child: const ColoredBox(color: Color(0xFF0B0B0C), child: SizedBox.expand()))), _dark(), key: 'plain');
+    await tester.tapAt(const Offset(100, 300));
+    await _settle(tester, 20);
+    expect(find.byKey(const ValueKey('profile-panel')), findsNothing);
+    await _snap(tester, 'profile-card-plain');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   group('files', () {
     final drive = Drive.channelOf(Me.mineKeyOf(AccountCrypto.newWords()));
     late Directory dir;
