@@ -325,8 +325,8 @@ class ClaudeFixer extends ChangeNotifier {
     for (final p in [
       '/opt/homebrew/bin/claude',
       '/usr/local/bin/claude',
-      '${Platform.environment['HOME']}/.local/bin/claude',
-      '${Platform.environment['HOME']}/.claude/local/claude',
+      '${PlatformInfo.environment['HOME']}/.local/bin/claude',
+      '${PlatformInfo.environment['HOME']}/.claude/local/claude',
     ]) {
       if (await File(p).exists()) return _claude = p;
     }
@@ -338,13 +338,13 @@ class ClaudeFixer extends ChangeNotifier {
   static Future<String> _shellPath() async {
     if (_path != null) return _path!;
     try {
-      final shell = Platform.environment['SHELL'] ?? '/bin/zsh';
+      final shell = PlatformInfo.environment['SHELL'] ?? '/bin/zsh';
       final r = await Process.run(shell, ['-lic', 'printf "__PATH__%s" "\$PATH"']).timeout(const Duration(seconds: 10));
       final out = '${r.stdout}';
       final at = out.lastIndexOf('__PATH__');
       if (at >= 0) return _path = out.substring(at + 8).trim();
     } catch (_) {}
-    return _path = '/opt/homebrew/bin:/usr/local/bin:${Platform.environment['PATH'] ?? '/usr/bin:/bin'}';
+    return _path = '/opt/homebrew/bin:/usr/local/bin:${PlatformInfo.environment['PATH'] ?? '/usr/bin:/bin'}';
   }
 
   static ({Future<ClaudeRunResult> done, void Function() kill}) _process(String exe, List<String> args, String dir, {Map<String, String>? env}) {
