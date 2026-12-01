@@ -6,6 +6,7 @@
 // default look), with the setup of the feature's own test, made-up people only. A picture is at most 1600 px on its
 // long side and under 600 KB.
 // ignore_for_file: invalid_use_of_visible_for_testing_member
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -24,12 +25,16 @@ import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/me/pictures.dart' show ProfilePictures;
 import 'package:ghost_messaging/me/own_links.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/packet.dart' show Envelope;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart';
+import 'package:ghost_messaging/ui/circles/members_drawer.dart';
+import 'package:ghost_messaging/ui/circles/new_circle.dart' show CirclePerson;
+import 'package:ghost_messaging/ui/drawer_head.dart' show DrawerHeading;
 import 'package:ghost_messaging/ui/custom_css_editor.dart';
 import 'package:ghost_messaging/ui/export_ui.dart';
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
@@ -467,6 +472,116 @@ void main() {
     await _snap(tester, 'profile-card-plain');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
+  });
+
+  // GMFB-80: a circle's members with their pictures, made-up people whose pictures are an emoji on a colour.
+  testWidgets('circle-members-pictures', (tester) async {
+    _quietPhone();
+    final accents = await _sheets(tester);
+    Future<String> picture(String emoji, Color a, Color b) async {
+      const side = 192.0;
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawRect(const Rect.fromLTWH(0, 0, side, side), Paint()..shader = ui.Gradient.linear(Offset.zero, const Offset(side, side), [a, b]));
+      final para = (ui.ParagraphBuilder(ui.ParagraphStyle(textAlign: TextAlign.center, fontFamily: 'Ghost Emoji Noto', fontSize: 120))..addText(emoji)).build()
+        ..layout(const ui.ParagraphConstraints(width: side));
+      canvas.drawParagraph(para, Offset(0, (side - para.height) / 2));
+      final image = await recorder.endRecording().toImage(side.toInt(), side.toInt());
+      final png = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+      image.dispose();
+      return base64Encode(png);
+    }
+
+    final faces = (await tester.runAsync(() async => {
+          'o': await picture('🦊', const Color(0xFFFFB86B), const Color(0xFFE8590C)),
+          'a1': await picture('🐼', const Color(0xFF9AD0F5), const Color(0xFF3B82F6)),
+          't1': await picture('🌵', const Color(0xFFB6F0C2), const Color(0xFF2F9E44)),
+          't2': await picture('🐙', const Color(0xFFF5B8E6), const Color(0xFFC2255C)),
+          'm1': await picture('🚀', const Color(0xFFD0BFFF), const Color(0xFF6741D9)),
+        }))!;
+    for (final e in faces.entries) {
+      ProfilePictures.instance.keep(e.key, e.value);
+    }
+    addTearDown(() {
+      for (final id in faces.keys) {
+        ProfilePictures.instance.keep(id, '');
+      }
+    });
+    const people = [
+      CirclePerson(id: 'o', name: 'Rowan Hale', owner: true, here: true, hue: 'orange', status: 'Shipping the next build'),
+      CirclePerson(id: 'a1', name: 'Maya Chen', admin: true, here: true, hue: 'indigo', status: 'Playing Hades II'),
+      CirclePerson(id: 't1', name: 'Sam Rivera', here: true, hue: 'green', roleName: 'Testers'),
+      CirclePerson(id: 't2', name: 'Jo Tan', here: true, hue: 'green', roleName: 'Testers', status: 'Out climbing'),
+      CirclePerson(id: 'm1', name: 'Ben Ortiz', here: true),
+      CirclePerson(id: 'm2', name: 'Kai Wu'),
+    ];
+    await _pump(
+      tester,
+      accents,
+      ColoredBox(color: const Color(0xFF0B0B0C), child: MembersDrawer(
+        title: 'Members',
+        subtitle: 'Alpha testers',
+        list: (context) => SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final g in circleMemberGroups(people)) ...[
+                Padding(padding: const EdgeInsetsDirectional.fromSTEB(8, 8, 8, 0), child: DrawerHeading('${g.title} — ${g.people.length}')),
+                for (final p in g.people) CircleMemberRow(person: p, onPress: () {}),
+              ],
+            ]),
+          ),
+        ),
+      )),
+      _dark(),
+      key: 'members',
+    );
+    await _snap(tester, 'circle-members-pictures');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  // GMFB-78: a computer's call with its chat under it, the ⋮ menu open and drawn over the chat.
+  testWidgets('call-menu-over-chat', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final h = await SpaceHarness.load(tester);
+    final accents = await _sheets(tester);
+    Widget bar(double w, Color c) => Container(width: w, height: 34, margin: const EdgeInsets.only(bottom: 10), decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(17)));
+    await _pump(
+      tester,
+      accents,
+      Builder(builder: (context) {
+        final t = context.tokens;
+        return Column(children: [
+          SizedBox(height: 250, child: ClipRect(child: TelegramCall(call: h.call(people: 3, withChat: false)))),
+          Container(height: 1, color: t.color('app-rule')),
+          Expanded(
+            child: ColoredBox(
+              color: t.color('app-paper'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  bar(320, t.color('app-paper-3')),
+                  bar(220, t.color('app-paper-3')),
+                  Align(alignment: Alignment.centerRight, child: bar(280, t.color('app-paper-3'))),
+                  bar(380, t.color('app-paper-3')),
+                  Align(alignment: Alignment.centerRight, child: bar(180, t.color('app-paper-3'))),
+                ]),
+              ),
+            ),
+          ),
+        ]);
+      }),
+      _dark(),
+      computer: true,
+      key: 'call-menu',
+    );
+    await tester.tap(find.bySemanticsLabel('More: invite, devices, settings, leave').first);
+    await _settle(tester, 10);
+    await _snap(tester, 'call-menu-over-chat');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    semantics.dispose();
   });
 
   group('files', () {
