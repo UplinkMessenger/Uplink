@@ -30,6 +30,8 @@
     <!-- Voice messages (Voice.kt): asked for the first time one is recorded, and open only while one is. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- The LoRa route's Meshtastic board, plugged in by USB (LoraUsb.kt). -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Voice and video channels (lib/voice): the speaker or a headset chosen, and a Bluetooth one heard. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />

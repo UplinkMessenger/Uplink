@@ -622,8 +622,9 @@ class Net extends ChangeNotifier implements PeerBook {
           ..addListener(notifyListeners);
         final sms = _sms = SmsCarrier(_PhoneSms());
         routes = [hub, sms];
-        // The LoRa route, where the person has said where their Meshtastic board is (docs/LORA.md): by radio, last.
-        final lora = tcpMeshLink(app.choice(LoraCarrier.hostChoice, ''));
+        // The LoRa route, where the person has said where their Meshtastic board is (docs/LORA.md): on the network, on a
+        // computer's serial port, or plugged into this phone by USB. By radio, last.
+        final lora = meshLinkFor(app.choice(LoraCarrier.hostChoice, ''));
         if (lora != null) routes.add(LoraCarrier(lora));
       }
       // This device's forward secrecy (GMFB-26): its prekeys in the secret store beside the account's words, never in
@@ -1168,6 +1169,32 @@ class Net extends ChangeNotifier implements PeerBook {
   }
 
   /// Switches the route [id] on or off, and keeps the choice.
+  /// Where the LoRa route's board is, as the person said (LoraCarrier.hostChoice): empty for none.
+  String get loraBoard => _app?.choice(LoraCarrier.hostChoice, '') ?? '';
+
+  /// Says where the LoRa route's board is ([loraBoard]) and makes the route anew for it, or takes it away for nothing
+  /// (docs/LORA.md). Whether this device can reach a board named so (a phone has no serial ports, a computer no "usb").
+  Future<bool> setLoraBoard(String where) async {
+    final w = where.trim();
+    final link = meshLinkFor(w);
+    if (w.isNotEmpty && link == null) return false;
+    _app?.set(LoraCarrier.hostChoice, w);
+    final board = _board;
+    if (board != null) {
+      final had = board.carrier(LoraCarrier.routeId);
+      if (had != null) {
+        board.remove(had.id);
+        await had.stop().catchError((_) {});
+      }
+      if (link != null) {
+        board.add(LoraCarrier(link));
+        await _apply();
+      }
+    }
+    notifyListeners();
+    return true;
+  }
+
   Future<void> setRoute(String id, bool value) async {
     // Direct starts off, and its choice is its own ([setDirect], [directName]).
     if (id == P2pCarrier.routeId) return setDirect(value);

@@ -191,6 +191,8 @@ open class MainActivity : FlutterActivity() {
         // The local network route hears what is said to a whole Wi-Fi network only while Android is told it listens
         // (LanEar.kt): asked for by Dart as the route opens, and held no longer than it is open.
         LanEar.register(applicationContext, messenger)
+        // The LoRa route's board plugged in by USB (LoraUsb.kt, lib/net/lora/mesh_link_usb.dart): opened only when Dart asks.
+        LoraUsb.register(applicationContext, messenger)
 
         val calls = MethodChannel(messenger, "ghost_messaging/sms")
         // What a paired computer asks that only Dart knows (DartAsk.kt) goes down the same channel.

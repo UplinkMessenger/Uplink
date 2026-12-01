@@ -61,6 +61,9 @@ class LoraCarrier implements Carrier {
   static const routeId = 'lora';
   static const hostChoice = 'lora_host';
 
+  /// The choice's word for the board plugged into this Android phone by USB.
+  static const usb = 'usb';
+
   @override
   String get id => routeId;
   @override
@@ -111,7 +114,14 @@ class LoraCarrier implements Carrier {
     _sub = link.bytes.listen(_take, onDone: () => _lost('The link to the LoRa board at ${link.label} was lost'), onError: (Object e) => _lost('The link to the LoRa board failed: $e'));
     final done = _configured = Completer<void>();
     _nonce = 1 + _random.nextInt(0x7FFFFFFE);
-    link.write(MeshWire.frame(MeshWire.wantConfig(_nonce)));
+    try {
+      // The board's serial API sleeps until it hears its frame marker: 32 of them wake it, as Meshtastic's own clients do.
+      link.write(MeshWire.wake);
+      link.write(MeshWire.frame(MeshWire.wantConfig(_nonce)));
+    } catch (e) {
+      _lost('The LoRa board at ${link.label} could not be written to: $e');
+      return;
+    }
     try {
       await done.future.timeout(answerWithin);
     } on TimeoutException {

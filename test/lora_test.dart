@@ -162,6 +162,19 @@ void main() {
       expect(MeshWire.parseFromRadio([0x12, 0x40, 1]), isNull, reason: 'cut short');
     });
 
+    test('where the board is names the link: network, serial port, or a phone\'s USB', () {
+      expect(meshLinkFor('192.168.18.117'), isA<TcpMeshLink>());
+      expect((meshLinkFor('serial:/dev/cu.usbserial-5') as SerialMeshLink).port, '/dev/cu.usbserial-5');
+      expect((meshLinkFor('/dev/ttyUSB0') as SerialMeshLink).port, '/dev/ttyUSB0');
+      expect(meshLinkFor(LoraCarrier.usb), isNull, reason: 'a computer has no phone USB host');
+      expect(meshLinkFor(''), isNull);
+    });
+
+    test('a serial port that is not there is said so', () async {
+      final link = SerialMeshLink('/dev/cu.no-such-board');
+      await expectLater(link.open(), throwsA(isA<StateError>()));
+    });
+
     test('a board address is read as host and port', () {
       final a = tcpMeshLink('192.168.18.117') as TcpMeshLink, b = tcpMeshLink('meshtastic.local:4500') as TcpMeshLink;
       expect((a.host, a.port), ('192.168.18.117', 4403));
