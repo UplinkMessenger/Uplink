@@ -284,7 +284,8 @@ class _IonPainter extends CustomPainter {
     final name = _NameRasters.of(text: text, style: style, maxLines: maxLines, maxWidth: size.width - room, ink: ink, lit: lit, dpr: dpr, scaler: scaler);
     final top = (size.height - name.size.height) / 2;
     final box = Rect.fromLTWH(0, top, name.size.width, name.size.height);
-    final t = moving ? IonClock.instance.seconds : 0.0;
+    // Kept small (it wraps every 1000 s, never noticed in a flicker): a GPU's floats lose digits on big numbers.
+    final t = moving ? IonClock.instance.seconds % 1000 : 0.0;
     final s = shader;
     if (s != null) {
       // Drawn past the box by what the plume reaches beyond the room kept for it.
