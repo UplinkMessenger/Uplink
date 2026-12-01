@@ -286,6 +286,30 @@ void main() {
       await lb.stop();
     });
 
+    test('a hello on the mesh finds a friend: their answer says which board they are on, and Settings is told', () async {
+      final mesh = FakeMesh();
+      final a = NetKeys.generate(), b = NetKeys.generate();
+      String id(NetKeys k) => NetCrypto.idOf(k.public);
+      final key = NetCrypto.netKey(NetCrypto.conversationKey(a, b.public)!);
+      final la = LoraCarrier(mesh.board(0xA1)), lb = LoraCarrier(mesh.board(0xB2));
+      final left = Switchboard(me: id(a), peers: Book()..all[id(b)] = Peer(id: id(b), key: key), carriers: [la]);
+      Switchboard(me: id(b), peers: Book()..all[id(a)] = Peer(id: id(a), key: key), carriers: [lb]);
+      await la.start();
+      await lb.start();
+      var told = 0;
+      la.heard.addListener(() => told++);
+      expect(la.heardFrom, isEmpty);
+      final d = await left.send(Peer(id: id(b), key: key), Envelope(kind: LoraCarrier.hello), only: {LoraCarrier.routeId});
+      expect(d.via, LoraCarrier.routeId);
+      await _tick();
+      expect(la.heardFrom, [id(b)]);
+      expect(la.nodeOf(id(b)), 0xB2);
+      expect(lb.nodeOf(id(a)), 0xA1, reason: 'B learned of A from the hello itself');
+      expect(told, 1);
+      await la.stop();
+      await lb.stop();
+    });
+
     test('a long text crosses in pieces and is put back together', () async {
       final mesh = FakeMesh();
       final a = NetKeys.generate(), b = NetKeys.generate();

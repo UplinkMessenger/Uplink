@@ -11,6 +11,7 @@ import '../net/carrier.dart';
 import '../net/hub_link.dart';
 import '../net/lan/lan_carrier.dart';
 import '../net/lan/lan_ground.dart' show lanGroundMissing;
+import '../net/lora/lora_carrier.dart' show LoraCarrier;
 import '../net/lora/mesh_link.dart' show boardPlaces;
 import '../net/ledger.dart';
 import '../net/name_watch.dart';
@@ -960,6 +961,14 @@ class _LoraBoardBoxState extends State<LoraBoardBox> {
         label: 'LoRa board',
         hint: Text(now.isEmpty ? 'None. Name where your Meshtastic board is to send by radio when nothing else reaches.'.t : now),
       ),
+      // Who is on the mesh: friends heard from since the route came up, each with the board they're on.
+      for (final p in widget.net.loraFriends)
+        SettingRow(
+          key: ValueKey('lora-friend-${p.id}'),
+          icon: const AppIcon(Lucide.users, size: 18),
+          label: p.name ?? p.id.substring(0, 6),
+          hint: Text(LoraCarrier.nodeName(widget.net.lora?.nodeOf(p.id) ?? 0)),
+        ),
       for (final place in _found)
         if (place != now)
           SettingRow(key: ValueKey('lora-found-$place'), icon: const AppIcon(Lucide.usb, size: 18), label: place, onPress: () => setState(() => _where.text = place)),

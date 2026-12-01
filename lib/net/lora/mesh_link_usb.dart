@@ -9,6 +9,11 @@ import 'lora_carrier.dart';
 class AndroidUsbMeshLink implements MeshLink {
   static const _calls = MethodChannel('ghost_messaging/lora_usb');
   static const _events = EventChannel('ghost_messaging/lora_usb/bytes');
+  static const _plugged = EventChannel('ghost_messaging/lora_usb/plugged');
+
+  /// `attached` or `detached` as a board this can drive is plugged into the phone or taken out (LoraUsb.notice), the
+  /// app opened for one being plugged in among them.
+  static Stream<String> get plugged => _plugged.receiveBroadcastStream().map((e) => '$e');
 
   StreamController<List<int>> _bytes = StreamController.broadcast();
   StreamSubscription<dynamic>? _sub;

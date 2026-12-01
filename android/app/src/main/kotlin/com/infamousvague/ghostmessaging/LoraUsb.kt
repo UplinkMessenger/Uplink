@@ -40,6 +40,11 @@ object LoraUsb {
 
     private val main = Handler(Looper.getMainLooper())
     private var sink: EventChannel.EventSink? = null
+
+    /** Told "attached" or "detached" as a board is plugged in or taken out; one plugged in before Dart listened waits. */
+    private var plugSink: EventChannel.EventSink? = null
+    private var pendingPlug: String? = null
+    private var plugReceiver: BroadcastReceiver? = null
     private var connection: UsbDeviceConnection? = null
     private var iface: UsbInterface? = null
     private var outEp: UsbEndpoint? = null
@@ -64,6 +69,45 @@ object LoraUsb {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) { sink = events }
             override fun onCancel(arguments: Any?) { sink = null }
         })
+        EventChannel(messenger, "ghost_messaging/lora_usb/plugged").setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                plugSink = events
+                pendingPlug?.let { events.success(it) }
+                pendingPlug = null
+            }
+            override fun onCancel(arguments: Any?) { plugSink = null }
+        })
+        // While the app runs: a board plugged in or taken out is told to Dart at once.
+        if (plugReceiver == null) {
+            val r = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, intent: Intent) { notice(intent) }
+            }
+            val filter = IntentFilter().apply {
+                addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            }
+            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(r, filter, Context.RECEIVER_EXPORTED) else app.registerReceiver(r, filter)
+            plugReceiver = r
+        }
+    }
+
+    /**
+     * A board plugged in or taken out, from the system's broadcast or from the intent that opened the app for it (the
+     * manifest's USB_DEVICE_ATTACHED filter, res/xml/lora_usb_boards.xml). Anything else is passed over.
+     */
+    fun notice(intent: Intent?) {
+        val what = when (intent?.action) {
+            UsbManager.ACTION_USB_DEVICE_ATTACHED -> "attached"
+            UsbManager.ACTION_USB_DEVICE_DETACHED -> "detached"
+            else -> return
+        }
+        @Suppress("DEPRECATION")
+        val device: UsbDevice? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java) else intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
+        if (device == null || device.vendorId != SILABS || device.productId !in CP210X) return
+        main.post {
+            val s = plugSink
+            if (s != null) s.success(what) else pendingPlug = what
+        }
     }
 
     private fun manager(context: Context) = context.getSystemService(Context.USB_SERVICE) as UsbManager

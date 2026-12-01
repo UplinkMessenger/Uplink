@@ -182,7 +182,7 @@ carrier is the same on every device.
 - The route, the wire, the TCP link, and the wiring in `Net.start` (`lib/net/net.dart`). Where the kept choice
   `lora_host` (`LoraCarrier.hostChoice`) names a board (`192.168.18.117` or `Meshtastic.local:4403`), the LoRa route
   is added after the relay and SMS. Settings › Routes lists it with its on/off switch, as it does every route.
-- `test/lora_test.dart` (14 tests):
+- `test/lora_test.dart` (15 tests):
   - frames found among log text and across chunks;
   - packets encoded and read back;
   - the route coming up, and going down with a reason;
@@ -192,7 +192,8 @@ carrier is the same on every device.
   - a long text (about 280 characters) crossing in pieces and joined again;
   - a direct packet the board refuses sent again to every board;
   - a text too long even in pieces not sent this way;
-  - the board setting choosing TCP, serial or USB, and a serial port that isn't there said so.
+  - the board setting choosing TCP, serial or USB, and a serial port that isn't there said so;
+  - a `loraHi` finding a friend's board both ways, and Settings told.
 - **Checked on the real board** over Wi-Fi from the Dart code: the carrier came up, read node `!43396bc4`, and the
   board accepted a sealed Uplink packet for transmit (QueueStatus `res=0`).
 - **A whole exchange over the air, from the app's own code (2026-12-01).** Two Uplink installs ran on the Mac, A
@@ -204,6 +205,26 @@ carrier is the same on every device.
   bytes through board 1 (Wi-Fi). Board 2 heard all three on PRIVATE_APP from `!43396bc4`, read by Meshtastic's Python
   client over USB.
 
+## 4b. Plugging a board into the phone
+
+Matt asked (2026-12-01): "when i plugin a LoRa32 device into the phone with uplink open it detects this and
+automatically enables the plugin and looks for friends who are also connected to the lora network".
+
+- **Detected.** The manifest's `USB_DEVICE_ATTACHED` filter, for the CP210x IDs in `res/xml/lora_usb_boards.xml`,
+  offers to open Uplink when a board is plugged in. If the person ticks "always", Uplink may use the board without
+  asking again. While the app runs, `LoraUsb.kt` also hears the attach and detach broadcasts. Both reach Dart on
+  `ghost_messaging/lora_usb/plugged`. A board already plugged in when the app starts counts too.
+- **Enabled.** `Net.loraPlugged` switches the LoRa route on (even if it was switched off) and points it at `usb`.
+  It doesn't do this if the person named another board for it, such as an address on the network.
+- **Friends looked for.** Each time the route comes up, `Net._lookOnLora` sends a sealed `loraHi` envelope by LoRa
+  alone to up to 12 friends, the most recently in touch first, 2 s apart. A friend whose app hears it answers, as every
+  build answers anything sealed. A build that doesn't know `loraHi` passes it over and answers anyway. From that
+  answer the route learns which board each friend is on.
+- **Shown.** Settings › Routes › LoRa board lists the friends heard on the mesh, each with their board (`!bd4fb508`).
+  "Maya is on LoRa" appears in the routes' recent events.
+- Taking the board out drops the link. The route says why and tries again every 15 s, and plugging the board back in
+  starts it at once.
+
 ## 4a. The end-to-end test: phone ↔ Mac
 
 ```
@@ -211,8 +232,8 @@ carrier is the same on every device.
  Uplink (account A)                                                                          Uplink (account B)
 ```
 
-The links and the setting are in. On the phone: plug board 1 in by USB OTG, then in Settings › Routes › LoRa board
-tap the USB board found (or type `usb`) and Use this board. Android asks once whether Uplink may use it. On the Mac:
+The links and the setting are in. On the phone: plug board 1 in by USB OTG. Uplink takes it by itself (4b), and
+Android asks once whether Uplink may use it. On the Mac:
 pick `/dev/cu.usbserial-5` (board 2). The phone needs a build with this change. The Mac and the phone must be two
 different accounts. A Mac paired to the phone for the phone's own messages runs no routes of its own.
 

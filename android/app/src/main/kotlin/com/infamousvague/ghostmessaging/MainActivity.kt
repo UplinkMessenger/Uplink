@@ -193,6 +193,7 @@ open class MainActivity : FlutterActivity() {
         LanEar.register(applicationContext, messenger)
         // The LoRa route's board plugged in by USB (LoraUsb.kt, lib/net/lora/mesh_link_usb.dart): opened only when Dart asks.
         LoraUsb.register(applicationContext, messenger)
+        LoraUsb.notice(intent)
 
         val calls = MethodChannel(messenger, "ghost_messaging/sms")
         // What a paired computer asks that only Dart knows (DartAsk.kt) goes down the same channel.
@@ -823,6 +824,8 @@ open class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Opened again for a LoRa board plugged in (LoraUsb.kt).
+        LoraUsb.notice(intent)
         // Each bubble is a screen of its own (documentLaunchMode="always"), opened on its one conversation.
         if (bubble) return
         setIntent(intent)
