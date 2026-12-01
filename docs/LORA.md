@@ -8,7 +8,24 @@ else reaches.
 This page covers the board as it is set up (with the steps to do it again), why the firmware is Meshtastic, how the
 route fits the app, what the first slice does, and what comes next.
 
-## 1. The board
+## 1. The boards
+
+There are two Heltec V3 boards. Both have the same USB bridge and USB serial number (`0001`), so tell them apart by
+the chip's MAC (`esptool --port … flash-id`):
+
+| | Board 1 | Board 2 |
+|---|---|---|
+| MAC | 48:ca:43:39:6b:c4 | f0:f5:bd:4f:b5:08 |
+| Node | `!43396bc4` ("6bc4") | `!bd4fb508` ("b508") |
+| Screen | Works (shows "6bc4") | Broken. Check everything over serial |
+| Firmware before | Heltec factory demo | "lora-uplink 0.2.0" (915 MHz, SF9, 500 kHz). Erased without a backup on Matt's word. No source for it was on this Mac |
+| Goes | To Matt's Android phone, over USB OTG | Stays on the Mac, over USB |
+| Wi-Fi | Nocturnality, 192.168.18.117 | Off |
+
+Both run Meshtastic 2.7.26 on region US, LongFast, and the default primary channel, so they hear each other. Board 1
+heard board 2 at SNR 6 dB, direct, and a direct text from board 2 to board 1 was acked over the air.
+
+Board 1 in detail:
 
 | | |
 |---|---|
@@ -23,7 +40,8 @@ route fits the app, what the first slice does, and what comes next.
 
 ### Steps to do it again
 
-Plug the board in by USB. It shows up as `/dev/cu.usbserial-0001`, or `-XXXX` on another board.
+Plug the board in by USB. It shows up as `/dev/cu.usbserial-0001`, or `-XXXX` on another board (board 2 came up as
+`/dev/cu.usbserial-5`). Board 2 was set up with steps 1–5 and no Wi-Fi.
 
 1. Install the tools:
    ```bash
@@ -123,23 +141,42 @@ Uplink name to the board it was last heard from. A packet to someone not yet hea
 and Meshtastic retries across the mesh itself. The map is only a routing guess. Nothing is trusted because of it,
 since everything is still opened with the pair's key.
 
+Meshtastic encrypts a direct packet with the receiving board's public key. A board that hasn't heard the other
+board's node info yet refuses to send (`PKI_SEND_FAIL_PUBLIC_KEY`), as board 2 did before board 1 announced itself.
+Hearing an Uplink packet doesn't bring that key. So when the mesh refuses or loses a direct packet, the carrier sends
+it again to every board and forgets that board until it is heard from again. A test covers this.
+
 **The wire.** `lib/net/lora/meshtastic_wire.dart` is a hand-written subset of Meshtastic's protobufs (ToRadio
 packet / want_config / heartbeat; FromRadio packet / my_info / config_complete_id / rebooted / queueStatus; Data;
 Routing.error_reason), so the app takes on no protobuf package. The field numbers were checked against the
 Meshtastic Python client's generated code. `MeshFramer` cuts `0x94 0xC3 len_hi len_lo` frames out of the stream and
 skips the log text the board writes between them.
 
-**Links.** `MeshLink` is the byte stream to the board. `TcpMeshLink` (`mesh_link_io.dart`) is the first one: TCP to
+**Links.** `MeshLink` is the one link layer under the carrier: open, close, write bytes, and a stream of the bytes the
+board writes. The carrier above it doesn't know which link it has. `TcpMeshLink` (`mesh_link_io.dart`) is the first one: TCP to
 port 4403, with a heartbeat every five minutes. In a browser there is none (`mesh_link_web.dart`). The carrier asks
 the board for its config (`want_config_id`), comes up when the matching `config_complete_id` arrives, goes down with a
 reason if the board can't be reached or doesn't answer within 20 seconds, and tries again every 15 seconds.
+
+### The link layer, by device
+
+| Link | Device | How | State |
+|---|---|---|---|
+| `TcpMeshLink` | Any device with dart:io, board on Wi-Fi | TCP 4403, the same frames as serial | Done, checked on board 1 |
+| Desktop serial | Mac, Windows, Linux | `/dev/cu.usbserial-*` / `COMn` at 115200 8N1, the same frames. A serial package (`flutter_libserialport` or `libserialport` via FFI), or on macOS and Linux raw termios on the tty file | Next. Board 2 on the Mac needs it |
+| Android USB serial | Android phone, USB OTG | `usb_serial` (or `usb_serial_for_android` over a method channel): CP2102 `10c4:ea60` is supported. The USB permission dialog and a `device_filter.xml` for that ID. Same frames | Next. Board 1 on the phone needs it |
+| BLE | Phones (iPhone too) | Meshtastic's GATT service `6ba1b218-15a8-461f-9fa8-5dcae273eafd`: write ToRadio protobufs to `f75c76d2-…`, read FromRadio from `2c55e69e-…` until empty, and subscribe to `ed9da18c-…` (FromNum) for "there is more". No frame header. A BLE package such as `flutter_blue_plus` | Later. An iPhone can only use this. Wi-Fi must be off on the board, since Meshtastic turns BLE off while Wi-Fi is on |
+
+Which link to use is a setting per device: an address (TCP), a serial port (desktop), "the USB board" (Android), or a
+paired board (BLE). `Net.start` makes the one link it names. Choosing the link happens at the setting, and the
+carrier is the same on every device.
 
 ## 4. The first slice: what works now
 
 - The route, the wire, the TCP link, and the wiring in `Net.start` (`lib/net/net.dart`). Where the kept choice
   `lora_host` (`LoraCarrier.hostChoice`) names a board (`192.168.18.117` or `Meshtastic.local:4403`), the LoRa route
   is added after the relay and SMS. Settings › Routes lists it with its on/off switch, as it does every route.
-- `test/lora_test.dart` (11 tests):
+- `test/lora_test.dart` (12 tests):
   - frames found among log text and across chunks;
   - packets encoded and read back;
   - the route coming up, and going down with a reason;
@@ -147,26 +184,53 @@ reason if the board can't be reached or doesn't answer within 20 seconds, and tr
     the air;
   - the first packet broadcast and the next one sent to that board alone, with the mesh's ack;
   - a long text (about 280 characters) crossing in pieces and joined again;
+  - a direct packet the board refuses sent again to every board;
   - a text too long even in pieces not sent this way.
 - **Checked on the real board** over Wi-Fi from the Dart code: the carrier came up, read node `!43396bc4`, and the
   board accepted a sealed Uplink packet for transmit (QueueStatus `res=0`).
-  - A text reaching *another* person needs a second board. With one board, nothing can be heard back.
+- **Checked over the air between the two boards.** The Dart carrier on the Mac sent Uplink packets of 65 and 195
+  bytes through board 1 (Wi-Fi). Board 2 heard all three on PRIVATE_APP from `!43396bc4`, read by Meshtastic's Python
+  client over USB.
+
+## 4a. The end-to-end test: phone ↔ Mac
+
+```
+ Android phone ──USB OTG──▶ board 1 (!43396bc4, screen)  ~~~ LoRa 915 MHz ~~~  board 2 (!bd4fb508) ◀──USB── Mac
+ Uplink (account A)                                                                          Uplink (account B)
+```
+
+What it needs first: the Android USB serial link, the desktop serial link (or board 2 on Wi-Fi and the TCP link), and a
+setting for each device that names its board.
+
+1. A and B are friends who have already exchanged keys over the relay.
+2. On both devices, switch off every route but LoRa in Settings › Routes (the relay, Direct, LAN, SMS), or switch
+   the phone to airplane mode with USB still working, and the Mac's Wi-Fi off once its board is on USB.
+3. A writes to B. The text goes to every board (B's board hasn't been heard yet) and appears on the Mac. B's answer
+   comes back over LoRa, and A sees it delivered.
+4. A writes again: this time it goes to board 2 alone, with the mesh's ack. Board 2's node list
+   (`meshtastic --port /dev/cu.usbserial-5 --nodes`) shows board 1.
+5. B writes a long text (about 600 characters). It crosses in pieces and is joined on the phone.
+6. Unplug board 2. A writes: the phone shows it sent but never delivered. Plug it back in and the carrier reconnects
+   within 15 seconds.
+7. With both boards apart (another room, then down the street), note the SNR from `--nodes` and how long each text
+   takes.
+
+Success means the texts from steps 3–5 appear on the other device, with nothing going by any route but LoRa (Settings
+› Routes says which route each conversation used).
 
 ## 5. Next
 
-1. **Settings field for the board.** Settings › Routes › LoRa needs a field for `lora_host`, ideally finding boards
+1. **The two serial links** (desktop and Android) from the table in section 3, then the test in 4a.
+2. **Settings field for the board.** Settings › Routes › LoRa needs a field for `lora_host`, ideally finding boards
    by mDNS (`_meshtastic._tcp`). Until then the route exists only where the choice is set.
-2. **A second board, and a real two-way test**, for example one on a Mac and one on a phone.
-3. **USB serial link.** The same frames at 115200 baud, through a serial package on macOS, Windows and Linux. This
-   also lets the board run with Wi-Fi off and Bluetooth on.
-4. **Bluetooth LE link for phones.** Meshtastic's GATT service (`6ba1b218-15a8-461f-9fa8-5dcae273eafd`; toRadio,
+3. **Bluetooth LE link for phones.** Meshtastic's GATT service (`6ba1b218-15a8-461f-9fa8-5dcae273eafd`; toRadio,
    fromRadio and fromNum characteristics) carries the same protobufs without the 4-byte frame header. Android and iOS
    then reach a board in a pocket.
-5. **A private channel for Uplink.** On the default LongFast channel, anyone can see an Uplink packet's sender name
+4. **A private channel for Uplink.** On the default LongFast channel, anyone can see an Uplink packet's sender name
    (16 bytes) and size, though not its words. A secondary channel with its own PSK, given to friends with the friend
    invite, hides those from strangers' boards. The carrier already takes a `channel`.
-6. **Pacing.** US LongFast moves roughly 1 kbit/s, shared. Queue sends by the board's `QueueStatus.free`, and let
+5. **Pacing.** US LongFast moves roughly 1 kbit/s, shared. Queue sends by the board's `QueueStatus.free`, and let
    only what is allowed on a metered route (texts, a first greeting, a call's ring) go by LoRa. A new trait on
    `CarrierTraits`, "scarce", would let the switchboard keep typing indicators and receipts off this route.
-7. **Telling a person's board.** Exchange each install's node number in the friend card, so the first packet goes to
+6. **Telling a person's board.** Exchange each install's node number in the friend card, so the first packet goes to
    one board, not to every board.

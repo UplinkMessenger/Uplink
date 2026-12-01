@@ -165,8 +165,16 @@ class LoraCarrier implements Carrier {
       if (p == null || p.encrypted) continue;
       if (p.port == MeshWire.portRouting && p.requestId != null) {
         // The mesh's answer to a packet sent: Routing.error_reason, none for delivered.
-        routed[p.requestId!] = MeshWire.routingError(p.payload);
+        final error = routed[p.requestId!] = MeshWire.routingError(p.payload);
         if (routed.length > 256) routed.remove(routed.keys.first);
+        final sent = _direct.remove(p.requestId!);
+        // A packet sent to one board that the mesh refused or lost (the board this one sends from holds no public key
+        // for it yet, PKI_SEND_FAIL_PUBLIC_KEY, or no route): sent again to every board, and that board is forgotten
+        // until it is heard from again. Found with two boards, 2026-12-01.
+        if (sent != null && error != 0) {
+          if (_nodes[sent.peer] == sent.node) _nodes.remove(sent.peer);
+          _write(MeshWire.broadcast, sent.payload);
+        }
         continue;
       }
       if (p.port != MeshWire.portPrivate || p.channel != channel) continue;
@@ -188,14 +196,27 @@ class LoraCarrier implements Carrier {
     if (state.value != CarrierState.up) throw CarrierError('the LoRa board is not linked');
     if (packet.length > MeshWire.maxPayload) throw CarrierError('too long for one LoRa packet');
     final to = _nodes[peer.id];
-    final id = 1 + _random.nextInt(0x7FFFFFFE);
     try {
-      // To everyone, no mesh ack is asked: Meshtastic answers a broadcast with its own first rebroadcast only.
-      link.write(MeshWire.frame(MeshWire.sendPacket(to: to ?? MeshWire.broadcast, id: id, payload: packet, channel: channel, wantAck: to != null)));
+      final id = _write(to ?? MeshWire.broadcast, packet);
+      if (to != null) {
+        _direct[id] = (peer: peer.id, node: to, payload: packet);
+        if (_direct.length > 64) _direct.remove(_direct.keys.first);
+      }
     } catch (e) {
       throw CarrierError('the LoRa board did not take it: $e');
     }
     return Handed.passed;
+  }
+
+  /// What went to one board, by mesh packet id, until the mesh answers for it: sent to everyone again if it fails.
+  final Map<int, ({String peer, int node, Uint8List payload})> _direct = {};
+
+  /// Gives [payload] to the board for [to]; the mesh packet's id. To everyone, no mesh ack is asked: Meshtastic
+  /// answers a broadcast with its own first rebroadcast only.
+  int _write(int to, Uint8List payload) {
+    final id = 1 + _random.nextInt(0x7FFFFFFE);
+    link.write(MeshWire.frame(MeshWire.sendPacket(to: to, id: id, payload: payload, channel: channel, wantAck: to != MeshWire.broadcast)));
+    return id;
   }
 
   /// The board's node name in Meshtastic's way of writing it: `!43396bc4`.

@@ -37,6 +37,12 @@ class FakeMesh {
       from.hear(MeshWire.fromRadioPacket(from: p.to, to: from.node, payload: const [], port: MeshWire.portRouting, requestId: p.id));
     }
   }
+
+  /// What a board does with a packet for one board whose public key it doesn't hold: refuses it, and says so
+  /// (Routing{error_reason: PKI_SEND_FAIL_PUBLIC_KEY}), as a real board did on 2026-12-01.
+  void refuse(FakeBoard from, MeshPacket p) {
+    from.hear(MeshWire.fromRadioPacket(from: from.node, to: from.node, payload: const [3 << 3, 39], port: MeshWire.portRouting, requestId: p.id));
+  }
 }
 
 /// One board, as its client API: answers want_config with its node number, airs what it is given.
@@ -47,6 +53,9 @@ class FakeBoard implements MeshLink {
   bool isOpen = false;
   bool refuse = false;
   bool silent = false;
+
+  /// It holds no other board's public key: a packet for one board alone is refused.
+  bool noKeys = false;
   final _framer = MeshFramer();
   StreamController<List<int>> _out = StreamController.broadcast();
 
@@ -87,7 +96,7 @@ class FakeBoard implements MeshLink {
         continue;
       }
       final p = MeshWire.parseToRadioPacket(frame);
-      if (p != null) scheduleMicrotask(() => mesh.air(this, p));
+      if (p != null) scheduleMicrotask(() => noKeys && p.to != MeshWire.broadcast ? mesh.refuse(this, p) : mesh.air(this, p));
     }
   }
 
@@ -234,6 +243,34 @@ void main() {
       for (final l in [la, lb, lc]) {
         await l.stop();
       }
+    });
+
+    test('a packet the board refuses to send to one board goes to every board instead', () async {
+      final mesh = FakeMesh();
+      final a = NetKeys.generate(), b = NetKeys.generate();
+      String id(NetKeys k) => NetCrypto.idOf(k.public);
+      final key = NetCrypto.netKey(NetCrypto.conversationKey(a, b.public)!);
+      final boardA = mesh.board(1);
+      final la = LoraCarrier(boardA), lb = LoraCarrier(mesh.board(2));
+      final left = Switchboard(me: id(a), peers: Book()..all[id(b)] = Peer(id: id(b), key: key), carriers: [la]);
+      final right = Switchboard(me: id(b), peers: Book()..all[id(a)] = Peer(id: id(a), key: key), carriers: [lb]);
+      await la.start();
+      await lb.start();
+      final got = <Received>[];
+      right.received.listen(got.add);
+      final toB = Peer(id: id(b), key: key);
+      await left.send(toB, Envelope(kind: 'text', body: {'t': 'first'}));
+      await _tick();
+      expect(la.nodeOf(id(b)), 2, reason: "B's answer was heard");
+      boardA.noKeys = true;
+      mesh.aired.clear();
+      await left.send(toB, Envelope(kind: 'text', body: {'t': 'second'}));
+      await _tick();
+      expect(got.map((r) => r.envelope.body['t']), ['first', 'second']);
+      expect(mesh.aired.first.to, MeshWire.broadcast, reason: 'refused for B alone, it went to everyone');
+      expect(la.routed.values, contains(39));
+      await la.stop();
+      await lb.stop();
     });
 
     test('a long text crosses in pieces and is put back together', () async {
