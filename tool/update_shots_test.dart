@@ -23,6 +23,7 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
+import 'package:ghost_messaging/kit/settings_type.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/me/me.dart';
@@ -44,6 +45,7 @@ import 'package:ghost_messaging/ui/files_space/my_files.dart';
 import 'package:ghost_messaging/ui/files_space/send_to_chat.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/profile.dart';
+import 'package:ghost_messaging/ui/remote_call_ui.dart';
 import 'package:ghost_messaging/ui/profile_card.dart';
 import 'package:ghost_messaging/ui/screen_share.dart';
 import 'package:ghost_messaging/ui/settings.dart';
@@ -53,6 +55,7 @@ import 'package:ghost_messaging/ui/special_badges.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/ui/text_scale.dart';
 import 'package:ghost_messaging/ui/thread.dart';
+import 'package:ghost_messaging/voice/remote_call.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
@@ -621,6 +624,52 @@ void main() {
     await _snap(tester, 'team-badge');
   });
 
+  // GMFB-67: a call on the Mac worked from the phone: the pill over the conversations, then the remote control open.
+  testWidgets('remote-call', (tester) async {
+    _quietPhone();
+    final accents = await _sheets(tester);
+    final remote = RemoteCall(port: _RemotePort(), here: _RemoteHere());
+    addTearDown(remote.dispose);
+    remote.received({'t': 'rcs', 'd': 'mac-1', 'n': 'Mac', 'c': {'s': 'f' * 64, 'n': 'Friday hang'}, 'm': 0, 'f': 0, 'o': 100}, mine: true);
+    Widget conversations(BuildContext context) {
+      final t = context.tokens;
+      Widget row(String name, String line, Color c) => Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+            child: Row(children: [
+              Container(width: 48, height: 48, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
+                  const SizedBox(height: 2),
+                  Text(line, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+                ]),
+              ),
+            ]),
+          );
+      return ColoredBox(
+        color: t.color('app-paper'),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 110),
+          child: Column(children: [
+            row('Maya Chen', 'See you in the hang', const Color(0xFF6C7BFF)),
+            row('Sam Rivera', 'Pushed the fix', const Color(0xFF2F9E44)),
+            row('Jo Tan', 'Out climbing till six', const Color(0xFFC2255C)),
+            row('Ben Ortiz', 'Haha yes', const Color(0xFFE8590C)),
+          ]),
+        ),
+      );
+    }
+
+    await _pump(tester, accents, RemoteCallNote(remote: remote, child: Builder(builder: conversations)), _dark(), key: 'remote-call');
+    await _snap(tester, 'remote-call-pill');
+    await tester.tap(find.byKey(const ValueKey('remote-call-pill')));
+    await _settle(tester, 16);
+    await _snap(tester, 'remote-call-panel');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   group('files', () {
     final drive = Drive.channelOf(Me.mineKeyOf(AccountCrypto.newWords()));
     late Directory dir;
@@ -670,4 +719,31 @@ void main() {
       await _snap(tester, 'space-folder-sync');
     });
   });
+}
+
+/// The phone's side of a remote control picture: it sends nowhere and is in no call itself.
+class _RemotePort implements RemoteCallPort {
+  @override
+  String get device => 'phone-1';
+  @override
+  String get deviceName => 'Android phone';
+  @override
+  Future<void> sendMine(Envelope envelope) async {}
+}
+
+class _RemoteHere extends ChangeNotifier implements RemoteCallHere {
+  @override
+  ({VoiceChannel channel, bool muted, bool deafened, bool locked, int volume})? get now => null;
+  @override
+  Listenable get changes => this;
+  @override
+  void setMuted(bool on) {}
+  @override
+  void setDeafened(bool on) {}
+  @override
+  void setVolume(int percent) {}
+  @override
+  Future<void> leave() async {}
+  @override
+  Future<void> join(VoiceChannel channel) async {}
 }
