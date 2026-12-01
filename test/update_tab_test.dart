@@ -79,6 +79,22 @@ void main() {
     expect(AppState.of(tester.element(find.byType(ComposerBox))).choice('update_dismissed', ''), '0.12.85');
   });
 
+  // Matt, 2026-12-01: "download the update automatically so the banner just says relaunch now".
+  testWidgets('fetched by itself: nothing over the box, nor on the card, while it comes down; then "is ready" and Relaunch now', (tester) async {
+    for (final phase in ['available', 'downloading']) {
+      update = {'phase': phase, 'current': '0.12.84', 'available': '0.12.88', 'progress': 0.4, 'auto': true, 'canInstall': true};
+      expect(updateWords(UpdateState.from(update)), isNull, reason: phase);
+      final h = await load(tester);
+      addTearDown(tester.view.reset);
+      await h.shoot(tester, page(card: true), 'update-tab-fetching', size: SpaceHarness.computer);
+      expect(find.byKey(const ValueKey('update-tab')), findsNothing, reason: phase);
+      expect(find.textContaining('0.12.88'), findsNothing, reason: phase);
+    }
+    expect(updateWords(const UpdateState(phase: 'ready', available: '0.12.88')), 'Uplink 0.12.88 is ready');
+    expect(updateWords(const UpdateState(phase: 'available', available: '0.12.88', auto: false)), 'Uplink 0.12.88 is out', reason: 'automatic updates off: said, with Update now');
+    expect(updateWords(const UpdateState(phase: 'available', available: '0.12.88', canInstall: false)), 'Uplink 0.12.88 is out', reason: 'a copy that can\'t put it in place itself');
+  });
+
   testWidgets('out but not yet down: Update now asks for it', (tester) async {
     update = {'phase': 'available', 'current': '0.12.84', 'available': '0.12.86', 'auto': false};
     final h = await load(tester);

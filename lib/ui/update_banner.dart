@@ -12,15 +12,21 @@ import '../sms.dart';
 import 'common.dart';
 import '../l10n/words.dart';
 
-/// What the update card and tab say, or null where there is nothing to say: no newer version, or one being looked
-/// for. [short] leaves the app's name out, for a column too narrow for it.
+/// What the update card and tab say, or null where there is nothing to say: no newer version, one being looked for,
+/// or one the app is fetching by itself (Matt, 2026-12-01: "download the update automatically so the banner just says
+/// relaunch now"): where automatic updates are on and this copy can put the update in place, nothing shows until it is
+/// down, and then "Uplink 0.12.86 is ready" with Relaunch now. "Is out", with Update now, is for a copy that won't
+/// fetch it by itself (automatic updates off, or a copy that can't replace itself). [short] leaves the app's name out,
+/// for a column too narrow for it.
 String? updateWords(UpdateState u, {bool short = false}) {
   final version = u.available;
   if (version == null || version.isEmpty) return null;
   final what = short ? version : 'Uplink $version';
+  final fetchedByItself = u.auto && u.canInstall;
   return switch (u.phase) {
+    'available' || 'downloading' when fetchedByItself => null,
     'available' => '$what is out',
-    'ready' => '$what is ready to install',
+    'ready' => '$what is ready',
     'downloading' => 'Getting $what${u.progress == null ? '' : ' · ${(u.progress! * 100).round()}%'}',
     'installing' => 'Installing $what…',
     _ => null,
@@ -169,13 +175,14 @@ class _UpdateCardState extends State<UpdateCard> {
                           Expanded(child: Text(said ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: white, height: 1.25))),
                           if (!busy)
                             GlacierPressable(
+                              key: const ValueKey('update-card-act'),
                               onPressed: UpdateNotice.instance.act,
-                              semanticLabel: 'Update now',
+                              semanticLabel: _update.phase == 'ready' ? 'Relaunch now' : 'Update now',
                               builder: (context, state) => Container(
                                 margin: EdgeInsetsDirectional.only(start: t.space(2)),
                                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
                                 decoration: BoxDecoration(color: white.withValues(alpha: state.pressed ? 0.8 : 1), borderRadius: BorderRadius.circular(t.lenOf('1rem'))),
-                                child: Text('Update now', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: const Color(0xFF4F3FC4))),
+                                child: Text(_update.phase == 'ready' ? 'Relaunch now'.t : 'Update now'.t, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: const Color(0xFF4F3FC4))),
                               ),
                             ),
                           // Put away at any time, a download going on behind it or not: it stays away for this
