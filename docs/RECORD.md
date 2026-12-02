@@ -33,12 +33,23 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
-- **Usage events, reworked: nothing lost, new installs known, every page named** (2026-12-02, out with the
-  release after 0.12.97; Matt: "revamp the posthog analytics to be more detailed and reliable right now it's hard to
-  tell which page people are going to and it seems flakey with it picking up new users, do a deep audit of what we
-  have and try to have way more detailed tracking and also update the dashboards"). All of it is lib/analytics/
-  analytics.dart; what is sent and what never is, is at its top and on the docs' Privacy page. The switch is still
-  Settings › Share usage. What the audit found, each fixed:
+- **Back and Forward in the window** (0.12.98, 2026-12-02; Matt: "add forward and back arrows to the titlebar
+  section on the app and fully wire the navigation functionality"). `NavHistory` (lib/ui/nav_history.dart) keeps the
+  places the frame has shown, the newest 100, as a browser keeps its pages: the list's place (the conversations, the
+  Archive, a circle, Settings or the Marketplace at a section) with the page open in the pane, and going somewhere
+  new from the middle forgets what was ahead. The frame (lib/ui/shell.dart) writes it as its two Navigators change
+  and goes where it says. Back first closes whatever is open over the place (a drawer, a page over the whole
+  window: `DeskTitleBar.watch`). The arrows are in the Mac's title strip after the window's three buttons
+  (lib/desktop/ui/desk_title_bar.dart), each lit only while it has somewhere to go; on every computer the same is
+  on Cmd or Ctrl with [ and ] (`KeyCommand.back`, `forward`, in Settings › Keyboard shortcuts) and a mouse's side
+  buttons. Test: nav_history_test.
+
+- **Usage events, reworked: nothing lost, new installs known, every page named** (0.12.98, 2026-12-02; Matt: "revamp
+  the posthog analytics to be more detailed and reliable right now it's hard to tell which page people are going to
+  and it seems flakey with it picking up new users, do a deep audit of what we have and try to have way more detailed
+  tracking and also update the dashboards"). All of it is lib/analytics/analytics.dart; what is sent and what never
+  is, is at its top and on the docs' Privacy page. The switch is still Settings › Share usage. What the audit found,
+  each fixed:
   - **Events were held only in memory**, for up to fifteen seconds: an app closed sooner, or offline, sent nothing,
     and a lost `$identify` left an install and its username two people for good. They are kept on the device now
     (`analytics_queue`, the newest 500) until PostHog has them, each with an id of its own so one sent twice counts
