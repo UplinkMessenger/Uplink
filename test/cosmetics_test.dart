@@ -95,7 +95,7 @@ void main() {
     test('the catalog has the Space Station set, the pieces asked of Lovart, each with its file name, and the app\'s own name effects', () {
       expect(CosmeticCatalog.all.where((c) => !c.coded), hasLength(26));
       expect({for (final k in CosmeticKind.values) k: CosmeticCatalog.of(k).where((c) => !c.coded).length},
-          {CosmeticKind.decoration: 1, CosmeticKind.border: 8, CosmeticKind.banner: 10, CosmeticKind.name: 6, CosmeticKind.effect: 0, CosmeticKind.frame: 1});
+          {CosmeticKind.decoration: 1, CosmeticKind.border: 8, CosmeticKind.banner: 10, CosmeticKind.name: 6, CosmeticKind.effect: 0, CosmeticKind.frame: 1, CosmeticKind.nameplate: 0});
       for (final k in [CosmeticKind.decoration, CosmeticKind.frame]) {
         final art = CosmeticCatalog.of(k).where((c) => !c.coded).single;
         expect(art.id, 'space-station');

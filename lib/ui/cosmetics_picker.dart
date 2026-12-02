@@ -14,6 +14,7 @@ import '../voice/channels.dart';
 import 'common.dart';
 import 'circles/circle_picture.dart' show pickBannerPicture;
 import 'cosmetics_ui.dart';
+import 'name_tags.dart' show NameTag;
 import 'profile_card.dart' show ProfileFace;
 import 'shop_page.dart';
 import '../l10n/words.dart';
@@ -68,6 +69,7 @@ LucideIcon _iconOf(CosmeticKind kind) => switch (kind) {
       CosmeticKind.name => Lucide.type,
       CosmeticKind.effect => Lucide.flame,
       CosmeticKind.frame => Lucide.squareDashed,
+      CosmeticKind.nameplate => Lucide.tag,
     };
 
 /// Puts [c] on: kept, told to friends and said again in every space.
@@ -165,7 +167,7 @@ class CosmeticPickerScreen extends StatelessWidget implements UsagePage {
           // Every piece anyone may wear and those of the packs this person has been given, the packs' first; then the
           // pieces of packs they haven't, locked.
           final pieces = CosmeticCatalog.listed(kind, me.held);
-          final wide = kind == CosmeticKind.banner || kind == CosmeticKind.name;
+          final wide = kind == CosmeticKind.banner || kind == CosmeticKind.name || kind == CosmeticKind.nameplate;
           // A banner can be a picture of your own (GMFB-34), its tile after None; not in a browser, which can't choose
           // a picture yet. While one is worn no ready-made banner is ringed: pressing one takes its place.
           final own = kind == CosmeticKind.banner && !Sms.browser ? 1 : 0;
@@ -256,6 +258,8 @@ class _Tile extends StatelessWidget {
             borderRadius: BorderRadius.circular(t.radius('md')),
             child: Stack(children: [Positioned.fill(child: ColoredBox(color: t.color('app-paper-3'))), Positioned.fill(child: ProfileEffectLayer(id: p.id))]),
           ),
+        // Your own name on the plate, the whole plate shown in the tile.
+        CosmeticKind.nameplate => Center(child: FittedBox(fit: BoxFit.scaleDown, child: NameTag(me.shownName.isEmpty ? p.label : me.shownName, id: p.id, style: pageText(t, t.fontSize('md'), weight: 'bold')))),
       };
     }
     final lock = locked;
