@@ -33,7 +33,7 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
-- **The list of conversations and what is read, reworked** (after 0.12.95, 2026-12-02; Matt: "Please rework the
+- **The list of conversations and what is read, reworked** (0.12.96, 2026-12-02; Matt: "Please rework the
   sidebar with recent messages and how messages are marked as read and sorted in the sidebar, on some devices read
   messages that were sent days ago remain on the top among other issues, do deep testing on this and get it enterprise
   ready"). The order is as it was (pinned, then unread, then newest: lib/ui/list_order.dart); what kept read
@@ -64,7 +64,7 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
     network's chat or a space left open behind another window, or on a phone put away, no longer marks what comes
     read, on this device and now every other; it is read on coming back. Test: read_in_front_test.
 
-- **Security fixes from the Stage 1 baseline** (after 0.12.95, 2026-12-02; Matt, of the baseline's findings: "address
+- **Security fixes from the Stage 1 baseline** (0.12.96, 2026-12-02; Matt, of the baseline's findings: "address
   any of these that you think are real or ugent"). Each was checked against this source first (the baseline read
   commit 4e2ade56, 154 commits back).
   - **Windows and Linux updates are signed.** They took any installer or .deb whose SHA-256 matched windows.json or
