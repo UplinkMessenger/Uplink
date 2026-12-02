@@ -1,5 +1,5 @@
 import '../kit/semantic_colors.dart';
-import '../analytics/analytics.dart' show AnalyticsWatch;
+import '../analytics/analytics.dart' show AnalyticsWatch, UsageLayer;
 import '../circles/circles.dart';
 import '../circles/pending_link.dart';
 import '../desktop/links.dart' show DeskLinks;
@@ -249,8 +249,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// Which page is open, for usage events (lib/analytics): the list's and the pane's Navigators are the frame's own,
   /// so the app's watch on its root Navigator never saw a conversation, a circle or Settings open (found 2026-11-30:
   /// every page on a phone was `_Home`). The pane with nothing in it is the list under it.
-  final _sideWatch = AnalyticsWatch();
-  late final _paneWatch = AnalyticsWatch(under: _sideWatch);
+  final _sideWatch = AnalyticsWatch(layer: UsageLayer.list);
+  final _paneWatch = AnalyticsWatch(layer: UsageLayer.pane);
   late final List<NavigatorObserver> _paneObservers = [...widget.paneObservers, _paneWatch, NavTold(_placeSoon)];
   late final List<NavigatorObserver> _sideObservers = [_sideWatch, NavTold(_placeSoon)];
 
