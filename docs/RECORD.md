@@ -33,6 +33,37 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **The list of conversations and what is read, reworked** (after 0.12.95, 2026-12-02; Matt: "Please rework the
+  sidebar with recent messages and how messages are marked as read and sorted in the sidebar, on some devices read
+  messages that were sent days ago remain on the top among other issues, do deep testing on this and get it enterprise
+  ready"). The order is as it was (pinned, then unread, then newest: lib/ui/list_order.dart); what kept read
+  conversations at the top is gone. Builds from before pass the marks over, so what is read is shared once every
+  device has this one; Android's own store of texts and the other networks' own read state are as they were.
+  - **A row is held only where it was read by pressing it in the list**, and let go two minutes after the list was
+    last touched, never under a finger (`ListHold.readHere`, `due`, `down`). Every conversation that went from unread
+    to read was held, one read on another device too, for as long as the app stayed in front: a Mac left open held
+    them for days. The conversation open in front of the person is ordered as read, as it is drawn. Tests:
+    list_order_test (with 2,300 rounds of made-up lists), list_stays_put_test.
+  - **Read on one device is read on all**, for friends by username and for spaces. A conversation has a read mark,
+    the time of the newest message read, that only moves forward (`ChatThread.readAt`, lib/standalone/chats.dart;
+    `Voice.readUpTo`, lib/voice/channels.dart): marks in any order, any number of times, end the same on every device,
+    and a conversation is unread exactly where something from the friend is newer than its mark. Devices tell each
+    other as a mark moves (`Friends.readKind`, `mine-read`, gathered for 400 ms so Mark all read is one envelope),
+    again when a route is back, and after the app was closed with one untold (`read_out`); a device catching up is
+    told every mark, and each part of what it is handed says its conversation's (`ra`), so what was read nowhere is
+    unread on it too. An answer sent from any device reads what came before it. A copy passed on between devices is
+    unread only past the mark; what has just come from the friend is news, kept just after the mark where their clock
+    runs behind (`_newsAt`). Tests: read_marks_test, read_sync_test.
+  - **A device back within ten minutes of its last catching up asks again when its time comes** (`_askSince`,
+    lib/friends/friends.dart). The asking was passed over, and a computer that slept for a moment and then stayed open
+    never asked for what it had missed.
+  - **A paired computer marks read with its phone away** (`LinkCalls`, lib/desktop/remote.dart): read at once, still
+    read when the app opens again (`read_waiting`), and the phone told when it is back unless something newer came
+    there meanwhile. It dropped the reading, and the conversation stood unread at the top. Test: desk_link_test.
+  - **What is open is read only in front of the person** (`AppSeen.inFront`, lib/app_seen.dart): a conversation, a
+    network's chat or a space left open behind another window, or on a phone put away, no longer marks what comes
+    read, on this device and now every other; it is read on coming back. Test: read_in_front_test.
+
 - **Security fixes from the Stage 1 baseline** (after 0.12.95, 2026-12-02; Matt, of the baseline's findings: "address
   any of these that you think are real or ugent"). Each was checked against this source first (the baseline read
   commit 4e2ade56, 154 commits back).
