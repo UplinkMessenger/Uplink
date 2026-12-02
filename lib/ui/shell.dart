@@ -1492,7 +1492,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         const NavItem(id: 'new', icon: Lucide.plus, label: 'New'),
         NavItem(id: 'messages', icon: Lucide.messageSquare, label: 'Messages', count: messagesUnread.value),
         // Contacts with how many friend requests wait for an answer there (lib/ui/username_friends.dart).
-        NavItem(id: 'contacts', icon: Lucide.contactRound, label: 'Contacts', count: Sms.paired ? 0 : Buddies.instance.requests.length),
+        NavItem(id: 'contacts', icon: Lucide.users, label: 'Contacts', count: Sms.paired ? 0 : Buddies.instance.requests.length),
         NavItem(id: 'archive', icon: Lucide.archive, label: 'Archive', count: archivedCount, menu: _archiveRows),
         // The Marketplace, with how many updates wait (Matt, 2026-11-20: "Move plugins out of settings into a marketplace
         // button on the navigation rail with a marketplace icon"): "Market" on Dial-Up's taskbar, where six words share it.
