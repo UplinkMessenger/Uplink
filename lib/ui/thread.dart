@@ -2435,7 +2435,7 @@ class _Bubble extends StatelessWidget {
         // One to three emoji and nothing else: large, on the page, with no bubble.
         Padding(
           padding: EdgeInsets.symmetric(horizontal: t.space(1)),
-          child: Text(body.trim(), style: pageText(t, t.lenOf(emojis == 1 ? '3.2rem' : '2.5rem') * size, color: t.color('app-ink'), height: 1.2)),
+          child: Text(body.trim(), style: pageText(t, t.lenOf(emojis == 1 ? '5rem' : '4rem') * size, color: t.color('app-ink'), height: 1.2)),
         )
       else if (body.isNotEmpty)
         Container(
