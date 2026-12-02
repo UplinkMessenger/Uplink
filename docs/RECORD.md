@@ -33,8 +33,19 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Four fixes Claude made from the chat, landed** (0.12.99, 2026-12-02; Matt: "Make sure all sessions work is
+  committed and released"). They sat on `claude/fix-…` branches, never on main.
+  - **Larger emoji-only messages**: `_Bubble` in lib/ui/thread.dart draws them at 5rem and 4rem.
+  - **A friends group's typing line names the person**: `_typistName` there uses the member's own name, not
+    `GroupMember.label`, which is "You" for this person's other devices.
+  - **In a space you don't see yourself typing**: `TypingLine.me` (lib/typing.dart) leaves out this device's id; given
+    once, in the shared `SpaceComposer`, after the thread work moved the composer there.
+  - **The contacts button shows a pair of people**: lib/ui/shell.dart.
+  - **Not landed**: `claude/fix-4546ec`'s threads in a space. The thread work below covers it, all but its "Also
+    send to #channel" toggle.
+
 - **Threads beside the chat, written in the chat's own composer, and Slack's, Google Chat's and Matrix's carried**
-  (2026-12-02, out with the release after 0.12.98; Matt: "I'd like you to look into bettering threads in the app,
+  (0.12.99, 2026-12-02; Matt: "I'd like you to look into bettering threads in the app,
   make threads have an aside when clicking on them to view them, and support threads from other app integrations
   like slack", and of the first cut's reply box: "the threads compose should use the same one as the main chat not
   this custom one").
