@@ -3329,7 +3329,7 @@ class SpaceComposerState extends State<SpaceComposer> {
           if (_replying != null && _editing == null) _ReplyBar(reply: _replying!, me: widget.room.me, onClose: _stopReplying),
           // Who is typing (lib/typing.dart); and in more than one of a blend's circles, which is written as
           // and a press to change it, slid to the line's end while someone types and back after.
-          if (_editing == null) TypingLine(chat: room.typingChat, nameOf: _nameOf, trailing: room.channel.blend ? BlendWritingAs(room: room, circles: widget.circles) : null),
+          if (_editing == null) TypingLine(chat: room.typingChat, nameOf: _nameOf, me: room.me, trailing: room.channel.blend ? BlendWritingAs(room: room, circles: widget.circles) : null),
           if (slow > 0 && _editing == null) _SlowModeLine(seconds: slow, left: left),
           if (readOnly && _editing == null) const ReadOnlyAdminLine(),
           if (_picked.isNotEmpty) SpacePickedStrip(files: _picked, onRemove: (p) => setState(() => _picked.remove(p))),
