@@ -33,7 +33,7 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
-- **Security fixes from the Stage 1 baseline** (after 0.12.94, 2026-12-02; Matt, of the baseline's findings: "address
+- **Security fixes from the Stage 1 baseline** (after 0.12.95, 2026-12-02; Matt, of the baseline's findings: "address
   any of these that you think are real or ugent"). Each was checked against this source first (the baseline read
   commit 4e2ade56, 154 commits back).
   - **Windows and Linux updates are signed.** They took any installer or .deb whose SHA-256 matched windows.json or
