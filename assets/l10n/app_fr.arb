@@ -2098,5 +2098,6 @@
   "w58c1d936": "Ce que vous écrivez à {name} passe par Internet, scellé de bout en bout. Touchez pour cesser d'être amis.",
   "w0e845dca": "Les personnes Uplink que vous avez bloquées : vous n'êtes pas amis, et leurs demandes d'ami et leurs messages pour vous sont ignorés. Bloquez quelqu'un depuis les réglages de votre conversation avec lui, ou depuis sa carte.",
   "w8c2463d6": "Vous avez bloqué {name} : ses demandes d'ami et ses messages pour vous sont ignorés.",
-  "wae404507": "Aidez-nous à améliorer Uplink"
+  "wae404507": "Aidez-nous à améliorer Uplink",
+  "wea028008": "Afficher ou masquer la liste"
 }
