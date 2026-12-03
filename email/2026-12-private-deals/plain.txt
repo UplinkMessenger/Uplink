@@ -1,66 +1,31 @@
 UPLINK
-Private text, voice and video. In full quality.
 
-Chats and calls with friends are sealed on your device before they leave it, so our server passes them along and can't read them. Voice at up to 510 kb/s stereo, video up to 4K, and files sent whole, tens of gigabytes at a time. On your phone and your computer.
-
-Get Uplink: https://satellite.im/#get
-Open in browser: https://satellite.im/app/
-
-End-to-end encrypted. No account needed. Open source.
-
-
-STUDIO SOUND, ON EVERY CALL.
-Stereo voice at up to 510 kb/s and video up to 4K, with the noise kept out and your voice left in.
-
-EVERY CHAT APP, BESIDE YOUR TEXTS.
-WhatsApp, Telegram, Signal, Discord and the rest join your texts in one list, each marked with its app.
-
-EVERYTHING ON THE BIG SCREEN.
-Uplink for Mac, Windows and Linux shows every conversation, sends texts through your phone, and joins calls itself.
-
-NOTHING GOES WHERE IT SHOULDN'T.
-No account to make. What travels between friends is sealed on your device first, so our server can't read it.
-
-
-========================================
-WHAT WE'RE BUILDING
+NEW IN UPLINK
 Private deals. Open relays. Coins in the chat.
-========================================
 
-Three things built for people who send decks, run infrastructure and move money. Part of each works in Uplink today, and the rest is finished and comes in the next update. Each section below says which is which.
+Three new things for people who send decks, run infrastructure and move money. Each is sealed end to end, and each is in the app now.
 
 
 01 / DEAL ROOM
 Your data room, sealed end to end.
 
-Send a deck or a data room as an Uplink link, not a DocSend or Drive one. Anyone opens it in a browser, with nothing to install. The key is in the link itself, so the server holding the files can't read them. It builds on Uplink's shared files, which work today: a folder only the people you let in can open, sealed on your device before anything leaves it.
+Send a deck or a data room as a link, not a DocSend or Drive one. Anyone opens it in a browser with nothing to install, and the key is in the link itself, so the server holding the files can't read them.
 
-Available now:
-* A shared folder for every circle, sealed end to end
-* Files sent whole, tens of gigabytes at a time
-* A folder on your computer kept in step with it
-* Roles that decide who may rename or delete others' files
-
-In the next update:
-* A link to any files, opened in a browser with no app
-* Open for a day, a week or a month, or until you turn it off
-* Viewers give their name first, and it's drawn across every file. You see who opened what, and when
+* Open for a day, a week, a month, or until you turn it off
+* Viewers give their name first, and it's drawn across every file
+* See who opened what, and when
 
 How shared files work: https://satellite.im/docs/files/
 
 
 02 / COMMUNITY RELAYS
-Relays run by the people who use them.
+Relays that pay you back.
 
-A relay passes sealed messages between devices that can't reach each other directly. It sees which devices talk, never what they say. Today most people use ours. The relay is open source and anyone can run one now. In the next update, a relay earns Stardust, Uplink's in-app currency, for staying up and for the traffic it carries, so Uplink doesn't depend on any one server.
+Run a relay on your own server and it earns Stardust, Uplink's in-app currency: 20 a day for staying up, and more for every 10 MB it carries, up to 200 a day. A relay passes sealed messages. It sees which devices talk, never what they say.
 
-Available now:
 * One small open-source program, with Docker Compose or systemd
-* Point the app at yours in Settings > Routes > Relay server
-* Relays that pass sealed messages to each other where both keepers allow it, so friends on different relays can still write
-
-In the next update:
-* 20 Stardust a day for a relay that's up 90% of the time, and 1 more for each 10 MB it carries, up to 200 a day
+* Claim it in Settings > Routes > Relay server
+* Paid each morning for the day before
 
 Run your own relay: https://satellite.im/docs/self-hosting/
 
@@ -68,31 +33,21 @@ Run your own relay: https://satellite.im/docs/self-hosting/
 03 / PAY IN CHAT
 Send coins in the conversation.
 
-Add the Wallet plugin and send or ask for coins in a chat with a friend, from a wallet you already have. Uplink connects to it over WalletConnect and never holds your keys or your coins: your wallet shows every transfer, and sends it only if you approve.
+Add the Wallet plugin and send or ask for coins in a chat, from a wallet you already have. Uplink never holds your keys or your coins: your wallet shows every transfer, and sends it only if you approve.
 
-Available now:
-* ETH and USDC on Ethereum, MON and USDC on Monad, each named with its network
-* MetaMask, Rainbow, Trust Wallet, or any wallet that speaks WalletConnect
+* SOL and USDC on Solana
+* ETH and USDC on Ethereum and on Base, MON and USDC on Monad
+* MetaMask, Phantom, Rainbow, or any wallet that speaks WalletConnect
 * Ask for an amount, and your friend pays it with a press
-* A payment's card says coins were sent only once the chain confirms it
-
-In the next update:
-* Base: ETH and USDC on Base. Solana: SOL and USDC on Solana, with Phantom too
 
 Adding a plugin: https://satellite.im/docs/plugins/
 
 
-========================================
-TRY THEM FIRST
-========================================
-
-To use the deal room before it opens, or to run one of the first rewarded relays, reply to this email and say which.
+WANT A WALKTHROUGH?
+Reply to this email and we'll show you the deal room, or help you set up a relay.
 
 
-========================================
 GET UPLINK
-========================================
-
 Free, on your Android phone and your Mac, PC or Linux computer. Or open it in a browser, with nothing to install.
 
 Download: https://satellite.im/#get
