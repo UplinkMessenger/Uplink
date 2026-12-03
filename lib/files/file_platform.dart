@@ -125,6 +125,19 @@ class FilePlatform {
     return 'Saved to Downloads';
   }
 
+  /// Whether a picture can be put on the clipboard here, to paste into another app (GMFB-92): Android and a Mac.
+  /// Windows and Linux have no way in yet.
+  static bool get canCopyPicture => _phone || (!kIsWeb && PlatformInfo.isMacOS);
+
+  /// Puts the picture at [path] on the clipboard: whether it went.
+  static Future<bool> copyPicture(String path, String name) async {
+    try {
+      if (_phone) return await Sms.instance.copyPicture(path, name);
+      if (!kIsWeb && PlatformInfo.isMacOS) return await _system.invokeMethod<bool>('copyImage', {'path': path}) ?? false;
+    } catch (_) {}
+    return false;
+  }
+
   /// Whether this device can share a file to another app.
   static bool get canShare => _phone || (!kIsWeb && PlatformInfo.isMacOS);
 

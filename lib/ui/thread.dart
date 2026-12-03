@@ -23,6 +23,7 @@ import '../art/pixel_emoji.dart';
 import '../art/lucide_more.dart';
 import '../dm_reply.dart';
 import 'flat_line.dart' show FlatQuote;
+import 'picture_overlay.dart' show showPictureOverlay;
 import '../backgrounds.dart';
 import '../effects.dart';
 import '../friends/friends.dart';
@@ -2463,7 +2464,9 @@ class _Bubble extends StatelessWidget {
             // A picture that did not go: a tap sends it again, where it would have opened the picture. Its own tap
             // used to win, so "Tap to try again" did nothing on a message that was a picture and no words.
             // One this device can't read (a HEIC on Windows or Linux, an SVG) is its file's row, to open elsewhere.
-            child: _Picture(id: a.id, radius: radius, maxWidth: maxWidth, onTap: failed ? onTapFailed : null, otherwise: TextAttachmentPill(attachment: a, ground: ground, ink: ink)),
+            // The picture itself, large, in plain round corners and no bubble's shape (GMFB-92, Matt: "load them quite
+            // large not inside any frame with the same shape as a bubble but just the image").
+            child: _Picture(id: a.id, radius: BorderRadius.circular(lookCorner(t, '0.9rem', most: 1)), maxWidth: math.max(maxWidth, math.min(MediaQuery.sizeOf(context).width * 0.8, t.lenOf('26rem'))), onTap: failed ? onTapFailed : null, otherwise: TextAttachmentPill(attachment: a, ground: ground, ink: ink), name: a.name, title: out ? 'You' : sender),
           )
         else if (a.isVideo)
           // A video: a picture of where it starts, and a button that plays it (it was drawn as its file's name).
@@ -2751,7 +2754,8 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// A message's picture, read from the phone by its part's [id]; a tap opens it over the whole screen ([_Viewer]).
+/// A message's picture, read from the phone by its part's [id]; a tap opens it over the whole screen, with Copy and
+/// Save ([showPictureOverlay], the overlay a circle's pictures open in: GMFB-92).
 ///
 /// It keeps the room it was last drawn in (GMFB-73, @kevin, Android 0.12.47: "When an image is present on mobile
 /// scrolling down seems to loop or jitter"). A picture scrolled away is let go and read again when scrolled back to
@@ -2760,8 +2764,12 @@ class _Pill extends StatelessWidget {
 /// above it jumped each time. Now the square is the picture's own shape from the first frame, and stays until the
 /// picture is drawn.
 class _Picture extends StatelessWidget {
-  const _Picture({required this.id, required this.radius, required this.maxWidth, this.onTap, this.otherwise});
+  const _Picture({required this.id, required this.radius, required this.maxWidth, this.onTap, this.otherwise, this.name, this.title});
   final int id;
+
+  /// The file's name, which Save keeps, and the overlay's title (who sent it).
+  final String? name;
+  final String? title;
   final BorderRadius radius;
   final double maxWidth;
 
@@ -2802,13 +2810,7 @@ class _Picture extends StatelessWidget {
         final bytes = snap.data;
         if (bytes == null) return waiting();
         return GestureDetector(
-          onTap: onTap ?? () => Navigator.of(context).push(PageRouteBuilder<void>(
-            opaque: false,
-            barrierColor: const Color(0xF2000000),
-            pageBuilder: (context, _, _) => _Viewer(bytes: bytes),
-            // Grown a little into place over the darkening (the barrier's own fade), not faded: cheaper to draw.
-            transitionsBuilder: (context, a, _, child) => ScaleTransition(scale: Tween(begin: 0.92, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)), child: child),
-          )),
+          onTap: onTap ?? () => unawaited(showPictureOverlay(context, bytes: bytes, title: title, name: name)),
           child: ClipRRect(
             borderRadius: radius,
             child: ConstrainedBox(
@@ -2884,32 +2886,6 @@ class _Sticker extends StatelessWidget {
           child: bytes == null ? null : Image.memory(bytes, fit: BoxFit.contain, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, filterQuality: FilterQuality.medium),
         );
       },
-    );
-  }
-}
-
-/// A picture over the whole screen; a tap anywhere closes it.
-class _Viewer extends StatelessWidget implements UsagePage {
-  const _Viewer({required this.bytes});
-  final Uint8List bytes;
-
-  /// What usage events call this page (lib/analytics).
-  @override
-  String get usagePage => 'picture';
-
-  @override
-  Widget build(BuildContext context) {
-    final pad = MediaQuery.paddingOf(context);
-    return GestureDetector(
-      onTap: () => Navigator.of(context).pop(),
-      child: Stack(children: [
-        Positioned.fill(child: InteractiveViewer(maxScale: 5, child: Center(child: Image.memory(bytes)))),
-        PositionedDirectional(
-          top: pad.top + 8,
-          end: 8,
-          child: IconTap(icon: Lucide.x, label: 'Close', color: const Color(0xFFFFFFFF), onPressed: () => Navigator.of(context).pop()),
-        ),
-      ]),
     );
   }
 }

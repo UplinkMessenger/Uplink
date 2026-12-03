@@ -1640,6 +1640,9 @@ class Sms {
   /// Asks where to save the file at [path] (as [name]) and copies it there; false where the person put the page away.
   Future<bool> saveFile(String path, String name, String mime) async => await _calls.invokeMethod<bool>('saveFile', {'path': path, 'name': name, 'mime': mime}) ?? false;
 
+  /// Puts the picture at [path] on the phone's clipboard (GMFB-92).
+  Future<bool> copyPicture(String path, String name) async => await _calls.invokeMethod<bool>('copyPicture', {'path': path, 'name': name}) ?? false;
+
   /// Shares the file at [path] with another app.
   Future<void> shareFile(String path, String name, String mime) => _calls.invokeMethod('shareFile', {'path': path, 'name': name, 'mime': mime});
 
