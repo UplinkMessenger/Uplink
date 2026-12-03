@@ -425,7 +425,7 @@ class CardKit extends AvatarFrameKit {
 }
 
 /// The candidates: fifty approaches to a profile card's frame, from the Galaxy plate's parts.
-final List<ProfileFrame> profileFrames = _profileFrames();
+final List<ProfileFrame> profileFrames = [..._profileFrames(), ..._spineStars()];
 
 List<ProfileFrame> _profileFrames() {
   const holo = PlateSig.holo, fairy = PlateSig.fairy;
@@ -756,5 +756,52 @@ List<ProfileFrame> _profileFrames() {
       k.plateIn(Rect.fromCenter(center: k.pt(0.5, 1) + Offset(0, k.r * 0.09), width: k.card.width * 0.44, height: k.r * 0.24), body: PlateBody.crescent);
       k.starsAbout(14, inner: 0.22, outer: 0.7);
     }),
+  ];
+}
+
+/// Spine mixed with Starfield (Matt, 2026-12-03: "mix spine with starfield"): the galaxy down the card's edge with the
+/// wings rising from its top, and the galaxy band and the fifth level's stars round the card.
+List<ProfileFrame> _spineStars() {
+  const holo = PlateSig.holo, fairy = PlateSig.fairy;
+  void spine(CardKit k, {double w = 0.14, PlateSig g = fairy, double h = 0.5}) {
+    k.wingsAt(g, k.pt(0, 0.02), deg: 210, h: h, tilt: 10, mirror: false);
+    k.galaxyBand(0.02, w, clip: k.only(k.rr(1), x1: 0.0));
+    k.clipTo(() => k.silverLine(k.rr(w), 0.02), x1: 0.0);
+    k.coreAt(k.pt(0, 0.02) + Offset(-k.r * w * 0.6, 0), h: 0.32);
+  }
+
+  return [
+    ProfileFrame('spine-starfield', 'Spine · Starfield', 'Spine as it was, the galaxy down the left edge and Moonfae\'s wings rising from its top, with Starfield\'s stars twinkling all round the card.', (k) {
+      spine(k);
+      k.starsAbout(20, inner: 0.18, outer: 0.75);
+    }, moonfae: true),
+    ProfileFrame('spine-starfield-band', 'Spine · Starfield Band', 'Starfield\'s galaxy band round the whole card, thickening into Spine down its left edge, the wings at its top and stars about.', (k) {
+      k.galaxyBand(0.02, 0.1);
+      spine(k, w: 0.2);
+      k.starsAbout(18, inner: 0.24, outer: 0.75);
+    }, moonfae: true),
+    ProfileFrame('spine-star-trail', 'Spine · Star Trail', 'Spine with the stars gathered along it, thick by the wings and thinning toward the foot, as if shed from them.', (k) {
+      spine(k);
+      k.starsAbout(14, area: k.only(k.edge2(0.18, 0.8), x1: 0.25, y1: 0.55), salt: 7);
+      k.starsAbout(5, area: k.only(k.edge2(0.18, 0.6), x1: 0.15, y0: 0.55), size: 0.055, salt: 9);
+      k.specksAbout(14, area: k.only(k.edge2(0.1, 0.7), x1: 0.3, y1: 0.6));
+    }, moonfae: true),
+    ProfileFrame('spine-starfield-prism', 'Spine · Starfield Prismatic', 'Spine with Prismatic\'s light wings and chrome hub, the galaxy band round the card and its stars.', (k) {
+      k.galaxyBand(0.02, 0.08);
+      spine(k, w: 0.18, g: holo);
+      k.starsAbout(18, inner: 0.22, outer: 0.75);
+    }),
+    ProfileFrame('twin-spine-starfield', 'Twin Spine · Starfield', 'The galaxy down both edges, wings rising from each top corner, stars over the head and round the sides.', (k) {
+      k.pairX(() => spine(k, h: 0.45));
+      k.galaxyBand(0.02, 0.07, clip: k.only(k.rr(1), y1: 0.0));
+      k.starsAbout(20, inner: 0.2, outer: 0.75, salt: 11);
+    }, moonfae: true),
+    ProfileFrame('spine-starfield-crown', 'Spine · Starfield Crown', 'Spine running down the left edge and along the top, the wings at the corner where they meet, a crown of stars over the card.', (k) {
+      spine(k, w: 0.16);
+      k.galaxyBand(0.02, 0.16, clip: k.only(k.rr(1), y1: 0.0));
+      k.clipTo(() => k.silverLine(k.rr(0.16), 0.02), y1: 0.0);
+      k.starsAbout(16, area: k.only(k.edge2(0.22, 0.8), y1: 0.2), salt: 13);
+      k.starsAbout(6, inner: 0.2, outer: 0.6, salt: 15, size: 0.05);
+    }, moonfae: true),
   ];
 }
