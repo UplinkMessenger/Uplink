@@ -17,6 +17,7 @@ import 'feedback_tab.dart' show FeedbackTab;
 import 'update_banner.dart' show UpdateTab, updatesOverComposer;
 import '../sms.dart' show Sms;
 import '../platform_info.dart';
+import 'text_select_gestures.dart';
 
 /// The box a message is written in, everywhere one is: a conversation of texts (lib/ui/thread.dart) and a chat on
 /// Telegram or Bluesky (lib/ui/inbox_ui.dart), so the two read and work the same (Matt, 2026-11-15: "Also use the
@@ -316,8 +317,10 @@ class _ComposerFieldState extends State<ComposerField> with WidgetsBindingObserv
                   focusNode.requestFocus();
                   _field.currentState?.requestKeyboard();
                 },
-                child: ComposerNewLine(controller: controller, child: EditableText(
+                child: ComposerNewLine(controller: controller, child: TextSelectGestures(editableKey: _field, child: EditableText(
                 key: _field,
+                // The words chosen by mouse as in any field (GMFB-99): the gestures round it take the pointer.
+                rendererIgnoresPointer: true,
                 controller: controller,
                 focusNode: focusNode,
                 style: style,
@@ -334,7 +337,7 @@ class _ComposerFieldState extends State<ComposerField> with WidgetsBindingObserv
                 onSubmitted: (_) => widget.onSubmitted(),
                 onEditingComplete: enterSends ? () {} : null,
                 textCapitalization: TextCapitalization.sentences,
-              )),
+              ))),
               ),
             ]),
           ),

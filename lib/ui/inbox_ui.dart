@@ -83,6 +83,7 @@ import '../scheduled.dart' show ScheduleTarget;
 import '../kit/picture_decode.dart';
 import '../plugins/plugin_sync.dart';
 import '../l10n/words.dart';
+import 'text_select_gestures.dart';
 
 /// The screens of the inbox of other networks (lib/inbox): a chat's row in the list, the chat itself, signing in, and
 /// the sections of Settings for each network.
@@ -2204,8 +2205,10 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                       focusNode: _focus,
                       enabled: files && _files.length < 10,
                       onImage: _pasted,
-                      child: ComposerNewLine(controller: _text, child: EditableText(
+                      child: ComposerNewLine(controller: _text, child: TextSelectGestures(editableKey: _field, child: EditableText(
                       key: _field,
+                      // Its words chosen by mouse as in any field (GMFB-99).
+                      rendererIgnoresPointer: true,
                       controller: _text,
                       focusNode: _focus,
                       style: style,
@@ -2222,7 +2225,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                       onSubmitted: (_) => _send(),
                       onEditingComplete: enterSends ? () {} : null,
                       textCapitalization: TextCapitalization.sentences,
-                    ))),
+                    )))),
                   ]),
                 ),
               ),

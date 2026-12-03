@@ -95,6 +95,7 @@ import 'paste_images.dart';
 import '../analytics/analytics.dart';
 import '../typing.dart';
 import '../store_build.dart';
+import 'text_select_gestures.dart';
 
 /// One conversation: its messages oldest at the top, newest by the composer.
 class ThreadScreen extends StatefulWidget implements UsagePage {
@@ -2104,8 +2105,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                           onImage: (path) => setState(() => _attachments.add(path)),
                           child: ComposerNewLine(
                             controller: _text,
-                            child: EditableText(
+                            child: TextSelectGestures(editableKey: _field, child: EditableText(
                           key: _field,
+                          // Its words chosen by mouse as in any field (GMFB-99): the gestures round it take the pointer.
+                          rendererIgnoresPointer: true,
                           controller: _text,
                           focusNode: _focus,
                           style: composerText,
@@ -2125,7 +2128,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                           textCapitalization: TextCapitalization.sentences,
                           selectionControls: emptyTextSelectionControls,
                           contextMenuBuilder: (context, state) => _contextMenu(context, state),
-                        ),
+                        )),
                           ),
                         ),
                         ),
