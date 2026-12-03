@@ -1830,7 +1830,6 @@
   "w3780ffd0": "Vrienden op Uplink",
   "w3d6cfccf": "{n} dagen geleden",
   "w3d82b6f8": "Iemand die de ruimtes van je kring beheert, kan hem openen",
-  "w3f7789e7": "Mix: {circles}",
   "w3fbb5810": "Iedereen anders",
   "w44a3d2e7": "Wachtend · {n}",
   "w4821fb02": "Deze uitnodiging is verlopen. Vraag {host} om een nieuwe.",
@@ -2081,5 +2080,8 @@
   "w7ebad26a": "Het melkwegnaambordje.",
   "wa8e59bda": "Voegt de kern onderaan toe.",
   "we4d5b055": "Voegt zilveren rails langs de ring toe.",
-  "wef5fc147": "Een melkwegring om je foto."
+  "wef5fc147": "Een melkwegring om je foto.",
+  "w539461e4": "Mixchat met:",
+  "wbde06ffc": "nog {n}",
+  "w11994a41": "De andere kringen in deze mix"
 }

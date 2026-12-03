@@ -159,7 +159,7 @@ List<Choice> _actions(BuildContext context, ProfileSubject who, _Ghost? g) {
   }
   final ghost = g!;
   if (ghost.me) {
-    return [Choice('Edit your profile', Lucide.pencil, () => push<void>(context, (_) => const ProfileScreen()))];
+    return [Choice('Edit your profile', Lucide.pencil, () => unawaited(openProfileEditor(context)))];
   }
   final links = ghost.buddy?.links ?? const <String, String>{};
   final phone = links['phone'];
