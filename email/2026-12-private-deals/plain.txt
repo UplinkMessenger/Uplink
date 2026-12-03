@@ -43,6 +43,12 @@ Add the Wallet plugin and send or ask for coins in a chat, from a wallet you alr
 Adding a plugin: https://satellite.im/docs/plugins/
 
 
+OUR DATA ROOM
+See it for yourself. Our own data room is shared the same way: the pitch deck, a one-pager, and how Uplink works and what it protects. Open it in your browser, sealed end to end.
+
+Open our data room: DEAL_ROOM_LINK
+
+
 WANT A WALKTHROUGH?
 Reply to this email and we'll show you the deal room, or help you set up a relay.
 
