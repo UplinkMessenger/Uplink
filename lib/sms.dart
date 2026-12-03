@@ -1,3 +1,4 @@
+import 'dm_reply.dart';
 import 'platform_info.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -109,7 +110,8 @@ class Conversation {
         id: (m['id'] as num).toInt(),
         date: DateTime.fromMillisecondsSinceEpoch((m['date'] as num).toInt()),
         people: [for (final p in (m['people'] as List? ?? const [])) Person.from(p as Map)],
-        snippet: (m['snippet'] as String?) ?? '',
+        // A reply (GMFB-93) by its answer, not the quote over it (lib/dm_reply.dart).
+        snippet: dmReplyShown((m['snippet'] as String?) ?? ''),
         unread: m['unread'] == true,
         error: m['error'] == true,
         archived: m['archived'] == true,
