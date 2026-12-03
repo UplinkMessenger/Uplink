@@ -1650,7 +1650,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         group: _group,
         top: firstOfRun,
         bottom: lastOfRun,
-        status: showStatus ? _statusText(m) : (lastOfRun ? clock(m.date) : null),
+        status: showStatus ? _statusText(m) : (lastOfRun ? messageWhen(m.date) : null),
         onLongPress: (at) => _messageMenu(m, at),
         // A picture that could not be brought down: asked for again from here (the phone's to do, not a computer's).
         onRetryDownload: m.state == 'pending_download' && Sms.can('retryDownload')
@@ -1801,7 +1801,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           onReveal: () => setState(() => _revealed.add(m.key)),
           media: media,
           under: m.state == 'sending' || m.state == 'waiting' ? const <Widget>[] : _plugins.under(context, m),
-          status: showStatus ? _statusText(m) : (lastOfRun ? clock(m.date) : null),
+          status: showStatus ? _statusText(m) : (lastOfRun ? messageWhen(m.date) : null),
           failed: failed,
           onTapFailed: failed && _canRetry(m) ? () => _retry(m) : null,
           reactions: [for (final r in reactions) r.emoji],
@@ -1868,9 +1868,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         // Typed on a computer while the phone could not be reached: it goes when the phone is back (lib/desktop).
         'waiting' => 'Waiting for your phone',
         'failed' => _notSent(m),
-        'read' => 'Read · ${clock(m.date)}',
-        'delivered' => 'Delivered · ${clock(m.date)}',
-        _ => 'Sent · ${clock(m.date)}',
+        'read' => 'Read · ${messageWhen(m.date)}',
+        'delivered' => 'Delivered · ${messageWhen(m.date)}',
+        _ => 'Sent · ${messageWhen(m.date)}',
       };
 
   Widget _composer(Tokens t) {

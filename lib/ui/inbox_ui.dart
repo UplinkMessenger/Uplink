@@ -620,7 +620,7 @@ extension on _InboxChatScreenState {
                 original: shown == null ? null : OriginalLine(view: shown),
                 media: [for (final x in m.media) InboxMediaView(network: _n, media: x, ink: c.ink)],
                 under: _linkCards(context, m.text),
-                status: failed ? 'Not sent' : (m.state == 'sending' ? 'Sending…' : (lastOfRun ? clock(m.date) : null)),
+                status: failed ? 'Not sent' : (m.state == 'sending' ? 'Sending…' : (lastOfRun ? messageWhen(m.date) : null)),
                 failed: failed,
                 faded: m.state == 'sending',
                 onLongPress: (_) => _messageMenu(m),
@@ -980,7 +980,7 @@ class _InboxBubble extends StatelessWidget {
           Padding(
             padding: EdgeInsetsDirectional.only(top: 2, start: t.space(2), end: t.space(2)),
             child: Text(
-              failed ? 'Not sent' : (m.state == 'sending' ? 'Sending…' : clock(m.date)),
+              failed ? 'Not sent' : (m.state == 'sending' ? 'Sending…' : messageWhen(m.date)),
               style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3')),
             ),
           ),

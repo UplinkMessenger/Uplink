@@ -1118,7 +1118,7 @@ class _HangoutChatState extends State<HangoutChat> {
                   if (m.sticker != null) SpaceSticker(name: m.sticker!, side: 120),
                   if (m.files.isNotEmpty) SpaceChatFiles(channel: room.channel, message: m, maxWidth: 280, ground: c.paper, ink: c.ink, rim: Border.all(color: c.shadow)),
                 ],
-                status: lastOfRun || m.edited != null ? [if (lastOfRun) clock(DateTime.fromMillisecondsSinceEpoch(m.at)), if (m.edited != null) 'edited'].join(' · ') : null,
+                status: lastOfRun || m.edited != null ? [if (lastOfRun) messageWhen(DateTime.fromMillisecondsSinceEpoch(m.at)), if (m.edited != null) 'edited'].join(' · ') : null,
                 onLongPress: (_) => _menu(m),
               )),
             );
@@ -1877,7 +1877,7 @@ class _Message extends StatelessWidget {
           if (last)
             Padding(
               padding: EdgeInsetsDirectional.only(top: 2, start: faceGap + t.space(2), end: t.space(2)),
-              child: Text(clock(DateTime.fromMillisecondsSinceEpoch(m.at)), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+              child: Text(messageWhen(DateTime.fromMillisecondsSinceEpoch(m.at)), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
             ),
         ]),
       ),

@@ -17,7 +17,7 @@ import 'package:glacier/glacier.dart';
 
 import '../kit/picture_decode.dart';
 import '../kit/settings_type.dart';
-import 'common.dart' show clock;
+import 'common.dart' show messageWhen;
 import 'cosmetics_ui.dart' show NameEffectText;
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'dialup/parts.dart' show DialupFace;
@@ -177,7 +177,7 @@ class FlatLine extends StatelessWidget {
                       // uplink next to nametags"), its middle where it was against the name.
                       if (badge != null) Baseline(baseline: 20, baselineType: TextBaseline.alphabetic, child: badge!(19)),
                       SizedBox(width: t.space(2)),
-                      Text(clock(at), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                      Text(messageWhen(at), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                     ]),
                   ),
                 ),
