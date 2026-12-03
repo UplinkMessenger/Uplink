@@ -7,7 +7,7 @@
 //     link preview is).
 //   - The real screens: shared files as the site draws them (site/index.html, #features, data-ft="files"), on its
 //     last frame (prefers-reduced-motion), at a computer's width and a phone's; and the Wallet plugin's own panel and
-//     chat cards (test/shots/wallet-panel-light.png, wallet-cards-light.png), laid on the site's starfield.
+//     chat cards (test/shots/wallet-panel-solana-light.png, wallet-cards-light.png), laid on the site's starfield.
 //
 // Run from the repository's top, with the site served at 127.0.0.1:4174 (the "site" entry of .claude/launch.json):
 //
@@ -128,10 +128,10 @@ const html = `<!doctype html><meta charset="utf-8">
 <div class="row" style="background:#222"><div id="hero"><img src="file://${ROOT}/test/shots/mac-4-conversations-dark.png"></div>
   <div id="hero-m"><img src="file://${ROOT}/test/shots/mac-4-conversations-dark.png"></div></div>
 <div class="row" style="background:#222">
-  <!-- wallet-panel-light.png is 824 x 1784 at 2x; the panel itself stands at x 27..797, y 101..1725. -->
+  <!-- wallet-panel-solana-light.png is 824 x 1784 at 2x; the panel itself stands at x 27..797, y 101..1725. -->
   <div class="wal" id="screen-wallet">
     <div class="crop" style="left:28px; top:28px; width:250px; height:${Math.round(1624 * 250 / 770)}px; border-radius:16px;">
-      <img src="${SHOTS}/wallet-panel-light.png" style="width:${(824 * 250 / 770).toFixed(1)}px; left:${(-27 * 250 / 770).toFixed(1)}px; top:${(-101 * 250 / 770).toFixed(1)}px;">
+      <img src="${SHOTS}/wallet-panel-solana-light.png" style="width:${(824 * 250 / 770).toFixed(1)}px; left:${(-27 * 250 / 770).toFixed(1)}px; top:${(-101 * 250 / 770).toFixed(1)}px;">
     </div>
     <!-- wallet-cards-light.png: the ask, the address and two payment cards stand at x 0..640, y 120..990. -->
     <div class="crop" style="left:296px; top:64px; width:212px; height:${Math.round(866 * 196 / 640) + 16}px; border-radius:14px; padding:8px;">
@@ -140,7 +140,7 @@ const html = `<!doctype html><meta charset="utf-8">
   </div>
   <div class="wal" id="screen-wallet-m">
     <div class="crop" style="left:24px; top:24px; width:286px; height:${Math.round(1624 * 286 / 770)}px; border-radius:18px;">
-      <img src="${SHOTS}/wallet-panel-light.png" style="width:${(824 * 286 / 770).toFixed(1)}px; left:${(-27 * 286 / 770).toFixed(1)}px; top:${(-101 * 286 / 770).toFixed(1)}px;">
+      <img src="${SHOTS}/wallet-panel-solana-light.png" style="width:${(824 * 286 / 770).toFixed(1)}px; left:${(-27 * 286 / 770).toFixed(1)}px; top:${(-101 * 286 / 770).toFixed(1)}px;">
     </div>
   </div>
 </div>`;
