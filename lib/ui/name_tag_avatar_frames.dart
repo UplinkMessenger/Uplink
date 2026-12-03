@@ -1082,8 +1082,7 @@ List<AvatarFrame> _avatarFrames() {
   const holo = PlateSig.holo, fairy = PlateSig.fairy;
   return [
     // ---- Rings.
-    AvatarFrame('orbit', 'Orbit', 'The Galaxy plate bent into a ring: its panel all round, its two silver rails over the top and under the foot, Prismatic\'s wings at the sides, the hub at the chin.', (k) {
-      k.wings(holo, deg: 180, dist: 0.86, h: 0.35);
+    AvatarFrame('orbit', 'Orbit', 'The Galaxy plate bent into a ring: its panel all round, its two silver rails over the top and under the foot, the hub at the chin.', (k) {
       k.band(AvShape.circle, 0.98, 1.16);
       k.nebula(1.13, 0.05, 200, 140);
       k.rails(1.1, 1.22, sweep: 96);
@@ -1790,6 +1789,231 @@ List<AvatarFrame> _secondSet() {
       k.gems(4, 1.15, from: 270, k: 0.04);
     }, moonfae: true),
     ..._wrapSet(),
+    ..._variantSet(),
+    ..._lotusLevels(),
+  ];
+}
+
+/// The Lotus frames as the Galaxy plate levels up: level 1 the galaxy panel alone, 2 its silver rail, 3 the core (the
+/// orb, or Prismatic's hub), 4 the wings, 5 the fifth level's stars; each line drawn at every level.
+List<AvatarFrame> _lotusLevels() {
+  const holo = PlateSig.holo, fairy = PlateSig.fairy;
+  final lines = <({String id, String name, bool moonfae, bool cupped, void Function(AvatarFrameKit k) wings})>[
+    (id: 'lotus', name: 'Lotus', moonfae: true, cupped: false, wings: (k) => k.wings(fairy, deg: 115, dist: 0.95, h: 0.32, tilt: 45)),
+    (
+      id: 'bloom',
+      name: 'Lotus Bloom',
+      moonfae: true,
+      cupped: false,
+      wings: (k) {
+        k.wings(fairy, deg: 120, dist: 0.95, h: 0.36, tilt: 26);
+        k.wings(fairy, deg: 105, dist: 1.0, h: 0.24, tilt: 62);
+      },
+    ),
+    (
+      id: 'bloom-prism',
+      name: 'Lotus Bloom Prismatic',
+      moonfae: false,
+      cupped: false,
+      wings: (k) {
+        k.wings(holo, deg: 120, dist: 0.95, h: 0.34, tilt: 26);
+        k.wings(holo, deg: 105, dist: 1.0, h: 0.22, tilt: 62);
+      },
+    ),
+    (
+      id: 'cupped',
+      name: 'Lotus Cupped',
+      moonfae: true,
+      cupped: true,
+      wings: (k) {
+        for (final m in [false, true]) {
+          void one() {
+            k.bentLobe(from: 96, sweep: 78, width: 0.3);
+            k.bentLobe(from: 100, sweep: 44, rIn: 1.06, width: 0.18, phase: 0.3);
+          }
+          m ? k.mirrored(one) : one();
+        }
+      },
+    ),
+  ];
+  const steps = [
+    'the galaxy panel alone, a cradle under the chin',
+    'the plate\'s silver rail clamped along the cradle',
+    'the core set at its middle',
+    'the wings opening from under the chin',
+    'the fifth level\'s stars twinkling over the head',
+  ];
+  return [
+    for (final l in lines)
+      for (var lv = 1; lv <= 5; lv++)
+        AvatarFrame('lotus-lv-${l.id}-$lv', '${l.name} · Level $lv', '${l.name} at level $lv of 5: ${lv == 1 ? steps[0] : 'as level ${lv - 1}, with ${steps[lv - 1]}'}.', (k) {
+          if (lv >= 4) l.wings(k);
+          final outer = l.cupped ? 1.1 : 1.13;
+          if (l.cupped) {
+            k.arc(0.99, outer, 40, 100, bevel: 6);
+          } else {
+            k.arc(0.99, outer, 30, 120, bevel: 7);
+          }
+          k.nebula(outer - 0.03, 0.035, l.cupped ? 45 : 36, l.cupped ? 90 : 108);
+          if (lv >= 2) k.rail(outer, outer + 0.05, 56, 68, bevel: 3);
+          if (lv >= 3) l.moonfae ? k.orb(deg: 90, dist: 1.1, h: 0.3) : k.hub(deg: 90, dist: 1.09, h: 0.26);
+          if (lv >= 5) {
+            k.stars(7, 1.12, 1.41, from: 195, sweep: 150, salt: 40 + l.id.length);
+            if (l.moonfae) k.specks(10, 1.05, 1.4, from: 190, sweep: 160);
+          }
+        }, moonfae: l.moonfae),
+  ];
+}
+
+/// Six takes each on the three kept: Orbit, Lotus and Folded Halo.
+List<AvatarFrame> _variantSet() {
+  const holo = PlateSig.holo, fairy = PlateSig.fairy;
+  Path ringBand(AvatarFrameKit k, double inner, double outer) => k.ring(k.circle(outer), k.circle(inner));
+  void folded(AvatarFrameKit k, {double from = 262, double sweep = -140, double rIn = 1.03, double rOut = 1.38}) {
+    k.bentWing(from: from, sweep: sweep, rIn: rIn, rOut: rOut);
+    k.mirrored(() => k.bentWing(from: from, sweep: sweep, rIn: rIn, rOut: rOut, phase: 0.04));
+  }
+
+  return [
+    // ---- Orbit.
+    AvatarFrame('orbit-crown', 'Orbit · Crown', 'Orbit turned on its side: the rails at the left and right, the hub at the crown, stars rising off it.', (k) {
+      k.band(AvShape.circle, 0.98, 1.16);
+      k.nebula(1.13, 0.05, 20, 140);
+      k.rails(1.1, 1.22, sweep: 96, turn: 90);
+      k.hub(deg: 270, dist: 1.1, h: 0.3);
+      k.stars(7, 1.2, 1.4, from: 200, sweep: 140, salt: 31);
+    }),
+    AvatarFrame('orbit-slim', 'Orbit · Slim', 'A finer Orbit: a thin galaxy band, slim rails, a hub at the crown and the chin.', (k) {
+      k.band(AvShape.circle, 0.98, 1.07);
+      k.nebula(1.05, 0.03, 200, 140);
+      k.rails(1.05, 1.12, sweep: 110);
+      k.hub(deg: 90, dist: 1.04, h: 0.22);
+      k.hub(deg: 270, dist: 1.04, h: 0.22);
+    }),
+    AvatarFrame('orbit-deep', 'Orbit · Deep', 'Orbit made deep: a wide galaxy band with the nebula burning along its inner edge, long rails and a large hub.', (k) {
+      k.band(AvShape.circle, 0.98, 1.28);
+      k.nebula(1.03, 0.06, 0, 360);
+      k.rails(1.22, 1.34, sweep: 130);
+      k.hub(deg: 90, dist: 1.2, h: 0.34);
+      k.stars(6, 1.08, 1.24, salt: 32, size: 0.05);
+    }),
+    AvatarFrame('orbit-quarters', 'Orbit · Quarters', 'Orbit held by four short rails at the quarters, gems between them, the hub at the chin.', (k) {
+      k.band(AvShape.circle, 0.98, 1.16);
+      k.nebula(1.13, 0.05, 200, 140);
+      for (final d in [270.0, 0.0, 90.0, 180.0]) {
+        k.rail(1.1, 1.22, d - 22, 44, bevel: 4);
+      }
+      k.gems(4, 1.16, from: 315, k: 0.03);
+      k.hub(deg: 90, dist: 1.1, h: 0.28);
+    }),
+    AvatarFrame('orbit-turning', 'Orbit · Turning', 'Orbit\'s rails turning slowly round the band, the hub riding with the lower one.', (k) {
+      final s = k.spin(1);
+      k.band(AvShape.circle, 0.98, 1.16);
+      k.nebula(1.13, 0.05, 0, 360);
+      k.rails(1.1, 1.22, sweep: 96, turn: s);
+      k.hub(deg: 90 + s, dist: 1.1, h: 0.28);
+    }),
+    AvatarFrame('orbit-five', 'Orbit · Level Five', 'Orbit at the plate\'s fifth level: the nebula all round, the rails and hub, and stars twinkling right round it.', (k) {
+      k.halo(1.16, w: 0.06, strength: 0.4);
+      k.band(AvShape.circle, 0.98, 1.16);
+      k.nebula(1.13, 0.05, 0, 360);
+      k.rails(1.1, 1.22, sweep: 96);
+      k.hub(deg: 90, dist: 1.1, h: 0.3);
+      k.stars(14, 1.2, 1.41, salt: 33);
+    }),
+    // ---- Lotus.
+    AvatarFrame('lotus-ring', 'Lotus · Ring', 'Lotus on a whole slim galaxy ring, the petals under the chin and the nebula over the head.', (k) {
+      k.wings(fairy, deg: 115, dist: 0.95, h: 0.32, tilt: 45);
+      k.band(AvShape.circle, 0.98, 1.06);
+      k.nebula(1.04, 0.04, 200, 140);
+      k.orb(deg: 90, dist: 1.12, h: 0.3);
+      k.specks(12, 1.08, 1.4, from: 190, sweep: 160);
+    }, moonfae: true),
+    AvatarFrame('lotus-bloom', 'Lotus · Bloom', 'Lotus in fuller bloom: a large pair of petals spread wide and a small pair standing inside them.', (k) {
+      k.wings(fairy, deg: 120, dist: 0.95, h: 0.36, tilt: 26);
+      k.wings(fairy, deg: 105, dist: 1.0, h: 0.24, tilt: 62);
+      k.arc(0.99, 1.08, 30, 120, bevel: 6);
+      k.orb(deg: 90, dist: 1.14, h: 0.3);
+      k.specks(14, 1.05, 1.4, from: 190, sweep: 160);
+    }, moonfae: true),
+    AvatarFrame('lotus-bloom-prism', 'Lotus · Bloom Prismatic', 'Lotus · Bloom with Prismatic\'s hex-netted wings: a large pair spread wide and a small pair standing inside them, the hub at their heart.', (k) {
+      k.wings(holo, deg: 120, dist: 0.95, h: 0.34, tilt: 26);
+      k.wings(holo, deg: 105, dist: 1.0, h: 0.22, tilt: 62);
+      k.arc(0.99, 1.08, 30, 120, bevel: 6);
+      k.hub(deg: 90, dist: 1.12, h: 0.26);
+      k.stars(6, 1.1, 1.4, from: 200, sweep: 140, salt: 36);
+    }),
+    AvatarFrame('lotus-rails', 'Lotus · Silver', 'Lotus on silver: the plate\'s rail as the cradle under the chin, the nebula along it, filigree curling off its ends.', (k) {
+      k.wings(fairy, deg: 115, dist: 0.95, h: 0.32, tilt: 45);
+      k.rail(1.0, 1.1, 35, 110);
+      k.nebula(1.13, 0.04, 35, 110);
+      k.filigree(1.16, 40, 100, leaf: false, curl: 0.08);
+      k.orb(deg: 90, dist: 1.14, h: 0.3);
+      k.specks(10, 1.05, 1.4, from: 200, sweep: 140);
+    }, moonfae: true),
+    AvatarFrame('lotus-crown', 'Lotus · Crown', 'Lotus turned over: the petals opening above the head as a crown, the arc of galaxy over the brow, the orb at its peak.', (k) {
+      k.wings(fairy, deg: 242, dist: 0.9, h: 0.29, tilt: -38);
+      k.arc(0.99, 1.08, 210, 120, bevel: 6);
+      k.orb(deg: 270, dist: 1.14, h: 0.3);
+      k.specks(12, 1.05, 1.4, from: 20, sweep: 140);
+    }, moonfae: true),
+    AvatarFrame('lotus-bent', 'Lotus · Cupped', 'Lotus with its petals bent along the ring, cupping the chin as they rise up the sides, an inner pair under them.', (k) {
+      k.arc(0.99, 1.06, 40, 100, bevel: 5);
+      for (final m in [false, true]) {
+        void one() {
+          k.bentLobe(from: 96, sweep: 78, width: 0.3);
+          k.bentLobe(from: 100, sweep: 44, rIn: 1.06, width: 0.18, phase: 0.3);
+        }
+        m ? k.mirrored(one) : one();
+      }
+      k.orb(deg: 90, dist: 1.1, h: 0.3);
+      k.specks(12, 1.05, 1.4, from: 190, sweep: 160);
+    }, moonfae: true),
+    AvatarFrame('lotus-prism', 'Lotus · Prismatic', 'Lotus in Prismatic\'s colours: its hex-netted wings opening from under the chin, the hub at their heart.', (k) {
+      k.wings(holo, deg: 115, dist: 0.95, h: 0.3, tilt: 45);
+      k.arc(0.99, 1.08, 30, 120, bevel: 6);
+      k.hub(deg: 90, dist: 1.12, h: 0.26);
+      k.stars(6, 1.1, 1.4, from: 200, sweep: 140, salt: 34);
+    }),
+    // ---- Folded Halo.
+    AvatarFrame('halo-short', 'Folded Halo · Short', 'Folded Halo with shorter wings ending at the ears, the plate\'s rail cradling the chin under them.', (k) {
+      k.band(AvShape.circle, 0.98, 1.06);
+      folded(k, sweep: -95, rOut: 1.34);
+      k.rail(1.04, 1.14, 45, 90);
+      k.hub(deg: 270, dist: 1.07, h: 0.26);
+    }),
+    AvatarFrame('halo-long', 'Folded Halo · Closed', 'Folded Halo with its wings reaching all the way round to meet under the chin, a hub at the crown and the chin.', (k) {
+      k.band(AvShape.circle, 0.98, 1.06);
+      folded(k, sweep: -168, rOut: 1.36);
+      k.hub(deg: 270, dist: 1.07, h: 0.26);
+      k.hub(deg: 90, dist: 1.07, h: 0.2);
+    }),
+    AvatarFrame('halo-double', 'Folded Halo · Layered', 'Folded Halo twice over: a long pair of wings and a shorter pair laid on them, as feathers on a folded wing.', (k) {
+      k.band(AvShape.circle, 0.98, 1.06);
+      folded(k, sweep: -145, rOut: 1.4);
+      folded(k, from: 264, sweep: -85, rIn: 1.04, rOut: 1.24);
+      k.hub(deg: 270, dist: 1.07, h: 0.26);
+    }),
+    AvatarFrame('halo-hex', 'Folded Halo · Scan', 'Folded Halo with Prismatic\'s hex light sweeping over the wings and the ring together, round and round.', (k) {
+      k.band(AvShape.circle, 0.98, 1.08);
+      folded(k);
+      k.hexSweep(ringBand(k, 0.98, 1.42), width: 80, faint: 0);
+      k.hub(deg: 270, dist: 1.07, h: 0.26);
+    }),
+    AvatarFrame('halo-banded', 'Folded Halo · Banded', 'Folded Halo over a deeper galaxy band with the nebula along it and a rail under the chin.', (k) {
+      k.band(AvShape.circle, 0.98, 1.14);
+      k.nebula(1.11, 0.05, 30, 120);
+      k.rail(1.1, 1.2, 50, 80);
+      folded(k, rIn: 1.1, rOut: 1.41, sweep: -130);
+      k.hub(deg: 270, dist: 1.1, h: 0.28);
+    }),
+    AvatarFrame('halo-stars', 'Folded Halo · Starlit', 'A slimmer Folded Halo, its wings close about the face, the fifth level\'s stars over the head and a glow round the ring.', (k) {
+      k.halo(1.06, w: 0.06, strength: 0.5);
+      k.band(AvShape.circle, 0.98, 1.05);
+      folded(k, rIn: 1.02, rOut: 1.26, sweep: -135);
+      k.hub(deg: 270, dist: 1.05, h: 0.22);
+      k.stars(9, 1.28, 1.41, from: 200, sweep: 140, salt: 35);
+    }),
   ];
 }
 

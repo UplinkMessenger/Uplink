@@ -57,6 +57,11 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .keep { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--raise); color: var(--muted); display: grid; place-items: center; cursor: pointer; padding: 0; }
 .keep svg { width: 16px; height: 16px; }
 .keep[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.ladder { margin-top: 22px; }
+.ladder h3 { margin: 0 0 10px; font-family: var(--display); font-style: italic; font-weight: 700; text-transform: uppercase; font-size: 20px; letter-spacing: 0.02em; }
+.ladder .steps { display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 4px; }
+.ladder .card .approach { display: none; }
+.lv { font: 700 11px/1 var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
 .empty { color: var(--muted); padding: 40px 0; text-align: center; }
 .note { color: var(--muted); font-size: 13px; margin-top: 10px; }
 dialog { border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink); padding: 0; width: min(880px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
@@ -83,7 +88,7 @@ dialog::backdrop { background: rgba(5, 4, 10, 0.7); }
 <div class="wrap">
   <header>
     <h1><span>Galaxy</span> Avatar Frames</h1>
-    <p class="lede">A hundred and two frames for a face, each built from the Galaxy nameplate's own parts: its galaxy panel, Prismatic's hex wings and chrome hub, Moonfae's fairy wings and orb, the silver rails, the Uplink frame's nebula highlights, Filigree's scrollwork and the stars of level five. Every picture is the app drawing it, looping as it would. Press the star to keep the ones worth taking further.</p>
+    <p class="lede">A hundred and forty-one frames for a face, each built from the Galaxy nameplate's own parts: its galaxy panel, Prismatic's hex wings and chrome hub, Moonfae's fairy wings and orb, the silver rails, the Uplink frame's nebula highlights, Filigree's scrollwork and the stars of level five. Every picture is the app drawing it, looping as it would. Press the star to keep the ones worth taking further.</p>
   </header>
   <div class="bar" role="toolbar" aria-label="Filter the frames">
     <div class="chips" id="filters">
@@ -91,6 +96,8 @@ dialog::backdrop { background: rgba(5, 4, 10, 0.7); }
       <button class="chip" id="f-kept" data-f="kept" aria-pressed="false">Kept</button>
       <button class="chip" id="f-new" data-f="new" aria-pressed="false">Second 40</button>
       <button class="chip" id="f-wrap" data-f="wrap" aria-pressed="false">Bent wings &amp; hex light</button>
+      <button class="chip" id="f-var" data-f="var" aria-pressed="false">Variations</button>
+      <button class="chip" id="f-levels" data-f="levels" aria-pressed="false">Lotus levels</button>
       <button class="chip" id="f-prismatic" data-f="Prismatic" aria-pressed="false">Prismatic</button>
       <button class="chip" id="f-moonfae" data-f="Moonfae" aria-pressed="false">Moonfae</button>
     </div>
@@ -143,7 +150,9 @@ dialog::backdrop { background: rgba(5, 4, 10, 0.7); }
     return frames.filter(function (f) {
       if (filter === 'kept') return !!kept[f.id];
       if (filter === 'new') { var i = frames.indexOf(f); return i >= 50 && i < 90; }
-      if (filter === 'wrap') return frames.indexOf(f) >= 90;
+      if (filter === 'wrap') { var j = frames.indexOf(f); return j >= 90 && j < 102; }
+      if (filter === 'var') { var m = frames.indexOf(f); return m >= 102 && m < 121; }
+      if (filter === 'levels') return /^lotus-lv-/.test(f.id);
       if (filter === 'all') return true;
       return f.wings === filter;
     });
@@ -159,12 +168,40 @@ dialog::backdrop { background: rgba(5, 4, 10, 0.7); }
       e.textContent = filter === 'kept' ? 'No frames kept yet. Press a star to keep one.' : 'No frames here.';
       grid.appendChild(e);
     }
-    list.forEach(function (f) {
+    if (filter === 'levels') {
+      grid.style.display = 'block';
+      var groups = [];
+      list.forEach(function (f) {
+        var m = /^lotus-lv-(.+)-(\d)$/.exec(f.id);
+        var g = groups.length && groups[groups.length - 1].key === m[1] ? groups[groups.length - 1] : null;
+        if (!g) { g = { key: m[1], title: f.name.replace(/ · Level \d$/, ''), items: [] }; groups.push(g); }
+        g.items.push(f);
+      });
+      groups.forEach(function (g) {
+        var sec = document.createElement('section');
+        sec.className = 'ladder';
+        var h = document.createElement('h3');
+        h.textContent = g.title;
+        var steps = document.createElement('div');
+        steps.className = 'steps';
+        g.items.forEach(function (f) { steps.appendChild(card(f, ground, 'Level ' + f.id.slice(-1))); });
+        sec.appendChild(h); sec.appendChild(steps);
+        grid.appendChild(sec);
+      });
+    } else {
+      grid.style.display = '';
+      list.forEach(function (f) { grid.appendChild(card(f, ground)); });
+    }
+    var n = Object.keys(kept).filter(function (k) { return kept[k]; }).length;
+    count.textContent = list.length + ' of ' + frames.length + ' frames · ' + n + ' kept';
+  }
+
+  function card(f, ground, level) {
       var i = frames.indexOf(f);
-      var card = document.createElement('article');
-      card.className = 'card' + (kept[f.id] ? ' kept' : '');
-      card.tabIndex = 0;
-      card.setAttribute('aria-label', f.name);
+      var el = document.createElement('article');
+      el.className = 'card' + (kept[f.id] ? ' kept' : '');
+      el.tabIndex = 0;
+      el.setAttribute('aria-label', f.name);
       var pic = document.createElement('div');
       pic.className = 'pic';
       var img = document.createElement('img');
@@ -189,6 +226,7 @@ dialog::backdrop { background: rgba(5, 4, 10, 0.7); }
       keep.setAttribute('aria-label', (kept[f.id] ? 'Kept: ' : 'Keep ') + f.name);
       keep.innerHTML = star;
       keep.addEventListener('click', function (ev) { ev.stopPropagation(); toggle(f.id); });
+      if (level) name.textContent = level;
       row.appendChild(no); row.appendChild(name); row.appendChild(keep);
       var tag = document.createElement('span');
       tag.className = 'tag';
@@ -197,13 +235,10 @@ dialog::backdrop { background: rgba(5, 4, 10, 0.7); }
       ap.className = 'approach';
       ap.textContent = f.approach;
       meta.appendChild(row); meta.appendChild(tag); meta.appendChild(ap);
-      card.appendChild(pic); card.appendChild(meta);
-      card.addEventListener('click', function () { show(i); });
-      card.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); show(i); } });
-      grid.appendChild(card);
-    });
-    var n = Object.keys(kept).filter(function (k) { return kept[k]; }).length;
-    count.textContent = list.length + ' of ' + frames.length + ' frames · ' + n + ' kept';
+      el.appendChild(pic); el.appendChild(meta);
+      el.addEventListener('click', function () { show(i); });
+      el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); show(i); } });
+      return el;
   }
 
   function toggle(id) {
