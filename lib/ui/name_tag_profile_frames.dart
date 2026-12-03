@@ -86,6 +86,14 @@ class CardKit extends AvatarFrameKit {
     c.restore();
   }
 
+  /// Draws [draw] everywhere but over the card: for what lies over the frame's parts yet behind the card.
+  void outsideCard(void Function() draw) {
+    c.save();
+    c.clipPath(Path.combine(PathOperation.difference, Path()..addRect(card.inflate(card.width * 4)), rr()));
+    draw();
+    c.restore();
+  }
+
   /// Draws [draw] as it is and mirrored top to bottom across the card.
   void pairY(void Function() draw) {
     draw();
@@ -893,13 +901,40 @@ ProfileFrame starSpine(int level, {required bool moonfae}) {
   final id = 'star-spine-$lv-${moonfae ? 'moonfae' : 'prismatic'}';
   return _starSpineMade[id] ??= ProfileFrame(id, 'Star Spine · Level $lv', 'Spine · Starfield at level $lv of $starSpineTop.', (k) {
     const w = 0.18;
-    if (lv >= 4) k.wingsAt(moonfae ? PlateSig.fairy : PlateSig.holo, k.pt(0, 0.02), deg: 210, h: 0.5, tilt: 10, mirror: false);
     if (lv >= 2) k.galaxyBand(0.02, 0.08);
-    k.galaxyBand(0.02, w, clip: k.only(k.rr(1), x1: 0.0));
-    k.clipTo(() => k.silverLine(k.rr(w), 0.02), x1: 0.0);
+    // The spine: straight down the card's left edge from the band's top, its ends cut on a slant, stopping a third of
+    // the card short of its foot (Matt, 2026-12-03: "make the top and bottom of the spine angular instead of rounded
+    // and make it stop short of the bottom by 33%"); it was the band round the card's corners, ending at its foot.
+    final spine = starSpineShape(k.card, k.r, w: w);
+    k.panel(spine.body);
+    k.silverLine(spine.edge, 0.02);
+    // The wings over the spine and under the core (Matt: "the wings should be behind the hexagon not the spine"); still
+    // behind the card itself.
+    if (lv >= 4) k.outsideCard(() => k.wingsAt(moonfae ? PlateSig.fairy : PlateSig.holo, k.pt(0, 0.02), deg: 210, h: 0.5, tilt: 10, mirror: false, back: false));
     if (lv >= 3) k.coreAt(k.pt(0, 0.02) + Offset(-k.r * w * 0.6, 0), h: 0.32);
     if (lv >= 5) k.starsAbout(18, inner: 0.22, outer: 0.75);
   }, moonfae: moonfae);
+}
+
+/// The Star Spine's spine beside [card], in a frame's unit [r]: its galaxy [body] from the band's top (0.08 units over
+/// the card) down to two thirds of the card's height, [w] units out from the card's edge, both outer corners cut off
+/// at 45°; and its outer [edge], for the silver line.
+({Path body, Path edge}) starSpineShape(Rect card, double r, {double w = 0.18}) {
+  final inner = card.left - 0.02 * r, outer = card.left - w * r;
+  final top = card.top - 0.08 * r, foot = card.top + card.height * 0.67;
+  final cut = inner - outer;
+  final body = Path()
+    ..moveTo(inner, top)
+    ..lineTo(outer, top + cut)
+    ..lineTo(outer, foot - cut)
+    ..lineTo(inner, foot)
+    ..close();
+  final edge = Path()
+    ..moveTo(inner, top)
+    ..lineTo(outer, top + cut)
+    ..lineTo(outer, foot - cut)
+    ..lineTo(inner, foot);
+  return (body: body, edge: edge);
 }
 
 /// The coded profile frame [id] names round a card filling this widget, drawn [behind] it or over it, out past its
