@@ -805,3 +805,114 @@ List<ProfileFrame> _spineStars() {
     }, moonfae: true),
   ];
 }
+
+// The Star Spine profile frame (Matt, 2026-12-03: "Let's go with version 54 and add it to the profile frames", then
+// "commit and release it for the same prices as the others"): Spine · Starfield Prismatic round the profile card, sold
+// as a frame like the Galaxy plate and the Lotus, 5,000 Stardust and then 1,000, 2,000, 3,000 and 5,000 a level
+// (lib/me/cosmetics.dart, the catalog's `star-spine`). It climbs as they do: the galaxy down the card's left edge,
+// then the galaxy band round the whole card, then the core at the spine's top (Prismatic's hub or Moonfae's orb, the
+// wings chosen from here), then the wings rising from it, then the stars. Worn as 'star-spine-<level>-<wings>'.
+
+/// How many levels the Star Spine frame has.
+const starSpineTop = 5;
+
+final _starSpineShape = RegExp(r'^star-spine-([1-5])-(prismatic|moonfae)$');
+final _starSpineMade = <String, ProfileFrame>{};
+
+/// The Star Spine frame [worn] names; its top level with Prismatic's wings for plain 'star-spine' or anything else.
+ProfileFrame starSpineOf(String worn) {
+  final m = _starSpineShape.firstMatch(worn);
+  return starSpine(m == null ? starSpineTop : int.parse(m.group(1)!), moonfae: m?.group(2) == 'moonfae');
+}
+
+/// The Star Spine frame at [level] with Moonfae's wings or Prismatic's, made once and kept.
+ProfileFrame starSpine(int level, {required bool moonfae}) {
+  final lv = level.clamp(1, starSpineTop);
+  final id = 'star-spine-$lv-${moonfae ? 'moonfae' : 'prismatic'}';
+  return _starSpineMade[id] ??= ProfileFrame(id, 'Star Spine · Level $lv', 'Spine · Starfield at level $lv of $starSpineTop.', (k) {
+    const w = 0.18;
+    if (lv >= 4) k.wingsAt(moonfae ? PlateSig.fairy : PlateSig.holo, k.pt(0, 0.02), deg: 210, h: 0.5, tilt: 10, mirror: false);
+    if (lv >= 2) k.galaxyBand(0.02, 0.08);
+    k.galaxyBand(0.02, w, clip: k.only(k.rr(1), x1: 0.0));
+    k.clipTo(() => k.silverLine(k.rr(w), 0.02), x1: 0.0);
+    if (lv >= 3) k.coreAt(k.pt(0, 0.02) + Offset(-k.r * w * 0.6, 0), h: 0.32);
+    if (lv >= 5) k.starsAbout(18, inner: 0.22, outer: 0.75);
+  }, moonfae: moonfae);
+}
+
+/// The coded profile frame [id] names round a card filling this widget, drawn [behind] it or over it, out past its
+/// edges: a CardFrame lays one of each, the card between them. It plays on the app's clock where motion is welcome.
+class CodedCardFrame extends StatefulWidget {
+  const CodedCardFrame({super.key, required this.id, required this.behind});
+  final String id;
+  final bool behind;
+
+  @override
+  State<CodedCardFrame> createState() => _CodedCardFrameState();
+}
+
+class _CodedCardFrameState extends State<CodedCardFrame> {
+  ui.FragmentShader? _shader;
+  bool _moving = false, _attached = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _PlateProgram.changed.addListener(_loaded);
+    _loaded();
+  }
+
+  void _loaded() {
+    if (_shader != null) return;
+    final p = _PlateProgram.program;
+    if (p == null) return;
+    _shader = p.fragmentShader();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _moving = NameTag.debugTime == null && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) && !context.tokens.reducedMotion;
+    if (_moving && !_attached) {
+      IonClock.instance.attach();
+      _attached = true;
+    } else if (!_moving && _attached) {
+      IonClock.instance.detach();
+      _attached = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _PlateProgram.changed.removeListener(_loaded);
+    if (_attached) IonClock.instance.detach();
+    _shader?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: CustomPaint(painter: _CardFramePainter(starSpineOf(widget.id), behind: widget.behind, shader: _shader, moving: _moving)),
+      );
+}
+
+/// [ProfileFramePainter] round a card the canvas's own size, on the app's clock.
+class _CardFramePainter extends CustomPainter {
+  _CardFramePainter(this.frame, {required this.behind, required this.shader, required this.moving})
+      : super(repaint: moving ? IonClock.instance : (NameTag.debugTime != null ? NameTag.debugTicks : null));
+  final ProfileFrame frame;
+  final bool behind, moving;
+  final ui.FragmentShader? shader;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = NameTag.debugTime ?? (moving ? IonClock.instance.seconds % plateLoop : null);
+    final card = Offset.zero & size;
+    final shim = AvatarFrame(frame.id, frame.name, frame.approach, (_) {}, moonfae: frame.moonfae);
+    frame.draw(CardKit._(canvas, card, math.min(card.width, 420) * 0.32, t, behind, shader, shim, corner: math.min(card.width * 0.07, 22)));
+  }
+
+  @override
+  bool shouldRepaint(_CardFramePainter old) => old.frame != frame || old.behind != behind || old.shader != shader || old.moving != moving || NameTag.debugTime != null;
+}
