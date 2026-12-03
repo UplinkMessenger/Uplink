@@ -181,6 +181,38 @@ const jpeg = { type: 'jpeg', quality: 90 };
     // The first card, open as the page loads; where nothing may move, its stage shows its last frame.
     if (!(await card.evaluate((el) => el.classList.contains('is-open')))) await card.locator('.ft-tab').click();
     await p.waitForTimeout(1500);
+    // The site's card shows a book club's folder; this email is for people who send decks, so the same screen holds a
+    // data room's files (the page itself is left as it is: only this picture says them).
+    await card.evaluate((el) => {
+      const rows = [
+        { name: 'Pitch deck.pdf', hint: '18.6 MB · You', icon: 'file-text' },
+        { name: 'Data room', hint: '14 files', icon: 'folder' },
+        { name: 'Metrics Q3 2026.xlsx', hint: '84 KB · Maya', icon: 'file' },
+        { name: 'Cap table.pdf', hint: '212 KB · Jo', icon: 'file-text' },
+      ];
+      el.querySelectorAll('.fd-files .fd-file').forEach((f, i) => {
+        const r = rows[i];
+        if (!r) return;
+        f.querySelector('.fd-file__name').textContent = r.name;
+        f.querySelector('.fd-file__hint').textContent = r.hint;
+        f.querySelector('.gm-tile use').setAttribute('href', '/mock/icons.svg#' + r.icon);
+      });
+      // A fifth, where the screen has room for it (a phone's): the model behind the deck.
+      const last = el.querySelectorAll('.fd-files .fd-file')[3];
+      const more = last.cloneNode(true);
+      more.dataset.hue = 'purple';
+      more.querySelector('.fd-file__name').textContent = 'Financial model.xlsx';
+      more.querySelector('.fd-file__hint').textContent = '1.4 MB · You';
+      more.querySelector('.gm-tile use').setAttribute('href', '/mock/icons.svg#file');
+      last.after(more);
+      if (more.getBoundingClientRect().bottom > el.querySelector('.fd-foot').getBoundingClientRect().top - 4) more.remove();
+      el.querySelector('.fd-bar__text small').textContent = 'Seed round';
+      const drag = el.querySelector('.fd-drag span:last-child');
+      if (drag) drag.innerHTML = 'Pitch deck.pdf<small>18.6 MB</small>';
+      const toast = el.querySelector('.fd-toast');
+      if (toast) toast.textContent = 'In Shared, for everyone in Seed round';
+    });
+    await p.waitForTimeout(200);
     await card.locator('.ft-stage').screenshot({ path: `${OUT}/${name}.jpg`, ...jpeg });
   };
   page = await visit(1280, false); await files(page, 'screen-files');
