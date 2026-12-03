@@ -76,6 +76,7 @@ import 'thread.dart';
 import '../keys.dart';
 import '../inbox/inbox.dart';
 import '../l10n/words.dart';
+import '../store_build.dart';
 
 /// The app's one frame, on the phone and on a computer alike (Matt, 2026-11-14: "Unify the UI experience to match on
 /// desktop and mac as well the desktop app should get all featues its missing from mobile and thr mobile app should
@@ -1391,7 +1392,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
           Choice('Join a circle by link', Lucide.link2, _joinByLink),
           // A Discord server's voice channels as a group of spaces (lib/ui/space_groups_ui.dart): voice, so not in a
           // browser, which has no calls yet (Sms.callsHere).
-          if (Sms.callsHere) Choice('Add a Discord server', Lucide.link, () => show(const AddDiscordScreen(key: ValueKey('add-discord')), showing: 'new')),
+          // Not in the App Store build (lib/store_build.dart): it carries Discord people's voices and words to people outside
+          // Discord, which Discord's rules for bots ask more of than this build says.
+          if (Sms.callsHere && !StoreBuild.on) Choice('Add a Discord server', Lucide.link, () => show(const AddDiscordScreen(key: ValueKey('add-discord')), showing: 'new')),
         ]);
       case 'contacts':
         contacts();
