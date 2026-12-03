@@ -916,3 +916,101 @@ class _CardFramePainter extends CustomPainter {
   @override
   bool shouldRepaint(_CardFramePainter old) => old.frame != frame || old.behind != behind || old.shader != shader || old.moving != moving || NameTag.debugTime != null;
 }
+
+// The Orbit set (Matt, 2026-12-03: "In each of the versions we also have an orbit, i'd like you to pull those out into
+// a sheet and theorycraft a nameplate to match, i'd like to prepare them for listing at half the price of the current
+// galaxy / wing frames"): nameplates to go with the Orbit avatar frames, each the Galaxy plate with no wings, a fine
+// silver orbit circling it and its core riding the orbit, and both pieces as five levels, for the tool page
+// tool/orbit_set. A plate here is drawn with [CardKit] round the plate's own rect in place of a card's.
+
+/// Nameplates to match each Orbit avatar frame: the frame's id it goes with, and the plate.
+final List<(String, ProfileFrame)> orbitPlates = _orbitPlates();
+
+List<(String, ProfileFrame)> _orbitPlates() {
+  void plate(CardKit k, {bool rails = true}) => k.plateIn(k.card, rails: rails);
+  double rx(CardKit k, [double f = 1.12]) => k.card.width / 2 * f / k.r;
+  double ry(CardKit k, [double f = 1.0]) => k.card.height * 0.95 * f / k.r;
+  return [
+    ('orbit', ProfileFrame('orbit-plate', 'Orbit Plate', 'The Galaxy plate with its rails, a silver orbit circling it and the hub riding round, the hub again at its end, a few stars over it.', (k) {
+      k.orbit(rx(k), ry(k), turn: -6, h: 0.22);
+      plate(k);
+      k.hubAt(k.pt(1, 0.5), h: 0.3);
+      k.starsAbout(5, area: k.only(k.edge2(0.1, 0.6), y1: 0.0), size: 0.06);
+    })),
+    ('orbit-crown', ProfileFrame('orbit-plate-crown', 'Orbit Plate · Crown', 'The hub set at the middle of the plate\'s top, the orbit tipped the other way, stars rising off it.', (k) {
+      k.orbit(rx(k), ry(k), turn: 6, h: 0.2, phase: 180);
+      plate(k);
+      k.hubAt(k.pt(0.5, 0), h: 0.3);
+      k.starsAbout(7, area: k.only(k.edge2(0.15, 0.7), x0: 0.25, x1: 0.75, y1: 0.0), size: 0.06, salt: 31);
+    })),
+    ('orbit-slim', ProfileFrame('orbit-plate-slim', 'Orbit Plate · Slim', 'A finer plate and a finer orbit with no glow, a small hub at each end.', (k) {
+      k.orbit(rx(k), ry(k, 0.8), turn: -4, h: 0.16, nebulaLine: false);
+      k.plateIn(Rect.fromCenter(center: k.o, width: k.card.width, height: k.card.height * 0.72));
+      k.hubAt(k.pt(0, 0.5), h: 0.22);
+      k.hubAt(k.pt(1, 0.5), h: 0.22);
+    })),
+    ('orbit-deep', ProfileFrame('orbit-plate-deep', 'Orbit Plate · Deep', 'A deep plate with the nebula glowing under it, a wide orbit and a large hub.', (k) {
+      k.aura(0.12, strength: 0.4);
+      k.orbit(rx(k, 1.2), ry(k, 1.15), turn: -8, h: 0.26);
+      plate(k);
+      k.hubAt(k.pt(1, 0.5), h: 0.36);
+      k.starsAbout(5, inner: 0.1, outer: 0.4, size: 0.05, salt: 32);
+    })),
+    ('orbit-quarters', ProfileFrame('orbit-plate-quarters', 'Orbit Plate · Quarters', 'The orbit set with gems at its quarters, the hub at the plate\'s end.', (k) {
+      k.orbit(rx(k), ry(k), turn: -6, h: 0.2, orbs: 0);
+      plate(k);
+      if (!k.behind) {
+        final rad = -6 * math.pi / 180;
+        for (final th in [0.0, 0.5, 1.0, 1.5]) {
+          final x = rx(k) * k.r * math.cos(th * math.pi), y = ry(k) * k.r * math.sin(th * math.pi);
+          k.gem(k.o + Offset(x * math.cos(rad) - y * math.sin(rad), x * math.sin(rad) + y * math.cos(rad)), 0.045);
+        }
+      }
+      k.hubAt(k.pt(1, 0.5), h: 0.28);
+    })),
+    ('orbit-turning', ProfileFrame('orbit-plate-turning', 'Orbit Plate · Turning', 'The orbit itself rocking slowly round the plate as two hubs ride it.', (k) {
+      k.orbit(rx(k), ry(k), turn: -10 + 14 * k.wave(1), h: 0.2, orbs: 2, speed: 1);
+      plate(k);
+    })),
+    ('orbit-five', ProfileFrame('orbit-plate-five', 'Orbit Plate · Level Five', 'The plate at its fifth level: the glow round it, the orbit and its hub, stars right round.', (k) {
+      k.aura(0.1, strength: 0.35);
+      k.orbit(rx(k), ry(k), turn: -6, h: 0.22);
+      plate(k);
+      k.hubAt(k.pt(1, 0.5), h: 0.3);
+      k.starsAbout(12, inner: 0.15, outer: 0.65, size: 0.06, salt: 33);
+    })),
+    ('double-ring', ProfileFrame('orbit-plate-twin', 'Twin Orbit Plate', 'Two orbits crossing round the plate, a hub on each, stars caught between.', (k) {
+      k.orbit(rx(k), ry(k), turn: -12, h: 0.18, phase: 0);
+      k.orbit(rx(k), ry(k), turn: 12, h: 0.18, phase: 180, nebulaLine: false);
+      plate(k);
+      k.starsAbout(8, inner: 0.05, outer: 0.5, size: 0.05, salt: 4);
+    })),
+  ];
+}
+
+/// The Orbit frame and the Orbit plate as they would be sold, each at its five levels: the galaxy (a ring or the plate),
+/// its silver rails, the core (Prismatic's hub or Moonfae's orb, chosen from here), the orbit with the core riding it,
+/// and the stars. Ids are 'lv-<line>-<level>'.
+List<AvatarFrame> orbitFrameLadder() => [
+      for (final moonfae in [false, true])
+        for (var lv = 1; lv <= 5; lv++)
+          AvatarFrame('lv-orbit-frame-${moonfae ? 'moonfae' : 'prismatic'}-$lv', 'Orbit${moonfae ? ' · Moonfae' : ''} · Level $lv', 'The Orbit frame at level $lv of 5.', (k) {
+            k.band(AvShape.circle, 0.98, 1.16);
+            k.nebula(1.13, 0.05, 200, 140);
+            if (lv >= 2) k.rails(1.1, 1.22, sweep: 96);
+            if (lv >= 3) k.core(deg: 90, dist: 1.1, h: 0.3);
+            if (lv >= 4) k.orbit(1.42, 0.42, turn: -16, h: 0.18, nebulaLine: true);
+            if (lv >= 5) k.stars(9, 1.2, 1.41, from: 190, sweep: 160, salt: 2);
+          }, moonfae: moonfae),
+    ];
+
+List<ProfileFrame> orbitPlateLadder() => [
+      for (final moonfae in [false, true])
+        for (var lv = 1; lv <= 5; lv++)
+          ProfileFrame('lv-orbit-plate-${moonfae ? 'moonfae' : 'prismatic'}-$lv', 'Orbit Plate${moonfae ? ' · Moonfae' : ''} · Level $lv', 'The Orbit plate at level $lv of 5.', (k) {
+            if (lv >= 4) k.orbit(k.card.width / 2 * 1.12 / k.r, k.card.height * 0.95 / k.r, turn: -6, h: 0.22);
+            k.plateIn(k.card, rails: lv >= 2);
+            if (lv >= 3) k.coreAt(k.pt(1, 0.5), h: 0.3);
+            if (lv >= 5) k.starsAbout(10, inner: 0.15, outer: 0.65, size: 0.06, salt: 3);
+          }, moonfae: moonfae),
+    ];
