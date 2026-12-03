@@ -2128,3 +2128,127 @@ List<AvatarFrame> _wrapSet() {
     }),
   ];
 }
+
+// The Lotus frame (Matt, 2026-12-03: "finish the lotus animations for both wing types and deploy with the same pricing
+// as the nametag"): Lotus Bloom round the picture, sold as a decoration like the Galaxy plate, 5,000 Stardust and then
+// 1,000, 2,000, 3,000 and 5,000 a level (lib/me/cosmetics.dart, the catalog's `lotus`). It climbs as the plate does:
+// the galaxy cradle under the chin alone, then its silver rail, then the core at its middle (Moonfae's orb or
+// Prismatic's hub, the wings chosen from here), then the two pairs of wings opening from under the chin, then the fifth
+// level's stars. It is worn as 'lotus-<level>-<wings>', so everyone draws it at its wearer's level and as they chose.
+
+/// How many levels the Lotus frame has.
+const lotusTop = 5;
+
+final _lotusShape = RegExp(r'^lotus-([1-5])-(prismatic|moonfae)$');
+final _lotusMade = <String, AvatarFrame>{};
+
+/// The Lotus frame [worn] names: 'lotus-<level>-<wings>'; the top level with Prismatic's wings for plain 'lotus' (what
+/// it is shown as before it is bought) or anything else of its.
+AvatarFrame lotusFrameOf(String worn) {
+  final m = _lotusShape.firstMatch(worn);
+  return lotusFrame(m == null ? lotusTop : int.parse(m.group(1)!), moonfae: m?.group(2) == 'moonfae');
+}
+
+/// The Lotus frame at [level] (1 to [lotusTop]) with Moonfae's wings or Prismatic's, made once and kept.
+AvatarFrame lotusFrame(int level, {required bool moonfae}) {
+  final lv = level.clamp(1, lotusTop);
+  final id = 'lotus-$lv-${moonfae ? 'moonfae' : 'prismatic'}';
+  return _lotusMade[id] ??= AvatarFrame(id, 'Lotus · Level $lv', 'Lotus Bloom at level $lv of $lotusTop.', (k) {
+    const outer = 1.13;
+    if (lv >= 4) {
+      final sig = moonfae ? PlateSig.fairy : PlateSig.holo;
+      k.wings(sig, deg: 120, dist: 0.95, h: moonfae ? 0.36 : 0.34, tilt: 26);
+      k.wings(sig, deg: 105, dist: 1.0, h: moonfae ? 0.24 : 0.22, tilt: 62);
+    }
+    k.arc(0.99, outer, 30, 120, bevel: 7);
+    k.nebula(outer - 0.03, 0.035, 36, 108);
+    if (lv >= 2) k.rail(outer, outer + 0.05, 56, 68, bevel: 3);
+    if (lv >= 3) moonfae ? k.orb(deg: 90, dist: 1.1, h: 0.3) : k.hub(deg: 90, dist: 1.09, h: 0.26);
+    if (lv >= 5) {
+      k.stars(7, 1.12, 1.41, from: 195, sweep: 150, salt: 45);
+      if (moonfae) k.specks(10, 1.05, 1.4, from: 190, sweep: 160);
+    }
+  }, moonfae: moonfae);
+}
+
+/// The Lotus frame [id] names (lotusFrameOf) round a face [face] across, drawn [behind] it or over it: a DressedFace
+/// lays one of each, the face between them. It plays on the app's clock where motion is welcome, still otherwise.
+class LotusDecoration extends StatefulWidget {
+  const LotusDecoration({super.key, required this.id, required this.face, required this.behind});
+  final String id;
+  final double face;
+  final bool behind;
+
+  @override
+  State<LotusDecoration> createState() => _LotusDecorationState();
+}
+
+class _LotusDecorationState extends State<LotusDecoration> {
+  ui.FragmentShader? _shader;
+  bool _moving = false, _attached = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _PlateProgram.changed.addListener(_loaded);
+    _loaded();
+  }
+
+  void _loaded() {
+    if (_shader != null) return;
+    final p = _PlateProgram.program;
+    if (p == null) return;
+    _shader = p.fragmentShader();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _moving = NameTag.debugTime == null && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false) && !context.tokens.reducedMotion;
+    if (_moving && !_attached) {
+      IonClock.instance.attach();
+      _attached = true;
+    } else if (!_moving && _attached) {
+      IonClock.instance.detach();
+      _attached = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _PlateProgram.changed.removeListener(_loaded);
+    if (_attached) IonClock.instance.detach();
+    _shader?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final side = widget.face * AvatarFramePainter.box;
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size.square(side),
+        painter: _LotusPainter(lotusFrameOf(widget.id), behind: widget.behind, shader: _shader, moving: _moving),
+      ),
+    );
+  }
+}
+
+/// [AvatarFramePainter] on the app's clock: the moment it draws read as it paints.
+class _LotusPainter extends CustomPainter {
+  _LotusPainter(this.frame, {required this.behind, required this.shader, required this.moving})
+      : super(repaint: moving ? IonClock.instance : (NameTag.debugTime != null ? NameTag.debugTicks : null));
+  final AvatarFrame frame;
+  final bool behind, moving;
+  final ui.FragmentShader? shader;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = NameTag.debugTime ?? (moving ? IonClock.instance.seconds % plateLoop : null);
+    AvatarFramePainter(frame, behind: behind, t: t, shader: shader).paint(canvas, size);
+  }
+
+  @override
+  bool shouldRepaint(_LotusPainter old) => old.frame != frame || old.behind != behind || old.shader != shader || old.moving != moving || NameTag.debugTime != null;
+}
