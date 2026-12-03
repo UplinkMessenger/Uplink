@@ -22,6 +22,7 @@ import '../art/lucide.g.dart';
 import '../art/pixel_emoji.dart';
 import '../art/lucide_more.dart';
 import '../dm_reply.dart';
+import '../notes_to_self.dart';
 import 'flat_line.dart' show FlatQuote;
 import 'picture_overlay.dart' show showPictureOverlay;
 import '../backgrounds.dart';
@@ -238,6 +239,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Written to by username (`@name`, lib/standalone): words alone go that way, no pictures, stickers or voice yet.
   bool get _byName => _people.isNotEmpty && _people.every((p) => p.address.startsWith('@'));
+
+  /// Notes to self (GMFB-88, lib/notes_to_self.dart): words, pictures and files, kept and on your other devices.
+  bool get _notes => _people.length == 1 && isNotes(_people.first.address);
 
   /// Why nothing can be written here, where nothing can: a group this phone has left, or one seen from a computer.
   String? get _closed {
@@ -1119,9 +1123,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (room && (Sms.can('sendPictures') || (Sms.standalone && PlatformInfo.isIOS))) Choice('Photos', Lucide.image, _attach),
       if (room && FilePlatform.canPick) Choice('Files', Lucide.file, _attachFiles, hint: 'Sealed, as your messages are'),
       // No Stardust in the App Store build (lib/store_build.dart).
-      if (!StoreBuild.on) Choice('Send stardust', Lucide.sparkles, _sendSouls, hint: 'A little stardust to say thanks'),
+      // Not to yourself, in Notes to self.
+      if (!StoreBuild.on && !_notes) Choice('Send stardust', Lucide.sparkles, _sendSouls, hint: 'A little stardust to say thanks'),
       // With the Wallet plugin added: coins from the person's own wallet, and their address for a friend to send to.
-      if (_walletFriend case final friend?) ...walletChoices(context, friend),
+      if (_walletFriend case final friend? when !_notes) ...walletChoices(context, friend),
     ];
   }
 
@@ -2135,7 +2140,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               t,
               hasSomething: _text.text.isNotEmpty || _attachments.isNotEmpty || editing,
               // To a friend by username, where pictures can't go yet, the + offers what can: Send souls (GMFB-39).
-              onAttach: Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5 ? _attach : (!editing && _soulsFriend != null && _friendChoices().isNotEmpty ? _plusForFriend : null),
+              onAttach: Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5 ? _attach : (!editing && (_soulsFriend != null || (_notes && Sms.ownNetwork)) && _friendChoices().isNotEmpty ? _plusForFriend : null),
               onSticker: Sms.can('sendSticker') && reach && !_sending && _attachments.isEmpty ? _sticker : null,
               onRecord: Sms.can('sendVoice') && Sms.canRecordVoice && reach && !_sending && _attachments.isEmpty ? _record : null,
               onSend: canSend ? _send : null,

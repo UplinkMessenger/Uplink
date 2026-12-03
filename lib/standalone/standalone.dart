@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import '../me/me.dart' show Me;
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
@@ -42,7 +43,7 @@ class StandaloneCalls implements SmsCalls {
 
   /// Kept wherever [store] keeps things: a browser's own store (lib/web), which has no folder.
   StandaloneCalls.on(this.store) {
-    chats = UsernameChats(save: _save, buddies: () => _buddyList, onRead: (address, at) => Friends.ifStarted?.noteRead(address, at), photos: true);
+    chats = UsernameChats(save: _save, buddies: () => _buddyList, onRead: (address, at) => Friends.ifStarted?.noteRead(address, at), photos: true, notes: () => Me.instance.username != null);
   }
 
   /// Where the JSON, the identity's key and the secrets are kept (store.dart).
