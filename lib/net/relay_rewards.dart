@@ -103,7 +103,8 @@ class RelayRewards {
     try {
       j = jsonDecode(utf8.decode(r.body));
     } catch (_) {}
-    if (j is! Map) throw RewardsError(r.status == 404 ? 'Uplink\'s relay doesn\'t pay for relays yet.' : 'Uplink\'s relay said ${r.status}.');
+    // No /rewards there (404), or a relay whose rewards are off, where the address falls through to its plain page (200).
+    if (j is! Map) throw RewardsError(r.status == 404 || r.status < 300 ? 'Uplink\'s relay doesn\'t pay for relays yet.' : 'Uplink\'s relay said ${r.status}.');
     if (r.status >= 300) throw RewardsError(j['err'] is String ? j['err'] as String : 'Uplink\'s relay said ${r.status}.');
     return j;
   }
