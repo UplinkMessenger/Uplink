@@ -9,6 +9,7 @@ import '../analytics/analytics.dart';
 import '../art/lucide.g.dart';
 import '../files/file_platform.dart';
 import '../kit/settings_type.dart';
+import '../platform_info.dart';
 import 'common.dart';
 
 /// A picture over everything, full screen (Matt, 2026-11-19: "when clicking a picture in a chat, like in a circle make
@@ -84,7 +85,7 @@ class _PictureOverlayState extends State<PictureOverlay> {
     if (_path != null) return _path;
     final bytes = widget.bytes;
     if (bytes == null) return null;
-    final file = File('${Directory.systemTemp.path}${Platform.pathSeparator}uplink-picture-${bytes.length}-${bytes.hashCode}.${pictureEnding(bytes)}');
+    final file = File('${Directory.systemTemp.path}${PlatformInfo.pathSeparator}uplink-picture-${bytes.length}-${bytes.hashCode}.${pictureEnding(bytes)}');
     if (!file.existsSync()) await file.writeAsBytes(bytes, flush: true);
     return file.path;
   }
@@ -160,7 +161,7 @@ class _PictureOverlayState extends State<PictureOverlay> {
                 ),
               ),
               if (have && FilePlatform.canCopyPicture) IconTap(key: const ValueKey('picture-overlay-copy'), icon: Lucide.copy, label: 'Copy', color: const Color(0xFFFFFFFF), onPressed: () => unawaited(_copy())),
-              if (have && FilePlatform.canSave) IconTap(key: const ValueKey('picture-overlay-save'), icon: Lucide.download, label: FilePlatform.canShare && !Platform.isMacOS ? 'Save' : 'Download', color: const Color(0xFFFFFFFF), onPressed: () => unawaited(_save())),
+              if (have && FilePlatform.canSave) IconTap(key: const ValueKey('picture-overlay-save'), icon: Lucide.download, label: FilePlatform.canShare && !PlatformInfo.isMacOS ? 'Save' : 'Download', color: const Color(0xFFFFFFFF), onPressed: () => unawaited(_save())),
               if (widget.more != null) IconTap(key: const ValueKey('picture-overlay-more'), icon: Lucide.ellipsis, label: 'More', color: const Color(0xFFFFFFFF), onPressed: widget.more),
               IconTap(key: const ValueKey('picture-overlay-close'), icon: Lucide.x, label: 'Close', color: const Color(0xFFFFFFFF), onPressed: _close),
             ]),
