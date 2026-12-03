@@ -15,7 +15,7 @@ import '../sms.dart';
 /// as it does for a phone-number friend, and keeps it here (`netTextOut`, `netTextIn`). Ids are made from [base] up,
 /// so a phone's own conversations and rows, numbered from 1, never meet them.
 class UsernameChats {
-  UsernameChats({this.base = 0, required this.save, required this.buddies, this.onRead});
+  UsernameChats({this.base = 0, required this.save, required this.buddies, this.onRead, this.photos = false});
 
   /// Where this store's conversation and row ids start: 0 on an iPhone, which has no others; high on a phone.
   final int base;
@@ -25,6 +25,14 @@ class UsernameChats {
 
   /// The friends by username, as they are kept now.
   final List<Buddy> Function() buddies;
+
+  /// Whether a friend's own picture, from their profile, is their face in a conversation ([person]): on an iPhone or
+  /// iPad of its own, which has no contacts' photos to give. Drawn from the friend kept here (lib/ui/common.dart), never
+  /// asked of a phone.
+  final bool photos;
+
+  /// How a person's photo names a friend's own picture: this, then the friend's id.
+  static const photoPrefix = 'friend:';
 
   /// Every conversation kept here, by its id.
   final Map<int, ChatThread> threads = {};
@@ -77,7 +85,7 @@ class UsernameChats {
   /// The friend at [address] in the shape the phone gives a person of a conversation.
   Map<String, Object?> person(String address) {
     final b = buddyAt(address);
-    return {'address': address, 'name': b?.shown};
+    return {'address': address, 'name': b?.shown, if (photos && b != null && b.picture.isNotEmpty) 'photo': '$photoPrefix${b.id}'};
   }
 
   /// Where things stand with each friend, as the phone's encryption record has it: on, and friends. One for each

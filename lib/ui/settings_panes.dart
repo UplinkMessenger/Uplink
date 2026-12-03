@@ -589,10 +589,11 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
     ]),
     // Dial-Up's transcript has no bubbles and writes your name in its own red, so a colour chosen here would change
     // nothing seen there: not offered while it is the look.
+    // Ghost Keyboard is the Android phone's alone, so only the phone speaks of it (Sms.remote: any other device).
     if (look != Look.dialup)
       PaneSection(
         title: 'Bubbles',
-        footer: Text('The colour of your own bubbles in every conversation.${look != Look.ghost ? ' Theme is ${look.label}\'s own.' : ''} Uplink is Ghost Keyboard\'s teal, Ink is the page\'s own black and white${palette ? ', and Wallpaper is the accent Android takes from this phone\'s wallpaper' : ''}. A conversation can have a colour of its own, from the cog at its top.${Sms.remote ? '' : ' Ghost Keyboard offers the same colours for its enter key and keeps in step: choose one here or there and both change.'}'),
+        footer: Text('The colour of your own bubbles in every conversation.${look != Look.ghost ? ' Theme is ${look.label}\'s own.' : ''} Uplink is ${Sms.remote ? 'the app\'s own teal' : 'Ghost Keyboard\'s teal'}, Ink is the page\'s own black and white${palette ? ', and Wallpaper is the accent Android takes from this phone\'s wallpaper' : ''}. A conversation can have a colour of its own, from the cog at its top.${Sms.remote ? '' : ' Ghost Keyboard offers the same colours for its enter key and keeps in step: choose one here or there and both change.'}'),
         children: [
           SettingRow(
             icon: _icon(Lucide.messageSquare),

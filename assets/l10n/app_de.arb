@@ -2099,5 +2099,6 @@
   "w0e845dca": "Uplink-Leute, die du blockiert hast: Ihr seid keine Freunde, und ihre Freundschaftsanfragen und Nachrichten an dich werden verworfen. Blockiere jemanden in den Einstellungen eurer Unterhaltung oder auf seiner Karte.",
   "w8c2463d6": "Du hast {name} blockiert: Freundschaftsanfragen und Nachrichten an dich werden verworfen.",
   "wae404507": "Hilf uns, Uplink besser zu machen",
-  "wea028008": "Liste ein- oder ausblenden"
+  "wea028008": "Liste ein- oder ausblenden",
+  "wd37d4931": "Hebt die Verknüpfung aller Konten auf und leert die Liste der Personen, nach denen du Ausschau hältst, auf diesem Gerät und auf dem Relay-Server."
 }

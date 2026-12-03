@@ -1081,18 +1081,23 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     return Buddies.instance.shownFriends.where((b) => b.state == 'yes' && b.username.toLowerCase() == name).firstOrNull;
   }
 
-  /// The composer's + in a chat with a friend by username: pictures, files where this device can choose any, and souls.
-  void _plusForFriend() {
+  /// What the composer's + offers in a chat with a friend by username: pictures, files where this device can choose
+  /// any, and souls. Where there are none the composer has no + rather than an empty sheet.
+  List<Choice> _friendChoices() {
     final room = _attachments.length < FileCard.mostFiles;
-    showChoices(context, choices: [
-      if (room && Sms.can('sendPictures')) Choice('Photos', Lucide.image, _attach),
+    return [
+      // An iPhone or iPad of its own picks from Photos itself (StandaloneCalls `pickImages`); they go as files do.
+      if (room && (Sms.can('sendPictures') || (Sms.standalone && PlatformInfo.isIOS))) Choice('Photos', Lucide.image, _attach),
       if (room && FilePlatform.canPick) Choice('Files', Lucide.file, _attachFiles, hint: 'Sealed, as your messages are'),
       // No Stardust in the App Store build (lib/store_build.dart).
       if (!StoreBuild.on) Choice('Send stardust', Lucide.sparkles, _sendSouls, hint: 'A little stardust to say thanks'),
       // With the Wallet plugin added: coins from the person's own wallet, and their address for a friend to send to.
       if (_walletFriend case final friend?) ...walletChoices(context, friend),
-    ]);
+    ];
   }
+
+  /// The composer's + in a chat with a friend by username ([_friendChoices]).
+  void _plusForFriend() => showChoices(context, choices: _friendChoices());
 
   /// The friend the Wallet plugin's pages and cards are for here (lib/ui/wallet/wallet_cards.dart; Matt, 2026-11-28:
   /// "the ability to send crypto between friends within the app"): the one souls can be sent to ([_soulsFriend]),
@@ -1928,7 +1933,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               padding: EdgeInsetsDirectional.only(start: t.space(3), end: t.space(3), bottom: t.space(2)),
               child: Text('${_mms!.obstacle}.', style: pageText(t, t.fontSize('xs'), color: t.danger)),
             ),
-          if (_e2e.on && _attachments.isNotEmpty)
+          // Not to a friend by username, whose pictures go sealed as files do (lib/friends/file_card.dart).
+          if (_e2e.on && !_byName && _attachments.isNotEmpty)
             Padding(
               padding: EdgeInsetsDirectional.only(start: t.space(3), end: t.space(3), bottom: t.space(2)),
               child: Text('Pictures aren\'t encrypted. This goes as an ordinary picture message.', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
@@ -2084,7 +2090,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               t,
               hasSomething: _text.text.isNotEmpty || _attachments.isNotEmpty || editing,
               // To a friend by username, where pictures can't go yet, the + offers what can: Send souls (GMFB-39).
-              onAttach: Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5 ? _attach : (!editing && _soulsFriend != null ? _plusForFriend : null),
+              onAttach: Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5 ? _attach : (!editing && _soulsFriend != null && _friendChoices().isNotEmpty ? _plusForFriend : null),
               onSticker: Sms.can('sendSticker') && reach && !_sending && _attachments.isEmpty ? _sticker : null,
               onRecord: Sms.can('sendVoice') && Sms.canRecordVoice && reach && !_sending && _attachments.isEmpty ? _record : null,
               onSend: canSend ? _send : null,
