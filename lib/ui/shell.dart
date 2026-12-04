@@ -2037,8 +2037,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                 ),
               // The line between the chat and a circle's members beside it, dragged the same way (Matt, 2026-12-04:
               // "allow resizing the members list aside like the sidebar"): toward the chat makes the members wider,
-              // whichever side of the window they are at (the end: the left in Arabic or Hebrew). Not over a phone's
-              // page, where the aside is as wide as it is made.
+              // whichever side of the window they are at (the end: the left in Arabic or Hebrew; the handle says how
+              // far it went toward the end). Not over a phone's page, where the aside is as wide as it is made.
               if (membersOf != null && wide)
                 PositionedDirectional(
                   key: const ValueKey('members-split'),
@@ -2048,10 +2048,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   width: SplitHandle.widthOf(context),
                   child: SplitHandle(
                     label: 'Resize the members list',
-                    onDrag: (dx) {
-                      final wider = Directionality.of(context) == TextDirection.rtl ? dx : -dx;
-                      setState(() => _membersDragged = AppShell.membersWidthAt(t, paneRoom, AppShell.membersWidthAt(t, paneRoom, _membersDragged) + wider));
-                    },
+                    onDrag: (dx) => setState(() => _membersDragged = AppShell.membersWidthAt(t, paneRoom, AppShell.membersWidthAt(t, paneRoom, _membersDragged) - dx)),
                     onDone: () => PaneWidth.keep(AppState.of(context), 'members', _membersDragged),
                     onReset: () {
                       setState(() => _membersDragged = null);
