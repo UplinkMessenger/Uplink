@@ -176,7 +176,8 @@ class FlatLine extends StatelessWidget {
                       // uplink next to nametags"), its middle where it was against the name.
                       if (badge != null) Baseline(baseline: 20, baselineType: TextBaseline.alphabetic, child: badge!(19)),
                       SizedBox(width: t.space(2)),
-                      Text(messageWhen(at), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                      // Cut short rather than past the line's end where the pane is narrow (the members beside it).
+                      Flexible(child: Text(messageWhen(at), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
                     ]),
                   ),
                 ),

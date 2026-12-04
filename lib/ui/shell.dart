@@ -1178,6 +1178,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     setState(() {
       _circle = route;
       _circleSeed = circle.seed;
+      // Its members beside it from the start on a computer (GMFB-125, tintin: "should open members tab by default when
+      // you open circle"; Matt: "Open on computers"); put away as ever with the members button. A phone keeps them
+      // behind that button, where they would cover the list.
+      if (_wide) {
+        _membersOf = circle.seed;
+        _aside = null;
+        _asideFor = null;
+      }
     });
     side.push(route);
     route.popped.then((_) {
