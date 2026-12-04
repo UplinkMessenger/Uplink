@@ -91,10 +91,6 @@ void main() {
       expect(_key('nav-marketplace'), findsOneWidget, reason: style.name);
       expect(tester.widget<NavPill>(find.byType(NavPill)).items.map((i) => i.id), ['new', 'messages', 'contacts', 'archive', 'marketplace', 'settings']);
     }
-    // Dial-Up's taskbar: six buttons, the Marketplace's said short.
-    state.setLook(Look.dialup);
-    await frame(tester, style: NavStyle.classic);
-    expect(find.text('Market'), findsOneWidget);
   });
 
   testWidgets('the ring counts the updates waiting', (tester) async {

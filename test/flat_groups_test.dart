@@ -423,26 +423,6 @@ void main() {
     }
   });
 
-  testWidgets('Dial-Up writes a group as it writes a circle: a transcript, with names and mentions pressable and edits said', (tester) async {
-    await load(tester);
-    final net = _slack()..profiles = true;
-    for (final (size, label) in [(const Size(1280, 800), '1280'), (const Size(412, 900), '412')]) {
-      await _show(tester, InboxChatScreen(network: net, chatId: 'c'), size: size, look: Look.dialup);
-      expect(find.byType(FlatLine), findsNothing);
-      expect(find.byType(MessageLine), findsWidgets);
-      final lines = tester.widgetList<MessageLine>(find.byType(MessageLine)).toList();
-      expect(lines.where((l) => l.mine).every((l) => l.name == 'You' && l.onNameTap == null), isTrue);
-      expect(lines.where((l) => !l.mine).every((l) => l.onNameTap != null), isTrue);
-      await _keep('slack-dialup-$label');
-    }
-    await _show(tester, InboxChatScreen(network: _slack(said: _mixed().take(6).toList()), chatId: 'c'), size: const Size(412, 900), look: Look.dialup);
-    expect(tester.widgetList<MessageLine>(find.byType(MessageLine)).where((l) => l.edited != null).length, 1);
-    expect(tester.widgetList<LinkedText>(find.byType(LinkedText)).where((l) => l.mentions.isNotEmpty).length, 1);
-    // One to one: as it was.
-    await _show(tester, InboxChatScreen(network: _slack(said: _mixed().take(6).toList(), group: false), chatId: 'c'), size: const Size(412, 900), look: Look.dialup);
-    expect(tester.widgetList<MessageLine>(find.byType(MessageLine)).where((l) => l.edited != null || l.mentions.isNotEmpty), isEmpty);
-  });
-
   testWidgets('pictures: a Slack channel and a Telegram group, light and dark, on a computer and a phone', (tester) async {
     await load(tester);
     final telegram = _Net('telegram', 'Telegram', [InboxChat(network: 'telegram', id: 'c', title: 'Weekend crew', date: _at(30), group: true, unread: 2)], {

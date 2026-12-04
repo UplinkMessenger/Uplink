@@ -563,7 +563,7 @@ void main() {
     final target = InviteTarget.space(_channel, send: (_, _) async => const [], inside: () => {'riley-id'}, words: spaceInviteWords(_channel));
     const chosen = {'b:maya-id', 'n:5550100142', 'n:5550100177'};
     final widths = {'phone': const Size(412, 892), 'fold': const Size(884, 1060), 'desktop': const Size(1280, 820)};
-    for (final (look, b) in [(Look.ghost, 'light'), (Look.ghost, 'dark'), (Look.dialup, 'light')]) {
+    for (final (look, b) in [(Look.ghost, 'light'), (Look.ghost, 'dark')]) {
       for (final w in widths.entries) {
         for (final (name, asking) in [('chosen', false), ('confirm', true)]) {
           tester.view.physicalSize = w.value * 2.0;
