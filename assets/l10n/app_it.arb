@@ -2167,5 +2167,8 @@
   "wfd94e0d4": "Un file .uplinkplugin.",
   "wf83f7ae3": "Un file .uplinkplugin: le regole del plugin e cosa dice di sé.",
   "w9ea4626c": "Un .uplinklook che qualcuno ti ha inviato, o che hai salvato",
-  "w4ed5e7ca": "I tuoi ruoli non ti permettono di cambiare le impostazioni di questa cerchia."
+  "w4ed5e7ca": "I tuoi ruoli non ti permettono di cambiare le impostazioni di questa cerchia.",
+  "w55b0e295": "Diretto agli amici",
+  "wd2e1a41b": "Attivo, una chiamata può andare direttamente al dispositivo di un amico dove il relay non riesce a collegarla, e quell'amico conosce l'indirizzo di rete del tuo dispositivo. Disattivo, ogni chiamata passa solo tramite il relay. Chi non è tuo amico ti raggiunge sempre tramite il relay, quindi non lo conosce mai.",
+  "wfcb41d47": "Chiamate con amici"
 }

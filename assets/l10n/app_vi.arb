@@ -2167,5 +2167,8 @@
   "wfd94e0d4": "Một tệp .uplinkplugin.",
   "wf83f7ae3": "Một tệp .uplinkplugin: quy tắc của plugin và những gì nó mô tả về mình.",
   "w9ea4626c": "Một tệp .uplinklook ai đó gửi bạn, hoặc tệp bạn đã lưu",
-  "w4ed5e7ca": "Vai trò của bạn không cho phép thay đổi cài đặt của vòng kết nối này."
+  "w4ed5e7ca": "Vai trò của bạn không cho phép thay đổi cài đặt của vòng kết nối này.",
+  "w55b0e295": "Trực tiếp tới bạn bè",
+  "wd2e1a41b": "Bật: cuộc gọi có thể đi thẳng tới thiết bị của bạn bè khi máy chủ chuyển tiếp không kết nối được, và người bạn đó sẽ biết địa chỉ mạng của thiết bị bạn. Tắt: mọi cuộc gọi chỉ đi qua máy chủ chuyển tiếp. Người không phải bạn bè luôn liên lạc với bạn qua máy chủ chuyển tiếp, nên họ không bao giờ biết địa chỉ đó.",
+  "wfcb41d47": "Cuộc gọi với bạn bè"
 }

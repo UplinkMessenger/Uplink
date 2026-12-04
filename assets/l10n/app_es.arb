@@ -2167,5 +2167,8 @@
   "wfd94e0d4": "Un archivo .uplinkplugin.",
   "wf83f7ae3": "Un archivo .uplinkplugin: las reglas del plugin y lo que dice de sí mismo.",
   "w9ea4626c": "Un .uplinklook que alguien te envió o que guardaste",
-  "w4ed5e7ca": "Tus roles no te permiten cambiar los ajustes de este círculo."
+  "w4ed5e7ca": "Tus roles no te permiten cambiar los ajustes de este círculo.",
+  "w55b0e295": "Directo a amigos",
+  "wd2e1a41b": "Activado, una llamada puede ir directa al dispositivo de un amigo cuando el servidor de retransmisión no puede conectarla, y ese amigo conoce la dirección de red de tu dispositivo. Desactivado, cada llamada pasa solo por el servidor de retransmisión. Quien no es tu amigo siempre te llega por el servidor de retransmisión, así que nunca la conoce.",
+  "wfcb41d47": "Llamadas con amigos"
 }

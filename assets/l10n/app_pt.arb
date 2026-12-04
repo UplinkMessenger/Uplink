@@ -2167,5 +2167,8 @@
   "wfd94e0d4": "Um arquivo .uplinkplugin.",
   "wf83f7ae3": "Um arquivo .uplinkplugin: as regras do plugin e o que ele diz sobre si.",
   "w9ea4626c": "Um .uplinklook que alguém enviou a você, ou um que você salvou",
-  "w4ed5e7ca": "Suas funções não permitem que você altere as configurações deste círculo."
+  "w4ed5e7ca": "Suas funções não permitem que você altere as configurações deste círculo.",
+  "w55b0e295": "Direto para amigos",
+  "wd2e1a41b": "Ligado, uma chamada pode ir direto para o dispositivo de um amigo quando a retransmissão não consegue ligá-la, e esse amigo fica a saber o endereço de rede do seu dispositivo. Desligado, todas as chamadas passam só pela retransmissão. Quem não é seu amigo chega sempre até si pela retransmissão, por isso nunca o fica a saber.",
+  "wfcb41d47": "Chamadas com amigos"
 }

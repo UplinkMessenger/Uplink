@@ -180,8 +180,9 @@ class Net extends ChangeNotifier implements PeerBook {
   NetSigner? _signer;
   String? _device;
 
-  /// Switching Direct on and off, one change after another ([setDirect]).
-  Future<void> _directTurn = Future.value();
+  /// Switching Direct on and off, one change after another ([setDirect]); null where none is under way. Made as the
+  /// first change is asked for, not as the app first touches [instance]: a future goes on in the zone it was made in.
+  Future<void>? _directTurn;
 
   /// Goes up whenever what Settings › Routes shows of the direct route changes: the devices known, the links, the
   /// link helpers, what the ledger's comparisons found. Apart from the routes' own changes, which friends' unanswered
@@ -812,14 +813,16 @@ class Net extends ChangeNotifier implements PeerBook {
   /// out, so nothing of the direct network runs or is heard until Direct is switched on again. One change at a time,
   /// in the order asked; before the routes are set up, the choice alone, which they read.
   Future<void> setDirect(bool on) {
-    final turn = _directTurn.then((_) => _setDirect(on));
+    final turn = (_directTurn ?? Future<void>.value()).then((_) => _setDirect(on));
     _directTurn = turn.catchError((Object _) {});
     return turn;
   }
 
   Future<void> _setDirect(bool on) async {
-    if (p2pNode == null) return;
+    // Kept in a build with no core too, where it says only whether a call may go straight to a friend (GMFB-123:
+    // Settings › Voice and video's "Straight to friends" on the iPhone and in a browser).
     _app?.set(directName, on ? 'on' : 'off');
+    if (p2pNode == null) return notifyListeners();
     final board = _board, me = id, signer = _signer, device = _device, app = _app;
     if (board == null || me == null || signer == null || device == null || app == null) return notifyListeners();
     if (on) {
@@ -1109,7 +1112,7 @@ class Net extends ChangeNotifier implements PeerBook {
     if (node != null) letP2pNodeGo(node);
     // A switch of Direct still under way belongs to the routes as they were (it sees they are gone): the next routes'
     // switching waits on none of it.
-    _directTurn = Future.value();
+    _directTurn = null;
     directProblem = null;
   }
 

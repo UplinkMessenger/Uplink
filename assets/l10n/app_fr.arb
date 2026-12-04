@@ -2167,5 +2167,8 @@
   "wfd94e0d4": "Un fichier .uplinkplugin.",
   "wf83f7ae3": "Un fichier .uplinkplugin : les règles du plugin et ce qu'il dit de lui-même.",
   "w9ea4626c": "Un .uplinklook que quelqu'un vous a envoyé, ou que vous avez enregistré",
-  "w4ed5e7ca": "Vos rôles ne vous permettent pas de modifier les réglages de ce cercle."
+  "w4ed5e7ca": "Vos rôles ne vous permettent pas de modifier les réglages de ce cercle.",
+  "w55b0e295": "Direct vers les amis",
+  "wd2e1a41b": "Activé, un appel peut aller directement à l'appareil d'un ami là où le relais ne peut pas le connecter, et cet ami apprend l'adresse réseau de votre appareil. Désactivé, chaque appel passe uniquement par le relais. Quelqu'un qui n'est pas votre ami vous joint toujours par le relais, il ne l'apprend donc jamais.",
+  "wfcb41d47": "Appels avec des amis"
 }
