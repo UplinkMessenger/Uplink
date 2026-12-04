@@ -14,7 +14,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/shown_store.dart';
 import 'package:ghost_messaging/plugins/translate.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart';
-import 'package:ghost_messaging/ui/common.dart' show Avatar, clock;
+import 'package:ghost_messaging/ui/common.dart' show Avatar, messageWhen;
 import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/message_line.dart';
@@ -191,7 +191,7 @@ void main() {
     expect(find.byType(InboxFace), findsNWidgets(3), reason: 'a face a run, yours among them');
     expect(find.byWidgetPredicate((w) => w is InboxFace && w.mine), findsOneWidget);
     // The name and the time share a line, the time after it.
-    expect(tester.getRect(find.text(clock(_at(2)))).left, greaterThan(tester.getRect(find.text('Kevin Moss')).right));
+    expect(tester.getRect(find.text(messageWhen(_at(2)))).left, greaterThan(tester.getRect(find.text('Kevin Moss')).right));
     // Its reactions stuck on the words, as in a chat with one person (GMFB-91).
     expect(find.byType(ReactionStickers), findsOneWidget);
   });
