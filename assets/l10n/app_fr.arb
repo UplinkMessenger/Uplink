@@ -2167,5 +2167,8 @@
   "wfd94e0d4": "Un fichier .uplinkplugin.",
   "wf83f7ae3": "Un fichier .uplinkplugin : les règles du plugin et ce qu'il dit de lui-même.",
   "w9ea4626c": "Un .uplinklook que quelqu'un vous a envoyé, ou que vous avez enregistré",
-  "w4ed5e7ca": "Vos rôles ne vous permettent pas de modifier les réglages de ce cercle."
+  "w4ed5e7ca": "Vos rôles ne vous permettent pas de modifier les réglages de ce cercle.",
+  "w51544fc1": "Disposition de l'appel",
+  "wc2723aa4": "Comment les personnes d'un appel sont disposées. Chacun des modes récents s'adapte tout seul à un grand appel.",
+  "wc40c9ec5": "1 personne dans l'appel"
 }
