@@ -12,6 +12,7 @@ import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../voice/roles.dart';
 import '../connecting_banner.dart';
+import '../headset_line.dart';
 import '../hangout_screen.dart' show roleInk;
 import '../ripple_avatar.dart';
 import '../skeleton.dart';
@@ -458,6 +459,7 @@ class _People extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 ConnectingBanner(wide: true, padding: EdgeInsets.only(bottom: t.space(2))),
+                HeadsetLine(padding: EdgeInsets.only(bottom: t.space(2))),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, area) => SingleChildScrollView(
@@ -492,6 +494,11 @@ class _People extends StatelessWidget {
           Padding(
             padding: EdgeInsets.symmetric(horizontal: roomy ? math.max(0.0, (box.maxWidth - maxWidth!) / 2) : 0),
             child: ConnectingBanner(wide: true, padding: EdgeInsets.only(bottom: t.space(2))),
+          ),
+          // A Bluetooth headset in call mode, with a press to talk through this computer's microphone (lib/ui/headset_line.dart).
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: roomy ? math.max(0.0, (box.maxWidth - maxWidth!) / 2) : 0),
+            child: HeadsetLine(padding: EdgeInsets.only(bottom: t.space(2))),
           ),
           if (videos.isNotEmpty) ...[
             // Roomy: four fifths of the panel's height, or all the list leaves where that is more.

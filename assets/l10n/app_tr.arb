@@ -2191,5 +2191,12 @@
   "w1fe32a73": "Gizlemeyi kapat",
   "w47077c9a": "Arkadaşlarla aramalar ve doğrudan bağlantılar da aktarma sunucusundan geçer, böylece konuştuğunuz hiç kimse cihazınızın ağ adresini öğrenmez. Aramaların bağlanması biraz daha uzun sürebilir.",
   "we78bff02": "Arkadaşınız olmayan biri bunu zaten hiçbir zaman öğrenmez ve bağlantı önizlemelerini her zaman aktarma sunucusu getirir. Aktarma sunucusunun kendisi, her sunucu gibi, adresinizi yine görür: VPN onu ondan da gizler.",
-  "wc1a8461f": "Bağlantı içeren bir mesaj gösterildiğinde, aktarma sunucunuz siteye bağlantının ne olduğunu sorar ve görselini getirir, siteye bağlantıdan başka bir şey vermez. Site aktarma sunucusunun adresini görür, sizinkini asla. Verdiği yanıt uygulama açık kaldıkça saklanır."
+  "wc1a8461f": "Bağlantı içeren bir mesaj gösterildiğinde, aktarma sunucunuz siteye bağlantının ne olduğunu sorar ve görselini getirir, siteye bağlantıdan başka bir şey vermez. Site aktarma sunucusunun adresini görür, sizinkini asla. Verdiği yanıt uygulama açık kaldıkça saklanır.",
+  "wa70f837a": "Bluetooth kulaklığınız, mikrofonu kullanılırken her şeyi arama kalitesinde çalar.",
+  "we3394cfd": "Bu bilgisayarın mikrofonunu kullan",
+  "w2f5c6110": "Windows, kendi ayarıyla aramalarda diğer uygulamaların sesini kısar. Kapalıyken Uplink'in kendi sesleri eskisi kadar yüksek kalır.",
+  "w64b18a97": "Windows ses ayarlarını aç",
+  "wa0edb23b": "“İletişim” sekmesinde “Hiçbir şey yapma” seçeneği müzik, oyun ve videoları eskisi kadar yüksek tutar.",
+  "wd24902b9": "Mac'iniz, siz aramadayken diğer uygulamaların sesini kısar. Kapalıyken müzik, oyun ve videolar neredeyse eskisi kadar yüksek kalır.",
+  "w1dfce4dd": "Mac'iniz artık kendi mikrofonunu kullanıyor. Sistem Ayarları › Ses bölümünden geri değiştirebilirsiniz."
 }

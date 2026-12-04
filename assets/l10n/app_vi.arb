@@ -2191,5 +2191,12 @@
   "w1fe32a73": "Tắt ẩn địa chỉ",
   "w47077c9a": "Cuộc gọi và liên kết trực tiếp với bạn bè cũng đi qua máy chủ chuyển tiếp, nên không ai bạn trò chuyện biết được địa chỉ mạng của thiết bị bạn. Cuộc gọi có thể mất thêm chút thời gian để kết nối.",
   "we78bff02": "Người không phải bạn bè của bạn dù sao cũng không bao giờ biết, và bản xem trước liên kết luôn do máy chủ chuyển tiếp lấy về. Bản thân máy chủ chuyển tiếp vẫn thấy địa chỉ của bạn, như mọi máy chủ: VPN giúp ẩn nó cả với máy chủ đó.",
-  "wc1a8461f": "Khi một tin nhắn có liên kết được hiển thị, máy chủ chuyển tiếp của bạn hỏi trang web liên kết đó là gì và lấy hình ảnh của nó, không đưa gì ngoài liên kết. Trang web thấy địa chỉ của máy chủ chuyển tiếp, không bao giờ thấy địa chỉ của bạn. Câu trả lời được giữ trong khi ứng dụng đang mở."
+  "wc1a8461f": "Khi một tin nhắn có liên kết được hiển thị, máy chủ chuyển tiếp của bạn hỏi trang web liên kết đó là gì và lấy hình ảnh của nó, không đưa gì ngoài liên kết. Trang web thấy địa chỉ của máy chủ chuyển tiếp, không bao giờ thấy địa chỉ của bạn. Câu trả lời được giữ trong khi ứng dụng đang mở.",
+  "wa70f837a": "Tai nghe Bluetooth của bạn phát mọi thứ ở chất lượng cuộc gọi khi micrô của nó đang được dùng.",
+  "we3394cfd": "Dùng micrô của máy tính này",
+  "w2f5c6110": "Windows giảm âm lượng ứng dụng khác trong cuộc gọi theo cài đặt riêng của nó. Khi tắt, âm thanh của chính Uplink vẫn to như trước.",
+  "w64b18a97": "Mở cài đặt âm thanh của Windows",
+  "wa0edb23b": "Trong thẻ \"Liên lạc\", \"Không làm gì\" giữ nhạc, trò chơi và video to như trước.",
+  "wd24902b9": "Mac của bạn giảm âm lượng ứng dụng khác khi bạn đang trong cuộc gọi. Khi tắt, nhạc, trò chơi và video vẫn gần như to như trước.",
+  "w1dfce4dd": "Mac của bạn giờ dùng micrô của chính nó. Đổi lại trong Cài đặt hệ thống › Âm thanh."
 }

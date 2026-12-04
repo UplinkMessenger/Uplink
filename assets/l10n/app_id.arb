@@ -2191,5 +2191,12 @@
   "w1fe32a73": "Matikan penyamaran",
   "w47077c9a": "Panggilan dan tautan langsung dengan teman juga melewati relay, jadi tidak ada orang yang Anda ajak bicara yang tahu alamat jaringan perangkat Anda. Panggilan mungkin butuh waktu sedikit lebih lama untuk tersambung.",
   "we78bff02": "Siapa pun yang bukan teman Anda tidak pernah tahu alamat itu, dan pratinjau tautan selalu diambil oleh relay. Relay itu sendiri tetap melihat alamat Anda, seperti server mana pun: VPN menyembunyikannya juga dari relay.",
-  "wc1a8461f": "Saat pesan berisi tautan ditampilkan, relay Anda bertanya ke situs apa tautan itu dan mengambil gambarnya, tanpa memberinya apa pun selain tautan. Situs melihat alamat relay, tidak pernah alamat Anda. Jawabannya disimpan selama aplikasi terbuka."
+  "wc1a8461f": "Saat pesan berisi tautan ditampilkan, relay Anda bertanya ke situs apa tautan itu dan mengambil gambarnya, tanpa memberinya apa pun selain tautan. Situs melihat alamat relay, tidak pernah alamat Anda. Jawabannya disimpan selama aplikasi terbuka.",
+  "wa70f837a": "Headset Bluetooth Anda memutar semuanya dengan kualitas panggilan selama mikrofonnya digunakan.",
+  "we3394cfd": "Gunakan mikrofon komputer ini",
+  "w2f5c6110": "Windows mengecilkan aplikasi lain saat panggilan lewat setelannya sendiri. Jika nonaktif, suara Uplink sendiri tetap sekeras sebelumnya.",
+  "w64b18a97": "Buka setelan suara Windows",
+  "wa0edb23b": "Di tab \"Komunikasi\", \"Tidak melakukan apa-apa\" membuat musik, game, dan video tetap sekeras sebelumnya.",
+  "wd24902b9": "Mac Anda mengecilkan aplikasi lain saat Anda dalam panggilan. Jika nonaktif, musik, game, dan video tetap hampir sekeras sebelumnya.",
+  "w1dfce4dd": "Mac Anda sekarang menggunakan mikrofonnya sendiri. Ubah kembali di Pengaturan Sistem › Suara."
 }

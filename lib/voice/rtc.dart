@@ -697,6 +697,9 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   /// ([_useInput], [_useOutput]): empty for the system's own.
   String _input = '', _output = '';
 
+  /// The microphone this call talks through, as [_input] has it: empty for the system's own (lib/voice/headset_note.dart).
+  String get input => _input;
+
   /// The speaker the call's sound goes to, for what is played beside WebRTC (lib/voice/music_sink.dart): empty for the
   /// system's own.
   final ValueNotifier<String> speaker = ValueNotifier('');

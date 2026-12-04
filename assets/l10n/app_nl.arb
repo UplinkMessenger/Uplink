@@ -2191,5 +2191,12 @@
   "w1fe32a73": "Verbergen uitzetten",
   "w47077c9a": "Gesprekken en directe verbindingen met vrienden gaan ook via de relay, zodat niemand met wie je praat het netwerkadres van je apparaat te weten komt. Gesprekken kunnen iets langer duren om te verbinden.",
   "we78bff02": "Wie niet je vriend is, komt het hoe dan ook nooit te weten, en linkvoorbeelden worden altijd door de relay opgehaald. De relay zelf ziet je adres nog wel, zoals elke server: een VPN verbergt het daar ook voor.",
-  "wc1a8461f": "Als een bericht met een link wordt getoond, vraagt je relay de site wat de link is en haalt de afbeelding op, waarbij hij alleen de link doorgeeft. De site ziet het adres van de relay, nooit het jouwe. Het antwoord wordt bewaard zolang de app open is."
+  "wc1a8461f": "Als een bericht met een link wordt getoond, vraagt je relay de site wat de link is en haalt de afbeelding op, waarbij hij alleen de link doorgeeft. De site ziet het adres van de relay, nooit het jouwe. Het antwoord wordt bewaard zolang de app open is.",
+  "wa70f837a": "Je Bluetooth-headset speelt alles af in gesprekskwaliteit zolang de microfoon ervan in gebruik is.",
+  "we3394cfd": "Microfoon van deze computer gebruiken",
+  "w2f5c6110": "Windows zet andere apps zachter tijdens gesprekken via een eigen instelling. Uit houdt de geluiden van Uplink zelf zo luid als ze waren.",
+  "w64b18a97": "Geluidsinstellingen van Windows openen",
+  "wa0edb23b": "Op het tabblad \"Communicatie\" houdt \"Niets doen\" muziek, games en video's zo luid als ze waren.",
+  "wd24902b9": "Je Mac zet andere apps zachter terwijl je in gesprek bent. Uit houdt muziek, games en video's bijna zo luid als ze waren.",
+  "w1dfce4dd": "Je Mac gebruikt nu zijn eigen microfoon. Terugzetten kan in Systeeminstellingen › Geluid."
 }

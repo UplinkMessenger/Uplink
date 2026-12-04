@@ -2191,5 +2191,12 @@
   "w1fe32a73": "Wyłącz ukrywanie",
   "w47077c9a": "Połączenia i bezpośrednie łącza ze znajomymi też idą przez serwer przekaźnikowy, więc nikt, z kim rozmawiasz, nie poznaje adresu sieciowego twojego urządzenia. Nawiązanie połączenia może potrwać nieco dłużej.",
   "we78bff02": "Ktoś, kto nie jest twoim znajomym, i tak go nigdy nie pozna, a podglądy linków zawsze pobiera serwer przekaźnikowy. Sam serwer przekaźnikowy wciąż widzi twój adres, jak każdy serwer: VPN ukrywa go także przed nim.",
-  "wc1a8461f": "Gdy wyświetla się wiadomość z linkiem, twój serwer przekaźnikowy pyta stronę, czym jest link, i pobiera jego obraz, nie podając jej niczego poza linkiem. Strona widzi adres serwera przekaźnikowego, nigdy twój. Jej odpowiedź jest przechowywana, dopóki aplikacja jest otwarta."
+  "wc1a8461f": "Gdy wyświetla się wiadomość z linkiem, twój serwer przekaźnikowy pyta stronę, czym jest link, i pobiera jego obraz, nie podając jej niczego poza linkiem. Strona widzi adres serwera przekaźnikowego, nigdy twój. Jej odpowiedź jest przechowywana, dopóki aplikacja jest otwarta.",
+  "wa70f837a": "Twoje słuchawki Bluetooth odtwarzają wszystko w jakości rozmowy, dopóki ich mikrofon jest używany.",
+  "we3394cfd": "Użyj mikrofonu tego komputera",
+  "w2f5c6110": "Windows przycisza inne aplikacje podczas rozmów własnym ustawieniem. Gdy wyłączone, dźwięki samego Uplink zostają tak głośne, jak były.",
+  "w64b18a97": "Otwórz ustawienia dźwięku systemu Windows",
+  "wa0edb23b": "Na karcie „Komunikacja” opcja „Nic nie rób” zostawia muzykę, gry i wideo tak głośne, jak były.",
+  "wd24902b9": "Twój Mac przycisza inne aplikacje podczas rozmowy. Gdy wyłączone, muzyka, gry i wideo zostają prawie tak głośne, jak były.",
+  "w1dfce4dd": "Twój Mac używa teraz własnego mikrofonu. Możesz to cofnąć w Ustawienia systemowe › Dźwięk."
 }

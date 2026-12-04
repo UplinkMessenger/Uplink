@@ -2191,5 +2191,12 @@
   "w1fe32a73": "Dejar de ocultar",
   "w47077c9a": "Las llamadas y los enlaces directos con amigos también pasan por el servidor de retransmisión, así que nadie con quien hablas conoce la dirección de red de tu dispositivo. Las llamadas pueden tardar un poco más en conectarse.",
   "we78bff02": "Quien no es tu amigo nunca la conoce de todos modos, y las vistas previas de enlaces siempre las obtiene el servidor de retransmisión. El propio servidor de retransmisión sigue viendo tu dirección, como cualquier servidor: una VPN también se la oculta.",
-  "wc1a8461f": "Cuando se muestra un mensaje con un enlace, tu servidor de retransmisión pregunta al sitio qué es el enlace y obtiene su imagen, sin darle nada más que el enlace. El sitio ve la dirección del servidor de retransmisión, nunca la tuya. Lo que responde se guarda mientras la app está abierta."
+  "wc1a8461f": "Cuando se muestra un mensaje con un enlace, tu servidor de retransmisión pregunta al sitio qué es el enlace y obtiene su imagen, sin darle nada más que el enlace. El sitio ve la dirección del servidor de retransmisión, nunca la tuya. Lo que responde se guarda mientras la app está abierta.",
+  "wa70f837a": "Tus auriculares Bluetooth reproducen todo con calidad de llamada mientras su micrófono está en uso.",
+  "we3394cfd": "Usar el micrófono de este ordenador",
+  "w2f5c6110": "Windows baja otras apps en las llamadas con un ajuste propio. Desactivado, los sonidos de Uplink se mantienen tan altos como estaban.",
+  "w64b18a97": "Abrir la configuración de sonido de Windows",
+  "wa0edb23b": "En la pestaña \"Comunicaciones\", \"No hacer nada\" mantiene la música, los juegos y los vídeos tan altos como estaban.",
+  "wd24902b9": "Tu Mac baja otras apps mientras estás en una llamada. Desactivado, la música, los juegos y los vídeos se mantienen casi tan altos como estaban.",
+  "w1dfce4dd": "Tu Mac ahora usa su propio micrófono. Puedes volver al anterior en Ajustes del Sistema › Sonido."
 }
