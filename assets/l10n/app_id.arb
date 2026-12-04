@@ -2172,5 +2172,6 @@
   "wd2e1a41b": "Aktif, panggilan bisa langsung ke perangkat teman saat relay tidak bisa menyambungkannya, dan teman itu jadi tahu alamat jaringan perangkatmu. Nonaktif, setiap panggilan hanya lewat relay. Siapa pun yang bukan temanmu selalu menjangkaumu lewat relay, jadi mereka tidak pernah tahu alamat itu.",
   "wfcb41d47": "Panggilan dengan teman",
   "w7b6a09ac": "Wajah yang diketik dengan huruf, seperti :D, :P, atau <3, menjadi emoji saat kamu menulis.",
-  "w86c94b60": "Wajah jadi emoji"
+  "w86c94b60": "Wajah jadi emoji",
+  "wdd21f110": "Bisa dengan dompet ini dan dompet lain mana pun yang punya WalletConnect. Akun bursa, seperti Binance atau Kraken, tidak bisa terhubung: kirim dari sana ke dompetmu saja."
 }

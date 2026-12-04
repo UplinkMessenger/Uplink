@@ -2172,5 +2172,6 @@
   "wd2e1a41b": "Aan: een gesprek kan rechtstreeks naar het apparaat van een vriend gaan waar de relay het niet kan verbinden, en die vriend leert het netwerkadres van je apparaat. Uit: elk gesprek gaat alleen via de relay. Wie geen vriend van je is, bereikt je altijd via de relay en leert het dus nooit.",
   "wfcb41d47": "Gesprekken met vrienden",
   "w7b6a09ac": "Gezichtjes die je met tekens typt, zoals :D, :P of <3, worden emoji terwijl je schrijft.",
-  "w86c94b60": "Gezichtjes naar emoji"
+  "w86c94b60": "Gezichtjes naar emoji",
+  "wdd21f110": "Werkt met deze en elke andere wallet die WalletConnect heeft. Een account bij een exchange, zoals Binance of Kraken, kan niet verbinden: stuur er in plaats daarvan vanaf naar je wallet."
 }

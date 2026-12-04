@@ -2172,5 +2172,6 @@
   "wd2e1a41b": "An: Ein Anruf kann direkt zum Gerät eines Freundes gehen, wo das Relay ihn nicht verbinden kann, und dieser Freund erfährt die Netzwerkadresse deines Geräts. Aus: Jeder Anruf läuft nur über das Relay. Wer nicht dein Freund ist, erreicht dich immer über das Relay und erfährt sie daher nie.",
   "wfcb41d47": "Anrufe mit Freunden",
   "w7b6a09ac": "Mit Zeichen getippte Gesichter wie :D, :P oder <3 werden beim Schreiben zu Emoji.",
-  "w86c94b60": "Gesichter zu Emoji"
+  "w86c94b60": "Gesichter zu Emoji",
+  "wdd21f110": "Funktioniert mit diesen und jeder anderen Wallet, die WalletConnect hat. Ein Börsenkonto wie Binance oder Kraken lässt sich nicht verbinden: Sende stattdessen von dort an deine Wallet."
 }

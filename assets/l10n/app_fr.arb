@@ -2172,5 +2172,6 @@
   "wd2e1a41b": "Activé, un appel peut aller directement à l'appareil d'un ami là où le relais ne peut pas le connecter, et cet ami apprend l'adresse réseau de votre appareil. Désactivé, chaque appel passe uniquement par le relais. Quelqu'un qui n'est pas votre ami vous joint toujours par le relais, il ne l'apprend donc jamais.",
   "wfcb41d47": "Appels avec des amis",
   "w7b6a09ac": "Les binettes tapées en caractères, comme :D, :P ou <3, deviennent des emoji pendant que vous écrivez.",
-  "w86c94b60": "Binettes en emoji"
+  "w86c94b60": "Binettes en emoji",
+  "wdd21f110": "Fonctionne avec ceux-ci et tout autre portefeuille compatible WalletConnect. Un compte de plateforme d'échange, comme Binance ou Kraken, ne peut pas se connecter : envoyez plutôt depuis celui-ci vers votre portefeuille."
 }

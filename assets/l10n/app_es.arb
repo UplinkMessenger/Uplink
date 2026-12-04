@@ -2172,5 +2172,6 @@
   "wd2e1a41b": "Activado, una llamada puede ir directa al dispositivo de un amigo cuando el servidor de retransmisión no puede conectarla, y ese amigo conoce la dirección de red de tu dispositivo. Desactivado, cada llamada pasa solo por el servidor de retransmisión. Quien no es tu amigo siempre te llega por el servidor de retransmisión, así que nunca la conoce.",
   "wfcb41d47": "Llamadas con amigos",
   "w7b6a09ac": "Las caritas escritas con letras, como :D, :P o <3, se convierten en emoji mientras escribes.",
-  "w86c94b60": "Caritas a emoji"
+  "w86c94b60": "Caritas a emoji",
+  "wdd21f110": "Funciona con estas y con cualquier otra billetera que tenga WalletConnect. Una cuenta de un exchange, como Binance o Kraken, no se puede conectar: envía desde ella a tu billetera."
 }

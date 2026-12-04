@@ -1894,6 +1894,7 @@
   "wdcffa3b4": "Admin",
   "wdd02635d": "Highest first. A role can act on the ones below it: mute, remove, delete their messages.",
   "wdd1df590": "Connected to Google Messages",
+  "wdd21f110": "Works with these and any other wallet that has WalletConnect. An exchange account, like Binance or Kraken, can't connect: send from it to your wallet instead.",
   "wdd62a1c9": "EsTx xxxx xxxx …",
   "wdd721305": "What acts on texts or reaches outside it, set apart from its phrases.",
   "wdd7db203": "A phone's camera opens it in Uplink, at \"Use this relay?\".",
