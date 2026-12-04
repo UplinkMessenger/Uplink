@@ -42,23 +42,43 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   /// The devices, Opus and processing, and the picture's quality, as Settings › Voice has them.
   VoiceSettings settings;
 
-  /// The servers a connection asks for its own public address where no others are given: public STUN only, no relay.
-  static const defaultIce = [
-    {
-      'urls': ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'],
-    },
-  ];
+  /// The servers a connection asks for its own public address where the relay gives none: none. Google's public STUN
+  /// servers were here until 2026-12-04 (Matt: "Close the three leaks"), and every call that might go direct told
+  /// Google the address of each device in it. The relay's own STUN server, beside its TURN server ([stunBeside]),
+  /// answers instead, so no one but the relay already in use is asked.
+  static const defaultIce = <Map<String, Object>>[];
+
+  /// The STUN server beside the relay's TURN server [turn] (an RTCIceServer entry as the hub hands it out,
+  /// relay/lib/turn.dart): coturn answers a STUN request on the port it takes TURN on (relay/deploy's
+  /// turnserver.conf.example sets no `no-stun`), so each `turn:host:port` names `stun:host:port`, once. A `turns:`
+  /// address (TLS) names none: WebRTC asks STUN over UDP alone. Empty where there is no relay for calls, and then a
+  /// connection finds only the addresses its own device knows (enough on one network; the relay carries the rest).
+  static List<Map<String, Object>> stunBeside(Map<String, Object>? turn) {
+    final urls = turn?['urls'];
+    final stun = <String>[];
+    for (final u in (urls is List ? urls : [urls])) {
+      if (u is! String || !u.startsWith('turn:')) continue;
+      final at = u.substring(5).split('?').first;
+      if (at.isEmpty) continue;
+      final s = 'stun:$at';
+      if (!stun.contains(s)) stun.add(s);
+    }
+    return stun.isEmpty ? const [] : [{'urls': stun}];
+  }
 
   /// The relay's TURN server for calls as the hub last handed it out with a room joined (relay/lib/turn.dart,
   /// HubCarrier.callRelay), asked for as each connection is made; null or none: direct only.
   final Map<String, Object>? Function()? relay;
 
-  /// Where a connection looks for a way through: the public STUN servers, and the relay where there is one. A
-  /// connection made with every path (not relayOnly) takes the best that works, direct where it can; but a call's
-  /// connection is made through the relay alone first, and every path only to a friend while Direct is on, after the
-  /// relay failed (VoiceSession._offer, mayGoDirect; GMFB-123). Through the relay alone (`iceTransportPolicy:
-  /// relay`) no STUN server is asked.
-  List<Map<String, Object>> get iceServers => [...defaultIce, ?relay?.call()];
+  /// Where a connection looks for a way through: the relay's STUN server and its TURN server, where there is a relay
+  /// for calls ([stunBeside]). A connection made with every path (not relayOnly) takes the best that works, direct
+  /// where it can; but a call's connection is made through the relay alone first, and every path only to a friend
+  /// while Direct is on, after the relay failed (VoiceSession._offer, mayGoDirect; GMFB-123). Through the relay alone
+  /// (`iceTransportPolicy: relay`) no STUN server is asked.
+  List<Map<String, Object>> get iceServers {
+    final turn = relay?.call();
+    return [...defaultIce, ...stunBeside(turn), ?turn];
+  }
 
   @override
   bool get hasRelay => relay?.call() != null;
@@ -591,8 +611,8 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   static Future<RTCPeerConnection> make(Map<String, dynamic> configuration) => (connect ?? createPeerConnection)(relayedOnlyBy(configuration));
 
   /// [configuration] with no STUN server in it where it is through the relay alone (`iceTransportPolicy: relay`):
-  /// such a connection needs only the relay's TURN server, so nobody else, Google's public STUN servers included
-  /// ([defaultIce]), is asked anything or sees this device's address (the privacy page's "In calls" says so). A server
+  /// such a connection needs only the relay's TURN server, so no STUN server, the relay's own included ([stunBeside]),
+  /// is asked anything (the privacy page's "In calls" says so). A server
   /// entry keeps only its turn: and turns: addresses, and one left with none is dropped. Otherwise it is as given.
   static Map<String, dynamic> relayedOnlyBy(Map<String, dynamic> configuration) {
     if (configuration['iceTransportPolicy'] != 'relay') return configuration;

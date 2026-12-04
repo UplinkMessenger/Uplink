@@ -132,7 +132,7 @@ void main() {
     // files, from a build with them), exactly those; and frame-ancestors, which the page's <meta> can't say.
     final page = RegExp(r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">').firstMatch(File('web/index.html').readAsStringSync())!.group(1)!;
     expect(page, contains("connect-src 'self';"));
-    expect(csp, '${page.replaceFirst("connect-src 'self';", "connect-src 'self' wss://gogho.st/hub https://gogho.st/market/abuse https://gogho.st/feedback https://gogho.st/files/ https://gogho.st/share https://gogho.st/share/ https://gogho.st/rewards https://gogho.st/rewards/ https://us.i.posthog.com/batch/;")}; ${list['frameAncestors']}');
+    expect(csp, '${page.replaceFirst("connect-src 'self';", "connect-src 'self' wss://gogho.st/hub https://gogho.st/market/abuse https://gogho.st/feedback https://gogho.st/files/ https://gogho.st/share https://gogho.st/share/ https://gogho.st/usage https://gogho.st/rewards https://gogho.st/rewards/ https://us.i.posthog.com/batch/;")}; ${list['frameAncestors']}');
     // Where the app finds those two beside its hub, the same.
     expect(marketUrlFor('wss://gogho.st/hub', const ['abuse']).toString(), 'https://gogho.st/market/abuse');
     expect(feedbackUrlFor('wss://gogho.st/hub').toString(), 'https://gogho.st/feedback');

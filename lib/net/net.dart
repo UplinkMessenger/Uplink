@@ -36,6 +36,7 @@ import 'relay_choice.dart';
 import 'routes_kept.dart';
 import 'sms_carrier.dart';
 import 'switchboard.dart';
+import 'tunnel/tunnel.dart' show Tunnel;
 
 /// Something the routes did, for Settings › Network to show: what, to or from whom, by which route, and when.
 class NetEvent {
@@ -107,7 +108,12 @@ class Net extends ChangeNotifier implements PeerBook {
   /// goes straight to a friend's device only while this is on and "Only through link helpers" is off ([callDirectWith]);
   /// to anyone else, or with it off, through the relay's TURN server alone, so nobody in the call learns this device's
   /// network address.
+  ///
+  /// Never while this device's address is hidden from the relay too (lib/net/tunnel/tunnel.dart: through another relay
+  /// or through Tor): a direct link, and a call straight to a friend, would tell the far end, and iroh's link helpers,
+  /// the very address that hides. The person's choice of Direct is kept, and back once neither way is on.
   bool get directChosen {
+    if (Tunnel.instance.on) return false;
     final chosen = _app?.choice(directName, '') ?? '';
     return chosen == 'on' || (chosen != 'off' && directByDefault);
   }
@@ -595,6 +601,8 @@ class Net extends ChangeNotifier implements PeerBook {
     _app = app;
     // The relay the invite links made here name, where it is not Uplink's own (lib/invites/link_relay.dart).
     LinkRelay.here = () => relayHostForLinks(hubUrl);
+    // The way out changing (lib/net/tunnel/tunnel.dart) dials the relay again and has Direct follow.
+    Tunnel.onChanged = tunnelChanged;
     final wantDirect = directOn;
     // This install's own name among its identity's devices, made once and kept. Where the choices it is kept with came
     // from another device (a backup restored here), a new one: they bring the name with them, so two devices would be
@@ -818,10 +826,11 @@ class Net extends ChangeNotifier implements PeerBook {
     return turn;
   }
 
-  Future<void> _setDirect(bool on) async {
+  Future<void> _setDirect(bool on, {bool keep = true}) async {
     // Kept in a build with no core too, where it says only whether a call may go straight to a friend (GMFB-123:
-    // Settings › Voice and video's "Straight to friends" on the iPhone and in a browser).
-    _app?.set(directName, on ? 'on' : 'off');
+    // Settings › Voice and video's "Straight to friends" on the iPhone and in a browser). Not kept where it is the
+    // tunnel that turns Direct off or back ([tunnelChanged]), which is no choice of the person's.
+    if (keep) _app?.set(directName, on ? 'on' : 'off');
     if (p2pNode == null) return notifyListeners();
     final board = _board, me = id, signer = _signer, device = _device, app = _app;
     if (board == null || me == null || signer == null || device == null || app == null) return notifyListeners();
@@ -848,6 +857,17 @@ class Net extends ChangeNotifier implements PeerBook {
     }
     if (!identical(board, _board)) return;
     await _apply();
+    notifyListeners();
+  }
+
+  /// The way out was changed (Settings › Privacy: through another relay, through Tor, or neither;
+  /// lib/net/tunnel/tunnel.dart): Direct follows ([directChosen]: off while either is on, as chosen once neither is),
+  /// and the relay is dialled again, so the connection to it goes the new way at once.
+  Future<void> tunnelChanged() async {
+    final turn = (_directTurn ?? Future<void>.value()).then((_) => _setDirect(directChosen, keep: false));
+    _directTurn = turn.catchError((Object _) {});
+    await turn.catchError((Object _) {});
+    _hub?.redial('the way out changed');
     notifyListeners();
   }
 

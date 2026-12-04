@@ -365,6 +365,64 @@ Redirects are followed here, four at most, each looked at the same way. Each pla
 fetches run at once in all. Nothing is kept or logged. The app's page in a browser may read the answers (`appOrigin`).
 Caddy must pass `/peek` and `/peek/*` to the relay, as `tool/deploy-site.mjs` does for gogho.st.
 
+## Passed on for the app (`/usage`, `/chain`)
+
+Two things the app asks of others go through the relay, so those see the relay's address and not the device's
+(`lib/pass_on.dart`; Matt, 2026-12-04: "Close the three leaks"). Each goes only to the services named, with nothing of
+the asker's (no headers, no address): its body as JSON and the relay's own user agent. Each answer carries
+`x-relay-pass: usage` or `chain`, so the app tells this relay from one before it (which answers 200 to anything). Each
+place may ask 120 times a minute, and 32 requests are passed on at once for each. Nothing is kept or logged.
+
+- `POST /usage` (`lib/usage_pass.dart`): the app's usage events, a batch as PostHog's `/batch/` takes it
+  (`{"api_key": "phc_…", "batch": […]}`, at most 1 MB), sent on as it came; PostHog's status and answer come back.
+  `GHOST_USAGE=off` passes none on (the app keeps its events and sends none), `GHOST_USAGE_HOST` is PostHog's address
+  (`https://us.i.posthog.com` unless set), `GHOST_USAGE_KEYS` (commas between) passes on only those projects' events.
+  The app's page in a browser may send it from its own address (`appOrigin`) and read `x-relay-pass`.
+- `POST /chain?u=<server>` (`lib/chain_pass.dart`): a wallet's question to a chain, one JSON-RPC 2.0 request (at most
+  64 KB) for a method the app asks (a transfer, its receipt or trace, a balance, a contract's code or a read of it, the
+  latest block; on Solana a transfer the person's wallet signed), sent to the server named, which must be https on port
+  443 with nothing after its path, and one of the chains' public servers the app uses; the answer, at most 512 KB,
+  comes back. `GHOST_CHAIN=off` passes none on; `GHOST_CHAIN_HOSTS` (commas between) is the list of servers in place of
+  the app's.
+
+Caddy must pass `/usage` and `/chain` to the relay, as `tool/deploy-site.mjs` does for gogho.st.
+
+## Hops (`/hop`) and an onion address
+
+The app can hide its device's network address from its relay too (the app's `lib/net/tunnel/`; Matt, 2026-12-04:
+"also enable both the relay hop AND an option for Tor through Arti"), two ways. This relay takes part in both.
+
+**A hop** (`lib/hop.dart`): this relay carries an app's connection on to another relay, so that relay sees this one's
+address in place of the device's, as Apple's Private Relay or a two-hop VPN does. `GET /hop` says whether it carries
+hops and where to (`{"hop": true, "to": ["gogho.st"]}`); a WebSocket at `/hop?to=<relay>`, once open, carries the
+bytes of a TCP connection to that relay's port 443 both ways, as binary messages, until either end closes. The app
+speaks TLS to the far relay inside it, so this relay sees the device's address, which relay it reached, when, and how
+much went each way, never what was said; nothing is read, kept or logged. It hides something only where the two
+relays are kept by different people.
+
+- Off unless `GHOST_HOP=on`. `GHOST_HOP_TO` (commas between) is the relays it goes to, by name (`gogho.st` unless
+  set). A hop goes nowhere else: only to those names, only on port 443, only where every address a name gives is on
+  the public internet (as `/peek` judges it), connected to the address looked at. It is never a way into this
+  relay's own network, nor a proxy for the internet.
+- Each place may have 16 hops open at once and open 60 a minute; 2,000 run in all; a message is at most 256 KB, and
+  a hop that carries nothing either way for five minutes is closed. The hub's hello says `"hop": true` while it is on.
+- At the far relay, everyone who comes through one hop is one place, so that relay's limits for a place (new
+  accounts an hour, link previews a minute) are theirs together.
+- Caddy must pass `/hop` to the relay, WebSocket and all, as `tool/deploy-site.mjs` does for gogho.st.
+
+**An onion address**: `GHOST_ONION=<56 letters and digits>.onion` has the hub's hello say it (`"onion": "…"`), and an
+app going through Tor reaches this relay there from then on, so its connection never leaves Tor. The app still
+speaks TLS to the relay's own name over it, so the onion service must lead to what answers TLS for that name (Caddy,
+on the box), not to the relay's own port; a wrong address reaches nobody, it can't pass for the relay. On the box,
+with Tor installed (`apt install tor`), in `/etc/tor/torrc`:
+
+    HiddenServiceDir /var/lib/tor/uplink/
+    HiddenServicePort 443 127.0.0.1:443
+
+then `systemctl restart tor`, and `cat /var/lib/tor/uplink/hostname` is the address. Keep
+`/var/lib/tor/uplink/hs_ed25519_secret_key`: it is the address. Add the line to the relay's env file and restart
+the relay; `deploy-relay.mjs --env` replaces the whole file, so give it everything that was in it as well.
+
 ## What it keeps, and what it can see
 
 `relay-data/channels.json` holds, for each pairing, the channel, the SHA-256 of its token and the day it was last

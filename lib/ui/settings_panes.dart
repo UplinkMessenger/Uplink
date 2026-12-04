@@ -52,6 +52,7 @@ import 'text_scale.dart';
 import 'computers.dart';
 import 'conversations.dart';
 import 'encryption.dart';
+import 'hide_from_relay.dart';
 import 'ip_mask.dart';
 import 'me.dart';
 import 'network.dart';
@@ -63,6 +64,7 @@ import 'nav_style.dart';
 import '../summaries.dart';
 import '../keep_running.dart';
 import '../net/net.dart' show Net;
+import '../net/tunnel/tunnel.dart' show Tunnel, TunnelWay;
 import '../l10n/words.dart';
 import '../analytics/analytics.dart';
 import '../store_build.dart';
@@ -332,7 +334,11 @@ List<SettingsSection> _sectionsEach() => [
     icon: _icon(Lucide.shieldCheck),
     hue: 'mint',
     group: 'privacy',
-    summary: (m) => _onOff(Net.instance.masked),
+    summary: (m) => switch (Tunnel.instance.way) {
+      TunnelWay.tor => 'On · Through Tor',
+      TunnelWay.hop => 'On · Through another relay',
+      TunnelWay.off => _onOff(Net.instance.masked),
+    },
     page: _ipMask,
   ),
   SettingsSection(
@@ -1234,6 +1240,8 @@ List<Widget> _ipMask(BuildContext context, SettingsModel m) => [
           ],
         ),
       ),
+      // From the relay too: through another relay, or Tor (lib/ui/hide_from_relay.dart; Matt, 2026-12-04).
+      if (hideFromRelayOffered()) const HideFromRelaySection(),
     ];
 
 List<Widget> _usage(BuildContext context, SettingsModel m) {
