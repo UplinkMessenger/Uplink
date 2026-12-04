@@ -229,7 +229,14 @@ class _CircleRing extends StatelessWidget {
                     scale: state.pressed ? 0.94 : (lit && !open ? 1.05 : 1),
                     duration: fast,
                     curve: ease,
-                    child: CircleFace.of(circle, size: ring, selected: open, ringed: false),
+                    // A line round the face as the rail's rings have (Matt, 2026-12-04: "the icons borders are now
+                    // invisible in the navigation rail"), so a circle whose picture is dark still has an edge on the
+                    // rail's graphite.
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: t.color('glacier-border-strong'), width: t.len('app-line'))),
+                      child: CircleFace.of(circle, size: ring, selected: open, ringed: false),
+                    ),
                   ),
                 ),
                 // How many are unread there, in a badge as the rings' counts are (GMFB-17, Matt: "the message bubble
