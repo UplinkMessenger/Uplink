@@ -77,6 +77,7 @@ import 'wallet/wallet_cards.dart';
 import 'wallet/wallet_panel.dart';
 import '../me/me.dart' show Me;
 import 'encryption.dart';
+import 'message_hover_bar.dart';
 import 'message_popover.dart';
 import 'report_sheet.dart';
 import '../safety/abuse_report.dart' show ReportedMessage, withContext;
@@ -1026,6 +1027,20 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     );
   }
 
+  /// [child], [m]'s bubble, with the bar a computer's mouse brings up at its top corner (GMFB-127;
+  /// lib/ui/message_hover_bar.dart): three quick reactions, Reply, and … for the menu a right click opens.
+  Widget _hover(Message m, Widget child) {
+    final canReact = m.kind != 'pending' && m.state != 'sending' && m.state != 'waiting' && m.state != 'failed' && m.state != 'pending_download' && m.state != 'downloading' && m.notice == null;
+    return MessageHoverBar(
+      enabled: m.kind != 'pending',
+      onMore: () => _messageMenu(m),
+      quick: canReact ? reactionChoices.take(3).toList() : const [],
+      onReact: canReact ? (emoji) => _react(m, emoji) : null,
+      onReply: canReact && _people.isNotEmpty ? () => _startReply(m) : null,
+      child: child,
+    );
+  }
+
   /// Whether a message here can be reported (GMFB-40): a chat by username, or a group of friends, both on Uplink. Texts
   /// and the other networks have their own ways to report.
   bool get _reportable => _byName || _isGhost;
@@ -1641,7 +1656,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         onDone: () => _gone(m),
         // What the plugins show its words as (a translation, lib/plugins/translate.dart): the bubble says that, and a
         // dimmed card over it the words as they came.
-        child: ShownWords(
+        child: _hover(m, ShownWords(
         facts: _wordsFacts(m),
         builder: (_, shown) => _Bubble(
         message: m,
@@ -1678,7 +1693,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         onBackground: !background.isNone,
         busy: busy,
         thread: widget.thread,
-      ))));
+      )))));
       if (_group && m.key == _firstNewKey) items.add(Padding(key: const ValueKey('new-messages'), padding: EdgeInsets.symmetric(horizontal: t.space(3)), child: const NewMessagesDivider()));
       if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
     return items;

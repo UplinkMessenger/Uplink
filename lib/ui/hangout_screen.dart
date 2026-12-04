@@ -91,6 +91,7 @@ import '../friends/buddies.dart' show Buddies;
 import '../me/pictures.dart';
 import 'cosmetics_ui.dart' show DressedFace;
 import 'name_tags.dart' show NameTag, nameplateStyle;
+import 'message_hover_bar.dart';
 import 'mention_field.dart';
 import 'poll_card.dart';
 import 'verified_badge.dart';
@@ -1797,7 +1798,7 @@ class _Message extends StatelessWidget {
       ]);
     }
 
-    if (flat) return _flat(context, shown, menu, reacted, react);
+    if (flat) return _hover(context, menu, react, _flat(context, shown, menu, reacted, react));
     final maxWidth = MediaQuery.sizeOf(context).width * 0.72;
     final bubble = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
@@ -1862,7 +1863,7 @@ class _Message extends StatelessWidget {
             ReactionChips(key: ValueKey('reactions-${m.id}'), kinds: [for (final r in reacted) (emoji: r.emoji, count: r.count, mine: r.mine)], onToggle: room.mayReact ? react : null, onAdd: room.mayReact ? menu : null, who: _whoReacted(reacted)),
           ]);
 
-    return GestureDetector(
+    return _hover(context, menu, react, GestureDetector(
       behavior: HitTestBehavior.opaque,
       onLongPress: menu,
       onSecondaryTap: menu,
@@ -1911,11 +1912,25 @@ class _Message extends StatelessWidget {
             ),
         ]),
       ),
-    );
+    ));
   }
 }
 
 extension on _Message {
+  /// [child] with the bar a computer's mouse brings up at its top corner (GMFB-127; lib/ui/message_hover_bar.dart): three
+  /// quick reactions, Reply, Reply in thread, and … for [menu].
+  Widget _hover(BuildContext context, VoidCallback menu, ValueChanged<String> react, Widget child) {
+    final m = message;
+    return MessageHoverBar(
+      onMore: menu,
+      quick: room.mayReact ? reactionChoices.take(3).toList() : const [],
+      onReact: room.mayReact ? react : null,
+      onReply: room.mayWrite ? onReply : null,
+      onThread: m.thread == null && !inThread ? () => onThread != null ? onThread!() : openThread(context, room, m) : null,
+      child: child,
+    );
+  }
+
   /// The circle its writer wrote from, in a blend, as the blend's list names it; null elsewhere.
   BlendTag? get _tag => room.channel.blend ? shownTag(room.channel.seed, message.circle ?? room.blendTags[message.from]) : null;
 
