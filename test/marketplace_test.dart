@@ -81,7 +81,7 @@ void main() {
     await pumpScreen(tester, sheet, const AppShell(), state, size: size);
   }
 
-  testWidgets('the ring: between Archive and Settings on the rail, in the dock and classic pills, "Market" on Dial-Up\'s taskbar', (tester) async {
+  testWidgets('the ring: between Archive and Settings on the rail, in the dock and classic pills', (tester) async {
     await frame(tester);
     final archive = tester.getTopLeft(_key('rail-archive')).dy, ring = tester.getTopLeft(_key('rail-marketplace')).dy, settings = tester.getTopLeft(_key('rail-settings')).dy;
     expect(ring, greaterThan(archive));

@@ -2309,7 +2309,7 @@ void main() {
       await _settle(tester);
       await _shootAgain(tester, '11-frame-wide-settings-appearance', dark: dark);
       // Its first section is the looks (lib/ui/look_picker.dart), which pushed Text size below the window's foot.
-      expect(seen(find.text('Runestone')), findsOneWidget);
+      expect(seen(find.text('Sharp')), findsOneWidget);
       expect(find.byType(SectionPage), findsOneWidget);
       expect(tester.state<AppShellState>(find.byType(AppShell)).settingsSection.value, 'look');
       // Only Settings' own back arrow, none on the section's page beside it.
@@ -2319,7 +2319,7 @@ void main() {
       tester.view.physicalSize = cover;
       await _settle(tester);
       await _shootAgain(tester, '11-frame-narrow-settings-section', dark: dark);
-      expect(seen(find.text('Runestone')), findsOneWidget);
+      expect(seen(find.text('Sharp')), findsOneWidget);
       expect(seen(icon('Back')), findsOneWidget);
       await tester.tap(seen(icon('Back')));
       await _settle(tester);
@@ -2339,10 +2339,10 @@ void main() {
       expect(find.byType(SectionPage), findsNothing);
       await tester.tap(row('Appearance'));
       await _settle(tester);
-      expect(seen(find.text('Runestone')), findsOneWidget);
+      expect(seen(find.text('Sharp')), findsOneWidget);
       tester.view.physicalSize = open;
       await _settle(tester);
-      expect(seen(find.text('Runestone')), findsOneWidget);
+      expect(seen(find.text('Sharp')), findsOneWidget);
       expect(seen(row('Appearance')), findsOneWidget);
       // The Messages ring puts Settings away, list and page both.
       await tester.tap(ring('messages'));

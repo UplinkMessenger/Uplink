@@ -551,9 +551,9 @@ void main() {
     });
   });
 
-  // The pictures: friends first, contacts, three chosen, and the question before the texts, in Uplink light and dark and
-  // Dial-Up, on a phone, a Fold open and a computer's window. Each drawn without an exception (an overflow is one).
-  testWidgets('drawn in Uplink light and dark and Dial-Up, at a phone\'s, a Fold\'s and a computer\'s width', (tester) async {
+  // The pictures: friends first, contacts, three chosen, and the question before the texts, in Uplink light and dark,
+  // on a phone, a Fold open and a computer's window. Each drawn without an exception (an overflow is one).
+  testWidgets('drawn in Uplink light and dark, at a phone\'s, a Fold\'s and a computer\'s width', (tester) async {
     final shots = Platform.environment['THEME_SHOTS'] == '1';
     await tester.runAsync(_fonts);
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
