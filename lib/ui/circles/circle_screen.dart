@@ -339,6 +339,8 @@ void showCircleSpaceMenu(BuildContext context, Circle c, CircleSpaceView s) {
   final host = s.space.blendHost;
   showChoices(context, title: '${s.name} · ${s.blend ? 'Blend' : spaceKindTitle(s.kind)}', choices: [
     Choice('Open', spaceKindIcon(s.kind), () => openCircleSpace(context, s.channel)),
+    // This space alone read, where the circle's menu reads them all (GMFB-140).
+    Choice('Mark as read', Lucide.checkCheck, () => Voice.instance.markRead(s.channel)),
     // Its own settings page (Matt, 2026-12-01: "add a small settings page available for each kind of space make it
     // accessable via the press and hold / right click menu"): Admins only, to make a call private, is there.
     if (canEdit && (!s.space.isBlend || host != null))
