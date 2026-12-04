@@ -93,12 +93,58 @@ String settingsGroupLabel(String group) => switch (group) {
 List<SettingsSection> settingsSectionsOn(SettingsWhere here) => SettingsSources.around(_ownSections(), here: here);
 
 /// The app's own sections, in the list's order: each with its group, its state line and the function below that
-/// builds its page.
-List<SettingsSection> _ownSections() => [
-  // Plugins (lib/plugins/settings.dart), first of all (Matt, 2026-11-17: "move plugins to the very top of settings list";
-  // SettingsSources.around keeps them above a computer's own sections too): the band to the Plugins page, and each
-  // plugin's own settings, once the app has one.
-  ...pluginsSettings(),
+/// builds its page. Fewer than there were (GMFB-112, tintin: "Settings - million options, remove things that aren't
+/// important, better sorting"; Matt: fold them into fewer, keeping every setting): related ones are parts of one page
+/// ([settingsFolded]), each under its heading, and still opened by their own ids (a link to Settings › Computers is
+/// This phone's page at Computers).
+List<SettingsSection> _ownSections() {
+  final each = {for (final s in _sectionsEach()) s.id: s};
+  final parts = <SettingsSection>[];
+  SettingsSection part(String id, String inside, {bool apart = false}) {
+    final p = each.remove(id)!.within(inside, apart: apart);
+    parts.add(p);
+    return p;
+  }
+
+  SettingsSection own(String id) => each.remove(id)!;
+
+  final listed = [
+    // Plugins (lib/plugins/settings.dart), first of all (Matt, 2026-11-17: "move plugins to the very top of settings
+    // list"; SettingsSources.around keeps them above a computer's own sections too).
+    ...pluginsSettings(),
+    settingsFolded(id: 'you', label: 'Me', icon: _icon(Lucide.userRound), hue: 'blue', group: 'me', parts: [part('me', 'you'), part('friends-joining', 'you')]),
+    settingsFolded(id: 'look', label: 'Appearance', icon: _icon(Lucide.sunMoon), hue: 'indigo', group: 'me', parts: [
+      part('appearance', 'look'),
+      part('language', 'look', apart: true),
+      part('background', 'look', apart: true),
+      part('emoji', 'look'),
+      part('effects', 'look'),
+      part('sounds', 'look'),
+    ]),
+    own('shortcuts'),
+    settingsFolded(id: 'conversations', label: 'Messages', icon: _icon(Lucide.messageSquare), hue: 'blue', group: 'messages', parts: [part('messages', 'conversations'), part('receipts', 'conversations'), part('notifications', 'conversations')]),
+    own('voice'),
+    settingsFolded(id: 'privacy', label: 'Privacy', icon: _icon(Lucide.lock), hue: 'green', group: 'messages', parts: [
+      part('app-lock', 'privacy'),
+      part('encryption', 'privacy'),
+      part('usage', 'privacy'),
+      part('blocked', 'privacy', apart: true),
+      part('reports', 'privacy', apart: true),
+      part('archived', 'privacy', apart: true),
+    ]),
+    settingsFolded(id: 'phone', label: 'This phone', icon: _icon(LucideMore.smartphone), hue: 'lime', group: 'app', parts: [part('texts', 'phone'), part('android', 'phone'), part('keyboard', 'phone'), part('computers', 'phone')]),
+    own('network'),
+    settingsFolded(id: 'about-app', label: 'About', icon: _icon(Lucide.info), hue: 'graphite', group: 'app', parts: [part('about', 'about-app'), part('updates', 'about-app')]),
+    own('developer'),
+    own('api'),
+    own('admin'),
+  ];
+  assert(each.isEmpty, 'a section left out of Settings: ${each.keys}');
+  return [...listed, ...parts, ...each.values];
+}
+
+/// Each of the app's sections as it stands alone, before [_ownSections] folds them.
+List<SettingsSection> _sectionsEach() => [
   SettingsSection(
     id: 'me',
     label: 'Me',
@@ -186,7 +232,7 @@ List<SettingsSection> _ownSections() => [
     label: 'Keyboard shortcuts',
     icon: _icon(LucideMore.keyboard),
     hue: 'slate',
-    group: 'look',
+    group: 'me',
     summary: shortcutsSummary,
     page: shortcutsPane,
   ),
@@ -389,7 +435,7 @@ List<SettingsSection> _ownSections() => [
     label: 'Routes',
     icon: _icon(Lucide.network),
     hue: 'blue',
-    group: 'phone',
+    group: 'app',
     summary: (m) => networkSummary(),
     page: networkPane,
   ),
@@ -660,8 +706,9 @@ List<Widget> _emoji(BuildContext context, SettingsModel m) {
             hint: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(set.about),
               SizedBox(height: t.space(1)),
-              // Each row in its own set, whichever is chosen: no fallback but the set's (or the phone's).
-              Row(mainAxisSize: MainAxisSize.min, children: [
+              // Each row in its own set, whichever is chosen: no fallback but the set's (or the phone's). Onto a second
+              // line where a narrow page has no room for them all (Dial-Up at 360 wide).
+              Wrap(children: [
                 for (final e in emojiSample)
                   Padding(
                     padding: EdgeInsetsDirectional.only(end: t.space(2)),

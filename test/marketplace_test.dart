@@ -450,7 +450,8 @@ void main() {
     await frame(tester, size: _wide);
     await tester.tap(_key('rail-settings'));
     await settle(tester);
-    expect(shell().settingsSection.value, 'me');
+    // Me's page, folded from Me and Friends joining (GMFB-112).
+    expect(shell().settingsSection.value, 'you');
     expect(find.byType(PluginsPage), findsNothing);
   });
 
