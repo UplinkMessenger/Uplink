@@ -1196,7 +1196,6 @@
   "wac28cd0d": "Chọn giọng",
   "wac635393": "Đổi giọng của tôi trong cuộc gọi",
   "wac68ec76": "Enter để gửi",
-  "wacaa5298": "Các không gian có cùng tiêu đề được liệt kê cùng nhau. Để trống nếu không muốn.",
   "wacaafd84": "Báo cáo plugin này",
   "wacac5fef": "Không làm được từ đây: bản Marketplace gửi về không hợp lệ trên thiết bị này.",
   "wacec3801": "5 phút",
@@ -1588,7 +1587,6 @@
   "we98e68a8": "Máy tính làm được gì",
   "we99721a8": "Chọn thời gian",
   "we9e914e7": "Sau khi nhập mã PIN hiện tại",
-  "wea16f760": "Không có tiêu đề",
   "w24d44177": "Quay lại máy chủ chuyển tiếp của Uplink",
   "wea904991": "Chuỗi",
   "wea9834dc": "Chỉ ghi âm giọng nói",
@@ -1711,7 +1709,6 @@
   "wfbc398c5": "Sửa hồ sơ",
   "wfc220307": "Đang mở tệp…",
   "wfc2c683a": "Xóa với mọi người",
-  "wfc3003b5": "Tiêu đề",
   "wfc396a33": "Dùng cổng này",
   "wfc45536b": "Ảnh đã sao chép sẽ thành biểu tượng của nó.",
   "wfc70cca9": "Tạo giao diện riêng",
@@ -2177,5 +2174,13 @@
   "w2d1e51ef": "Trên Windows, bất kỳ trình phát nhạc nào hiện trong điều khiển phương tiện của Windows. Trên Mac, ứng dụng Spotify, macOS sẽ hỏi bạn một lần. Khi Hoạt động chơi game đang bật, trò chơi bạn đang chơi sẽ được hiển thị thay thế.",
   "w3055fe22": "Góp ý",
   "wa3536b91": "Chợ",
-  "wb0b13f81": "Bỏ ghim"
+  "wb0b13f81": "Bỏ ghim",
+  "w3bcf234c": "Nhóm",
+  "w2ab2ef1f": "Không có nhóm",
+  "waa0f3726": "Nhóm mới",
+  "w22234ea8": "Đổi tên nhóm",
+  "wb4f7f3c2": "Xóa nhóm",
+  "wbd517982": "Các không gian trong cùng một nhóm được liệt kê cùng nhau. Để trống nếu không muốn.",
+  "wca7878a9": "Kéo không gian vào bên dưới",
+  "wf1238675": "Các không gian vẫn còn, không thuộc nhóm nào"
 }

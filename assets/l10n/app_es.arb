@@ -1196,7 +1196,6 @@
   "wac28cd0d": "Elige una voz",
   "wac635393": "Cambiar mi voz en las llamadas",
   "wac68ec76": "Enter envía",
-  "wacaa5298": "Los espacios con el mismo encabezado aparecen juntos. Déjalo vacío para ninguno.",
   "wacaafd84": "Denunciar este plugin",
   "wacac5fef": "No se puede desde aquí: la copia que envió la tienda no se verifica en este dispositivo.",
   "wacec3801": "5 minutos",
@@ -1588,7 +1587,6 @@
   "we98e68a8": "Lo que puede hacer un ordenador",
   "we99721a8": "Elige una hora",
   "we9e914e7": "Después de tu PIN ahora",
-  "wea16f760": "Sin encabezado",
   "w24d44177": "Volver al servidor de retransmisión de Uplink",
   "wea904991": "Hilo",
   "wea9834dc": "Grabar solo voz",
@@ -1711,7 +1709,6 @@
   "wfbc398c5": "Editar tu perfil",
   "wfc220307": "Abriendo tus archivos…",
   "wfc2c683a": "Eliminar para todos",
-  "wfc3003b5": "Encabezado",
   "wfc396a33": "Usar este puerto",
   "wfc45536b": "Una imagen copiada se convierte en su icono.",
   "wfc70cca9": "Crea tu propio aspecto",
@@ -2177,5 +2174,13 @@
   "w2d1e51ef": "En Windows, cualquier reproductor de música que aparezca en los controles multimedia de Windows. En un Mac, la app de Spotify, sobre la que macOS te pregunta una vez. Donde Actividad de juegos está activada, se muestra en su lugar el juego al que juegas.",
   "w3055fe22": "Comentarios",
   "wa3536b91": "Mercado",
-  "wb0b13f81": "Desfijar"
+  "wb0b13f81": "Desfijar",
+  "w3bcf234c": "Agrupación",
+  "w2ab2ef1f": "Sin agrupación",
+  "waa0f3726": "Nueva agrupación",
+  "w22234ea8": "Cambiar nombre de la agrupación",
+  "wb4f7f3c2": "Quitar agrupación",
+  "wbd517982": "Los espacios de la misma agrupación aparecen juntos. Déjalo vacío para ninguna.",
+  "wca7878a9": "Arrastra espacios debajo",
+  "wf1238675": "Sus espacios se quedan, sin agrupación"
 }

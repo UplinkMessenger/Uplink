@@ -1196,7 +1196,6 @@
   "wac28cd0d": "Kies een stem",
   "wac635393": "Mijn stem veranderen in gesprekken",
   "wac68ec76": "Enter verstuurt",
-  "wacaa5298": "Ruimtes met hetzelfde kopje worden samen vermeld. Laat leeg voor geen.",
   "wacaafd84": "Deze plug-in melden",
   "wacac5fef": "Kan niet vanaf hier: de kopie die de Marketplace stuurde, klopt niet op dit apparaat.",
   "wacec3801": "5 minuten",
@@ -1588,7 +1587,6 @@
   "we98e68a8": "Wat een computer kan",
   "we99721a8": "Kies een tijd",
   "we9e914e7": "Na je pincode nu",
-  "wea16f760": "Geen kopje",
   "w24d44177": "Terug naar de relay van Uplink",
   "wea904991": "Draad",
   "wea9834dc": "Alleen spraak opnemen",
@@ -1711,7 +1709,6 @@
   "wfbc398c5": "Je profiel bewerken",
   "wfc220307": "Je bestanden openen…",
   "wfc2c683a": "Verwijderen voor iedereen",
-  "wfc3003b5": "Kopje",
   "wfc396a33": "Deze poort gebruiken",
   "wfc45536b": "Een gekopieerde afbeelding wordt het icoon.",
   "wfc70cca9": "Maak je eigen thema",
@@ -2177,5 +2174,13 @@
   "w2d1e51ef": "Op Windows elke muziekspeler die in de mediabediening van Windows verschijnt. Op een Mac de Spotify-app, waarover macOS je één keer iets vraagt. Waar Gameactiviteit aan staat, wordt in plaats daarvan de game getoond die je speelt.",
   "w3055fe22": "Feedback",
   "wa3536b91": "Markt",
-  "wb0b13f81": "Losmaken"
+  "wb0b13f81": "Losmaken",
+  "w3bcf234c": "Groepering",
+  "w2ab2ef1f": "Geen groepering",
+  "waa0f3726": "Nieuwe groepering",
+  "w22234ea8": "Groepering hernoemen",
+  "wb4f7f3c2": "Groepering verwijderen",
+  "wbd517982": "Ruimtes in dezelfde groepering worden samen vermeld. Laat leeg voor geen.",
+  "wca7878a9": "Sleep ruimtes eronder",
+  "wf1238675": "De ruimtes blijven, zonder groepering"
 }

@@ -1196,7 +1196,6 @@
   "wac28cd0d": "Pilih suara",
   "wac635393": "Ubah suara saya dalam panggilan",
   "wac68ec76": "Enter mengirim",
-  "wacaa5298": "Ruang dengan judul yang sama dicantumkan bersama. Biarkan kosong agar tidak ada.",
   "wacaafd84": "Laporkan plugin ini",
   "wacac5fef": "Tidak bisa dari sini: salinan yang dikirim Marketplace tidak lolos pemeriksaan di perangkat ini.",
   "wacec3801": "5 menit",
@@ -1588,7 +1587,6 @@
   "we98e68a8": "Yang dapat dilakukan komputer",
   "we99721a8": "Pilih waktu",
   "we9e914e7": "Setelah PIN Anda saat ini",
-  "wea16f760": "Tanpa judul",
   "w24d44177": "Kembali ke relay Uplink",
   "wea904991": "Utas",
   "wea9834dc": "Rekam suara saja",
@@ -1711,7 +1709,6 @@
   "wfbc398c5": "Edit profil Anda",
   "wfc220307": "Membuka file Anda…",
   "wfc2c683a": "Hapus untuk semua orang",
-  "wfc3003b5": "Judul",
   "wfc396a33": "Gunakan port ini",
   "wfc45536b": "Gambar yang disalin menjadi ikonnya.",
   "wfc70cca9": "Buat tampilan Anda sendiri",
@@ -2177,5 +2174,13 @@
   "w2d1e51ef": "Di Windows, pemutar musik apa pun yang muncul di kontrol media Windows. Di Mac, aplikasi Spotify, yang akan ditanyakan macOS kepadamu sekali. Jika Aktivitas game aktif, game yang sedang kamu mainkan yang ditampilkan.",
   "w3055fe22": "Masukan",
   "wa3536b91": "Pasar",
-  "wb0b13f81": "Lepas sematan"
+  "wb0b13f81": "Lepas sematan",
+  "w3bcf234c": "Pengelompokan",
+  "w2ab2ef1f": "Tanpa pengelompokan",
+  "waa0f3726": "Pengelompokan baru",
+  "w22234ea8": "Ganti nama pengelompokan",
+  "wb4f7f3c2": "Hapus pengelompokan",
+  "wbd517982": "Ruang dalam pengelompokan yang sama dicantumkan bersama. Biarkan kosong agar tidak ada.",
+  "wca7878a9": "Seret ruang ke bawahnya",
+  "wf1238675": "Ruangnya tetap ada, tanpa pengelompokan"
 }

@@ -1196,7 +1196,6 @@
   "wac28cd0d": "Choisir une voix",
   "wac635393": "Modifier ma voix pendant les appels",
   "wac68ec76": "Entrée envoie",
-  "wacaa5298": "Les espaces ayant le même titre sont regroupés. Laissez vide pour aucun.",
   "wacaafd84": "Signaler ce plugin",
   "wacac5fef": "Impossible d'ici : la copie envoyée par la Boutique n'est pas valide sur cet appareil.",
   "wacec3801": "5 minutes",
@@ -1588,7 +1587,6 @@
   "we98e68a8": "Ce que peut faire un ordinateur",
   "we99721a8": "Choisir une heure",
   "we9e914e7": "Après votre code PIN actuel",
-  "wea16f760": "Sans titre",
   "w24d44177": "Revenir au relais d'Uplink",
   "wea904991": "Fil",
   "wea9834dc": "Enregistrer la voix seule",
@@ -1711,7 +1709,6 @@
   "wfbc398c5": "Modifier votre profil",
   "wfc220307": "Ouverture de vos fichiers…",
   "wfc2c683a": "Supprimer pour tous",
-  "wfc3003b5": "Titre",
   "wfc396a33": "Utiliser ce port",
   "wfc45536b": "Une image copiée devient son icône.",
   "wfc70cca9": "Créer votre propre style",
@@ -2177,5 +2174,13 @@
   "w2d1e51ef": "Sur Windows, tout lecteur de musique qui apparaît dans les contrôles multimédias de Windows. Sur un Mac, l'app Spotify, ce que macOS vous demande une fois. Là où Activité de jeu est activée, le jeu auquel vous jouez s'affiche à la place.",
   "w3055fe22": "Avis",
   "wa3536b91": "Marché",
-  "wb0b13f81": "Désépingler"
+  "wb0b13f81": "Désépingler",
+  "w3bcf234c": "Regroupement",
+  "w2ab2ef1f": "Aucun regroupement",
+  "waa0f3726": "Nouveau regroupement",
+  "w22234ea8": "Renommer le regroupement",
+  "wb4f7f3c2": "Supprimer le regroupement",
+  "wbd517982": "Les espaces d’un même regroupement sont listés ensemble. Laissez vide pour aucun.",
+  "wca7878a9": "Glissez des espaces dessous",
+  "wf1238675": "Ses espaces restent, sans regroupement"
 }

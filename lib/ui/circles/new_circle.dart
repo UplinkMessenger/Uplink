@@ -571,10 +571,10 @@ class _NewCircleSpaceScreenState extends State<NewCircleSpaceScreen> {
             ]),
             gap,
             PaneSection(
-              title: 'Heading',
-              description: const Tr('Spaces with the same heading are listed together. Leave it empty for none.'),
+              title: 'Grouping',
+              description: const Tr('Spaces in the same grouping are listed together. Leave it empty for none.'),
               children: [
-                SettingRowBox(child: GlacierInput(controller: _section, placeholder: 'No heading'.t, ariaLabel: 'Heading', autoCapitalize: TextCapitalization.words, size: GlacierFieldSize.md)),
+                SettingRowBox(child: GlacierInput(controller: _section, placeholder: 'No grouping'.t, ariaLabel: 'Grouping', autoCapitalize: TextCapitalization.words, size: GlacierFieldSize.md)),
                 if (headings.isNotEmpty)
                   SettingRowBox(
                     child: Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [

@@ -1196,7 +1196,6 @@
   "wac28cd0d": "Scegli una voce",
   "wac635393": "Cambia la mia voce nelle chiamate",
   "wac68ec76": "Invio invia",
-  "wacaa5298": "Gli spazi con la stessa intestazione sono elencati insieme. Lascia vuoto per nessuna.",
   "wacaafd84": "Segnala questo plugin",
   "wacac5fef": "Non da qui: la copia inviata dal Marketplace non risulta valida su questo dispositivo.",
   "wacec3801": "5 minuti",
@@ -1588,7 +1587,6 @@
   "we98e68a8": "Cosa può fare un computer",
   "we99721a8": "Scegli un orario",
   "we9e914e7": "Dopo il PIN, ora",
-  "wea16f760": "Nessuna intestazione",
   "w24d44177": "Torna al relay di Uplink",
   "wea904991": "Thread",
   "wea9834dc": "Registra solo la voce",
@@ -1711,7 +1709,6 @@
   "wfbc398c5": "Modifica il tuo profilo",
   "wfc220307": "Apertura dei file…",
   "wfc2c683a": "Elimina per tutti",
-  "wfc3003b5": "Intestazione",
   "wfc396a33": "Usa questa porta",
   "wfc45536b": "Un'immagine copiata diventa la sua icona.",
   "wfc70cca9": "Crea il tuo stile",
@@ -2177,5 +2174,13 @@
   "w2d1e51ef": "Su Windows, qualsiasi lettore musicale che compare nei controlli multimediali di Windows. Su un Mac, l'app Spotify, per cui macOS ti chiede una volta. Dove Attività di gioco è attiva, viene mostrato invece il gioco a cui stai giocando.",
   "w3055fe22": "Feedback",
   "wa3536b91": "Mercato",
-  "wb0b13f81": "Sblocca"
+  "wb0b13f81": "Sblocca",
+  "w3bcf234c": "Raggruppamento",
+  "w2ab2ef1f": "Nessun raggruppamento",
+  "waa0f3726": "Nuovo raggruppamento",
+  "w22234ea8": "Rinomina raggruppamento",
+  "wb4f7f3c2": "Rimuovi raggruppamento",
+  "wbd517982": "Gli spazi dello stesso raggruppamento sono elencati insieme. Lascia vuoto per nessuno.",
+  "wca7878a9": "Trascina gli spazi sotto",
+  "wf1238675": "I suoi spazi restano, senza raggruppamento"
 }
