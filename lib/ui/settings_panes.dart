@@ -586,7 +586,7 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
             key: const ValueKey('import-look'),
             icon: _icon(Lucide.folderOpen),
             label: 'Open a look from a file',
-            hint: const Tr('A .ghostlook someone sent you, or one you saved'),
+            hint: const Tr('A .uplinklook someone sent you, or one you saved'),
             onPress: () => importLook(context, app),
           ),
         // CSS of one's own over the look (GMFB-41; Matt, 2026-11-25: "if I search css or styles i don't see anything
