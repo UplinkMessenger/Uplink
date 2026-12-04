@@ -1407,6 +1407,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     return WindowTitle(name: title, child: PluginThread(write: _writeIn, child: GhostPage(
       title: title,
       back: true,
+      rule: true,
       titleWidget: GlacierPressable(
         onPressed: _openSettings,
         // One to one, a long press offers Block, as a Telegram or Signal chat's name does (lib/ui/blocking.dart).

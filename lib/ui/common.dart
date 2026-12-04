@@ -23,7 +23,7 @@ import '../l10n/words.dart';
 
 /// The page under every screen: the ground, a bar with the way back (or a big title), its actions, and the body.
 class GhostPage extends StatelessWidget implements UsagePage {
-  const GhostPage({super.key, required this.title, required this.body, this.back = true, this.actions = const [], this.titleWidget, this.footer, this.top, this.subtitle, this.onTitle, this.titleLeading, this.onBack, this.bigTitle, this.headerBackground, this.headerExtra = 0, this.headerInk, this.noBar = false});
+  const GhostPage({super.key, required this.title, required this.body, this.back = true, this.actions = const [], this.titleWidget, this.footer, this.top, this.subtitle, this.onTitle, this.titleLeading, this.onBack, this.bigTitle, this.headerBackground, this.headerExtra = 0, this.headerInk, this.noBar = false, this.rule = false});
 
   final String title;
   final Widget? titleWidget;
@@ -66,6 +66,10 @@ class GhostPage extends StatelessWidget implements UsagePage {
   /// nothing to mark read and no plugin's button; Matt, 2026-11-19: "if there is no mark as read or cleaner icons
   /// rendered at the top remove the extra space above the searchbar too").
   final bool noBar;
+
+  /// A hairline across the page under its header: a conversation's, parting its header from its messages (GMFB-138,
+  /// Matt: "Missing hairline border below the chat header when talking in a conversation").
+  final bool rule;
 
   /// What usage events call this page (lib/analytics).
   @override
@@ -145,6 +149,7 @@ class GhostPage extends StatelessWidget implements UsagePage {
             ),
             ?top,
           ],
+          if (rule) Container(key: const ValueKey('page-rule'), height: t.len('glacier-hairline'), color: t.color('app-rule')),
           const HeaderEnd(),
           Expanded(child: body),
           if (footer != null) Padding(padding: EdgeInsets.only(bottom: inset > 0 ? inset : pad.bottom), child: footer!),

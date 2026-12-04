@@ -113,4 +113,20 @@ void main() {
     await settle(tester);
     expect(box(), 'See you at eight', reason: 'my newest, not her newer one');
   });
+
+  // GMFB-138, Matt: "Missing hairline border below the chat header when talking in a conversation".
+  testWidgets('a hairline across the conversation under its header', (tester) async {
+    _phone([
+      {'id': 1, 'kind': 'sms', 'address': maya.address, 'body': 'See you at eight', 'date': 1000, 'outgoing': false, 'state': 'received', 'read': true, 'thread': 9},
+    ]);
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, const ThreadScreen(thread: 9, people: [maya]), AppState());
+    await settle(tester);
+    final rule = find.byKey(const ValueKey('page-rule'));
+    expect(rule, findsOneWidget);
+    final page = tester.getRect(find.byType(ThreadScreen));
+    expect(tester.getRect(rule).width, page.width, reason: 'across the whole page');
+    expect(tester.getRect(rule).top, lessThan(tester.getRect(find.text('See you at eight')).top), reason: 'over the messages');
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(ThreadScreen), matchesGoldenFile('../build/rule/thread.png'));
+  });
 }

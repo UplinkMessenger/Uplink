@@ -413,6 +413,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                 : null;
         final page = WindowTitle(name: chat?.title ?? _n.name, child: GhostPage(
           title: chat?.title ?? _n.name,
+          rule: true,
           // Laid out as a conversation of texts' header is (lib/ui/thread.dart): the face, the name, a line under it;
           // the network's logo on the face's corner is the one difference (Matt, 2026-11-15: "Use the same header
           // layout for telegram chats that we use for normal messages only difference should be the telegram icon").
