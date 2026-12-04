@@ -79,8 +79,9 @@ class Net extends ChangeNotifier implements PeerBook {
   /// core, so each person switched it on themselves; on by default on a computer since Matt's word (2026-12-01: "ship
   /// direct on computers so more people use iroh"), and whoever switched it off stays off. A phone keeps it off until
   /// chosen: iroh keeps a link helper's connection awake with a ping every 15 seconds, which a phone's battery and data
-  /// pay for (docs/OPEN_NETWORK.md, section 2).
-  static bool get directByDefault => debugDirectByDefault ?? (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux);
+  /// pay for (docs/OPEN_NETWORK.md, section 2). On every device since GMFB-123 (Matt, 2026-12-04: Direct "on by default
+  /// on phones too", once the same switch decides whether a call may go straight to a friend's device).
+  static bool get directByDefault => debugDirectByDefault ?? true;
 
   /// Stands in for this device's kind under a test: true as a computer, false as a phone.
   @visibleForTesting
@@ -98,11 +99,22 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// Whether Direct is switched on: the person's choice ([directName]), or where they have not chosen,
   /// [directByDefault]. Never in a build that offers no Direct.
-  bool get directOn {
-    if (p2pNode == null) return false;
+  bool get directOn => p2pNode != null && directChosen;
+
+  /// Whether the person lets this device link straight with friends' devices at all: Direct's choice ([directName]), or
+  /// [directByDefault], whether or not this build carries the core. A call follows it as well (GMFB-123, tintin: "check
+  /// if you can get other user's info (username, ip address…)"; Matt: "Same setting as direct"): a connection in a call
+  /// goes straight to a friend's device only while this is on and "Only through link helpers" is off ([callDirectWith]);
+  /// to anyone else, or with it off, through the relay's TURN server alone, so nobody in the call learns this device's
+  /// network address.
+  bool get directChosen {
     final chosen = _app?.choice(directName, '') ?? '';
     return chosen == 'on' || (chosen != 'off' && directByDefault);
   }
+
+  /// Whether a call's connection to the install [id] may go straight, not through the relay alone ([directChosen]):
+  /// [isFriend] says whether that install is a friend's.
+  bool callDirectWith(String id, {required bool Function(String id) isFriend}) => directChosen && !helpersOnly && isFriend(id);
 
   /// The relay server the app is given: ours. Anyone can run their own (relay/README.md) and put its address here.
   static const defaultHub = 'wss://gogho.st/hub';

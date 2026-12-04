@@ -1143,7 +1143,9 @@ class Voice extends ChangeNotifier {
       m.setPeerMuted(id, true);
     }
     final name = _deskName != null ? bareName(_deskName!) : Me.instance.shownName;
-    final s = session = VoiceSession(channel: c, route: route, media: m, name: name, username: _deskName == null ? Me.instance.username : _deskUsername, kbps: settings.sendKbps, stereo: settings.sendStereo, adminsOnly: Circles.instance.adminsOnlyJoinFor(c));
+    final s = session = VoiceSession(channel: c, route: route, media: m, name: name, username: _deskName == null ? Me.instance.username : _deskUsername, kbps: settings.sendKbps, stereo: settings.sendStereo, adminsOnly: Circles.instance.adminsOnlyJoinFor(c),
+        // Straight only to a friend's install while Direct is on; to anyone else through the relay alone (GMFB-123).
+        directWith: (id) => Net.instance.callDirectWith(id, isFriend: (id) => Friends.instance.isFriend(Friends.instance.addressOf(id) ?? '')));
     // Put out by the relay: no longer one of the circle's admins.
     s.onPutOut = () {
       if (identical(session, s)) unawaited(leave());
