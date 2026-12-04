@@ -668,7 +668,7 @@ List<CirclePerson> circlePeople(Circle c) {
       roomOf.putIfAbsent(p.id, () => room);
       if (p.cosmetics.nameplate.isNotEmpty) plates.putIfAbsent(p.id, () => p.cosmetics.nameplate);
       if (p.name.isNotEmpty) names[p.id] = p.name;
-      final says = p.status.isNotEmpty ? p.status : (p.game?.name.isNotEmpty == true ? 'Playing ${p.game!.name}' : '');
+      final says = p.status.isNotEmpty ? p.status : (p.game?.name.isNotEmpty == true ? '${p.game!.music ? 'Listening to' : 'Playing'} ${p.game!.name}' : '');
       if (says.isNotEmpty) saying.putIfAbsent(p.id, () => says);
     }
     for (final msg in room.messages) {
