@@ -36,6 +36,7 @@ void main() {
                     onReact: (e) => done.add('react $e'),
                     onReply: () => done.add('reply'),
                     onThread: () => done.add('thread'),
+                    onEdit: () => done.add('edit'),
                     onMore: () => done.add('more'),
                     child: const ColoredBox(key: ValueKey('message'), color: Color(0xFF888888)),
                   ),
@@ -62,7 +63,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('message-hover-bar')), findsOneWidget);
 
-    for (final (key, said) in [('hover-react-❤️', 'react ❤️'), ('hover-reply', 'reply'), ('hover-thread', 'thread'), ('hover-more', 'more')]) {
+    for (final (key, said) in [('hover-react-❤️', 'react ❤️'), ('hover-reply', 'reply'), ('hover-thread', 'thread'), ('hover-edit', 'edit'), ('hover-more', 'more')]) {
       await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('message'))));
       await tester.pump();
       await tester.tap(find.byKey(ValueKey(key)), kind: PointerDeviceKind.mouse);
@@ -96,5 +97,37 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('message')));
     await tester.pump();
     expect(find.byKey(const ValueKey('message-hover-bar')), findsNothing);
+  });
+
+  // GMFB-137, tintin: "edit message feature?": a pencil on one's own message, none on anyone else's.
+  testWidgets('a pencil only where the message may be changed', (tester) async {
+    final accents = (await tester.runAsync(AccentSheets.load))!;
+    final app = AppState()..setLook(Look.values.first);
+    Future<void> show({VoidCallback? onEdit}) async {
+      await tester.pumpWidget(Directionality(
+        textDirection: TextDirection.ltr,
+        child: GlacierTheme(
+          sheet: accents.of(app),
+          attrs: ghostAttrs(app, 'desktop'),
+          child: Overlay(initialEntries: [
+            OverlayEntry(builder: (_) => Center(child: SizedBox(width: 300, height: 40, child: MessageHoverBar(onMore: () {}, onEdit: onEdit, child: const ColoredBox(key: ValueKey('message'), color: Color(0xFF888888)))))),
+          ]),
+        ),
+      ));
+    }
+
+    await show();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(find.byKey(const ValueKey('message'))));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('message-hover-bar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('hover-edit')), findsNothing, reason: 'someone else\'s');
+    await mouse.removePointer();
+    await tester.pumpWidget(const SizedBox());
+    await show(onEdit: () {});
+    await mouse.addPointer(location: tester.getCenter(find.byKey(const ValueKey('message'))));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('hover-edit')), findsOneWidget, reason: 'one\'s own');
+    await mouse.removePointer();
   });
 }

@@ -16,7 +16,7 @@ import 'common.dart' show IconTap;
 /// right click opens. Only a pointer that hovers brings it up, so a phone's touch never does; it takes no room of its
 /// own and sits over the message's corner, as Discord and Slack put theirs.
 class MessageHoverBar extends StatefulWidget {
-  const MessageHoverBar({super.key, required this.child, required this.onMore, this.quick = const [], this.onReact, this.onReply, this.onThread, this.enabled = true});
+  const MessageHoverBar({super.key, required this.child, required this.onMore, this.quick = const [], this.onReact, this.onReply, this.onThread, this.onEdit, this.enabled = true});
 
   final Widget child;
 
@@ -29,6 +29,10 @@ class MessageHoverBar extends StatefulWidget {
 
   final VoidCallback? onReply;
   final VoidCallback? onThread;
+
+  /// Its words put in the box to change, on this person's own message (GMFB-137, tintin: "edit message feature?"):
+  /// a pencil, where Edit was only in the menu and went unfound.
+  final VoidCallback? onEdit;
 
   /// Off, the message is drawn alone (a message being written, one not sent yet).
   final bool enabled;
@@ -109,6 +113,10 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
                 _close();
                 widget.onThread!();
               },
+              onEdit: widget.onEdit == null ? null : () {
+                _close();
+                widget.onEdit!();
+              },
               onMore: () {
                 _close();
                 widget.onMore();
@@ -136,11 +144,12 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
 }
 
 class _Bar extends StatelessWidget {
-  const _Bar({required this.quick, required this.onReact, required this.onReply, required this.onThread, required this.onMore});
+  const _Bar({required this.quick, required this.onReact, required this.onReply, required this.onThread, required this.onEdit, required this.onMore});
   final List<String> quick;
   final ValueChanged<String> onReact;
   final VoidCallback? onReply;
   final VoidCallback? onThread;
+  final VoidCallback? onEdit;
   final VoidCallback onMore;
 
   @override
@@ -173,6 +182,7 @@ class _Bar extends StatelessWidget {
         for (final emoji in quick) emojiButton(emoji),
         if (onReply != null) iconButton(const ValueKey('hover-reply'), LucideMore.reply, 'Reply', onReply!),
         if (onThread != null) iconButton(const ValueKey('hover-thread'), Lucide.messageSquare, 'Reply in thread', onThread!),
+        if (onEdit != null) iconButton(const ValueKey('hover-edit'), Lucide.pencil, 'Edit', onEdit!),
         iconButton(const ValueKey('hover-more'), Lucide.ellipsis, 'More', onMore),
       ]),
     );

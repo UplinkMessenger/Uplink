@@ -1932,6 +1932,7 @@ extension on _Message {
       quick: room.mayReact ? reactionChoices.take(3).toList() : const [],
       onReact: room.mayReact ? react : null,
       onReply: room.mayWrite ? onReply : null,
+      onEdit: room.canEdit(m) && onEdit != null ? onEdit : null,
       onThread: m.thread == null && !inThread ? () => onThread != null ? onThread!() : openThread(context, room, m) : null,
       child: child,
     );
@@ -3202,6 +3203,15 @@ class SpaceComposerState extends State<SpaceComposer> {
     if (_editing != null && _query == null && !_shortcodes.open && e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) {
       _stopEditing();
       return KeyEventResult.handled;
+    }
+    // Up in an empty box: this person's last message here put in it to change (GMFB-137), in the chat or, in a
+    // thread's pane, their last reply in the thread.
+    if (_editing == null && _query == null && !_shortcodes.open && _picked.isEmpty && e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.arrowUp && upEditsLast(_text.text)) {
+      final last = widget.room.messages.reversed.where((m) => m.thread == widget.thread && widget.room.canEdit(m)).firstOrNull;
+      if (last != null) {
+        _startEdit(last);
+        return KeyEventResult.handled;
+      }
     }
     // The emoji list over the box has the keys while it is open: Enter there picks, it does not send.
     if (_query == null) return _shortcodes.key(e) ?? _enterKey(e);
