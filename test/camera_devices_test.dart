@@ -46,6 +46,8 @@ class _Devices implements SoundDevices {
   Future<void> selectOutput(String id) async {}
   @override
   Future<void> speakerphone(bool on) async {}
+  @override
+  Future<({String input, String output})> defaults() async => (input: '', output: '');
 }
 
 class _Track implements MediaStreamTrack {

@@ -44,6 +44,10 @@ class _Sound implements SoundDevices {
 
   @override
   Future<void> speakerphone(bool on) async => asked.add('speakerphone:$on');
+
+  // Windows not saying which devices it uses for calls: the first listed (audio_devices_test.dart has the rest).
+  @override
+  Future<({String input, String output})> defaults() async => (input: '', output: '');
 }
 
 class _Track implements MediaStreamTrack {
