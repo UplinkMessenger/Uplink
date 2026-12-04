@@ -709,6 +709,11 @@ class HangoutChat extends StatefulWidget {
   final ChatUploads? uploads;
   final Circles? circles;
 
+  /// A thread asked to open from outside its chat, by its space's seed and the message it hangs from: one of a space's
+  /// threads pressed in its circle's list (GMFB-102). The space's chat opens it as it is drawn, or at once where it is
+  /// already open.
+  static final threadAsked = ValueNotifier<({String seed, String root})?>(null);
+
   @override
   State<HangoutChat> createState() => _HangoutChatState();
 }
@@ -921,10 +926,29 @@ class _HangoutChatState extends State<HangoutChat> {
     // Opened from a snoozed message's notification (lib/main.dart): that message, once the chat is drawn.
     final show = Snoozed.instance.takeShow(_snoozeKey);
     if (show != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _showMessage(show) : null);
+    HangoutChat.threadAsked.addListener(_threadAsked);
+    _threadAsked();
+  }
+
+  /// Opens the thread asked for from the circle's list ([HangoutChat.threadAsked]), where it is this space's.
+  void _threadAsked() {
+    final asked = HangoutChat.threadAsked.value;
+    if (asked == null || asked.seed != widget.room.channel.seed) return;
+    HangoutChat.threadAsked.value = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final root = widget.room.messages.where((m) => m.id == asked.root).firstOrNull;
+      if (root == null) {
+        toast(context, 'That thread isn\'t here any more');
+        return;
+      }
+      _openThread(root);
+    });
   }
 
   @override
   void dispose() {
+    HangoutChat.threadAsked.removeListener(_threadAsked);
     AppSeen.front.removeListener(_frontChanged);
     if (MentionAlerts.showing == widget.room.channel.seed) MentionAlerts.showing = null;
     widget.room.removeListener(_roomChanged);
