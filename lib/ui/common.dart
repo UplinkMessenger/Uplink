@@ -699,10 +699,13 @@ class Avatar extends StatelessWidget {
       builder: (context, _) {
         final p = Presence.of(address);
         if (p == null || !(p.online || p.busy || p.away)) return face;
-        final dot = (size * 0.3).clamp(8.0, 16.0);
+        // Half as big again as it was, its middle where it was (Matt, 2026-12-04: "make the activity indicators twice
+        // as big", then "they are too big now, go somewhere in between"): it reaches out past the face's corner as far
+        // as it grew in.
+        final was = (size * 0.3).clamp(8.0, 16.0), dot = was * 1.5, at = size * 0.02 - was / 4;
         return Stack(clipBehavior: Clip.none, children: [
           face,
-          PositionedDirectional(top: size * 0.02, end: size * 0.02, child: PresenceDot(presence: p, size: dot)),
+          PositionedDirectional(top: at, end: at, child: PresenceDot(presence: p, size: dot)),
         ]);
       },
     );
