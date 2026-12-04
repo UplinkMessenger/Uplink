@@ -1007,6 +1007,7 @@ class _HangoutChatState extends State<HangoutChat> {
       if (m.thread == null) Choice('Reply in thread', Lucide.messageSquare, () => _openThread(m, write: true)),
       if (widget.room.canEdit(m)) Choice('Edit', Lucide.penLine, () => _startEdit(m)),
       if (m.text.isNotEmpty) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
+      ...pinChoice(widget.room, m),
       // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
       snoozeMessageChoice(context, chat: _snoozeKey, id: m.id, title: widget.room.channel.name, words: m.text.isEmpty ? m.what : m.text),
       ...translateChoices(context, spaceFacts(m, mine: m.from == widget.room.me)),
@@ -1211,6 +1212,8 @@ class _HangoutChatState extends State<HangoutChat> {
         final mayWrite = spaceMayWrite(room, circles: widget.circles);
         final (mineBg, mineInk) = myBubble(t, AppState.of(context));
         final chat = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          // The message the owner or an admin pinned, over everything (GMFB-134).
+          _PinnedBar(room: room, onShow: _showMessage),
           // Messages back from a snooze, pinned at the top until shown (GMFB-36).
           SnoozedReminders(chat: _snoozeKey, onShow: _showMessage),
           Expanded(
@@ -1788,6 +1791,7 @@ class _Message extends StatelessWidget {
         if (m.thread == null && !inThread) Choice('Reply in thread', Lucide.messageSquare, () => onThread != null ? onThread!() : openThread(context, room, m)),
         if (room.canEdit(m) && onEdit != null) Choice('Edit', Lucide.penLine, () => onEdit!.call()),
         if (m.text.isNotEmpty) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
+        if (!inThread) ...pinChoice(room, m),
         // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
         snoozeMessageChoice(context, chat: Snoozed.space(room.channel.room), id: m.id, title: room.channel.name, words: m.text.isEmpty ? m.what : m.text),
         ...translateChoices(context, spaceFacts(m, mine: mine)),
@@ -3477,6 +3481,58 @@ class SpaceGoing extends StatelessWidget {
             onRetry: () => room.retry(message, uploads),
             onDiscard: () => room.discard(message, uploads),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pin to top or Unpin, for the owner and admins (GMFB-134): one message per space, a new pin in place of the old.
+List<Choice> pinChoice(HangoutRoom room, HangoutMessage m) => [
+      if (room.canManage && m.thread == null)
+        room.pinned == m.id ? Choice('Unpin', Lucide.pinOff, () => room.setPin('')) : Choice('Pin to top', Lucide.pin, () => room.setPin(m.id)),
+    ];
+
+/// The message pinned over a space's messages (GMFB-134; Matt: "Allow pinning a message in a space to the top of the
+/// messages container so the message stays visible and doesnt get lost in history"): who wrote it and its first line,
+/// a press bringing the message itself into sight, and for the owner and admins a way to unpin it. Nothing where none
+/// is pinned, or the message pinned isn't here (deleted, or older than this device has).
+class _PinnedBar extends StatelessWidget {
+  const _PinnedBar({required this.room, required this.onShow});
+  final HangoutRoom room;
+  final ValueChanged<String> onShow;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final id = room.pinned;
+    final m = id == null ? null : room.messages.where((x) => x.id == id).firstOrNull;
+    if (m == null) return const SizedBox.shrink();
+    final words = m.text.isEmpty ? m.what : m.text.replaceAll('\n', ' ');
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), 0),
+      child: GlacierPressable(
+        key: const ValueKey('space-pinned'),
+        onPressed: () => onShow(m.id),
+        semanticLabel: 'Pinned message from ${m.name}: $words',
+        builder: (context, state) => Container(
+          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(1), t.space(2)),
+          decoration: BoxDecoration(
+            color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+            borderRadius: BorderRadius.circular(t.radius('md')),
+            border: Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')),
+          ),
+          child: Row(children: [
+            AppIcon(Lucide.pin, size: 16, color: t.color('app-accent')),
+            SizedBox(width: t.space(2)),
+            Expanded(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(m.name.isEmpty ? 'Pinned' : 'Pinned · ${m.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-accent'))),
+                Text(words.isEmpty ? 'A message' : words, key: const ValueKey('space-pinned-words'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'))),
+              ]),
+            ),
+            if (room.canManage) IconTap(key: const ValueKey('space-unpin'), icon: Lucide.x, label: 'Unpin', size: 16, box: t.lenOf('2rem'), onPressed: () => room.setPin('')),
+          ]),
         ),
       ),
     );
