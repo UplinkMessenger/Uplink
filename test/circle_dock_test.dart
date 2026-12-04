@@ -120,9 +120,9 @@ void main() {
     expect(find.byType(CircleSettingsPage), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-settings-sidebar')), findsOneWidget);
     expect(tester.getRect(find.byType(CircleSettingsPage)).width, 900, reason: 'the whole window, not the pane');
-    await tester.tap(find.byKey(const ValueKey('circle-settings-tab-roles')));
-    await settle(tester);
-    expect(find.byKey(const ValueKey('circle-role-owner')), findsOneWidget);
+    // A member is shown only what they may change (GMFB-120): not Roles; Leave circle always.
+    expect(find.byKey(const ValueKey('circle-settings-tab-roles')), findsNothing);
+    expect(find.byKey(const ValueKey('circle-leave')), findsOneWidget);
     // Closed, the circle is as it was.
     await tester.tap(find.byKey(const ValueKey('circle-settings-close')));
     await settle(tester);
