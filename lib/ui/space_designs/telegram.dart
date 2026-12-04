@@ -36,7 +36,8 @@ import 'space_design.dart';
 /// Its ground is black in every look, and what stands on it is drawn in the look's dark half (Matt, 2026-12-04: "keep
 /// the call controls the same but make the background black on it"; lib/ui/call_layouts.dart's CallGround); the chat
 /// beside or over it stays in the app's own theme. How its people are laid out is chosen by one value (CallLayout):
-/// the list below as it was, or one of the layouts that fit a great many people by themselves.
+/// one of the layouts that fit a great many people by themselves (the one that picks for itself, where nobody chose),
+/// or the list below as it was.
 class TelegramCall extends StatefulWidget {
   const TelegramCall({super.key, required this.call, this.stage});
   final SpaceCall call;
@@ -194,7 +195,7 @@ class _TelegramCallState extends State<TelegramCall> {
 
 /// The voice chat itself: header, the people, the buttons. Holds the header's menu.
 class _VoicePanel extends StatefulWidget {
-  const _VoicePanel({required this.call, required this.chatOpen, required this.onChat, required this.bottom, this.compact = false, this.maxWidth, this.layout = CallLayout.list, this.stage});
+  const _VoicePanel({required this.call, required this.chatOpen, required this.onChat, required this.bottom, this.compact = false, this.maxWidth, required this.layout, this.stage});
   final SpaceCall call;
 
   /// How the people are laid out: the list ([_People]), or one of lib/ui/call_layouts.dart's.

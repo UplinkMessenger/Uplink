@@ -8,14 +8,12 @@
 // a layout to a column, in build/themes/call-layouts/sheets/. Without THEME_SHOTS each is still drawn, and fails on
 // anything that does not fit.
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/call_layouts.dart';
 import 'package:ghost_messaging/ui/screen_share.dart';
-import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/voice/channels.dart';
@@ -23,28 +21,6 @@ import 'package:ghost_messaging/voice/channels.dart';
 import 'support/call_crowd.dart';
 import 'support/drawn_ink.dart';
 import 'support/space_call_harness.dart';
-
-/// Where a camera's picture would be, a test having none: a flat ground in a hue of the person's own and the outline
-/// of someone in front of it, so a tile with video on is told from one without.
-Widget cameraStandIn(SpacePerson p) => CustomPaint(painter: _Someone(p.id.hashCode));
-
-class _Someone extends CustomPainter {
-  _Someone(this.seed);
-  final int seed;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final hue = (seed.abs() % 12) * 30.0;
-    canvas.drawRect(Offset.zero & size, Paint()..color = HSLColor.fromAHSL(1, hue, 0.22, 0.30).toColor());
-    final body = Paint()..color = HSLColor.fromAHSL(1, hue, 0.20, 0.52).toColor();
-    final m = math.min(size.width, size.height);
-    canvas.drawCircle(Offset(size.width / 2, size.height * 0.42), m * 0.17, body);
-    canvas.drawOval(Rect.fromCenter(center: Offset(size.width / 2, size.height * 1.02), width: m * 0.74, height: size.height * 0.62), body);
-  }
-
-  @override
-  bool shouldRepaint(_Someone old) => old.seed != seed;
-}
 
 /// Where a shared screen's picture would be: a window with a side column and lines of words, 16:9, whole on black.
 Widget screenStandIn() => ColoredBox(
@@ -242,6 +218,23 @@ void main() {
     await away(tester);
   });
 
+  // Cameras on a phone: a tile is the shape of the picture in it, all of it shown (GMFB-71), upright from a phone
+  // held upright and wide from a computer. As a device that never chose has a call, and as the list has it.
+  testWidgets('cameras on a phone, upright and wide, where nobody chose and as the list', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    const upright = 9 / 16, wide = 16 / 9;
+    for (final layout in [CallLayout.fallback, CallLayout.list]) {
+      await draw(tester, h, TelegramCall(call: crowd(h, 2, video: 1, myVideo: true, shapes: const {'me': upright, 'p0': upright})), 'phone-shapes-2', layout);
+      await draw(tester, h, TelegramCall(call: crowd(h, 3, video: 2, myVideo: true, shapes: const {'me': upright, 'p0': wide, 'p1': upright})), 'phone-shapes-3', layout);
+      await draw(tester, h, TelegramCall(call: crowd(h, 4, video: 3, myVideo: true, shapes: const {'me': upright, 'p0': upright, 'p1': upright, 'p2': upright})), 'phone-shapes-4', layout);
+      await draw(tester, h, TelegramCall(call: crowd(h, 6, video: 2, myVideo: true, shapes: const {'me': upright, 'p0': wide, 'p1': upright})), 'phone-shapes-6', layout);
+      // One camera among faces: everyone's tile as it is with none on.
+      await draw(tester, h, TelegramCall(call: crowd(h, 6, video: 1, shapes: const {'p0': upright})), 'phone-shapes-6one', layout);
+    }
+    await away(tester);
+  });
+
   // Last, the pictures above side by side: on a phone a layout to a column and a call's size to a row; on a computer,
   // whose pictures are wide, a layout to a row.
   testWidgets('the pictures side by side, a layout beside the next', (tester) async {
@@ -249,7 +242,7 @@ void main() {
     await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     const layouts = CallLayout.values;
-    String named(CallLayout l) => l == CallLayout.list ? 'List (today\'s)' : l.label;
+    String named(CallLayout l) => l == CallLayout.list ? 'List (as it was)' : (l == CallLayout.fallback ? '${l.label} (the default)' : l.label);
     final columns = [for (final l in layouts) named(l)];
     const phone = Size(206, 446), paned = Size(540, 312), tall = Size(540, 420), window = Size(640, 400);
     List<(String, List<String>)> byPeople(String what, List<int> sizes) => [for (final n in sizes) ('$n ${n == 1 ? 'person' : 'people'}', [for (final l in layouts) '$what-$n-${l.name}'])];
@@ -260,11 +253,12 @@ void main() {
     await sheet(tester, '2-phone-video', title: 'A space\'s call on a phone, a third of them on video', about: same, across: columns, down: byPeople('phone-video', [2, 6, 12, 25, 50]), cell: phone);
     await sheet(tester, '3-computer-voice', title: 'A space\'s call on a computer, over its chat, nobody on video', about: same, across: ['6 people', '25 people', '50 people'], down: byLayout(['pane-voice-6', 'pane-voice-25', 'pane-voice-50']), cell: paned);
     await sheet(tester, '4-computer-video', title: 'A space\'s call on a computer, over its chat, a third of them on video', about: same, across: ['6 people', '25 people', '50 people'], down: byLayout(['pane-video-6', 'pane-video-25', 'pane-video-50']), cell: paned);
-    await sheet(tester, '5-phone-screen-shared', title: 'A screen shared, on a phone', about: 'Speaker and Automatic keep the people and the buttons beside it; the others lay it over the call, as today.', across: columns, down: byPeople('phone-screen', [8, 25]), cell: phone);
+    await sheet(tester, '5-phone-screen-shared', title: 'A screen shared, on a phone', about: 'Speaker and Automatic keep the people and the buttons beside it; the others lay it over the call, as the list always did.', across: columns, down: byPeople('phone-screen', [8, 25]), cell: phone);
     await sheet(tester, '6-computer-screen-shared', title: 'A screen shared, on a computer', about: 'Only Speaker takes it in among the people; Automatic leaves it over the call there, where it is far larger.', across: ['8 people', '25 people'], down: byLayout(['pane-screen-8', 'pane-screen-25']), cell: paned);
     await sheet(tester, '7-friend-phone', title: 'A friend\'s or a group\'s call on a phone', about: 'Its dock is the same in every one.', across: columns, down: byPeople('friend-phone', [2, 6, 12, 25, 50]), cell: phone);
     await sheet(tester, '8-friend-computer', title: 'A friend\'s or a group\'s call on a computer', about: 'Its dock is the same in every one.', across: ['6 people', '25 people', '50 people'], down: byLayout(['friend-pane-6', 'friend-pane-25', 'friend-pane-50']), cell: tall);
     await sheet(tester, '9-phone-alone-connecting-light', title: 'Alone, still connecting, and the app in its light theme', about: 'The call is black whatever the app\'s theme.', across: columns, down: [('Alone', [for (final l in layouts) 'phone-alone-1-${l.name}']), ('4 here, 5 still coming', [for (final l in layouts) 'phone-coming-9-${l.name}']), ('Light theme, 12 people', [for (final l in layouts) 'phone-light-12-${l.name}'])], cell: phone);
     await sheet(tester, '10-computer-window', title: 'A whole window, the chat docked beside the call', about: 'The call is black whatever the app\'s theme; the chat beside it stays the app\'s own.', across: ['Light theme, 12 people, 4 on video', 'Dark theme, 25 people, 6 on video'], down: byLayout(['window-light-12', 'window-video-25']), cell: window);
+    await sheet(tester, '11-phone-cameras-whole', title: 'Cameras on a phone: a tile is the shape of its picture', about: 'Upright from a phone held upright, wide from a computer, all of each picture shown, as the list\'s tiles are.', across: ['2, both upright', '3, one of them wide', '4, all upright', '6, three cameras on', '6, one camera on'], down: [for (final l in [CallLayout.fallback, CallLayout.list]) (named(l), [for (final n in ['2', '3', '4', '6', '6one']) 'phone-shapes-$n-${l.name}'])], cell: phone);
   });
 }

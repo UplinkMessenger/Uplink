@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -11,6 +12,29 @@ import 'space_call_harness.dart';
 /// space's call as its page is told of it ([crowd]), and a friend's or a group's as the app holds it ([crowdSession]).
 /// No relay and no WebRTC under either.
 
+/// Where a camera's picture would be, a test having none: a flat ground in a hue of the person's own and the outline
+/// of someone in front of it, so a tile with video on is told from one without. Set as
+/// `CallPeople.debugPicture` for as long as it is wanted, and null again after.
+Widget cameraStandIn(SpacePerson p) => CustomPaint(painter: _Someone(p.id.hashCode));
+
+class _Someone extends CustomPainter {
+  _Someone(this.seed);
+  final int seed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final hue = (seed.abs() % 12) * 30.0;
+    canvas.drawRect(Offset.zero & size, Paint()..color = HSLColor.fromAHSL(1, hue, 0.22, 0.30).toColor());
+    final body = Paint()..color = HSLColor.fromAHSL(1, hue, 0.20, 0.52).toColor();
+    final m = math.min(size.width, size.height);
+    canvas.drawCircle(Offset(size.width / 2, size.height * 0.42), m * 0.17, body);
+    canvas.drawOval(Rect.fromCenter(center: Offset(size.width / 2, size.height * 1.02), width: m * 0.74, height: size.height * 0.62), body);
+  }
+
+  @override
+  bool shouldRepaint(_Someone old) => old.seed != seed;
+}
+
 /// Sixty names, as varied in length as a real call's.
 const crowdNames = [
   'Maya Chen', 'Sam Ortiz', 'Riley', 'Jordan Lee', 'Priya Natarajan', 'Alex Kim', 'Noor Haddad', 'Hana Sato', 'Diego Alvarez', 'Zoe Park',
@@ -23,8 +47,10 @@ const crowdNames = [
 
 /// A space's call with [n] in it, this device among them: `me`, then `p0`, `p1`, ... as they came. Every fourth is
 /// muted, the first [video] of the others have video on, and `p0` is talking unless [levels] says otherwise. What a
-/// press does is written to [log] ("person p3", "invite", "leave", ...).
-SpaceCall crowd(SpaceHarness h, int n, {int video = 0, bool myVideo = false, bool chatBelow = false, int coming = 0, ValueNotifier<Map<String, double>>? levels, List<String>? log}) {
+/// press does is written to [log] ("person p3", "invite", "leave", ...). [shapes]: the shape of each one's picture
+/// (its width over its height), by id, as their stream would have said it; [guests]: who is a guest; [tags]: where
+/// each is from ("Discord"), by id.
+SpaceCall crowd(SpaceHarness h, int n, {int video = 0, bool myVideo = false, bool chatBelow = false, int coming = 0, ValueNotifier<Map<String, double>>? levels, List<String>? log, Map<String, double> shapes = const {}, Set<String> guests = const {}, Map<String, String> tags = const {}}) {
   final base = h.call(people: 0, withChat: false);
   void say(String what) => log?.add(what);
   return SpaceCall(
@@ -44,8 +70,8 @@ SpaceCall crowd(SpaceHarness h, int n, {int video = 0, bool myVideo = false, boo
     onInvite: (_) => say('invite'),
     onPerson: (_, p) => say('person ${p.id}'),
     people: [
-      SpacePerson(id: 'me', name: 'Me', me: true, video: myVideo),
-      for (var i = 0; i < n - 1; i++) SpacePerson(id: 'p$i', name: crowdNames[i % crowdNames.length], muted: i % 4 == 1, video: i < video),
+      SpacePerson(id: 'me', name: 'Me', me: true, video: myVideo, shape: shapes['me']),
+      for (var i = 0; i < n - 1; i++) SpacePerson(id: 'p$i', name: crowdNames[i % crowdNames.length], muted: i % 4 == 1, video: i < video, shape: shapes['p$i'], guest: guests.contains('p$i'), tag: tags['p$i']),
     ],
   );
 }

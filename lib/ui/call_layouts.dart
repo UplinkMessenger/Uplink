@@ -4,12 +4,14 @@
 /// that automaticlaly fits a lot of users").
 ///
 /// One value chooses ([CallLayout], kept under `dev_call_layout` and chosen in Settings › Developer): the list the call
-/// had, a grid of tiles, a speaker view and a field of faces, and one that picks among those three by itself. Each of
-/// the three sizes itself to the room it is given and to how many are in the call ([fitCallGrid], [fitSpeaker],
-/// [fitCallFaces]): nobody arranges anything, nothing scrolls off unseen without a count that says so, and nothing is
-/// drawn smaller than it can be read. They are drawn by [CallPeople], from the same account of the call the page
-/// already has ([SpaceCall]), so a space's call (lib/ui/space_designs/telegram.dart) and a friend's or a group's
-/// (lib/ui/voice_screen.dart) share them. The call's buttons are not in here and are as they were.
+/// had, a grid of tiles, a speaker view and a field of faces, and one that picks among those three by itself, which is
+/// what a call is where nobody chose ([CallLayout.fallback]; Matt, 2026-12-04, asked which is the default:
+/// "Automatic"). Each of the three sizes itself to the room it is given and to how many are in the call
+/// ([fitCallGrid], [fitSpeaker], [fitCallFaces]): nobody arranges anything, nothing scrolls off unseen without a count
+/// that says so, and nothing is drawn smaller than it can be read. They are drawn by [CallPeople], from the same
+/// account of the call the page already has ([SpaceCall]), so a space's call (lib/ui/space_designs/telegram.dart) and
+/// a friend's or a group's (lib/ui/voice_screen.dart) share them. The call's buttons are not in here and are as they
+/// were.
 ///
 /// The ground under a call is black in every look ([CallGround]).
 library;
@@ -65,8 +67,9 @@ enum CallLayout {
 
   static const pref = 'dev_call_layout';
 
-  /// What a device that never chose has: the list, as it was, until Matt says which of the others is the default.
-  static const fallback = CallLayout.list;
+  /// What a device that never chose has: the one that picks for itself (Matt, 2026-12-04, shown each of them side by
+  /// side and asked which is the default: "Automatic").
+  static const fallback = CallLayout.auto;
 
   /// The one chosen on this device, kept under [pref] by name; [fallback] where none, or a name no longer known.
   static CallLayout of(AppState app) {
@@ -118,26 +121,88 @@ const Size leastCallTile = Size(88, 66);
 /// [n] tiles in [room], [gap] between them, every one the same size and as large as fits: every number across is
 /// tried and the one giving the biggest tiles kept. A tile is no wider for its height than [widest] (4:3, as a
 /// computer's video tiles are) and no narrower than [tallest] (3:4, an upright phone's), and never smaller than
-/// [least]. Where [n] at the least size are more than the room holds, the room is filled with as many cells as fit:
-/// the last is the count ([CallFit.more]) and the others people.
+/// [least]. A phone's grid asks for its pictures' own shapes, which may be far narrower: where no number across
+/// gives tiles of the shapes asked for that are as large as the least, the shapes give way as far as the grid's own
+/// (4:3 and 3:4). Where [n] at the least size are more than the room holds, the room is filled with as many cells as
+/// fit: the last is the count ([CallFit.more]) and the others people, and there the least size comes before the shape.
 CallFit fitCallGrid(Size room, int n, {double gap = 8, Size least = leastCallTile, double widest = tileAspect, double tallest = 3 / 4}) {
   if (n <= 0) return (cols: 0, rows: 0, tile: Size.zero, shown: 0, more: 0);
   if (room.width < least.width || room.height < least.height) return (cols: 0, rows: 0, tile: Size.zero, shown: 0, more: n);
-  Size shaped(double w, double h) => w > h * widest ? Size(h * widest, h) : (w < h * tallest ? Size(w, w / tallest) : Size(w, h));
-  ({int cols, int rows, Size tile})? best;
-  for (var cols = 1; cols <= n; cols++) {
-    final rows = (n / cols).ceil();
-    final w = (room.width - gap * (cols - 1)) / cols, h = (room.height - gap * (rows - 1)) / rows;
-    if (w < least.width || h < least.height) continue;
-    final tile = shaped(w, h);
-    if (best == null || tile.width * tile.height > best.tile.width * best.tile.height * 1.0001) best = (cols: cols, rows: rows, tile: tile);
+  Size shaped(double w, double h, double widest, double tallest) => w > h * widest ? Size(h * widest, h) : (w < h * tallest ? Size(w, w / tallest) : Size(w, h));
+  bool under(Size tile) => tile.width < least.width - 1e-9 || tile.height < least.height - 1e-9;
+  ({int cols, int rows, Size tile})? fit(double widest, double tallest) {
+    ({int cols, int rows, Size tile})? best;
+    for (var cols = 1; cols <= n; cols++) {
+      final rows = (n / cols).ceil();
+      final w = (room.width - gap * (cols - 1)) / cols, h = (room.height - gap * (rows - 1)) / rows;
+      if (w < least.width || h < least.height) continue;
+      final tile = shaped(w, h, widest, tallest);
+      if (under(tile)) continue;
+      if (best == null || tile.width * tile.height > best.tile.width * best.tile.height * 1.0001) best = (cols: cols, rows: rows, tile: tile);
+    }
+    return best;
   }
+
+  final best = fit(widest, tallest) ?? fit(math.max(widest, tileAspect), math.min(tallest, 3 / 4));
   if (best != null) return (cols: best.cols, rows: best.rows, tile: best.tile, shown: n, more: 0);
   final cols = ((room.width + gap) / (least.width + gap)).floor(), rows = ((room.height + gap) / (least.height + gap)).floor();
   // One cell could only be the count, with nobody beside it: no grid.
   if (cols * rows < 2) return (cols: 0, rows: 0, tile: Size.zero, shown: 0, more: n);
   final shown = cols * rows - 1;
-  return (cols: cols, rows: rows, tile: shaped((room.width - gap * (cols - 1)) / cols, (room.height - gap * (rows - 1)) / rows), shown: shown, more: n - shown);
+  final cell = Size((room.width - gap * (cols - 1)) / cols, (room.height - gap * (rows - 1)) / rows), tile = shaped(cell.width, cell.height, widest, tallest);
+  return (cols: cols, rows: rows, tile: under(tile) ? cell : tile, shown: shown, more: n - shown);
+}
+
+/// The tile of a picture shaped [shape] (its width over its height) in the [cell] a phone's layout gives it. A
+/// phone's tile is the shape of the picture in it, so all of what the camera films shows and nothing stands beside
+/// it (GMFB-71, Matt: "Videos are still rectangular on mobile and don't show the whole camera resolution"): the
+/// largest of that shape the cell holds. Null where that would be smaller than a tile may be ([least]: an upright
+/// picture in a cell far wider than tall, in a big call or a strip): there the tile is its cell and the picture fills
+/// it, cut to it, as a thumbnail is.
+Size? fitPictureTile(Size cell, double shape, {Size least = leastCallTile}) {
+  if (!shape.isFinite || shape <= 0 || cell.isEmpty) return null;
+  final size = cell.width > cell.height * shape ? Size(cell.height * shape, cell.height) : Size(cell.width, cell.width / shape);
+  return size.width < least.width - 1e-9 || size.height < least.height - 1e-9 ? null : size;
+}
+
+/// The widest and the tallest a phone's grid tries its cells at, from the shapes of the pictures in it ([shapes],
+/// each a width over a height): no cell wider than the widest picture nor narrower than the narrowest, so two upright
+/// phones' pictures stand side by side at their own shape rather than one over the other in cells twice as wide as
+/// they are. Kept between 9:16 and 16:9. Null where no picture's shape is known yet.
+({double widest, double tallest})? pictureShapes(Iterable<double> shapes) {
+  final known = [for (final s in shapes) if (s.isFinite && s > 0) s.clamp(9 / 16, 16 / 9).toDouble()];
+  if (known.isEmpty) return null;
+  return (widest: known.reduce(math.max), tallest: known.reduce(math.min));
+}
+
+/// A phone's grid of [n], [shapes] the shapes of the pictures among them (each a width over a height; everyone else
+/// is a face). Two grids are tried, the one the room gives as ever ([fitCallGrid] at its own shapes) and the one
+/// whose cells are the pictures' shapes ([pictureShapes]), and the one kept is the one that fills more of the room
+/// with what is looked at: a face's tile fills its cell, a picture's is the largest of its own shape its cell holds
+/// ([fitPictureTile]), and a picture that would be cut to its cell counts for nothing. So one camera among many
+/// faces leaves everyone's tile as it was, its own tile upright in the middle of its cell, rather than making every
+/// tile in the call the shape of one picture; and where most have a camera on, the cells are the pictures' shape
+/// (two upright phones side by side, not one over the other in cells twice as wide as they are). Where the two fill
+/// as much, the pictures' shape: tiles standing together rather than each in the middle of a larger cell. A grid
+/// that holds everyone comes before one that counts some of them.
+CallFit fitPicturedGrid(Size room, int n, Iterable<double> shapes, {double gap = 8, Size least = leastCallTile}) {
+  final plain = fitCallGrid(room, n, gap: gap, least: least);
+  final known = [for (final s in shapes) if (s.isFinite && s > 0) s];
+  final range = pictureShapes(known);
+  if (range == null) return plain;
+  final pictured = fitCallGrid(room, n, gap: gap, least: least, widest: range.widest, tallest: range.tallest);
+  if (pictured.more > 0 || pictured.tile == Size.zero) return plain;
+  if (plain.more > 0 || plain.tile == Size.zero) return pictured;
+  double filled(CallFit fit) {
+    var sum = math.max(0, n - known.length) * fit.tile.width * fit.tile.height;
+    for (final shape in known) {
+      final tile = fitPictureTile(fit.tile, shape, least: least);
+      if (tile != null) sum += tile.width * tile.height;
+    }
+    return sum;
+  }
+
+  return filled(pictured) >= filled(plain) * 0.9999 ? pictured : plain;
 }
 
 /// The faces' answer: [cols] by [rows] cells of [cell], a face [face] across at the top of each and a name under it;
@@ -383,7 +448,8 @@ class CallPeople extends StatefulWidget {
   final SpaceCall call;
   final CallLayout layout;
 
-  /// A phone: a camera's picture is drawn whole in its tile, nothing cut off (GMFB-71); a computer's fills it.
+  /// A phone: a camera's picture is drawn whole, nothing cut off, and its tile is the picture's own shape (GMFB-71);
+  /// a computer's fills its tile.
   final bool whole;
 
   /// What is shown large in the call (a shared screen, or whoever was pinned: lib/ui/screen_share.dart's ScreenStage),
@@ -528,9 +594,14 @@ class _CallPeopleState extends State<CallPeople> {
       );
 
   Widget? _gridView(BuildContext context, SpaceCall call, Size room, int n, double gap) {
-    // A computer's camera is wider than tall and its picture fills its tile (a phone's is drawn whole, GMFB-71): once
-    // anyone has video on there, no tile is taller than it is wide, so nobody's picture is cut to a sliver.
-    final fit = fitCallGrid(room, n, gap: gap, tallest: widget.whole || call.withVideo.isEmpty ? 3 / 4 : 1);
+    // A phone's tile is the shape of the picture in it (GMFB-71): its cells are the pictures' shapes where that
+    // fills more of the room ([fitPicturedGrid]), and each picture's tile takes its own shape inside its cell
+    // ([_PersonTile], which shapes the same pictures: those that have come, their shape known).
+    // A computer's camera is wider than tall and its picture fills its tile: once anyone has video on there, no tile
+    // is taller than it is wide, so nobody's picture is cut to a sliver.
+    final fit = widget.whole
+        ? fitPicturedGrid(room, n, [for (final p in call.withVideo) if (!p.screen && p.shape != null && (p.stream != null || CallPeople.debugPicture != null)) p.shape!], gap: gap)
+        : fitCallGrid(room, n, gap: gap, tallest: call.withVideo.isEmpty ? 3 / 4 : 1);
     if (fit.tile == Size.zero) return null;
     final people = _seated(call, fit.shown);
     // Whole pixels, so a row's tiles never add up to a hair more than the room.
@@ -719,8 +790,10 @@ class _Face extends StatelessWidget {
 Color _nameInk(Tokens t, SpaceCall call, SpacePerson p) => (p.roleLabel(call.room?.roster) != null ? roleInk(t, p.role ?? Role.defaults.first) : null) ?? t.color('app-ink');
 
 /// Someone in the call as a tile: their camera's picture where it is on and has come, else their face in the middle,
-/// with their name on a chip at the foot (a red mark before it while they are not heard) and a green edge while they
-/// talk. A press opens what can be done about them, as a press on their row does.
+/// with their name on a chip at the foot (a red mark before it while they are not heard; after it, where there is
+/// room, that they are a guest or where they are from) and a green edge while they talk. On a phone ([whole]) a tile
+/// with a picture in it is that picture's shape (GMFB-71). A press opens what can be done about them, as a press on
+/// their row does.
 class _PersonTile extends StatelessWidget {
   const _PersonTile({super.key, required this.call, required this.person, this.whole = false, this.faceMost = 96});
   final SpaceCall call;
@@ -740,7 +813,12 @@ class _PersonTile extends StatelessWidget {
     final open = call.onPerson == null ? null : () => call.onPerson!(context, p);
     final stand = p.video ? CallPeople.debugPicture?.call(p) : null;
     final pictured = stand != null || (p.video && p.stream != null);
-    return TileTools(
+    // On a phone the tile is the shape of the picture in it, once that is known (GMFB-71): the largest of that shape
+    // its place holds, in the middle of it. A shared screen is drawn whole on black as it is, and a picture whose
+    // shape is not known yet whole in its place, as before.
+    final shape = whole && pictured && !p.screen ? p.shape : null;
+    // [whole]: the picture drawn whole in the tile; else it fills the tile, cut to it.
+    Widget tile({required bool whole}) => TileTools(
       tools: tools,
       child: GlacierPressable(
         onPressed: open,
@@ -748,6 +826,10 @@ class _PersonTile extends StatelessWidget {
         semanticLabel: p.video ? '${p.shown}, video' : p.shown,
         builder: (context, state) => LayoutBuilder(builder: (context, box) {
           final small = box.maxWidth < 132 || box.maxHeight < 100;
+          // What the list says after a name, where the tile has room for it: that they are a guest, and where they
+          // are from (a bridged call's "Discord").
+          final said = small ? const <String>[] : [if (p.guest) 'guest', if (p.tag != null) p.tag!];
+          final quiet = said.isEmpty ? null : said.join(' · ');
           final corner = t.radius(small ? 'lg' : 'xl');
           final inset = small ? 4.0 : 8.0;
           // The face in the middle of the part above the name's chip, as large as sits well there; the chip is taller
@@ -795,6 +877,14 @@ class _PersonTile extends StatelessWidget {
                                 // Which mute it is (GMFB-49): a moderator's, this device's own of them, or theirs.
                                 if (p.muted) ...[AppIcon(SpaceWords.mutedIcon(p), size: 12, wash: false, color: t.danger), const SizedBox(width: 3)],
                                 Flexible(child: ExcludeSemantics(child: Text(p.shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _nameInk(t, call, p))))),
+                                // The name keeps the larger part of the chip.
+                                if (quiet != null) ...[
+                                  const SizedBox(width: 5),
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(maxWidth: math.max(0.0, (box.maxWidth - inset * 2 - 14) * 0.45)),
+                                    child: ExcludeSemantics(child: Text(quiet, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+                                  ),
+                                ],
                               ]),
                             ),
                           ),
@@ -809,6 +899,13 @@ class _PersonTile extends StatelessWidget {
         }),
       ),
     );
+    if (shape == null) return tile(whole: whole);
+    return LayoutBuilder(builder: (context, cell) {
+      final size = fitPictureTile(cell.biggest, shape);
+      // Too small to be a tile of its picture's shape: its place, the picture cut to it.
+      if (size == null) return tile(whole: false);
+      return Center(child: SizedBox(key: ValueKey('call-whole-${p.id}'), width: size.width.floorToDouble(), height: size.height.floorToDouble(), child: tile(whole: true)));
+    });
   }
 }
 

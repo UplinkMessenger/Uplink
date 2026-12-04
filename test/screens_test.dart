@@ -42,6 +42,7 @@ import 'package:ghost_messaging/ui/composer_box.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
 import 'package:ghost_messaging/ui/ripple_avatar.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
+import 'package:ghost_messaging/ui/call_layouts.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo;
 import 'package:ghost_messaging/voice/rtc.dart';
@@ -1527,8 +1528,8 @@ void main() {
     final hangout = VoiceChannel.make('Friday space'), study = VoiceChannel.make('Study room');
     final v = Voice.instance;
     v.own = [hangout, study];
-    // In a group's call, which the Voice page draws itself: the list of who is in it and the dock (a space's call is
-    // its own page, lib/ui/space_designs). Maya is talking, and so, a little, is this phone.
+    // In a group's call, which the Voice page draws itself: who is in it and the dock (a space's call is its own
+    // page, lib/ui/space_designs). Maya is talking, and so, a little, is this phone.
     final s = VoiceSession(channel: VoiceChannel.ofGroup('friday', 'Friday space'), route: _NoRoute(), media: _NoMedia({'a': 0.45, 'me': 0.12}), name: 'Me')
       ..members['a'] = const VoiceMember('a', name: 'Maya Chen', username: 'maya')
       ..members['b'] = const VoiceMember('b', name: 'Sam', muted: true)
@@ -1553,9 +1554,18 @@ void main() {
       // be super simple too just a list of chatters and the call controls").
       expect(find.text('Spaces'.toUpperCase()), findsNothing);
       expect(find.text('Study room'), findsNothing);
-      // A list of who is there, faces rippling while they talk, and no squares: nobody has video on (Matt,
-      // 2026-11-15: "make the voice chats a list of participants don't show the squares unless someone turns on
-      // video"); the buttons in a dock at the foot.
+      // Who is there, faces rippling while they talk, the buttons in a dock at the foot. It was a list, with no
+      // squares while nobody had video on (Matt, 2026-11-15: "make the voice chats a list of participants don't show
+      // the squares unless someone turns on video"); the call "gets cramped very fast" as a list (Matt, 2026-12-04),
+      // and of the layouts drawn for him that fit a lot of people the one a device that never chose has is the one
+      // that picks for itself (asked which is the default: "Automatic"; lib/ui/call_layouts.dart): the four here are
+      // each a tile, their face in it. The list is still there to choose, and is tried in test/call_float_test.dart
+      // and test/call_layouts_test.dart.
+      expect(find.byType(LiveCallPeople), findsOneWidget);
+      expect(find.byType(CallPanel), findsNothing);
+      for (final id in ['me', 'a', 'b', 'c']) {
+        expect(find.byKey(ValueKey('call-tile-$id')), findsOneWidget, reason: id);
+      }
       expect(find.byType(RippleAvatar), findsNWidgets(4));
       expect(find.byType(StreamView), findsNothing);
       expect(find.byType(CallDock), findsOneWidget);

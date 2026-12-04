@@ -88,6 +88,181 @@ void main() {
       expect(fitCallGrid(const Size(60, 40), 7), (cols: 0, rows: 0, tile: Size.zero, shown: 0, more: 7));
     });
 
+    // GMFB-71 (Matt: "Videos are still rectangular on mobile and don't show the whole camera resolution"): a phone's
+    // tile is the shape of the picture in it.
+    test('a phone\'s tile of a picture: the picture\'s own shape, as large as its place holds, or none where that is too small to be a tile', () {
+      const shapes = [9 / 16, 3 / 4, 1.0, 4 / 3, 16 / 9];
+      for (final cell in [...rooms, const Size(388, 294), const Size(190, 338), const Size(190, 134), const Size(124, 220), leastCallTile]) {
+        for (final shape in shapes) {
+          final t = fitPictureTile(cell, shape);
+          final why = 'a picture of $shape in $cell';
+          final whole = cell.width > cell.height * shape ? Size(cell.height * shape, cell.height) : Size(cell.width, cell.width / shape);
+          if (t == null) {
+            expect(whole.width < leastCallTile.width || whole.height < leastCallTile.height, isTrue, reason: 'none only where it would be under the least: $why');
+            continue;
+          }
+          expect(t.width / t.height, closeTo(shape, 1e-9), reason: why);
+          expect(t.width, lessThanOrEqualTo(cell.width + eps), reason: why);
+          expect(t.height, lessThanOrEqualTo(cell.height + eps), reason: why);
+          expect((t.width - cell.width).abs() < eps || (t.height - cell.height).abs() < eps, isTrue, reason: 'as large as its place holds: $why');
+          expect(t.width, greaterThanOrEqualTo(leastCallTile.width - eps), reason: why);
+          expect(t.height, greaterThanOrEqualTo(leastCallTile.height - eps), reason: why);
+        }
+      }
+      // An upright phone's picture in a wide place stands in the middle of it, as tall as it; a computer's across it.
+      expect(fitPictureTile(const Size(388, 294), 9 / 16), const Size(294 * 9 / 16, 294));
+      expect(fitPictureTile(const Size(388, 294), 16 / 9), const Size(388, 388 * 9 / 16));
+      // Too narrow so to be a tile: its place, the picture cut to it.
+      expect(fitPictureTile(const Size(190, 134), 9 / 16), isNull);
+      expect(fitPictureTile(leastCallTile, 9 / 16), isNull);
+      // No shape to speak of, or no place.
+      for (final shape in [0.0, -1.0, double.nan, double.infinity]) {
+        expect(fitPictureTile(const Size(388, 294), shape), isNull, reason: '$shape');
+      }
+      expect(fitPictureTile(Size.zero, 9 / 16), isNull);
+    });
+
+    test('a phone\'s grid tries its pictures\' own shapes: two upright phones side by side, and never a tile under the least', () {
+      expect(pictureShapes(const []), isNull);
+      expect(pictureShapes(const [0, double.nan, -2]), isNull);
+      expect(pictureShapes(const [9 / 16]), (widest: 9 / 16, tallest: 9 / 16));
+      expect(pictureShapes(const [9 / 16, 16 / 9, 4 / 3]), (widest: 16 / 9, tallest: 9 / 16));
+      // Kept between an upright phone's and a wide screen's.
+      expect(pictureShapes(const [0.3, 3]), (widest: 16 / 9, tallest: 9 / 16));
+      const phone = Size(388, 596);
+      // Two upright phones' pictures: side by side at their own shape, each larger than one over the other would be.
+      final pair = fitCallGrid(phone, 2, tallest: 9 / 16, widest: 9 / 16);
+      expect((pair.cols, pair.rows, pair.more), (2, 1, 0));
+      expect(pair.tile.width, 190);
+      expect(pair.tile.width / pair.tile.height, closeTo(9 / 16, 1e-9));
+      final stacked = fitPictureTile(fitCallGrid(phone, 2).tile, 9 / 16)!;
+      expect(pair.tile.width * pair.tile.height, greaterThan(stacked.width * stacked.height * 1.25), reason: 'more of the screen is picture: $pair against $stacked');
+      // An upright phone's and a computer's: one over the other, each in a place its own picture can be whole in.
+      final mixed = fitCallGrid(phone, 2, tallest: 9 / 16, widest: 16 / 9);
+      expect((mixed.cols, mixed.rows), (1, 2));
+      // Whatever shapes are asked for, in every room: everyone has a tile or is counted (never more than there are),
+      // nothing is past the room, and no tile is under the least. Where everyone has one, each is within the shapes
+      // asked for, or, where no number across gives such a tile as large as the least, within those and the grid's own.
+      for (final room in rooms) {
+        for (final (tallest, widest) in [(9 / 16, 9 / 16), (3 / 4, 3 / 4), (9 / 16, 3 / 4), (9 / 16, 16 / 9), (4 / 3, 4 / 3), (16 / 9, 16 / 9)]) {
+          for (var n = 1; n <= 60; n++) {
+            final f = fitCallGrid(room, n, tallest: tallest, widest: widest);
+            final why = '$n in $room, pictures from $tallest to $widest';
+            expect(f.shown + f.more, n, reason: why);
+            expect(f.shown, inInclusiveRange(0, n), reason: why);
+            expect(f.more, greaterThanOrEqualTo(0), reason: why);
+            if (f.tile == Size.zero) {
+              expect(f.shown, 0, reason: why);
+              continue;
+            }
+            expect(f.tile.width, greaterThanOrEqualTo(leastCallTile.width - eps), reason: why);
+            expect(f.tile.height, greaterThanOrEqualTo(leastCallTile.height - eps), reason: why);
+            expect(f.cols * f.tile.width + 8 * (f.cols - 1), lessThanOrEqualTo(room.width + eps), reason: why);
+            expect(f.rows * f.tile.height + 8 * (f.rows - 1), lessThanOrEqualTo(room.height + eps), reason: why);
+            if (f.more > 0) {
+              expect(f.more, greaterThanOrEqualTo(2), reason: 'a count of one would be that one\'s own tile: $why');
+              continue;
+            }
+            final shape = f.tile.width / f.tile.height;
+            if (shape >= tallest - eps && shape <= widest + eps) continue;
+            expect(shape, inInclusiveRange(math.min(tallest, 3 / 4) - eps, math.max(widest, tileAspect) + eps), reason: why);
+            // Not of the shapes asked for: then no number across has tiles of them as large as the least.
+            for (var cols = 1; cols <= n; cols++) {
+              final rows = (n / cols).ceil();
+              final w = (room.width - 8 * (cols - 1)) / cols, h = (room.height - 8 * (rows - 1)) / rows;
+              if (w < leastCallTile.width || h < leastCallTile.height) continue;
+              final asked = w > h * widest ? Size(h * widest, h) : (w < h * tallest ? Size(w, w / tallest) : Size(w, h));
+              expect(asked.width < leastCallTile.width - eps || asked.height < leastCallTile.height - eps, isTrue, reason: '$cols across would do: $why');
+            }
+          }
+        }
+      }
+    });
+
+    // One person's camera is not to make every tile in the call the shape of its picture.
+    test('a phone\'s grid keeps whichever of its two grids fills more of the room: one camera among faces changes nobody\'s tile, a call of cameras has cells their shape', () {
+      const phone = Size(388, 596), upright = 9 / 16, wide = 16 / 9;
+      CallFit of(int n, List<double> shapes) => fitPicturedGrid(phone, n, shapes);
+      // What a fit fills: a face's tile its cell, a picture's the largest of its shape there, and nothing where cut.
+      double filled(CallFit f, int n, List<double> shapes) {
+        var sum = (n - shapes.length) * f.tile.width * f.tile.height;
+        for (final s in shapes) {
+          final t = fitPictureTile(f.tile, s);
+          if (t != null) sum += t.width * t.height;
+        }
+        return sum;
+      }
+
+      // No picture's shape known: the grid as ever.
+      for (var n = 1; n <= 30; n++) {
+        expect(of(n, const []), fitCallGrid(phone, n), reason: '$n');
+        expect(of(n, const [0, double.nan]), fitCallGrid(phone, n), reason: '$n');
+      }
+      // Two upright phones: side by side, each tile its picture's shape.
+      final pair = of(2, const [upright, upright]);
+      expect((pair.cols, pair.rows), (2, 1));
+      expect(pair.tile.width / pair.tile.height, closeTo(upright, 1e-9));
+      // An upright phone's and a computer's: one over the other.
+      expect((of(2, const [upright, wide]).cols, of(2, const [upright, wide]).rows), (1, 2));
+      // Four upright phones: two by two, upright.
+      final four = of(4, const [upright, upright, upright, upright]);
+      expect((four.cols, four.rows), (2, 2));
+      expect(four.tile.width / four.tile.height, closeTo(upright, 1e-9));
+      // Six with one camera on, upright or wide: the grid of six faces, to the pixel, the camera's tile inside its
+      // cell. The same with two on.
+      for (final shapes in const [[upright], [wide], [4 / 3], [upright, upright], [upright, wide], [wide, wide]]) {
+        expect(of(6, shapes), fitCallGrid(phone, 6), reason: '$shapes');
+      }
+      // Two, one camera on: one over the other as before it came on, the face's tile the whole of its cell.
+      expect(of(2, const [upright]), fitCallGrid(phone, 2));
+      // Six, five of them upright phones: three across, upright, which a grid of faces is not.
+      final five = of(6, const [upright, upright, upright, upright, upright]);
+      expect(five.tile.width / five.tile.height, closeTo(upright, 1e-9));
+      expect(five, isNot(fitCallGrid(phone, 6)));
+      // Six computers' cameras: the wide tiles together, not each in the middle of a cell twice as tall.
+      final wides = of(6, const [wide, wide, wide, wide, wide, wide]);
+      expect(wides.tile.width / wides.tile.height, closeTo(wide, 1e-9));
+      // Twelve, three of them upright: as a grid of faces their pictures would be cut to their cells (too narrow so to
+      // be tiles), so the cells are upright and they are whole.
+      final twelve = of(12, const [upright, upright, upright]);
+      expect(fitPictureTile(fitCallGrid(phone, 12).tile, upright), isNull);
+      expect(twelve.tile.width / twelve.tile.height, closeTo(upright, 1e-9));
+      expect(twelve.more, 0);
+      // In every room, for every mix: it is one of the two grids; everyone has a tile where either gives everyone
+      // one; and it fills no less than the other does.
+      for (final room in rooms) {
+        for (var n = 1; n <= 40; n++) {
+          for (final shapes in <List<double>>[
+            [upright],
+            [wide],
+            [for (var i = 0; i < n; i++) upright],
+            [for (var i = 0; i < n; i++) wide],
+            [for (var i = 0; i < (n / 2).ceil(); i++) i.isEven ? upright : wide],
+            [for (var i = 0; i < (n / 3).ceil(); i++) upright],
+            [for (var i = 0; i < n; i++) 3 / 4],
+          ]) {
+            if (shapes.length > n) continue;
+            final why = '$n in $room with pictures $shapes';
+            final plain = fitCallGrid(room, n), range = pictureShapes(shapes)!;
+            final pictured = fitCallGrid(room, n, widest: range.widest, tallest: range.tallest);
+            final kept = fitPicturedGrid(room, n, shapes);
+            expect(kept == plain || kept == pictured, isTrue, reason: why);
+            expect(kept.shown + kept.more, n, reason: why);
+            bool holds(CallFit f) => f.more == 0 && f.tile != Size.zero;
+            if (holds(plain) || holds(pictured)) expect(holds(kept), isTrue, reason: 'everyone has a tile: $why');
+            if (holds(plain) && holds(pictured)) {
+              final other = kept == pictured ? plain : pictured;
+              expect(filled(kept, n, shapes), greaterThanOrEqualTo(filled(other, n, shapes) * 0.999), reason: why);
+            }
+            if (kept.tile != Size.zero) {
+              expect(kept.tile.width, greaterThanOrEqualTo(leastCallTile.width - eps), reason: why);
+              expect(kept.tile.height, greaterThanOrEqualTo(leastCallTile.height - eps), reason: why);
+            }
+          }
+        }
+      }
+    });
+
     test('a field of faces for 1 to 60: no face under 44 or over 112, rows as even as they come, never fewer than the grid shows', () {
       for (final room in rooms) {
         for (var n = 1; n <= 60; n++) {
@@ -324,11 +499,15 @@ void main() {
 
   Finder keyed(String key) => find.byKey(ValueKey(key));
 
+  /// Where a run with --update-goldens writes these pages: beside the build, not among the pictures kept in test/shots
+  /// (the ones to look at are test/call_layouts_shots_test.dart's).
+  const shotsDir = '../build/call-layouts-test';
+
   /// The top of a computer's pane, the space's chat under it.
   const pane = Size(900, 520);
   Widget inPane(Widget page, [Size size = pane]) => Align(alignment: Alignment.topLeft, child: SizedBox(width: size.width, height: size.height, child: page));
 
-  Future<void> show(WidgetTester tester, SpaceHarness h, Widget page, String name, CallLayout layout, {Size size = SpaceHarness.phone, bool dark = true, Map<String, String> choices = const {}}) => h.shoot(tester, page, name, size: size, dark: dark, choices: {CallLayout.pref: layout.name, ...choices});
+  Future<void> show(WidgetTester tester, SpaceHarness h, Widget page, String name, CallLayout layout, {Size size = SpaceHarness.phone, bool dark = true, Map<String, String> choices = const {}}) => h.shoot(tester, page, name, size: size, dark: dark, dir: shotsDir, choices: {CallLayout.pref: layout.name, ...choices});
 
   Future<void> away(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
@@ -823,17 +1002,156 @@ void main() {
     await away(tester);
   });
 
-  testWidgets('one value chooses the layout: kept by name, the list it had where nothing was chosen', (tester) async {
+  // GMFB-71 (Matt: "Videos are still rectangular on mobile and don't show the whole camera resolution"): what the
+  // list's video tiles do on a phone, the layouts' tiles do too.
+  testWidgets('on a phone a tile is the shape of the picture in it, all of it shown; on a computer it is as the grid has it', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
+    CallPeople.debugPicture = (_) => const ColoredBox(color: Color(0xFF334455));
+    Rect whole(String id) => tester.getRect(keyed('call-whole-$id'));
+    Rect place(String id) => tester.getRect(keyed('call-tile-$id'));
+    double shape(Rect r) => r.width / r.height;
+    void inPlace(String id, String why) {
+      final p = place(id).inflate(0.5), w = whole(id);
+      expect(p.contains(w.topLeft) && p.contains(w.bottomRight), isTrue, reason: '$id\'s tile $w in its place $p: $why');
+      expect(w.center.dx, closeTo(p.center.dx, 1), reason: 'in the middle of its place: $why');
+      expect(w.center.dy, closeTo(p.center.dy, 1), reason: 'in the middle of its place: $why');
+    }
+
+    const upright = 9 / 16, wide = 16 / 9;
+    for (final layout in [CallLayout.auto, CallLayout.grid]) {
+      final why = layout.name;
+      // Two upright phones: side by side, each its picture's shape and as tall as the list ever had it.
+      await show(tester, h, TelegramCall(call: crowd(h, 2, video: 1, myVideo: true, shapes: const {'me': upright, 'p0': upright})), 'whole-pair', layout);
+      expect(tester.takeException(), isNull, reason: why);
+      var me = whole('me'), other = whole('p0');
+      expect(shape(me), closeTo(upright, 0.01), reason: why);
+      expect(shape(other), closeTo(upright, 0.01), reason: why);
+      expect(me.top, other.top, reason: 'side by side: $why');
+      expect(me.right, lessThanOrEqualTo(other.left), reason: why);
+      expect(me.height, greaterThan(300), reason: 'not a strip: $why');
+      inPlace('me', why);
+      inPlace('p0', why);
+      inItsRoom(tester, why);
+      // An upright phone's and a computer's: one over the other, each its own shape.
+      await show(tester, h, TelegramCall(call: crowd(h, 2, video: 1, myVideo: true, shapes: const {'me': upright, 'p0': wide})), 'whole-mixed', layout);
+      expect(tester.takeException(), isNull, reason: why);
+      me = whole('me');
+      other = whole('p0');
+      expect(shape(me), closeTo(upright, 0.01), reason: why);
+      expect(shape(other), closeTo(wide, 0.02), reason: why);
+      expect(me.bottom, lessThanOrEqualTo(other.top), reason: 'one over the other: $why');
+      inPlace('me', why);
+      inPlace('p0', why);
+      // Only the other's camera is on: theirs is its picture's shape, and yours, a face, has a place as large.
+      await show(tester, h, TelegramCall(call: crowd(h, 2, video: 1, shapes: const {'p0': upright})), 'whole-one', layout);
+      expect(shape(whole('p0')), closeTo(upright, 0.01), reason: why);
+      expect(keyed('call-whole-me'), findsNothing, reason: why);
+      expect(place('me').width, closeTo(place('p0').width, 0.5), reason: why);
+      expect(place('me').height, closeTo(place('p0').height, 0.5), reason: why);
+      // Six, one camera on: everyone's place is as it is with no camera on, and the picture's tile upright in the
+      // middle of its own; not six tiles the shape of one picture.
+      await show(tester, h, TelegramCall(call: crowd(h, 6)), 'whole-six-none', layout);
+      final before = {for (final id in ['me', 'p0', 'p1', 'p4']) id: place(id)};
+      await show(tester, h, TelegramCall(call: crowd(h, 6, video: 1, shapes: const {'p0': upright})), 'whole-six-one', layout);
+      expect(tester.takeException(), isNull, reason: why);
+      expect(keyed('call-grid'), findsOneWidget, reason: why);
+      for (final id in before.keys) {
+        expect(place(id), before[id], reason: '$id\'s place: $why');
+      }
+      expect(drawn('call-whole-'), ['p0'], reason: why);
+      expect(shape(whole('p0')), closeTo(upright, 0.01), reason: why);
+      expect(whole('p0').height, closeTo(place('p0').height, 1), reason: 'as tall as its place: $why');
+      inPlace('p0', why);
+      // Alone with the camera on: your own picture, upright and not a strip.
+      await show(tester, h, TelegramCall(call: crowd(h, 1, myVideo: true, shapes: const {'me': upright})), 'whole-alone', layout);
+      expect(tester.takeException(), isNull, reason: why);
+      expect(shape(whole('me')), closeTo(upright, 0.01), reason: why);
+      expect(whole('me').height, greaterThan(300), reason: why);
+      // Until a picture's shape is known its tile is its place.
+      await show(tester, h, TelegramCall(call: crowd(h, 2, video: 1, myVideo: true)), 'whole-unknown', layout);
+      expect(drawn('call-whole-'), isEmpty, reason: why);
+      // Twelve, three of them upright: every tile upright, the pictures' the shape of their pictures.
+      const three = {'me': upright, 'p0': upright, 'p1': upright};
+      await show(tester, h, TelegramCall(call: crowd(h, 12, video: 2, myVideo: true, shapes: three)), 'whole-twelve', layout);
+      expect(tester.takeException(), isNull, reason: why);
+      expect(drawn('call-whole-').toSet(), {'me', 'p0', 'p1'}, reason: why);
+      for (final id in three.keys) {
+        expect(shape(whole(id)), closeTo(upright, 0.02), reason: '$id: $why');
+        expect(whole(id).width, greaterThanOrEqualTo(leastCallTile.width), reason: '$id: $why');
+        inPlace(id, why);
+      }
+      expect(accounted(tester), 12, reason: why);
+      inItsRoom(tester, why);
+      // A great many: a tile of its picture's shape would be too small to be one, so each is its place, the picture
+      // cut to it, and nothing is narrower than a tile may be.
+      await show(tester, h, TelegramCall(call: crowd(h, 16, video: 2, myVideo: true, shapes: three)), 'whole-many', layout);
+      expect(tester.takeException(), isNull, reason: why);
+      expect(drawn('call-whole-'), isEmpty, reason: why);
+      expect(accounted(tester), 16, reason: why);
+      inItsRoom(tester, why);
+    }
+    // The speaker view: whoever is shown large is their picture's shape too.
+    await show(tester, h, TelegramCall(call: crowd(h, 5, video: 1, shapes: const {'p0': upright})), 'whole-speaker', CallLayout.speaker);
+    expect(tester.takeException(), isNull);
+    expect(keyed('call-large-p0'), findsOneWidget);
+    expect(shape(whole('p0')), closeTo(upright, 0.01));
+    final large = tester.getRect(keyed('call-large')).inflate(0.5);
+    expect(large.contains(whole('p0').topLeft) && large.contains(whole('p0').bottomRight), isTrue);
+    // A computer's tiles are as the grid has them, the picture filling each, whatever its shape.
+    for (final size in [SpaceHarness.computer, pane]) {
+      await show(tester, h, TelegramCall(call: crowd(h, 2, video: 1, myVideo: true, shapes: const {'me': upright, 'p0': upright}, chatBelow: size == pane)), 'whole-computer', CallLayout.auto, size: size);
+      expect(tester.takeException(), isNull);
+      expect(drawn('call-whole-'), isEmpty, reason: '$size');
+      expect(shape(place('me')), greaterThanOrEqualTo(1 - 0.01), reason: 'no taller than wide: $size');
+    }
+    await away(tester);
+  });
+
+  // What the list's rows say after a name (lib/ui/space_designs/telegram.dart), a tile says too: a bridged call's
+  // people are told from the space's own by it.
+  testWidgets('a tile says after a name that someone is a guest and where they are from, where it has the room', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    const guests = {'p0'}, tags = {'p1': 'Discord', 'p2': 'Discord'};
+    for (final layout in [CallLayout.auto, CallLayout.grid]) {
+      for (final size in [SpaceHarness.phone, const Size(320, 568), SpaceHarness.computer]) {
+        final why = '${layout.name}, $size';
+        await show(tester, h, TelegramCall(call: crowd(h, 4, guests: guests, tags: tags)), 'said', layout, size: size);
+        expect(tester.takeException(), isNull, reason: why);
+        expect(find.text('guest'), findsOneWidget, reason: why);
+        expect(find.text('Discord'), findsNWidgets(2), reason: why);
+        // Each on its own person's tile, after the name, and inside the tile.
+        for (final (id, said) in [('p0', find.text('guest')), ('p1', find.text('Discord').first), ('p2', find.text('Discord').last)]) {
+          final tile = tester.getRect(keyed('call-tile-$id')), words = tester.getRect(said);
+          expect(tile.contains(words.topLeft) && tile.contains(words.bottomRight), isTrue, reason: '$id: $why');
+          final name = tester.getRect(find.descendant(of: keyed('call-tile-$id'), matching: find.text(crowdNames[int.parse(id.substring(1))])));
+          expect(name.right, lessThanOrEqualTo(words.left), reason: 'after the name: $id, $why');
+          expect(name.width, greaterThan(20), reason: 'the name is still there to read: $id, $why');
+        }
+      }
+      // A great many: the tiles are small or faces, and say the name alone.
+      await show(tester, h, TelegramCall(call: crowd(h, 25, guests: guests, tags: tags)), 'said-many', layout);
+      expect(tester.takeException(), isNull, reason: layout.name);
+      expect(find.text('Discord'), findsNothing, reason: layout.name);
+      expect(find.text('guest'), findsNothing, reason: layout.name);
+    }
+    await away(tester);
+  });
+
+  testWidgets('one value chooses the layout: kept by name, and the one that picks for itself where nothing was chosen', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    // Matt, 2026-12-04, shown each of them side by side and asked which is the default: "Automatic".
+    expect(CallLayout.fallback, CallLayout.auto);
     final app = AppState();
-    expect(CallLayout.of(app), CallLayout.fallback);
+    expect(CallLayout.of(app), CallLayout.auto);
     for (final l in CallLayout.values) {
       app.set(CallLayout.pref, l.name);
       expect(CallLayout.of(app), l);
     }
     app.set(CallLayout.pref, 'a layout since removed');
-    expect(CallLayout.of(app), CallLayout.fallback);
+    expect(CallLayout.of(app), CallLayout.auto);
     // What the page draws follows it.
     final what = {CallLayout.list: 'tg-face-p0', CallLayout.grid: 'call-grid', CallLayout.speaker: 'call-speaker', CallLayout.faces: 'call-faces', CallLayout.auto: 'call-grid'};
     for (final l in CallLayout.values) {
@@ -843,8 +1161,32 @@ void main() {
         expect(keyed(other), findsNothing, reason: '${l.name} draws no $other');
       }
     }
-    // With nothing over the page to choose from (a page drawn alone), the list.
-    expect(CallLayout.fallback, CallLayout.list);
+    // On a device that never chose (nothing kept under the name), a space's call picks for itself: a few people a
+    // grid of tiles, a great many with nobody on video faces, and with video on a grid again; the list's rows nowhere.
+    for (final (n, video, key) in [(6, 0, 'call-grid'), (25, 0, 'call-faces'), (25, 3, 'call-grid')]) {
+      await h.shoot(tester, TelegramCall(call: crowd(h, n, video: video, myVideo: video > 0)), 'never-chose-$n-$video', dark: true, dir: shotsDir);
+      expect(keyed(key), findsOneWidget, reason: '$n people, $video on video');
+      expect(keyed('tg-face-p0'), findsNothing, reason: '$n people, $video on video: not the list');
+      expect(accounted(tester), n, reason: '$n people, $video on video');
+      expect(tester.takeException(), isNull, reason: '$n people, $video on video');
+    }
+    // A friend's or a group's the same: its people over the dock, laid out by themselves.
+    for (final (n, key) in [(2, 'call-grid'), (25, 'call-faces')]) {
+      Voice.instance.session = crowdSession(n);
+      await h.shoot(tester, const VoiceScreen(), 'never-chose-friend-$n', dark: true, dir: shotsDir);
+      expect(find.byType(LiveCallPeople), findsOneWidget, reason: '$n in a friend\'s call');
+      expect(keyed(key), findsOneWidget, reason: '$n in a friend\'s call');
+      expect(tester.takeException(), isNull, reason: '$n in a friend\'s call');
+    }
+    Voice.instance.session = null;
+    // And a page drawn with no choices over it at all.
+    await tester.pumpWidget(const SizedBox());
+    late CallLayout alone;
+    await tester.pumpWidget(Builder(builder: (context) {
+      alone = CallLayout.at(context);
+      return const SizedBox();
+    }));
+    expect(alone, CallLayout.auto);
     await away(tester);
   });
 }

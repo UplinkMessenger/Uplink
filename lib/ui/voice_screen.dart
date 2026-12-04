@@ -86,10 +86,10 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
     final seen = v.viewing;
     if (s == null && seen != null && v.channels.any((c) => c.seed == seen.seed)) return HangoutScreen(key: ValueKey('hangout-${seen.room}'), channel: seen);
     if (s != null) {
-      // How its people are laid out (lib/ui/call_layouts.dart): the list as it was, or a layout that fits a great
-      // many by itself. Its ground is black in every look, and what stands on it drawn in the look's dark half (Matt,
-      // 2026-12-04: "keep the call controls the same but make the background black on it"): the page, its bar and
-      // the dock, which is as it was.
+      // How its people are laid out (lib/ui/call_layouts.dart): a layout that fits a great many by itself (the one
+      // that picks for itself, where nobody chose), or the list as it was. Its ground is black in every look, and
+      // what stands on it drawn in the look's dark half (Matt, 2026-12-04: "keep the call controls the same but make
+      // the background black on it"): the page, its bar and the dock, which is as it was.
       final layout = CallLayout.at(context);
       final narrow = !AppShell.wideOf(context);
       return CallGround(
