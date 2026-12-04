@@ -2170,5 +2170,7 @@
   "w4ed5e7ca": "Deine Rollen erlauben dir nicht, die Einstellungen dieses Kreises zu ändern.",
   "w55b0e295": "Direkt zu Freunden",
   "wd2e1a41b": "An: Ein Anruf kann direkt zum Gerät eines Freundes gehen, wo das Relay ihn nicht verbinden kann, und dieser Freund erfährt die Netzwerkadresse deines Geräts. Aus: Jeder Anruf läuft nur über das Relay. Wer nicht dein Freund ist, erreicht dich immer über das Relay und erfährt sie daher nie.",
-  "wfcb41d47": "Anrufe mit Freunden"
+  "wfcb41d47": "Anrufe mit Freunden",
+  "w7b6a09ac": "Mit Zeichen getippte Gesichter wie :D, :P oder <3 werden beim Schreiben zu Emoji.",
+  "w86c94b60": "Gesichter zu Emoji"
 }

@@ -658,6 +658,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Send: what is written and the pictures picked go, drawn at once as sending. If nothing went, the words and
   /// pictures are put back in the composer.
   Future<void> _send() async {
+    _shortcodes.finishFaces();
     final typed = _text.text.trim();
     if ((typed.isEmpty && _attachments.isEmpty) || _sending) return;
     final to = _people.map((p) => p.address).toList();

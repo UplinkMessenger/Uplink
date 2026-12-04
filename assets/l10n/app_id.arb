@@ -2170,5 +2170,7 @@
   "w4ed5e7ca": "Peranmu tidak mengizinkanmu mengubah setelan lingkaran ini.",
   "w55b0e295": "Langsung ke teman",
   "wd2e1a41b": "Aktif, panggilan bisa langsung ke perangkat teman saat relay tidak bisa menyambungkannya, dan teman itu jadi tahu alamat jaringan perangkatmu. Nonaktif, setiap panggilan hanya lewat relay. Siapa pun yang bukan temanmu selalu menjangkaumu lewat relay, jadi mereka tidak pernah tahu alamat itu.",
-  "wfcb41d47": "Panggilan dengan teman"
+  "wfcb41d47": "Panggilan dengan teman",
+  "w7b6a09ac": "Wajah yang diketik dengan huruf, seperti :D, :P, atau <3, menjadi emoji saat kamu menulis.",
+  "w86c94b60": "Wajah jadi emoji"
 }

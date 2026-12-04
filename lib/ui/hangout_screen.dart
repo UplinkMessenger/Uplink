@@ -3074,6 +3074,7 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// Send: saves the message being edited, else sends the files picked with the words, else the words alone. Nothing
   /// goes while slow mode's wait is still running; the box is cleared only once the room has taken it.
   void _send() {
+    _shortcodes.finishFaces();
     final room = widget.room;
     final editing = _editing;
     if (editing != null) {

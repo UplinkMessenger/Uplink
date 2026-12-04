@@ -2170,5 +2170,7 @@
   "w4ed5e7ca": "I tuoi ruoli non ti permettono di cambiare le impostazioni di questa cerchia.",
   "w55b0e295": "Diretto agli amici",
   "wd2e1a41b": "Attivo, una chiamata può andare direttamente al dispositivo di un amico dove il relay non riesce a collegarla, e quell'amico conosce l'indirizzo di rete del tuo dispositivo. Disattivo, ogni chiamata passa solo tramite il relay. Chi non è tuo amico ti raggiunge sempre tramite il relay, quindi non lo conosce mai.",
-  "wfcb41d47": "Chiamate con amici"
+  "wfcb41d47": "Chiamate con amici",
+  "w7b6a09ac": "Le faccine scritte con i caratteri, come :D, :P o <3, diventano emoji mentre scrivi.",
+  "w86c94b60": "Faccine in emoji"
 }

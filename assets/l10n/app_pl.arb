@@ -2170,5 +2170,7 @@
   "w4ed5e7ca": "Twoje role nie pozwalają ci zmieniać ustawień tego kręgu.",
   "w55b0e295": "Bezpośrednio do znajomych",
   "wd2e1a41b": "Włączone: połączenie może iść bezpośrednio do urządzenia znajomego tam, gdzie serwer przekaźnikowy nie może go zestawić, a ten znajomy poznaje adres sieciowy Twojego urządzenia. Wyłączone: każde połączenie idzie tylko przez serwer przekaźnikowy. Ktoś, kto nie jest Twoim znajomym, zawsze łączy się z Tobą przez serwer przekaźnikowy, więc nigdy go nie pozna.",
-  "wfcb41d47": "Połączenia ze znajomymi"
+  "wfcb41d47": "Połączenia ze znajomymi",
+  "w7b6a09ac": "Buźki wpisane znakami, takie jak :D, :P czy <3, zamieniają się w emoji podczas pisania.",
+  "w86c94b60": "Buźki na emoji"
 }

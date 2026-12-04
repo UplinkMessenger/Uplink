@@ -2170,5 +2170,7 @@
   "w4ed5e7ca": "Vos rôles ne vous permettent pas de modifier les réglages de ce cercle.",
   "w55b0e295": "Direct vers les amis",
   "wd2e1a41b": "Activé, un appel peut aller directement à l'appareil d'un ami là où le relais ne peut pas le connecter, et cet ami apprend l'adresse réseau de votre appareil. Désactivé, chaque appel passe uniquement par le relais. Quelqu'un qui n'est pas votre ami vous joint toujours par le relais, il ne l'apprend donc jamais.",
-  "wfcb41d47": "Appels avec des amis"
+  "wfcb41d47": "Appels avec des amis",
+  "w7b6a09ac": "Les binettes tapées en caractères, comme :D, :P ou <3, deviennent des emoji pendant que vous écrivez.",
+  "w86c94b60": "Binettes en emoji"
 }

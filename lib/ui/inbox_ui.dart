@@ -2064,6 +2064,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   /// Sends what is waiting: the files with the words as their caption, else the words, as a reply where one is being
   /// written.
   Future<void> _send() async {
+    _shortcodes.finishFaces();
     final text = _text.text;
     final replying = _replying;
     if (_files.isNotEmpty) {

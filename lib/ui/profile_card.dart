@@ -339,6 +339,7 @@ class _ProfileCardState extends State<_ProfileCard> {
   }
 
   Future<void> _send() async {
+    _shortcodes.finishFaces();
     final g = widget.ghost!;
     final words = _dm.text.trim();
     if (words.isEmpty || _sending) return;

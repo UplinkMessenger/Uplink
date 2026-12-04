@@ -2170,5 +2170,7 @@
   "w4ed5e7ca": "Suas funções não permitem que você altere as configurações deste círculo.",
   "w55b0e295": "Direto para amigos",
   "wd2e1a41b": "Ligado, uma chamada pode ir direto para o dispositivo de um amigo quando a retransmissão não consegue ligá-la, e esse amigo fica a saber o endereço de rede do seu dispositivo. Desligado, todas as chamadas passam só pela retransmissão. Quem não é seu amigo chega sempre até si pela retransmissão, por isso nunca o fica a saber.",
-  "wfcb41d47": "Chamadas com amigos"
+  "wfcb41d47": "Chamadas com amigos",
+  "w7b6a09ac": "As carinhas escritas com caracteres, como :D, :P ou <3, tornam-se emoji enquanto escreve.",
+  "w86c94b60": "Carinhas em emoji"
 }
