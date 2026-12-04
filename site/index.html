@@ -161,6 +161,18 @@
   .install ol { margin: 0; padding-left: 1.1rem; color: var(--u-ink-2); }
   .install li + li { margin-top: .3rem; }
 
+  /* security: what each thing is sealed with, by name, and how a device's address is kept back. The second band down, before the press (Matt, 2026-12-04: "swap the position of the security and news so the security comes first")
+     (Matt, 2026-12-04). Each card names its methods in .sec-algo, a line of mono chips. */
+  .sec .after-head { padding-bottom: 4rem; }
+  .sec-grid { grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); }
+  .sec-grid .u-sticker { display: flex; flex-direction: column; }
+  .sec-grid .u-sticker p { flex: 1; }
+  .sec-algo { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1.1rem 0 0; padding: 0; list-style: none; }
+  .sec-algo li { font-family: var(--u-mono); font-size: .74rem; letter-spacing: .02em; color: var(--u-ink); padding: .28rem .55rem; border: 1px solid var(--u-rule); border-radius: var(--u-r-sm); background: var(--u-bg); white-space: nowrap; }
+  .sec-algo li.is-soon { border-style: dashed; color: var(--u-ink-3); }
+  .sec-soon { display: inline-block; margin-left: .45rem; padding: .1rem .45rem; vertical-align: .15em; font-family: var(--u-mono); font-style: normal; font-size: .66rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--u-ink-2); border: 1px dashed var(--u-ink-3); border-radius: var(--u-r-sm); }
+  .sec-more { margin-top: 1.6rem; text-align: center; }
+
   /* in the news: press about Satellite.im, the company that makes Uplink, a card each, newest first. Text only: an
      outlet's own pictures are theirs, so a card shows its name, the headline as they wrote it, and a line of ours. */
   .press { position: relative; padding: 4.5rem 0 1rem; scroll-margin-top: 3rem; }
@@ -258,6 +270,7 @@
       <a href="#calls">Voice and video</a>
       <a href="#inbox">One inbox</a>
       <a href="#desktop">Desktop</a>
+      <a href="#security">Security</a>
       <a href="#privacy">Privacy</a>
       <a href="#press">News</a>
       <a href="/docs/">Docs</a>
@@ -544,6 +557,32 @@
     </div>
   </div>
 </div>
+
+<!-- Security (Matt, 2026-12-04: "a section in the 3rd section down that mentions what kind of encryption and security
+     we're using including tor and the encryption methods"). Every method named is the code's own: lib/net/crypto.dart,
+     lib/net/forward_secrecy.dart (docs/FORWARD_SECRECY.md), lib/net/file_seal.dart, lib/circles/circle_keys.dart,
+     lib/ui/ip_mask.dart. Tor through Arti and the relay hop are built on the security branch (e84afd50) and shown as
+     coming soon: take the dashes and the "Tor soon" mark off when they ship. -->
+<section class="sec" id="security">
+  <div class="head">
+    <div class="u-wrap u-center">
+      <span class="u-kicker">Security</span>
+      <h2 class="u-h2">Encrypted on your device. <em>Open for anyone to check.</em></h2>
+      <p class="u-sub">Everything between Uplink users is sealed before it leaves your device, with well-known, standard cryptography. Here’s exactly what we use. The app and the relay are fully open source.</p>
+    </div>
+  </div>
+  <div class="u-wrap after-head">
+    <div class="u-grid sec-grid">
+      <div class="u-sticker"><span class="u-badge"><svg class="u-i"><use href="#i-lock"/></svg></span><h3 class="u-h3">Messages, with forward secrecy</h3><p>Every message gets a fresh one-time key, wrapped for each of the other person’s devices. Each device makes a new key every day and deletes it 15 days later, so even a stolen key or recovery words can’t open what was sent before.</p><ul class="sec-algo" aria-label="Methods"><li>P-256 ECDH</li><li>HKDF-SHA256</li><li>AES-256-GCM</li></ul></div>
+      <div class="u-sticker"><span class="u-badge"><svg class="u-i"><use href="#i-video"/></svg></span><h3 class="u-h3">Voice and video calls</h3><p>Calls are encrypted between the devices in them. When a call goes through our relay, the relay passes the packets on and can’t hear or see a thing.</p><ul class="sec-algo" aria-label="Methods"><li>WebRTC</li><li>DTLS-SRTP</li></ul></div>
+      <div class="u-sticker"><span class="u-badge"><svg class="u-i"><use href="#i-folder"/></svg></span><h3 class="u-h3">Files and deal rooms</h3><p>Each file has its own key and is sealed on your device in pieces before it uploads, so pieces can’t be swapped, reordered or cut short. A deal room’s key lives after the # in its link, which browsers never send to a server.</p><ul class="sec-algo" aria-label="Methods"><li>AES-256-GCM</li><li>256 KiB chunks</li><li>Key per file</li></ul></div>
+      <div class="u-sticker"><span class="u-badge"><svg class="u-i"><use href="#i-user"/></svg></span><h3 class="u-h3">Circles</h3><p>Group chats, calls and folders are sealed with keys only members hold. Ban or kick someone and the circle gets a new key, so they can’t read anything said after.</p><ul class="sec-algo" aria-label="Methods"><li>Member-held keys</li><li>New key on removal</li></ul></div>
+      <div class="u-sticker"><span class="u-badge"><svg class="u-i"><use href="#i-key"/></svg></span><h3 class="u-h3">Checking it’s really them</h3><p>Your phone and computer pair with a code: both show the same six digits, made from the key they agreed on, so nobody can sit in the middle. Encrypted texts come with a 30-digit safety number to compare.</p><ul class="sec-algo" aria-label="Methods"><li>6-digit pairing code</li><li>30-digit safety number</li></ul></div>
+      <div class="u-sticker"><span class="u-badge"><svg class="u-i"><use href="#i-shield"/></svg></span><h3 class="u-h3">Mask your IP address<span class="sec-soon">Tor soon</span></h3><p>Turn on Mask my IP address and every call goes through the relay, so not even friends see where you are, and link previews are fetched by the relay, never by your device. Next: hide your address from the relay too, through another relay or through Tor.</p><ul class="sec-algo" aria-label="Methods"><li>Relay-only calls</li><li>Link previews via relay</li><li class="is-soon">Tor (Arti)</li><li class="is-soon">Relay hop</li></ul></div>
+    </div>
+    <p class="sec-more"><a class="u-btn u-btn--line u-btn--sm" href="/docs/privacy/"><span>Read how we handle your data</span></a></p>
+  </div>
+</section>
 
 <!-- In the news (Matt, 2026-12-04: "add a news section to the website under the header and include things like this
      article"): press about Satellite.im, the company that makes Uplink, newest first. Each card links to the story; the
