@@ -271,7 +271,9 @@ class CircleMemberRow extends StatelessWidget {
     final p = person;
     // A little larger than they were at 34 (Matt, 2026-12-03: "bump the size of profile pictures a bit in spaces and the
     // sidebar user list").
-    const face = 38.0, dot = 12.0;
+    // The dot half as big again as it was, its middle where it was (Matt, 2026-12-04: "make the activity indicators
+    // twice as big", then "they are too big now, go somewhere in between").
+    const face = 38.0, dot = 18.0, dotAt = -2.0 - dot / 6;
     final ground = t.color('app-paper-2');
     final bevel = isBevelChrome(t);
     final ink = circleRoleInk(t, p) ?? (bevel ? DialupColors.of(t).ink : t.color('app-ink'));
@@ -293,8 +295,8 @@ class CircleMemberRow extends StatelessWidget {
                 // face from your own name, as a space's members list draws it.
                 ExcludeSemantics(child: CircleMemberFace(person: p, size: face)),
                 PositionedDirectional(
-                  end: -2,
-                  bottom: -2,
+                  end: dotAt,
+                  bottom: dotAt,
                   child: Container(
                     key: ValueKey('circle-member-dot-${p.id}'),
                     width: dot,

@@ -101,6 +101,9 @@ void main() {
     expect(find.text('OFFLINE — 3'), findsOneWidget);
     expect(find.text('Playing Hades II'), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-member-dot-a1')), findsOneWidget);
+    // Half as big again as it was (Matt, 2026-12-04: "make the activity indicators twice as big", then "they are too
+    // big now, go somewhere in between").
+    expect(tester.getSize(find.byKey(const ValueKey('circle-member-dot-a1'))), const Size(18, 18));
     await tester.tap(find.byKey(const ValueKey('circle-member-t2')));
     expect(pressed, ['t2']);
   });

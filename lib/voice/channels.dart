@@ -1146,7 +1146,12 @@ class Voice extends ChangeNotifier {
     final settings = _app == null ? const VoiceSettings() : VoiceSettings.of(_app!);
     // The relay's TURN server, as the hub handed it out with the last room joined: a call falls back on it where the
     // two devices can't reach each other directly (relay/lib/turn.dart).
-    final m = media = RtcMedia(settings: settings, relay: route is HubVoiceRoute ? () => route.hub.callRelay : null);
+    // A Mac lets go of a microphone muted a while (RtcMedia.micLetGoAfter), except under push to talk.
+    final m = media = RtcMedia(
+      settings: settings,
+      relay: route is HubVoiceRoute ? () => route.hub.callRelay : null,
+      keepsMicMuted: () => Keys.instance.pushToTalk,
+    );
     // Sharing the screen on the phone: the call's service takes on the media projection kind between the person
     // agreeing and the capture starting, as Android 14 asks (android CallService.kt; GMFB-27).
     m.screenService = (sharing) => Sms.instance.callStarted(c.name, video: session?.video ?? false, screen: sharing);
@@ -1157,7 +1162,9 @@ class Voice extends ChangeNotifier {
       m.setPeerMuted(id, true);
     }
     final name = _deskName != null ? bareName(_deskName!) : Me.instance.shownName;
-    final s = session = VoiceSession(channel: c, route: route, media: m, name: name, username: _deskName == null ? Me.instance.username : _deskUsername, kbps: settings.sendKbps, stereo: settings.sendStereo, adminsOnly: Circles.instance.adminsOnlyJoinFor(c));
+    final s = session = VoiceSession(channel: c, route: route, media: m, name: name, username: _deskName == null ? Me.instance.username : _deskUsername, kbps: settings.sendKbps, stereo: settings.sendStereo, adminsOnly: Circles.instance.adminsOnlyJoinFor(c),
+        // Straight only to a friend's install while Direct is on; to anyone else through the relay alone (GMFB-123).
+        directWith: (id) => Net.instance.callDirectWith(id, isFriend: (id) => Friends.instance.isFriend(Friends.instance.addressOf(id) ?? '')));
     // Put out by the relay: no longer one of the circle's admins.
     s.onPutOut = () {
       if (identical(session, s)) unawaited(leave());
