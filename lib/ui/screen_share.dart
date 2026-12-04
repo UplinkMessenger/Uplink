@@ -151,6 +151,7 @@ class _ScreenChoicesState extends State<ScreenChoices> {
   @override
   void initState() {
     super.initState();
+    ScreenList.changed.addListener(_changed);
     unawaited(_look());
     unawaited(widget.canSound?.then((can) {
       if (mounted && can) setState(() => _canSound = true);
@@ -159,8 +160,16 @@ class _ScreenChoicesState extends State<ScreenChoices> {
 
   @override
   void dispose() {
+    ScreenList.changed.removeListener(_changed);
     _next?.cancel();
     super.dispose();
+  }
+
+  /// A picture, a window or a screen came or went (GMFB-103): drawn now from what is held, not at the next asking.
+  void _changed() {
+    final held = ScreenList.held?.call();
+    if (!mounted || held == null || held.isEmpty) return;
+    setState(() => _found = held);
   }
 
   Future<void> _look() async {
