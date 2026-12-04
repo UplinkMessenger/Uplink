@@ -4,6 +4,7 @@ import '../app_seen.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'call_sound.dart';
@@ -683,14 +684,28 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     }
   }
 
-  /// The id the system's own device has in [there], where choosing it by id is how to go back to it: the Mac lists it
-  /// as "default" (the one that follows System Settings); Windows' and Linux's WebRTC open the first listed when
-  /// asked for none, so going back is choosing that one. Empty where there is nothing to choose.
-  static String _systemOwn(List<MediaDeviceInfo> there) {
+  /// The id the system's own device has in [there] (of [kind], `audioinput` or `audiooutput`), where choosing it by id
+  /// is how to go back to it. The Mac lists it as "default" (the one that follows System Settings). Windows' WebRTC
+  /// opens a device by its place in the list, which is Windows' order and not Windows' choice, so the first listed
+  /// could be a paired Bluetooth headset's microphone, putting the headset in its call mode, while Windows' default was
+  /// another (Matt, 2026-12-04, of Spotify in a call: "it makes the audio quieter still it's also lower quality"): it
+  /// is the one Windows uses for talking to people, asked of the app's own half ([SoundDevices.defaults]), and the
+  /// first listed only where Windows cannot say. Linux's WebRTC opens the first listed when asked for none, so going
+  /// back is choosing that one. Empty where there is nothing to choose.
+  static Future<String> _systemOwn(List<MediaDeviceInfo> there, String kind) async {
     switch (_os) {
       case 'macos':
         return there.any((d) => d.deviceId == 'default') ? 'default' : '';
       case 'windows':
+        try {
+          final own = await sound.defaults();
+          final id = kind == 'audioinput' ? own.input : own.output;
+          if (id.isNotEmpty && there.any((d) => d.deviceId == id)) return id;
+        } catch (e) {
+          // A build from before the app's half could say (MissingPluginException), or Windows not answering.
+          debugPrint('rtc: Windows\' own $kind not known: $e');
+        }
+        return there.firstOrNull?.deviceId ?? '';
       case 'linux':
         return there.firstOrNull?.deviceId ?? '';
       default:
@@ -703,7 +718,9 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   static bool _androidChose = false;
 
   /// Works out the microphone from the settings and the devices there are now, and tells WebRTC: the one chosen, else
-  /// (not connected, or none chosen) the system's own. Returns its id, empty for the system's own.
+  /// (not connected, or none chosen) the system's own. Returns the id the microphone's track is to ask for
+  /// ([_audioAsked]): the one chosen, empty for the system's own; on Windows the system's own by its id too, as
+  /// flutter_webrtc opens the first listed for a track that asks for none there, whatever WebRTC was told before.
   Future<String> _useInput() async {
     final there = await devices('audioinput');
     final c = DeviceChoice.resolve(settings.input, settings.inputName, there);
@@ -711,7 +728,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     _input = c.id;
     var pick = c.id;
     if (pick.isEmpty) {
-      pick = _systemOwn(there);
+      pick = await _systemOwn(there, 'audioinput');
       if (_os == 'android' && _androidChose) pick = there.where((d) => d.deviceId.startsWith('microphone-')).firstOrNull?.deviceId ?? '';
     }
     // The phones' and the computers' WebRTC hold one microphone for every track: chosen there, not only asked for by
@@ -725,7 +742,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
         debugPrint('rtc: microphone $pick not chosen: $e');
       }
     }
-    return _input;
+    return _os == 'windows' ? pick : _input;
   }
 
   /// The same for the speaker: the one chosen, else the system's own. On a phone the system's own is the loudspeaker.
@@ -745,8 +762,9 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
       await sound.speakerphone(true).catchError((_) {});
       return _output;
     }
-    final pick = c.id.isNotEmpty ? c.id : _systemOwn(there);
-    // Windows and Linux open the first listed for the system's own, whichever Windows itself plays to.
+    final pick = c.id.isNotEmpty ? c.id : await _systemOwn(there, 'audiooutput');
+    // What is played beside WebRTC goes where it plays: for the system's own, Windows' speaker for talking to people,
+    // Linux's first listed.
     if (_sourceIds) speaker.value = pick;
     if (pick.isNotEmpty && _os != 'web') {
       try {
@@ -1703,4 +1721,19 @@ class SoundDevices {
   }
 
   Future<void> speakerphone(bool on) => Helper.setSpeakerphoneOn(on);
+
+  static const _defaults = MethodChannel('ghost/default_devices');
+
+  /// Windows' own default microphone and speaker for talking to people (its communications ones, else its defaults for
+  /// everything else), each by Windows' own id for it, which is flutter_webrtc's id for it there
+  /// (windows/runner/default_devices.cpp). Empty for one there is none of. Asked on Windows alone; throws where the app
+  /// cannot answer (a build from before it could: MissingPluginException).
+  Future<({String input, String output})> defaults() async {
+    final said = await _defaults.invokeMapMethod<String, Object?>('get') ?? const <String, Object?>{};
+    String id(String key) => switch (said[key]) {
+          final String s => s,
+          _ => '',
+        };
+    return (input: id('input'), output: id('output'));
+  }
 }
