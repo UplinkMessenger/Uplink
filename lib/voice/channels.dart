@@ -660,7 +660,7 @@ class Voice extends ChangeNotifier {
       if (!_listening.add(c.seed)) continue;
       // A space first listened to starts read: what was said in it before is not news.
       if (!_readAt.containsKey(c.seed)) {
-        _readAt[c.seed] = lastMessage(c)?.at ?? DateTime.now().millisecondsSinceEpoch;
+        _readAt[c.seed] = _newestAt(c) ?? DateTime.now().millisecondsSinceEpoch;
         _app?.keep('voice_read', jsonEncode(_readAt));
       }
       unawaited(hold(c).catchError((_) => null));
@@ -675,6 +675,19 @@ class Voice extends ChangeNotifier {
       if (messages[i].thread == null) return messages[i];
     }
     return null;
+  }
+
+  /// When the newest message in [c]'s chat came, a reply in one of its threads among them: what [unreadIn] counts, so
+  /// what reading the space reads up to. Read up to [lastMessage], which leaves the threads' replies out (GMFB-102), a
+  /// reply newer than the chat's own newest message stayed unread for good, and on every device, the mark they were
+  /// told being the same (Matt, 2026-12-04: "One of the pings from the threads I can't mark as read it's always showing
+  /// as unread on all devices").
+  int? _newestAt(VoiceChannel c) {
+    int? at;
+    for (final m in _messagesOf(c)) {
+      if (at == null || m.at > at) at = m.at;
+    }
+    return at;
   }
 
   /// [c]'s messages as held here: its room's while it is open, else as kept.
@@ -719,10 +732,11 @@ class Voice extends ChangeNotifier {
     return room.messages.where((m) => m.at > since && m.from != room.me && room.mentionsMe(m)).length;
   }
 
-  /// [c]'s chat is read to its newest message, and this account's other devices are told (Friends.readKind): a
-  /// space read on the phone was unread on the computer until it was opened there too.
+  /// [c]'s chat is read to its newest message, its threads' replies with it ([_newestAt]), and this account's other
+  /// devices are told (Friends.readKind): a space read on the phone was unread on the computer until it was opened
+  /// there too.
   void markRead(VoiceChannel c) {
-    final at = lastMessage(c)?.at ?? DateTime.now().millisecondsSinceEpoch;
+    final at = _newestAt(c) ?? DateTime.now().millisecondsSinceEpoch;
     if ((_readAt[c.seed] ?? 0) >= at) return;
     _readAt[c.seed] = at;
     _app?.keep('voice_read', jsonEncode(_readAt));

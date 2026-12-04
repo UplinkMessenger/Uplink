@@ -123,6 +123,38 @@ class ThreadCount extends StatelessWidget {
   }
 }
 
+/// What a thread shows, read top to bottom ([children]: the message it hangs from, its count, its replies oldest
+/// first), drawn from its foot up as every chat's list is (lib/ui/jump_to_latest.dart): offset 0 is its newest reply,
+/// so a thread opens at what was said last (Matt, 2026-12-04: "threads are showing the first message in a thread
+/// first not the latest"). It was drawn from the top and jumped to its end after the first frame, but a list lays out
+/// only the rows near what it shows and guesses the rest from them, so the jump fell short of the newest replies
+/// wherever they were taller than the guess. A thread too short to fill the list stands at its top, as it did.
+class ThreadList extends StatelessWidget {
+  const ThreadList({super.key, required this.controller, required this.padding, required this.children});
+  final ScrollController controller;
+  final EdgeInsetsGeometry padding;
+
+  /// Top to bottom, as they are read.
+  final List<Widget> children;
+
+  /// How near its foot (the newest reply) the list counts as there: a reply that comes then is followed.
+  static const near = 80.0;
+
+  /// Whether [scroll]'s list is at its foot ([near]), or not yet drawn.
+  static bool atFoot(ScrollController scroll) => !scroll.hasClients || scroll.position.pixels < near;
+
+  /// Takes [scroll]'s list to its foot, once the frame being built is drawn.
+  static void follow(ScrollController scroll, State state) => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (state.mounted && scroll.hasClients && scroll.position.pixels > 0) scroll.animateTo(0, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+      });
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.topCenter,
+        child: ListView(controller: controller, reverse: true, shrinkWrap: true, padding: padding, children: children.reversed.toList()),
+      );
+}
+
 /// A thread's frame beside its chat: a head with "Thread", the chat's name and a cross that puts it away, over what
 /// the thread shows ([child]: its first message, its replies and a box to reply in).
 class ThreadAside extends StatelessWidget {
