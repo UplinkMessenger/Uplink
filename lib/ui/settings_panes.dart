@@ -24,6 +24,7 @@ import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../backgrounds.dart';
 import '../effects.dart';
+import '../emoticons.dart';
 import '../emoji_sets.dart';
 import '../platform_info.dart';
 import '../kit/settings_kit.dart';
@@ -849,6 +850,13 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
         label: 'Enter sends',
         hint: const Tr('The keyboard\'s Enter key sends the message. Off, it starts a new line.'),
         control: GlacierSwitch(checked: app.enterSends, onCheckedChange: (v) => app.setFlag('enter_sends', v), ariaLabel: 'Enter sends'),
+      ),
+      // GMFB-128 (tintin): ":D" and the like become emoji as they are typed (lib/emoticons.dart). On unless switched off.
+      SettingRow(
+        icon: _icon(LucideMore.smile),
+        label: 'Faces to emoji',
+        hint: const Tr('Faces typed as letters, like :D, :P or <3, become emoji as you write.'),
+        control: GlacierSwitch(key: const ValueKey('emoticons'), checked: app.flag(Emoticons.key, fallback: true), onCheckedChange: (v) => app.setFlag(Emoticons.key, v), ariaLabel: 'Faces to emoji'),
       ),
       // Turned off by "Delete, and don't ask again" on the question a slide asks (lib/ui/inbox_ui.dart deleteAskOff).
       SettingRow(
