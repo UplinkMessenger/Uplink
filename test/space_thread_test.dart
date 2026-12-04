@@ -53,7 +53,8 @@ void main() {
     expect(find.byType(SpaceThreadScreen), findsNothing, reason: 'no page over the chat');
     expect(find.byType(SpaceThreadPanel), findsOneWidget);
     expect(find.text('Which movie?'), findsOneWidget);
-    expect(find.text('The new one with the robots'), findsOneWidget);
+    expect(find.descendant(of: find.byType(SpaceThreadPanel), matching: find.text('The new one with the robots')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('thread-card')), matching: find.text('The new one with the robots')), findsOneWidget, reason: 'and the newest reply on its card in the chat (GMFB-135)');
     expect(find.text('Reply in thread'), findsOneWidget, reason: 'the box');
     expect(find.text('Saving you a seat'), findsOneWidget, reason: 'the chat beside it');
     final chat = tester.getRect(find.text('Saving you a seat'));
@@ -202,7 +203,9 @@ void main() {
     await settle(tester);
     expect(room.threadOf('3').map((m) => m.text), ['Door is open']);
     expect(find.descendant(of: find.byType(ThreadAside), matching: find.text('Door is open')), findsOneWidget);
-    expect(find.descendant(of: find.byType(HangoutChat), matching: find.text('Door is open')), findsNothing);
+    // In the chat only on the thread's card (GMFB-135).
+    expect(find.descendant(of: find.byType(HangoutChat), matching: find.text('Door is open')).evaluate().where((e) => find.descendant(of: find.byKey(const ValueKey('thread-card')), matching: find.byWidget(e.widget)).evaluate().isEmpty), isEmpty);
+    expect(find.descendant(of: find.byKey(const ValueKey('thread-card')), matching: find.text('Door is open')), findsOneWidget);
     expect(find.text('1 reply'), findsWidgets);
 
     // Leaving the chat takes its thread with it.

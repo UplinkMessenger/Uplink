@@ -43,14 +43,21 @@ ThreadPlace threadPlaceOf(BuildContext context) {
   return shell != null && context.getInheritedWidgetOfExactType<PaneRoot>() != null ? ThreadPlace.aside : ThreadPlace.beside;
 }
 
-/// "3 replies · Sam, 2m": under a message whose thread has any, pressed to open it.
+/// Under a message whose thread has any, pressed to open it: a card with the thread's mark and how many replies, and
+/// the newest reply itself, its writer's face, name and first line and when (GMFB-135, Matt: "Inside the message list
+/// itself threads show as a small reply button, show the last reply to the thread and better iconography showing its a
+/// thread"; then: a card with the last reply). A bar of the accent at its start ties it to the message over it.
 class ThreadLine extends StatelessWidget {
-  const ThreadLine({super.key, required this.count, required this.who, required this.at, required this.onOpen, this.indent = 0, this.open = false, this.end = false});
+  const ThreadLine({super.key, required this.count, required this.who, required this.at, required this.onOpen, this.words = '', this.face, this.indent = 0, this.open = false, this.end = false});
   final int count;
 
-  /// Who wrote its newest reply, and when.
+  /// Who wrote its newest reply, its words ('' where it has none to show: a picture alone), and when.
   final String who;
+  final String words;
   final DateTime at;
+
+  /// The newest reply's writer's face, at [faceSize]; their initial where none is given.
+  final Widget Function(double size)? face;
   final VoidCallback onOpen;
 
   /// Where it starts, to line up with the message's words.
@@ -62,33 +69,101 @@ class ThreadLine extends StatelessWidget {
   /// At the line's end, not its start: under this person's own bubble, which is at that side.
   final bool end;
 
+  /// The widest it is drawn: a reply's line is a glance, not the chat's width.
+  static const most = 420.0;
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final replies = count == 1 ? '1 reply' : '$count replies';
+    final faceSize = t.lenOf('1.25rem');
+    final line = words.replaceAll('\n', ' ').trim();
     return Padding(
       padding: EdgeInsetsDirectional.only(start: end ? 0 : indent, end: end ? indent : 0, top: t.space(1), bottom: t.space(1)),
       child: Align(
         alignment: end ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-        child: GlacierPressable(
-          onPressed: onOpen,
-          semanticLabel: 'Open the thread, ${count == 1 ? '1 reply' : '$count replies'}',
-          builder: (context, state) => Container(
-            padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
-            decoration: BoxDecoration(
-              color: t.color(open || state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
-              borderRadius: BorderRadius.circular(t.radius('md')),
-              border: open ? Border.all(color: t.color('app-accent'), width: 1) : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: most),
+          child: GlacierPressable(
+            onPressed: onOpen,
+            semanticLabel: 'Open the thread, $replies, the newest from $who',
+            builder: (context, state) => Container(
+              key: const ValueKey('thread-card'),
+              padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2)),
+              decoration: BoxDecoration(
+                color: t.color(open || state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                borderRadius: BorderRadius.circular(t.radius('md')),
+                border: Border.all(color: t.color(open ? 'app-accent' : 'app-rule'), width: open ? 1 : t.len('glacier-hairline')),
+              ),
+              child: IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  // The bar that ties it to its message.
+                  Container(width: 2, decoration: BoxDecoration(color: t.color('app-accent'), borderRadius: BorderRadius.circular(1))),
+                  SizedBox(width: t.space(2)),
+                  Flexible(
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(mainAxisSize: MainAxisSize.min, children: [
+                        _ThreadMark(color: t.color('app-accent'), size: 15),
+                        SizedBox(width: t.space(1)),
+                        Text(replies, key: const ValueKey('thread-count'), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-accent'))),
+                        SizedBox(width: t.space(2)),
+                        Text(ago(at), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                      ]),
+                      SizedBox(height: t.space(1)),
+                      Row(mainAxisSize: MainAxisSize.min, children: [
+                        face?.call(faceSize) ?? _Initial(name: who, size: faceSize),
+                        SizedBox(width: t.space(2)),
+                        Text(who, key: const ValueKey('thread-who'), maxLines: 1, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
+                        if (line.isNotEmpty) ...[
+                          SizedBox(width: t.space(2)),
+                          Flexible(child: Text(line, key: const ValueKey('thread-words'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
+                        ],
+                      ]),
+                    ]),
+                  ),
+                ]),
+              ),
             ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              AppIcon(Lucide.messageSquare, size: 14, color: t.color('app-accent')),
-              SizedBox(width: t.space(1)),
-              Text(count == 1 ? '1 reply' : '$count replies', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-accent'))),
-              SizedBox(width: t.space(2)),
-              Flexible(child: Text('$who · ${ago(at)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
-            ]),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A thread's own mark: two speech bubbles, one behind the other, as a thread is replies under a message.
+class _ThreadMark extends StatelessWidget {
+  const _ThreadMark({required this.color, required this.size});
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: size * 1.25,
+        height: size * 1.15,
+        child: Stack(children: [
+          PositionedDirectional(end: 0, top: 0, child: Opacity(opacity: 0.55, child: AppIcon(Lucide.messageSquare, size: size * 0.85, color: color))),
+          PositionedDirectional(start: 0, bottom: 0, child: AppIcon(Lucide.messageSquare, size: size * 0.85, color: color)),
+        ]),
+      );
+}
+
+/// A face where none is given: the name's first letter in a round.
+class _Initial extends StatelessWidget {
+  const _Initial({required this.name, required this.size});
+  final String name;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final letter = name.trim().isEmpty ? '?' : String.fromCharCode(name.trim().runes.first).toUpperCase();
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: t.color('app-paper-3'), shape: BoxShape.circle),
+      child: Text(letter, style: pageText(t, size * 0.55, weight: 'bold', color: t.color('app-ink-2'), height: 1)),
     );
   }
 }

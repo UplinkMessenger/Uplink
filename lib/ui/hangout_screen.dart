@@ -1325,6 +1325,8 @@ class _HangoutChatState extends State<HangoutChat> {
                               ThreadLine(
                                 count: thread.count,
                                 who: thread.last.name.isEmpty ? Voice.instance.nameOf(thread.last.from) : thread.last.name,
+                                words: thread.last.text.isEmpty ? thread.last.what : thread.last.text,
+                                face: (size) => SpaceFace(room: room, id: thread.last.from, name: thread.last.name.isEmpty ? Voice.instance.nameOf(thread.last.from) : thread.last.name, size: size),
                                 at: DateTime.fromMillisecondsSinceEpoch(thread.last.at),
                                 indent: t.lenOf('2rem') + t.space(2) + t.space(3),
                                 // The thread open beside the chat: its line held down.

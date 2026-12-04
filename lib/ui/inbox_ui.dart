@@ -560,6 +560,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                           key: ValueKey('thread-line-${m.id}'),
                           count: thread.count,
                           who: _nameIn(thread.last, unnamed: group ? null : chat?.title),
+                          words: thread.last.text,
+                          face: (size) => InboxFace(network: _n, id: thread.last.mine ? myId : thread.last.senderId, name: _nameIn(thread.last, unnamed: group ? null : chat?.title), mine: thread.last.mine, size: size),
                           at: thread.last.date,
                           indent: group ? t.lenOf('1.75rem') + t.space(2) + t.space(3) : 0,
                           end: !group && m.mine,
