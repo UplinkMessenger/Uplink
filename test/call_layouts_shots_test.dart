@@ -235,6 +235,49 @@ void main() {
     await away(tester);
   });
 
+  // The view button (Matt, 2026-12-04: "Add a view button"): the call as a device that never chose has it, its menu
+  // open, and the call after each of the three is chosen there; a space's call and a friend's or a group's.
+  testWidgets('the view button and its menu, in a space\'s call and a friend\'s', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    Finder keyed(String key) => find.byKey(ValueKey(key));
+    Future<void> settle() async {
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    Future<void> walk(Widget page, String name, {Size size = SpaceHarness.phone, bool dark = true, bool every = true}) async {
+      await h.shoot(tester, page, 'call-view-$name', size: size, dark: dark);
+      expect(tester.takeException(), isNull, reason: name);
+      await keep(tester, 'view-$name-as-it-opens');
+      await tester.tap(keyed('call-view'));
+      await settle();
+      expect(keyed('call-view-menu'), findsOneWidget, reason: name);
+      await keep(tester, 'view-$name-menu');
+      if (!every) return;
+      for (final l in [CallLayout.grid, CallLayout.speaker, CallLayout.faces]) {
+        await tester.tap(keyed('call-view-${l.name}'));
+        await settle();
+        expect(tester.takeException(), isNull, reason: '$name, ${l.name}');
+        await keep(tester, 'view-$name-${l.name}');
+        await tester.tap(keyed('call-view'));
+        await settle();
+      }
+    }
+
+    await walk(TelegramCall(call: crowd(h, 12, video: 3, myVideo: true)), 'space-phone');
+    Voice.instance.session = crowdSession(12);
+    await walk(const VoiceScreen(), 'friend-phone');
+    Voice.instance.session = null;
+    await walk(TelegramCall(call: crowd(h, 12, video: 3, myVideo: true)), 'space-window', size: SpaceHarness.computer, every: false);
+    await walk(TelegramCall(call: crowd(h, 12, video: 3, myVideo: true)), 'space-window-light', size: SpaceHarness.computer, dark: false, every: false);
+    await walk(Directionality(textDirection: TextDirection.rtl, child: TelegramCall(call: crowd(h, 12, video: 3, myVideo: true))), 'space-phone-rtl', every: false);
+    Voice.instance.session = crowdSession(12);
+    await walk(const Directionality(textDirection: TextDirection.rtl, child: VoiceScreen()), 'friend-phone-rtl', every: false);
+    await away(tester);
+  });
+
   // Last, the pictures above side by side: on a phone a layout to a column and a call's size to a row; on a computer,
   // whose pictures are wide, a layout to a row.
   testWidgets('the pictures side by side, a layout beside the next', (tester) async {
@@ -260,5 +303,10 @@ void main() {
     await sheet(tester, '9-phone-alone-connecting-light', title: 'Alone, still connecting, and the app in its light theme', about: 'The call is black whatever the app\'s theme.', across: columns, down: [('Alone', [for (final l in layouts) 'phone-alone-1-${l.name}']), ('4 here, 5 still coming', [for (final l in layouts) 'phone-coming-9-${l.name}']), ('Light theme, 12 people', [for (final l in layouts) 'phone-light-12-${l.name}'])], cell: phone);
     await sheet(tester, '10-computer-window', title: 'A whole window, the chat docked beside the call', about: 'The call is black whatever the app\'s theme; the chat beside it stays the app\'s own.', across: ['Light theme, 12 people, 4 on video', 'Dark theme, 25 people, 6 on video'], down: byLayout(['window-light-12', 'window-video-25']), cell: window);
     await sheet(tester, '11-phone-cameras-whole', title: 'Cameras on a phone: a tile is the shape of its picture', about: 'Upright from a phone held upright, wide from a computer, all of each picture shown, as the list\'s tiles are.', across: ['2, both upright', '3, one of them wide', '4, all upright', '6, three cameras on', '6, one camera on'], down: [for (final l in [CallLayout.fallback, CallLayout.list]) (named(l), [for (final n in ['2', '3', '4', '6', '6one']) 'phone-shapes-$n-${l.name}'])], cell: phone);
+    // The view button: what it is, what it opens, and the call after each view is chosen from it.
+    const steps = ['as-it-opens', 'menu', 'grid', 'speaker', 'faces'];
+    await sheet(tester, '12-view-button', title: 'The view button: a call\'s layout, chosen in the call', about: 'In a space\'s call it is in the header beside the menu; in a friend\'s or a group\'s, at the end of the page\'s bar. The choice is kept for every call.', across: ['As it opens (Automatic)', 'Its menu', 'Grid chosen', 'Speaker chosen', 'Faces chosen'], down: [('A space\'s call, 12 people, 4 on video', [for (final w in steps) 'view-space-phone-$w']), ('A friend\'s or a group\'s call, 12 people', [for (final w in steps) 'view-friend-phone-$w'])], cell: phone);
+    await sheet(tester, '13-view-button-computer', title: 'The view button on a computer', about: 'The menu is dark on the call\'s black ground whatever the app\'s theme; the chat beside the call stays the app\'s own.', across: ['A window, dark theme', 'A window, light theme'], down: [('Its menu open', ['view-space-window-menu', 'view-space-window-light-menu'])], cell: window);
+    await sheet(tester, '14-view-button-right-to-left', title: 'The view button drawn right to left', about: 'Arabic, Hebrew, Persian and Urdu: the button and its menu are at the left. (The words here are still English: the test draws no translation.)', across: ['A space\'s call', 'Its menu', 'A friend\'s call', 'Its menu'], down: [('12 people', ['view-space-phone-rtl-as-it-opens', 'view-space-phone-rtl-menu', 'view-friend-phone-rtl-as-it-opens', 'view-friend-phone-rtl-menu'])], cell: phone);
   });
 }

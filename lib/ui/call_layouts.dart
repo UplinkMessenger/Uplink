@@ -3,15 +3,17 @@
 /// call controls the same but make the background black on it and come up with a few alternate versions for calls
 /// that automaticlaly fits a lot of users").
 ///
-/// One value chooses ([CallLayout], kept under `dev_call_layout` and chosen in Settings › Developer): the list the call
-/// had, a grid of tiles, a speaker view and a field of faces, and one that picks among those three by itself, which is
-/// what a call is where nobody chose ([CallLayout.fallback]; Matt, 2026-12-04, asked which is the default:
-/// "Automatic"). Each of the three sizes itself to the room it is given and to how many are in the call
-/// ([fitCallGrid], [fitSpeaker], [fitCallFaces]): nobody arranges anything, nothing scrolls off unseen without a count
-/// that says so, and nothing is drawn smaller than it can be read. They are drawn by [CallPeople], from the same
-/// account of the call the page already has ([SpaceCall]), so a space's call (lib/ui/space_designs/telegram.dart) and
-/// a friend's or a group's (lib/ui/voice_screen.dart) share them. The call's buttons are not in here and are as they
-/// were.
+/// One value chooses ([CallLayout], kept under `call_layout`): a grid of tiles, a speaker view and a field of faces,
+/// and one that picks among those three by itself, which is what a call is where nobody chose
+/// ([CallLayout.fallback]; Matt, 2026-12-04, asked which is the default: "Automatic"). A person chooses among the four
+/// in the call itself, with its view button ([CallViewMenu]; Matt, 2026-12-04, asked whether a call gets a view button
+/// to switch to Grid, Speaker or Faces: "Add a view button"); the list the call had is the page a press on a layout's
+/// count of those who don't fit opens. Each of the three sizes itself to the room it is given and to how many are in
+/// the call ([fitCallGrid], [fitSpeaker], [fitCallFaces]): nobody arranges anything, nothing scrolls off unseen
+/// without a count that says so, and nothing is drawn smaller than it can be read. They are drawn by [CallPeople],
+/// from the same account of the call the page already has ([SpaceCall]), so a space's call
+/// (lib/ui/space_designs/telegram.dart) and a friend's or a group's (lib/ui/voice_screen.dart) share them. The call's
+/// buttons are not in here and are as they were.
 ///
 /// The ground under a call is black in every look ([CallGround]).
 library;
@@ -23,6 +25,7 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../analytics/analytics.dart' show UsageName;
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -32,6 +35,7 @@ import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../looks.dart';
 import '../voice/roles.dart';
+import 'common.dart' show IconTap;
 import 'connecting_banner.dart';
 import 'flat_line.dart' show pictureOfSpace;
 import 'hangout_screen.dart' show SpacePicture, roleInk;
@@ -42,30 +46,38 @@ import 'spotify_panel.dart' show SongCover;
 import 'tile_grid.dart';
 import 'voice_screen.dart' show LinkBadge, TileTool, TileTools, callFace, ownVideoTools;
 
-/// The ways a call's people are laid out, each with the name, the line and the icon Settings › Developer shows for it.
+/// The ways a call's people are laid out, each with the name, the line and the icon the call's view menu shows for it
+/// ([CallViewMenu], which draws the name and the line in the language the app is in).
 enum CallLayout {
-  /// As it was: everyone a row in a list that scrolls, video tiles above it.
-  list('List', 'As it was: everyone a row in a list that scrolls, with video tiles above it.', Lucide.layoutList),
+  /// As it was: everyone a row in a list that scrolls, video tiles above it. Not one of the views a person chooses
+  /// between ([offered]), so it has no line: the list is the page a press on a layout's count of those who don't fit
+  /// opens.
+  list(label: 'List', hint: '', icon: Lucide.layoutList),
 
   /// Everyone a tile, the grid choosing its own rows, columns and tile size as people come and go.
-  grid('Grid', 'Everyone a tile, as Discord and Meet have. The grid picks its own rows, columns and tile size; past what fits, the last tile counts the rest.', Lucide.layoutGrid),
+  grid(label: 'Grid', hint: 'Everyone the same size', icon: Lucide.layoutGrid),
 
   /// Whoever is talking (or a shared screen) large, the rest in a strip that scrolls.
-  speaker('Speaker', 'Whoever is talking, or a shared screen, large, and everyone else in a strip beside or under it that scrolls.', Lucide.userRound),
+  speaker(label: 'Speaker', hint: 'Whoever is talking, large', icon: Lucide.userRound),
 
   /// Faces as circles with a ring on whoever talks: the most people in the least room.
-  faces('Faces', 'Everyone a round face with a ring on whoever talks: the most people in the least room, for a big call or one with no video.', Lucide.users),
+  faces(label: 'Faces', hint: 'Round faces, for a big call', icon: Lucide.users),
 
   /// Picks among the three by itself: a grid; faces once a call with no video outgrows its tiles; the speaker view on
   /// a phone while a screen is shared.
-  auto('Automatic', 'Picks for you: a grid, faces once a call with no video outgrows its tiles, and on a phone the speaker view while a screen is shared.', Lucide.sparkles);
+  auto(label: 'Automatic', hint: 'Picks the layout for you', icon: Lucide.sparkles);
 
-  const CallLayout(this.label, this.description, this.icon);
+  const CallLayout({required this.label, required this.hint, required this.icon});
   final String label;
-  final String description;
+  final String hint;
   final LucideIcon icon;
 
-  static const pref = 'dev_call_layout';
+  /// The views a person chooses between in a call, in the order its view menu has them: the one that picks for
+  /// itself first, then the three it picks among.
+  static const offered = [auto, grid, speaker, faces];
+
+  /// Where the choice is kept: on this device, for every call.
+  static const pref = 'call_layout';
 
   /// What a device that never chose has: the one that picks for itself (Matt, 2026-12-04, shown each of them side by
   /// side and asked which is the default: "Automatic").
@@ -435,6 +447,121 @@ class CallGround extends StatelessWidget {
     }
     if (outer.isDark) return ground;
     return GlacierTheme(sheet: outer.sheet, attrs: attrsOn(outer), typography: outer.typography, child: ground);
+  }
+}
+
+// --- the view button -------------------------------------------------------------------------------------------------
+
+/// What a call's view button opens (Matt, 2026-12-04, asked whether a call gets a view button to switch to Grid,
+/// Speaker or Faces: "Add a view button"): the views a person chooses between ([CallLayout.offered]), each with its
+/// icon, its name and a line under it, and a check on the one this device has. A press keeps it on this device, for
+/// every call ([CallLayout.pref]), which the call's page follows at once, and puts the menu away ([close]).
+///
+/// Drawn as the menu of a space's call beside it is (lib/ui/space_designs/telegram.dart), which shows it from the
+/// view button in its own header; a friend's or a group's call has [CallViewButton] on its bar.
+class CallViewMenu extends StatelessWidget {
+  const CallViewMenu({super.key, required this.close});
+  final VoidCallback close;
+
+  /// The view button's icon, in both kinds of call.
+  static const LucideIcon icon = Lucide.layoutGrid;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final app = AppState.maybeOf(context);
+    final chosen = CallLayout.at(context);
+    return Container(
+      key: const ValueKey('call-view-menu'),
+      width: 270,
+      padding: EdgeInsets.symmetric(vertical: t.space(1)),
+      decoration: BoxDecoration(
+        color: t.color('app-paper'),
+        borderRadius: BorderRadius.circular(t.radius('lg')),
+        border: Border.all(color: t.color('app-rule')),
+        boxShadow: t.shadowOf('0 8px 28px rgba(0,0,0,0.22)'),
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        for (final l in CallLayout.offered)
+          UsageName(
+            l.label,
+            child: GlacierPressable(
+              key: ValueKey('call-view-${l.name}'),
+              onPressed: () {
+                app?.set(CallLayout.pref, l.name);
+                close();
+              },
+              semanticLabel: l.label.t,
+              selected: l == chosen,
+              builder: (context, state) => Container(
+                color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
+                padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
+                child: Row(children: [
+                  AppIcon(l.icon, size: 20, wash: false, color: t.color('app-ink-2')),
+                  SizedBox(width: t.space(4)),
+                  Expanded(
+                    child: ExcludeSemantics(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(l.label.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
+                        // Two lines where a language's words for it are longer than the English.
+                        Text(l.hint.t, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                      ]),
+                    ),
+                  ),
+                  if (l == chosen) ...[
+                    SizedBox(width: t.space(2)),
+                    AppIcon(Lucide.check, key: const ValueKey('call-view-chosen'), size: 18, wash: false, color: t.color('app-ink')),
+                  ],
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// A call's view button on a page's bar (a friend's or a group's call, lib/ui/voice_screen.dart), with
+/// [CallViewMenu] hung under it. The menu is laid over the whole window, as the menu of a space's call is, its far
+/// corner under the button's, so it opens toward the middle of the page whichever way the app is drawn; a press
+/// anywhere else puts it away.
+class CallViewButton extends StatefulWidget {
+  const CallViewButton({super.key});
+
+  @override
+  State<CallViewButton> createState() => _CallViewButtonState();
+}
+
+class _CallViewButtonState extends State<CallViewButton> {
+  final _portal = OverlayPortalController();
+  final _under = LayerLink();
+
+  void _show(bool open) => setState(() => open ? _portal.show() : _portal.hide());
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final far = rtl ? Alignment.topLeft : Alignment.topRight;
+    return OverlayPortal(
+      controller: _portal,
+      overlayLocation: OverlayChildLocation.rootOverlay,
+      overlayChildBuilder: (context) => Stack(children: [
+        Positioned.fill(child: GestureDetector(key: const ValueKey('call-view-away'), behavior: HitTestBehavior.opaque, onTap: () => _show(false), child: const ColoredBox(color: Color(0x00000000)))),
+        CompositedTransformFollower(
+          link: _under,
+          showWhenUnlinked: false,
+          targetAnchor: rtl ? Alignment.bottomLeft : Alignment.bottomRight,
+          followerAnchor: far,
+          offset: Offset(0, t.space(1)),
+          child: Align(alignment: far, widthFactor: 1, heightFactor: 1, child: CallViewMenu(close: () => _show(false))),
+        ),
+      ]),
+      child: CompositedTransformTarget(
+        link: _under,
+        child: IconTap(key: const ValueKey('call-view'), icon: CallViewMenu.icon, label: 'Call layout', onPressed: () => _show(!_portal.isShowing)),
+      ),
+    );
   }
 }
 

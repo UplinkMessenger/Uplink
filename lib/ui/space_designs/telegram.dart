@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../analytics/analytics.dart' show UsageName;
 import '../../app_state.dart';
 import '../split_handle.dart';
 import '../window_chrome.dart';
@@ -10,6 +11,7 @@ import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
 import '../../voice/roles.dart';
 import '../call_layouts.dart';
 import '../common.dart' show GhostPage, push;
@@ -217,17 +219,21 @@ class _VoicePanel extends StatefulWidget {
   State<_VoicePanel> createState() => _VoicePanelState();
 }
 
+/// The header's two menus: its own (invite, devices, settings, leave), and the call's views (CallViewMenu).
+enum _HeaderMenu { more, view }
+
 class _VoicePanelState extends State<_VoicePanel> {
-  bool _menu = false;
+  /// The one of the header's menus that is open, if either is.
+  _HeaderMenu? _menu;
 
   /// The menu is laid over the whole window, not inside the panel (GMFB-78: with the chat under the call, the panel's
-  /// edge cut the menu off at the bottom), at the panel's top right corner as before.
+  /// edge cut the menu off at the bottom), at the panel's top right corner as before. Either menu, there.
   final _portal = OverlayPortalController();
   final _corner = LayerLink();
 
-  void _toggle(bool open) {
-    setState(() => _menu = open);
-    open ? _portal.show() : _portal.hide();
+  void _show(_HeaderMenu? menu) {
+    setState(() => _menu = menu);
+    menu == null ? _portal.hide() : _portal.show();
   }
 
   @override
@@ -241,20 +247,25 @@ class _VoicePanelState extends State<_VoicePanel> {
       overlayLocation: OverlayChildLocation.rootOverlay,
       overlayChildBuilder: (context) => Stack(children: [
         // A press anywhere else puts it away.
-        Positioned.fill(child: GestureDetector(key: const ValueKey('tg-menu-away'), behavior: HitTestBehavior.opaque, onTap: () => _toggle(false), child: const ColoredBox(color: Color(0x00000000)))),
+        Positioned.fill(child: GestureDetector(key: const ValueKey('tg-menu-away'), behavior: HitTestBehavior.opaque, onTap: () => _show(null), child: const ColoredBox(color: Color(0x00000000)))),
         CompositedTransformFollower(
           link: _corner,
           showWhenUnlinked: false,
           targetAnchor: rtl ? Alignment.topLeft : Alignment.topRight,
           followerAnchor: rtl ? Alignment.topLeft : Alignment.topRight,
           offset: Offset(rtl ? t.space(3) : -t.space(3), 58),
-          child: Align(alignment: rtl ? Alignment.topLeft : Alignment.topRight, widthFactor: 1, heightFactor: 1, child: _Menu(call: call, close: () => _toggle(false))),
+          child: Align(
+            alignment: rtl ? Alignment.topLeft : Alignment.topRight,
+            widthFactor: 1,
+            heightFactor: 1,
+            child: _menu == _HeaderMenu.view ? CallViewMenu(close: () => _show(null)) : _Menu(call: call, close: () => _show(null)),
+          ),
         ),
       ]),
       child: CompositedTransformTarget(
         link: _corner,
         child: Column(children: [
-          _Header(call: call, onMenu: () => _toggle(!_menu), menuOpen: _menu),
+          _Header(call: call, open: _menu, onMenu: (menu) => _show(_menu == menu ? null : menu)),
           // The people keep to the middle; with video on, the videos take the panel's whole width (GMFB-58), so the
           // people narrow themselves (_People). Any other layout has the panel's whole width and sizes itself to it; a
           // press on its count of those who don't fit opens everyone as the list.
@@ -270,46 +281,82 @@ class _VoicePanelState extends State<_VoicePanel> {
   }
 }
 
-/// The space's name and how many are in voice ("Just you" alone); Minimise on the left, the menu on the right.
+/// The space's name and how many are in voice ("Just you" alone); Minimise on the left; on the right the call's view
+/// button (Matt, 2026-12-04: "Add a view button") and the menu.
 class _Header extends StatelessWidget {
-  const _Header({required this.call, required this.onMenu, required this.menuOpen});
+  const _Header({required this.call, required this.open, required this.onMenu});
   final SpaceCall call;
-  final VoidCallback onMenu;
-  final bool menuOpen;
+
+  /// The one of its two menus that is open, and what a press on either's button does.
+  final _HeaderMenu? open;
+  final void Function(_HeaderMenu menu) onMenu;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final n = call.count;
     final name = call.channel.name.isEmpty ? 'Space' : call.channel.name;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    // What the buttons take at each end. In a pane (SpaceSplit) it is not at the window's left, so the lights are not
+    // beside it.
+    final edge = (MacChrome.enabled && !call.chatBelow ? MacChrome.lightsRoom - t.space(3) : 0) + t.space(3);
+    final before = edge + 38, after = 38 + t.space(2) + 38 + t.space(3);
     // On the Mac this page covers the window, so its header is the top bar: dragged to move the window, and clear of
     // the three buttons at its left (lib/ui/window_chrome.dart).
     return WindowDragArea(
       child: SizedBox(
-      height: 58,
-      child: Row(children: [
-        // In a pane (SpaceSplit) it is not at the window's left, so the lights are not beside it.
-        SizedBox(width: (MacChrome.enabled && !call.chatBelow ? MacChrome.lightsRoom - t.space(3) : 0) + t.space(3)),
-        // A back arrow, as every page's way back is (Matt, 2026-11-17: "make the down chevron a back arrow as well"): it still
-        // puts the call away to its banner. In a pane the call is the space's own page, with nothing to put it away to:
-        // the room is kept, so the name stays in the middle.
-        if (call.onMinimize == null && call.chatBelow) const SizedBox(width: 38) else _IconButton(icon: Lucide.arrowLeft, label: 'Back', onPressed: call.onMinimize),
-        Expanded(
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
-            const SizedBox(height: 1),
-            // On a stage, how many listen, said to everyone in it (GMFB-29); hands raised, to whoever manages it.
-            Text(call.wait?.title ?? (call.listening != null ? SpaceCall.stageLine(call.listening!, hands: call.hands) : (n <= 1 ? 'Just you' : '$n in voice')), key: call.wait == null && call.listening != null ? const ValueKey('tg-stage-line') : null, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-            // Bridged to Discord: its sound and chat pass through the bridge, so say what that costs.
-            if (call.bridged) Text('Bridged to Discord · not end-to-end encrypted', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-          ]),
-        ),
-        _IconButton(icon: Lucide.ellipsisVertical, label: _menuLabel, onPressed: onMenu, on: menuOpen),
-        SizedBox(width: t.space(3)),
-      ]),
+        height: 58,
+        child: Stack(children: [
+          // The name in the middle of the header, as it was with one button either side of it; where it is too long
+          // for that, as near the middle as the buttons leave it room.
+          Positioned.fill(
+            child: CustomSingleChildLayout(
+              delegate: _Middle(left: rtl ? after : before, right: rtl ? before : after),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
+                const SizedBox(height: 1),
+                // On a stage, how many listen, said to everyone in it (GMFB-29); hands raised, to whoever manages it.
+                Text(call.wait?.title ?? (call.listening != null ? SpaceCall.stageLine(call.listening!, hands: call.hands) : (n <= 1 ? 'Just you' : '$n in voice')), key: call.wait == null && call.listening != null ? const ValueKey('tg-stage-line') : null, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+                // Bridged to Discord: its sound and chat pass through the bridge, so say what that costs.
+                if (call.bridged) Text('Bridged to Discord · not end-to-end encrypted', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+              ]),
+            ),
+          ),
+          // The buttons, level with the name: the row is the header's whole height, each button in the middle of it.
+          Positioned.fill(
+            child: Row(children: [
+              SizedBox(width: edge),
+              // A back arrow, as every page's way back is (Matt, 2026-11-17: "make the down chevron a back arrow as well"): it still
+              // puts the call away to its banner. In a pane the call is the space's own page, with nothing to put it away to.
+              if (call.onMinimize != null || !call.chatBelow) _IconButton(icon: Lucide.arrowLeft, label: 'Back', onPressed: call.onMinimize),
+              const Spacer(),
+              // How the people are laid out: the views to choose between (lib/ui/call_layouts.dart's CallViewMenu).
+              UsageName('Call layout', child: _IconButton(key: const ValueKey('call-view'), icon: CallViewMenu.icon, label: 'Call layout'.t, onPressed: () => onMenu(_HeaderMenu.view), on: open == _HeaderMenu.view)),
+              SizedBox(width: t.space(2)),
+              _IconButton(icon: Lucide.ellipsisVertical, label: _menuLabel, onPressed: () => onMenu(_HeaderMenu.more), on: open == _HeaderMenu.more),
+              SizedBox(width: t.space(3)),
+            ]),
+          ),
+        ]),
       ),
     );
   }
+}
+
+/// Lays the header's name in the middle of the header where it fits there, and as near the middle as it fits where
+/// it does not: [left] and [right] are what the buttons take at each end.
+class _Middle extends SingleChildLayoutDelegate {
+  _Middle({required this.left, required this.right});
+  final double left, right;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints(maxWidth: math.max(0, constraints.maxWidth - left - right), minHeight: constraints.maxHeight, maxHeight: constraints.maxHeight);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => Offset(((size.width - childSize.width) / 2).clamp(left, math.max(left, size.width - right - childSize.width)), 0);
+
+  @override
+  bool shouldRelayout(_Middle old) => old.left != left || old.right != right;
 }
 
 /// The header menu's words for a screen reader: what it holds.
@@ -317,7 +364,7 @@ final _menuLabel = 'More: ${[SpaceWords.invite, SpaceWords.devices, SpaceWords.s
 
 /// A round icon in a header, its words for a screen reader.
 class _IconButton extends StatelessWidget {
-  const _IconButton({required this.icon, required this.label, required this.onPressed, this.on = false});
+  const _IconButton({super.key, required this.icon, required this.label, required this.onPressed, this.on = false});
   final LucideIcon icon;
   final String label;
   final VoidCallback? onPressed;

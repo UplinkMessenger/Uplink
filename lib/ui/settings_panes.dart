@@ -58,7 +58,6 @@ import 'settings.dart';
 import 'settings_shortcuts.dart';
 import 'custom_css_editor.dart';
 import 'custom_theme_editor.dart';
-import 'call_layouts.dart';
 import 'nav_style.dart';
 import '../summaries.dart';
 import '../keep_running.dart';
@@ -1578,23 +1577,6 @@ List<Widget> _developer(BuildContext context, SettingsModel m) {
             hint: Text(n.description),
             value: n == NavStyle.of(app) ? AppIcon(Lucide.check, size: 18, color: t.color('app-ink')) : null,
             onPress: () => app.set(NavStyle.pref, n.name),
-          ),
-      ],
-    ),
-    // How a call's people are laid out (Matt, 2026-12-04: "come up with a few alternate versions for calls that
-    // automaticlaly fits a lot of users"; lib/ui/call_layouts.dart), to try each in a real call.
-    PaneSection(
-      title: 'Call layout',
-      description: const Tr('How the people in a call are laid out. Each of the newer ways fits a big call by itself.'),
-      children: [
-        for (final l in CallLayout.values)
-          SettingRow(
-            key: ValueKey('call-layout-${l.name}'),
-            icon: _icon(l.icon),
-            label: '${l.label}${l == CallLayout.fallback ? ' (default)' : ''}',
-            hint: Text(l.description),
-            value: l == CallLayout.of(app) ? AppIcon(Lucide.check, size: 18, color: t.color('app-ink')) : null,
-            onPress: () => app.set(CallLayout.pref, l.name),
           ),
       ],
     ),

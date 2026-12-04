@@ -119,6 +119,9 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
             actions: [
               // A hangout's, not a group's: a group's channel is its members' alone.
               if (s.channel.group == null) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, s.channel)),
+              // How the people are laid out: the views to choose between, as a space's call has in its header (Matt,
+              // 2026-12-04: "Add a view button"). Last, at the bar's far end, where its menu opens under it.
+              const CallViewButton(),
             ],
             // A screen someone shares, or whoever was pinned, large over the call, as in a space's call (GMFB-27): here it
             // was only ever a tile among the others. Among the people instead, where the layout has it there.
