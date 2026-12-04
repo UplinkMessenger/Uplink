@@ -762,6 +762,67 @@ void main() {
     await away(tester);
   });
 
+  testWidgets('drawn right to left (Arabic, Hebrew, Persian, Urdu) every layout is the mirror of itself: the first of the people at the right, the strip and the count at the left', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    CallPeople.debugPicture = (_) => const ColoredBox(color: Color(0xFF334455));
+    // Where everything of the people is, by its key, and the room they have.
+    (Map<String, Rect>, Rect) placed() => (
+          {
+            for (final start in ['call-tile-', 'call-face-', 'call-large-', 'call-coming-'])
+              for (final id in drawn(start)) '$start$id': tester.getRect(keyed('$start$id')),
+            for (final k in ['call-more', 'call-strip', 'call-large'])
+              if (keyed(k).evaluate().isNotEmpty) k: tester.getRect(keyed(k)),
+          },
+          tester.getRect(find.byType(CallPeople)),
+        );
+    final pages = <String, (Size, Widget Function(int n, int video, TextDirection way))>{
+      'phone': (SpaceHarness.phone, (n, v, way) => Directionality(textDirection: way, child: TelegramCall(call: crowd(h, n, video: v, myVideo: v > 0, coming: n == 6 ? 2 : 0)))),
+      'pane': (pane, (n, v, way) => inPane(Directionality(textDirection: way, child: TelegramCall(call: crowd(h, n, video: v, myVideo: v > 0, chatBelow: true))))),
+      'window': (SpaceHarness.computer, (n, v, way) => Directionality(textDirection: way, child: TelegramCall(call: crowd(h, n, video: v, myVideo: v > 0)))),
+    };
+    for (final where in pages.entries) {
+      final (size, page) = where.value;
+      for (final layout in alternates) {
+        for (final n in [2, 6, 13, 25, 60]) {
+          for (final video in [0, (n / 3).ceil()]) {
+            final why = '$n, $video with video, ${layout.name}, ${where.key}';
+            await show(tester, h, page(n, video, TextDirection.ltr), 'ltr-${where.key}-$n-$video-${layout.name}', layout, size: size);
+            expect(tester.takeException(), isNull, reason: why);
+            final (ltr, ltrRoom) = placed();
+            await show(tester, h, page(n, video, TextDirection.rtl), 'rtl-${where.key}-$n-$video-${layout.name}', layout, size: size);
+            expect(tester.takeException(), isNull, reason: 'right to left: $why');
+            expect(accounted(tester), n + (where.key == 'phone' && n == 6 ? 2 : 0), reason: 'right to left: $why');
+            inItsRoom(tester, 'right to left: $why');
+            final (rtl, rtlRoom) = placed();
+            expect(rtl.keys.toSet(), ltr.keys.toSet(), reason: why);
+            expect(rtlRoom.width, closeTo(ltrRoom.width, 0.5), reason: why);
+            expect(rtlRoom.height, closeTo(ltrRoom.height, 0.5), reason: why);
+            for (final k in ltr.keys) {
+              // As far from the room's right edge as it was from its left, and no higher or lower.
+              expect(rtlRoom.right - rtl[k]!.right, closeTo(ltr[k]!.left - ltrRoom.left, 0.5), reason: '$k: $why');
+              expect(rtl[k]!.top - rtlRoom.top, closeTo(ltr[k]!.top - ltrRoom.top, 0.5), reason: '$k: $why');
+              expect(rtl[k]!.width, closeTo(ltr[k]!.width, 0.5), reason: '$k: $why');
+              expect(rtl[k]!.height, closeTo(ltr[k]!.height, 0.5), reason: '$k: $why');
+            }
+          }
+        }
+      }
+    }
+    // And said plainly for one of each: this device first, at the right; the count last, at the left; the strip to
+    // the left of whoever is shown large.
+    await show(tester, h, Directionality(textDirection: TextDirection.rtl, child: TelegramCall(call: crowd(h, 60))), 'rtl-grid', CallLayout.grid);
+    expect(tester.getRect(keyed('call-tile-me')).left, greaterThan(tester.getRect(keyed('call-tile-p0')).left));
+    expect(tester.getRect(keyed('call-more')).left, lessThan(tester.getRect(keyed('call-tile-me')).left));
+    for (final id in drawn('call-tile-')) {
+      final at = tester.getRect(keyed('call-tile-$id'));
+      if ((at.top - tester.getRect(keyed('call-more')).top).abs() < 1) expect(at.left, greaterThan(tester.getRect(keyed('call-more')).left), reason: id);
+    }
+    await show(tester, h, inPane(Directionality(textDirection: TextDirection.rtl, child: TelegramCall(call: crowd(h, 13, chatBelow: true)))), 'rtl-speaker', CallLayout.speaker, size: pane);
+    expect(tester.getRect(keyed('call-strip')).right, lessThanOrEqualTo(tester.getRect(keyed('call-large')).left));
+    await away(tester);
+  });
+
   testWidgets('one value chooses the layout: kept by name, the list it had where nothing was chosen', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
