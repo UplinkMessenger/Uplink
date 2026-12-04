@@ -38,7 +38,7 @@ class Relay {
         wire = wire ?? hub?.wire ?? WireBudget.shared;
 
   /// The address of the app in a browser served apart from this relay (`GHOST_APP_ORIGIN`, [appOriginFrom]; for
-  /// gogho.st, https://app.gogho.st), whose page sends two things here: a report to the Marketplace's review
+  /// satellite.im, https://app.satellite.im), whose page sends two things here: a report to the Marketplace's review
   /// (`POST /market/abuse`) and feedback (`POST /feedback`). A browser lets that page read their answers only where the
   /// answers say so (CORS), and only those two say so, to that address alone. None where null: no answer says so.
   final String? appOrigin;

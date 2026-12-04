@@ -1474,7 +1474,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
           return;
         }
         var link = Circles.linkIn(text) ?? text;
-        // An invite word, as gogho.st/c/bookclub or the word alone (lib/circles/invite_word.dart): the relay is asked
+        // An invite word, as satellite.im/c/bookclub or the word alone (lib/circles/invite_word.dart): the relay is asked
         // for the circle's link it is.
         final word = Circles.linkIn(text) == null ? (inviteWordIn(text) ?? (text.contains('/') ? null : tidyInviteWord(text))) : null;
         if (word != null) {

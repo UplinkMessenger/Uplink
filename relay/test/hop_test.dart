@@ -119,9 +119,9 @@ void main() {
     await ws.drain<void>().timeout(const Duration(seconds: 5));
   });
 
-  test('from the environment: off unless switched on, gogho.st unless told where', () {
+  test('from the environment: off unless switched on, Uplink\'s own relay by both its names unless told where', () {
     expect(Hop.fromEnvironment({}), isNull);
-    expect(Hop.fromEnvironment({'GHOST_HOP': 'on'})!.to, {'gogho.st'});
+    expect(Hop.fromEnvironment({'GHOST_HOP': 'on'})!.to, {'satellite.im', 'gogho.st'});
     expect(Hop.fromEnvironment({'GHOST_HOP': 'on', 'GHOST_HOP_TO': 'Gogho.st, relay.example'})!.to, {'gogho.st', 'relay.example'});
   });
 

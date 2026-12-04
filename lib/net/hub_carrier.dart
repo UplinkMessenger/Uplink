@@ -140,7 +140,7 @@ class HubCarrier implements Carrier, QuietSender {
   /// from before said nothing: then another such connection takes this one's place.
   static String device = '';
 
-  /// The hub's address: `wss://gogho.st/hub`.
+  /// The hub's address: `wss://satellite.im/hub`.
   final String url;
   final NetSigner signer;
   final Duration _retry;

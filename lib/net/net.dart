@@ -37,6 +37,7 @@ import 'routes_kept.dart';
 import 'sms_carrier.dart';
 import 'switchboard.dart';
 import 'tunnel/tunnel.dart' show Tunnel;
+import '../site.dart';
 
 /// Something the routes did, for Settings › Network to show: what, to or from whom, by which route, and when.
 class NetEvent {
@@ -123,7 +124,7 @@ class Net extends ChangeNotifier implements PeerBook {
   bool callDirectWith(String id, {required bool Function(String id) isFriend}) => directChosen && !helpersOnly && isFriend(id);
 
   /// The relay server the app is given: ours. Anyone can run their own (relay/README.md) and put its address here.
-  static const defaultHub = 'wss://gogho.st/hub';
+  static const defaultHub = 'wss://$siteHost/hub';
 
   /// The relay server an install uses where the person has chosen none: ours ([defaultHub]) on every phone and
   /// computer. A page in a browser may speak only to the address it came from, so there it is that address's own hub,
@@ -556,8 +557,15 @@ class Net extends ChangeNotifier implements PeerBook {
   List<Peer> get people => _peers.values.toList();
   bool get on => _app?.flag('net_on') ?? true;
   String get hubUrl {
-    final own = _app?.choice('net_hub', '') ?? '';
-    return own.trim().isEmpty ? homeHub : own.trim();
+    final own = (_app?.choice('net_hub', '') ?? '').trim();
+    return own.isEmpty || isFormerDefaultHub(own) ? homeHub : own;
+  }
+
+  /// Whether [url] is Uplink's own relay at a name it had before (wss://gogho.st/hub, wss://ghost-sms.com/hub), kept
+  /// as a choice: it is the relay this install uses where none is chosen, at the name it has now ([defaultHub]).
+  static bool isFormerDefaultHub(String url) {
+    final u = Uri.tryParse(url.trim());
+    return u != null && u.scheme == 'wss' && !u.hasPort && u.path == '/hub' && !u.hasQuery && u.host.toLowerCase() != siteHost && isSiteHost(u.host);
   }
 
   @override
@@ -1354,7 +1362,8 @@ class Net extends ChangeNotifier implements PeerBook {
 
   /// Moves to the relay at [typed] (GMFB-25; relay_choice.dart), but only once an Uplink relay answers there:
   /// the address is tidied ([tidyRelayAddress]), asked ([checkRelay]), and [confirm], where given, asked with the
-  /// tidied address before anything changes. Empty, or our own address, is ours again and needs no check. Says why
+  /// tidied address before anything changes. Empty, or our own address (under a name it had before too), is ours again
+  /// and needs no check. Says why
   /// it didn't move, or null where it did (or the person said no at [confirm]: then declined is true).
   ///
   /// [decide], where given in [confirm]'s place, is asked with what the relay said of itself ([RelayCheck]: whether it
@@ -1367,7 +1376,7 @@ class Net extends ChangeNotifier implements PeerBook {
   Future<({String? problem, bool declined})> useRelay(String typed, {HubDial? connect, Duration timeout = const Duration(seconds: 8), Future<bool> Function(String url)? confirm, Future<({bool yes, String? pass})> Function(String url, RelayCheck check)? decide, Future<bool> Function(String url)? askFirst}) async {
     final url = tidyRelayAddress(typed);
     if (url == null) return (problem: 'That isn\'t a relay server\'s address. It looks like relay.example.com or wss://relay.example.com/hub.', declined: false);
-    if (url.isEmpty || url == defaultHub) {
+    if (url.isEmpty || url == defaultHub || isFormerDefaultHub(url)) {
       if (!onDefaultHub) await setHub('');
       return (problem: null, declined: false);
     }

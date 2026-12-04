@@ -180,7 +180,7 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   final logoLoop = LogoLoop.start(moving: !WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations);
   // The app's own updates, looked for before anything else, as Discord does: a version found is brought down and
   // restarted into from the splash. Offline, or with nothing new, the app opens as it is and goes on looking every few
-  // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from gogho.st, silently; Linux swaps in the
+  // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from satellite.im, silently; Linux swaps in the
   // folder's new archive, or for the .deb says the command that installs it (GMFB-32).
   final macUpdates = updates && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) ? MacUpdates.fromEnvironment(env, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux) : null;
   if (macUpdates != null) await checkAtLaunch(macUpdates, step);

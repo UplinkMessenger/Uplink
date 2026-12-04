@@ -403,7 +403,7 @@ one; Settings › Network takes its address.
    app with the answer (found in the review of relays that talk). A hub that knows the names it is reached at
    (`GHOST_HUB_NAMES`) says `"v2": true` in its hello, and the app answers `{"id", "key", "sig", "v": 2, "host"}`, the
    signature over `"ghost-hub v2 "`, the length of the host (one byte), the host the app dialled (lower case, its port
-   only where it is not the scheme's own: `gogho.st`, `relay.example.com:8443`), then the 32 bytes. The hub takes it
+   only where it is not the scheme's own: `satellite.im`, `relay.example.com:8443`), then the 32 bytes. The hub takes it
    only for a host in its own names, and from a key that has signed in with v2 it takes no v1 again (kept across
    restarts), so a v1 signature an app of this build gives anywhere else is worth nothing at its own relay. A hub that
    says nothing of v2 is signed v1, as ever; Android's background check (`HubPeek.kt`) signs as the app does. A name

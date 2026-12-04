@@ -23,7 +23,7 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('live_tor');
       addTearDown(() => dir.delete(recursive: true));
       Tunnel.torStarter = () async => (port: await core.start(into: dir.path), core: core);
-      Tunnel.relayHostForTest = () => 'gogho.st';
+      Tunnel.relayHostForTest = () => 'satellite.im';
       addTearDown(() async {
         await Tunnel.instance.choose(TunnelWay.off);
         Tunnel.torStarter = null;

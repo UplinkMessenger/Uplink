@@ -977,7 +977,7 @@ void _answerChannel() {
         // The translated conversation (thread 8) is not in the list, so the list's pictures stay as they were.
         return _conversations.where((c) => c['id'] == args['thread']).firstOrNull?['people'] ?? [_p('+15551230009', 'Lucía Ortega')];
       case 'update':
-        return {'phase': 'idle', 'current': '0.8.2', 'auto': true, 'canInstall': true, 'source': 'https://gogho.st'};
+        return {'phase': 'idle', 'current': '0.8.2', 'auto': true, 'canInstall': true, 'source': 'https://satellite.im'};
       case 'ownNumber':
         return '+15551239999';
       // The phone's contacts, for Contacts ('contacts' above): two of them friends there.

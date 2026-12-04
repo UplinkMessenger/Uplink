@@ -8,8 +8,8 @@ library;
 /// relay from before answers a plain request it has no route for with 200 and its own name, which this tells apart.
 const relayPassHeader = 'x-relay-pass';
 
-/// [route] (`/peek`, `/usage`, `/chain`) on the relay whose hub is at [hubUrl] (`wss://gogho.st/hub` gives
-/// `https://gogho.st<route>`), with [query]. Null where the hub isn't reached the way a page is (a relay hosted in an
+/// [route] (`/peek`, `/usage`, `/chain`) on the relay whose hub is at [hubUrl] (`wss://satellite.im/hub` gives
+/// `https://satellite.im<route>`), with [query]. Null where the hub isn't reached the way a page is (a relay hosted in an
 /// app, or an address that isn't ws or wss).
 Uri? relayHttpAt(String hubUrl, String route, {Map<String, String>? query}) {
   final hub = Uri.tryParse(hubUrl.trim());

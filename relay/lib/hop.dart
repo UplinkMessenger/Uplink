@@ -4,15 +4,15 @@
 /// say, which is sealed end to end inside TLS to the relay they reach; that relay sees what an app may show it, and
 /// this relay's address in place of the device's. It hides something only where the two are kept by different people.
 ///
-/// - `GET /hop`: whether this relay carries hops, and to where: `{"hop": true, "to": ["gogho.st", ...]}`.
+/// - `GET /hop`: whether this relay carries hops, and to where: `{"hop": true, "to": ["satellite.im", ...]}`.
 /// - A WebSocket at `/hop?to=<relay>`: once open, its binary messages are the bytes of a TCP connection to `<relay>`
 ///   on port 443, both ways, until either end closes. Nothing is read, kept or logged; the app speaks TLS to the relay
 ///   reached through it.
 ///
-/// **Only to relays.** A hop goes only to a host on its keeper's list ([to], `GHOST_HOP_TO`; gogho.st unless set),
-/// only on port 443, and only where every address the name gives is on the public internet (peek.dart's [Peek.isPublic])
-/// and the connection is made to the address looked at: a hop is never a way into this relay's own network, nor a
-/// general proxy for the internet.
+/// **Only to relays.** A hop goes only to a host on its keeper's list ([to], `GHOST_HOP_TO`; satellite.im and gogho.st
+/// unless set), only on port 443, and only where every address the name gives is on the public internet (peek.dart's
+/// [Peek.isPublic]) and the connection is made to the address looked at: a hop is never a way into this relay's own
+/// network, nor a general proxy for the internet.
 ///
 /// **How much.** Each place ([Hub.clientOf]) may have [mostEach] hops open at once and open [mostAMinute] a minute;
 /// [mostAtOnce] run in all. One that carries nothing either way for [idle] is closed.
@@ -31,7 +31,7 @@ typedef HopLookup = Future<List<InternetAddress>> Function(String host);
 
 class Hop {
   Hop({Set<String>? to, HopLookup? lookup, this.port = 443, this.allowPrivate = false, DateTime Function()? now, this.idle = const Duration(minutes: 5)})
-      : to = to ?? const {'gogho.st'},
+      : to = to ?? const {'satellite.im', 'gogho.st'},
         _lookup = lookup ?? InternetAddress.lookup,
         _now = now ?? DateTime.now;
 
@@ -63,7 +63,7 @@ class Hop {
   int get running => _running;
 
   /// From the relay's environment: null unless `GHOST_HOP=on`; `GHOST_HOP_TO`, host names with commas between, is
-  /// where hops go (gogho.st unless set).
+  /// where hops go (Uplink's own relay, at satellite.im or at gogho.st as builds from before dial it, unless set).
   static Hop? fromEnvironment(Map<String, String> env) {
     if ((env['GHOST_HOP'] ?? '').trim().toLowerCase() != 'on') return null;
     final named = {for (final h in (env['GHOST_HOP_TO'] ?? '').split(',')) if (h.trim().isNotEmpty) h.trim().toLowerCase()};

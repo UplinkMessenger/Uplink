@@ -79,7 +79,7 @@ Future<void> _main(List<String> args) async {
   // The app's Share feedback, filed in a Notion board (feedback.dart): the integration's secret and the board from the
   // environment (GHOST_NOTION_TOKEN, GHOST_NOTION_FEEDBACK); without them it says it isn't set up.
   final feedback = Feedback(config: FeedbackConfig.fromEnvironment(Platform.environment), ownsName: handles.ownsName, accountOf: accounts.accountOf, verbose: verbose);
-  // Circles' invite words (invite_words.dart): gogho.st/c/<word>.
+  // Circles' invite words (invite_words.dart): satellite.im/c/<word>.
   final words = InviteWords(dataDir: data);
   // The Marketplace (market.dart; Matt, 2026-11-20: "I would like users to be able to develop and submit their own
   // plugins to our plugin marketplace and I'd like to be able to verify them for the store through a review process"):
@@ -117,7 +117,7 @@ Future<void> _main(List<String> args) async {
   // and from, on this machine's disk for up to a week (README.md, "What it keeps").
   final keepHeld = Platform.environment['GHOST_HUB_KEEP_HELD'] == '1';
   // Hops to other relays (hop.dart): GHOST_HOP=on carries an app's connection on to the relays in GHOST_HOP_TO
-  // (gogho.st unless set), so they see this relay's address and not the device's. Off unless set.
+  // (satellite.im and gogho.st unless set), so they see this relay's address and not the device's. Off unless set.
   final hop = Hop.fromEnvironment(Platform.environment);
   // This relay's onion address, where its keeper runs an onion service for it (GHOST_ONION; README.md, "Through Tor"):
   // said in the hello, so an app going through Tor reaches it there.
@@ -127,10 +127,10 @@ Future<void> _main(List<String> args) async {
   // GHOST_WEB_DIR); without it there is no /app/. The page and the hub are then one address, as a browser needs.
   final webDir = option('web', Platform.environment['GHOST_WEB_DIR'] ?? '');
   final web = webDir.isEmpty ? null : WebApp(Directory(webDir));
-  // The app in a browser at an address of its own (GHOST_APP_ORIGIN; gogho.st's is app.gogho.st): its page may read the
+  // The app in a browser at an address of its own (GHOST_APP_ORIGIN; satellite.im's is app.satellite.im): its page may read the
   // answers to the reports and the feedback it sends here, and nothing else.
   final appOrigin = Relay.appOriginFrom(Platform.environment);
-  // Stardust for running a relay (rewards.dart). GHOST_REWARDS=1 on the relay that keeps Stardust (gogho.st): it pays
+  // Stardust for running a relay (rewards.dart). GHOST_REWARDS=1 on the relay that keeps Stardust (satellite.im): it pays
   // keepers of relays it links with, counted from what it carries with them. GHOST_REWARD_TO=<Uplink id> on a keeper's
   // own relay, with GHOST_FED on: it says at /reward whose it is, so they can claim it in the app.
   final rewards = Platform.environment['GHOST_REWARDS'] == '1' ? Rewards(dataDir: data, give: handles.giveBounty, here: (r) => federation?.linkedTo(r) ?? false) : null;

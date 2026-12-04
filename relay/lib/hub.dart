@@ -230,7 +230,7 @@ class Hub {
 
   /// Whether a connection from this machine or its private network that says, in `X-Forwarded-For`, whom it came from
   /// through a proxy is believed ([clientOf]): true, as before, for a relay behind its own web server (Caddy in front,
-  /// as gogho.st is); false for one with nothing in front of it, as a relay hosted from the app is, where anyone on its
+  /// as satellite.im is); false for one with nothing in front of it, as a relay hosted from the app is, where anyone on its
   /// network could say anything there and be counted as a new place each time.
   final bool trustsProxy;
 

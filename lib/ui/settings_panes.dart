@@ -522,12 +522,12 @@ List<SettingsSection> _sectionsEach() => [
   ),
     ];
 
-/// Settings › About › Sealed, end to end: where texts stay and which relay the rest goes through. It named gogho.st's
+/// Settings › About › Sealed, end to end: where texts stay and which relay the rest goes through. It named satellite.im's
 /// whatever relay the app used (GMFB-25).
 String sealedWords(String hubUrl) {
   final u = Uri.tryParse(hubUrl);
-  final host = hubUrl == Net.defaultHub || u == null || u.host.isEmpty ? 'gogho.st' : u.host;
-  final through = hubUrl == Net.defaultHub ? 'gogho.st\'s relay' : 'the relay you chose ($host)';
+  final host = hubUrl == Net.defaultHub || u == null || u.host.isEmpty ? 'satellite.im' : u.host;
+  final through = hubUrl == Net.defaultHub ? 'satellite.im\'s relay' : 'the relay you chose ($host)';
   // The App Store build has no texts (lib/store_build.dart).
   if (StoreBuild.on) return 'Friends, circles and spaces go through $through, sealed so it can\'t read them.';
   return 'Your texts stay on this phone. Friends, circles and spaces go through $through, sealed so it can\'t read them.';
@@ -1496,7 +1496,7 @@ List<Widget> _keyboard(BuildContext context, SettingsModel m) {
 
 // --- Updates ----------------------------------------------------------------------------------------------------------
 
-String _host(UpdateState u) => u.source.isEmpty ? 'gogho.st' : u.source.replaceFirst('https://', '');
+String _host(UpdateState u) => u.source.isEmpty ? 'satellite.im' : u.source.replaceFirst('https://', '');
 
 /// Whether the look for an update failed because the site is not there to ask: no certificate, no such name, nothing
 /// answering, or no release published (Updater.kt says `notServing`; the words are what a copy before 0.4.0's
@@ -1714,13 +1714,13 @@ List<Widget> _about(BuildContext context, SettingsModel m) {
         // No "Watch the walkthrough again": its one page asked to be the phone's texting app, which the app no longer
         // opens on (Matt, 2026-11-29: "i don't want to show the text messaging section in the onboarding"). Texts are
         // turned on in Settings › Texts.
-        // gogho.st/docs, in the browser.
-        SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at gogho.st/docs.'), onPress: openDocs),
+        // satellite.im/docs, in the browser.
+        SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at satellite.im/docs.'), onPress: openDocs),
         // The privacy policy and the terms, which App Review asks an app with accounts and people's own words to show
         // (5.1.1, 1.2): in the App Store build, where About is the iPhone's too.
         if (StoreBuild.on) ...[
-          SettingRow(icon: _icon(Lucide.shieldCheck), label: 'Privacy policy', hint: const Tr('What is sealed, what the server sees, and how to report and block, at gogho.st/docs/privacy.'), onPress: () => openDocs('privacy')),
-          SettingRow(icon: _icon(Lucide.fileText), label: 'Terms of use', hint: const Tr('What you agree to by using Uplink, at gogho.st/docs/terms.'), onPress: () => openDocs('terms')),
+          SettingRow(icon: _icon(Lucide.shieldCheck), label: 'Privacy policy', hint: const Tr('What is sealed, what the server sees, and how to report and block, at satellite.im/docs/privacy.'), onPress: () => openDocs('privacy')),
+          SettingRow(icon: _icon(Lucide.fileText), label: 'Terms of use', hint: const Tr('What you agree to by using Uplink, at satellite.im/docs/terms.'), onPress: () => openDocs('terms')),
         ],
         if (!StoreBuild.on)
         SettingRow(
@@ -1730,7 +1730,7 @@ List<Widget> _about(BuildContext context, SettingsModel m) {
         ),
         SettingRow(
           icon: _icon(Lucide.lock),
-          // Since accounts, friends and circles, the relay at gogho.st carries sealed messages: said as it is.
+          // Since accounts, friends and circles, the relay at satellite.im carries sealed messages: said as it is.
           label: 'Sealed, end to end',
           hint: Text(sealedWords(Net.instance.hubUrl)),
         ),

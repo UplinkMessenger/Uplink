@@ -585,11 +585,11 @@ class OpenRequest {
   /// A computer's pairing link was opened (the phone's camera read its QR code): the pairing page, with it.
   final String? pairing;
 
-  /// A circle's invite link was opened (https://gogho.st/join/#c.…): its invite, to Join or put off
+  /// A circle's invite link was opened (https://satellite.im/join/#c.…): its invite, to Join or put off
   /// (lib/ui/circles/circle_invite_card.dart).
   final String? circle;
 
-  /// Someone's add-me link was opened (https://gogho.st/add/maya; lib/friends/add_link.dart): asked whether to send
+  /// Someone's add-me link was opened (https://satellite.im/add/maya; lib/friends/add_link.dart): asked whether to send
   /// them a friend request.
   final String? add;
 

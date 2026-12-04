@@ -131,7 +131,7 @@ typedef EmbedFetch = Future<Fetched> Function(Uri url);
 abstract final class Embeds {
   static EmbedFetch fetch = _http;
 
-  /// The relay previews are fetched through: its hub's address (`wss://gogho.st/hub`). A test sets its own.
+  /// The relay previews are fetched through: its hub's address (`wss://satellite.im/hub`). A test sets its own.
   static String Function() relayHub = () => Net.instance.hubUrl;
 
   /// Where the relay in use fetches [url] for a preview (relay/lib/peek.dart): `https://<relay>/peek?u=…`, or
