@@ -44,7 +44,7 @@ import 'circles/circle_face.dart' show SpaceKindBadge, TitleBarMark, spaceKindIc
 import 'circles/blend_ui.dart' show BlendBadge, BlendCircleHeading, BlendOutFoot, BlendWritingAs, CircleTagChip, blendPeopleByCircle, shownTag, withBlendStrip;
 import '../circles/blend.dart' show BlendTag;
 import '../reactions.dart' show reactionChoices;
-import 'reaction_stickers.dart' show ReactionPickRow, ReactionStickers;
+import 'reaction_stickers.dart' show ReactionChips, ReactionPickRow;
 import 'circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, CircleWelcomeCard, greetWords, waveWords, ReadOnlyAdminLine, ReadOnlyFoot;
 import 'circles/new_circle.dart' show circleHueInk;
 import 'circles/members_drawer.dart' show showMembersDrawer;
@@ -1853,8 +1853,14 @@ class _Message extends StatelessWidget {
       final notion = [...notionCardsUnder(context, room.channel, m.text, maxWidth: maxWidth), ...linkCardsUnder(context, m.text, skip: (url) => NotionLink.of(url) != null)];
       body = notion.isEmpty ? words : Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [words, ...notion]);
     }
-    // Stuck on the bubble as stickers, as in a conversation of texts (lib/ui/reaction_stickers.dart).
-    final stuck = reacted.isEmpty ? body : ReactionStickers(key: ValueKey('reactions-${m.id}'), bubble: body, seed: m.id, kinds: [for (final r in reacted) (emoji: r.emoji, count: r.count)], onTap: menu, who: _whoReacted(reacted));
+    // As pills under the bubble, as Discord and Slack show them (Matt, 2026-12-03: "emoji reactions when not in DMs to
+    // be back in pill shape"; lib/ui/reaction_stickers.dart's ReactionChips).
+    final stuck = reacted.isEmpty
+        ? body
+        : Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            body,
+            ReactionChips(key: ValueKey('reactions-${m.id}'), kinds: [for (final r in reacted) (emoji: r.emoji, count: r.count, mine: r.mine)], onToggle: room.mayReact ? react : null, onAdd: room.mayReact ? menu : null, who: _whoReacted(reacted)),
+          ]);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,

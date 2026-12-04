@@ -192,8 +192,9 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is InboxFace && w.mine), findsOneWidget);
     // The name and the time share a line, the time after it.
     expect(tester.getRect(find.text(messageWhen(_at(2)))).left, greaterThan(tester.getRect(find.text('Kevin Moss')).right));
-    // Its reactions stuck on the words, as in a chat with one person (GMFB-91).
-    expect(find.byType(ReactionStickers), findsOneWidget);
+    // Its reactions as pills under the words (Matt, 2026-12-03: "back in pill shape"), not stickers as with one person.
+    expect(find.byType(ReactionChips), findsOneWidget);
+    expect(find.byType(ReactionStickers), findsNothing);
   });
 
   testWidgets('a chat with one person keeps its bubbles: yours on the right', (tester) async {
@@ -251,22 +252,22 @@ void main() {
     expect(tester.getRect(quote).bottom, lessThan(tester.getRect(find.text('On my way, grabbing coffee first')).top));
   });
 
-  // GMFB-91 (Matt, Mac 0.13.5): "Emoji reactions should show up like the do in DMs where they're randomly pasted on
-  // messages when in slack grounps, circles and spaces".
-  testWidgets('reactions are stickers on it, as in a friend\'s chat: pressed, the menu opens, where one goes on', (tester) async {
+  // Matt, 2026-12-03: "emoji reactions when not in DMs to be back in pill shape" (stickers for a while, GMFB-91).
+  testWidgets('reactions are pills under it: one pressed gives it, the plus opens the menu\'s row', (tester) async {
     await load(tester);
     final net = _slack(said: _mixed().take(5).toList());
     await _show(tester, InboxChatScreen(network: net, chatId: 'c'));
-    final stuck = find.byKey(const ValueKey('reactions-1'));
-    expect(tester.widget(stuck), isA<ReactionStickers>());
-    expect(find.byType(ReactionChips), findsNothing);
-    expect(find.descendant(of: stuck, matching: find.text('👍')), findsNWidgets(2), reason: 'one sticker a reaction');
-    await tester.tap(find.descendant(of: stuck, matching: find.text('🎉')));
+    final pills = find.byKey(const ValueKey('reactions-1'));
+    expect(tester.widget(pills), isA<ReactionChips>());
+    expect(find.byType(ReactionStickers), findsNothing);
+    expect(find.descendant(of: pills, matching: find.text('👍')), findsOneWidget, reason: 'one pill a kind, with its count');
+    await tester.tap(find.descendant(of: pills, matching: find.text('🎉')));
+    await _settle(tester);
+    expect(net.reacted.last.$1, '1');
+    expect(net.reacted.last.$2, '🎉');
+    await tester.tap(find.descendant(of: pills, matching: find.byKey(const ValueKey('reaction-chip-add'))));
     await _settle(tester);
     expect(find.byType(InboxReactionRow), findsOneWidget);
-    await tester.tap(find.descendant(of: find.byType(InboxReactionRow), matching: find.text('😂')));
-    await _settle(tester);
-    expect(net.reacted.last, ('1', '😂', false));
   });
 
   testWidgets('the menu, from a long press and from a mouse\'s other button; a reply, what an edit first said, and a delete', (tester) async {
