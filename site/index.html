@@ -161,6 +161,27 @@
   .install ol { margin: 0; padding-left: 1.1rem; color: var(--u-ink-2); }
   .install li + li { margin-top: .3rem; }
 
+  /* in the news: press about Satellite.im, the company that makes Uplink, a card each, newest first. Text only: an
+     outlet's own pictures are theirs, so a card shows its name, the headline as they wrote it, and a line of ours. */
+  .press { position: relative; padding: 4.5rem 0 1rem; scroll-margin-top: 3rem; }
+  @media (max-width: 700px) { .press { padding-top: 3.5rem; } }
+  .press-top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .5rem 2rem; margin-bottom: 1.8rem; }
+  .press-top .u-h2 { margin: 0; font-size: clamp(1.8rem, 4.2vw, 2.8rem); }
+  .press-top p { margin: 0; max-width: 30rem; color: var(--u-ink-2); }
+  .press-list { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15.5rem, 1fr)); }
+  .press-card { display: flex; flex-direction: column; gap: .7rem; text-decoration: none; color: inherit; padding: 1.35rem 1.35rem 1.25rem; transition: transform .15s ease; }
+  .press-card:hover { transform: translateY(-3px); }
+  .press-card:focus-visible { outline: 2px solid var(--u-ink); outline-offset: 3px; }
+  .press-out { display: flex; flex-direction: column; gap: .3rem; padding-bottom: .8rem; border-bottom: 1px solid var(--u-rule); }
+  .press-out b { font-family: var(--u-display); font-style: italic; font-weight: 900; font-size: 1.15rem; line-height: 1.1; letter-spacing: .01em; text-transform: uppercase; }
+  .press-out time { font-family: var(--u-mono); font-size: .74rem; color: var(--u-ink-3); white-space: nowrap; }
+  .press-card h3 { margin: 0; font-size: 1.02rem; font-weight: 700; line-height: 1.35; }
+  .press-card p { flex: 1; }
+  .press-go { display: inline-flex; align-items: center; gap: .4rem; font-size: .86rem; font-weight: 600; color: var(--u-ink); }
+  .press-go svg { width: 15px; height: 15px; transition: transform .15s ease; }
+  .press-card:hover .press-go svg { transform: translateX(3px); }
+  @media (prefers-reduced-motion: reduce) { .press-card, .press-go svg { transition: none; } .press-card:hover { transform: none; } }
+
   /* newsletter: a card under the last band (news.js sends it to EmailOctopus) */
   .news { max-width: 48rem; margin: 0 auto 3rem; padding: 2rem clamp(1.25rem, 4vw, 2.5rem); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1.5rem 2.5rem; align-items: center; }
   @media (max-width: 700px) { .news { grid-template-columns: 1fr; margin: 0 .5rem 2.5rem; } }
@@ -238,6 +259,7 @@
       <a href="#inbox">One inbox</a>
       <a href="#desktop">Desktop</a>
       <a href="#privacy">Privacy</a>
+      <a href="#press">News</a>
       <a href="/docs/">Docs</a>
     </nav>
     <button class="u-icon-btn u-push" id="mode" type="button" aria-label="Switch to light mode"><svg class="u-i moon"><use href="#i-moon"/></svg><svg class="u-i sun"><use href="#i-sun"/></svg></button>
@@ -522,6 +544,47 @@
     </div>
   </div>
 </div>
+
+<!-- In the news (Matt, 2026-12-04: "add a news section to the website under the header and include things like this
+     article"): press about Satellite.im, the company that makes Uplink, newest first. Each card links to the story; the
+     headline is the outlet's own, the line under it is ours. Add a story as one more <a class="press-card">. -->
+<section class="press" id="press" aria-labelledby="press-h">
+  <div class="u-wrap">
+    <div class="press-top">
+      <div>
+        <span class="u-kicker">In the news</span>
+        <h2 class="u-h2" id="press-h">What they're <em>saying.</em></h2>
+      </div>
+      <p>Uplink is made by Satellite.im. Here's what the press wrote about us.</p>
+    </div>
+    <div class="press-list">
+      <a class="u-sticker press-card" href="https://www.spacedaily.com/reports/Satellite_IM_welcomes_users_to_first_fully_decentralized_Web3_communications_platform_999.html" target="_blank" rel="noopener">
+        <span class="press-out"><b>SpaceDaily</b><time datetime="2022-09-18">Sep 18, 2022</time></span>
+        <h3>Satellite IM welcomes users to first fully decentralized Web3 communications platform</h3>
+        <p>Our first desktop app launches: message friends, video chat in 4K and send big files, with nobody tracking your data.</p>
+        <span class="press-go">Read on SpaceDaily <svg class="u-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </a>
+      <a class="u-sticker press-card" href="https://www.crowdfundinsider.com/2022/08/194805-decentralized-communication-platform-satellite-im-finalizes-10-5m-round/" target="_blank" rel="noopener">
+        <span class="press-out"><b>Crowdfund Insider</b><time datetime="2022-08-16">Aug 16, 2022</time></span>
+        <h3>Decentralized Communication Platform Satellite IM Finalizes $10.5M Round</h3>
+        <p>Who backed the round, from Multicoin and Framework to Solana Ventures, Hashed and IDEO CoLab.</p>
+        <span class="press-go">Read on Crowdfund Insider <svg class="u-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </a>
+      <a class="u-sticker press-card" href="https://techstartups.com/2022/08/11/decentralized-tech-startup-satellite-im-closes-10-5-million-offer-worlds-first-web3-communications-platform-private-messaging/" target="_blank" rel="noopener">
+        <span class="press-out"><b>Tech Startups</b><time datetime="2022-08-11">Aug 11, 2022</time></span>
+        <h3>Decentralized tech startup Satellite IM closes $10.5M to offer the world’s first web3 communications platform with private messaging</h3>
+        <p>What we set out to build: open source, peer-to-peer voice, video and text, with your files spread across the network.</p>
+        <span class="press-go">Read on Tech Startups <svg class="u-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </a>
+      <a class="u-sticker press-card" href="https://www.theblock.co/news/business/2022-08-11-decentralized-communications-platform-satellite-im-closes-10-5-million-round-162676" target="_blank" rel="noopener">
+        <span class="press-out"><b>The Block</b><time datetime="2022-08-11">Aug 11, 2022</time></span>
+        <h3>Decentralized communications platform Satellite IM closes $10.5 million round</h3>
+        <p>Our $10.5 million seed round, led by Multicoin Capital and Framework Ventures.</p>
+        <span class="press-go">Read on The Block <svg class="u-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></span>
+      </a>
+    </div>
+  </div>
+</section>
 
 <section id="features">
   <div class="head">
