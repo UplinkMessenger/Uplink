@@ -18,7 +18,6 @@ import 'circles/circle_face.dart';
 import 'dialup/dialup.dart';
 import 'nav_bar.dart';
 import 'profile_bubble.dart';
-import '../l10n/words.dart' show Translated;
 
 /// The rail's column itself; what a press on any of it does is the shell's, handed in.
 class NavRail extends StatelessWidget {
