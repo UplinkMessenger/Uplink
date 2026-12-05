@@ -38,6 +38,7 @@ import '../voice/roles.dart';
 import 'common.dart' show IconTap;
 import 'connecting_banner.dart';
 import 'flat_line.dart' show pictureOfSpace;
+import 'headset_line.dart';
 import 'hangout_screen.dart' show SpacePicture, roleInk;
 import 'ripple_avatar.dart';
 import 'skeleton.dart';
@@ -675,6 +676,9 @@ class _CallPeopleState extends State<CallPeople> {
         // What the call is still waiting for, above its people (lib/ui/connecting_banner.dart); nothing, and no room
         // kept, once it is through.
         Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 620), child: ConnectingBanner(wide: true, padding: EdgeInsets.only(bottom: gap)))),
+        // A Bluetooth headset in call mode, with a press to talk through this computer's microphone
+        // (lib/ui/headset_line.dart), as the list layout has it.
+        Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 620), child: HeadsetLine(padding: EdgeInsets.only(bottom: gap)))),
         Expanded(
           child: LayoutBuilder(builder: (context, box) {
             final room = box.biggest;
