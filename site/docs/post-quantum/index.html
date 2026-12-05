@@ -41,13 +41,13 @@
 <p>From Uplink 0.13.18, post-quantum is on unless you choose Standard. In 0.13.17 it was off until you turned it on; if you set a device to Standard there, it stays Standard.</p>
 <ol class="steps">
 <li class="step"><div class="step-body"><h3>Open Settings › Security</h3>
-<p>Under <b>Encryption method</b> are the two ways a message's key can be agreed, and the one in use is ticked.</p>
-</div></li>
-<li class="step"><div class="step-body"><h3>Keep Post-quantum, or choose Standard</h3>
-<p>With Post-quantum, messages with friends and copies to your own devices are sealed with both. Standard keeps messages smallest.</p>
+<p><b>Post-quantum encryption</b> is the first switch, on unless you turned it off.</p>
 <figure class="mock"><div class="m-screen"><div class="m-head"><span class="m-iconbtn"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#arrow-left"/></svg></span><span class="m-title">Security</span></div><div class="m-body">
-  <div class="m-section"><div class="m-section-title">Method</div><div class="m-card"><div class="m-row"><span class="m-ico" data-hue="green"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#lock"/></svg></span><span class="m-txt"><b>Standard</b><small>P-256 key agreement and AES-256-GCM, with forward secrecy. The smallest messages.</small></span></div><div class="m-row tap"><span class="m-ico" data-hue="purple"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#square-radical"/></svg></span><span class="m-txt"><b>Post-quantum</b><small>Adds ML-KEM-768 beside P-256. Opening a message needs both.</small></span></div></div></div>
+  <div class="m-section"><div class="m-card"><div class="m-row tap"><span class="m-ico" data-hue="purple"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#atom"/></svg></span><span class="m-txt"><b>Post-quantum encryption</b><small>ML-KEM-768 beside P-256 for every message</small></span><span class="m-end"><span class="m-switch on"></span></span></div></div></div>
 </div></div></figure>
+</div></li>
+<li class="step"><div class="step-body"><h3>Keep it on, or switch it off for Standard</h3>
+<p>With it on, messages with friends and copies to your own devices are sealed with both. Off is Standard, which keeps messages smallest. Press the row itself for <b>Encryption method</b>, with both ways side by side and what post-quantum costs.</p>
 </div></li>
 </ol>
 <ul>

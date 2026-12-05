@@ -4,13 +4,13 @@
 <p>From Uplink 0.13.18, post-quantum is on unless you choose Standard. In 0.13.17 it was off until you turned it on; if you set a device to Standard there, it stays Standard.</p>
 <steps>
 <step title="Open Settings › Security">
-<p>Under <b>Encryption method</b> are the two ways a message's key can be agreed, and the one in use is ticked.</p>
-</step>
-<step title="Keep Post-quantum, or choose Standard">
-<p>With Post-quantum, messages with friends and copies to your own devices are sealed with both. Standard keeps messages smallest.</p>
+<p><b>Post-quantum encryption</b> is the first switch, on unless you turned it off.</p>
 <m-screen title="Security" back>
-  <m-section title="Method"><m-row icon="lock" hue="green" label="Standard" hint="P-256 key agreement and AES-256-GCM, with forward secrecy. The smallest messages."/><m-row icon="square-radical" hue="purple" label="Post-quantum" hint="Adds ML-KEM-768 beside P-256. Opening a message needs both." tap/></m-section>
+  <m-section><m-row icon="atom" hue="purple" label="Post-quantum encryption" hint="ML-KEM-768 beside P-256 for every message" switch="on" chev tap/></m-section>
 </m-screen>
+</step>
+<step title="Keep it on, or switch it off for Standard">
+<p>With it on, messages with friends and copies to your own devices are sealed with both. Off is Standard, which keeps messages smallest. Press the row itself for <b>Encryption method</b>, with both ways side by side and what post-quantum costs.</p>
 </step>
 </steps>
 <ul>

@@ -949,11 +949,10 @@ class Net extends ChangeNotifier implements PeerBook {
   static bool postQuantumIn(String kept) => kept != 'off';
 
   /// This device is set to post-quantum: ML-KEM-768 beside P-256 in what it seals for forward secrecy, with every
-  /// account whose devices can open it (ForwardSecrecy.wantsPq).
-  bool get postQuantum {
-    final app = _app;
-    return app != null && postQuantumIn(app.choice(postQuantumName, ''));
-  }
+  /// account whose devices can open it (ForwardSecrecy.wantsPq). Before the net has started there is no choice to read,
+  /// so it is the default, post-quantum, which Settings shows (Matt, 2026-12-05: "Post quantum should be enabled by
+  /// default btw", of a Security page drawn before then).
+  bool get postQuantum => postQuantumIn(_app?.choice(postQuantumName, '') ?? '');
 
   /// Sets this device's encryption method, from the next packet sealed.
   void setPostQuantum(bool on) {
