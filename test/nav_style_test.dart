@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -181,24 +182,30 @@ void main() {
     expect(sides['desktop']!, lessThan(sides['mobile']! * 0.95));
     expect(sides['desktop']!, greaterThan(sides['mobile']! * 0.75));
   });
-  // Each of the rail's own places wears its word under it (GMFB-131, tintin: "so each thing has it's label ... so users
-  // can see what they are clicking, not having to click it to see what it is"), inside the rail and under its ring. Not
-  // Archive's: it left the rail for a row at the foot of Messages (Matt, 2026-12-04).
-  testWidgets('the rail\'s places have their words under them', (tester) async {
+  // No word under the rail's places (Matt, 2026-12-04: "remove the labels under navigation rail items, instead show
+  // tooltips when hovered"): each ring's name comes beside it under the mouse, and goes when the mouse leaves.
+  testWidgets('the rail\'s places have no words under them; a mouse over one shows its name', (tester) async {
     final state = AppState()..set(NavStyle.pref, NavStyle.rail.name);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(1000, 760), platform: 'desktop');
     await settle(tester);
-    for (final (id, word) in [('messages', 'Messages'), ('new', 'New'), ('add-circle', 'New circle'), ('contacts', 'Contacts'), ('settings', 'Settings')]) {
-      expect(tester.widget<Text>(_key('rail-word-$id')).data, word);
-      final ring = id == 'messages' ? 'rail-home' : 'rail-$id';
-      final under = tester.getRect(_key('rail-word-$id'));
-      final over = tester.getRect(_key(ring));
-      expect(under.top, greaterThanOrEqualTo(over.bottom - 1), reason: '$word under its ring');
-      expect((under.center.dx - over.center.dx).abs(), lessThan(2), reason: '$word centred on it');
+    for (final id in ['messages', 'new', 'add-circle', 'contacts', 'settings', 'profile', 'feedback']) {
+      expect(_key('rail-word-$id'), findsNothing, reason: id);
     }
-    final railRight = tester.getRect(_key('rail-settings')).right + 20;
-    expect(tester.getRect(_key('rail-word-messages')).right, lessThan(railRight));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(600, 400));
+    addTearDown(mouse.removePointer);
+    for (final (ring, name) in [('rail-contacts', 'Contacts'), ('rail-add-circle', 'New or join a circle'), ('rail-settings', 'Settings')]) {
+      expect(find.text(name), findsNothing, reason: '$name before the mouse is over it');
+      await mouse.moveTo(tester.getCenter(_key(ring)));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text(name), findsOneWidget, reason: '$name under the mouse');
+      final tip = tester.getRect(find.text(name));
+      expect(tip.left, greaterThan(tester.getRect(_key(ring)).right - 1), reason: '$name beside its ring');
+      await mouse.moveTo(const Offset(600, 400));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text(name), findsNothing, reason: '$name gone once the mouse leaves');
+    }
   });
 
   // Under Uplink's own look the rail's marks are round, their ring soft, and a circle's face has no line round it (Matt,
