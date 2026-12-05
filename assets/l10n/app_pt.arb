@@ -2262,9 +2262,9 @@
   "w8dc58905": "Quanto custa o pós-quântico",
   "w98a2c750": "Método",
   "wa29c19af": "Cem mensagens por dia com um amigo assim dão cerca de 220 KB a mais de dados por dia, e a retransmissão guarda mensagens maiores para um dispositivo que está offline. Selar e abrir levam alguns milissegundos a mais para cada dispositivo e acontecem em segundo plano, então nada parece mais lento.",
-  "wb47d978b": "Quando você ou um amigo o ativa, as mensagens entre vocês o usam nos dois sentidos. Basta um dos seus dispositivos ativá-lo para valer para todos.",
   "wbd044eb5": "Mensagens com amigos e seus próprios dispositivos",
   "wc5ae82bf": "Mensagens maiores",
   "wf77df202": "Adiciona o ML-KEM-768, o padrão dos EUA para criptografia pós-quântica (FIPS 203), ao lado do P-256. Abrir uma mensagem exige os dois, então mensagens gravadas hoje continuam seladas mesmo contra um computador quântico. Usado com amigos cujos dispositivos têm todos esta versão do Uplink ou mais nova.",
-  "wc2fe21db": "Segurança"
+  "wc2fe21db": "Segurança",
+  "wd3b28826": "Pós-quântico é a opção predefinida. As mensagens entre você e um amigo o usam se qualquer um de vocês o tiver, então Padrão só economiza dados com amigos que também escolheram Padrão. Basta um dos seus dispositivos em Pós-quântico para valer para todos."
 }

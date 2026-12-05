@@ -2262,9 +2262,9 @@
   "w8dc58905": "Lo que cuesta el cifrado poscuántico",
   "w98a2c750": "Método",
   "wa29c19af": "Cien mensajes al día con un amigo así suponen unos 220 KB más de datos al día, y el servidor de retransmisión guarda mensajes más grandes para un dispositivo que no está conectado. Sellar y abrir tarda unos milisegundos más por cada dispositivo, y ocurre en segundo plano, así que nada se nota más lento.",
-  "wb47d978b": "Si lo activas tú o lo activa un amigo, los mensajes entre los dos lo usan en ambos sentidos. Basta con que lo active uno de tus dispositivos para que valga en todos.",
   "wbd044eb5": "Mensajes con amigos y tus propios dispositivos",
   "wc5ae82bf": "Mensajes más grandes",
   "wf77df202": "Añade ML-KEM-768, el estándar de EE. UU. para cifrado poscuántico (FIPS 203), junto a P-256. Abrir un mensaje requiere ambos, así que los mensajes grabados hoy siguen sellados incluso frente a un ordenador cuántico. Se usa con amigos cuyos dispositivos tienen todos esta versión de Uplink o una más nueva.",
-  "wc2fe21db": "Seguridad"
+  "wc2fe21db": "Seguridad",
+  "wd3b28826": "Poscuántico es la opción predeterminada. Los mensajes entre tú y un amigo lo usan si cualquiera de los dos lo tiene, así que Estándar solo ahorra datos con amigos que también eligieron Estándar. Con uno de tus dispositivos en Poscuántico, basta para todos."
 }

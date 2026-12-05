@@ -2262,9 +2262,9 @@
   "w8dc58905": "Kuantum sonrası neye mal olur",
   "w98a2c750": "Yöntem",
   "wa29c19af": "Böyle bir arkadaşla günde yüz mesaj, günde yaklaşık 220 KB daha fazla veri eder ve aktarma sunucusu çevrim dışı bir cihaz için daha büyük mesajlar saklar. Mühürleme ve açma her cihaz için birkaç milisaniye daha sürer ve arka planda olur; bu yüzden hiçbir şey daha yavaş hissettirmez.",
-  "wb47d978b": "Siz ya da bir arkadaşınız açtığında, aranızdaki iki yönlü mesajlar bunu kullanır. Cihazlarınızdan birinde açmanız hepsi için yeterlidir.",
   "wbd044eb5": "Arkadaşlarla ve kendi cihazlarınızla mesajlar",
   "wc5ae82bf": "Daha büyük mesajlar",
   "wf77df202": "P-256'nın yanına ABD'nin kuantum sonrası standardı ML-KEM-768'i (FIPS 203) ekler. Bir mesajı açmak için ikisi de gerekir; böylece bugün kaydedilen mesajlar bir kuantum bilgisayara karşı bile mühürlü kalır. Tüm cihazlarında Uplink'in bu sürümü ya da daha yenisi olan arkadaşlarla kullanılır.",
-  "wc2fe21db": "Güvenlik"
+  "wc2fe21db": "Güvenlik",
+  "wd3b28826": "Kuantum sonrası varsayılandır. Sizinle bir arkadaşınız arasındaki mesajlar, ikinizden birinde açıksa bunu kullanır; bu yüzden Standart yalnızca Standart'ı seçmiş arkadaşlarla veri tasarrufu sağlar. Cihazlarınızdan birinin Kuantum sonrası olması hepsi için yeterlidir."
 }

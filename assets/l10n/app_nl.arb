@@ -2262,9 +2262,9 @@
   "w8dc58905": "Wat post-quantum kost",
   "w98a2c750": "Methode",
   "wa29c19af": "Honderd berichten per dag met een vriend bij wie het aan staat, komen neer op ongeveer 220 KB meer data per dag, en de relay bewaart grotere berichten voor een apparaat dat offline is. Verzegelen en openen kosten per apparaat een paar milliseconden meer, en gebeuren op de achtergrond, dus niets voelt trager.",
-  "wb47d978b": "Als jij of een vriend het aanzet, gebruiken berichten tussen jullie het in beide richtingen. Als één van je apparaten het aanzet, is dat genoeg voor allemaal.",
   "wbd044eb5": "Berichten met vrienden en je eigen apparaten",
   "wc5ae82bf": "Grotere berichten",
   "wf77df202": "Voegt ML-KEM-768, de Amerikaanse standaard voor post-quantumversleuteling (FIPS 203), toe naast P-256. Een bericht openen vraagt om allebei, dus berichten die vandaag worden vastgelegd blijven verzegeld, zelfs tegen een quantumcomputer. Gebruikt met vrienden van wie alle apparaten deze versie van Uplink of nieuwer hebben.",
-  "wc2fe21db": "Beveiliging"
+  "wc2fe21db": "Beveiliging",
+  "wd3b28826": "Post-quantum is vooraf ingesteld. Berichten tussen jou en een vriend gebruiken het als een van jullie het heeft, dus Standaard bespaart alleen data met vrienden die ook Standaard kozen. Staat één van je apparaten op Post-quantum, dan geldt dat voor allemaal."
 }

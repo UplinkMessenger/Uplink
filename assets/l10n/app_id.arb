@@ -2262,9 +2262,9 @@
   "w8dc58905": "Biaya pascakuantum",
   "w98a2c750": "Metode",
   "wa29c19af": "Seratus pesan sehari dengan teman seperti itu berarti sekitar 220 KB data tambahan per hari, dan relay menyimpan pesan yang lebih besar untuk perangkat yang sedang offline. Menyegel dan membuka butuh beberapa milidetik lebih lama untuk tiap perangkat, dan berlangsung di latar belakang, jadi tidak ada yang terasa lebih lambat.",
-  "wb47d978b": "Saat Anda atau teman menyalakannya, pesan dua arah di antara Anda berdua memakainya. Cukup satu perangkat Anda yang menyalakannya untuk semuanya.",
   "wbd044eb5": "Pesan dengan teman dan perangkat Anda sendiri",
   "wc5ae82bf": "Pesan lebih besar",
   "wf77df202": "Menambahkan ML-KEM-768, standar AS untuk enkripsi pascakuantum (FIPS 203), di samping P-256. Membuka pesan memerlukan keduanya, jadi pesan yang direkam hari ini tetap tersegel bahkan terhadap komputer kuantum. Dipakai dengan teman yang semua perangkatnya memiliki versi Uplink ini atau yang lebih baru.",
-  "wc2fe21db": "Keamanan"
+  "wc2fe21db": "Keamanan",
+  "wd3b28826": "Pascakuantum adalah bawaan. Pesan antara Anda dan teman memakainya jika salah satu dari Anda memilikinya, jadi Standar hanya menghemat data dengan teman yang juga memilih Standar. Satu perangkat Anda yang memakai Pascakuantum sudah berlaku untuk semuanya."
 }

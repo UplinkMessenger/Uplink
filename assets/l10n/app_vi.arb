@@ -2262,9 +2262,9 @@
   "w8dc58905": "Cái giá của hậu lượng tử",
   "w98a2c750": "Phương thức",
   "wa29c19af": "Một trăm tin nhắn mỗi ngày với một người bạn như vậy tốn thêm khoảng 220 KB dữ liệu mỗi ngày, và máy chủ chuyển tiếp giữ tin nhắn lớn hơn cho thiết bị đang ngoại tuyến. Niêm phong và mở mất thêm vài mili giây cho mỗi thiết bị, và diễn ra ngầm, ngoài màn hình, nên không có gì thấy chậm hơn.",
-  "wb47d978b": "Khi bạn hoặc một người bạn bật nó, tin nhắn hai chiều giữa hai người đều dùng nó. Chỉ cần một thiết bị của bạn bật là đủ cho tất cả.",
   "wbd044eb5": "Tin nhắn với bạn bè và các thiết bị của chính bạn",
   "wc5ae82bf": "Tin nhắn lớn hơn",
   "wf77df202": "Thêm ML-KEM-768, tiêu chuẩn mã hóa hậu lượng tử của Mỹ (FIPS 203), bên cạnh P-256. Mở một tin nhắn cần cả hai, nên tin nhắn bị ghi lại hôm nay vẫn được niêm phong kể cả trước máy tính lượng tử. Dùng với những người bạn có mọi thiết bị đều chạy Uplink phiên bản này hoặc mới hơn.",
-  "wc2fe21db": "Bảo mật"
+  "wc2fe21db": "Bảo mật",
+  "wd3b28826": "Hậu lượng tử là mặc định. Tin nhắn giữa bạn và một người bạn sẽ dùng nó nếu một trong hai người có nó, nên Tiêu chuẩn chỉ tiết kiệm dữ liệu với những người bạn cũng chọn Tiêu chuẩn. Chỉ cần một thiết bị của bạn dùng Hậu lượng tử là áp dụng cho tất cả."
 }

@@ -2262,9 +2262,9 @@
   "w8dc58905": "Ile kosztuje szyfrowanie postkwantowe",
   "w98a2c750": "Sposób",
   "wa29c19af": "Sto wiadomości dziennie z takim znajomym to około 220 KB danych więcej dziennie, a serwer przekaźnikowy przechowuje większe wiadomości dla urządzenia, które jest offline. Pieczętowanie i otwieranie trwa kilka milisekund dłużej na każde urządzenie i odbywa się w tle, więc nic nie wydaje się wolniejsze.",
-  "wb47d978b": "Gdy Ty albo znajomy go włączy, wiadomości między wami w obie strony go używają. Wystarczy, że włączy go jedno z Twoich urządzeń, a działa na wszystkich.",
   "wbd044eb5": "Wiadomości ze znajomymi i z Twoimi własnymi urządzeniami",
   "wc5ae82bf": "Większe wiadomości",
   "wf77df202": "Dodaje ML-KEM-768, amerykański standard szyfrowania postkwantowego (FIPS 203), obok P-256. Do otwarcia wiadomości potrzeba obu, więc wiadomości zapisane dzisiaj pozostają zapieczętowane nawet przed komputerem kwantowym. Używany ze znajomymi, których wszystkie urządzenia mają tę wersję Uplink lub nowszą.",
-  "wc2fe21db": "Bezpieczeństwo"
+  "wc2fe21db": "Bezpieczeństwo",
+  "wd3b28826": "Postkwantowy jest domyślny. Wiadomości między Tobą a znajomym go używają, jeśli ma go którekolwiek z was, więc Standardowy oszczędza dane tylko ze znajomymi, którzy też wybrali Standardowy. Wystarczy, że jedno z Twoich urządzeń ma Postkwantowy, a działa na wszystkich."
 }

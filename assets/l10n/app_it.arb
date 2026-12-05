@@ -2262,9 +2262,9 @@
   "w8dc58905": "Cosa costa il post-quantistico",
   "w98a2c750": "Metodo",
   "wa29c19af": "Cento messaggi al giorno con un amico così fanno circa 220 KB di dati in più al giorno, e il relay conserva messaggi più grandi per un dispositivo offline. Sigillare e aprire richiedono qualche millisecondo in più per ogni dispositivo, e avvengono in background, quindi niente sembra più lento.",
-  "wb47d978b": "Quando tu o un amico lo attivate, i messaggi tra voi lo usano in entrambe le direzioni. Basta che lo attivi uno dei tuoi dispositivi perché valga per tutti.",
   "wbd044eb5": "Messaggi con gli amici e i tuoi dispositivi",
   "wc5ae82bf": "Messaggi più grandi",
   "wf77df202": "Aggiunge ML-KEM-768, lo standard statunitense per la crittografia post-quantistica (FIPS 203), accanto a P-256. Per aprire un messaggio servono entrambi, così i messaggi registrati oggi restano sigillati anche contro un computer quantistico. Usato con gli amici i cui dispositivi hanno tutti questa versione di Uplink o una più recente.",
-  "wc2fe21db": "Sicurezza"
+  "wc2fe21db": "Sicurezza",
+  "wd3b28826": "Post-quantistico è l'impostazione predefinita. I messaggi tra te e un amico lo usano se uno dei due lo ha, quindi Standard fa risparmiare dati solo con gli amici che hanno scelto anche loro Standard. Basta uno dei tuoi dispositivi su Post-quantistico perché valga per tutti."
 }
