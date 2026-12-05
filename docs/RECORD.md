@@ -33,6 +33,11 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **The relay reached again** (0.13.19, 2026-12-05). Matt: "No users are online in the community and sending messages
+  to it or to others on the platform are always saying the following error", then "no phones can connect either".
+  dart:io's WebSocket hands the app's connection factory (installed since 0.13.15 to hide a device's address) a
+  `wss://` relay as port 0, and it was dialled as 0: every app failed at once. `Tunnel.portOf` gives the scheme's port
+  (919cb1cc).
 - **A device that isn't on your list** (not yet released, 2026-12-05). Matt, of the gap "Keys heal after a device is
   broken into": "Start with A1". Whoever copies a device holds the account's words and identity key, and can sign in to
   the hub as a device the account's list never shows. Each device that keeps the words now compares the devices it
