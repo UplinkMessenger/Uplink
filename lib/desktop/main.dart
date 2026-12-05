@@ -72,6 +72,7 @@ import '../ui/common.dart' show RightClick, push;
 import 'ui/link_offer.dart';
 import '../l10n/words.dart';
 import '../net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
+import '../voice/space_history.dart';
 
 /// How long a window's size stands still before the theme is worked out for it. Null in a test that sizes a window
 /// and looks at once.
@@ -157,7 +158,8 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // did, the choices came from nowhere and every launch started with none, a computer of its own back at the welcome
   // (Matt, 2026-11-20: "when signing in the app re launches and I have to login twice").
   final state = AppState();
-  final loaded = await Future.wait<Object?>([AccentSheets.load(), state.load()]);
+  // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
+  final loaded = await Future.wait<Object?>([AccentSheets.load(), state.load(), SpaceHistory.instance.ready()]);
   // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
   await Words.instance.follow(state);
   // How the app's connections leave this device, where the person chose a way (Settings › Privacy): started before
@@ -305,7 +307,9 @@ void _handover(PhoneLink link, LinkCalls calls, DeskOwnCalls? own, Directory own
         await restartApp();
         return;
       }
-      final r = await Sms.instance.handover({'only': 'buddies', 'buddies': own.buddyJson});
+      // With this computer's name on the hub, so the phone doesn't take it for a device using the account that isn't on its
+      // list (lib/account/strangers.dart): it sends the account copies as any device of it does.
+      final r = await Sms.instance.handover({'only': 'buddies', 'buddies': own.buddyJson, if (Net.instance.deviceName.isNotEmpty) 'hd': Net.instance.deviceName});
       final theirs = '${r['buddies'] ?? ''}';
       if (theirs.isNotEmpty) {
         own.takeBuddies(theirs);

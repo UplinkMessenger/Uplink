@@ -64,7 +64,7 @@ import 'ui/performance_row.dart';
 import 'ui/circles/circle_invite_card.dart' show openCircleLink;
 import 'ui/common.dart' show RightClick, toast;
 import 'ui/dialup/dialup.dart' show RetroSegment, isBevelChrome;
-import 'ui/account_screens.dart' show RestartScreen;
+import 'ui/account_screens.dart' show DevicesScreen, RestartScreen;
 import 'ui/add_me.dart' show askToAdd;
 import 'ui/app_lock_ui.dart' show AppLockGate;
 import 'ui/call_moved_note.dart';
@@ -89,6 +89,7 @@ import 'ui/update_banner.dart';
 import 'l10n/words.dart';
 import 'store_build.dart';
 import 'net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
+import 'voice/space_history.dart';
 
 /// What goes wrong on the screens' side goes in the app's own log (Settings › Developer; Matt, 2026-11-13: "a
 /// developer setting with copying errors and reporting"): what it was and where, never what a message said.
@@ -179,6 +180,8 @@ Future<void> main() async {
     AccentSheets.load(),
     state.load(),
     PhonePalette.load(),
+    // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
+    SpaceHistory.instance.ready(),
   ]);
   // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
   await Words.instance.follow(state);
@@ -563,6 +566,9 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
         final c = Voice.instance.channels.where((x) => x.room == room).firstOrNull;
         if (c != null) shell.openSpace(c);
       }
+    } else if (req.inbox == strangerKey) {
+      // A device using the account that isn't on its list (lib/account/strangers.dart): the account's devices.
+      shell.show(const DevicesScreen());
     } else if (req.inbox != null && req.inbox!.startsWith('space:')) {
       // A mention's notification (lib/voice/mention_alerts.dart): the space it was in, where it is listed.
       final seed = req.inbox!.substring('space:'.length);

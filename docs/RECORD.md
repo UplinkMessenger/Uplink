@@ -33,6 +33,32 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **A circle inbox made anew each week** (not yet released, 2026-12-05). Matt, of the gap "Keys heal after a device is
+  broken into": "Yes, B4 next". Whoever copies a device holds its circle inbox, and every key a circle made after was
+  boxed to it too, until the device signed out. A device now makes a new inbox once its own is 7 days old. It checks
+  as circles start and every 6 hours, and says the new inbox in every circle's room at once, where it takes the old
+  one's place, so keys made after are boxed to it alone. The old one is kept 38 days for boxes still on their way.
+  Nothing changes on the wire. lib/circles/circle_keys.dart (renewInbox), lib/circles/circles.dart;
+  test/circle_keys_test.dart; docs/FORWARD_SECRECY.md ("Inboxes").
+- **The relay reached again** (0.13.19, 2026-12-05). Matt: "No users are online in the community and sending messages
+  to it or to others on the platform are always saying the following error", then "no phones can connect either".
+  dart:io's WebSocket hands the app's connection factory (installed since 0.13.15 to hide a device's address) a
+  `wss://` relay as port 0, and it was dialled as 0: every app failed at once. `Tunnel.portOf` gives the scheme's port
+  (919cb1cc).
+- **A device that isn't on your list** (not yet released, 2026-12-05). Matt, of the gap "Keys heal after a device is
+  broken into": "Start with A1". Whoever copies a device holds the account's words and identity key, and can sign in to
+  the hub as a device the account's list never shows. Each device that keeps the words now compares the devices it
+  hears prekeys from, in the account's own copies, with the list's hub names. It warns of one that isn't listed, isn't
+  the computer linked to the phone and wasn't marked as the person's own, if it was first heard from at least 6 hours
+  ago and has made a newer prekey since. The warning is a notification on Android, a row in Settings › Me, and a "Not
+  on your list" section on the devices page with "It's mine". A copy that never sends its own account a copy isn't
+  heard. lib/account/strangers.dart, test/strangers_test.dart; docs/FORWARD_SECRECY.md ("A device that isn't on your
+  list", and keepFor of 38 days and circle keys at a ban corrected there).
+- **A space's month, on the relay and on the device** (0.13.18, 2026-12-05). Matt: "cache messages for up to 30 days
+  on the relay so circles and spaces don't loose messages", then "Deploy, then files". The relay keeps a month of each
+  room on its disk and hands a joining device only what came since it last joined (`after`; 8f0d9fa1, deployed); a
+  device keeps each space's messages in a file of its own, up to 5,000 and a month, where it kept the newest 300 in its
+  choices, and a space it holds nothing of asks the relay for all of it (lib/voice/space_history.dart; ad319914).
 - **Post-quantum encryption, Settings › Security, and the site's comparison** (0.13.17, 2026-12-05). Matt: "Design it
   and offer it in settings as an encryption method explain the extra cost", then "add a security section in the app to
   configure all this in settings", "write the dart implementation for native MLKEM" and "update the website to include

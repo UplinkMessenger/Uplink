@@ -177,8 +177,22 @@ class Circles extends ChangeNotifier {
   /// is judged against the circle's manifest as it is taken, CircleKeys.take, which is handed the circle.)
   CircleKeys _wireKeys(CircleKeys k) {
     k.onMissing = (seed) => unawaited(_rooms[seed]?.askKey());
+    // A new inbox (CircleKeys.renewInbox, weekly): said in every circle's room at once, so keys made after are boxed to
+    // it and not to the one before, which a copy of this device would hold.
+    _renewedSub?.cancel();
+    _renewedSub = k.renewed.listen((_) {
+      for (final r in _rooms.values) {
+        unawaited(r.sayInbox());
+      }
+    });
     return keys = k;
   }
+
+  StreamSubscription<void>? _renewedSub;
+
+  /// Looks every [renewLookEvery] whether this device's circle inbox is due to be made anew (CircleKeys.renewInbox).
+  Timer? _renewLook;
+  static const renewLookEvery = Duration(hours: 6);
 
   bool removed(String seed) => _gone.contains(seed);
 
@@ -193,6 +207,9 @@ class Circles extends ChangeNotifier {
         final k = CircleKeys(secrets: _CircleSecrets(), device: HubCarrier.device);
         await k.load();
         CircleKeys.app = _wireKeys(k);
+        // Made anew before any room is joined where it is due, so the new one is what each room is told as it opens.
+        k.renewInbox();
+        _renewLook ??= Timer.periodic(renewLookEvery, (_) => keys?.renewInbox());
       }
     } catch (_) {}
     // Who a message's writer is now, for an edit to be theirs from any of their devices (lib/voice/hangout.dart).
@@ -1729,6 +1746,9 @@ class CircleRoom {
 
   /// Asks for the newest key: a space of this circle heard something it couldn't open.
   Future<void> askKey() => _askKey();
+
+  /// Says this device's inbox again: it made a new one (CircleKeys.renewInbox).
+  Future<void> sayInbox() => _keysOnComing();
 
   /// A key came: what waited goes, and what couldn't be read is read.
   void _keyCame() {

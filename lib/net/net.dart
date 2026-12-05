@@ -467,6 +467,9 @@ class Net extends ChangeNotifier implements PeerBook {
   HubCarrier _hubFor(String url, NetSigner signer) {
     final hub = HubCarrier(url: url, signer: signer)..push = _push;
     hub.pass = () => _passFor(hub.url);
+    // When each room was last joined on this relay, kept across a restart: the next join is handed only what came since.
+    hub.recallJoinedAt = (room) => int.tryParse(recall('hub_room_at|$url|$room'));
+    hub.rememberJoinedAt = (room, at) => remember('hub_room_at|$url|$room', '$at');
     return _presenceOf(hub);
   }
 
@@ -966,6 +969,18 @@ class Net extends ChangeNotifier implements PeerBook {
     final fs = _board?.fs, me = _board?.me;
     return fs != null && me != null && fs.loaded && fs.siblingWantsPq(me: me);
   }
+
+  /// The account's other devices this device has heard prekeys from in their copies (ForwardSecrecy.targets of its own
+  /// id), by hub name, with when each one's newest was made (ms); null before forward secrecy has loaded. What
+  /// lib/account/strangers.dart compares with the account's list.
+  Map<String, int>? get siblingPrekeys {
+    final fs = _board?.fs, me = _board?.me;
+    if (fs == null || me == null || !fs.loaded) return null;
+    return {for (final b in fs.targets(me)) b.device: b.made};
+  }
+
+  /// This install's name among its identity's devices (HubCarrier.device); empty before [start].
+  String get deviceName => _device ?? '';
 
   /// The link helpers the relay in use named as the app last signed in to it (HubCarrier.helpers); null until it has
   /// signed in to it once. What Settings › Routes says of Direct before it is on: where the relay names none, devices

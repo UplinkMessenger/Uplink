@@ -1,0 +1,24 @@
+[submodule "packages/glacier"]
+	path = packages/glacier
+	url = https://github.com/Satellite-im/glacier-flutter.git
+[submodule "relay"]
+	path = relay
+	url = https://github.com/Satellite-im/uplink-relay.git
+[submodule "native/p2p"]
+	path = native/p2p
+	url = https://github.com/Satellite-im/uplink-p2p.git
+[submodule "native/voicefx"]
+	path = native/voicefx
+	url = https://github.com/Satellite-im/uplink-voicefx.git
+[submodule "sidecar"]
+	path = sidecar
+	url = https://github.com/Satellite-im/uplink-bridges.git
+[submodule "extension"]
+	path = extension
+	url = https://github.com/Satellite-im/uplink-keys-extension.git
+[submodule "discord"]
+	path = discord
+	url = https://github.com/Satellite-im/uplink-discord-bridge.git
+[submodule "packages/uplink_icons"]
+	path = packages/uplink_icons
+	url = https://github.com/Satellite-im/uplink-icons.git
