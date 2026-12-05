@@ -324,7 +324,7 @@ void main() {
     await m.readMine();
     await m.readMine();
     await pumpEventQueue();
-    expect(told, ['Bills 1.0.0: changes asked for. See Marketplace › My submissions.']);
+    expect(told, ['Bills 1.0.0: changes asked for. See Settings › Plugins › My submissions.']);
     relay.answers['GET /market/mine'] = (status: 200, body: mine('approved', listing: 'listed'));
     await m.readMine();
     await pumpEventQueue();

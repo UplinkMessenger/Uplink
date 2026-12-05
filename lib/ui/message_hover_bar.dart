@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderLeaderLayer, PaintingContext;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -15,6 +16,12 @@ import 'common.dart' show IconTap;
 /// click the message)"; Matt: a small bar): a few quick reactions, Reply, Reply in thread, and … for the whole menu the
 /// right click opens. Only a pointer that hovers brings it up, so a phone's touch never does; it takes no room of its
 /// own and sits over the message's corner, as Discord and Slack put theirs.
+///
+/// Where the message has a bubble, the screen wraps it in a [MessageHoverAnchor] and the bar goes by the bubble rather
+/// than the row's far corner: at the top right of a message received and the top left of one sent, out beside the
+/// bubble where the row has room for it, over the bubble's corner where it has not (Matt, 2026-12-04: "hovering over a
+/// left aligned message shows the message reaction on the right of the screen it should hover on the top right of
+/// messages received and top left of messages sent").
 class MessageHoverBar extends StatefulWidget {
   const MessageHoverBar({super.key, required this.child, required this.onMore, this.quick = const [], this.onReact, this.onReply, this.onThread, this.onEdit, this.enabled = true});
 
@@ -47,6 +54,26 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
   final _portal = OverlayPortalController();
   final _link = LayerLink();
 
+  /// The bubble's, where a [MessageHoverAnchor] in the message holds one, and whether it is the person's own.
+  final _bubbleLink = LayerLink();
+  BuildContext? _bubble;
+  bool _mine = false;
+
+  /// Whether the bar is up. The two links' leaders composite only then: a leader is a layer of its own, so one round
+  /// every message cut the chat's drawing into a picture per bubble on every frame, a phone's included, where no mouse
+  /// ever brings the bar up (Matt, 2026-12-04: "Scrolling on the general chat ... is incredibly laggy").
+  final _shown = ValueNotifier(false);
+
+  void _show() {
+    if (!_portal.isShowing) _portal.show();
+    _shown.value = true;
+  }
+
+  void _hideBar() {
+    if (_portal.isShowing) _portal.hide();
+    _shown.value = false;
+  }
+
   /// Whether the mouse is over the message, and over the bar.
   bool _overMessage = false, _overBar = false;
   Timer? _hide;
@@ -54,25 +81,57 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
   void _update() {
     _hide?.cancel();
     if (_overMessage || _overBar) {
-      if (!_portal.isShowing && mounted) _portal.show();
+      if (mounted) _show();
       return;
     }
     // A moment's grace, for the mouse on its way from the message to the bar.
     _hide = Timer(const Duration(milliseconds: 120), () {
-      if (mounted && !_overMessage && !_overBar && _portal.isShowing) _portal.hide();
+      if (mounted && !_overMessage && !_overBar) _hideBar();
     });
   }
 
   void _close() {
     _hide?.cancel();
     _overMessage = _overBar = false;
-    if (_portal.isShowing) _portal.hide();
+    _hideBar();
   }
 
   @override
   void dispose() {
     _hide?.cancel();
+    _shown.dispose();
     super.dispose();
+  }
+
+  /// Where the bar goes by the bubble: beside its top corner away from the page's middle (its end for one received,
+  /// its start for one sent), the bar reaching out from it; turned back over the bubble where that would run past the
+  /// row's edge. Null where there is no bubble to go by.
+  ({Alignment target, Alignment follower, Offset offset})? _byBubble(BuildContext context, Tokens t) {
+    final held = _bubble;
+    final bubble = held != null && held.mounted ? held.findRenderObject() as RenderBox? : null;
+    if (bubble == null || !bubble.attached || !bubble.hasSize) return null;
+    final dir = Directionality.of(context);
+    final over = Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    final inset = t.space(3);
+    // About as wide as the bar is drawn: its buttons, and the room round them.
+    final buttons = (widget.onReact == null ? 0 : widget.quick.length) + (widget.onReply == null ? 0 : 1) + (widget.onThread == null ? 0 : 1) + (widget.onEdit == null ? 0 : 1) + 1;
+    final barWidth = buttons * t.lenOf('1.75rem') + t.space(1) + 2;
+    // Out beyond the bubble's end for one received, beyond its start for one sent (in a right-to-left page, mirrored).
+    final outward = _mine ? AxisDirection.left : AxisDirection.right;
+    final toRight = (outward == AxisDirection.right) == (dir == TextDirection.ltr);
+    // Kept within the message's own row (the chat's width, not over a thread open beside it) and the overlay.
+    var fits = true;
+    final row = this.context.findRenderObject() as RenderBox?;
+    if (over != null && over.hasSize && row != null && row.hasSize) {
+      final at = bubble.localToGlobal(Offset.zero, ancestor: over) & bubble.size;
+      final within = (row.localToGlobal(Offset.zero, ancestor: over) & row.size).intersect(Offset.zero & over.size);
+      final margin = t.space(2);
+      fits = toRight ? at.right - inset + barWidth <= within.right - margin : at.left + inset - barWidth >= within.left + margin;
+    }
+    final target = toRight ? Alignment.topRight : Alignment.topLeft;
+    // Fitting, the bar starts a little in from the corner and reaches out; not, it ends there and reaches back in.
+    final follower = (toRight == fits) ? Alignment.centerLeft : Alignment.centerRight;
+    return (target: target, follower: follower, offset: Offset(toRight ? -inset : inset, 0));
   }
 
   @override
@@ -81,15 +140,18 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
     final t = context.tokens;
     return OverlayPortal(
       controller: _portal,
-      overlayChildBuilder: (context) => Positioned(
+      overlayChildBuilder: (context) {
+        final rtl = Directionality.of(context) == TextDirection.rtl;
+        final by = _byBubble(context, t);
+        return Positioned(
         left: 0,
         top: 0,
         child: CompositedTransformFollower(
-          link: _link,
+          link: by == null ? _link : _bubbleLink,
           showWhenUnlinked: false,
-          targetAnchor: Directionality.of(context) == TextDirection.rtl ? Alignment.topLeft : Alignment.topRight,
-          followerAnchor: Directionality.of(context) == TextDirection.rtl ? Alignment.centerLeft : Alignment.centerRight,
-          offset: Offset(Directionality.of(context) == TextDirection.rtl ? t.space(3) : -t.space(3), 0),
+          targetAnchor: by?.target ?? (rtl ? Alignment.topLeft : Alignment.topRight),
+          followerAnchor: by?.follower ?? (rtl ? Alignment.centerLeft : Alignment.centerRight),
+          offset: by?.offset ?? Offset(rtl ? t.space(3) : -t.space(3), 0),
           child: MouseRegion(
             onEnter: (_) {
               _overBar = true;
@@ -124,9 +186,11 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
             ),
           ),
         ),
-      ),
-      child: CompositedTransformTarget(
-        link: _link,
+      );
+      },
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _shown,
+        builder: (context, shown, child) => _Leader(link: _link, on: shown, child: child),
         child: MouseRegion(
           onEnter: (e) {
             _overMessage = e.kind == PointerDeviceKind.mouse;
@@ -136,10 +200,73 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
             _overMessage = false;
             _update();
           },
-          child: widget.child,
+          child: _HoverScope(state: this, child: widget.child),
         ),
       ),
     );
+  }
+}
+
+class _HoverScope extends InheritedWidget {
+  const _HoverScope({required this.state, required super.child});
+  final _MessageHoverBarState state;
+
+  @override
+  bool updateShouldNotify(_HoverScope old) => old.state != state;
+}
+
+/// The bubble inside a [MessageHoverBar]'s message that its bar goes by, [mine] where it is the person's own: the bar
+/// at its top left then, else at its top right. Outside a bar it draws [child] alone.
+class MessageHoverAnchor extends StatelessWidget {
+  const MessageHoverAnchor({super.key, required this.mine, required this.child});
+  final bool mine;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = context.getInheritedWidgetOfExactType<_HoverScope>()?.state;
+    if (bar == null || !bar.widget.enabled) return child;
+    bar
+      .._mine = mine
+      .._bubble = context;
+    return ValueListenableBuilder<bool>(valueListenable: bar._shown, builder: (context, shown, child) => _Leader(link: bar._bubbleLink, on: shown, child: child), child: child);
+  }
+}
+
+/// A [CompositedTransformTarget] that is a layer of its own only while [on]: off, it draws its child into its parent's
+/// picture as any box does, and a follower of [link] shows nothing (the bar's follower is set not to show unlinked).
+class _Leader extends SingleChildRenderObjectWidget {
+  const _Leader({required this.link, required this.on, super.child});
+  final LayerLink link;
+  final bool on;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderLeader(link: link, on: on);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderLeader renderObject) => renderObject
+    ..link = link
+    ..on = on;
+}
+
+class _RenderLeader extends RenderLeaderLayer {
+  _RenderLeader({required super.link, required bool on}) : _on = on;
+  bool _on;
+  set on(bool value) {
+    if (value == _on) return;
+    _on = value;
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => _on;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_on) return super.paint(context, offset);
+    layer = null;
+    if (child != null) context.paintChild(child!, offset);
   }
 }
 

@@ -58,11 +58,11 @@
 <h2 id="block">Blocking and archiving</h2>
 <ul>
   <li><b>Block</b> someone from a conversation's menu or their card; an Uplink person when you <a href="#reporting">report</a> them. <ui>Settings › Blocked</ui> lists everyone you've blocked, Telegram and Signal people too, and unblocks them.</li>
-  <li><b>Archive</b> a conversation by swiping it left. <ui>Settings › Archived</ui> (or Archive in the rail) has them; a new message brings one back.</li>
+  <li><b>Archive</b> a conversation by swiping it left. <ui>Settings › Archived</ui> has them, as does <b>Archived</b> at the end of Messages (<b>Archive</b> in a dock); a new message brings one back.</li>
 </ul>
 
 <h2 id="forward">Forward secrecy</h2>
-<p>Messages between friends, and the copies your devices send each other, are sealed so that they stay safe even if your recovery words, your password or your account backup leak later. Each of your devices makes a fresh key every day and deletes it about two weeks later. A message is sealed with a one-off key that is thrown away as soon as it's sent. Someone who saved the scrambled traffic can't open it afterwards, even with your recovery words.</p>
+<p>Messages between friends, and the copies your devices send each other, are sealed so that they stay safe even if your recovery words, your password or your account backup leak later. Each of your devices makes a fresh key every day and deletes it about five weeks later, once the relay server can no longer be holding anything sealed to it (it keeps what waits for you for up to 30 days). A message is sealed with a one-off key that is thrown away as soon as it's sent. Someone who saved the scrambled traffic can't open it afterwards, even with your recovery words.</p>
 <ul>
   <li><b>What it doesn't cover:</b> the messages saved on your devices (whoever has your unlocked phone can read your history), who you talk to and when, and data texts. It also doesn't cover circles yet, or messages to someone who has a device on an older version of Uplink; those use the earlier sealing.</li>
   <li>If your recovery words leak, someone could pretend to be you from then on. Compare <a href="/docs/encryption/#verify">safety numbers</a> if something seems off, and make a new account if your words were exposed.</li>

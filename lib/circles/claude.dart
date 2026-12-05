@@ -13,7 +13,9 @@
 /// **Asking.** "@Claude" in a space's chat, picked from the mention list (the mention's id is [claudeMentionId]) or
 /// typed, from anyone whose roles give Ask Claude ([CirclePerm.claude]; everyone's by default) in that space. The
 /// answering device sends the question, with the chat before it, to Anthropic, and writes the answer into the space
-/// as a reply to the question, named Claude, with a note (`pn`: `claude`/`answer`) that marks it as Claude's. A member's
+/// as a reply to the question, in the question's thread (one started on it where it was asked in the chat itself: Matt,
+/// 2026-12-04, "Have Claude reply to Claude messages in a thread instead of a list of messages in the main chat"), named
+/// Claude, with a note (`pn`: `claude`/`answer`) that marks it as Claude's. A member's
 /// app draws a message as Claude's (its face, an AI tag) only where it carries that note and was written by the
 /// install the manifest names, so nobody else can speak as Claude. A build from before shows the answer as a message
 /// from someone called Claude.
@@ -437,7 +439,8 @@ class ClaudeHost extends ChangeNotifier {
         text: part,
         note: PluginChatNote(ClaudeCircle.pluginId, 'answer', {'q': m.id}),
         reply: i == 0 ? SpaceReply.of(m) : null,
-        thread: m.thread,
+        // In a thread, never a run of messages in the chat: the question's own, or one started on it.
+        thread: m.thread ?? m.id,
         byName: claudeName,
       );
     }
@@ -523,7 +526,7 @@ class ClaudeHost extends ChangeNotifier {
   static const uplinkAbout = 'Uplink is the app this chat is in: a private messenger for Android, Mac, Windows, Linux and the browser, in alpha and released often, '
       'by Matt (InfamousVague) and the Satellite team; its source is at github.com/Satellite-im/Uplink and its site is satellite.im. '
       'It starts as a texting app (SMS and MMS) and adds chats and calls with friends sealed end to end, circles (groups, like a Discord server) with spaces '
-      '(chat, voice, open and files spaces) and roles, other apps\' chats (WhatsApp, Telegram, Signal, Discord and more) in the same list, plugins and a Marketplace, '
+      '(chat, voice, open and files spaces) and roles, other apps\' chats (WhatsApp, Telegram, Signal, Discord and more) in the same list, plugins (Settings › Plugins, with a Marketplace of them from other developers), '
       'a Stardust shop of name effects and decorations, and its own relay servers. It is built with Flutter. '
       'Bugs and ideas go on the "Uplink Feedback & Bugs" board in Notion (tickets GMFB-n). '
       'The circle\'s owner can write "@Claude fix" and what is wrong, and you change Uplink\'s code on the computer you answer from, on a branch of its own, and say what you did; "@Claude land" puts every such fix onto main, and "@Claude release" (with a version, or the next one) lands them and puts out a new release of Uplink from that computer.';
@@ -535,10 +538,11 @@ class ClaudeHost extends ChangeNotifier {
   static const historyMost = 60000;
 
   /// The chat before [m] as Claude reads it, oldest first: every message this device holds (HangoutRoom.keep) in the
-  /// chat, and in [m]'s thread where it is in one, each "[when] Who: words", as many of the newest as [historyMost]
-  /// holds.
+  /// chat, in [m]'s thread where it is in one, and in the threads of questions to Claude, where its answers are; each
+  /// "[when] Who: words", as many of the newest as [historyMost] holds.
   static List<String> historyFor(HangoutRoom room, HangoutMessage m) {
-    final before = [for (final x in room.messages) if (x.at <= m.at && x.id != m.id && (x.thread == null || x.thread == m.thread)) x];
+    final asked = {for (final x in room.messages) if (x.thread == null && ClaudeCircle.asks(x)) x.id};
+    final before = [for (final x in room.messages) if (x.at <= m.at && x.id != m.id && (x.thread == null || x.thread == m.thread || asked.contains(x.thread))) x];
     String two(int n) => n.toString().padLeft(2, '0');
     final out = <String>[];
     var size = 0;

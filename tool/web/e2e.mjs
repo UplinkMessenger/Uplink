@@ -43,7 +43,7 @@
  *      to her browser's downloads: the bytes she gets are the bytes Sam put up. Every request went to the relay
  *      (FilesApi over the page's fetch), every chunk sealed and opened by the browser's own AES-GCM.
  *   8. Settings call it a browser, with an About of its own and none of what a browser has nothing to set for; and
- *      the Marketplace is on no key (Ctrl+5), in no quick switcher and in no list of shortcuts.
+ *      Plugins are on no key (Ctrl+5), in no quick switcher, in no list of shortcuts and not in Settings.
  *   9. One signs in on a third, new browser with the username and password: the same person, the friend still there,
  *      and the conversation with him from before, handed over by her other browser (GMFB-53),
  *      both browsers in the account's devices as browsers, after the password. How long signing in took is said.
@@ -745,7 +745,7 @@ async function run(engine) {
       // The conversation's row in the list: Maya's name, the first place it is written.
       await s.press(maya.username);
       await s.sees('Friend · encrypted');
-      // No calls in a browser without them, and no microphone: neither is offered. Nor the Marketplace on the rail.
+      // No calls in a browser without them, and no microphone: neither is offered. Nor plugins, nor their Marketplace.
       await (calls ? s.lacks('Record a voice message', 'Marketplace') : s.lacks('Voice call', 'Video call', 'Record a voice message', 'Marketplace'));
       // With calls, a friend is rung from their conversation.
       if (calls) for (const offered of ['Voice call', 'Video call']) await s.sees(offered);
@@ -1014,26 +1014,32 @@ async function run(engine) {
       await s.sees('What this browser keeps');
       await s.shot(`${engine}-Sam-13-about`);
     });
-    await step('the Marketplace is nowhere in a browser: not on its keys, in the quick switcher or in the shortcuts', async () => {
+    await step('plugins are nowhere in a browser: not on their key, in the quick switcher, in the shortcuts or in Settings', async () => {
       await s.press('Messages', { role: 'button' });
       await s.page.mouse.click(800, 600);
-      // Cmd or Ctrl and 5 opens the Marketplace on a phone or a computer (lib/keys.dart); in a page Ctrl is the key.
+      // Cmd or Ctrl and 5 opens Settings › Plugins on a phone or a computer (lib/keys.dart); in a page Ctrl is the key.
       await s.page.keyboard.press('Control+5');
       await s.page.waitForTimeout(1500);
-      await s.lacks('Marketplace', 'Discover', 'Installed');
-      // The quick switcher: the app's places, and no Marketplace among them.
+      // Settings didn't open at all (its rows aren't there), so the key reached nothing: a browser has no Plugins for it.
+      await s.lacks('Appearance');
+      await s.lacks('Plugins', 'Search plugins', 'Discover', 'Marketplace');
+      // The quick switcher: the app's places, and no Plugins among them.
       await s.page.keyboard.press('Control+k');
       await s.sees('Keyboard shortcuts', { within: 10000 });
       await s.sees('Archive');
-      await s.lacks('Marketplace');
+      await s.lacks('Plugins', 'Marketplace');
       await s.shot(`${engine}-Sam-14-switcher`);
       await s.page.keyboard.press('Escape');
       await s.page.waitForTimeout(500);
       await s.press('Settings', { role: 'button' });
+      // No Plugins row at the head of Settings' list, once the list is there: a browser has nowhere to keep a plugin
+      // (lib/web/app.dart).
+      await s.sees('Appearance');
+      await s.lacks('Plugins');
       await s.wheelTo('Emoji', 'Keyboard shortcuts');
       await s.press('Keyboard shortcuts');
       await s.sees('Start something new');
-      await (calls ? s.lacks('Marketplace') : s.lacks('Marketplace', 'Push to talk', 'Mute or unmute'));
+      await (calls ? s.lacks('Plugins', 'Marketplace') : s.lacks('Plugins', 'Marketplace', 'Push to talk', 'Mute or unmute'));
       await s.shot(`${engine}-Sam-15-shortcuts`);
     });
     await step('Maya brings her backup up to date from her browser, with her password: what a browser keeps can\'t do it by itself', async () => {

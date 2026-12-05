@@ -1286,7 +1286,14 @@ class Sms {
   Future<void> openRcsOff() => _calls.invokeMethod('openRcsOff');
   Future<void> deleteMessage(Message m) => _calls.invokeMethod('deleteMessage', {'kind': m.kind, 'id': m.id}).then((_) => KeptLists.instance.changed());
   Future<void> editMessage(Message m, String body) => _calls.invokeMethod('editMessage', {'kind': m.kind, 'id': m.id, 'body': body});
-  Future<void> archive(int thread, bool archived) => _calls.invokeMethod('archive', {'thread': thread, 'archived': archived});
+  /// Archives [thread], or brings it back out, then says so on [changes], as a change to its flags is said: Android's
+  /// own store says nothing of it (MainActivity's `archive`), and Messages, the archive and the conversation's settings
+  /// each read it again (review, 2026-12-04: on Android, moved back out from the archive's page, or archived again by
+  /// its Undo, Messages kept the old flag and the Archived row its old number).
+  Future<void> archive(int thread, bool archived) async {
+    await _calls.invokeMethod('archive', {'thread': thread, 'archived': archived});
+    changes.add(thread);
+  }
   /// Gives the conversation a name on this phone, or takes it away with an empty one: a group's.
   Future<void> setThreadName(int thread, String name) => _calls.invokeMethod('threadName', {'thread': thread, 'name': name});
 

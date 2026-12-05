@@ -79,9 +79,10 @@ class ForwardSecrecy {
   /// packet to that device goes sealed the old way (and its answer brings the newer prekey).
   static const useFor = Duration(days: 7);
 
-  /// How long after it is made a prekey's private half is kept: [useFor], then the relay's longest hold (7 days,
-  /// relay/lib/hub.dart holdFor) and a day more. Deleted after; what was sealed to it can't be opened by anyone.
-  static const keepFor = Duration(days: 15);
+  /// How long after it is made a prekey's private half is kept: [useFor], then the relay's longest hold (30 days since
+  /// Matt, 2026-12-04, "allow the relay to keep a backlog of messages for up to 30 days"; relay/lib/hub.dart holdFor) and
+  /// a day more. Deleted after; what was sealed to it can't be opened by anyone.
+  static const keepFor = Duration(days: 38);
 
   /// The most devices of one identity kept for it; the ones heard from longest ago go first.
   static const mostDevices = 8;
