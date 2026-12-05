@@ -2199,5 +2199,12 @@
   "w90f19fa1": "Die Einstellungen jedes Plugins sind auf seiner Seite unter Plugins.",
   "w424ee6a3": "Zeigt Einstellungen › API, unten Plugins in Entwicklung und Einstellungen › Plugins › In Entwicklung.",
   "w6f8087da": "1 Update wartet",
-  "w76a8fe16": "{n} Updates warten"
+  "w76a8fe16": "{n} Updates warten",
+  "wa70f837a": "Dein Bluetooth-Headset spielt alles in Anrufqualität ab, solange sein Mikrofon benutzt wird.",
+  "we3394cfd": "Mikrofon dieses Computers verwenden",
+  "w2f5c6110": "Windows macht andere Apps bei Anrufen über eine eigene Einstellung leiser. Wenn aus, bleiben Uplinks eigene Töne so laut wie vorher.",
+  "w64b18a97": "Soundeinstellungen von Windows öffnen",
+  "wa0edb23b": "Auf der Registerkarte \"Kommunikation\" bleiben Musik, Spiele und Videos mit \"Nichts unternehmen\" so laut wie vorher.",
+  "wd24902b9": "Dein Mac macht andere Apps während eines Anrufs leiser. Wenn aus, bleiben Musik, Spiele und Videos fast so laut wie vorher.",
+  "w1dfce4dd": "Dein Mac verwendet jetzt sein eigenes Mikrofon. Zurückstellen kannst du es unter Systemeinstellungen › Ton."
 }

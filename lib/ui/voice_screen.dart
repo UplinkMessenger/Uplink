@@ -28,6 +28,7 @@ import 'call_layouts.dart';
 import 'call_mini.dart' show MiniWords, toggleCallMini;
 import '../desktop/mini_window.dart' show CallMini;
 import 'connecting_banner.dart';
+import 'headset_line.dart';
 import 'skeleton.dart';
 import '../voice/rtc.dart';
 import 'shell.dart';
@@ -261,6 +262,8 @@ class CallPanel extends StatelessWidget {
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // What the call is still waiting for (lib/ui/connecting_banner.dart); nothing once it is through.
           ConnectingBanner(wide: true, padding: EdgeInsets.fromLTRB(t.space(3), 0, t.space(1), t.space(2))),
+          // A Bluetooth headset in call mode, with a press to talk through this computer's microphone (lib/ui/headset_line.dart).
+          HeadsetLine(padding: EdgeInsets.fromLTRB(t.space(3), 0, t.space(1), t.space(2))),
           if (videos && withVideo.isNotEmpty) ...[
             LayoutBuilder(builder: (context, box) {
               final size = videoTile(width: box.maxWidth, count: withVideo.length, gap: t.space(2), screenHeight: MediaQuery.sizeOf(context).height);

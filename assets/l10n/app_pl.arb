@@ -2199,5 +2199,12 @@
   "w90f19fa1": "Ustawienia każdej wtyczki są na jej stronie we Wtyczkach.",
   "w424ee6a3": "Pokazuje Ustawienia › API, Wtyczki w trakcie tworzenia poniżej i Ustawienia › Wtyczki › W trakcie tworzenia.",
   "w6f8087da": "1 aktualizacja czeka",
-  "w76a8fe16": "Oczekujących aktualizacji: {n}"
+  "w76a8fe16": "Oczekujących aktualizacji: {n}",
+  "wa70f837a": "Twoje słuchawki Bluetooth odtwarzają wszystko w jakości rozmowy, dopóki ich mikrofon jest używany.",
+  "we3394cfd": "Użyj mikrofonu tego komputera",
+  "w2f5c6110": "Windows przycisza inne aplikacje podczas rozmów własnym ustawieniem. Gdy wyłączone, dźwięki samego Uplink zostają tak głośne, jak były.",
+  "w64b18a97": "Otwórz ustawienia dźwięku systemu Windows",
+  "wa0edb23b": "Na karcie „Komunikacja” opcja „Nic nie rób” zostawia muzykę, gry i wideo tak głośne, jak były.",
+  "wd24902b9": "Twój Mac przycisza inne aplikacje podczas rozmowy. Gdy wyłączone, muzyka, gry i wideo zostają prawie tak głośne, jak były.",
+  "w1dfce4dd": "Twój Mac używa teraz własnego mikrofonu. Możesz to cofnąć w Ustawienia systemowe › Dźwięk."
 }

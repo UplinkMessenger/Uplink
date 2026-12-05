@@ -2199,5 +2199,12 @@
   "w90f19fa1": "Los ajustes de cada plugin están en su página de Plugins.",
   "w424ee6a3": "Muestra Ajustes › API, los plugins en desarrollo de abajo y Ajustes › Plugins › En desarrollo.",
   "w6f8087da": "1 actualización esperando",
-  "w76a8fe16": "{n} actualizaciones esperando"
+  "w76a8fe16": "{n} actualizaciones esperando",
+  "wa70f837a": "Tus auriculares Bluetooth reproducen todo con calidad de llamada mientras su micrófono está en uso.",
+  "we3394cfd": "Usar el micrófono de este ordenador",
+  "w2f5c6110": "Windows baja otras apps en las llamadas con un ajuste propio. Desactivado, los sonidos de Uplink se mantienen tan altos como estaban.",
+  "w64b18a97": "Abrir la configuración de sonido de Windows",
+  "wa0edb23b": "En la pestaña \"Comunicaciones\", \"No hacer nada\" mantiene la música, los juegos y los vídeos tan altos como estaban.",
+  "wd24902b9": "Tu Mac baja otras apps mientras estás en una llamada. Desactivado, la música, los juegos y los vídeos se mantienen casi tan altos como estaban.",
+  "w1dfce4dd": "Tu Mac ahora usa su propio micrófono. Puedes volver al anterior en Ajustes del Sistema › Sonido."
 }

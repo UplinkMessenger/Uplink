@@ -2199,5 +2199,12 @@
   "w90f19fa1": "Her eklentinin ayarları Eklentiler'deki kendi sayfasındadır.",
   "w424ee6a3": "Ayarlar › API'yi, aşağıdaki Geliştirilmekte olan eklentiler'i ve Ayarlar › Eklentiler › Geliştiriliyor bölümünü gösterir.",
   "w6f8087da": "1 güncelleme bekliyor",
-  "w76a8fe16": "{n} güncelleme bekliyor"
+  "w76a8fe16": "{n} güncelleme bekliyor",
+  "wa70f837a": "Bluetooth kulaklığınız, mikrofonu kullanılırken her şeyi arama kalitesinde çalar.",
+  "we3394cfd": "Bu bilgisayarın mikrofonunu kullan",
+  "w2f5c6110": "Windows, kendi ayarıyla aramalarda diğer uygulamaların sesini kısar. Kapalıyken Uplink'in kendi sesleri eskisi kadar yüksek kalır.",
+  "w64b18a97": "Windows ses ayarlarını aç",
+  "wa0edb23b": "“İletişim” sekmesinde “Hiçbir şey yapma” seçeneği müzik, oyun ve videoları eskisi kadar yüksek tutar.",
+  "wd24902b9": "Mac'iniz, siz aramadayken diğer uygulamaların sesini kısar. Kapalıyken müzik, oyun ve videolar neredeyse eskisi kadar yüksek kalır.",
+  "w1dfce4dd": "Mac'iniz artık kendi mikrofonunu kullanıyor. Sistem Ayarları › Ses bölümünden geri değiştirebilirsiniz."
 }
