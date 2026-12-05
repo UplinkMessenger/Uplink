@@ -2073,21 +2073,7 @@ class ConversationRow extends StatelessWidget {
                 else if (this.face != null)
                   this.face!(face)
                 else if (badge != null)
-                  SizedBox.square(
-                    dimension: face,
-                    child: Stack(clipBehavior: Clip.none, children: [
-                      Avatar(people: c.people, size: face),
-                      PositionedDirectional(
-                        end: -3,
-                        bottom: -3,
-                        child: Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(shape: BoxShape.circle, color: fill ?? t.color('glacier-bg')),
-                          child: badge,
-                        ),
-                      ),
-                    ]),
-                  )
+                  SizedBox.square(dimension: face, child: Avatar(people: c.people, size: face, badge: badge, badgeRing: fill))
                 else
                   Avatar(people: c.people, size: face),
                 SizedBox(width: t.space(3)),

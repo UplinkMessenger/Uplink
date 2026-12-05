@@ -427,18 +427,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
             child: Row(children: [
             SizedBox.square(
               dimension: t.lenOf('2.1rem'),
-              child: Stack(clipBehavior: Clip.none, children: [
-                Avatar(people: [Person(address: '${_n.id}:${widget.chatId}', name: chat?.title ?? _n.name, photo: chat?.avatar)], size: t.lenOf('2.1rem')),
-                PositionedDirectional(
-                  end: -3,
-                  bottom: -3,
-                  child: Container(
-                    padding: const EdgeInsets.all(1.5),
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('glacier-bg')),
-                    child: inboxMark(_n, size: 14, badge: true),
-                  ),
-                ),
-              ]),
+              child: Avatar(people: [Person(address: '${_n.id}:${widget.chatId}', name: chat?.title ?? _n.name, photo: chat?.avatar)], size: t.lenOf('2.1rem'), badge: inboxMark(_n, size: 14, badge: true)),
             ),
             SizedBox(width: t.space(2)),
             Expanded(
