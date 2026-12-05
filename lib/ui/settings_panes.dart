@@ -1583,7 +1583,7 @@ List<Widget> _developer(BuildContext context, SettingsModel m) {
         SettingRow(
           icon: _icon(Lucide.braces),
           label: 'Developer mode',
-          hint: const Tr('Shows Settings › API, Plugins in development below, and the Marketplace\'s In development.'),
+          hint: const Tr('Shows Settings › API, Plugins in development below, and Settings › Plugins › In development.'),
           control: GlacierSwitch(checked: app.flag('dev_mode', fallback: false), onCheckedChange: (on) => app.setFlag('dev_mode', on), ariaLabel: 'Developer mode'),
         ),
       ],

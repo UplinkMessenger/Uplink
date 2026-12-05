@@ -1546,7 +1546,7 @@
                     "ui.openSettings"
                   ]
                 },
-                "description": "Opens Settings, at one of its sections where given (messages, sounds, developer, api, ...). plugins and plugin-<id> open the Marketplace instead.\n\nParameters:\n- `section` (string): A section's id.\n\nAnswers: `null`"
+                "description": "Opens Settings, at one of its sections where given (messages, sounds, developer, api, plugins, ...). plugin-<id> opens Discover in Plugins at that plugin.\n\nParameters:\n- `section` (string): A section's id.\n\nAnswers: `null`"
               }
             },
             {

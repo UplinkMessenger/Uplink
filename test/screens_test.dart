@@ -2248,7 +2248,7 @@ void main() {
       expect(seen(find.text('Dad')), findsOneWidget);
       // The pill's Archive opens the archive in the list's place; a conversation from it opens over it; back
       // closes the conversation first, then leaves the archive.
-      expect(find.textContaining('Archived ('), findsNothing, reason: 'the way to the archive is the pill');
+      expect(find.byKey(const ValueKey('archived-row')), findsNothing, reason: 'the way to the archive is the pill');
       await tester.tap(ring('archive'));
       await _settle(tester);
       await _shootAgain(tester, '11-frame-narrow-archive', dark: dark);
@@ -2295,9 +2295,10 @@ void main() {
       expect(find.byType(SettingsScreen), findsOneWidget);
       expect(tester.getRect(find.byType(SettingsScreen)).right, closeTo(side, 1), reason: 'Settings\' list is the list\'s column');
       expect(seen(find.text('Dad')), findsNothing, reason: 'the conversations have given way to Settings\' sections');
-      // The first section is Me since plugins left Settings for the Marketplace (Matt, 2026-11-20: "Move plugins out of
-      // settings into a marketplace button on the navigation rail"): its page open beside them, and no Plugins page.
-      expect(find.byType(PluginsPage), findsNothing, reason: 'the Marketplace has the plugins');
+      // The first section opened is Me, though Plugins heads the list again (Matt, 2026-12-04: "remove shop and rename it
+      // to plugins and place it under settings"): Me's page open beside them, not Plugins'.
+      expect(row('Plugins'), findsOneWidget);
+      expect(find.byType(PluginsPage), findsNothing, reason: 'what Settings is opened for is your own');
       // Me's page, folded from Me and Friends joining (GMFB-112).
       expect(tester.state<AppShellState>(find.byType(AppShell)).settingsSection.value, 'you');
       // Beside its page too, Settings has a back arrow by its big title (Matt, 2026-11-18: "add a back arrow to the settings
@@ -2376,8 +2377,8 @@ void main() {
       for (final label in ['Emoji', 'Notifications', 'Encryption', 'Blocked', 'Android']) {
         expect(inMenu(label), findsNothing, reason: '$label is a part of another section\'s page');
       }
-      // Plugins are the Marketplace ring's since 2026-11-20, not a section of Settings' menu.
-      expect(inMenu('Plugins'), findsNothing);
+      // Plugins is a section of Settings again since the Marketplace's ring went (2026-12-04), so its menu has it.
+      expect(inMenu('Plugins'), findsOneWidget);
       expect(inMenu('Marketplace'), findsNothing);
       // Its groups are named, in the kit's small capitals.
       for (final group in ['YOU', 'CONVERSATIONS', 'APP']) {

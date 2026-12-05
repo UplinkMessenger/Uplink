@@ -165,7 +165,7 @@
   <tr><td>Bluesky, Mastodon</td><td>Written (<code>bluesky.dart</code>, <code>mastodon.dart</code>), listed as coming soon and never started.</td></tr>
 </table>
 <p>The cookies an account helper signs in with come one of two ways. Pasted: a request copied from the browser's developer tools, read by <code>lib/inbox/cookie_paste.dart</code>. Or synced: <a href="/docs/browser-extension/">the browser extension</a> (<code>extension/</code>) reads them, seals them with a key only the account's devices have, and keeps them on the relay; each device reads them back and signs in (<code>CurlSync</code>, <code>lib/inbox/curl_sync.dart</code>).</p>
-<p><code>lib/inbox/human_check.dart</code> holds a first message from someone new on a chosen network until its sender answers a small question. Several networks are also cards in the Marketplace, sharing one switch with Settings (<code>lib/plugins/networks.dart</code>).</p>
+<p><code>lib/inbox/human_check.dart</code> holds a first message from someone new on a chosen network until its sender answers a small question. Several networks are also cards in Settings › Plugins › Discover, sharing one switch with Settings › Connections (<code>lib/plugins/networks.dart</code>).</p>
 <p>No chat from these networks goes through Uplink's relay. The sealed cookies are the one thing of theirs it keeps, and it can't read them. A browser has no helper programs, so the web client has none of these networks.</p>
 
 <h2 id="link">Paired computers</h2>

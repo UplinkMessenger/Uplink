@@ -695,6 +695,12 @@ class Avatar extends StatelessWidget {
   /// users avatar is shown"). Off for a face that is not someone's (a group's picture).
   final bool presence;
 
+  /// How wide the mark of how someone is (online, away, busy) is on a face [face] across: half as big again as the
+  /// 0.3 of the face, from 8 to 16, it was (Matt, 2026-12-04: "make the activity indicators twice as big", then "they
+  /// are too big now, go somewhere in between"), so 0.45 of it, from 12 to 24. Your own face at the rail's foot wears
+  /// it at the same share (lib/ui/profile_bubble.dart).
+  static double dotOn(double face) => (face * 0.3).clamp(8.0, 16.0) * 1.5;
+
   @override
   Widget build(BuildContext context) {
     final face = _face(context);
@@ -705,10 +711,9 @@ class Avatar extends StatelessWidget {
       builder: (context, _) {
         final p = Presence.of(address);
         if (p == null || !(p.online || p.busy || p.away)) return face;
-        // Half as big again as it was, its middle where it was (Matt, 2026-12-04: "make the activity indicators twice
-        // as big", then "they are too big now, go somewhere in between"): it reaches out past the face's corner as far
-        // as it grew in.
-        final was = (size * 0.3).clamp(8.0, 16.0), dot = was * 1.5, at = size * 0.02 - was / 4;
+        // Half as big again as it was ([dotOn]), its middle where it was: it reaches out past the face's corner as far
+        // as it grew in, a third of it now, half on each side.
+        final dot = dotOn(size), at = size * 0.02 - dot / 6;
         return Stack(clipBehavior: Clip.none, children: [
           face,
           PositionedDirectional(top: at, end: at, child: PresenceDot(presence: p, size: dot)),

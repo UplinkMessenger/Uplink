@@ -2,8 +2,9 @@
 /// icons like discord and slack does for the different spaces"): a column down the window's left on every page.
 /// Home at its head (the conversations), then each circle as its face, as Discord's servers and Slack's workspaces
 /// are, ringed in their own colour for the one open and dotted for one with something unread, and a way to start or join
-/// one; the app's own places at its foot, the pill's rings with their counts and their menus. lib/ui/shell.dart puts
-/// it at the window's left and answers it.
+/// one; the app's own places at its foot, the pill's rings with their counts and their menus, all but Archive (Matt,
+/// 2026-12-04: "remove archived from the navigation rail"), which is a row at the foot of Messages. lib/ui/shell.dart
+/// puts it at the window's left and answers it.
 library;
 
 import 'package:flutter/widgets.dart';

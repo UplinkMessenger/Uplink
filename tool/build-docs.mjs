@@ -26,12 +26,12 @@
  * width, and stay true when a label changes in one place). Each expands to plain HTML here; nothing runs in the page.
  * They are expanded inside <pre><code> too, so a page escapes <, > and & there by hand.
  *   <m-screen title back caption wide actions="icon,icon">…</m-screen>   a phone's (or, wide, a computer's) screen
- *     rail="messages|circle|new|contacts|archive|marketplace|settings" circles="Name:hue|…" open="Name" railtap="id or Name"
+ *     rail="messages|circle|new|contacts|settings" circles="Name:hue|…" open="Name" railtap="id or Name"
  *                                                                        the rail down its left: Home, the circles, the rest
  *   <m-section title foot>…</m-section>                                  a settings group: a card of rows
  *   <m-row icon hue label hint value chev switch=on|off tap danger/>      a settings row
  *   <m-btn kind=primary|secondary|ghost|danger icon tap>Label</m-btn>     a button
- *   <m-dock active tap/>                                                 the dock: new, messages, contacts, archive, marketplace, settings
+ *   <m-dock active tap/>                                                 the dock: new, messages, contacts, archive, settings
  *   <m-tabs items="A|B|C" active tap/>                                   a segmented toggle
  *   <m-convo name preview time unread mark tap/>                         a conversation's row
  *   <m-bubble from=me|them name time>words</m-bubble>                     a message
@@ -42,7 +42,7 @@
  *   <m-chips items="A|B|C" on="A|C" tap="B"/>                            chips, some chosen (a plugin's tags)
  *   <m-status kind=submitted|in_review|changes_requested|approved|rejected|withdrawn|superseded>Words</m-status>
  *                                                                        a submission's status capsule
- *   <m-plugin name icon hue line by reviewed dev added tap=card|add/>    a plugin's card on a Marketplace shelf: its tile,
+ *   <m-plugin name icon hue line by reviewed dev added tap=card|add/>    a plugin's card on a shelf in Plugins: its tile,
  *                                                                        name, line, "By @x" with the Reviewed mark or
  *                                                                        "In development", and Add or Added at its end
  *   <m-tri label on=deny|inherit|allow tap=…/>                          a space's three-way permission
@@ -123,9 +123,10 @@ const HUES = ['blue', 'teal', 'green', 'amber', 'orange', 'coral', 'rose', 'purp
 const hueOf = (s) => HUES[[...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
 
 // The rail (lib/ui/nav_rail.dart): Home at its head, each circle as its face (a halo in its colour round the one open,
-// as the app draws it since 0.10.0), a circled plus to start or join one, and New, Contacts, Archive, Marketplace and
-// Settings at its foot. The Marketplace ring is the store between Archive and Settings (Matt, 2026-11-20: "Move plugins
-// out of settings into a marketplace button on the navigation rail with a marketplace icon").
+// as the app draws it since 0.10.0), a circled plus to start or join one, and New, Contacts and Settings at its foot.
+// No Archive ring, nor the Marketplace's (Matt, 2026-12-04: "remove archived from the navigation rail", and "remove shop
+// and rename it to plugins and place it under settings"): the archived are a row at the end of Messages, and the plugins
+// Settings › Plugins.
 function rail(a) {
   const ring = (id, ic, label) => `<span class="m-ring${a.rail === id ? ' on' : ''}${a.railtap === id ? ' tap' : ''}" title="${label}">${icon(ic)}</span>`;
   const circles = String(a.circles ?? '').split('|').filter(Boolean).map((c) => {
@@ -133,7 +134,7 @@ function rail(a) {
     const initials = name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
     return `<span class="m-rail-circle${a.open === name ? ' open' : ''}" title="${esc(name)}"><span class="m-avatar${a.railtap === name ? ' tap' : ''}" data-hue="${hue ?? hueOf(name)}">${esc(initials)}</span></span>`;
   }).join('');
-  return `<div class="m-rail" role="img" aria-label="The rail: Messages, your circles, New, Contacts, Archive, Marketplace, Settings">${ring('messages', 'message-square', 'Messages')}<span class="m-rail-rule"></span>${circles}${ring('add-circle', 'circle-plus', 'New or join a circle')}<span class="m-rail-gap"></span><span class="m-rail-rule"></span>${ring('new', 'plus', 'New')}${ring('contacts', 'contact-round', 'Contacts')}${ring('archive', 'archive', 'Archive')}${ring('marketplace', 'store', 'Marketplace')}${ring('settings', 'settings', 'Settings')}</div>`;
+  return `<div class="m-rail" role="img" aria-label="The rail: Messages, your circles, New, Contacts, Settings">${ring('messages', 'message-square', 'Messages')}<span class="m-rail-rule"></span>${circles}${ring('add-circle', 'circle-plus', 'New or join a circle')}<span class="m-rail-gap"></span><span class="m-rail-rule"></span>${ring('new', 'plus', 'New')}${ring('contacts', 'contact-round', 'Contacts')}${ring('settings', 'settings', 'Settings')}</div>`;
 }
 
 // Every icon name a plugin may give (docs-src/pages/plugin-format.html): the keys of the app's Lucide.all, read from
@@ -230,8 +231,8 @@ const render = {
   },
   'm-btn': (a, inner) => `<span class="m-btn ${a.kind ?? 'secondary'}${tap(a)}">${a.icon ? icon(a.icon) : ''}${inner ? `<span>${inner}</span>` : ''}</span>`,
   'm-dock': (a) => {
-    const ring = [['new', 'plus', 'New'], ['messages', 'message-circle', 'Messages'], ['contacts', 'contact-round', 'Contacts'], ['archive', 'archive', 'Archive'], ['marketplace', 'store', 'Marketplace'], ['settings', 'settings', 'Settings']];
-    return `<div class="m-dock" role="img" aria-label="The dock: New, Messages, Contacts, Archive, Marketplace, Settings">${ring.map(([id, ic, label]) => `<span class="m-ring${a.active === id ? ' on' : ''}${a.tap === id ? ' tap' : ''}" title="${label}">${icon(ic)}</span>`).join('')}</div>`;
+    const ring = [['new', 'plus', 'New'], ['messages', 'message-circle', 'Messages'], ['contacts', 'contact-round', 'Contacts'], ['archive', 'archive', 'Archive'], ['settings', 'settings', 'Settings']];
+    return `<div class="m-dock" role="img" aria-label="The dock: New, Messages, Contacts, Archive, Settings">${ring.map(([id, ic, label]) => `<span class="m-ring${a.active === id ? ' on' : ''}${a.tap === id ? ' tap' : ''}" title="${label}">${icon(ic)}</span>`).join('')}</div>`;
   },
   'm-tabs': (a) => `<div class="m-tabs">${String(a.items).split('|').map((t) => `<span class="${t === a.active ? 'on' : ''}${t === a.tap ? ' tap' : ''}">${esc(t)}</span>`).join('')}</div>`,
   'm-convo': (a) => `<div class="m-convo${tap(a)}">${render['m-avatar']({ name: a.name, hue: a.hue })}<span class="m-txt"><b>${esc(a.name)}</b><small>${esc(a.preview ?? '')}</small></span><span class="m-end"><small>${esc(a.time ?? '')}</small>${a.unread ? `<span class="m-count">${esc(a.unread)}</span>` : ''}</span></div>`,
