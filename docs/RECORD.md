@@ -33,6 +33,13 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Tor and the relay hop, satellite.im, call views and Mac call sound** (0.13.15, 2026-12-04). Matt: "commit and release
+  a new version with tor". Mask my IP address › Hide it from your relay too goes through Tor (Arti, native/p2p/src/tor.rs;
+  lib/net/tunnel/) or another relay's /hop (relay/lib/hop.dart); usage and wallet lookups go through the relay (/usage,
+  /chain) and no Google STUN is asked (e84afd50). Everything moved to satellite.im, gogho.st still answering old copies
+  (f735c694; relay, Caddy and web app deployed before the release, GHOST_HUB_NAMES left unset so v2 stays off). Also:
+  call layouts and a view button (call-screen), Mac echo cancelling and 48 kHz (aa65dd22), headset notices (f4161b7e),
+  Settings › Plugins and Archive at the foot of Messages (1e5f1ec4), the hover bar by the bubble (c156bcca).
 - **Mask my IP address, and link previews through the relay** (0.13.14, 2026-12-04). Matt: "Close the link preview
   gap" and a mask "even to friends through the relay". The relay's `/peek` (relay/lib/peek.dart) fetches a link's page
   and picture for the app, public internet only, so a link in a chat no longer hands its sender the reader's address

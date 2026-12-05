@@ -569,8 +569,8 @@
      tor and the encryption methods"; "the website doesn't mention RSA or whatever encryption algorythm we're using also
      the section takes up too much space"). The algorithms are the code's own (no RSA): lib/net/crypto.dart,
      lib/net/forward_secrecy.dart (docs/FORWARD_SECRECY.md), lib/net/file_seal.dart, lib/circles/circle_keys.dart,
-     lib/ui/ip_mask.dart; calls are WebRTC, whose media is DTLS-SRTP. Tor through Arti and the relay hop are built on
-     the security branch (e84afd50), so they are marked Soon: take the mark off when they ship. -->
+     lib/ui/ip_mask.dart; calls are WebRTC, whose media is DTLS-SRTP. Tor through Arti and the relay hop shipped in
+     0.13.15 (Settings › Privacy › Mask my IP address › Hide it from your relay too). -->
 <section class="sec" id="security">
   <div class="head">
     <div class="u-wrap u-center">
@@ -592,7 +592,7 @@
       <li><svg class="u-i"><use href="#i-user"/></svg><span><b>Circles.</b> Keys only members hold, and a new one whenever someone is banned or kicked.</span></li>
       <li><svg class="u-i"><use href="#i-key"/></svg><span><b>Really them.</b> A six-digit code pairs your devices; 30-digit safety numbers check a friend.</span></li>
       <li><svg class="u-i"><use href="#i-shield"/></svg><span><b>Mask my IP address.</b> Calls and link previews go through the relay, so not even friends see where you are.</span></li>
-      <li><svg class="u-i"><use href="#i-globe"/></svg><span><b>Tor, built in.</b><span class="sec-soon">Soon</span> Hide your address from the relay too, through Tor (Arti) or another relay.</span></li>
+      <li><svg class="u-i"><use href="#i-globe"/></svg><span><b>Tor, built in.</b> Hide your address from the relay too, through Tor (Arti) or another relay.</span></li>
     </ul>
     <p class="sec-more"><a class="u-btn u-btn--line u-btn--sm" href="/docs/privacy/"><span>Read how we handle your data</span></a></p>
   </div>
