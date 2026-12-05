@@ -867,6 +867,13 @@ class HubCarrier implements Carrier, QuietSender {
     });
   }
 
+  /// Forgets when [room] was last joined: its next join is handed all the room keeps (a space whose messages this
+  /// device no longer holds).
+  void forgetJoinedAt(String room) {
+    _joinedAt.remove(room);
+    if ((recallJoinedAt?.call(room) ?? 0) > 0) rememberJoinedAt?.call(room, 0);
+  }
+
   int _afterFor(String room) {
     final at = _joinedAt[room] ?? recallJoinedAt?.call(room);
     return at == null || at <= joinGrace ? 0 : at - joinGrace;

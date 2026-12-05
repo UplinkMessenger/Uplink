@@ -62,6 +62,10 @@ void main() {
     final again = reader();
     expect(await joinAndHear(again), [4, 5], reason: 'only what came while it was away');
     await again.stop();
+    // Its messages gone from this device (a new install, the file cleared): all the relay keeps again.
+    final cleared = reader()..forgetJoinedAt(room);
+    expect(await joinAndHear(cleared), [1, 2, 3, 4, 5], reason: 'holding nothing, handed everything kept');
+    await cleared.stop();
     await writer.stop();
   });
 }
