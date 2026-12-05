@@ -21,6 +21,7 @@ import '../kit/picture_decode.dart';
 import '../friends/buddies.dart' show Buddies;
 import '../standalone/chats.dart' show UsernameChats;
 import '../l10n/words.dart';
+import '../site.dart';
 
 /// The page under every screen: the ground, a bar with the way back (or a big title), its actions, and the body.
 class GhostPage extends StatelessWidget implements UsagePage {
@@ -1224,10 +1225,10 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
 }
 
 
-/// Opens gogho.st's docs at [page] ("pairing", "discord"; the docs' home where empty) in the browser (Matt, 2026-11-19:
+/// Opens satellite.im's docs at [page] ("pairing", "discord"; the docs' home where empty) in the browser (Matt, 2026-11-19:
 /// "Spend time creating a /docs/ page on ghost messaging", linked "In the app": Settings › About and a "?" on screens
 /// that need it).
-void openDocs([String page = '']) => Sms.instance.openLink('https://gogho.st/docs/${page.isEmpty ? '' : '$page/'}');
+void openDocs([String page = '']) => Sms.instance.openLink('$siteUrl/docs/${page.isEmpty ? '' : '$page/'}');
 
 /// The "?" in a screen's header that opens its page in the docs ([openDocs]).
 Widget docsButton(String page, {String label = 'Help with this'}) => IconTap(icon: Lucide.info, label: label, onPressed: () => openDocs(page));

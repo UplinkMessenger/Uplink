@@ -190,7 +190,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
         SettingsGroup(rows: [
           for (final s in g.value) row(s),
           if (g.key == _make)
-            SettingsSectionRow(key: const ValueKey('market-docs'), label: 'How to build a plugin', icon: const AppIcon(Lucide.bookOpen, size: 18), hue: 'amber', summary: 'Step by step, at gogho.st/docs', index: index++, onPress: () => openDocs('build-a-plugin')),
+            SettingsSectionRow(key: const ValueKey('market-docs'), label: 'How to build a plugin', icon: const AppIcon(Lucide.bookOpen, size: 18), hue: 'amber', summary: 'Step by step, at satellite.im/docs', index: index++, onPress: () => openDocs('build-a-plugin')),
         ]),
         SizedBox(height: t.space(5)),
       ],

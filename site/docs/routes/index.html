@@ -48,7 +48,7 @@
 </div></div><figcaption>Settings › Routes on the phone.</figcaption></figure>
 
 <h2 id="relay">The relay server</h2>
-<p>Uplink's relay server (at gogho.st) passes sealed packets between apps: friends, circles, spaces and calls' setup. It can't read them; it sees only which installs are talking, as any server would. It's also where your username, your sealed account backup and a circle's sealed files are kept.</p>
+<p>Uplink's relay server (at satellite.im) passes sealed packets between apps: friends, circles, spaces and calls' setup. It can't read them; it sees only which installs are talking, as any server would. It's also where your username, your sealed account backup and a circle's sealed files are kept.</p>
 
 <h2 id="own-relay">Your own relay server</h2>
 <p>Anyone can run the relay on a server of their own and use it in place of ours. Under <span class="ui-path">Settings › Routes › Relay server</span>, type its address (<code>relay.example.com</code> is enough) and press <b>Check it and use it</b>. Nothing changes unless an Uplink relay answers there; when one does, the app tells you what moving means and switches only when you say so. The section always shows which relay is in use, and <b>Go back to Uplink's relay</b> switches back in one press. Running the server itself is on <a href="/docs/self-hosting/">Run your own relay</a>.</p>
@@ -57,7 +57,7 @@
   <div class="m-section"><div class="m-section-title">Relay server</div><div class="m-card">
     <div class="m-row"><span class="m-ico" data-hue="blue"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#globe"/></svg></span><span class="m-txt"><b>Your own relay: relay.example.com</b><small>In use · connected</small></span></div>
     <div class="m-row"><span class="m-ico" data-hue="green"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#network"/></svg></span><span class="m-txt"><b>Passes messages to other relays</b><small>A friend on another relay, added as @name@their.relay, is reached through this one.</small></span></div>
-    <div class="m-row tap"><span class="m-ico" data-hue="blue"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#undo-2"/></svg></span><span class="m-txt"><b>Go back to Uplink's relay</b><small>gogho.st, where everyone else is.</small></span><span class="m-end"><svg class="i m-chev" aria-hidden="true"><use href="/docs/icons.svg#chevron-right"/></svg></span></div>
+    <div class="m-row tap"><span class="m-ico" data-hue="blue"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#undo-2"/></svg></span><span class="m-txt"><b>Go back to Uplink's relay</b><small>satellite.im, where everyone else is.</small></span><span class="m-end"><svg class="i m-chev" aria-hidden="true"><use href="/docs/icons.svg#chevron-right"/></svg></span></div>
     <label class="m-field"><span>Another relay server's address</span><span class="m-input empty">relay.example.com</span></label>
     <div class="m-row"><span class="m-ico" data-hue="green"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg></span><span class="m-txt"><b>Check it and use it</b><small>Nothing changes unless an Uplink relay answers there.</small></span><span class="m-end"><svg class="i m-chev" aria-hidden="true"><use href="/docs/icons.svg#chevron-right"/></svg></span></div>
   </div><p class="m-foot">Relays can pass messages to each other. Add a friend on another relay as @name@their.relay. Everything else is still kept on each relay apart.</p></div>
@@ -79,10 +79,10 @@
 <li><b>Crosses:</b> friend requests and everything friends write each other, where both relays talk. Messages for someone who is away wait at their own relay.</li>
 <li><b>Doesn't yet:</b> calls, circles and spaces (each is a room on one relay), and who's online. The app says so instead of ringing a friend on another relay, keeps their ring as a missed call, and leaves them out of circles and spaces.</li>
 <li><b>Kept on each relay apart:</b> usernames (<code>@maya</code> on yours and <code>@maya@relay.example</code> can be two people), your account and its backup, invite words and Files spaces.</li>
-<li><b>Add-me links</b> made on a relay of your own name it, so whoever opens one is asked for on that relay, from whichever relay they use. A link that names none is someone on gogho.st.</li>
+<li><b>Add-me links</b> made on a relay of your own name it, so whoever opens one is asked for on that relay, from whichever relay they use. A link that names none is someone on satellite.im.</li>
 <li><b>Invite links</b> to a circle or a space made on a relay of your own name it too. Opened by someone on another relay, the app says which relay the circle is on and which to use first, instead of joining it where nobody is.</li>
 <li><b>Your username</b> follows you: moved to another relay, the app claims it there too where it is free, and your profile asks for one where someone else has it. Back on the relay you left, you have the one you had.</li>
-<li><b>Still works with anyone:</b> texts (SMS), including encrypted ones. The Marketplace always comes from gogho.st.</li>
+<li><b>Still works with anyone:</b> texts (SMS), including encrypted ones. The Marketplace always comes from satellite.im.</li>
 <li><b>Off on a relay of your own unless you set them up:</b> calls through a TURN server, verifying numbers by text, linking Discord, X or Telegram. Closed iPhones can't be woken by your relay.</li>
 <li><b>Someone on an older version</b> of the app can't be reached from another relay: the app tells you they need a newer one. Where it is their relay that doesn't pass messages on, it says that instead.</li>
 </ul>
@@ -207,7 +207,7 @@
 
 <figure class="mock"><div class="m-screen"><div class="m-head"><span class="m-iconbtn"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#arrow-left"/></svg></span><span class="m-title">Routes</span></div><div class="m-body">
   <div class="m-section"><div class="m-section-title">Checking the relay</div><div class="m-card">
-    <div class="m-row"><span class="m-ico" data-hue="green"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#shield-check"/></svg></span><span class="m-txt"><b>Last checked 5 min ago, with 3 devices</b><small>Of Uplink's relay (gogho.st), over direct links with your friends' devices.</small></span></div>
+    <div class="m-row"><span class="m-ico" data-hue="green"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#shield-check"/></svg></span><span class="m-txt"><b>Last checked 5 min ago, with 3 devices</b><small>Of Uplink's relay (satellite.im), over direct links with your friends' devices.</small></span></div>
     <div class="m-row"><span class="m-ico" data-hue="green"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg></span><span class="m-txt"><b>212 messages matched this week</b><small>1 came straight after the relay didn't bring it.</small></span></div>
     <div class="m-row"><span class="m-ico" data-hue="red"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#circle-alert"/></svg></span><span class="m-txt"><b>Maya's device says the relay passed on a message to you, and it never came by the relay</b><small>21 Nov</small></span></div>
     <div class="m-row"><span class="m-ico" data-hue="blue"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#refresh-cw"/></svg></span><span class="m-txt"><b>Check now</b><small>Dials the friends the relay says are here, and compares.</small></span><span class="m-end"><svg class="i m-chev" aria-hidden="true"><use href="/docs/icons.svg#chevron-right"/></svg></span></div>

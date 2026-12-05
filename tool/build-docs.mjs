@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds gogho.st/docs (Matt, 2026-11-19: "Spend time creating a /docs/ page on ghost messaging ... use glacier UI for it
+ * Builds satellite.im/docs (Matt, 2026-11-19: "Spend time creating a /docs/ page on ghost messaging ... use glacier UI for it
  * not the ghost marketing site style, just use the marketing sites color scheme. Please use real mocked elements not
  * screenshots to give users guidance on steps").
  *
@@ -511,13 +511,13 @@ function postmanCollection() {
   return {
     info: {
       name: 'Uplink',
-      description: 'The app\'s API and the relay server\'s HTTP routes. Made by tool/build-docs.mjs from the app\'s own method registry and docs-src/api/relay-routes.mjs; the reference is at https://gogho.st/docs/developer/api/. The hub and pairing channels are WebSockets and are documented at https://gogho.st/docs/developer/hub/.',
+      description: 'The app\'s API and the relay server\'s HTTP routes. Made by tool/build-docs.mjs from the app\'s own method registry and docs-src/api/relay-routes.mjs; the reference is at https://satellite.im/docs/developer/api/. The hub and pairing channels are WebSockets and are documented at https://satellite.im/docs/developer/hub/.',
       schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
     },
     variable: [
       { key: 'app', value: 'http://127.0.0.1:8765', description: 'Where the app serves its API (Settings › API).' },
       { key: 'token', value: '', description: 'The app\'s token (Settings › API › Copy the token).' },
-      { key: 'relay', value: 'https://gogho.st', description: 'The relay server.' },
+      { key: 'relay', value: 'https://satellite.im', description: 'The relay server.' },
       { key: 'filesToken', value: '', description: 'A Files space\'s token.' },
       { key: 'ghostKey', value: '', description: 'A signed route\'s x-ghost-key.' },
       { key: 'ghostTime', value: '', description: 'A signed route\'s x-ghost-time.' },
@@ -528,7 +528,7 @@ function postmanCollection() {
     item: [
       {
         name: 'App API',
-        description: `Version ${appApi.version}. POST {{app}}/api/<method> with the parameters as a JSON object and the token. https://gogho.st/docs/developer/app-api/`,
+        description: `Version ${appApi.version}. POST {{app}}/api/<method> with the parameters as a JSON object and the token. https://satellite.im/docs/developer/app-api/`,
         auth: { type: 'bearer', bearer: [{ key: 'token', value: '{{token}}', type: 'string' }] },
         item: [
           { name: 'Describe every method', request: { method: 'GET', header: [], url: { raw: '{{app}}/api', host: ['{{app}}'], path: ['api'] }, description: 'Everything the API says of itself, as JSON.' } },
@@ -537,7 +537,7 @@ function postmanCollection() {
       },
       {
         name: 'Relay server API',
-        description: 'Plain HTTP on the relay server. https://gogho.st/docs/developer/relay-api/',
+        description: 'Plain HTTP on the relay server. https://satellite.im/docs/developer/relay-api/',
         auth: { type: 'noauth' },
         item: relayApi.map((g) => ({ name: g.title, description: g.summary ?? '', item: g.routes.map(relayItem) })),
       },
@@ -546,7 +546,7 @@ function postmanCollection() {
 }
 written.set('api/ghost-messaging.postman_collection.json', `${JSON.stringify(postmanCollection(), null, 2)}\n`);
 
-// The example plugins, byte for byte (Buffers, never re-encoded), so https://gogho.st/docs/examples/bills.uplinkplugin is
+// The example plugins, byte for byte (Buffers, never re-encoded), so https://satellite.im/docs/examples/bills.uplinkplugin is
 // a link Settings › Developer › Plugins in development can load on every platform once the site is deployed
 // (docs-src/pages/plugin-quick-start.html).
 const EXAMPLES = join(ROOT, 'examples/plugins');

@@ -96,7 +96,7 @@ const webDir = resolve(option('web', join(root, 'build', 'web')));
 const shots = option('shots', null);
 const headed = args.includes('--headed');
 const engines = option('engine', 'both') === 'both' ? ['chromium', 'webkit'] : [option('engine', 'chromium')];
-// A build that names its hub (tool/build-web.mjs --hub ws://127.0.0.1:<port>/hub), as app.gogho.st's names gogho.st's:
+// A build that names its hub (tool/build-web.mjs --hub ws://127.0.0.1:<port>/hub), as app.satellite.im's names satellite.im's:
 // the hub is a relay of its own on that port, and the page comes from another, so the two are different addresses.
 const hubPort = option('hub-port', null);
 // The people's first steps only: signing up, a friend, a message each way.
@@ -623,7 +623,7 @@ async function run(engine) {
   const relay = await startRelay();
   const origin = `http://127.0.0.1:${relay.port}`;
   // The hub elsewhere, where the build names one: the page's relay then serves the page alone, and the hub's lets the
-  // page's address read what it answers the page's feedback (GHOST_APP_ORIGIN, as gogho.st's lets app.gogho.st).
+  // page's address read what it answers the page's feedback (GHOST_APP_ORIGIN, as satellite.im's lets app.satellite.im).
   const hub = hubPort ? await startRelay({ port: hubPort, web: false, env: { GHOST_APP_ORIGIN: origin } }) : null;
   // With calls, the browser's stand-in microphone and camera, asked for no permission and played without a press of
   // their own (the press that joined is the page's; a browser with no window has no one to press).
@@ -876,7 +876,7 @@ async function run(engine) {
       await s.press('Copy invite link');
       await s.sees('Invite link copied. Anyone with it can join Lighthouse.');
       link = await s.page.evaluate(() => window.__ghostCopied);
-      if (!/^https:\/\/gogho\.st\/join\/#c\.[0-9a-f]{64}/.test(link || '')) throw new Problem(`what Sam copied is no circle's link: ${link}`);
+      if (!/^https:\/\/satellite\.im\/join\/#c\.[0-9a-f]{64}/.test(link || '')) throw new Problem(`what Sam copied is no circle's link: ${link}`);
     });
     const inSpace = `Maya, in the circle's General, from ${engine}`, back = `Sam, back in General, from ${engine}`;
     await step('Maya joins it by the link and writes in its General space; Sam, who has it open, reads it', async () => {

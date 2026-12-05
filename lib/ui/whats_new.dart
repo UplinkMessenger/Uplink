@@ -126,8 +126,8 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['sign up', 'sign-up', 'signing in'], Lucide.userPlus),
   (['stardust', 'souls', 'flame'], Lucide.wandSparkles),
   (['badge'], LucideMore.badgeCheck),
-  // The docs at gogho.st/docs (Matt, 2026-11-19: "Spend time creating a /docs/ page on ghost messaging").
-  (['help and docs', 'gogho.st/docs'], Lucide.bookOpen),
+  // The docs at satellite.im/docs, gogho.st/docs before (Matt, 2026-11-19: "Spend time creating a /docs/ page on ghost messaging").
+  (['help and docs', 'satellite.im/docs', 'gogho.st/docs'], Lucide.bookOpen),
   // Another network's sign-in reaching the account's other devices (0.12.56, GMFB-69): a link, as linked accounts are.
   // Before 'signed', which is a signed installer's.
   (['sign-in', 'signed in on one'], Lucide.link),
