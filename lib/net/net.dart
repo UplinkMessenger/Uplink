@@ -467,6 +467,9 @@ class Net extends ChangeNotifier implements PeerBook {
   HubCarrier _hubFor(String url, NetSigner signer) {
     final hub = HubCarrier(url: url, signer: signer)..push = _push;
     hub.pass = () => _passFor(hub.url);
+    // When each room was last joined on this relay, kept across a restart: the next join is handed only what came since.
+    hub.recallJoinedAt = (room) => int.tryParse(recall('hub_room_at|$url|$room'));
+    hub.rememberJoinedAt = (room, at) => remember('hub_room_at|$url|$room', '$at');
     return _presenceOf(hub);
   }
 
