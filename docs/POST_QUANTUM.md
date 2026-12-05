@@ -5,11 +5,13 @@ of modern standards ranked post-quantum key exchange first (the Website session,
 what is added to forward secrecy (docs/FORWARD_SECRECY.md), what it protects, what it costs, the wire format, and how
 it works with builds from before.
 
-Code: `lib/net/ml_kem.dart` (ML-KEM-768, FIPS 203), `lib/net/forward_secrecy.dart` (the hybrid sealing, the offers),
+Code: `lib/net/ml_kem.dart` (ML-KEM-768, FIPS 203, in Dart), `native/p2p/src/mlkem.rs` and `lib/net/ml_kem_native.dart`
+(the same in the app's Rust core, Cryspen's libcrux, used wherever the core is there), `lib/net/forward_secrecy.dart` (the hybrid sealing, the offers),
 `lib/net/switchboard.dart` (when a packet is sealed which way), `lib/net/net.dart` (the kept choice),
 `lib/ui/post_quantum.dart` (Settings › Security › Encryption method). Tests: `test/ml_kem_test.dart` (against Go's crypto/mlkem,
 with vectors `tool/ml_kem_vectors.go` writes to `test/vectors/ml_kem_768.json`, and OpenSSL run live),
-`test/forward_secrecy_test.dart` (its "post-quantum" group), `test/post_quantum_test.dart` (the setting).
+`test/forward_secrecy_test.dart` (its "post-quantum" group), `test/post_quantum_test.dart` (the setting),
+`test/ml_kem_native_test.dart` (the core held to the Dart one byte for byte, run with `GHOST_P2P_LIB` naming a built core).
 
 ## Why
 
@@ -94,10 +96,12 @@ other device grows by 1.1 KB. Still far below the relay's 60 KB. A hundred messa
 about 220 KB a day more. Messages the relay keeps for a device that is away are bigger by the same amount.
 
 Time: one ML-KEM encapsulation for each device sealed for, one decapsulation to open, and one key generation a day.
-On an M-series Mac each takes 0.6 to 0.7 ms in Dart's VM, 1.1 to 1.8 ms compiled ahead of time as release builds
-are, and 2.5 to 3.1 ms in a browser. Sealing a text for two devices went from 7.8 ms (P-256 is the slow part) to
-10.7 ms. A phone is slower than that, a few milliseconds a device, and all of it runs on the worker isolate, away from
-the screen, so nothing is slower to the eye.
+On a computer and on Android the app's Rust core does it (libcrux, native/p2p/README.md): about 10 µs each on an
+Apple M5, a hundred times as quick as Dart, so the added time is lost beside P-256's. Where the core isn't there (a
+browser, an iPhone, whose app carries no core yet) the Dart one does it: on an M-series Mac each takes 0.6 to 0.7 ms
+in Dart's VM, 1.1 to 1.8 ms compiled ahead of time as release builds are, and 2.5 to 3.1 ms in a browser; sealing a
+text for two devices in Dart went from 7.8 ms (P-256 is the slow part) to 10.7 ms. Either way all of it runs on the
+worker isolate, away from the screen, so nothing is slower to the eye.
 
 Texts over SMS and LoRa never carry forward-secret packets (they are sealed the old way, to stay small), so they are
 unchanged and not covered.
@@ -124,9 +128,10 @@ unchanged and not covered.
 - **Anything stored on a device**, as before.
 - **The first message to someone**, before their devices have offered an ML-KEM key, goes as before. So does
   everything to an account with a device on a build from before.
-- **Timing.** Dart and JavaScript make no promise that code runs in constant time. The implementation avoids branches
-  on secrets where it can (the decapsulation check, its choice of secret) but a local attacker timing it closely is
-  outside this design, as for the rest of the app's cryptography.
+- **Timing, where the Dart one is used.** In the Rust core (a computer, Android) libcrux is formally verified to
+  branch on no secret and read memory by none. Dart and JavaScript make no such promise, so in a browser and on an
+  iPhone the Dart one avoids branches on secrets where it can (the decapsulation check, its choice of secret) but a
+  local attacker timing it closely is outside this design, as for the rest of the app's cryptography there.
 
 ## Wire format
 
@@ -169,7 +174,10 @@ never sent one: its devices offer no ML-KEM key.
   carry it under a new scheme number.
 - **ML-KEM-768,** not 512 (smaller, the AES-128 level) or 1024 (the AES-256 level, 1,568-byte ciphertexts): what the
   rest of the field chose, and the level NIST recommends for general use.
-- **Our own implementation in Dart**, as `fast_gcm.dart` is, so it runs the same in the app on every platform and in
-  the browser, with no native library to ship. Checked byte for byte against Go's standard library and OpenSSL 3.6.
+- **libcrux in the Rust core, our own Dart beside it.** The Dart one was written first, as `fast_gcm.dart` is, so it
+  runs the same everywhere, the browser included; checked byte for byte against Go's standard library and OpenSSL 3.6.
+  Then (Matt, 2026-12-05: "write the dart implementation for native MLKEM") the work went to the core where it is
+  there: formally verified, constant time and a hundred times as quick, at about 115 KB of library. The Dart one stays
+  for a browser, an iPhone and a core from before, and as the reference the core is held to.
 - **Not yet:** circles (their key hand-out could carry ML-KEM the same way), a post-quantum identity signature
   (ML-DSA) for account keys, and the per-prekey reuse above.

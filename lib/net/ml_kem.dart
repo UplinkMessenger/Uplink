@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:pointycastle/export.dart';
 
 import 'crypto.dart';
+import 'ml_kem_native.dart';
 
 /// ML-KEM-768, the key encapsulation of NIST FIPS 203 (August 2024; the final standard, not round-3 Kyber), in
 /// pure Dart. It is the half of forward secrecy's one-off keys (lib/net/forward_secrecy.dart) that a quantum computer
@@ -30,8 +31,23 @@ import 'crypto.dart';
 /// out, and picks the real secret or the rejection one with a mask, not an if; nothing branches on a secret;
 /// Compress, where a division's timing gave keys away in other implementations (KyberSlash, 2023), multiplies and
 /// shifts instead. Reductions mod q are `%` by a constant.
+///
+/// So where the app's Rust core is there (a computer, Android), the work is done there instead ([usesNative];
+/// lib/net/ml_kem_native.dart): Cryspen's libcrux-ml-kem (native/p2p, src/mlkem.rs), formally verified, constant time,
+/// and quicker. The four functions below are the same either way, inputs, answers and errors; the Dart is the fallback
+/// (a browser, an iPhone, a core from before) and the reference the core is held to, byte for byte
+/// (test/ml_kem_native_test.dart). Seeds and messages come from [NetCrypto.randomBytes] either way.
 class MlKem768 {
   MlKem768._();
+
+  /// Whether this isolate does ML-KEM in the Rust core rather than in the Dart below: where the core is there with its
+  /// three functions (a core from before them has none), and [debugNative] lets it. Each isolate asks for itself; its
+  /// first ask opens the core there and looks the three up.
+  static bool get usesNative => debugNative && MlKemNative.available;
+
+  /// For tests: false has this isolate do ML-KEM in Dart even where the core is there, to hold one to the other. Per
+  /// isolate, as every static is: a worker isolate keeps its own, true.
+  static bool debugNative = true;
 
   /// Sizes, FIPS 203 table 3 for ML-KEM-768.
   static const int encapsulationKeyBytes = 1184;
@@ -43,6 +59,11 @@ class MlKem768 {
   /// ML-KEM.KeyGen_internal(d, z) with seed = d (32) || z (32): deterministic.
   static MlKemKeyPair keyPairFromSeed(Uint8List seed) {
     if (seed.length != seedBytes) throw ArgumentError('an ML-KEM-768 seed is $seedBytes bytes, not ${seed.length}');
+    if (usesNative) {
+      final ek = Uint8List(encapsulationKeyBytes), dk = Uint8List(decapsulationKeyBytes);
+      if (MlKemNative.keyPair(seed, ek, dk) == MlKemNative.ok) return MlKemKeyPair(ek, dk);
+      // Anything else is a bug the core caught: this key is made below instead.
+    }
     final d = Uint8List.sublistView(seed, 0, 32), z = Uint8List.sublistView(seed, 32, 64);
 
     // K-PKE.KeyGen(d), algorithm 13. (ρ, σ) = G(d || k), k as one byte: the domain separation FIPS 203 added to
@@ -89,6 +110,15 @@ class MlKem768 {
   static MlKemEncapsulation encapsulate(Uint8List encapsulationKey, {Uint8List? message}) {
     final ek = encapsulationKey;
     if (ek.length != encapsulationKeyBytes) throw ArgumentError('an ML-KEM-768 encapsulation key is $encapsulationKeyBytes bytes, not ${ek.length}');
+    if (usesNative) {
+      // The core makes the same checks (section 7.2's, in libcrux) before it encapsulates.
+      if (message != null && message.length != 32) throw ArgumentError('an ML-KEM message is 32 bytes, not ${message.length}');
+      final c = Uint8List(ciphertextBytes), k = Uint8List(sharedSecretBytes);
+      final answer = MlKemNative.encapsulate(ek, message ?? NetCrypto.randomBytes(32), c, k);
+      if (answer == MlKemNative.ok) return MlKemEncapsulation(c, k);
+      if (answer == MlKemNative.badKey) throw ArgumentError('not an ML-KEM-768 encapsulation key: a coefficient is not below q');
+      // Anything else is a bug the core caught: this one is done below instead.
+    }
     // The modulus check: ByteEncode12(ByteDecode12(ek)) == ek, which is every 12-bit value below q, since
     // ByteDecode12 reduces mod q and only a value of q or more would come back different. ek is public, so this
     // may stop at the first.
@@ -112,6 +142,14 @@ class MlKem768 {
     final dk = decapsulationKey, c = ciphertext;
     if (c.length != ciphertextBytes) throw ArgumentError('an ML-KEM-768 ciphertext is $ciphertextBytes bytes, not ${c.length}');
     if (dk.length != decapsulationKeyBytes) throw ArgumentError('an ML-KEM-768 decapsulation key is $decapsulationKeyBytes bytes, not ${dk.length}');
+    if (usesNative) {
+      // The core makes the same hash check (section 7.3's, in libcrux) every time, and rejects implicitly as below.
+      final k = Uint8List(sharedSecretBytes);
+      final answer = MlKemNative.decapsulate(dk, c, k);
+      if (answer == MlKemNative.ok) return k;
+      if (answer == MlKemNative.badKey) throw ArgumentError('not an ML-KEM-768 decapsulation key: its H(ek) is not its encapsulation key\'s');
+      // Anything else is a bug the core caught: this one is done below instead.
+    }
     final ek = Uint8List.sublistView(dk, _polysBytes, _hAt);
     final h = Uint8List.sublistView(dk, _hAt, _zAt);
     final z = Uint8List.sublistView(dk, _zAt, decapsulationKeyBytes);
