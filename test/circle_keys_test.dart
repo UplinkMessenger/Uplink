@@ -334,6 +334,76 @@ void main() {
       expect(NetCrypto.hex(mine.keys!.inboxKey), isNot(inbox));
     });
 
+    // B4 (Matt, 2026-12-05, of "Keys heal after a device is broken into": "Yes, B4 next").
+    test('an inbox is made anew each week: a copy of the device taken before gets no key made after, and a box sealed to the one before still opens for 38 days', () async {
+      var now = DateTime.utc(2026, 12, 5).millisecondsSinceEpoch;
+      const day = 24 * 3600 * 1000;
+      final store = MemoryFsStore();
+      final k = CircleKeys(secrets: store)..clock = () => now;
+      await k.load();
+      await k.flushed();
+      // Someone copies the device: its secrets as they are now.
+      final copied = MemoryFsStore();
+      await copied.write(CircleKeys.secretsName, (await store.read(CircleKeys.secretsName))!);
+      final thief = CircleKeys(secrets: copied)..clock = () => now;
+      await thief.load();
+      final before = await inboxOf(k, maya);
+      var renewed = 0;
+      k.renewed.listen((_) => renewed++);
+      now += 6 * day;
+      expect(k.renewInbox(), isFalse, reason: 'six days old');
+      now += day;
+      expect(k.renewInbox(), isTrue, reason: 'a week old');
+      await _settle(5);
+      expect(renewed, 1);
+      expect(NetCrypto.hex(k.inboxKey), isNot(NetCrypto.hex(before.key)));
+      expect(k.oldInboxes, 1);
+      expect(k.renewInbox(), isFalse, reason: 'just made');
+      // An admin who hadn't heard of the new one yet: the box to the one before still opens here (and for the copy).
+      final late = (await mine.keys!.rotate(c, KeysSigner(owner), [before]))!.single;
+      expect(k.take(c, maya.id, late), isTrue);
+      // Keys made once the new one is heard are boxed to it: the copy holds the one before only.
+      final next = (await mine.keys!.rotate(c, KeysSigner(owner), [await inboxOf(k, maya)]))!.single;
+      expect(thief.take(c, maya.id, next), isFalse, reason: 'the copy opens nothing boxed to the new inbox');
+      expect(k.take(c, maya.id, next), isTrue);
+      expect(k.current(c.seed)!.epoch, 2);
+      // Kept across a start, the one before with it.
+      await k.flushed();
+      final again = CircleKeys(secrets: store)..clock = () => now;
+      await again.load();
+      expect(NetCrypto.hex(again.inboxKey), NetCrypto.hex(k.inboxKey));
+      expect(again.inboxMade, k.inboxMade);
+      expect(again.oldInboxes, 1);
+      // 38 days after it was put away (and a new one made in each week between), the one before is let go.
+      for (var w = 0; w < 6; w++) {
+        now += 7 * day;
+        expect(again.renewInbox(), isTrue);
+      }
+      expect(again.oldInboxes, 6, reason: '42 days on: the first put away is gone');
+      final tooLate = (await mine.keys!.rotate(c, KeysSigner(owner), [before]))!.single;
+      expect(again.take(c, maya.id, tooLate), isFalse);
+    });
+
+    test('a new inbox is to be kept by the relay at once, whenever the last was; one kept by a build from before is counted from now', () async {
+      var now = DateTime.utc(2026, 12, 5).millisecondsSinceEpoch;
+      final k = CircleKeys(secrets: MemoryFsStore())..clock = () => now;
+      await k.load();
+      k.keptInbox(c.seed);
+      expect(k.keepInboxNow(c.seed), isFalse);
+      now += 7 * 24 * 3600 * 1000;
+      k.keptInbox(c.seed);
+      now += 60000;
+      expect(k.renewInbox(), isTrue);
+      expect(k.keepInboxNow(c.seed), isTrue, reason: 'kept today, but before the new one');
+      // A build from before kept no time with its inbox: it isn't made anew the day the device updates.
+      final old = MemoryFsStore();
+      await old.write(CircleKeys.secretsName, jsonEncode({'d': 'a' * 32, 'i': NetCrypto.hex(NetKeys.generate().scalar), 'c': {}}));
+      final updated = CircleKeys(secrets: old)..clock = () => now;
+      await updated.load();
+      expect(updated.inboxMade, now);
+      expect(updated.renewInbox(), isFalse);
+    });
+
     test('many members: the boxes go in several messages, each with the header', () async {
       final inboxes = [for (var i = 0; i < CircleKeys.boxesPerMessage + 5; i++) CircleInbox(id: NetCrypto.hex(NetCrypto.randomBytes(16)), device: NetCrypto.hex(NetCrypto.randomBytes(16)), key: NetKeys.generate().public)];
       final said = (await mine.keys!.rotate(c, KeysSigner(owner), inboxes))!;
@@ -618,6 +688,22 @@ void main() {
       expect(mine.keys!.newest(c.seed)!.epoch, 2);
       expect(mine.keys!.split(c.seed), isFalse);
       expect(hers.keys!.current(c.seed)!.epoch, 2);
+    });
+
+    test('a new inbox is said in the circle\'s room at once, and the next key is boxed to it', () async {
+      final room = mine.roomOf(c)!;
+      final was = NetCrypto.hex(room.inboxes.values.firstWhere((i) => i.id == maya.id).key);
+      expect(was, NetCrypto.hex(hers.keys!.inboxKey));
+      final now = DateTime.now().add(const Duration(days: 8)).millisecondsSinceEpoch;
+      hers.keys!.clock = () => now;
+      expect(hers.keys!.renewInbox(), isTrue);
+      final fresh = NetCrypto.hex(hers.keys!.inboxKey);
+      await _until(() => NetCrypto.hex(room.inboxes.values.firstWhere((i) => i.id == maya.id).key) == fresh);
+      expect(NetCrypto.hex(room.inboxes.values.firstWhere((i) => i.id == maya.id).key), fresh);
+      expect(room.inboxes.values.where((i) => i.id == maya.id), hasLength(1), reason: 'in the place of the one before');
+      expect(await mine.removeMember(mine.bySeed(c.seed)!, sam.id), isTrue);
+      await _until(() => hers.keys!.current(c.seed) != null);
+      expect(hers.keys!.current(c.seed)!.epoch, 1);
     });
 
     test('inboxes: no more than eight kept for one id', () async {

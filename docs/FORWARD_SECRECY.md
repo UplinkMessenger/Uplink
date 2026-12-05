@@ -287,7 +287,19 @@ epoch key they've held, so earlier messages still open.
 - Every member's device has a random inbox key pair for circle keys. It is kept in the secret store and isn't made
   from the recovery words. The device announces it in each circle's room as `ik`, signed by its identity, with
   `idOf(key) == from`.
-- The inbox is said to be kept by the relay at most once a day per circle. Otherwise it is said live, so the room's
+- **A new inbox every week** (`CircleKeys.renewInbox`, `inboxRenewEvery`; Matt, 2026-12-05, "Yes, B4 next"). Whoever
+  copies a device holds its inbox, so every key a circle makes afterwards would be boxed to them too, for as long as
+  the device keeps that inbox. Until 2026-12-05 that meant until it signed out. Now a device makes a new inbox once
+  the one it holds is 7 days old. It checks as circles start (before any room is joined) and every 6 hours, and says
+  the new inbox in every circle's room at once, to be kept by the relay whenever it last was. Members keep inboxes by
+  `id:device`, so the new one takes the old one's place, and a key made after they hear it is boxed only to the new
+  one. The inbox put away is kept for 38 days (`inboxKeepFor`: as long as a prekey, the relay's month of a room and a
+  week's margin), so a box sealed to it by an admin who hadn't heard yet, or kept by the relay, still opens. A box is
+  tried with the inbox held first, then those put away, newest first. An inbox kept by a build from before has no
+  time with it and is counted from the update, so devices don't all make a new one the same day. Signing out drops
+  every inbox. Nothing changes on the wire, so builds from before seal to whatever inbox they last heard, which is
+  kept long enough.
+- The inbox is said to be kept by the relay at most once a day per circle, and again as soon as it is new. Otherwise it is said live, so the room's
   300 kept packets don't fill with inboxes. At most 8 inboxes are kept for one id.
 - A device that knows of a newer epoch than it holds a key for asks with `k?`, its inbox and `ke` (the newest epoch it
   holds). It learns of newer epochs from kept `rk` and `kb` messages, from a packet it can't open, or from a header
@@ -370,8 +382,11 @@ epoch key they've held, so earlier messages still open.
   own, which friends then seal to, and nothing heals. Since 2026-12-05 the account's other devices warn of a device
   that offers them prekeys and isn't on the account's list (see "A device that isn't on your list"). Only a new
   identity shuts such a device out.
-- **Circles don't heal after a device is copied.** A device's circle inbox is kept until it signs out, and a new key
-  is made only when someone is put out, so a copy of a member's device reads every key the circle makes after it too.
+- **Circles heal only partly after a device is copied.** A copy holds every key the circle had, and the device's
+  inbox as it was then. A new inbox is made each week (see "Inboxes"), so a key made after the members hear the new
+  one is closed to the copy. But a new key is made only when someone is put out, so until then the copy reads
+  everything under the key it holds. And someone who uses the copied identity to say an inbox of their own is handed
+  keys like any device of the member's.
 - **Circles are not forward secret.** Members keep every epoch key they held, and a stolen member's device opens
   every epoch it held. Rotation is about people put out, not about time.
 - **Leaving a circle doesn't change its key.** Leaving can't be told apart from going offline, and anyone who keeps

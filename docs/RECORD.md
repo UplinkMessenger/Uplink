@@ -33,6 +33,13 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **A circle inbox made anew each week** (not yet released, 2026-12-05). Matt, of the gap "Keys heal after a device is
+  broken into": "Yes, B4 next". Whoever copies a device holds its circle inbox, and every key a circle made after was
+  boxed to it too, until the device signed out. A device now makes a new inbox once its own is 7 days old. It checks
+  as circles start and every 6 hours, and says the new inbox in every circle's room at once, where it takes the old
+  one's place, so keys made after are boxed to it alone. The old one is kept 38 days for boxes still on their way.
+  Nothing changes on the wire. lib/circles/circle_keys.dart (renewInbox), lib/circles/circles.dart;
+  test/circle_keys_test.dart; docs/FORWARD_SECRECY.md ("Inboxes").
 - **The relay reached again** (0.13.19, 2026-12-05). Matt: "No users are online in the community and sending messages
   to it or to others on the platform are always saying the following error", then "no phones can connect either".
   dart:io's WebSocket hands the app's connection factory (installed since 0.13.15 to hide a device's address) a

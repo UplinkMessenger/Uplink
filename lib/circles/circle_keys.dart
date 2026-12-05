@@ -46,6 +46,7 @@ class CircleKeys {
   /// Ready at once, kept in memory: for a test.
   factory CircleKeys.fresh({String? device}) => CircleKeys(secrets: MemoryFsStore(), device: device)
     .._inbox = NetKeys.generate()
+    .._inboxMade = DateTime.now().millisecondsSinceEpoch
     .._loaded = true;
 
   /// The app's own, set by Circles as it starts; HangoutRoom seals a circle space's chat with it.
@@ -68,8 +69,31 @@ class CircleKeys {
   /// Which of its identity's devices this is (HubCarrier.device): boxes are sealed per device.
   String device;
 
-  /// This device's key pair for boxes: new keys are sealed to its public half.
+  /// This device's key pair for boxes: new keys are sealed to its public half. A new one every [inboxRenewEvery]
+  /// ([renewInbox]), said in every circle's room.
   late NetKeys _inbox;
+
+  /// When [_inbox] was made (ms, by [clock]).
+  int _inboxMade = 0;
+
+  /// The inboxes this device had before [_inbox], each with when it was put away (ms): a box sealed to one before its
+  /// members heard of the new one (an admin who hadn't yet, a box the relay kept) still opens, for [inboxKeepFor].
+  final List<({NetKeys keys, int retired})> _oldInboxes = [];
+
+  /// How often a device makes a new inbox (Matt, 2026-12-05, of "Keys heal after a device is broken into": "Yes, B4
+  /// next"). Someone who copied a device holds its inbox, so every key a circle makes afterwards is boxed to them too,
+  /// for as long as the device keeps it: until now, until it signed out. Once its members have heard the new one, keys
+  /// made after are boxed to that, which the copy doesn't hold.
+  static const inboxRenewEvery = Duration(days: 7);
+
+  /// How long an inbox put away is kept, to open boxes still on their way to it: as long as forward secrecy keeps a
+  /// prekey (ForwardSecrecy.keepFor), the relay's month of a room and a week of margin.
+  static const inboxKeepFor = Duration(days: 38);
+
+  /// Told each time this device makes a new inbox: every circle's room says it ([Circles]).
+  final _renewed = StreamController<void>.broadcast();
+  Stream<void> get renewed => _renewed.stream;
+
   bool _loaded = false;
   bool get loaded => _loaded;
 
@@ -136,6 +160,13 @@ class CircleKeys {
       final j = jsonDecode(kept) as Map;
       if (j['d'] is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(j['d'] as String)) device = j['d'] as String;
       if (j['i'] is String && (j['i'] as String).length == 64) inbox = NetKeys.fromScalar(NetCrypto.unhex(j['i'] as String));
+      // Kept by a build from before inboxes were renewed: counted from now, so devices that update don't all make a new
+      // one at once.
+      _inboxMade = j['im'] is int ? j['im'] as int : clock();
+      _oldInboxes.clear();
+      for (final o in (j['io'] as List? ?? const [])) {
+        if (o is Map && o['s'] is String && (o['s'] as String).length == 64 && o['r'] is int) _oldInboxes.add((keys: NetKeys.fromScalar(NetCrypto.unhex(o['s'] as String)), retired: o['r'] as int));
+      }
       for (final e in ((j['c'] as Map?) ?? const {}).entries) {
         final seed = '${e.key}', v = e.value;
         if (v is! Map) continue;
@@ -151,8 +182,9 @@ class CircleKeys {
     }
     final made = inbox == null;
     _inbox = inbox ?? NetKeys.generate();
+    if (made) _inboxMade = clock();
     _loaded = true;
-    if (made) await _save();
+    if (made || _dropOldInboxes()) await _save();
   }
 
   /// Keeps everything, as [load] reads it; writes go one after another.
@@ -160,6 +192,8 @@ class CircleKeys {
     final text = jsonEncode({
       'd': device,
       'i': NetCrypto.hex(_inbox.scalar),
+      'im': _inboxMade,
+      'io': [for (final o in _oldInboxes) {'s': NetCrypto.hex(o.keys.scalar), 'r': o.retired}],
       'c': {
         for (final seed in {..._epochs.keys, ..._keys.keys})
           seed: {
@@ -268,16 +302,50 @@ class CircleKeys {
     return _trusted(seed).any((h) => h.epoch == n.epoch && h.commit != n.commit);
   }
 
-  /// Whether this device should say its inbox in [seed]'s circle's room to be kept: not in the last day.
+  /// Whether this device should say its inbox in [seed]'s circle's room to be kept: not in the last day, or not since
+  /// it made the one it has.
   bool keepInboxNow(String seed) {
     final last = _keptInbox[seed];
-    return last == null || DateTime.now().millisecondsSinceEpoch - last > const Duration(days: 1).inMilliseconds;
+    return last == null || last < _inboxMade || clock() - last > const Duration(days: 1).inMilliseconds;
   }
 
   /// This device said its inbox in [seed]'s circle's room to be kept, now.
   void keptInbox(String seed) {
-    _keptInbox[seed] = DateTime.now().millisecondsSinceEpoch;
+    _keptInbox[seed] = clock();
     unawaited(_save());
+  }
+
+  /// When this device's inbox was made (ms), for a test.
+  int get inboxMade => _inboxMade;
+
+  /// The inboxes put away and still kept, for a test.
+  int get oldInboxes => _oldInboxes.length;
+
+  /// Makes a new inbox where the one held is [inboxRenewEvery] old (or made, by its clock, more than a day ahead), the
+  /// old one kept for [inboxKeepFor] to open boxes on their way to it; lets go of those past it. True where a new one
+  /// was made: it is to be said in every circle's room ([renewed]).
+  bool renewInbox() {
+    if (!_loaded) return false;
+    final now = clock();
+    final due = now - _inboxMade >= inboxRenewEvery.inMilliseconds || _inboxMade > now + const Duration(days: 1).inMilliseconds;
+    final dropped = _dropOldInboxes();
+    if (!due) {
+      if (dropped) unawaited(_save());
+      return false;
+    }
+    _oldInboxes.add((keys: _inbox, retired: now));
+    _inbox = NetKeys.generate();
+    _inboxMade = now;
+    unawaited(_save());
+    _renewed.add(null);
+    return true;
+  }
+
+  /// Lets go of the inboxes put away more than [inboxKeepFor] ago; true where any went.
+  bool _dropOldInboxes() {
+    final now = clock(), before = _oldInboxes.length;
+    _oldInboxes.removeWhere((o) => now - o.retired >= inboxKeepFor.inMilliseconds);
+    return _oldInboxes.length != before;
   }
 
   /// A packet of [seed]'s circle came under a key this device lacks: its room asks.
@@ -299,7 +367,9 @@ class CircleKeys {
     _keptInbox.clear();
     _hinted.clear();
     _learned.clear();
+    _oldInboxes.clear();
     _inbox = NetKeys.generate();
+    _inboxMade = clock();
     await _save();
   }
 
@@ -424,17 +494,23 @@ class CircleKeys {
     if (!(_keys[c.seed]?.containsKey(h.name) ?? false)) {
       for (final b in (said['x'] is List ? said['x'] as List : const [])) {
         if (b is! Map || b['i'] != me || b['d'] != device || b['o'] is! String || b['s'] is! String) continue;
-        try {
-          final shared = NetCrypto.agree(_inbox, NetCrypto.unhex(b['o'] as String));
-          if (shared == null) continue;
-          final k = NetCrypto.hkdf(salt: c.key, ikm: shared, info: _boxInfo(c.seed, h, me, device));
-          final key = NetCrypto.open(k, base64Decode(b['s'] as String));
-          // Only the key the header's signer committed to: nobody else's.
-          if (key == null || key.length != 32 || commitOf(c.seed, h.epoch, key) != h.commit) continue;
-          (_keys[c.seed] ??= {})[h.name] = key;
-          took = changed = true;
-          break;
-        } catch (_) {}
+        // The inbox held, then those put away and still kept, newest first: sealed by a member who hadn't yet heard of
+        // the new one, or kept by the relay from before it.
+        final now = clock();
+        for (final inbox in [_inbox, for (final o in _oldInboxes.reversed) if (now - o.retired < inboxKeepFor.inMilliseconds) o.keys]) {
+          try {
+            final shared = NetCrypto.agree(inbox, NetCrypto.unhex(b['o'] as String));
+            if (shared == null) continue;
+            final k = NetCrypto.hkdf(salt: c.key, ikm: shared, info: _boxInfo(c.seed, h, me, device));
+            final key = NetCrypto.open(k, base64Decode(b['s'] as String));
+            // Only the key the header's signer committed to: nobody else's.
+            if (key == null || key.length != 32 || commitOf(c.seed, h.epoch, key) != h.commit) continue;
+            (_keys[c.seed] ??= {})[h.name] = key;
+            took = changed = true;
+            break;
+          } catch (_) {}
+        }
+        if (took) break;
       }
     }
     if (changed) unawaited(_save());
