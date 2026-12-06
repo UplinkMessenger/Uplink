@@ -2366,5 +2366,11 @@
   "w604e45af": "Agrandir",
   "w0ff87f71": "Niveau inférieur",
   "w2c54a718": "Utiliser le relais le plus rapide",
-  "w93f634f6": "Passe tout seul au relais d'Uplink le plus proche. En choisir un désactive cette option."
+  "w93f634f6": "Passe tout seul au relais d'Uplink le plus proche. En choisir un désactive cette option.",
+  "wa2c36744": "{size}, jusqu’à {rate}/s",
+  "w922f1f3c": "Relais du cercle — {count}",
+  "w444c9c5a": "{host} a proposé un relais pour le cercle : {limits}",
+  "w11d703c9": "Le relais d’un membre",
+  "wba7384cc": "Le relais de {host}",
+  "we4fba2d2": "Retirer le relais"
 }

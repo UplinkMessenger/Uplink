@@ -2366,5 +2366,11 @@
   "w604e45af": "Maximieren",
   "w0ff87f71": "Wiederherstellen",
   "w2c54a718": "Schnellstes Relay verwenden",
-  "w93f634f6": "Wechselt von selbst zum nächstgelegenen Relay von Uplink. Wer eines auswählt, schaltet das aus."
+  "w93f634f6": "Wechselt von selbst zum nächstgelegenen Relay von Uplink. Wer eines auswählt, schaltet das aus.",
+  "wa2c36744": "{size}, bis zu {rate}/s",
+  "w922f1f3c": "Kreis-Relays — {count}",
+  "w444c9c5a": "{host} hat ein Kreis-Relay angeboten: {limits}",
+  "w11d703c9": "Relay eines Mitglieds",
+  "wba7384cc": "Relay von {host}",
+  "we4fba2d2": "Relay zurückziehen"
 }

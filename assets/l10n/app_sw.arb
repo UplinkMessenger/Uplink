@@ -2366,5 +2366,11 @@
   "w604e45af": "Panua",
   "w0ff87f71": "Rejesha",
   "w2c54a718": "Tumia seva ya kupitisha yenye kasi zaidi",
-  "w93f634f6": "Huhamia yenyewe kwenye seva ya kupitisha ya Uplink iliyo karibu zaidi. Kuchagua moja huzima hili."
+  "w93f634f6": "Huhamia yenyewe kwenye seva ya kupitisha ya Uplink iliyo karibu zaidi. Kuchagua moja huzima hili.",
+  "wa2c36744": "{size}, hadi {rate}/s",
+  "w922f1f3c": "Seva za kupitisha za duara — {count}",
+  "w444c9c5a": "{host} ametoa seva ya kupitisha kwa duara: {limits}",
+  "w11d703c9": "Seva ya kupitisha ya mwanachama",
+  "wba7384cc": "Seva ya kupitisha ya {host}",
+  "we4fba2d2": "Ondoa seva ya kupitisha"
 }

@@ -2366,5 +2366,11 @@
   "w604e45af": "Ekranı kapla",
   "w0ff87f71": "Önceki boyut",
   "w2c54a718": "En hızlı aktarma sunucusunu kullan",
-  "w93f634f6": "Kendiliğinden Uplink'in en yakın aktarma sunucusuna geçer. Birini seçmek bunu kapatır."
+  "w93f634f6": "Kendiliğinden Uplink'in en yakın aktarma sunucusuna geçer. Birini seçmek bunu kapatır.",
+  "wa2c36744": "{size}, en fazla {rate}/sn",
+  "w922f1f3c": "Çevre aktarma sunucuları — {count}",
+  "w444c9c5a": "{host} bir çevre aktarma sunucusu önerdi: {limits}",
+  "w11d703c9": "Bir üyenin aktarma sunucusu",
+  "wba7384cc": "{host} adlı kişinin aktarma sunucusu",
+  "we4fba2d2": "Aktarma sunucusunu geri çek"
 }

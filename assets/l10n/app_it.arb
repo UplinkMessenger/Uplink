@@ -2366,5 +2366,11 @@
   "w604e45af": "Ingrandisci",
   "w0ff87f71": "Ripristina",
   "w2c54a718": "Usa il relay più veloce",
-  "w93f634f6": "Passa da solo al relay di Uplink più vicino. Sceglierne uno lo disattiva."
+  "w93f634f6": "Passa da solo al relay di Uplink più vicino. Sceglierne uno lo disattiva.",
+  "wa2c36744": "{size}, fino a {rate}/s",
+  "w922f1f3c": "Relay della cerchia — {count}",
+  "w444c9c5a": "{host} ha offerto un relay per la cerchia: {limits}",
+  "w11d703c9": "Il relay di un membro",
+  "wba7384cc": "Il relay di {host}",
+  "we4fba2d2": "Ritira il relay"
 }
