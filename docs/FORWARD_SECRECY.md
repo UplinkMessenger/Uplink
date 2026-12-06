@@ -9,7 +9,8 @@ works with one account on several devices and with builds from before it.
 > handed to it, asks for one it lacks, and opens and seals under a circle's newest key. `CircleKeys.makes` (making a
 > new key at a ban or kick) since 0.13.13 (2026-12-04): banning or kicking someone gives the circle a new key they
 > aren't handed. The gaps for chat and calls (step 2 of "Switching it on") were closed on 2026-11-28. Files spaces
-> under epochs are the step left. See "Switching it on" below. A device using the account that isn't on its list is
+> under epochs, the step left, are built behind a third switch, `CircleKeys.files`, off (2026-12-06). See "Switching it
+> on" below. A device using the account that isn't on its list is
 > warned of since 2026-12-05 (see "A device that isn't on your list").
 
 Code: `lib/net/forward_secrecy.dart` (friends and an account's own devices), `lib/circles/circle_keys.dart` (circles),
@@ -226,7 +227,8 @@ undone for a circle. So, in steps:
    Tested in `test/circle_keys_test.dart` (the tests after "GMFB-26, step 2").
 3. **Switch `makes` on** once nearly every device has updated past step 1 (Matt's call: it is the moment older builds
    stop reading a circle that bans someone). Done in 0.13.13 (2026-12-04; Matt: "switch on next release").
-4. **Files spaces** under epochs.
+4. **Files spaces** under epochs (D10, 2026-12-06): built, behind `CircleKeys.files`, which ships **off**. See
+   "Files spaces" below.
 
 ### Epochs
 
@@ -390,6 +392,38 @@ key they held. Builds from before `enabled` stop reading the circle until they u
 `test/circle_keys_test.dart` ("the owner renews the key with a press"), `test/circle_settings_test.dart` ("renew this
 circle's key", right to left in ar, fa, he and ur).
 
+### Files spaces
+
+Matt, 2026-12-06, of the gap "Keys heal after a device is broken into" (D10, "Start any remaining work now"). A Files
+space's log holds an entry for each file, sealed, and each file's own key (32 random bytes, with the eight bytes of its
+nonces) and its small picture travel in that entry; the file's chunks are sealed under its own key (lib/net/file_seal.dart).
+So whoever opens the entries opens the files. Until now the entries were sealed with the space's files key alone, made
+from the seed, which someone put out still holds.
+
+- **Writing** (`FilesStore._sealEntry`): in a circle's Files space with `CircleKeys.files` on, an entry (an add, a
+  rename, a move, a removal, a roster) is sealed like the space's chat, under the circle's newest key held, for the
+  purpose `files`, from the space's files key (`CircleKeys.seal`). A circle with no key yet, or the switch off: the old
+  way. Where a newer key is known than this device holds, nothing is sealed under an older one: it asks for the key and
+  the write waits as for a relay away ("Waiting for keys…"), then goes by itself.
+- **Reading** (`FilesStore._openEntry`), on every build with this, switch on or off: under whichever of the circle's
+  keys the entry names, old ones too, or the old way. Members keep every epoch key they held, and are handed all of
+  them when they ask, from the first after the newest they hold (unless they were kicked and came back), so files
+  from before a new key stay readable, thumbnails with them. A device that was boxed a new key before it ever asked
+  holds that one and not the ones before it, and reads the entries under those only once it is handed them. An entry under a key this device doesn't hold, where the circle's signed manifest names a newer
+  key than it holds, stops the reading there (`FilesSpace.waitingForKey`): the list kept is shown, and the log is read on
+  from that entry once the key comes (`CircleKeys.taken`). An entry under a key no signed manifest names is skipped as
+  one that doesn't open, so nobody who holds the seed can stop every device's list with one.
+- **Not changed:** the relay's room and token for the files are still made from the seed, so someone put out still
+  reaches the log and the sealed chunks, sees how many files and how big, and can download what they can't open. What
+  they can't do is open an entry written after a key they weren't handed, so they learn neither the names nor the keys of
+  files added after. Writing is judged by the roster, as before. Chat files (a file sent in a space's chat) carry their
+  key in the chat message, already under the epoch key. A space not in a circle, a blend's, and your own drive are as
+  before.
+
+**Why it ships off:** a build from before this can't open an entry under an epoch's key, so it would see none of the
+files added after a circle's first key. Switching it on is Matt's call, once nearly every device runs a build that reads
+them. Tests: `test/files_space_test.dart`, "in a circle, under its keys".
+
 ### Mixed versions in circles
 
 - A build from before keeps sealing with the seed's keys. Newer builds open what it sends until the circle's key first
@@ -458,8 +492,8 @@ circle's key", right to left in ar, fa, he and ur).
 - **A banned member can still see the circle's traffic:** who is in its rooms, and when and how much is said. They can
   also come back openly under a new identity through the link, if they still have it. Members see them join, and
   can ban them again. Links themselves can't be revoked yet.
-- **Not covered in a circle:** files in its Files spaces. Spaces that aren't in a circle are also not covered. For
-  these, the seed is still the key. (Its voice spaces' call signalling is covered since 2026-11-28; call audio and video
+- **Not covered in a circle:** files in its Files spaces while `CircleKeys.files` is off (as it ships; see "Files
+  spaces"). Spaces that aren't in a circle are also not covered. For these, the seed is still the key. (Its voice spaces' call signalling is covered since 2026-11-28; call audio and video
   were already sealed per call by WebRTC.)
 - **The 2 minutes after a change:** someone put out can still write under the old key in that window, to devices that
   learned of the change within it.
@@ -577,7 +611,7 @@ saves passed-on packets from bouncing back. The app works without it.
 - One-time prekeys (per-message deletion on the receiving side), or a ratchet per pair of devices. Both would shorten
   the 38-day window for a stolen device. The multi-device hand-off would need to change for either one.
 - Rotating a circle's seed and links, so a banned member can't come back through an old link.
-- Epochs for circle Files spaces, and for browser guests.
+- Epochs for circle Files spaces are built but switched off (`CircleKeys.files`). None for browser guests.
 - Scheduled circle rotation is built but switched off (`CircleKeys.renews`); calls with no messages in a space don't
   count as talk for it.
 - A way to see, in Settings, which friends' devices get forward-secret messages.

@@ -73,6 +73,15 @@ class CircleKeys {
   /// circle where anything is said gets one within a week. Matt's call to switch on.
   static bool renews = false;
 
+  /// Whether this device seals what it writes to a circle's Files space's log under the circle's newest key, as its
+  /// chat is (D10, Matt, 2026-12-06, of "Keys heal after a device is broken into"; step 4 of docs/FORWARD_SECRECY.md's
+  /// "Switching it on"). Each file's own key and its small picture travel in its log entry, so someone put out, who
+  /// still holds the seed, can't open the entries written after and so neither the files added after. Every build
+  /// with this opens entries either way, under any key of the circle it holds, old ones too, so files from before
+  /// stay readable. Off: builds from before this can't open an entry under an epoch's key and would not see files
+  /// added after it, so it is staged as [makes] was. Matt's call to switch on.
+  static bool files = false;
+
   final FsStore _secrets;
 
   /// Which of its identity's devices this is (HubCarrier.device): boxes are sealed per device.

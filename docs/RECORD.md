@@ -33,6 +33,17 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **A circle's Files spaces under its keys, built and switched off** (not yet released, 2026-12-06). Matt, of the gap
+  "Keys heal after a device is broken into", D10 ("Start any remaining work now"). Each file's own key and its small
+  picture travel in its log entry; with `CircleKeys.files` on, a circle's Files space seals those entries under the
+  circle's newest key (purpose `files`), so someone put out, who still holds the seed, can't open what is added after.
+  Every build with this reads entries under any of the circle's keys, old ones too, or the old way, so files from
+  before a new key stay readable; a device told of a newer key than it holds reads the log no further until the key
+  comes, and writes nothing meanwhile ("Waiting for keys…"); an entry under a key no signed manifest names is skipped,
+  so nobody can stop the list with one. Ships off because builds from before can't open such entries: Matt's call to
+  switch on. lib/circles/circle_keys.dart (`files`), lib/files/files_store.dart (_sealEntry, _openEntry,
+  FilesSpace.waitingForKey); tests in files_space_test ("in a circle, under its keys"); docs/FORWARD_SECRECY.md ("Files
+  spaces").
 - **Renew this circle's key** (not yet released, 2026-12-06). Matt, of the gap "Keys heal after a device is broken
   into", B6 ("Start any remaining work now"). A circle's owner and admins have it on the circle's Overview: pressed, a
   new key is made at once and handed sealed to every member's device that may have it, so a copy of an old key (a
