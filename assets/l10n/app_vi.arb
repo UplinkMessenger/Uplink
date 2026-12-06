@@ -2366,5 +2366,11 @@
   "w604e45af": "Phóng to",
   "w0ff87f71": "Khôi phục",
   "w2c54a718": "Dùng máy chủ chuyển tiếp nhanh nhất",
-  "w93f634f6": "Tự chuyển sang máy chủ chuyển tiếp gần nhất của Uplink. Chọn một máy chủ sẽ tắt tùy chọn này."
+  "w93f634f6": "Tự chuyển sang máy chủ chuyển tiếp gần nhất của Uplink. Chọn một máy chủ sẽ tắt tùy chọn này.",
+  "wa2c36744": "{size}, tối đa {rate}/giây",
+  "w922f1f3c": "Máy chủ chuyển tiếp của vòng kết nối — {count}",
+  "w444c9c5a": "{host} đã đề nghị một máy chủ chuyển tiếp cho vòng kết nối: {limits}",
+  "w11d703c9": "Máy chủ chuyển tiếp của một thành viên",
+  "wba7384cc": "Máy chủ chuyển tiếp của {host}",
+  "we4fba2d2": "Rút máy chủ chuyển tiếp"
 }

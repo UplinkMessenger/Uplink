@@ -2366,5 +2366,11 @@
   "w604e45af": "Maximizar",
   "w0ff87f71": "Restaurar",
   "w2c54a718": "Usar o servidor de retransmissão mais rápido",
-  "w93f634f6": "Muda sozinho para o servidor de retransmissão do Uplink mais próximo. Escolher um desativa isto."
+  "w93f634f6": "Muda sozinho para o servidor de retransmissão do Uplink mais próximo. Escolher um desativa isto.",
+  "wa2c36744": "{size}, até {rate}/s",
+  "w922f1f3c": "Retransmissões do círculo — {count}",
+  "w444c9c5a": "{host} ofereceu uma retransmissão para o círculo: {limits}",
+  "w11d703c9": "A retransmissão de um membro",
+  "wba7384cc": "A retransmissão de {host}",
+  "we4fba2d2": "Retirar retransmissão"
 }

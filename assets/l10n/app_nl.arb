@@ -2366,5 +2366,11 @@
   "w604e45af": "Maximaliseren",
   "w0ff87f71": "Vorig formaat",
   "w2c54a718": "Snelste relay gebruiken",
-  "w93f634f6": "Gaat vanzelf naar de dichtstbijzijnde relay van Uplink. Kies je er zelf een, dan gaat dit uit."
+  "w93f634f6": "Gaat vanzelf naar de dichtstbijzijnde relay van Uplink. Kies je er zelf een, dan gaat dit uit.",
+  "wa2c36744": "{size}, tot {rate}/s",
+  "w922f1f3c": "Kringrelays — {count}",
+  "w444c9c5a": "{host} heeft een kringrelay aangeboden: {limits}",
+  "w11d703c9": "Relay van een lid",
+  "wba7384cc": "Relay van {host}",
+  "we4fba2d2": "Relay intrekken"
 }
