@@ -187,6 +187,15 @@ Future<void> main(List<String> a) async {
       ka.choices[RelayHost.onKey] = 'on';
       ka.secrets[RelayHost.passKey] = 'set in Uplink';
 
+      // Uplink Relay opened for the first time, never having run it, with Uplink home: it hands nothing over.
+      await window.startIfOn();
+      expect(File('${d.path}/handover.json').existsSync(), isFalse, reason: 'a side that never ran it would reset the other\'s choices');
+
+      // Uplink has run it before (its name kept).
+      await app.setOn(true);
+      await app.shutdown();
+      expect(ka.choices[RelayHost.idKey], isNotEmpty);
+
       // Moved to the window while Uplink was closed: it starts with no phrase.
       await window.handover!.setHome(RelaySide.window);
       await window.setOn(true);

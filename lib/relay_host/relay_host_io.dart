@@ -27,8 +27,13 @@ import 'hosting.dart';
 import 'lan_door.dart';
 
 /// This device's relay host (lib/relay_host/relay_host.dart): one where the device can host one (the Mac, Windows,
-/// Linux, Android), none on an iPhone.
-RelayHosting? makeRelayHost() => RelayHost.canHost ? RelayHost() : null;
+/// Linux, Android), none on an iPhone. On a computer it shares its relay with Uplink Relay (apps/relay), which may run
+/// it instead where the person chose (lib/relay_host/handover.dart); a phone has no Uplink Relay.
+RelayHosting? makeRelayHost() {
+  if (!RelayHost.canHost) return null;
+  if (PlatformInfo.isAndroid) return RelayHost();
+  return RelayHost(handover: RelayHandover(folder: RelayHost.defaultFolder, side: RelaySide.app));
+}
 
 /// A relay hosted from the app (docs/OPEN_NETWORK.md, section 5; Matt, 2026-11-22: "i'd like everyone to be able to host
 /// a relay from their client"): the same hub satellite.im runs (relay/lib/hub.dart), in the app.
@@ -361,8 +366,10 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
           _write(givenKey, '${await seat.homeAt()}');
           await _stop();
         } else if (_starting == null) {
+          // Only after a move the person made, and only from a side that has run it: a side that never has holds no
+          // choices of the relay's, and would reset the other's (found running Uplink Relay the first time).
           final at = '${await seat.homeAt()}';
-          if (_read(givenKey) != at) {
+          if (at != '0' && _read(idKey).isNotEmpty && _read(givenKey) != at) {
             if (!_passRead) await _readPass();
             await seat.give(_movedChoices(), _pass);
             _write(givenKey, at);

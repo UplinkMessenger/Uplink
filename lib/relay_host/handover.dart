@@ -72,15 +72,10 @@ class RelayHandover {
   static const lockName = 'run.lock', runnerName = 'runner.json', homeName = 'home.json', handedName = 'handover.json';
 
   Directory? _dir;
-  bool _dirRead = false;
 
-  Future<Directory?> _folder() async {
-    if (!_dirRead) {
-      _dir = await folder();
-      _dirRead = true;
-    }
-    return _dir;
-  }
+  /// The folder, asked until there is one (Uplink knows its own only once it has opened), then kept: a lock is let go
+  /// in the folder it was taken in.
+  Future<Directory?> _folder() async => _dir ??= await folder();
 
   Future<File?> _file(String name) async {
     final d = await _folder();
