@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/relay_host/handover.dart';
 import 'package:ghost_messaging/relay_host/hosting.dart';
 import 'package:ghost_messaging/relay_host/relay_host_io.dart';
+import 'package:ghost_messaging/relay_host/relay_stats.dart';
 
 import 'support/host_support.dart';
 
@@ -174,6 +175,47 @@ Future<void> main(List<String> a) async {
       await waitFor(() => app.state == HostState.up, 'Uplink took it back by itself');
       expect(app.handedAway, isFalse);
       expect(app.relayId, name);
+    });
+
+    test('moved from Uplink\'s Settings › Host Relay › Uplink Relay and back; the window lists the circles Uplink named', () async {
+      final d = folder();
+      final ka = Kept(), kw = Kept();
+      final app = makeHost(ka, folder: d, handover: seat(d, RelaySide.app));
+      final window = makeHost(kw, folder: d, handover: seat(d, RelaySide.window));
+      addTearDown(app.shutdown);
+      addTearDown(window.shutdown);
+      expect([app.mayHandOver, window.mayHandOver], [true, false], reason: 'only Uplink offers the move');
+
+      await app.setOn(true);
+      expect(app.state, HostState.up);
+      final name = app.relayId!;
+      app.chooseCircle('a' * 64, true, name: 'Book Club');
+      // The screens give every circle; only the chosen one is left for the window, and only once as they redraw.
+      final circles = [
+        HostCircle(room: 'a' * 64, name: 'Book Club', members: 12, owner: 'Maya', rooms: {'a' * 64, 'b' * 64}),
+        HostCircle(room: 'c' * 64, name: 'Not offered', members: 3, owner: 'Sam'),
+      ];
+      app.noteCircles(circles);
+      app.noteCircles(circles);
+      await waitFor(() => File('${d.path}/circles.json').existsSync(), 'the circles named in the relay\'s folder');
+      expect(window.notedCircles(), isEmpty, reason: 'its folder not known yet: never waited for as it draws');
+      await waitFor(() => window.notedCircles().isNotEmpty, 'read once its folder is known');
+      final listed = window.notedCircles().single;
+      expect([listed.room, listed.name, listed.members, listed.owner, listed.rooms], ['a' * 64, 'Book Club', 12, 'Maya', {'a' * 64, 'b' * 64}]);
+
+      // Run it in Uplink Relay: Uplink hands over and stops at once, and Uplink Relay, opened, starts it.
+      await app.runIn(uplinkRelay: true);
+      expect(app.state, HostState.off);
+      expect(app.handedAway, isTrue);
+      await window.setOn(true);
+      expect(window.state, HostState.up);
+      expect(window.relayId, name);
+
+      // Run it in Uplink instead, from Uplink: the window lets it go at its next look, and Uplink takes it.
+      await app.runIn(uplinkRelay: false);
+      await waitFor(() => window.state == HostState.off, 'Uplink Relay let it go');
+      await waitFor(() => app.state == HostState.up, 'Uplink took it back');
+      expect(app.handedAway, isFalse);
     });
 
     test('a side that wasn\'t running it hands its choices over once, and the runner starts again with them', () async {

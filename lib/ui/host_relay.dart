@@ -20,6 +20,7 @@ import 'circles/new_circle.dart' show circlePeople;
 import 'common.dart';
 import 'relay_host_section.dart';
 import 'remote_relay_ui.dart';
+import 'uplink_relay_section.dart';
 
 /// Settings › Host Relay (docs/CIRCLE_RELAYS.md, section 1; Matt, 2026-12-06: "a new section in the settings called
 /// "Host Relay" for this with a good UI to follow all traffic configure circles etc"): in place of Settings › Routes ›
@@ -29,7 +30,7 @@ import 'remote_relay_ui.dart';
 List<Widget> hostRelayPage(BuildContext context, Object? _) {
   final host = Net.instance.relayHost;
   if (host == null) return const [];
-  return [HostRelayPane(host: host), const RemoteRelaysSection()];
+  return [HostRelayPane(host: host), if (UplinkRelaySection.shownFor(host)) UplinkRelaySection(host: host), const RemoteRelaysSection()];
 }
 
 /// Settings' line under Host Relay: off, not set up, or how it stands.
@@ -96,6 +97,7 @@ class _HostRelayPaneState extends State<HostRelayPane> {
         final circles = widget.circles();
         // Which rooms are each chosen circle's, so the relay keeps their data under its share: only members know.
         host.circleRooms({for (final c in circles) if (host.circlesChosen.contains(c.room)) c.room: c.rooms});
+        if (host is SharedWithUplinkRelay && (host as SharedWithUplinkRelay).mayHandOver) (host as SharedWithUplinkRelay).noteCircles(circles);
         if (!host.setUp || _again) {
           return HostRelayWizard(
             key: const ValueKey('host-wizard'),

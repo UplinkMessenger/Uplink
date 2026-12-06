@@ -88,6 +88,9 @@ class HeadlessRelay extends ManagedRelay {
   String? _waitingSaid;
 
   /// The relay's name, once it has started once.
+  /// What the official relay this one dialled passes over the link is answered by (the tests ask it directly).
+  Future<Map<String, Object?>> Function(Map request)? get overLink => _fed?.manage.whole;
+
   String? get relayId => _fed?.id ?? (prefs.read(idKey).length == 32 ? prefs.read(idKey) : null);
   bool get running => _hub != null;
   String get via => prefs.read(viaKey).isNotEmpty ? prefs.read(viaKey) : (_via ?? defaultVia);
@@ -196,6 +199,9 @@ class HeadlessRelay extends ManagedRelay {
       _traffic = traffic;
       if (prefs.read(idKey) != fed.id) prefs.write(idKey, fed.id);
       final server = _server ??= ManageServer(dir: relayDir, keys: _relayKeys(), relay: this, now: _now);
+      // What a paired device asks through the official relay this one dialled comes over its link (stage 3,
+      // relay/lib/manage_link.dart) and is answered here.
+      fed.manage.whole = (m) => server.handle(m.cast<String, Object?>());
       final link = linkOf?.call(fed);
       if (link != null) {
         _overLink = ManageOverLink(link, server)..start();
@@ -203,7 +209,6 @@ class HeadlessRelay extends ManagedRelay {
       _log(paused
           ? 'Relay ${fed.id} paused: linked to $via for its paired devices, carrying nothing.'
           : 'Relay ${fed.id} running, linked to $via${limits == null ? ' (no limits.json: the small limits Uplink starts with)' : ''}.');
-      if (link == null) _log('Managing from another device needs the link to the official relays (stage 3); not in this build.');
     } catch (e) {
       await _stop();
       _log('The relay couldn\'t start: ${'$e'.split('\n').first}');

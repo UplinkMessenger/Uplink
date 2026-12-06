@@ -257,6 +257,20 @@ void main() {
       expect(relay.paused, isTrue);
     });
 
+    test('the app\'s own signer (its key kept by the phone) pairs and reads the dashboard; the link\'s door hands each request whole', () async {
+      final (relay, _) = await start();
+      final device = NetKeys.generate();
+      final code = await PairingSlot(relayDir).open();
+      Future<Map<String, Object?>> ask(String op, [Map<String, Object?> body = const {}]) async {
+        final r = await ManageRequest.makeSigned((m) async => NetCrypto.sign(device, m), id: device.id, publicKey: device.public, relay: relay.relayId!, op: op, body: body);
+        return relay.overLink!(r);
+      }
+      expect((await ask(ManageOp.pair, {'code': code, 'name': 'Uplink'}))['ok'], isTrue);
+      final stats = await ask(ManageOp.stats);
+      expect([stats['ok'], (stats['body'] as Map)['state']], [true, 'up']);
+      expect(ManageAnswer.check(stats, relay: relay.relayId!, nonce: '${stats['n']}'), isNull, reason: 'signed by the relay');
+    });
+
     test('waits while Uplink on the same computer runs it, and takes it once moved here', () async {
       final app = RelayHandover(folder: () async => relayDir, side: RelaySide.app);
       await app.setHome(RelaySide.app);

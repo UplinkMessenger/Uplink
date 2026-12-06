@@ -2559,5 +2559,19 @@
   "w38f7bea5": "No hay sitio en los servidores de Uplink ahora",
   "w39639ac5": "Aún sin conectar",
   "w1eea6813": "{n} h",
-  "w3853b798": "{state} · {size} guardados para todos"
+  "w3853b798": "{state} · {size} guardados para todos",
+  "w70facfc1": "Mantiene el servidor de retransmisión en marcha con Uplink cerrado, desde la barra de menús. La misma clave, carpeta y opciones: tus círculos no notan nada.",
+  "wc23b1fa0": "Uplink Relay aún no está disponible para este ordenador. En un ordenador que se queda encendido, usa el programa de servidor.",
+  "wbe0c974b": "Sigue funcionando con Uplink cerrado.",
+  "w8ae9470c": "Uplink lo recupera al instante.",
+  "w36571e11": "Uplink lo entrega y Uplink Relay se abre en la barra de menús.",
+  "w497cc0ea": "Lo ejecuta Uplink Relay",
+  "wa02d5b63": "Abrir Uplink Relay",
+  "wfd3bc741": "Ejecutarlo en Uplink",
+  "w80c6b472": "Ejecutarlo en Uplink Relay",
+  "wb5ed8b73": "Descargar Uplink Relay",
+  "w46750c7e": "En un servidor",
+  "w72cd6a90": "Para un Mac con Apple silicon. Arrástralo a Aplicaciones y vuelve aquí para pasarle el servidor de retransmisión.",
+  "w1b7376a5": "Linux o un Mac sin pantalla, también detrás de un router doméstico: el programa de servidor, vinculado desde aquí.",
+  "w2aa69f09": "Uplink Relay"
 }

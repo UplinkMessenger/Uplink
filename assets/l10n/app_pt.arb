@@ -2559,5 +2559,19 @@
   "w38f7bea5": "Sem espaço nas retransmissões do Uplink agora",
   "w39639ac5": "Ainda não conectado",
   "w1eea6813": "{n} h",
-  "w3853b798": "{state} · {size} guardados para todos"
+  "w3853b798": "{state} · {size} guardados para todos",
+  "w70facfc1": "Mantém a retransmissão a funcionar com o Uplink fechado, a partir da barra de menus. A mesma chave, pasta e escolhas: os seus círculos não notam nada.",
+  "wc23b1fa0": "O Uplink Relay ainda não está disponível para este computador. Num computador que fica ligado, execute antes o programa de servidor.",
+  "wbe0c974b": "Continua a funcionar com o Uplink fechado.",
+  "w8ae9470c": "O Uplink retoma-a de imediato.",
+  "w36571e11": "O Uplink entrega-a e o Uplink Relay abre na barra de menus.",
+  "w497cc0ea": "O Uplink Relay executa-a",
+  "wa02d5b63": "Abrir o Uplink Relay",
+  "wfd3bc741": "Executá-la no Uplink",
+  "w80c6b472": "Executá-la no Uplink Relay",
+  "wb5ed8b73": "Transferir o Uplink Relay",
+  "w46750c7e": "Num servidor",
+  "w72cd6a90": "Para um Mac com Apple silicon. Arraste-o para Aplicações e volte aqui para lhe passar a retransmissão.",
+  "w1b7376a5": "Linux ou um Mac sem ecrã, também atrás de um router doméstico: o programa de servidor, emparelhado a partir daqui.",
+  "w2aa69f09": "Uplink Relay"
 }

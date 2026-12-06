@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../net/net.dart';
 import 'hosting.dart';
+import 'hub_manage_link.dart' if (dart.library.js_interop) 'hub_manage_link_web.dart';
 import 'limits.dart';
 import 'relay_stats.dart';
 
@@ -24,7 +25,10 @@ abstract class RelayManageLink {
   /// Asks [relay] `manage {op, body}` and returns its answer: `get-limits` (`{"limits":{…}}`), `set-limits`
   /// (`{"limits":{…}}` given; `{}` or `{"problem":"…"}` back), `stats` ([RemoteRelay.readAnswer]), `pause`, `resume`.
   /// A relay that can't be reached is thrown as a [RelayManageError].
-  Future<Map<String, Object?>> manage(String relay, String op, [Map<String, Object?> body = const {}]);
+  ///
+  /// [via]: the official relay [relay] dialled, where its pairing link said (RelayPairing.viaOf); the one relay with its
+  /// link, so the request goes there.
+  Future<Map<String, Object?>> manage(String relay, String op, [Map<String, Object?> body = const {}, String via = '']);
 }
 
 class RelayManageError implements Exception {
@@ -37,9 +41,12 @@ class RelayManageError implements Exception {
 /// A relay paired with this device: its name and what it is called.
 @immutable
 class PairedRelay {
-  const PairedRelay({required this.relay, required this.label});
+  const PairedRelay({required this.relay, required this.label, this.via = ''});
   final String relay, label;
-  Map<String, Object?> toJson() => {'relay': relay, 'label': label};
+
+  /// The official relay it dialled, as its pairing link said; empty where it said none.
+  final String via;
+  Map<String, Object?> toJson() => {'relay': relay, 'label': label, if (via.isNotEmpty) 'via': via};
 }
 
 /// The relays on other devices this one manages, kept with the app's choices (`relay_remote`).
@@ -58,14 +65,14 @@ class RemoteRelays extends ChangeNotifier {
   final String Function(String key) _read;
   final void Function(String key, String value) _write;
 
-  /// What carries the requests: stage 6's, where this build has it.
-  RelayManageLink? link;
+  /// What carries the requests (lib/relay_host/hub_manage_link.dart): through the official relay the relay dialled.
+  RelayManageLink? link = makeManageLink();
 
   List<PairedRelay> get all {
     try {
       return [
         for (final j in jsonDecode(_read(key)) as List)
-          if (j is Map && j['relay'] is String && j['label'] is String) PairedRelay(relay: j['relay'] as String, label: j['label'] as String),
+          if (j is Map && j['relay'] is String && j['label'] is String) PairedRelay(relay: j['relay'] as String, label: j['label'] as String, via: j['via'] is String ? j['via'] as String : ''),
       ];
     } catch (_) {
       return const [];
@@ -80,7 +87,7 @@ class RemoteRelays extends ChangeNotifier {
     if (l == null) return noLink;
     try {
       final p = await l.pair(typed);
-      _write(key, jsonEncode([for (final r in all) if (r.relay != p.relay) r.toJson(), PairedRelay(relay: p.relay, label: p.label).toJson()]));
+      _write(key, jsonEncode([for (final r in all) if (r.relay != p.relay) r.toJson(), PairedRelay(relay: p.relay, label: p.label, via: pairingVia(typed) ?? '').toJson()]));
       notifyListeners();
       return null;
     } on RelayManageError catch (e) {
@@ -135,7 +142,7 @@ class RemoteRelay extends ChangeNotifier implements ManagedRelay {
   Future<Map<String, Object?>> _ask(String op, [Map<String, Object?> body = const {}]) {
     final l = link;
     if (l == null) throw const RelayManageError(noLink);
-    return l.manage(paired.relay, op, body);
+    return l.manage(paired.relay, op, body, paired.via);
   }
 
   /// Asks it how it stands.

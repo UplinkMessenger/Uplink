@@ -2559,5 +2559,19 @@
   "w38f7bea5": "Uplink 的中继服务器现在没有空间",
   "w39639ac5": "尚未连接",
   "w1eea6813": "{n} 小时",
-  "w3853b798": "{state} · 为所有人保存了 {size}"
+  "w3853b798": "{state} · 为所有人保存了 {size}",
+  "w70facfc1": "Uplink 关闭时也在菜单栏中保持中继服务器运行。密钥、文件夹和设置都不变：你的圈子不会察觉任何变化。",
+  "wc23b1fa0": "Uplink Relay 尚未推出此电脑版本。请在一直开着的电脑上改用服务器程序。",
+  "wbe0c974b": "Uplink 关闭后它仍在运行。",
+  "w8ae9470c": "Uplink 会立即收回。",
+  "w36571e11": "Uplink 交出中继，Uplink Relay 在菜单栏中打开。",
+  "w497cc0ea": "由 Uplink Relay 运行",
+  "wa02d5b63": "打开 Uplink Relay",
+  "wfd3bc741": "改为在 Uplink 中运行",
+  "w80c6b472": "在 Uplink Relay 中运行",
+  "wb5ed8b73": "下载 Uplink Relay",
+  "w46750c7e": "在服务器上",
+  "w72cd6a90": "适用于搭载 Apple 芯片的 Mac。将它拖到“应用程序”，然后回到这里把中继移过去。",
+  "w1b7376a5": "没有屏幕的 Linux 或 Mac，在家用路由器后面也可以：服务器程序，从这里配对。",
+  "w2aa69f09": "Uplink Relay"
 }

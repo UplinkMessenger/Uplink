@@ -13,7 +13,7 @@ flutter test
 ## Where it sits
 
 `apps/relay/` is a Flutter app of its own, with its own pubspec, depending on the app (`ghost_messaging`) and the relay
-(`relay/`) by path. It runs the same `RelayHost` Uplink does (lib/relay_host/relay_host_io.dart), and will show the same
+(`relay/`) by path. It runs the same `RelayHost` Uplink does (lib/relay_host/relay_host_io.dart), and shows the same
 Host Relay wizard and dashboard, from the same code rather than a copy.
 
 The cost: depending on the whole app brings the app's plugins (WebRTC, media_kit and the rest) and its 34 MB of assets
@@ -46,13 +46,26 @@ Pausing in the window lets the lock go but keeps the window as home, so Uplink d
 - One copy at a time: `app.lock` in its own folder; a second copy asks the first to open its window and ends.
 - Not sandboxed on the Mac, as Uplink is not: it shares Uplink's folder. `LSUIElement`: no Dock icon.
 
-## Where stage 1's wizard and dashboard go
+## The wizard and the dashboard
 
-lib/ui/relay_window.dart, `RelayHome.body`: today the relay's own controls and an empty "Set up and dashboard" section
-(`host-relay-slot`). Once stage 1 is merged, replace that section with its wizard until the relay is set up here and its
-dashboard after, each given `shell.host` (a `RelayHosting`, the same object Settings › Host Relay is given in Uplink).
-The window already has what the Settings kit needs: Glacier's theme with the app's stylesheets (loaded from
-`packages/ghost_messaging/assets/css/`) and `installSettingsStyles`, and the app's fonts under their own names.
+lib/ui/relay_window.dart, `RelayHome.body`: the relay's own controls, then Settings › Host Relay's wizard until the
+relay is set up and its dashboard after (`HostRelayPane`, given `shell.host`), from the same code as Uplink's. While
+Uplink runs it, the window says its set-up is in Uplink. The window has no account, so it knows no circle by name:
+Uplink leaves the chosen circles, named, in the relay's folder (`circles.json`, `RelayHost.noteCircles`) as its own
+Settings › Host Relay draws, and the window lists those (`notedCircles`).
+
+## Moving it from Uplink
+
+Settings › Host Relay › Uplink Relay in Uplink on a Mac (lib/ui/uplink_relay_section.dart): Download Uplink Relay
+where it isn't in Applications; Run it in Uplink Relay where it is (Uplink sets `home.json`, hands over and stops,
+then opens Uplink Relay, which takes it); and Run it in Uplink instead while Uplink Relay has it.
+
+## Building it for people
+
+`node tool/release-relay-apps.mjs` builds the Mac's disk image (signed, notarised and stapled) and the server program
+for a Mac and for Linux x64 and arm64 into build/relay-apps/; `--publish` puts them beside the app's downloads on the
+box, served at satellite.im/uplink-relay-mac.dmg and so on once `node tool/deploy-site.mjs --caddy` has named them.
+The site offers them from its header and satellite.im/docs/host-relay/.
 
 ## Windows and Linux
 
@@ -117,7 +130,7 @@ the device can resume it.
 stream of frames heard and a way to send one. Stage 3's link makes one from the federation link's own frames: hand on
 every `{"t":"manage","h":…,"m":{…}}` the official relay sends down it, and send back the `{"t":"manage-said","h":…,
 "m":{…}}` that `ManageOverLink` answers with (`h` is the official relay's own handle for the asking device, given
-back as it came). bin/uplink_relay.dart passes no `linkOf` until stage 3 is merged; that's the one line to add.
+back as it came). bin/uplink_relay.dart passes none: the federation's own link answers the official relay's `manage` frames through `ManageDoor.whole`, handed to the same `ManageServer`.
 
 The official relay's side, which needs a relay deploy: an app's `{"dir":"relay-manage","relay":<id>,"m":{…}}` sent
 down the link of the hosted relay named, as `manage` with a handle, and the `manage-said` that comes back returned

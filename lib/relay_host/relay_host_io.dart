@@ -95,7 +95,7 @@ RelayHosting? makeRelayHost() {
 ///   between rooms' history, Files spaces' files and DMs held for people away, each kept on the chosen drive (`held/`,
 ///   `files/`); every connection, Files and hops pass through the host's caps ([Traffic]), counted for the month in
 ///   `usage.json`; no new file is taken within 5% of a full drive. Its counts every [lookEvery] are [stats].
-class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing {
+class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, SharedWithUplinkRelay {
   RelayHost({
     String Function(String key)? read,
     void Function(String key, String value)? write,
@@ -176,6 +176,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing {
   final RelayHandover? handover;
 
   /// The other side runs it now, as the person chose ([handover]): not a problem, so not [HostState.failed].
+  @override
   bool get handedAway => _handedAway;
   bool _handedAway = false;
 
@@ -436,8 +437,13 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing {
   @override
   Future<void> startIfOn() async {
     if (handover != null) await lookAtHandover();
-    await _loadLimits();
-    if (on) await _start();
+    // Started, the limits are read as it starts; never held up by them, so a slow folder holds up no route (the second
+    // review, 2026-11-23).
+    if (on) {
+      await _start();
+    } else {
+      await _loadLimits();
+    }
   }
 
   /// Where the person moved the relay to the other side and this one isn't running it, hands this side's choices over,
@@ -1100,6 +1106,75 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing {
     final dir = await _folder();
     _limits = dir != null ? readRelayLimits(dir) : HostLimits.decode(_read(limitsKey));
     notifyListeners();
+  }
+
+  // --- Uplink Relay ---------------------------------------------------------------------------------------------------
+
+  @override
+  bool get mayHandOver => handover != null && handover!.side == RelaySide.app && !phone;
+
+  @override
+  Future<void> runIn({required bool uplinkRelay}) async {
+    final seat = handover;
+    if (seat == null) return;
+    await seat.setHome(uplinkRelay ? seat.side.other : seat.side);
+    await lookAtHandover();
+    notifyListeners();
+  }
+
+  /// The folder, once known: [noteCircles] and [notedCircles] are called as the screens draw, so never wait for it.
+  Directory? _known;
+  String _noted = '';
+
+  @override
+  void noteCircles(List<HostCircle> circles) {
+    final chosen = [
+      for (final c in circles)
+        if (circlesChosen.contains(c.room)) {'room': c.room, 'name': c.name, 'members': c.members, 'owner': c.owner, 'mine': c.mine, 'rooms': c.rooms.toList()..sort()},
+    ];
+    final text = jsonEncode({'v': 1, 'circles': chosen});
+    if (text == _noted) return;
+    _noted = text;
+    unawaited(() async {
+      final dir = _known ??= await _folder();
+      if (dir == null) return;
+      try {
+        await dir.create(recursive: true);
+        final f = File('${dir.path}/circles.json');
+        await File('${f.path}.new').writeAsString(text, flush: true);
+        await File('${f.path}.new').rename(f.path);
+      } catch (_) {}
+    }());
+  }
+
+  @override
+  List<HostCircle> notedCircles() {
+    final dir = _known;
+    if (dir == null) {
+      unawaited(_folder().then((d) {
+        if (d != null && _known == null) {
+          _known = d;
+          notifyListeners();
+        }
+      }));
+      return const [];
+    }
+    try {
+      final j = jsonDecode(File('${dir.path}/circles.json').readAsStringSync()) as Map;
+      return [
+        for (final c in (j['circles'] as List).cast<Map>())
+          HostCircle(
+            room: '${c['room']}',
+            name: '${c['name'] ?? ''}',
+            members: (c['members'] as num?)?.toInt() ?? 0,
+            owner: '${c['owner'] ?? ''}',
+            mine: c['mine'] == true,
+            rooms: {for (final r in (c['rooms'] as List? ?? const [])) '$r'},
+          ),
+      ];
+    } catch (_) {
+      return const [];
+    }
   }
 
   @override

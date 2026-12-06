@@ -4,6 +4,7 @@ import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart';
 import 'package:ghost_messaging/kit/settings_type.dart';
 import 'package:ghost_messaging/relay_host/words.dart' show viaWords;
+import 'package:ghost_messaging/ui/host_relay.dart' show HostRelayPane;
 import 'package:glacier/glacier.dart';
 
 import '../shell/relay_shell.dart';
@@ -32,8 +33,7 @@ class RelayApp extends StatelessWidget {
   }
 }
 
-/// The window's one page. Until stage 1 is merged it says where the relay is and does what the menu bar does, with a
-/// place kept for the Host Relay wizard and dashboard ([RelayHome.body]; apps/relay/README.md says how they go in).
+/// The window's one page: where the relay is, what the menu bar does, and the Host Relay wizard and dashboard.
 class RelayHome extends StatelessWidget {
   const RelayHome({super.key, required this.shell});
 
@@ -77,8 +77,8 @@ class RelayHome extends StatelessWidget {
     );
   }
 
-  /// What goes under the status: today the relay's controls; once stage 1 is merged, its wizard until the relay is
-  /// set up here and its dashboard after, each given [RelayShell.host] (a RelayHosting, as Settings › Host Relay is).
+  /// What goes under the status: the relay's controls, then its wizard until it is set up and its dashboard after, each
+  /// given [RelayShell.host] (a RelayHosting, as Settings › Host Relay is).
   List<Widget> body(BuildContext context) {
     final s = shell.state;
     final busy = s == ShellState.starting;
@@ -100,12 +100,18 @@ class RelayHome extends StatelessWidget {
           if (s == ShellState.running && shell.host.lanUrls.isNotEmpty) SettingRowBox(child: Text('On this network: ${shell.host.lanUrls.join(', ')}', style: pageText(context.tokens, context.tokens.fontSize('sm'), mono: true))),
         ],
       ),
-      const PaneSection(
-        key: ValueKey('host-relay-slot'),
-        title: 'Set up and dashboard',
-        description: Text('The Host Relay wizard and dashboard from Uplink\'s Settings go here: storage, traffic, circles, and what it carries.'),
-        children: [],
-      ),
+      // Stage 1's wizard until the relay is set up and its dashboard after, as Settings › Host Relay shows them in Uplink,
+      // given this window's relay. Its circles are the ones Uplink left named in the relay's folder (circles.json): this
+      // window has no account. While Uplink runs it, its dashboard is Uplink's.
+      if (shell.here || s == ShellState.nowhere)
+        HostRelayPane(key: const ValueKey('host-relay-slot'), host: shell.host, circles: shell.host.notedCircles)
+      else
+        const PaneSection(
+          key: ValueKey('host-relay-slot'),
+          title: 'Set up and dashboard',
+          description: Text('While Uplink runs it, its set-up and dashboard are in Uplink, under Settings › Host Relay.'),
+          children: [],
+        ),
     ];
   }
 }

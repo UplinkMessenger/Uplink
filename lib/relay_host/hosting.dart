@@ -94,6 +94,28 @@ abstract class ManagedRelay implements Listenable {
   void circleRooms(Map<String, Set<String>> byCircle);
 }
 
+/// The relay on this computer, which Uplink Relay (apps/relay) runs instead where the person chooses, with Uplink closed
+/// (lib/relay_host/handover.dart; Matt, 2026-12-06: "make it available to run from in the app via the Relay section in
+/// the settings").
+abstract class SharedWithUplinkRelay {
+  /// Whether this side may hand it over at all: a computer's Uplink, never a phone's.
+  bool get mayHandOver;
+
+  /// Uplink Relay runs it now, as the person chose.
+  bool get handedAway;
+
+  /// Moves it to Uplink Relay ([uplinkRelay]) or back to Uplink: the same key, folder and choices, so its circles notice
+  /// nothing. This side hands over and stops, or takes it back, at once.
+  Future<void> runIn({required bool uplinkRelay});
+
+  /// Leaves the circles it is offered to, named, in its folder (`circles.json`), for Uplink Relay's window, which has no
+  /// account and knows no circle by name. Only the chosen ones, and only what the dashboard shows of them.
+  void noteCircles(List<HostCircle> circles);
+
+  /// What [noteCircles] left, as Uplink Relay's window lists them.
+  List<HostCircle> notedCircles();
+}
+
 abstract class RelayHosting implements ManagedRelay {
   /// The person's choice: host it or not. Kept with the app's choices (`relay_host_on`); off unless switched on.
   @override

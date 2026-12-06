@@ -2559,5 +2559,19 @@
   "w38f7bea5": "Gerade kein Platz auf den Relays von Uplink",
   "w39639ac5": "Noch nicht verbunden",
   "w1eea6813": "{n} Std.",
-  "w3853b798": "{state} · {size} für alle aufbewahrt"
+  "w3853b798": "{state} · {size} für alle aufbewahrt",
+  "w70facfc1": "Hält das Relay bei geschlossenem Uplink über die Menüleiste am Laufen. Derselbe Schlüssel, Ordner und dieselben Einstellungen: Deine Kreise merken nichts.",
+  "wc23b1fa0": "Uplink Relay gibt es für diesen Computer noch nicht. Nutze auf einem Computer, der eingeschaltet bleibt, stattdessen das Serverprogramm.",
+  "wbe0c974b": "Es läuft weiter, auch wenn Uplink geschlossen ist.",
+  "w8ae9470c": "Uplink übernimmt es sofort wieder.",
+  "w36571e11": "Uplink übergibt es, und Uplink Relay öffnet sich in der Menüleiste.",
+  "w497cc0ea": "Uplink Relay betreibt es",
+  "wa02d5b63": "Uplink Relay öffnen",
+  "wfd3bc741": "Stattdessen in Uplink ausführen",
+  "w80c6b472": "In Uplink Relay ausführen",
+  "wb5ed8b73": "Uplink Relay laden",
+  "w46750c7e": "Auf einem Server",
+  "w72cd6a90": "Für einen Mac mit Apple Silicon. Zieh es in „Programme“ und komm dann hierher zurück, um das Relay dorthin zu verschieben.",
+  "w1b7376a5": "Linux oder ein Mac ohne Bildschirm, auch hinter einem Heimrouter: das Serverprogramm, von hier aus gekoppelt.",
+  "w2aa69f09": "Uplink Relay"
 }

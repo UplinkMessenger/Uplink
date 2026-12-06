@@ -2559,5 +2559,19 @@
   "w38f7bea5": "Nu geen ruimte op de relays van Uplink",
   "w39639ac5": "Nog niet verbonden",
   "w1eea6813": "{n} u",
-  "w3853b798": "{state} · {size} bewaard voor iedereen"
+  "w3853b798": "{state} · {size} bewaard voor iedereen",
+  "w70facfc1": "Houdt de relay draaiend als Uplink gesloten is, vanuit de menubalk. Dezelfde sleutel, map en keuzes: je kringen merken er niets van.",
+  "wc23b1fa0": "Uplink Relay is er nog niet voor deze computer. Draai op een computer die aan blijft in plaats daarvan het serverprogramma.",
+  "wbe0c974b": "Hij blijft draaien als Uplink gesloten is.",
+  "w8ae9470c": "Uplink neemt hem meteen terug.",
+  "w36571e11": "Uplink draagt hem over en Uplink Relay opent in de menubalk.",
+  "w497cc0ea": "Uplink Relay draait hem",
+  "wa02d5b63": "Uplink Relay openen",
+  "wfd3bc741": "In plaats daarvan in Uplink draaien",
+  "w80c6b472": "In Uplink Relay draaien",
+  "wb5ed8b73": "Uplink Relay downloaden",
+  "w46750c7e": "Op een server",
+  "w72cd6a90": "Voor een Mac met Apple silicon. Sleep hem naar Apps en kom dan hier terug om de relay erheen te verplaatsen.",
+  "w1b7376a5": "Linux of een Mac zonder scherm, ook achter een thuisrouter: het serverprogramma, hiervandaan gekoppeld.",
+  "w2aa69f09": "Uplink Relay"
 }

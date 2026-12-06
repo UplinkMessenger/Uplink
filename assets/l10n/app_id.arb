@@ -2559,5 +2559,19 @@
   "w38f7bea5": "Tidak ada ruang di relay Uplink saat ini",
   "w39639ac5": "Belum terhubung",
   "w1eea6813": "{n} j",
-  "w3853b798": "{state} · {size} disimpan untuk semua orang"
+  "w3853b798": "{state} · {size} disimpan untuk semua orang",
+  "w70facfc1": "Menjaga relay tetap berjalan saat Uplink ditutup, dari bilah menu. Kunci, folder, dan pilihan yang sama: lingkaran Anda tidak merasakan apa pun.",
+  "wc23b1fa0": "Uplink Relay belum tersedia untuk komputer ini. Di komputer yang selalu menyala, jalankan program server sebagai gantinya.",
+  "wbe0c974b": "Relay tetap berjalan saat Uplink ditutup.",
+  "w8ae9470c": "Uplink langsung mengambilnya kembali.",
+  "w36571e11": "Uplink menyerahkannya dan Uplink Relay terbuka di bilah menu.",
+  "w497cc0ea": "Uplink Relay menjalankannya",
+  "wa02d5b63": "Buka Uplink Relay",
+  "wfd3bc741": "Jalankan di Uplink saja",
+  "w80c6b472": "Jalankan di Uplink Relay",
+  "wb5ed8b73": "Unduh Uplink Relay",
+  "w46750c7e": "Di server",
+  "w72cd6a90": "Untuk Mac dengan Apple silicon. Seret ke Applications, lalu kembali ke sini untuk memindahkan relay ke sana.",
+  "w1b7376a5": "Linux atau Mac tanpa layar, di balik router rumah juga: program server, dipasangkan dari sini.",
+  "w2aa69f09": "Uplink Relay"
 }

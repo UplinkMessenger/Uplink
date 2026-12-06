@@ -2559,5 +2559,19 @@
   "w38f7bea5": "Pas de place sur les relais d'Uplink pour l'instant",
   "w39639ac5": "Pas encore relié",
   "w1eea6813": "{n} h",
-  "w3853b798": "{state} · {size} gardés pour tout le monde"
+  "w3853b798": "{state} · {size} gardés pour tout le monde",
+  "w70facfc1": "Garde le relais actif quand Uplink est fermé, depuis la barre des menus. Même clé, même dossier, mêmes choix : vos cercles ne remarquent rien.",
+  "wc23b1fa0": "Uplink Relay n'est pas encore disponible pour cet ordinateur. Sur un ordinateur qui reste allumé, lancez plutôt le programme serveur.",
+  "wbe0c974b": "Il continue de fonctionner quand Uplink est fermé.",
+  "w8ae9470c": "Uplink le reprend aussitôt.",
+  "w36571e11": "Uplink le transmet et Uplink Relay s'ouvre dans la barre des menus.",
+  "w497cc0ea": "Uplink Relay le fait tourner",
+  "wa02d5b63": "Ouvrir Uplink Relay",
+  "wfd3bc741": "Le faire tourner dans Uplink",
+  "w80c6b472": "Le faire tourner dans Uplink Relay",
+  "wb5ed8b73": "Télécharger Uplink Relay",
+  "w46750c7e": "Sur un serveur",
+  "w72cd6a90": "Pour un Mac avec puce Apple. Glissez-le dans Applications, puis revenez ici pour lui confier le relais.",
+  "w1b7376a5": "Linux ou un Mac sans écran, derrière une box aussi : le programme serveur, associé d'ici.",
+  "w2aa69f09": "Uplink Relay"
 }

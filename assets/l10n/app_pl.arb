@@ -2559,5 +2559,19 @@
   "w38f7bea5": "Brak miejsca na serwerach Uplink w tej chwili",
   "w39639ac5": "Jeszcze niepołączony",
   "w1eea6813": "{n} godz.",
-  "w3853b798": "{state} · {size} przechowywane dla wszystkich"
+  "w3853b798": "{state} · {size} przechowywane dla wszystkich",
+  "w70facfc1": "Utrzymuje działanie serwera przekaźnikowego przy zamkniętym Uplink, z paska menu. Ten sam klucz, folder i wybory: twoje kręgi niczego nie zauważą.",
+  "wc23b1fa0": "Uplink Relay nie jest jeszcze dostępny na ten komputer. Na komputerze, który pozostaje włączony, uruchom zamiast tego program serwera.",
+  "wbe0c974b": "Działa dalej przy zamkniętym Uplink.",
+  "w8ae9470c": "Uplink od razu go przejmuje z powrotem.",
+  "w36571e11": "Uplink go przekazuje, a Uplink Relay otwiera się na pasku menu.",
+  "w497cc0ea": "Uruchamia go Uplink Relay",
+  "wa02d5b63": "Otwórz Uplink Relay",
+  "wfd3bc741": "Uruchom go w Uplink",
+  "w80c6b472": "Uruchom go w Uplink Relay",
+  "wb5ed8b73": "Pobierz Uplink Relay",
+  "w46750c7e": "Na serwerze",
+  "w72cd6a90": "Na Maca z Apple silicon. Przeciągnij go do Aplikacji, a potem wróć tutaj, aby przenieść do niego serwer przekaźnikowy.",
+  "w1b7376a5": "Linux lub Mac bez ekranu, także za domowym routerem: program serwera, sparowany stąd.",
+  "w2aa69f09": "Uplink Relay"
 }

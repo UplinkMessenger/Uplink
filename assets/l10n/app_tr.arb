@@ -2559,5 +2559,19 @@
   "w38f7bea5": "Şu an Uplink'in sunucularında yer yok",
   "w39639ac5": "Henüz bağlanmadı",
   "w1eea6813": "{n} sa",
-  "w3853b798": "{state} · herkes için {size} saklanıyor"
+  "w3853b798": "{state} · herkes için {size} saklanıyor",
+  "w70facfc1": "Uplink kapalıyken aktarma sunucusunu menü çubuğundan çalışır halde tutar. Aynı anahtar, klasör ve seçimler: çevrelerin hiçbir şey fark etmez.",
+  "wc23b1fa0": "Uplink Relay bu bilgisayar için henüz çıkmadı. Açık kalan bir bilgisayarda bunun yerine sunucu programını çalıştır.",
+  "wbe0c974b": "Uplink kapalıyken de çalışmaya devam eder.",
+  "w8ae9470c": "Uplink onu hemen geri alır.",
+  "w36571e11": "Uplink onu devreder ve Uplink Relay menü çubuğunda açılır.",
+  "w497cc0ea": "Uplink Relay çalıştırıyor",
+  "wa02d5b63": "Uplink Relay'i aç",
+  "wfd3bc741": "Bunun yerine Uplink'te çalıştır",
+  "w80c6b472": "Uplink Relay'de çalıştır",
+  "wb5ed8b73": "Uplink Relay'i indir",
+  "w46750c7e": "Bir sunucuda",
+  "w72cd6a90": "Apple silikonlu Mac için. Uygulamalar'a sürükle, sonra aktarma sunucusunu ona taşımak için buraya dön.",
+  "w1b7376a5": "Ekransız Linux ya da Mac, ev yönlendiricisinin arkasında da: sunucu programı, buradan eşlenir.",
+  "w2aa69f09": "Uplink Relay"
 }

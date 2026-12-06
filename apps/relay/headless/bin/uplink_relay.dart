@@ -41,7 +41,8 @@ Future<void> main(List<String> argv) async {
     case 'pair':
       final relayName = _name(relayDir);
       if (relayName == null) return _fail('The relay hasn\'t run here yet: start it first (uplink-relay run, or the service).');
-      _showPairing(relayName, await PairingSlot(relayDir).open());
+      final prefs = await RelayPrefs.open(Directory(own));
+      _showPairing(relayName, await PairingSlot(relayDir).open(), via: prefs.read(HeadlessRelay.viaKey).isNotEmpty ? prefs.read(HeadlessRelay.viaKey) : HeadlessRelay.defaultVia);
     case 'managers':
       final all = await ManagersBook(relayDir).all();
       if (all.isEmpty) print('No device is paired. uplink-relay pair makes a code.');
@@ -92,7 +93,7 @@ Future<int> _run(Directory relayDir, Directory own, String? via) async {
   await relay.start();
   // Nobody paired yet: a code to pair with, in the log (journalctl -u uplink-relay, or the launchd log).
   final name = relay.relayId;
-  if (name != null && (await ManagersBook(relayDir).all()).isEmpty) _showPairing(name, await PairingSlot(relayDir).open());
+  if (name != null && (await ManagersBook(relayDir).all()).isEmpty) _showPairing(name, await PairingSlot(relayDir).open(), via: relay.via);
   final done = Completer<void>();
   for (final s in [ProcessSignal.sigint, if (!Platform.isWindows) ProcessSignal.sigterm]) {
     s.watch().listen((_) {
@@ -118,8 +119,8 @@ String? _name(Directory relayDir) {
   return m?.group(1);
 }
 
-void _showPairing(String relay, String code) {
-  final link = RelayPairing.link(relay, code);
+void _showPairing(String relay, String code, {String via = ''}) {
+  final link = RelayPairing.link(relay, code, via: via);
   print('');
   print('To manage this relay from Uplink on another device: Settings › Host Relay › Manage a relay on another device,');
   print('then scan this, or type the code. Good for 30 minutes and once; uplink-relay pair makes another.');

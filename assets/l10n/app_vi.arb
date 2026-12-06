@@ -2559,5 +2559,19 @@
   "w38f7bea5": "Hiện không còn chỗ trên các máy chủ của Uplink",
   "w39639ac5": "Chưa kết nối",
   "w1eea6813": "{n} giờ",
-  "w3853b798": "{state} · giữ {size} cho mọi người"
+  "w3853b798": "{state} · giữ {size} cho mọi người",
+  "w70facfc1": "Giữ máy chủ chuyển tiếp chạy khi Uplink đã đóng, từ thanh menu. Cùng khóa, thư mục và lựa chọn: các vòng kết nối của bạn không nhận ra gì.",
+  "wc23b1fa0": "Uplink Relay chưa có cho máy tính này. Trên một máy tính luôn bật, hãy chạy chương trình máy chủ thay thế.",
+  "wbe0c974b": "Nó vẫn chạy khi Uplink đã đóng.",
+  "w8ae9470c": "Uplink lấy lại ngay.",
+  "w36571e11": "Uplink chuyển giao và Uplink Relay mở trên thanh menu.",
+  "w497cc0ea": "Uplink Relay đang chạy nó",
+  "wa02d5b63": "Mở Uplink Relay",
+  "wfd3bc741": "Chạy trong Uplink thay thế",
+  "w80c6b472": "Chạy trong Uplink Relay",
+  "wb5ed8b73": "Tải Uplink Relay",
+  "w46750c7e": "Trên máy chủ",
+  "w72cd6a90": "Cho máy Mac dùng chip Apple. Kéo vào Ứng dụng, rồi quay lại đây để chuyển máy chủ chuyển tiếp sang đó.",
+  "w1b7376a5": "Linux hoặc Mac không có màn hình, kể cả sau bộ định tuyến gia đình: chương trình máy chủ, ghép đôi từ đây.",
+  "w2aa69f09": "Uplink Relay"
 }

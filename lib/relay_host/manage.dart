@@ -77,6 +77,23 @@ class ManageRequest {
     return m..['sig'] = _sign(keys, m);
   }
 
+  /// The same as [make], signed by [sign] (the app's signer, whose key may never leave the phone's keystore) for the
+  /// key [publicKey] named [id].
+  static Future<Map<String, Object?>> makeSigned(Future<List<int>> Function(List<int> message) sign, {required String id, required List<int> publicKey, required String relay, required String op, Map<String, Object?> body = const {}, DateTime? now, String? nonce}) async {
+    final m = <String, Object?>{
+      't': 'manage',
+      'v': 1,
+      'relay': relay,
+      'op': op,
+      'body': body,
+      'by': id,
+      'key': NetCrypto.hex(publicKey),
+      'at': (now ?? DateTime.now()).millisecondsSinceEpoch,
+      'n': nonce ?? _nonce(),
+    };
+    return m..['sig'] = base64Encode(await sign(canonicalBytes(m)));
+  }
+
   /// Null where [m] is a request to [relay], signed by the key it names whose name is `by`, made within [manageWindow]
   /// of [now]; else why not.
   static String? check(Map<String, Object?> m, {required String relay, required DateTime now}) {
@@ -143,8 +160,17 @@ abstract final class RelayPairing {
   /// [typed] as the code is compared: upper case, without dashes and spaces, O read as 0 and I and L as 1.
   static String normal(String typed) => typed.toUpperCase().replaceAll(RegExp(r'[\s-]'), '').replaceAll('O', '0').replaceAll(RegExp('[IL]'), '1');
 
-  /// What the app opens: `ghostmsg://relay-pair?r=<relay name>&c=<code>`.
-  static String link(String relay, String code) => 'ghostmsg://relay-pair?r=$relay&c=${normal(code)}';
+  /// What the app opens: `ghostmsg://relay-pair?r=<relay name>&c=<code>`, and `&v=<official relay>` where the relay
+  /// says which one it dialled ([viaOf]): the device's requests go there, the one relay that has its link.
+  static String link(String relay, String code, {String via = ''}) => 'ghostmsg://relay-pair?r=$relay&c=${normal(code)}${via.isEmpty ? '' : '&v=${Uri.encodeQueryComponent(via)}'}';
+
+  /// The official relay [link] says its relay dialled; null where it says none (a code typed with the relay's name).
+  static String? viaOf(String link) {
+    final u = Uri.tryParse(link.trim());
+    if (u == null || u.scheme != 'ghostmsg' || u.host != 'relay-pair') return null;
+    final v = u.queryParameters['v'] ?? '';
+    return RegExp(r'^wss?://[^\s]+$').hasMatch(v) ? v : null;
+  }
 
   /// The relay's name and the code in [link], or in `<relay name> <code>` as typed; null where it is neither.
   static (String relay, String code)? parse(String link) {
@@ -381,7 +407,8 @@ class ManageServer {
         final problem = await relay.setLimits(l.cast<String, Object?>());
         return problem == null ? _yes(request, {'limits': await relay.limits(), 'paused': relay.paused}) : _no(request, problem);
       case ManageOp.stats:
-        return _yes(request, {'stats': await relay.stats(), 'paused': relay.paused});
+        // As the dashboard reads a relay on this device: on, and up, unless paused (lib/relay_host/remote_relay.dart).
+        return _yes(request, {'stats': await relay.stats(), 'paused': relay.paused, 'on': !relay.paused, 'state': relay.paused ? 'off' : 'up', 'via': 'stays'});
       case ManageOp.pause:
         await relay.pause();
         return _yes(request, {'paused': relay.paused});

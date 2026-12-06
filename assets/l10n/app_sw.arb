@@ -2559,5 +2559,19 @@
   "w38f7bea5": "Hakuna nafasi kwenye seva za Uplink sasa",
   "w39639ac5": "Bado haijaunganishwa",
   "w1eea6813": "Saa {n}",
-  "w3853b798": "{state} · {size} zimehifadhiwa kwa kila mtu"
+  "w3853b798": "{state} · {size} zimehifadhiwa kwa kila mtu",
+  "w70facfc1": "Huendesha seva ya kupitisha Uplink ikiwa imefungwa, kutoka kwenye upau wa menyu. Ufunguo, folda na chaguo zilezile: maduara yako hayataona tofauti.",
+  "wc23b1fa0": "Uplink Relay bado haipatikani kwa kompyuta hii. Kwenye kompyuta inayobaki imewashwa, endesha programu ya seva badala yake.",
+  "wbe0c974b": "Inaendelea kufanya kazi Uplink ikiwa imefungwa.",
+  "w8ae9470c": "Uplink inairudisha mara moja.",
+  "w36571e11": "Uplink inaikabidhi na Uplink Relay inafunguka kwenye upau wa menyu.",
+  "w497cc0ea": "Uplink Relay inaiendesha",
+  "wa02d5b63": "Fungua Uplink Relay",
+  "wfd3bc741": "Iendeshe kwenye Uplink badala yake",
+  "w80c6b472": "Iendeshe kwenye Uplink Relay",
+  "wb5ed8b73": "Pakua Uplink Relay",
+  "w46750c7e": "Kwenye seva",
+  "w72cd6a90": "Kwa Mac yenye Apple silicon. Iburute hadi Applications, kisha urudi hapa kuhamishia seva ya kupitisha huko.",
+  "w1b7376a5": "Linux au Mac isiyo na skrini, hata nyuma ya ruta ya nyumbani: programu ya seva, inayounganishwa kutoka hapa.",
+  "w2aa69f09": "Uplink Relay"
 }

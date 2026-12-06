@@ -10,6 +10,7 @@ import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/host_relay.dart';
 import 'package:ghost_messaging/relay_host/remote_relay.dart';
 import 'package:ghost_messaging/ui/remote_relay_ui.dart';
+import 'package:ghost_messaging/ui/uplink_relay_section.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 
@@ -147,6 +148,27 @@ _Host _running() => _Host(
       ],
     );
 
+/// The relay on this Mac, which Uplink Relay can run instead (lib/relay_host/handover.dart).
+class _Shared extends _Host implements SharedWithUplinkRelay {
+  _Shared() : super(on: true);
+  final moves = <bool>[];
+  @override
+  bool get mayHandOver => true;
+  @override
+  bool handedAway = false;
+  @override
+  Future<void> runIn({required bool uplinkRelay}) async {
+    moves.add(uplinkRelay);
+    handedAway = uplinkRelay;
+    notifyListeners();
+  }
+
+  @override
+  void noteCircles(List<HostCircle> circles) {}
+  @override
+  List<HostCircle> notedCircles() => const [];
+}
+
 Widget _page(Widget body) => GhostPage(
       title: 'Host Relay',
       body: ListView(padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 48), children: [PaneBody(children: [body])]),
@@ -235,7 +257,7 @@ void main() {
   testWidgets('a relay on another device: paired by its code, then the same dashboard over the link', (tester) async {
     final h = await SpaceHarness.load(tester);
     final kept = <String, String>{};
-    final relays = RemoteRelays(read: (k) => kept[k] ?? '', write: (k, v) => kept[k] = v);
+    final relays = RemoteRelays(read: (k) => kept[k] ?? '', write: (k, v) => kept[k] = v)..link = null;
     expect(await tester.runAsync(() => relays.pair('ABCD-1234')), 'This build can\'t pair with a relay on another device yet.');
     final link = _Link();
     relays.link = link;
@@ -269,6 +291,38 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Uplink Relay from Settings › Host Relay: downloaded where it isn\'t installed, then the relay moved to it and back', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final host = _Shared();
+    var installed = false, opened = 0;
+    final links = <String>[];
+    Widget section() => _page(UplinkRelaySection(host: host, installed: () => installed, open: () async => opened++, openLink: (u) async {
+      links.add(u);
+      return true;
+    }));
+    await h.shoot(tester, section(), 'host-uplink-relay-download', size: const Size(412, 420), dir: _dir);
+    await tester.tap(find.byKey(const ValueKey('uplink-relay-download')));
+    await tester.tap(find.byKey(const ValueKey('uplink-relay-server')));
+    expect(links, [uplinkRelayDownload, uplinkRelayServerDocs]);
+    expect(find.byKey(const ValueKey('uplink-relay-move')), findsNothing);
+
+    installed = true;
+    await tester.pumpWidget(const SizedBox());
+    await h.shoot(tester, section(), 'host-uplink-relay-move', size: const Size(412, 420), dir: _dir);
+    await tester.tap(find.byKey(const ValueKey('uplink-relay-move')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    expect([host.moves, opened], [[true], 1], reason: 'handed over, then Uplink Relay opened to take it');
+    await h.again(tester, 'host-uplink-relay-runs', dir: _dir);
+    expect(find.byKey(const ValueKey('uplink-relay-runs')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('uplink-relay-back')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    expect(host.moves, [true, false]);
+    expect(find.byKey(const ValueKey('uplink-relay-move')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('in Arabic, drawn right to left: the wizard\'s storage and the dashboard', (tester) async {
     final h = await SpaceHarness.load(tester);
     final en = l10n.readArb(File('assets/l10n/app_en.arb')), ar = l10n.readArb(File('assets/l10n/app_ar.arb'));
@@ -293,7 +347,7 @@ class _Link implements RelayManageLink {
   }
 
   @override
-  Future<Map<String, Object?>> manage(String relay, String op, [Map<String, Object?> body = const {}]) async {
+  Future<Map<String, Object?>> manage(String relay, String op, [Map<String, Object?> body = const {}, String via = '']) async {
     asked.add(op);
     switch (op) {
       case 'get-limits':
