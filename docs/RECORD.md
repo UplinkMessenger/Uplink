@@ -33,6 +33,13 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.23** (2026-12-06). Matt: "Release 0.13.23" (through Crypto Plugin). Carries the steps of the gap "Keys
+  heal after a device is broken into": a friend's new device said in their conversation (bed87bc2), a fresh key for a
+  computer's link to its phone each connection (72a76a90), renewing a circle's key by hand (77ae5cb2), circles' Files
+  under their keys built and off (13305aae), the relay noticing unlisted devices (13c5f2c3, relay c0d67d1) and a new key
+  each week in circles, on (707a0c89), with the site's row saying circles heal within about 2 weeks (2394612c); also the
+  hover bar's half-second wait (ac0e596e), smaller status dots on your own face (55f49bb5) and quotes drawn unclipped
+  (d51092c5).
 - **A new key each week in circles, switched on** (not yet released, 2026-12-06). Matt: "Turn on B5". `CircleKeys.renews`
   on: the device of a circle's owner or an admin, online with its room open, makes the circle a new key once the newest
   is a week old (14 days past 2,000 member devices, 30 past 10,000) and something has been said under it, so a copy of
