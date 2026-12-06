@@ -33,6 +33,11 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.26** (2026-12-06). Matt: "Ship the next update version once the windows session is done it's work".
+  Carries the Windows title strip (b5aaac93), the move to the fastest relay (General's e22df545), eleven more official relays (a6b70f5c, 6db09c38), the relay map from map tiles
+  (65f0ca91), the Mac title strip's relay map opening, with a Relay settings row (757a77c1), the read side of starting
+  over with new keys (ed6a4eb2; nothing makes a move yet) and relay a04e230, already deployed to all 16 relays and
+  the box, whose rooms check closed nothing (1012, which dart:io refuses) so circle messages split between relays.
 - **Uplink 0.13.25** (2026-12-06). Matt: "Release 0.13.25", then "Wait for the fix" for the lost circle messages.
   Carries the missed circle and space messages fetched once (General's b08cf6ac; its relay half ce103bf not deployed
   yet), safety numbers for friends by username (4c623cd1), post-quantum circle keys (556babfa), a circle's Files spaces
