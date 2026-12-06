@@ -64,6 +64,15 @@ class CircleKeys {
   /// release"): a build from before [enabled] came on (2026-11-26) is locked out of a circle at its first removal.
   static bool makes = true;
 
+  /// Whether this device, as a circle's owner or an admin, makes the circle a new key when its newest is
+  /// [renewEveryFor] old and something has been said under it since ([renewDue], [Circles.lookRenewKeys]; Matt,
+  /// 2026-12-05, of "Keys heal after a device is broken into": "Yes, B5 next"). With it, a copy of a member's device
+  /// reads what is said in the circle only until the next new key after its inbox was made anew ([renewInbox]), at
+  /// most a week or so, where until now it read until someone was put out. Off: staged as [makes] was, since the
+  /// first new key a circle has locks out of it every build from before [enabled] (2026-11-26), and with this every
+  /// circle where anything is said gets one within a week. Matt's call to switch on.
+  static bool renews = false;
+
   final FsStore _secrets;
 
   /// Which of its identity's devices this is (HubCarrier.device): boxes are sealed per device.
@@ -121,6 +130,12 @@ class CircleKeys {
   int Function() clock = () => DateTime.now().millisecondsSinceEpoch;
   Future<void> _writing = Future.value();
 
+  /// When a message was last said in each circle's spaces, as this device sent or heard it ([noteSaid]; ms, by
+  /// [clock]), by seed: a key that nothing has been said under since it was made isn't made anew ([renewDue]). Kept,
+  /// written at most once an hour for this alone.
+  final Map<String, int> _said = {};
+  final Map<String, int> _saidKept = {};
+
   /// When this device last said its inbox in each circle's room to be kept by the relay (ms): once a day at most, else
   /// live, so its 300 kept packets aren't filled with inboxes (review finding 8).
   final Map<String, int> _keptInbox = {};
@@ -143,7 +158,7 @@ class CircleKeys {
   static final _magic = utf8.encode('GE1');
   static const _head = 3 + 4 + 4;
 
-  /// The most boxes said in one message: each is about 200 bytes, and a packet on the hub at most 64 KB.
+  /// The most boxes said in one message: each is about 240 bytes as JSON, and a packet on the hub at most 64 KB.
   static const boxesPerMessage = 200;
 
   Uint8List get inboxKey => _inbox.public;
@@ -155,6 +170,8 @@ class CircleKeys {
     _epochs.clear();
     _keys.clear();
     _hinted.clear();
+    _said.clear();
+    _saidKept.clear();
     NetKeys? inbox;
     if (kept != null && kept.isNotEmpty) {
       final j = jsonDecode(kept) as Map;
@@ -175,6 +192,9 @@ class CircleKeys {
       }
       for (final e in ((j['ik'] as Map?) ?? const {}).entries) {
         if (e.value is int) _keptInbox['${e.key}'] = e.value as int;
+      }
+      for (final e in ((j['ss'] as Map?) ?? const {}).entries) {
+        if (e.value is int) _said['${e.key}'] = _saidKept['${e.key}'] = e.value as int;
       }
       for (final e in ((j['kh'] as Map?) ?? const {}).entries) {
         if (e.value is int && (e.value as int) >= 1 && (e.value as int) <= epochMost) _hinted['${e.key}'] = e.value as int;
@@ -203,6 +223,7 @@ class CircleKeys {
       },
       'ik': _keptInbox,
       'kh': _hinted,
+      'ss': _said,
     });
     return _writing = _writing.catchError((_) {}).then((_) => _secrets.write(secretsName, text));
   }
@@ -354,6 +375,8 @@ class CircleKeys {
   /// Forgets [seed]'s circle: left.
   Future<void> forget(String seed) async {
     _learned.remove(seed);
+    _said.remove(seed);
+    _saidKept.remove(seed);
     final had = (_epochs.remove(seed) != null) | (_hinted.remove(seed) != null);
     if (_keys.remove(seed) == null && !had && _keptInbox.remove(seed) == null) return;
     _keptInbox.remove(seed);
@@ -367,10 +390,52 @@ class CircleKeys {
     _keptInbox.clear();
     _hinted.clear();
     _learned.clear();
+    _said.clear();
+    _saidKept.clear();
     _oldInboxes.clear();
     _inbox = NetKeys.generate();
     _inboxMade = clock();
     await _save();
+  }
+
+  // --- a new key on a schedule ---------------------------------------------------------------------------------------
+
+  /// How often a circle with [devices] member devices heard (their inboxes) is given a new key ([renews]): weekly up to
+  /// 2,000, every two weeks up to 10,000, monthly past that. Each new key is a box of about 200 bytes for each device,
+  /// kept by the relay, and an EC key made and multiplied for each on the admin's device, on an isolate of its own:
+  /// 2,000 devices are about 480 KB in 10 kept messages a week.
+  static Duration renewEveryFor(int devices) => devices <= 2000
+      ? const Duration(days: 7)
+      : devices <= 10000
+          ? const Duration(days: 14)
+          : const Duration(days: 30);
+
+  /// Notes that a message was said in one of [seed]'s circle's spaces now, sent from here or heard as it came
+  /// (HangoutRoom: a message, not what a space says of itself, its catching up, presence or typing, nor a message read
+  /// again from what the relay kept).
+  void noteSaid(String seed) {
+    final now = clock();
+    _said[seed] = now;
+    if (now - (_saidKept[seed] ?? 0) > const Duration(hours: 1).inMilliseconds) {
+      _saidKept[seed] = now;
+      unawaited(_save());
+    }
+  }
+
+  /// Whether this device should give [seed]'s circle a new key now, on the schedule ([renews]): something has been
+  /// said under its newest key since it was made, and that key is [renewEveryFor] old for its [devices], plus [wait]
+  /// (this device's turn among the owner and admins here, so they don't all make one at once; two at once settle as
+  /// any two do, [shouldChangeAgain]). Not while two keys of one epoch are being settled. The caller checks that this
+  /// device may change the circle.
+  bool renewDue(String seed, {required int devices, Duration wait = Duration.zero}) {
+    if (!renews || !makes || split(seed)) return false;
+    final said = _said[seed];
+    if (said == null) return false;
+    final n = newest(seed);
+    // A circle that has never had a key of its own: its first, [wait] after something was said.
+    if (n == null) return clock() - said >= wait.inMilliseconds;
+    if (said <= n.at) return false;
+    return clock() - n.at >= renewEveryFor(devices).inMilliseconds + wait.inMilliseconds;
   }
 
   // --- inboxes ----------------------------------------------------------------------------------------------------------
@@ -415,7 +480,7 @@ class CircleKeys {
     final epoch = known(c.seed) + 1;
     if (epoch > epochMost) return null;
     final key = NetCrypto.randomBytes(32);
-    final unsigned = CircleEpoch(seed: c.seed, epoch: epoch, commit: commitOf(c.seed, epoch, key), by: signer.id, byKey: NetCrypto.hex(signer.publicKey), at: DateTime.now().millisecondsSinceEpoch, sig: '', gv: c.manifest.grantsVersion);
+    final unsigned = CircleEpoch(seed: c.seed, epoch: epoch, commit: commitOf(c.seed, epoch, key), by: signer.id, byKey: NetCrypto.hex(signer.publicKey), at: clock(), sig: '', gv: c.manifest.grantsVersion);
     final header = unsigned.withSig(NetCrypto.hex(await signer.sign(unsigned.signed)));
     (_epochs[c.seed] ??= []).add(header);
     (_keys[c.seed] ??= {})[header.name] = key;

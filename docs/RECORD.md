@@ -33,6 +33,16 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **A circle's key made anew each week, switched off** (not yet released, 2026-12-05). Matt, of the gap "Keys heal
+  after a device is broken into": "Yes, B5 next". Behind `CircleKeys.renews`, which ships off, staged as `makes` was;
+  switching it on is Matt's call. With it on, the device of a circle's owner or an admin makes the circle a new key
+  once its newest is 7 days old and a message has been said in its spaces since. It is 14 days past 2,000 member
+  devices and 30 past 10,000. The owner and admins take turns an hour apart, and two at once settle as any two do. The
+  key goes out as a ban's does, so a device that was away asks for it. 1,000 members with 2 devices each cost about
+  480 KB on the relay a week, and the boxes are made off the screens' isolate. Builds from before `enabled` stop
+  reading every active circle within a week. lib/circles/circle_keys.dart (renewDue, noteSaid),
+  lib/circles/circles.dart (lookRenewKeys), lib/voice/hangout.dart; test/circle_keys_test.dart;
+  docs/FORWARD_SECRECY.md ("A new key each week").
 - **A circle inbox made anew each week** (not yet released, 2026-12-05). Matt, of the gap "Keys heal after a device is
   broken into": "Yes, B4 next". Whoever copies a device holds its circle inbox, and every key a circle made after was
   boxed to it too, until the device signed out. A device now makes a new inbox once its own is 7 days old. It checks

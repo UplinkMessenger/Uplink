@@ -194,6 +194,40 @@ class Circles extends ChangeNotifier {
   Timer? _renewLook;
   static const renewLookEvery = Duration(hours: 6);
 
+  /// Looks every [renewKeysLookEvery] whether a circle this device may change is due a new key (CircleKeys.renews).
+  Timer? _renewKeysLook;
+  static const renewKeysLookEvery = Duration(minutes: 30);
+
+  /// How much later than the one before it each owner or admin in a circle's room makes its new key, by their ids'
+  /// order, so one of them does and the rest hear it: the next is [renewTurn] behind, and each device of one identity a
+  /// part of half an hour behind by its own name.
+  static const renewTurn = Duration(hours: 1);
+
+  /// The circles a new key is being made for on the schedule just now.
+  final Set<String> _renewing = {};
+
+  /// Gives each circle this device may change (its owner or an admin, its room open) a new key where one is due
+  /// (CircleKeys.renewDue: [CircleKeys.renews] on, something said under the newest since it was made, and it is a week
+  /// old, or more in a large circle). The owner and admins here take turns ([renewTurn]); the boxes are made on an
+  /// isolate of their own (CircleKeys.rotate), not the screens'. Answers how many were begun.
+  int lookRenewKeys() {
+    final k = keys, s = signer;
+    if (k == null || s == null || !CircleKeys.renews) return 0;
+    var begun = 0;
+    for (final c in [...all]) {
+      final room = _rooms[c.seed];
+      if (room == null || !c.manifest.canSign(s.id) || _renewing.contains(c.seed)) continue;
+      final signers = {s.id, ...room.present}.where(c.manifest.canSign).toList()..sort();
+      final mine = int.tryParse(k.device.substring(0, 4), radix: 16) ?? 0;
+      final wait = renewTurn * signers.indexOf(s.id) + Duration(minutes: mine % 30);
+      if (!k.renewDue(c.seed, devices: room.inboxes.length, wait: wait)) continue;
+      _renewing.add(c.seed);
+      begun++;
+      unawaited(rotateKey(c).whenComplete(() => _renewing.remove(c.seed)));
+    }
+    return begun;
+  }
+
   bool removed(String seed) => _gone.contains(seed);
 
   /// Reads what was kept, listens for friends' invites and follows Voice's relay. Once: later calls do nothing.
@@ -210,6 +244,8 @@ class Circles extends ChangeNotifier {
         // Made anew before any room is joined where it is due, so the new one is what each room is told as it opens.
         k.renewInbox();
         _renewLook ??= Timer.periodic(renewLookEvery, (_) => keys?.renewInbox());
+        // A circle's key made anew on a schedule, where this device is its owner or an admin (CircleKeys.renews).
+        _renewKeysLook ??= Timer.periodic(renewKeysLookEvery, (_) => lookRenewKeys());
       }
     } catch (_) {}
     // Who a message's writer is now, for an edit to be theirs from any of their devices (lib/voice/hangout.dart).
