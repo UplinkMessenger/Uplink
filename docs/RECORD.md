@@ -33,6 +33,9 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.21** (2026-12-06). Matt: "after you commit build and tag a new release". Carries prekeys made every 6
+  hours (ff9a464c) with the site's comparison saying Partly for keys healing, the backend at deepspaceshipping.co with
+  the relay pill on the Mac and the relays' web on Routes (118c6fb5), and status dots twice as big (aa1f43c9).
 - **A new one-to-one prekey every 6 hours** (not yet released, 2026-12-05). Matt, of the gap "Keys heal after a device
   is broken into": "Yes, D8 next". A device made a new prekey once a day; it now makes one every 6 hours, as it sends
   something. So someone who copied a device's secrets and then only keeps its packets reads what friends seal to it
