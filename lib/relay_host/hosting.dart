@@ -3,6 +3,8 @@ import 'dart:ui' show AppLifecycleState;
 import 'package:flutter/foundation.dart';
 
 import '../net/hub_link.dart';
+import 'limits.dart';
+import 'relay_stats.dart';
 
 /// Whether the app is put away, for a phone's relay ([RelayHosting.appAway]): paused, hidden or gone, never only
 /// `inactive`, which split screen, the notification shade and a call's screen are (found in the second review,
@@ -116,6 +118,49 @@ abstract class RelayHosting implements Listenable {
 
   /// The routes are going: stopped, the choice kept.
   Future<void> shutdown();
+
+  // --- a circle relay (docs/CIRCLE_RELAYS.md, sections 1 and 2) ---------------------------------------------------
+
+  /// The limits its host chose in Settings › Host Relay's wizard, kept as `limits.json` in its folder; null until it
+  /// is set up, when it runs with the small limits it always had.
+  HostLimits? get limits;
+
+  /// Reads its limits where they haven't been yet (they are kept in its folder), for Settings › Host Relay to open on
+  /// the wizard or the dashboard.
+  Future<HostLimits?> loadLimits();
+
+  /// Whether Settings › Host Relay opens on the dashboard: its limits chosen, or it switched on before there were any.
+  bool get setUp => limits != null || on;
+
+  /// Keeps [limits] and puts them to work: rates and the month at once, the disk at the next start (running, it starts
+  /// again). A problem in words, or null.
+  Future<String?> setLimits(HostLimits limits);
+
+  /// Forgets its limits: Settings › Host Relay opens on the wizard again. Stopped first where it runs.
+  Future<void> forgetLimits();
+
+  /// The drives it may keep its files on, each with what is free; the app's own first. Android has the app's files
+  /// alone.
+  Future<List<DriveChoice>> drives();
+
+  /// Its counts, every few seconds while it runs (relay_stats.dart); [RelayStats.none] while it doesn't.
+  ValueListenable<RelayStats> get stats;
+
+  /// When it last started, while it runs.
+  DateTime? get runningSince;
+
+  /// What happened lately, the newest first: no member's name or address.
+  List<RelayActivity> get activity;
+
+  /// The circles the host chose to offer it to, by room hash.
+  Set<String> get circlesChosen;
+
+  /// Chooses to offer it to the circle whose room hash is [room] (named [name] in the activity log), or not. For now
+  /// the choice is kept on this device; offers are sent from stage 2 on.
+  void chooseCircle(String room, bool on, {required String name});
+
+  /// How a circle chosen stands with it.
+  HostCircleState circleState(String room);
 }
 
 enum HostState {
