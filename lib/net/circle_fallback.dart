@@ -5,10 +5,12 @@
 /// circle's relays as a hop so neither end sees the other's address, and back to Uplink's as soon as one answers.
 ///
 /// What it never does: move during a call (either way), move off a relay of the person's own or one they added by hand
-/// (it leaves only Uplink's), or reach a relay kept by someone else straight from this device's address without asking.
-/// Where a circle has only one relay up there is no second hop, and the person is asked first ("Ana's relay will see
-/// your IP address. Go on?"); a no is kept until Uplink's relays are back. With Tor on, Tor hides the address instead of
-/// a hop, so nothing is asked.
+/// (it leaves only Uplink's), or reach a relay kept by someone else straight from this device's address without both
+/// sides agreeing. Where a circle has only one relay up there is no second hop: its host must have let their circles
+/// reach them directly while Uplink's relays are down (the grant's `direct`, a Direct node id; stage 1's
+/// `directWhenDown`), and the person is asked first ("Ana's relay will see your IP address. Go on?"), a no kept until
+/// Uplink's relays are back. A circle whose only relay up gives no `direct` is passed over. Tor doesn't change this:
+/// Direct doesn't go through it.
 ///
 /// Stages 2 and 3 (offers and grants, hops between circle relays) are built beside this one: [CircleFallback.relaysOf]
 /// and [CircleFallback.hopVia] are where they plug in. Until then a circle has no relays and nothing moves.
@@ -26,12 +28,12 @@ import '../platform_info.dart';
 import 'carrier.dart' show CarrierState;
 import 'net.dart';
 import 'official_relays.dart';
-import 'tunnel/tunnel.dart';
+import '../relay_host/address.dart';
 
 /// One of a circle's relays, as its grant names it (`Circles.relaysOf`, docs/CIRCLE_RELAYS.md, "Contracts").
 @immutable
 class CircleRelayRoute {
-  const CircleRelayRoute({required this.name, required this.address, this.host = '', this.hostName = '', this.up = true});
+  const CircleRelayRoute({required this.name, required this.address, this.host = '', this.hostName = '', this.up = true, this.direct = ''});
 
   /// The relay's name: its federation key (relay/lib/federation.dart).
   final String name;
@@ -46,6 +48,19 @@ class CircleRelayRoute {
 
   /// Whether it is up, as far as the app knows without dialling it from this device's own address.
   final bool up;
+
+  /// The grant's `direct`: the host's device on the direct network (64 hex digits), given only where the host let
+  /// their circles reach them directly while Uplink's relays are down. Empty where not.
+  final String direct;
+
+  /// Where it is dialled straight over Direct, `ghost-relay://<name>?n=<direct>`: null where the host gave no [direct]
+  /// or the address isn't a hosted relay's.
+  String? get directAddress {
+    if (direct.isEmpty) return null;
+    final a = GhostRelayAddress.parse(address);
+    final n = GhostRelayAddress.parse('ghost-relay://${a?.relay ?? ''}?n=$direct')?.node;
+    return a == null || n == null ? null : GhostRelayAddress(relay: a.relay, node: n).toString();
+  }
 }
 
 /// Where the app is while on a circle's relays: kept, so a restart still knows to move back.
@@ -73,7 +88,7 @@ class OnCircleRelays {
   }
 }
 
-/// A way onto one circle's relays: [to], through [via] (null: straight, from this device's address or over Tor).
+/// A way onto one circle's relays: [to], through [via] (null: straight over Direct, by [CircleRelayRoute.directAddress]).
 @immutable
 class CircleFallbackPlan {
   const CircleFallbackPlan(this.circle, this.to, this.via);
@@ -93,7 +108,6 @@ class CircleFallback extends ChangeNotifier {
     this.hubUrl,
     this.isOfficial,
     this.move,
-    this.hidden,
     this.me,
     bool Function()? busy,
     DateTime Function()? now,
@@ -119,7 +133,8 @@ class CircleFallback extends ChangeNotifier {
 
   /// Readies the hop through [via] to [to] before the routes dial [to]. STAGE 3 SWAP: the hop between circle relays
   /// (`hop-open` over [via]'s link, docs/CIRCLE_RELAYS.md, section 4). Null until it lands, and then every way onto a
-  /// circle's relays is straight from this device, so each is asked first: a hop is never assumed.
+  /// circle with two relays up or more can't be reached at all (a hop is never assumed, and `direct` is for a circle
+  /// with no second relay only).
   static Future<void> Function(CircleRelayRoute via, CircleRelayRoute to)? hopVia;
 
   final Net? _net;
@@ -135,7 +150,6 @@ class CircleFallback extends ChangeNotifier {
   final String Function()? hubUrl;
   final bool Function(String url)? isOfficial;
   final Future<void> Function(String url, {CircleRelayRoute? via})? move;
-  final bool Function()? hidden;
   final String? Function()? me;
   final DateTime Function() _now;
   final Random _random;
@@ -168,7 +182,6 @@ class CircleFallback extends ChangeNotifier {
   List<CircleRelayRoute> _relaysOf(Circle c) => (relaysFor ?? relaysOf)(c);
   String _hubUrl() => hubUrl?.call() ?? net.hubUrl;
   bool _official(String url) => isOfficial?.call(url) ?? officialRelayAt(url) != null;
-  bool _hidden() => hidden?.call() ?? Tunnel.instance.way == TunnelWay.tor;
   String? _me() => me != null ? me!() : net.id;
   Future<bool> _answers(CircleRelayRoute r) => answers?.call(r) ?? Future.value(r.up);
 
@@ -271,7 +284,12 @@ class CircleFallback extends ChangeNotifier {
   Future<String?> _away() async {
     final from = _hubUrl();
     for (final plan in await plans()) {
-      if (plan.via == null && !_hidden() && (plan.to.host.isEmpty || plan.to.host != _me())) {
+      final via = plan.via;
+      // Straight over Direct by the host's `direct` (plans gives no straight way without one), or, for a relay of the
+      // person's own, in this app as ever.
+      final mine = plan.to.host.isNotEmpty && plan.to.host == _me();
+      final url = via != null || mine ? plan.to.address : plan.to.directAddress!;
+      if (via == null && !mine) {
         final ask = confirm;
         if (ask == null || _declined.contains(plan.circle.seed)) continue;
         // Asked again after the asking: Uplink's relays may have come back, a call begun, or the person moved.
@@ -282,12 +300,11 @@ class CircleFallback extends ChangeNotifier {
         }
         if (_isBusy() || _hubUrl() != from) return null;
       }
-      final via = plan.via;
       if (via != null) await hopVia!(via, plan.to);
-      await _move(plan.to.address, via: via);
-      _keep(OnCircleRelays(circle: plan.circle.seed, circleName: plan.circle.name, from: from, to: plan.to.address, via: via?.address ?? '', hostName: plan.to.hostName));
-      net.noted('Uplink\'s relays didn\'t answer for ${after.inSeconds} s: on ${plan.circle.name}\'s relays${via == null ? '' : ', through a hop'}');
-      return plan.to.address;
+      await _move(url, via: via);
+      _keep(OnCircleRelays(circle: plan.circle.seed, circleName: plan.circle.name, from: from, to: url, via: via?.address ?? '', hostName: plan.to.hostName));
+      net.noted('Uplink\'s relays didn\'t answer for ${after.inSeconds} s: on ${plan.circle.name}\'s relays${via == null ? ', directly' : ', through a hop'}');
+      return url;
     }
     return null;
   }
@@ -299,8 +316,9 @@ class CircleFallback extends ChangeNotifier {
   }
 
   /// The ways onto the person's circles' relays, best first: a circle with two relays up or more (one the hop, picked
-  /// at random among the others, so no one sees an address) before a circle with only one, which is reached straight.
-  /// Where nothing can hop yet ([hopVia] null) every way is straight.
+  /// at random among the others, so no one sees an address) before a circle with only one, which is reached straight
+  /// over Direct only where its host gave a `direct` (or it is the person's own). Passed over: a circle with only one
+  /// relay up and no `direct`, and, while nothing can hop yet ([hopVia] null), a circle with two or more.
   Future<List<CircleFallbackPlan>> plans() async {
     final hopped = <CircleFallbackPlan>[], straight = <CircleFallbackPlan>[];
     for (final c in _circles()) {
@@ -311,13 +329,15 @@ class CircleFallback extends ChangeNotifier {
           if (ok) r,
       ];
       if (up.isEmpty) continue;
+      if (up.length == 1) {
+        final only = up.single, me = _me();
+        if (only.directAddress != null || (only.host.isNotEmpty && only.host == me)) straight.add(CircleFallbackPlan(c, only, null));
+        continue;
+      }
+      if (hopVia == null) continue;
       final to = up[_random.nextInt(up.length)];
       final others = [for (final r in up) if (r.name != to.name) r];
-      if (others.isEmpty || hopVia == null) {
-        straight.add(CircleFallbackPlan(c, to, null));
-      } else {
-        hopped.add(CircleFallbackPlan(c, to, others[_random.nextInt(others.length)]));
-      }
+      hopped.add(CircleFallbackPlan(c, to, others[_random.nextInt(others.length)]));
     }
     return [...hopped, ...straight];
   }

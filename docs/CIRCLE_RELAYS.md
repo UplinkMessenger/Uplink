@@ -178,6 +178,12 @@ by the signer's hub key (`NetKeys`), base64.
 - **`addr`** (from stage 2): offer and grant carry the relay's `ghost-relay://<name>?via=<official relay>` address,
   with no `n=` (a Direct node id leads to a device's address; members reach a circle relay only through hops, section
   4). Sealed in the circle's room only; never shown.
+- **`direct`** (decided 2026-12-06, for stage 5's question): offer and grant may carry `"direct":"<Direct node id>"`,
+  only where the host turned on "Let my circles reach me directly if Uplink's relays are down (they'll see my IP
+  address)" in the wizard's Circles step and on the dashboard (stage 1; off by default; kept in `limits.json` as
+  `"directWhenDown":bool`). A member's app uses it only when the official relays are down, the circle has no second
+  relay to hop through, and the member has said yes to "<host>'s relay will see your IP address". Where there is no
+  `direct`, the fallback passes that circle over.
 - **Room hash:** hex SHA-256 of the circle's room id (`Circle.room`), what every grant and count names a circle by.
 - **Offer** (stage 2, posted sealed in the circle's room): `{"t":"relay-offer","v":1,"relay":"<relay name>",
   "room":"<roomHash>","disk":…,"up":…,"down":…,"by":"<host hub id>","at":…,"sig":…}`.

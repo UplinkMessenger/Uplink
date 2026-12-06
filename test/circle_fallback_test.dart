@@ -8,6 +8,7 @@ import 'package:ghost_messaging/net/circle_fallback.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
+import 'package:ghost_messaging/relay_host/address.dart';
 import 'package:ghost_messaging/ui/circle_fallback_ui.dart';
 import 'package:ghost_messaging/ui/relay_pill.dart';
 import 'package:ghost_messaging/voice/hangout.dart';
@@ -22,16 +23,24 @@ import 'support/space_call_harness.dart';
 void main() {
   const sea = 'wss://sea.test/hub', ewr = 'wss://ewr.test/hub', ana = 'wss://ana.test/hub', ben = 'wss://ben.test/hub';
   final book = Circle(seed: 'c1' * 32, owner: '', manifest: CircleManifest(owner: '', name: 'Book club'));
+  // Each circle relay as its grant names it: ghost-relay://<name>?via=<official relay>, and Ana's `direct` (her device
+  // on the direct network, given because she let her circles reach her directly while Uplink's relays are down).
+  final anaName = 'a' * 32, benName = 'b' * 32, anaNode = 'd' * 64;
+  final anaAddr = 'ghost-relay://$anaName?via=${Uri.encodeQueryComponent(sea)}', benAddr = 'ghost-relay://$benName?via=${Uri.encodeQueryComponent(sea)}';
+  final anaDirect = 'ghost-relay://$anaName?n=$anaNode';
   final routes = [
-    const CircleRelayRoute(name: 'ana', address: ana, host: 'ana-id', hostName: 'Ana'),
-    const CircleRelayRoute(name: 'ben', address: ben, host: 'ben-id', hostName: 'Ben'),
+    CircleRelayRoute(name: anaName, address: anaAddr, host: 'ana-id', hostName: 'Ana', direct: anaNode),
+    CircleRelayRoute(name: benName, address: benAddr, host: 'ben-id', hostName: 'Ben'),
   ];
+
+  /// The relay in memory a circle relay's address (by a hop, or over Direct) reaches.
+  String memOf(String addr) => {anaName: ana, benName: ben}[GhostRelayAddress.parse(addr)!.relay]!;
 
   late RelayNet net;
   late DateTime clock;
   late String here;
   late List<String> moves, hops, asked;
-  var busy = false, tor = false, yes = false;
+  var busy = false, yes = false;
   Future<void> Function(String url)? onMove;
 
   /// Whether anything answers at [url]: dialled, and let go.
@@ -49,7 +58,7 @@ void main() {
         circles: () => [book],
         relaysFor: (_) => relays ?? routes,
         answering: () async => [for (final u in [sea, ewr]) if (await reach(u)) u],
-        answers: (r) => reach(r.address),
+        answers: (r) => reach(memOf(r.address)),
         hubUrl: () => here,
         isOfficial: {sea, ewr}.contains,
         move: (url, {via}) async {
@@ -57,7 +66,6 @@ void main() {
           here = url;
           await onMove?.call(url);
         },
-        hidden: () => tor,
         me: () => 'me',
         busy: () => busy,
         now: () => clock,
@@ -77,9 +85,9 @@ void main() {
     moves = [];
     hops = [];
     asked = [];
-    busy = tor = yes = false;
+    busy = yes = false;
     onMove = null;
-    CircleFallback.hopVia = (via, to) async => hops.add('${via.name}>${to.name}');
+    CircleFallback.hopVia = (via, to) async => hops.add('${via.hostName}>${to.hostName}');
   });
   tearDown(() => CircleFallback.hopVia = null);
 
@@ -97,13 +105,12 @@ void main() {
     expect(moves, isEmpty);
     clock = clock.add(const Duration(seconds: 1));
     final to = await f.look();
-    expect(to, isIn([ana, ben]));
+    expect(to, isIn([anaAddr, benAddr]), reason: 'by its address, with no node id: reached through the hop');
     expect(here, to);
     expect(f.on?.circleName, 'Book club');
     expect(f.on?.from, sea);
-    final via = to == ana ? 'ben' : 'ana';
-    expect(hops, ['$via>${to == ana ? 'ana' : 'ben'}'], reason: 'the other of the circle\'s relays is the hop: neither end sees the other\'s address');
-    expect(f.on?.via, to == ana ? ben : ana);
+    expect(hops, [to == anaAddr ? 'Ben>Ana' : 'Ana>Ben'], reason: 'the other of the circle\'s relays is the hop: neither end sees the other\'s address');
+    expect(f.on?.via, to == anaAddr ? benAddr : anaAddr);
     expect(asked, isEmpty, reason: 'a hop, so nothing to ask');
     expect(onCircleRelaysWords(f.on!), 'On Book club\'s relays');
 
@@ -130,7 +137,7 @@ void main() {
     expect(await f.look(), sea);
   });
 
-  test('a circle with only one relay up: asked first; a no is kept until Uplink\'s relays are back; with Tor nothing is asked', () async {
+  test('a circle with only one relay up: reached over Direct by its host\'s `direct`, asked first; a no is kept until Uplink\'s relays are back', () async {
     final f = fallback();
     net.down.add(ben);
     cutOfficials();
@@ -149,32 +156,33 @@ void main() {
     await f.look();
     clock = clock.add(CircleFallback.after);
     yes = true;
-    expect(await f.look(), ana);
+    expect(await f.look(), anaDirect, reason: 'dialled over Direct at the node her grant gives');
     expect(asked, ['Ana', 'Ana']);
     expect(f.on?.via, isEmpty, reason: 'straight: no second relay to hop through');
     expect(hops, isEmpty);
-
-    // With Tor hiding the address there is nothing to ask.
-    final g = fallback();
-    here = sea;
-    tor = true;
-    asked.clear();
-    await g.look();
-    clock = clock.add(CircleFallback.after);
-    expect(await g.look(), ana);
-    expect(asked, isEmpty);
   });
 
-  test('where nothing can hop yet, every way onto a circle\'s relays is asked first', () async {
+  test('a circle with only one relay up and no `direct` from its host is passed over, nothing asked', () async {
+    final f = fallback();
+    net.down.add(ana);
+    cutOfficials();
+    await f.look();
+    clock = clock.add(CircleFallback.after);
+    yes = true;
+    expect(await f.look(), isNull);
+    expect(asked, isEmpty, reason: 'Ben didn\'t let his circles reach him directly');
+    expect(moves, isEmpty);
+  });
+
+  test('where nothing can hop yet, a circle with two relays up is not reached: `direct` is for a circle with no second relay', () async {
     CircleFallback.hopVia = null;
     final f = fallback();
     cutOfficials();
     await f.look();
     clock = clock.add(CircleFallback.after);
+    yes = true;
     expect(await f.look(), isNull);
-    expect(asked, hasLength(1), reason: 'two relays up, but no hop to reach either through: asked, and refused');
-    expect(await f.look(), isNull);
-    expect(asked, hasLength(1), reason: 'asked once for the circle, whichever of its relays');
+    expect(asked, isEmpty);
   });
 
   test('never during a call, either way', () async {
@@ -186,7 +194,7 @@ void main() {
     expect(await f.look(), isNull);
     expect(moves, isEmpty);
     busy = false;
-    expect(await f.look(), isIn([ana, ben]), reason: 'the call over, it moves at once');
+    expect(await f.look(), isIn([anaAddr, benAddr]), reason: 'the call over, it moves at once');
     net.down.clear();
     busy = true;
     expect(await f.look(), isNull);
@@ -254,7 +262,7 @@ void main() {
     onMove = (url) async {
       final old = annHub;
       await old.stop();
-      annHub = HubCarrier(url: url, signer: KeysSigner(annKeys), dial: net.byUrl[url]!.dial);
+      annHub = HubCarrier(url: memOf(url), signer: KeysSigner(annKeys), dial: net.byUrl[memOf(url)]!.dial);
       await annHub.start();
       await annRoom.useRoute(HubVoiceRoute(annHub));
     };
@@ -266,7 +274,7 @@ void main() {
     cutOfficials();
     await f.look();
     clock = clock.add(CircleFallback.after);
-    final to = (await f.look())!;
+    final to = memOf((await f.look())!);
     expect(annHub.url, to);
     expect(annRoom.opened, isTrue);
 
@@ -287,14 +295,13 @@ void main() {
   });
 
   group('screens', () {
-    final on = OnCircleRelays(circle: book.seed, circleName: 'Book club', from: sea, to: ana, via: ben, hostName: 'Ana');
 
     testWidgets('the title bar\'s pill on Book club\'s relays, and its popunder saying what doesn\'t work', (tester) async {
       final h = await SpaceHarness.load(tester);
       final relays = OfficialRelays(ask: (r) async => null);
       final app = AppState()..set(CircleFallback.kept, '{"circle":"${book.seed}","name":"Book club","from":"$sea","to":"$ana","via":"$ben","host":"Ana"}');
       final f = CircleFallback()..restore(app);
-      expect(f.on?.circleName, on.circleName);
+      expect(f.on?.circleName, 'Book club');
       final strip = Align(
         alignment: Alignment.topRight,
         child: Padding(padding: const EdgeInsets.all(12), child: RelayPill(under: () => null, relays: relays, app: AppState(), fallback: f)),
