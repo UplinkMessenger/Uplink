@@ -6,7 +6,7 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
-import '../circles/circles.dart';
+import '../circles/circles.dart' hide roomHashOf;
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';

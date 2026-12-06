@@ -561,11 +561,11 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing {
       // Linked to the public relay as a relay with no address is: it dials out and asks to stay, and links with no
       // other (list mode, with nobody on the list: its via is always let). Shared with everyone where limits.json says
       // so (public_share.dart): it asks the official relay for public standing too.
-      final limits = await _limitsMap(dir);
-      final share = limits['public'] == true;
+      final limitsJson = await _limitsMap(dir);
+      final share = limitsJson['public'] == true;
       final fed = Federation(
         dataDir: dir,
-        config: FedConfig(mode: FedMode.list, via: canonicalVia, plain: viaPlain, ports: viaPorts, public: PublicConfig(share: share, disk: publicDiskOf(limits))),
+        config: FedConfig(mode: FedMode.list, via: canonicalVia, plain: viaPlain, ports: viaPorts, public: PublicConfig(share: share, disk: publicDiskOf(limitsJson))),
         dial: _viaDial,
         queueBytes: viaQueue,
         queuedBytes: viaQueue,
@@ -599,7 +599,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing {
         // Direct are added as they open.
         names: [fed.id],
       );
-      if (share) fed.publicStore = PublicStore(capacity: publicDiskOf(limits), dir: dir == null ? null : Directory('${dir.path}/public'));
+      if (share) fed.publicStore = PublicStore(capacity: publicDiskOf(limitsJson), dir: dir == null ? null : Directory('${dir.path}/public'));
       _sharePublic = share;
       hub.start();
       // A circle relay's Files spaces, on its drive, as much as its share of the disk.
