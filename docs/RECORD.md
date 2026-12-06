@@ -33,6 +33,12 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **A new key each week in circles, switched on** (not yet released, 2026-12-06). Matt: "Turn on B5". `CircleKeys.renews`
+  on: the device of a circle's owner or an admin, online with its room open, makes the circle a new key once the newest
+  is a week old (14 days past 2,000 member devices, 30 past 10,000) and something has been said under it, so a copy of
+  a member's device reads a circle for at most about two weeks. Builds from before circle keys took part (2026-11-26)
+  stop reading every circle where anything is said within about a week, until they update. lib/circles/circle_keys.dart;
+  test/circle_keys_test.dart covers it on as it ships and off; docs/FORWARD_SECRECY.md.
 - **The relay notices a device not on its account's list, stage 1** (relay c0d67d1, pushed and deployed to the box,
   2026-12-06; Matt: "Push and deploy A3", "Yes, push A3"). Matt, of the gap "Keys heal after a device is broken into", A3 stage 1 ("Start any
   remaining work now"). A copied phone can sign in to the hub as one more device of its identity under a device name

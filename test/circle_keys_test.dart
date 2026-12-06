@@ -428,8 +428,7 @@ void main() {
     });
 
     test('only talk since the newest key was made counts, and it is kept across a start', () async {
-      CircleKeys.renews = true;
-      addTearDown(() => CircleKeys.renews = false);
+      expect(CircleKeys.renews, isTrue, reason: 'on as it ships');
       var now = DateTime.now().millisecondsSinceEpoch;
       final store = MemoryFsStore();
       final k = CircleKeys(secrets: store)..clock = () => now;
@@ -732,7 +731,8 @@ void main() {
 
     // B6 (Matt, 2026-12-06): "Renew this circle's key", pressed by the owner or an admin, whatever the schedule says.
     test('the owner renews the key with a press, schedule off: Maya takes it, reads under it, and may not press herself', () async {
-      expect(CircleKeys.renews, isFalse);
+      CircleKeys.renews = false;
+      addTearDown(() => CircleKeys.renews = true);
       final ownerSpace = await space(mine, owner, 'Owner'), hersSpace = await space(hers, maya, 'Maya');
       expect(ownerSpace.send('before'), isTrue);
       await _until(() => hersSpace.messages.any((m) => m.text == 'before'));
@@ -759,8 +759,9 @@ void main() {
 
     // B5 (Matt, 2026-12-05, of "Keys heal after a device is broken into": "Yes, B5 next"): a new key on a schedule.
     group('a new key each week', () {
+      // On as it ships (Matt, 2026-12-06: "Turn on B5"); each test that turns it off puts it back.
       setUp(() => CircleKeys.renews = true);
-      tearDown(() => CircleKeys.renews = false);
+      tearDown(() => CircleKeys.renews = true);
       const day = Duration(days: 1);
 
       test('with talk under the newest key, the owner makes a new one once it is a week old; without talk, none', () async {
@@ -816,7 +817,7 @@ void main() {
         expect(away.keys!.current(c.seed)!.epoch, 1);
       });
 
-      test('switched off (as it ships), or for a key that can\'t be made, nothing is made however long it has been', () async {
+      test('switched off (as it shipped until 2026-12-06), or for a key that can\'t be made, nothing is made however long it has been', () async {
         var now = DateTime.now().millisecondsSinceEpoch;
         mine.keys!.clock = () => now;
         final ownerSpace = await space(mine, owner, 'Owner');

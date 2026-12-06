@@ -4,12 +4,14 @@ From the Uplink gap review: "Forward secrecy and key rotation for friends and ci
 2026-11-22. This file is the design: what was built, what it protects, what it does not, the wire format, and how it
 works with one account on several devices and with builds from before it.
 
-> **Status.** The friends half (friends and an account's own devices) is on. The circle half is in two switches,
-> both on. `CircleKeys.enabled` (taking part) since 2026-11-26: every device holds an inbox and says it, takes a key
+> **Status.** The friends half (friends and an account's own devices) is on. The circle half is in switches,
+> three on. `CircleKeys.enabled` (taking part) since 2026-11-26: every device holds an inbox and says it, takes a key
 > handed to it, asks for one it lacks, and opens and seals under a circle's newest key. `CircleKeys.makes` (making a
 > new key at a ban or kick) since 0.13.13 (2026-12-04): banning or kicking someone gives the circle a new key they
-> aren't handed. The gaps for chat and calls (step 2 of "Switching it on") were closed on 2026-11-28. Files spaces
-> under epochs, the step left, are built behind a third switch, `CircleKeys.files`, off (2026-12-06). See "Switching it
+> aren't handed. `CircleKeys.renews` (a new key each week where something is said) since 2026-12-06 (Matt: "Turn on
+> B5"): circles heal within about a week of a device being copied. The gaps for chat and calls (step 2 of "Switching it
+> on") were closed on 2026-11-28. Files spaces
+> under epochs, the step left, are built behind a fourth switch, `CircleKeys.files`, off (2026-12-06). See "Switching it
 > on" below. A device using the account that isn't on its list is
 > warned of since 2026-12-05 (see "A device that isn't on your list").
 
@@ -336,7 +338,9 @@ epoch key they've held, so earlier messages still open.
 ### A new key each week
 
 Matt, 2026-12-05, of the gap "Keys heal after a device is broken into": "Yes, B5 next". Behind
-`CircleKeys.renews`, which ships **off**, staged as `makes` was. Code: `CircleKeys.renewDue`, `CircleKeys.noteSaid`,
+`CircleKeys.renews`, built off and staged as `makes` was, and **on** since 2026-12-06 (Matt: "Turn on B5"). It needs
+`makes` on too, and an owner's or admin's device online with the circle's room open: a circle whose owner and admins
+are all away gets its new key when one of them next comes. Code: `CircleKeys.renewDue`, `CircleKeys.noteSaid`,
 `Circles.lookRenewKeys`, with HangoutRoom noting messages. Tests: `test/circle_keys_test.dart`, "a new key each week".
 
 Every 30 minutes, the device of a circle's owner or an admin, with the circle's room open, looks whether the circle is
@@ -374,9 +378,13 @@ coming in later applies unchanged:
 - **On members' devices:** one box opened each, and a new manifest.
 
 **Builds from before `enabled`** (2026-11-26) can't read anything under an epoch's key. With `renews` on, they stop
-reading every circle where anything is said within about a week, not only the circles that ban someone. Once they
-update, they ask and are given the keys. This is why it ships off, and switching it on is Matt's call. A build from
-after `enabled` without `renews` takes the new keys like any other and never makes one on the schedule.
+reading every circle where anything is said within about a week, not only the circles that ban someone: what is said
+there after the first new key reaches them as nothing, and what they write, sealed with the seed's key alone, is
+dropped by everyone else from two minutes after the change (see "Nothing under an older key is taken"). Once they update, they ask and are given the keys
+and read on from there; what was said under keys from while they were behind is read only as far as the relay still
+keeps it (a month). This is why it shipped off, and why switching it on was Matt's call. A build from after `enabled`
+without `renews` (0.13.x before this was switched on) takes the new keys like any other and never makes one on the
+schedule.
 
 ### Renew this circle's key
 
@@ -480,10 +488,12 @@ them. Tests: `test/files_space_test.dart`, "in a circle, under its keys".
   identity shuts such a device out.
 - **Circles heal only partly after a device is copied.** A copy holds every key the circle had, and the device's
   inbox as it was then. A new inbox is made each week (see "Inboxes"), so a key made after the members hear the new
-  one is closed to the copy. But while `CircleKeys.renews` is off (as it ships), a new key is made only when someone
-  is put out or an owner or admin presses Renew this circle's key, so until then the copy reads everything under the key it holds. With it on, a new key comes within
-  about a week of talk (see "A new key each week"), so a copy reads a circle for at most about two weeks: until its
-  inbox is made anew, then the next key after that. And someone who uses the copied identity to say an inbox of their
+  one is closed to the copy. With `CircleKeys.renews` on (since 2026-12-06), a new key comes within about a week of
+  talk while an owner or admin is online (see "A new key each week"), so a copy reads a circle for at most about two
+  weeks: until its inbox is made anew, then the next key after that. A quiet circle, or one whose owner and admins
+  are away, gets no new key until talk resumes and one of them comes, and an owner or admin can make one at once
+  (Renew this circle's key). Before it was on, a new key was made only when someone was put out or that button was
+  pressed. And someone who uses the copied identity to say an inbox of their
   own is handed keys like any device of the member's.
 - **Circles are not forward secret.** Members keep every epoch key they held, and a stolen member's device opens
   every epoch it held. A new key keeps a copy out of what comes after it, not out of what came before.
@@ -620,6 +630,6 @@ saves passed-on packets from bouncing back. The app works without it.
   the 38-day window for a stolen device. The multi-device hand-off would need to change for either one.
 - Rotating a circle's seed and links, so a banned member can't come back through an old link.
 - Epochs for circle Files spaces are built but switched off (`CircleKeys.files`). None for browser guests.
-- Scheduled circle rotation is built but switched off (`CircleKeys.renews`); calls with no messages in a space don't
-  count as talk for it.
+- Scheduled circle rotation (`CircleKeys.renews`, on) doesn't count calls with no messages in a space as talk, and
+  needs an owner or admin online.
 - A way to see, in Settings, which friends' devices get forward-secret messages.
