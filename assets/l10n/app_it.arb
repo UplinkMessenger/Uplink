@@ -2366,5 +2366,10 @@
   "w604e45af": "Ingrandisci",
   "w0ff87f71": "Ripristina",
   "w2c54a718": "Usa il relay più veloce",
-  "w93f634f6": "Passa da solo al relay di Uplink più vicino. Sceglierne uno lo disattiva."
+  "w93f634f6": "Passa da solo al relay di Uplink più vicino. Sceglierne uno lo disattiva.",
+  "wd3e034ac": "Sui relay di {circle}",
+  "wad6363e0": "I relay di Uplink non sono raggiungibili, quindi i relay della tua cerchia portano le chat delle tue cerchie, la loro cronologia e i messaggi e i file tra i membri. Finché i relay di Uplink non rispondono di nuovo, non funzionano: le persone con cui non condividi nessuna cerchia con un relay attivo, le iscrizioni, i nomi utente, le notifiche e le chiamate che hanno bisogno di un relay per passare.",
+  "w160f6a5d": "Il relay di {host} vedrà il tuo indirizzo IP. Continuare?",
+  "wb68d20dc": "Continua",
+  "wf62f3ed5": "Questa cerchia non ha un secondo relay per mascherarlo."
 }

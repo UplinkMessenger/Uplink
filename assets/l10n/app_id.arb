@@ -2366,5 +2366,10 @@
   "w604e45af": "Maksimalkan",
   "w0ff87f71": "Pulihkan",
   "w2c54a718": "Gunakan relay tercepat",
-  "w93f634f6": "Pindah sendiri ke relay Uplink terdekat. Memilih salah satu akan mematikan ini."
+  "w93f634f6": "Pindah sendiri ke relay Uplink terdekat. Memilih salah satu akan mematikan ini.",
+  "wd3e034ac": "Di relay {circle}",
+  "wad6363e0": "Relay Uplink tidak bisa dijangkau, jadi relay lingkaran Anda membawa obrolan lingkaran Anda, riwayatnya, serta pesan dan file antaranggota. Sampai relay Uplink menjawab lagi, ini tidak berfungsi: orang yang tidak berbagi lingkaran dengan relay aktif dengan Anda, pendaftaran, nama pengguna, notifikasi, dan panggilan yang butuh relay agar tersambung.",
+  "w160f6a5d": "Relay {host} akan melihat alamat IP Anda. Lanjutkan?",
+  "wb68d20dc": "Lanjutkan",
+  "wf62f3ed5": "Lingkaran ini tidak punya relay kedua untuk menyamarkannya."
 }

@@ -2366,5 +2366,10 @@
   "w604e45af": "Maximizar",
   "w0ff87f71": "Restaurar",
   "w2c54a718": "Usar o servidor de retransmissão mais rápido",
-  "w93f634f6": "Muda sozinho para o servidor de retransmissão do Uplink mais próximo. Escolher um desativa isto."
+  "w93f634f6": "Muda sozinho para o servidor de retransmissão do Uplink mais próximo. Escolher um desativa isto.",
+  "wd3e034ac": "Nos servidores de retransmissão de {circle}",
+  "wad6363e0": "Não é possível alcançar os servidores de retransmissão do Uplink, então os do seu círculo levam os chats dos seus círculos, o histórico deles e as mensagens e arquivos entre membros. Até os servidores de retransmissão do Uplink responderem de novo, isto não funciona: pessoas com quem você não compartilha nenhum círculo com um servidor de retransmissão ativo, cadastros, nomes de usuário, notificações e chamadas que precisam de um servidor de retransmissão para passar.",
+  "w160f6a5d": "O servidor de retransmissão de {host} verá seu endereço IP. Continuar?",
+  "wb68d20dc": "Continuar",
+  "wf62f3ed5": "Este círculo não tem um segundo servidor de retransmissão para ocultá-lo."
 }

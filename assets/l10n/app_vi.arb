@@ -2366,5 +2366,10 @@
   "w604e45af": "Phóng to",
   "w0ff87f71": "Khôi phục",
   "w2c54a718": "Dùng máy chủ chuyển tiếp nhanh nhất",
-  "w93f634f6": "Tự chuyển sang máy chủ chuyển tiếp gần nhất của Uplink. Chọn một máy chủ sẽ tắt tùy chọn này."
+  "w93f634f6": "Tự chuyển sang máy chủ chuyển tiếp gần nhất của Uplink. Chọn một máy chủ sẽ tắt tùy chọn này.",
+  "wd3e034ac": "Đang dùng máy chủ chuyển tiếp của {circle}",
+  "wad6363e0": "Không thể kết nối tới máy chủ chuyển tiếp của Uplink, nên máy chủ chuyển tiếp của vòng kết nối bạn đang chuyển các cuộc trò chuyện trong vòng kết nối, lịch sử của chúng, cùng tin nhắn và tệp giữa các thành viên. Cho tới khi máy chủ chuyển tiếp của Uplink phản hồi lại, những thứ này không hoạt động: những người không chung vòng kết nối nào có máy chủ chuyển tiếp đang chạy với bạn, đăng ký, tên người dùng, thông báo và các cuộc gọi cần máy chủ chuyển tiếp để đi qua.",
+  "w160f6a5d": "Máy chủ chuyển tiếp của {host} sẽ thấy địa chỉ IP của bạn. Tiếp tục?",
+  "wb68d20dc": "Tiếp tục",
+  "wf62f3ed5": "Vòng kết nối này không có máy chủ chuyển tiếp thứ hai để ẩn nó."
 }

@@ -2366,5 +2366,10 @@
   "w604e45af": "Ekranı kapla",
   "w0ff87f71": "Önceki boyut",
   "w2c54a718": "En hızlı aktarma sunucusunu kullan",
-  "w93f634f6": "Kendiliğinden Uplink'in en yakın aktarma sunucusuna geçer. Birini seçmek bunu kapatır."
+  "w93f634f6": "Kendiliğinden Uplink'in en yakın aktarma sunucusuna geçer. Birini seçmek bunu kapatır.",
+  "wd3e034ac": "{circle} çevresinin aktarma sunucularında",
+  "wad6363e0": "Uplink'in aktarma sunucularına ulaşılamıyor, bu yüzden çevrenin aktarma sunucuları çevre sohbetlerini, geçmişlerini ve üyeler arasındaki mesajları ve dosyaları taşıyor. Uplink'in aktarma sunucuları yeniden yanıt verene kadar bunlar çalışmaz: çalışan bir aktarma sunucusu olan hiçbir çevreyi paylaşmadığın kişiler, kayıt olma, kullanıcı adları, bildirimler ve geçmek için aktarma sunucusu gereken aramalar.",
+  "w160f6a5d": "{host} kişisinin aktarma sunucusu IP adresini görecek. Devam edilsin mi?",
+  "wb68d20dc": "Devam et",
+  "wf62f3ed5": "Bu çevrenin onu gizleyecek ikinci bir aktarma sunucusu yok."
 }

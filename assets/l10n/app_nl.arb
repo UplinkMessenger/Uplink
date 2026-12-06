@@ -2366,5 +2366,10 @@
   "w604e45af": "Maximaliseren",
   "w0ff87f71": "Vorig formaat",
   "w2c54a718": "Snelste relay gebruiken",
-  "w93f634f6": "Gaat vanzelf naar de dichtstbijzijnde relay van Uplink. Kies je er zelf een, dan gaat dit uit."
+  "w93f634f6": "Gaat vanzelf naar de dichtstbijzijnde relay van Uplink. Kies je er zelf een, dan gaat dit uit.",
+  "wd3e034ac": "Op de relays van {circle}",
+  "wad6363e0": "Uplinks relays zijn onbereikbaar, dus de relays van je kring dragen je kringchats, hun geschiedenis en berichten en bestanden tussen leden. Tot Uplinks relays weer antwoorden, werkt dit niet: mensen met wie je geen kring met een werkende relay deelt, aanmelden, gebruikersnamen, meldingen en gesprekken die een relay nodig hebben om door te komen.",
+  "w160f6a5d": "De relay van {host} ziet je IP-adres. Doorgaan?",
+  "wb68d20dc": "Doorgaan",
+  "wf62f3ed5": "Deze kring heeft geen tweede relay om het te verbergen."
 }

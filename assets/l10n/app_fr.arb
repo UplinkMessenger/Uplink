@@ -2366,5 +2366,10 @@
   "w604e45af": "Agrandir",
   "w0ff87f71": "Niveau inférieur",
   "w2c54a718": "Utiliser le relais le plus rapide",
-  "w93f634f6": "Passe tout seul au relais d'Uplink le plus proche. En choisir un désactive cette option."
+  "w93f634f6": "Passe tout seul au relais d'Uplink le plus proche. En choisir un désactive cette option.",
+  "wd3e034ac": "Sur les relais de {circle}",
+  "wad6363e0": "Les relais d'Uplink sont injoignables, donc les relais de votre cercle transportent les discussions de vos cercles, leur historique, ainsi que les messages et fichiers entre membres. Tant que les relais d'Uplink ne répondent pas, ceci ne fonctionne pas : les personnes avec qui vous ne partagez aucun cercle ayant un relais actif, les inscriptions, les noms d'utilisateur, les notifications et les appels qui ont besoin d'un relais pour passer.",
+  "w160f6a5d": "Le relais de {host} verra votre adresse IP. Continuer ?",
+  "wb68d20dc": "Continuer",
+  "wf62f3ed5": "Ce cercle n'a pas de second relais pour la masquer."
 }
