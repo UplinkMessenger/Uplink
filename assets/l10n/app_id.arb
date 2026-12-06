@@ -2325,5 +2325,8 @@
   "w8a21e903": "Tidak tertaut ke relay lain",
   "wb34b122b": "Menjawab dalam {ms} ms",
   "wd4afed1c": "Tertaut ke relay lain",
-  "wf9cf22fe": "Bertanya…"
+  "wf9cf22fe": "Bertanya…",
+  "w335c0daa": "Akun {name} punya perangkat baru",
+  "we1ed7cf4": "Akun {name} punya {n} perangkat baru",
+  "wdad58336": "Ketuk untuk mencocokkan nomor keamanan"
 }

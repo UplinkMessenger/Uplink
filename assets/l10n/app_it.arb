@@ -2325,5 +2325,8 @@
   "w8a21e903": "Non collegato ad altri relay",
   "wb34b122b": "Risponde in {ms} ms",
   "wd4afed1c": "Collegato ad altri relay",
-  "wf9cf22fe": "Richiesta in corso…"
+  "wf9cf22fe": "Richiesta in corso…",
+  "w335c0daa": "L’account di {name} ha un nuovo dispositivo",
+  "we1ed7cf4": "L’account di {name} ha {n} nuovi dispositivi",
+  "wdad58336": "Tocca per confrontare il numero di sicurezza"
 }

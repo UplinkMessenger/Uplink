@@ -2325,5 +2325,8 @@
   "w8a21e903": "Niepołączony z innymi przekaźnikami",
   "wb34b122b": "Odpowiada w {ms} ms",
   "wd4afed1c": "Połączony z innymi przekaźnikami",
-  "wf9cf22fe": "Pytanie…"
+  "wf9cf22fe": "Pytanie…",
+  "w335c0daa": "Konto {name} ma nowe urządzenie",
+  "we1ed7cf4": "Konto {name} ma nowe urządzenia: {n}",
+  "wdad58336": "Naciśnij, aby porównać numer bezpieczeństwa"
 }

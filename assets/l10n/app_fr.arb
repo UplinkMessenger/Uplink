@@ -2325,5 +2325,8 @@
   "w8a21e903": "Non relié aux autres relais",
   "wb34b122b": "Répond en {ms} ms",
   "wd4afed1c": "Relié aux autres relais",
-  "wf9cf22fe": "Question en cours…"
+  "wf9cf22fe": "Question en cours…",
+  "w335c0daa": "Le compte de {name} a un nouvel appareil",
+  "we1ed7cf4": "Le compte de {name} a {n} nouveaux appareils",
+  "wdad58336": "Touchez pour comparer le numéro de sécurité"
 }

@@ -2325,5 +2325,8 @@
   "w8a21e903": "Sem ligação a outras retransmissões",
   "wb34b122b": "Responde em {ms} ms",
   "wd4afed1c": "Ligada a outras retransmissões",
-  "wf9cf22fe": "A perguntar…"
+  "wf9cf22fe": "A perguntar…",
+  "w335c0daa": "A conta de {name} tem um dispositivo novo",
+  "we1ed7cf4": "A conta de {name} tem {n} dispositivos novos",
+  "wdad58336": "Toque para comparar o número de segurança"
 }

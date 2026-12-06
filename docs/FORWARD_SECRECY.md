@@ -492,6 +492,43 @@ so it is never heard from here. Only the relay's hub knows every device signed i
 (`relay/lib/hub.dart`, `_here`). Having the hub tell an identity's devices which devices are signed in under it would
 close that, but it needs a relay change.
 
+## A friend's new device
+
+Matt, 2026-12-06, of the gap "Keys heal after a device is broken into": "Yes, A2 next". Code:
+`lib/friends/friend_devices.dart`, `ForwardSecrecy.onDevice` and `onUnnamedOld`, the line in `lib/ui/thread.dart`
+(`_withDeviceLines`, `_deviceLine`); tests: `test/friend_devices_test.dart`.
+
+The list check above sees a copied device only where it sends copies to its own account. Its friends see it however
+it is used: to read anything they send, it has to offer them a prekey under its own device name. So each app keeps the
+device names every friend's account has offered prekeys under (up to 24 an account, the first seen longest ago going
+first), and when one not seen before appears it puts a quiet line in that friend's conversation: "Maya's account has a
+new device", as WhatsApp says a security code changed. Lines for one account within a day are folded into one ("… has
+2 new devices"). Where the conversation has a safety number (a friend by number, whose phones exchanged keys by text),
+the line also says "Press to compare the safety number" and opens it. The safety number covers the phones' keys, which
+a copied device holds too, so comparing shows who is on the other end, not which devices they use.
+
+It says nothing:
+
+- in the first day after an account is first heard from here. That includes the first day of this build: every device
+  a friend uses is taken as theirs then. A friend just added, or just updated to forward secrecy, has all their devices
+  seen in that day;
+- for a device that may be one of a build from before forward secrecy, updated. Where the account had, within 7 days,
+  a device sending the old way that couldn't say its name (`sawOld` with no device), the new name is held, and said
+  only if a device still sends the old way with no name after it. A device that said its name while it couldn't yet
+  (`nofs`) is the same name later, so it isn't new;
+- for a device restored from the backup of one of the account's own. Such a device makes a new name (`Net.start`,
+  `_restoredHere`) and, for 30 days, says in every prekey which device it took the place of (`r`, `FsBundle.replaces`,
+  kept as `hub_device_was`). A copy could claim the same, so it is held too, and said if the device it names offers a
+  newer prekey after (still in use, so the new one was added beside it).
+
+Held devices are let go unsaid after 7 days. A reinstall without a backup has a new name and nothing to say it replaces
+another, so it is said: to the app it is a new device. The line is kept on this device (`friend_devices` in the app's
+choices), not in the conversation's messages, and drawn where it falls among them.
+
+What it can't see: a copied device that its friends never hear from (it only reads what the relay holds for the
+account, or talks to nobody) offers them no prekey. A thief who keeps the victim's own device name instead of a new one
+is that device to everyone, and nothing here tells the two apart.
+
 ## Compatibility rules (summary)
 
 | Sender | Receiver | What happens |

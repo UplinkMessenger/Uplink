@@ -2325,5 +2325,8 @@
   "w8a21e903": "Niet verbonden met andere relays",
   "wb34b122b": "Antwoordt in {ms} ms",
   "wd4afed1c": "Verbonden met andere relays",
-  "wf9cf22fe": "Bezig met vragen…"
+  "wf9cf22fe": "Bezig met vragen…",
+  "w335c0daa": "Het account van {name} heeft een nieuw apparaat",
+  "we1ed7cf4": "Het account van {name} heeft {n} nieuwe apparaten",
+  "wdad58336": "Tik om het veiligheidsnummer te vergelijken"
 }

@@ -33,6 +33,17 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **A friend's new device said in their conversation** (not yet released, 2026-12-06). Matt, of the gap "Keys heal
+  after a device is broken into": "Yes, A2 next". Whoever copies a phone can connect as one more device of its account,
+  and friends' apps sealed to it without a word. Each app now keeps the device names each friend's account offers
+  prekeys under, and when one not seen before appears it says so quietly in that conversation: "Maya's account has a
+  new device", folded within a day ("… 2 new devices"), and where the conversation has a safety number, pressed to
+  compare it. Nothing is said in the first day an account is heard from (this build's first day included), for a device
+  that may be an old build updated, or for one restored from the backup of a device of the account's own, which now
+  says which it replaced (`r`) for 30 days; those two are held and said if the device they may be is still in use.
+  lib/friends/friend_devices.dart, lib/net/forward_secrecy.dart (onDevice, FsBundle.replaces), lib/net/net.dart,
+  lib/people.dart, lib/ui/thread.dart; test/friend_devices_test.dart; docs/FORWARD_SECRECY.md ("A friend's new
+  device"). Three phrases in every language.
 - **Uplink 0.13.22** (2026-12-06). Matt: "Release a new version to test the fix", then "Updates go direct". Carries
   updates fetched outside Tor or a hop with relay pings through it (47d656be; profiled, 0.13.21 came down through Arti at
   about 500 KB/s), the relay map over the world's land at the top of Routes (6d1648fb), the official relays as one network for names
