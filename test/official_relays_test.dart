@@ -73,7 +73,7 @@ void main() {
       alignment: Alignment.topRight,
       child: Padding(padding: const EdgeInsets.all(12), child: RelayPill(under: () => null, relays: relays, app: app)),
     );
-    await h.shoot(tester, strip, 'relay-pill', size: const Size(520, 560), dir: '../build/relays');
+    await h.shoot(tester, strip, 'relay-pill', size: const Size(700, 520), dir: '../build/relays');
     expect(find.text('Seattle · 20 ms'), findsOneWidget);
     // A mouse resting on it opens nothing: a press does.
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -93,7 +93,7 @@ void main() {
     expect(find.text('Sydney'), findsOneWidget);
     expect(find.text('260 ms'), findsOneWidget, reason: 'Sydney\'s, the ninth');
     // A press away from it puts it away; pressed again, it is back.
-    await tester.tapAt(const Offset(4, 540));
+    await tester.tapAt(const Offset(4, 4));
     await tester.pump();
     expect(find.byKey(const ValueKey('relay-card')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('relay-pill')));

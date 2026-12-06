@@ -74,10 +74,13 @@ class RelayWeb extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             LayoutBuilder(
-              builder: (context, outer) => AspectRatio(
-                // Taller on a phone, so near relays' names have room above and below each other; the small one, with no
-                // names, as wide as the world is.
-                aspectRatio: _small ? _band.aspect : (outer.maxWidth < 520 ? 1.35 : 2.2),
+              builder: (context, outer) => Padding(
+                // Room under the map for the names below its southernmost relays (Sydney), which hang past its foot.
+                padding: EdgeInsets.only(bottom: _small || outer.maxWidth < 520 ? 0 : 28),
+                child: AspectRatio(
+                // As wide as the world is, so the land isn't stretched (Matt, 2026-12-06: "the relay pill card map is
+                // stretched out"); taller only on a phone, where near relays' names need room above and below each other.
+                aspectRatio: _small ? _band.aspect : (outer.maxWidth < 520 ? 1.35 : _world.aspect),
                 child: LayoutBuilder(
                   builder: (context, box) {
                     final size = Size(box.maxWidth, box.maxHeight);
@@ -106,6 +109,7 @@ class RelayWeb extends StatelessWidget {
                     );
                   },
                 ),
+              ),
               ),
             ),
             if (!_small) SizedBox(height: t.space(3)),

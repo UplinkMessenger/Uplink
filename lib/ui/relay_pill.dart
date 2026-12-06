@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -111,6 +112,17 @@ class _RelayPillState extends State<RelayPill> {
     if (c.mounted) toast(c, 'Relay hidden from the title bar. Settings › Routes › Relay server shows it again.'.t);
   }
 
+  /// The card as wide as the map wants (the world's own proportions, so its land isn't stretched), or the room
+  /// between the pill's end and the window's far edge where a narrow window has less.
+  double _cardWidth(BuildContext overlay) {
+    final box = context.findRenderObject() as RenderBox?;
+    final screen = MediaQuery.sizeOf(overlay).width;
+    if (box == null || !box.hasSize) return 600;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final room = rtl ? screen - box.localToGlobal(Offset.zero).dx : box.localToGlobal(box.size.bottomRight(Offset.zero)).dx;
+    return math.max(360, math.min(600, room - 12));
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -151,6 +163,7 @@ class _RelayPillState extends State<RelayPill> {
                     child: Focus(
                       autofocus: true,
                       child: RelayCard(
+                        width: _cardWidth(context),
                         relays: _relays,
                         added: _added,
                         net: _net,
@@ -211,7 +224,8 @@ class _RelayPillState extends State<RelayPill> {
 /// The popunder under the pill: Uplink's relays on the map of the world with their pings and links (lib/ui/relay_web.dart),
 /// each pressed to move to it; those added by hand under it; and a switch that takes the pill off the title strip.
 class RelayCard extends StatelessWidget {
-  const RelayCard({super.key, required this.relays, this.added, this.net, required this.hubUrl, required this.onPick, this.onPickAdded, this.onTurnOff});
+  const RelayCard({super.key, this.width = 600, required this.relays, this.added, this.net, required this.hubUrl, required this.onPick, this.onPickAdded, this.onTurnOff});
+  final double width;
   final OfficialRelays relays;
   final AddedRelays? added;
   final Net? net;
@@ -230,7 +244,7 @@ class RelayCard extends StatelessWidget {
       listenable: Listenable.merge([relays, ?added]),
       builder: (context, _) => Container(
         key: const ValueKey('relay-card'),
-        width: 460,
+        width: width,
         padding: EdgeInsets.symmetric(vertical: t.space(2)),
         decoration: BoxDecoration(
           color: t.color('app-paper'),
