@@ -36,7 +36,9 @@ class CircleRelayRoute {
   /// The relay's name: its federation key (relay/lib/federation.dart).
   final String name;
 
-  /// How it is reached: a `ghost-relay://` address, or a `wss://` one.
+  /// How it is reached: the grant's `addr`, `ghost-relay://<name>?via=<official relay>`, with no Direct node id (a
+  /// circle relay is reached only through hops, docs/CIRCLE_RELAYS.md, section 4). Its `via` is no use while this
+  /// runs (Uplink's relays are down): [CircleFallback.hopVia] reaches it through another of the circle's relays instead.
   final String address;
 
   /// The hub id of whoever keeps it (the offer's `by`), and what the circle calls them.
