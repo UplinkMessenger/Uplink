@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'account/account.dart';
 import 'account/strangers.dart';
+import 'net/moves.dart';
 import 'app_state.dart';
 import 'platform_info.dart';
 import 'snooze.dart';
@@ -37,6 +38,7 @@ import 'voice/channels.dart';
 void startOwnFriends(AppState app) {
   // Friends' words go by the routes ([Friends]): a friend by username's, here; a number's, still by the phone's texts.
   FriendDevices.instance ??= FriendDevices(AppMeStore(app));
+  _startMoves(app);
   Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(() => _checkRelay(app))).then((_) => _watchStrangers(app));
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
   // An Uplink account of this computer's own, under the identity it took on (Matt, 2026-11-18: "there doesn't seem to be
@@ -65,6 +67,29 @@ void _watchStrangers(AppState app) {
       .start();
 }
 
+/// The moves this device has heard (lib/net/moves.dart; docs/COMPROMISE_RECOVERY.md, stage 1), put back before any
+/// route can bring another, and kept as each comes. Where this device's own identity is among them, it was moved from
+/// another device: a notification says so once, and Settings › Me says what to do.
+void _startMoves(AppState app) {
+  final moves = Moves.instance;
+  if (moves.keep != null) return;
+  moves.restore(app.choice(movesKept, ''));
+  moves.keep = (json) => app.set(movesKept, json);
+  void heard() {
+    final me = Net.instance.id;
+    if (me == null || !moves.retired(me) || app.choice(movedToldKept, '') == me) return;
+    app.set(movedToldKept, me);
+    unawaited(Sms.instance.notifyInbox(strangerKey, network: 'Uplink', title: 'Your account moved to new keys'.t, body: 'Sign in again on this device with your new recovery words.'.t));
+  }
+
+  moves.addListener(heard);
+  heard();
+}
+
+/// Where the moves heard are kept, and the identity whose move was last told of.
+const movesKept = 'net_moves';
+const movedToldKept = 'net_moved_told';
+
 /// What the notification of a device not on the account's list is put up under; pressed, it opens the devices
 /// (lib/main.dart).
 const strangerKey = 'account:devices';
@@ -92,6 +117,7 @@ void startPeople(AppState app) {
   // A friend's new device said in their conversation (lib/friends/friend_devices.dart), ready before the routes bring
   // any prekey.
   FriendDevices.instance ??= FriendDevices(AppMeStore(app));
+  _startMoves(app);
   Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(() => _checkRelay(app))).then((_) => Groups.instance.start()).then((_) => Voice.instance.start(app)).then((_) => Circles.instance.start(app)).then((_) => _watchStrangers(app));
   // The accounts linked and the handles watched for (Settings › Me): spoken of to the relay server only once one has
   // been.
