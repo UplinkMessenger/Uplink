@@ -66,6 +66,26 @@ List<Widget> relayHostSections(BuildContext context, Net net) {
           ),
       ],
     ),
+    ...relayHostMoreSections(context, net),
+  ];
+}
+
+/// How the relay on this device is reached, while it is on: devices on this network, Direct, its pass phrase; and with
+/// [via], the public relay it stays linked to. Settings › Host Relay's dashboard draws them under its own sections.
+List<Widget> relayHostMoreSections(BuildContext context, Net net, {bool via = false}) {
+  final host = net.relayHost;
+  if (host == null) return const [];
+  Widget icon(LucideIcon i) => AppIcon(i, size: 18);
+  final up = host.state == HostState.up;
+  return [
+    if (host.on && via)
+      PaneSection(
+        title: 'Linked to',
+        children: [
+          SettingRow(key: const ValueKey('host-via'), icon: icon(Lucide.globe), label: viaWords(host.viaLink, host.via)),
+          SettingRowBox(child: RelayHostViaBox(host: host)),
+        ],
+      ),
     if (host.on)
       PaneSection(
         title: 'On this network',
