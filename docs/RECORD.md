@@ -55,6 +55,9 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   dart:io's WebSocket hands the app's connection factory (installed since 0.13.15 to hide a device's address) a
   `wss://` relay as port 0, and it was dialled as 0: every app failed at once. `Tunnel.portOf` gives the scheme's port
   (919cb1cc).
+- **Uplink 0.13.20** (2026-12-06). Matt: "Can you deploy all of this and commit and release". Carries Settings › Routes
+  as one short page (6cce4bd1), ML-KEM-768 about 25 times faster on its own Keccak (4d68c512, fb00552d), the weekly
+  circle inbox (4bb26185), smaller status dots (dde58aaa) and the Mac's Tor bubble matching Mask my IP (cabf30ae).
 - **A device that isn't on your list** (not yet released, 2026-12-05). Matt, of the gap "Keys heal after a device is
   broken into": "Start with A1". Whoever copies a device holds the account's words and identity key, and can sign in to
   the hub as a device the account's list never shows. Each device that keeps the words now compares the devices it
