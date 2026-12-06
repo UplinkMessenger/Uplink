@@ -2542,5 +2542,10 @@
   "wde6e2a64": "{used} / {share}",
   "we14e11da": "Olduğu gibi çalışmaya devam eder.",
   "we323f1d1": "Eşle",
-  "webff0988": "{drive} üzerinde {free} boş."
+  "webff0988": "{drive} üzerinde {free} boş.",
+  "wd3e034ac": "{circle} çevresinin aktarma sunucularında",
+  "wad6363e0": "Uplink'in aktarma sunucularına ulaşılamıyor, bu yüzden çevrenin aktarma sunucuları çevre sohbetlerini, geçmişlerini ve üyeler arasındaki mesajları ve dosyaları taşıyor. Uplink'in aktarma sunucuları yeniden yanıt verene kadar bunlar çalışmaz: çalışan bir aktarma sunucusu olan hiçbir çevreyi paylaşmadığın kişiler, kayıt olma, kullanıcı adları, bildirimler ve geçmek için aktarma sunucusu gereken aramalar.",
+  "w160f6a5d": "{host} kişisinin aktarma sunucusu IP adresini görecek. Devam edilsin mi?",
+  "wb68d20dc": "Devam et",
+  "wf62f3ed5": "Bu çevrenin onu gizleyecek ikinci bir aktarma sunucusu yok."
 }

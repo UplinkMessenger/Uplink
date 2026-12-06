@@ -2542,5 +2542,10 @@
   "wde6e2a64": "{used} de {share}",
   "we14e11da": "Sigue funcionando como está.",
   "we323f1d1": "Emparejar",
-  "webff0988": "{free} libres en {drive}."
+  "webff0988": "{free} libres en {drive}.",
+  "wd3e034ac": "En los servidores de retransmisión de {circle}",
+  "wad6363e0": "No se puede llegar a los servidores de retransmisión de Uplink, así que los de tu círculo llevan los chats de tus círculos, su historial y los mensajes y archivos entre miembros. Hasta que los servidores de retransmisión de Uplink respondan de nuevo, esto no funciona: las personas con las que no compartes ningún círculo con un servidor de retransmisión activo, los registros, los nombres de usuario, las notificaciones y las llamadas que necesitan un servidor de retransmisión para pasar.",
+  "w160f6a5d": "El servidor de retransmisión de {host} verá tu dirección IP. ¿Continuar?",
+  "wb68d20dc": "Continuar",
+  "wf62f3ed5": "Este círculo no tiene un segundo servidor de retransmisión para ocultarla."
 }

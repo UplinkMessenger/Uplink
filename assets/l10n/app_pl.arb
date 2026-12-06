@@ -2542,5 +2542,10 @@
   "wde6e2a64": "{used} z {share}",
   "we14e11da": "Działa dalej bez zmian.",
   "we323f1d1": "Sparuj",
-  "webff0988": "{free} wolne na {drive}."
+  "webff0988": "{free} wolne na {drive}.",
+  "wd3e034ac": "Na przekaźnikach kręgu {circle}",
+  "wad6363e0": "Przekaźniki Uplink są nieosiągalne, więc przekaźniki twojego kręgu przenoszą czaty twoich kręgów, ich historię oraz wiadomości i pliki między członkami. Dopóki przekaźniki Uplink znów nie odpowiedzą, nie działa: kontakt z osobami, z którymi nie dzielisz żadnego kręgu z działającym przekaźnikiem, rejestracja, nazwy użytkowników, powiadomienia i połączenia, które potrzebują przekaźnika, by przejść.",
+  "w160f6a5d": "Przekaźnik użytkownika {host} zobaczy twój adres IP. Kontynuować?",
+  "wb68d20dc": "Kontynuuj",
+  "wf62f3ed5": "Ten krąg nie ma drugiego przekaźnika, który by go ukrył."
 }

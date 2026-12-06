@@ -35,6 +35,8 @@ import 'relay_host_section.dart';
 import 'relay_pill.dart' show officialRelayWords, relayPillKey, relayPillShown;
 import 'relay_web.dart';
 import '../net/auto_relay.dart';
+import '../net/circle_fallback.dart';
+import 'circle_fallback_ui.dart';
 import '../net/official_relays.dart';
 import '../platform_info.dart';
 import '../relay_host/words.dart' show joinHostedWords;
@@ -713,6 +715,8 @@ List<Widget> routesRelayPage(BuildContext context, SettingsModel m) {
   final net = Net.instance;
   return [
     ..._routeHead(net, 'hub'),
+    // On a circle's relays while none of Uplink's answers (lib/net/circle_fallback.dart): which, and what doesn't work.
+    const CircleRelaysSection(),
     // Uplink's relays as a web: how this device reaches them, and how they reach each other (lib/ui/relay_web.dart).
     if (!PlatformInfo.isWeb)
       PaneSection(
@@ -1361,5 +1365,34 @@ class _LoraBoardBoxState extends State<LoraBoardBox> {
       SizedBox(height: t.space(2)),
       SettingRow(key: const ValueKey('lora-board-use'), icon: const AppIcon(Lucide.check, size: 18), label: 'Use this board', onPress: _use),
     ]);
+  }
+}
+
+/// Settings › Routes › Relay server while on a circle's relays (docs/CIRCLE_RELAYS.md, section 6): "On Book club's
+/// relays", and plainly what doesn't work until Uplink's relays answer again. Nothing while on Uplink's.
+class CircleRelaysSection extends StatelessWidget {
+  const CircleRelaysSection({super.key, this.fallback});
+
+  /// The app's own where null.
+  final CircleFallback? fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = fallback ?? CircleFallback.instance;
+    return ListenableBuilder(
+      listenable: f,
+      builder: (context, _) {
+        final on = f.on;
+        if (on == null) return const SizedBox.shrink();
+        return PaneSection(children: [
+          SettingRow(
+            key: const ValueKey('relay-circle-fallback'),
+            icon: AppIcon(Lucide.users, size: 18, color: context.tokens.warn),
+            label: onCircleRelaysWords(on),
+            hint: Text(circleRelaysLimits()),
+          ),
+        ]);
+      },
+    );
   }
 }

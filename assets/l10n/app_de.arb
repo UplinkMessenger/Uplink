@@ -2542,5 +2542,10 @@
   "wde6e2a64": "{used} von {share}",
   "we14e11da": "Es läuft unverändert weiter.",
   "we323f1d1": "Koppeln",
-  "webff0988": "{free} frei auf {drive}."
+  "webff0988": "{free} frei auf {drive}.",
+  "wd3e034ac": "Auf den Relays von {circle}",
+  "wad6363e0": "Uplinks Relays sind nicht erreichbar, daher tragen die Relays deines Kreises deine Kreis-Chats, ihren Verlauf sowie Nachrichten und Dateien zwischen Mitgliedern. Bis Uplinks Relays wieder antworten, funktioniert Folgendes nicht: Personen, mit denen du keinen Kreis mit laufendem Relay teilst, Registrierungen, Benutzernamen, Benachrichtigungen und Anrufe, die ein Relay zum Durchkommen brauchen.",
+  "w160f6a5d": "Das Relay von {host} sieht deine IP-Adresse. Weiter?",
+  "wb68d20dc": "Weiter",
+  "wf62f3ed5": "Dieser Kreis hat kein zweites Relay, um sie zu verbergen."
 }

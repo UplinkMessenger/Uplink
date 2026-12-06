@@ -2542,5 +2542,10 @@
   "wde6e2a64": "{used} dari {share}",
   "we14e11da": "Relay tetap berjalan seperti sekarang.",
   "we323f1d1": "Pasangkan",
-  "webff0988": "{free} kosong di {drive}."
+  "webff0988": "{free} kosong di {drive}.",
+  "wd3e034ac": "Di relay {circle}",
+  "wad6363e0": "Relay Uplink tidak bisa dijangkau, jadi relay lingkaran Anda membawa obrolan lingkaran Anda, riwayatnya, serta pesan dan file antaranggota. Sampai relay Uplink menjawab lagi, ini tidak berfungsi: orang yang tidak berbagi lingkaran dengan relay aktif dengan Anda, pendaftaran, nama pengguna, notifikasi, dan panggilan yang butuh relay agar tersambung.",
+  "w160f6a5d": "Relay {host} akan melihat alamat IP Anda. Lanjutkan?",
+  "wb68d20dc": "Lanjutkan",
+  "wf62f3ed5": "Lingkaran ini tidak punya relay kedua untuk menyamarkannya."
 }

@@ -2542,5 +2542,10 @@
   "wde6e2a64": "{used} sur {share}",
   "we14e11da": "Il continue de tourner tel quel.",
   "we323f1d1": "Associer",
-  "webff0988": "{free} libres sur {drive}."
+  "webff0988": "{free} libres sur {drive}.",
+  "wd3e034ac": "Sur les relais de {circle}",
+  "wad6363e0": "Les relais d'Uplink sont injoignables, donc les relais de votre cercle transportent les discussions de vos cercles, leur historique, ainsi que les messages et fichiers entre membres. Tant que les relais d'Uplink ne répondent pas, ceci ne fonctionne pas : les personnes avec qui vous ne partagez aucun cercle ayant un relais actif, les inscriptions, les noms d'utilisateur, les notifications et les appels qui ont besoin d'un relais pour passer.",
+  "w160f6a5d": "Le relais de {host} verra votre adresse IP. Continuer ?",
+  "wb68d20dc": "Continuer",
+  "wf62f3ed5": "Ce cercle n'a pas de second relais pour la masquer."
 }

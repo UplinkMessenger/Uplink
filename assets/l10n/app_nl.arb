@@ -2542,5 +2542,10 @@
   "wde6e2a64": "{used} van {share}",
   "we14e11da": "Hij blijft gewoon draaien.",
   "we323f1d1": "Koppelen",
-  "webff0988": "{free} vrij op {drive}."
+  "webff0988": "{free} vrij op {drive}.",
+  "wd3e034ac": "Op de relays van {circle}",
+  "wad6363e0": "Uplinks relays zijn onbereikbaar, dus de relays van je kring dragen je kringchats, hun geschiedenis en berichten en bestanden tussen leden. Tot Uplinks relays weer antwoorden, werkt dit niet: mensen met wie je geen kring met een werkende relay deelt, aanmelden, gebruikersnamen, meldingen en gesprekken die een relay nodig hebben om door te komen.",
+  "w160f6a5d": "De relay van {host} ziet je IP-adres. Doorgaan?",
+  "wb68d20dc": "Doorgaan",
+  "wf62f3ed5": "Deze kring heeft geen tweede relay om het te verbergen."
 }
