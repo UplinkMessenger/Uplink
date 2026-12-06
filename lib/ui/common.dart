@@ -706,16 +706,17 @@ class Avatar extends StatelessWidget {
 
   /// How wide the mark of how someone is (online, away, busy) is on a face [face] across: a third smaller than the
   /// 0.45 of it, from 12 to 24, it was (Matt, 2026-12-04: "make the activity indicators twice as big", "go somewhere in
-  /// between", then "too large for status ... decrease the size by 33%"), so 0.3 of it. A quarter was tried and was
-  /// too small (Matt, 2026-12-06: "The status dots are too small revert the last change to them ... make sure their
-  /// size is relative to the avatar and scales on all"), so 0.3 again, with no least or most: the mark grows and
-  /// shrinks with every face. Your own face at the rail's foot and on your profile card wear it at the same share
-  /// (lib/ui/profile_bubble.dart); a circle's members list a little less ([dotInListOn]).
-  static double dotOn(double face) => face * 0.3;
+  /// between", then "too large for status ... decrease the size by 33%"), so 0.3 of it, then a quarter. Both were too
+  /// small (Matt, 2026-12-06: "The status dots are too small ... make sure their size is relative to the avatar and
+  /// scales on all", then "the dots in that screeshot are two times too small", choosing from pictures of both "B:
+  /// everywhere"), so 0.58 of it, with no least or most: the mark grows and shrinks with every face. Your own face at
+  /// the rail's foot and on your profile card wear it at the same share (lib/ui/profile_bubble.dart); a circle's
+  /// members list a little less ([dotInListOn]).
+  static double dotOn(double face) => face * 0.58;
 
   /// The mark in a circle's members list, a little smaller than [dotOn] (Matt, 2026-12-06: "make them a bit smaller
   /// than standard in the member list"), where a long column of them would otherwise speckle.
-  static double dotInListOn(double face) => face * 0.26;
+  static double dotInListOn(double face) => face * 0.52;
 
   /// Where a mark of [dot] sits on a face [face] across: at its corner, a sixth of it over the edge.
   static double dotAt(double face, double dot) => face * 0.02 - dot / 6;
