@@ -2360,5 +2360,6 @@
   "w6a02eb17": "Melde dich auf diesem Gerät mit deinen neuen Wiederherstellungswörtern erneut an.",
   "w959c0f1f": "Dein Konto ist zu neuen Schlüsseln umgezogen",
   "wcd90f399": "Es ist von einem anderen Gerät umgezogen, {day}. Melde dich auf diesem Gerät mit deinen neuen Wiederherstellungswörtern erneut an. Bis dahin sendet und empfängt es nichts.",
-  "we0b32981": "{name} hat mit neuen Schlüsseln neu angefangen. Den neuen Schlüsseln die Admin-Rolle geben?"
+  "we0b32981": "{name} hat mit neuen Schlüsseln neu angefangen. Den neuen Schlüsseln die Admin-Rolle geben?",
+  "w9f7c92d3": "Relay-Einstellungen"
 }

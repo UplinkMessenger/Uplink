@@ -2360,5 +2360,6 @@
   "w6a02eb17": "Accedi di nuovo su questo dispositivo con le tue nuove parole di recupero.",
   "w959c0f1f": "Il tuo account è passato a nuove chiavi",
   "wcd90f399": "È passato da un altro dispositivo, {day}. Accedi di nuovo su questo dispositivo con le tue nuove parole di recupero. Fino ad allora non invia né riceve nulla.",
-  "we0b32981": "{name} ha ricominciato con nuove chiavi. Dare alle nuove chiavi il suo ruolo di amministratore?"
+  "we0b32981": "{name} ha ricominciato con nuove chiavi. Dare alle nuove chiavi il suo ruolo di amministratore?",
+  "w9f7c92d3": "Impostazioni relay"
 }

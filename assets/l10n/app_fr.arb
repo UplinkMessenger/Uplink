@@ -2360,5 +2360,6 @@
   "w6a02eb17": "Reconnectez-vous sur cet appareil avec vos nouveaux mots de récupération.",
   "w959c0f1f": "Votre compte est passé à de nouvelles clés",
   "wcd90f399": "Il est passé depuis un autre appareil, {day}. Reconnectez-vous sur cet appareil avec vos nouveaux mots de récupération. D'ici là, il n'envoie ni ne reçoit rien.",
-  "we0b32981": "{name} a recommencé avec de nouvelles clés. Donner aux nouvelles clés son rôle d'administrateur ?"
+  "we0b32981": "{name} a recommencé avec de nouvelles clés. Donner aux nouvelles clés son rôle d'administrateur ?",
+  "w9f7c92d3": "Réglages du relais"
 }
