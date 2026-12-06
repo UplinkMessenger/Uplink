@@ -66,3 +66,59 @@ The Dart is the same; what they still need is building and trying on each:
   yet.
 - Both: the app's own folder on Linux is under `~/Library/Application Support` as Uplink's is
   (DeskStore.defaultDir); Uplink Relay follows it so the relay's folder is the same.
+
+## Headless, on a server (docs/CIRCLE_RELAYS.md, section 9)
+
+For a computer with no screen, Linux or a Mac, behind CGNAT or not: the same relay, key, folder and `limits.json`,
+without the window. Flutter can't run without a display on Linux, so this is a plain Dart program of its own,
+`apps/relay/headless` (package `uplink_relay_headless`), which the window app also uses for its choices
+(`prefs.dart`) and its one copy (`one_copy.dart`). It doesn't build the tray's plugins.
+
+```
+cd apps/relay/headless
+dart test
+dart build cli -t bin/uplink_relay.dart -o build/cli
+build/cli/bundle/bin/uplink_relay help
+```
+
+Use Flutter's own `dart` (`flutter/bin/cache/dart-sdk/bin/dart`, 3.13 here): an older one, such as Homebrew's 3.11,
+can't build some of the app's packages; and `dart compile exe` refuses packages with build hooks, which `dart build cli` runs. The bundle is `bin/uplink_relay`
+and, on the Mac, `lib/objective_c.dylib` beside it; copy the bundle whole.
+
+- `run` runs it here, as the service does; nobody paired yet, it prints a pairing code and its QR first. Ctrl-C or
+  the service's stop ends it cleanly.
+- `pair` opens a new code (30 minutes, 5 tries; only its salted hash is kept, in `relay/pairing.json`). Uplink on the
+  other device types it or scans `ghostmsg://relay-pair?r=<relay>&c=<code>`; its hub key goes in
+  `relay/managers.json` (8 at most). `managers` lists them and `unpair <id>` takes one out.
+- `status` says whether it runs here, its name and its limits; `take` makes it this program's where Uplink on the same
+  computer ran it (the same handover the window uses, as the window side).
+- `install` writes a systemd user unit (`~/.config/systemd/user/uplink-relay.service`) or a LaunchAgent
+  (`~/Library/LaunchAgents/im.satellite.uplinkrelay.plist`) and starts it; `--system` writes
+  `/etc/systemd/system/uplink-relay.service` or a LaunchDaemon run as this user, as root. A user unit on a server
+  needs `loginctl enable-linger` to run with nobody logged in; install says so. `--print` shows the unit and the
+  commands and changes nothing. `uninstall` undoes it.
+
+Nothing listens: no LAN door and no Direct. The relay keeps its outbound link to an official relay (`--via`,
+`wss://deepspaceshipping.co/hub` until chosen) as every hosted relay does, and its circles and its paired devices
+reach it through that, so CGNAT changes nothing.
+
+### Managed from another device
+
+lib/relay_host/manage.dart in the app, pure Dart, so the app's "Manage a relay on another device" screens and this
+program share it. A paired device sends `manage` requests (`pair`, `get-limits`, `set-limits`, `stats`, `pause`,
+`resume`), signed with its hub key over the canonical JSON of the rest, within 5 minutes and never twice; the relay
+answers `manage-said`, signed with the relay's own key, with stage 1's `RelayStats` (`toJson`) for `stats` and the
+limits as `limits.json` holds them. Paused, the relay keeps its link, carrying nothing (no connections, no limits), so
+the device can resume it.
+
+### How stage 3's link plugs in
+
+`HeadlessRelay` takes `linkOf: (Federation fed) => ManageLink?`, called each time the hub starts. A `ManageLink` is a
+stream of frames heard and a way to send one. Stage 3's link makes one from the federation link's own frames: hand on
+every `{"t":"manage","h":…,"m":{…}}` the official relay sends down it, and send back the `{"t":"manage-said","h":…,
+"m":{…}}` that `ManageOverLink` answers with (`h` is the official relay's own handle for the asking device, given
+back as it came). bin/uplink_relay.dart passes no `linkOf` until stage 3 is merged; that's the one line to add.
+
+The official relay's side, which needs a relay deploy: an app's `{"dir":"relay-manage","relay":<id>,"m":{…}}` sent
+down the link of the hosted relay named, as `manage` with a handle, and the `manage-said` that comes back returned
+to that app.

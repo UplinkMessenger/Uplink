@@ -18,6 +18,9 @@ dependencies:
     path: ../../relay
   glacier:
     path: ../../packages/glacier
+  # The half with no window (headless/): its choices file and one-copy lock are the window's too.
+  uplink_relay_headless:
+    path: headless
   # The menu bar or tray icon and its menu, the window kept or hidden, and starting with the computer.
   tray_manager: ^0.8.3
   window_manager: ^0.6.0

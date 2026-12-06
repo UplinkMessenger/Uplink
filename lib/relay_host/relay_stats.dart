@@ -1,7 +1,10 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 
+/// Pure Dart (no Flutter), so Uplink Relay's headless half (apps/relay/bin) makes the same stats and sends them as JSON
+/// to the device that manages it ([toJson], [fromJson]; lib/relay_host/manage.dart).
+///
 /// What Settings › Host Relay's dashboard draws of a circle relay (docs/CIRCLE_RELAYS.md, section 1): its traffic over
 /// the last minute, hour and day, the month against its cap, what kind it was, its storage by kind and by room, its
 /// hops and its drive. Counts only, by the hash of each room: never a member's name or address. Made by
@@ -80,6 +83,101 @@ class RelayStats {
 
   /// Installs signed in to it now.
   final int connections;
+
+  /// As the headless relay answers a `stats` request (lib/relay_host/manage.dart): every field by its own name, times in
+  /// ms since the epoch, the series as `[[up, down], …]`; a field it doesn't have left out.
+  Map<String, Object?> toJson() {
+    List<List<int>> series(List<(int, int)> s) => [for (final (u, d) in s) [u, d]];
+    return {
+      'up': up,
+      'down': down,
+      'minute': series(minute),
+      'hour': series(hour),
+      'day': series(day),
+      'month': month,
+      'monthUp': monthUp,
+      'monthDown': monthDown,
+      'monthCap': monthCap,
+      'resets': ?resets?.millisecondsSinceEpoch,
+      'messages': messages,
+      'files': files,
+      'hops': hops,
+      'history': history,
+      'given': given,
+      'historyBytes': historyBytes,
+      'filesBytes': filesBytes,
+      'heldBytes': heldBytes,
+      'oldestKept': ?oldestKept?.millisecondsSinceEpoch,
+      'diskByRoom': diskByRoom,
+      'trafficByRoom': trafficByRoom,
+      'hopsNow': hopsNow,
+      'hopsAll': hopsAll,
+      'driveFree': ?driveFree,
+      'driveTotal': ?driveTotal,
+      'diskLow': diskLow,
+      'capped': capped,
+      'connections': connections,
+    };
+  }
+
+  /// What another device's relay said ([toJson]); what isn't a count it reads as nothing. Never throws: the answer came
+  /// over the network.
+  static RelayStats fromJson(Object? j) {
+    if (j is! Map) return none;
+    int n(String k) {
+      final v = j[k];
+      return v is num && v.isFinite && v >= 0 ? v.toInt() : 0;
+    }
+
+    int? maybe(String k) => j[k] is num ? n(k) : null;
+    DateTime? at(String k) => j[k] is num ? DateTime.fromMillisecondsSinceEpoch(n(k)) : null;
+    List<(int, int)> series(String k) {
+      final v = j[k];
+      if (v is! List) return const [];
+      return [
+        for (final p in v.take(1000))
+          if (p is List && p.length == 2 && p[0] is num && p[1] is num) ((p[0] as num).toInt(), (p[1] as num).toInt()),
+      ];
+    }
+
+    Map<String, int> rooms(String k) {
+      final v = j[k];
+      if (v is! Map) return const {};
+      return {for (final e in v.entries.take(5000)) if (e.key is String && e.value is num) e.key as String: (e.value as num).toInt()};
+    }
+
+    final month = j['month'];
+    return RelayStats(
+      up: n('up'),
+      down: n('down'),
+      minute: series('minute'),
+      hour: series('hour'),
+      day: series('day'),
+      month: month is String ? month : '',
+      monthUp: n('monthUp'),
+      monthDown: n('monthDown'),
+      monthCap: n('monthCap'),
+      resets: at('resets'),
+      messages: n('messages'),
+      files: n('files'),
+      hops: n('hops'),
+      history: n('history'),
+      given: n('given'),
+      historyBytes: n('historyBytes'),
+      filesBytes: n('filesBytes'),
+      heldBytes: n('heldBytes'),
+      oldestKept: at('oldestKept'),
+      diskByRoom: rooms('diskByRoom'),
+      trafficByRoom: rooms('trafficByRoom'),
+      hopsNow: n('hopsNow'),
+      hopsAll: n('hopsAll'),
+      driveFree: maybe('driveFree'),
+      driveTotal: maybe('driveTotal'),
+      diskLow: j['diskLow'] == true,
+      capped: j['capped'] == true,
+      connections: n('connections'),
+    );
+  }
 
   /// [hashes]' share of disk and of the month's traffic: a circle's rooms together.
   int diskOf(Iterable<String> hashes) => hashes.fold(0, (n, h) => n + (diskByRoom[h] ?? 0));

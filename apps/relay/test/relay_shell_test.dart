@@ -1,11 +1,10 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/relay_host/handover.dart';
 import 'package:ghost_messaging/relay_host/hosting.dart';
 import 'package:ghost_messaging/relay_host/relay_host_io.dart';
-import 'package:uplink_relay/shell/one_copy.dart';
+import 'package:uplink_relay_headless/one_copy.dart';
 import 'package:uplink_relay/shell/places.dart';
 import 'package:uplink_relay/shell/relay_shell.dart';
 

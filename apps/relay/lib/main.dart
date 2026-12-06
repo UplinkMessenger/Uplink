@@ -11,7 +11,7 @@ import 'package:ghost_messaging/kit/settings_css.dart' show installSettingsStyle
 import 'package:window_manager/legacy.dart';
 
 import 'shell/autostart.dart';
-import 'shell/one_copy.dart';
+import 'package:uplink_relay_headless/one_copy.dart';
 import 'shell/places.dart';
 import 'shell/relay_shell.dart';
 import 'shell/tray.dart';
