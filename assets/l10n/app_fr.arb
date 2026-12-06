@@ -2366,5 +2366,19 @@
   "w604e45af": "Agrandir",
   "w0ff87f71": "Niveau inférieur",
   "w2c54a718": "Utiliser le relais le plus rapide",
-  "w93f634f6": "Passe tout seul au relais d'Uplink le plus proche. En choisir un désactive cette option."
+  "w93f634f6": "Passe tout seul au relais d'Uplink le plus proche. En choisir un désactive cette option.",
+  "w75541806": "Le relais par lequel tu passes fait d'abord suivre ta connexion par un relais que quelqu'un partage avec tout le monde sur Uplink. Celui-ci ne voit jamais ton adresse ni ce que tu dis ; le premier voit ton adresse, mais pas où la connexion aboutit. Plus lent, et ça ne marche plus tant qu'aucun relais partagé n'est là.",
+  "wfffba61f": "Deux sauts",
+  "w75fec620": "Les relais d'Uplink lui confient des fichiers et des copies scellés pour n'importe qui, dans les mêmes limites. Il ne voit jamais l'adresse de personne ni ce qui se dit, et personne ne s'y connecte à part les relais d'Uplink, qui l'observent pendant un jour avant de lui confier quoi que ce soit.",
+  "w867b4e10": "Prête ton relais à tout Uplink, pas seulement à tes cercles. Chaque octet passe quand même d'abord par les relais d'Uplink.",
+  "wc406b53b": "Partager avec tout le monde sur Uplink",
+  "wc3fd1573": "Partagé",
+  "wc9450e48": "En attente",
+  "w847e3967": "En attente · encore {time}",
+  "w38f7bea5": "Pas de place sur les relais d'Uplink pour l'instant",
+  "w39639ac5": "Pas encore relié",
+  "w1eea6813": "{n} h",
+  "w0a374e03": "{n} min",
+  "w3853b798": "{state} · {size} gardés pour tout le monde",
+  "w41768e8e": "Tout le monde sur Uplink"
 }

@@ -2366,5 +2366,19 @@
   "w604e45af": "Maksymalizuj",
   "w0ff87f71": "Przywróć",
   "w2c54a718": "Używaj najszybszego przekaźnika",
-  "w93f634f6": "Sam przechodzi na najbliższy przekaźnik Uplink. Wybranie jednego wyłącza tę opcję."
+  "w93f634f6": "Sam przechodzi na najbliższy przekaźnik Uplink. Wybranie jednego wyłącza tę opcję.",
+  "w75541806": "Serwer przekaźnikowy, przez który przechodzisz, najpierw przesyła twoje połączenie przez serwer, który ktoś udostępnia wszystkim w Uplink. Ten nigdy nie widzi twojego adresu ani tego, co mówisz; pierwszy widzi twój adres, ale nie wie, dokąd połączenie w końcu trafia. Wolniej, i przestaje działać, dopóki nie ma żadnego udostępnionego serwera.",
+  "wfffba61f": "Dwa przeskoki",
+  "w75fec620": "Serwery przekaźnikowe Uplink przekazują mu zapieczętowane pliki i kopie dla kogokolwiek, w tych samych limitach. Nigdy nie widzi niczyjego adresu ani tego, co ktoś mówi, i nikt się z nim nie łączy poza serwerami Uplink, które obserwują go przez dzień, zanim cokolwiek mu dadzą.",
+  "w867b4e10": "Użycz swojego serwera całemu Uplink, nie tylko swoim kręgom. Każdy bajt i tak najpierw przechodzi przez własne serwery Uplink.",
+  "wc406b53b": "Udostępnij wszystkim w Uplink",
+  "wc3fd1573": "Udostępniony",
+  "wc9450e48": "Czeka",
+  "w847e3967": "Czeka · zostało {time}",
+  "w38f7bea5": "Brak miejsca na serwerach Uplink w tej chwili",
+  "w39639ac5": "Jeszcze niepołączony",
+  "w1eea6813": "{n} godz.",
+  "w0a374e03": "{n} min",
+  "w3853b798": "{state} · {size} przechowywane dla wszystkich",
+  "w41768e8e": "Wszyscy w Uplink"
 }

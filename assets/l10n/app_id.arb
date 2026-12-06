@@ -2366,5 +2366,19 @@
   "w604e45af": "Maksimalkan",
   "w0ff87f71": "Pulihkan",
   "w2c54a718": "Gunakan relay tercepat",
-  "w93f634f6": "Pindah sendiri ke relay Uplink terdekat. Memilih salah satu akan mematikan ini."
+  "w93f634f6": "Pindah sendiri ke relay Uplink terdekat. Memilih salah satu akan mematikan ini.",
+  "w75541806": "Relay yang kamu lewati meneruskan koneksimu lebih dulu melalui relay yang dibagikan seseorang kepada semua orang di Uplink. Relay itu tidak pernah melihat alamatmu atau apa yang kamu katakan; relay pertama melihat alamatmu, tetapi tidak tahu ke mana koneksimu berakhir. Lebih lambat, dan berhenti bekerja selama tidak ada relay bersama.",
+  "wfffba61f": "Dua hop",
+  "w75fec620": "Relay Uplink memberinya file dan salinan tersegel untuk siapa saja, dalam batas yang sama. Relay ini tidak pernah melihat alamat siapa pun atau apa yang mereka katakan, dan tidak ada yang terhubung ke sana selain relay Uplink, yang mengamatinya selama sehari sebelum memberinya apa pun.",
+  "w867b4e10": "Pinjamkan relay-mu ke seluruh Uplink, bukan hanya lingkaranmu. Setiap byte tetap lewat relay Uplink sendiri lebih dulu.",
+  "wc406b53b": "Bagikan ke semua orang di Uplink",
+  "wc3fd1573": "Dibagikan",
+  "wc9450e48": "Menunggu",
+  "w847e3967": "Menunggu · {time} lagi",
+  "w38f7bea5": "Tidak ada ruang di relay Uplink saat ini",
+  "w39639ac5": "Belum terhubung",
+  "w1eea6813": "{n} j",
+  "w0a374e03": "{n} mnt",
+  "w3853b798": "{state} · {size} disimpan untuk semua orang",
+  "w41768e8e": "Semua orang di Uplink"
 }

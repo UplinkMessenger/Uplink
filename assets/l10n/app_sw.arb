@@ -2366,5 +2366,19 @@
   "w604e45af": "Panua",
   "w0ff87f71": "Rejesha",
   "w2c54a718": "Tumia seva ya kupitisha yenye kasi zaidi",
-  "w93f634f6": "Huhamia yenyewe kwenye seva ya kupitisha ya Uplink iliyo karibu zaidi. Kuchagua moja huzima hili."
+  "w93f634f6": "Huhamia yenyewe kwenye seva ya kupitisha ya Uplink iliyo karibu zaidi. Kuchagua moja huzima hili.",
+  "w75541806": "Seva ya kupitisha unayopitia hupitisha muunganisho wako kwanza kupitia seva ambayo mtu ameishiriki na kila mtu kwenye Uplink. Hiyo haioni kamwe anwani yako wala unachosema; ya kwanza huona anwani yako, lakini si mahali muunganisho unapoishia. Ni polepole zaidi, na huacha kufanya kazi muda wote hakuna seva iliyoshirikiwa.",
+  "wfffba61f": "Mirukaruka miwili",
+  "w75fec620": "Seva za kupitisha za Uplink huipa faili na nakala zilizofungwa kwa ajili ya mtu yeyote, ndani ya mipaka ileile. Haioni kamwe anwani ya mtu yeyote wala wanachosema, na hakuna anayeiunganisha isipokuwa seva za Uplink, ambazo huiangalia kwa siku moja kabla ya kuipa chochote.",
+  "w867b4e10": "Azima seva yako kwa Uplink yote, si kwa duara zako tu. Kila baiti bado hupita kwanza kwenye seva za Uplink zenyewe.",
+  "wc406b53b": "Shiriki na kila mtu kwenye Uplink",
+  "wc3fd1573": "Inashirikiwa",
+  "wc9450e48": "Inasubiri",
+  "w847e3967": "Inasubiri · zimebaki {time}",
+  "w38f7bea5": "Hakuna nafasi kwenye seva za Uplink sasa",
+  "w39639ac5": "Bado haijaunganishwa",
+  "w1eea6813": "Saa {n}",
+  "w0a374e03": "Dak {n}",
+  "w3853b798": "{state} · {size} zimehifadhiwa kwa kila mtu",
+  "w41768e8e": "Kila mtu kwenye Uplink"
 }

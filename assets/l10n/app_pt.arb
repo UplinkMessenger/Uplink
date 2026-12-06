@@ -2366,5 +2366,19 @@
   "w604e45af": "Maximizar",
   "w0ff87f71": "Restaurar",
   "w2c54a718": "Usar o servidor de retransmissão mais rápido",
-  "w93f634f6": "Muda sozinho para o servidor de retransmissão do Uplink mais próximo. Escolher um desativa isto."
+  "w93f634f6": "Muda sozinho para o servidor de retransmissão do Uplink mais próximo. Escolher um desativa isto.",
+  "w75541806": "A retransmissão por onde você passa envia sua conexão primeiro por uma retransmissão que alguém compartilha com todos no Uplink. Ela nunca vê seu endereço nem o que você diz; a primeira vê seu endereço, mas não aonde a conexão chega. Mais lento, e para de funcionar enquanto não houver nenhuma retransmissão compartilhada.",
+  "wfffba61f": "Dois saltos",
+  "w75fec620": "As retransmissões do Uplink entregam a ela arquivos e cópias selados para qualquer pessoa, dentro dos mesmos limites. Ela nunca vê o endereço de ninguém nem o que dizem, e ninguém se conecta a ela além das retransmissões do Uplink, que a observam por um dia antes de lhe dar qualquer coisa.",
+  "w867b4e10": "Empreste sua retransmissão a todo o Uplink, não só aos seus círculos. Cada byte ainda passa primeiro pelas retransmissões do próprio Uplink.",
+  "wc406b53b": "Compartilhar com todos no Uplink",
+  "wc3fd1573": "Compartilhando",
+  "wc9450e48": "Aguardando",
+  "w847e3967": "Aguardando · faltam {time}",
+  "w38f7bea5": "Sem espaço nas retransmissões do Uplink agora",
+  "w39639ac5": "Ainda não conectado",
+  "w1eea6813": "{n} h",
+  "w0a374e03": "{n} min",
+  "w3853b798": "{state} · {size} guardados para todos",
+  "w41768e8e": "Todos no Uplink"
 }
