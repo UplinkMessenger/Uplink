@@ -24,6 +24,7 @@ import '../net/p2p/p2p.dart';
 import '../net/p2p/p2p_carrier.dart' show P2pCarrier;
 import '../net/switchboard.dart' show RouteUse, Switchboard;
 import '../net/relay_choice.dart';
+import 'added_relays_section.dart';
 import 'common.dart';
 import 'community_relays.dart';
 import 'compose.dart';
@@ -724,6 +725,12 @@ List<Widget> routesRelayPage(BuildContext context, SettingsModel m) {
         description: const Tr('They pass messages to each other, so friends on any of them reach you. Press one to use it.'),
         children: const [SettingRowBox(key: ValueKey('relay-web'), child: RelayWeb())],
       ),
+    // Relays added by hand: a community relay someone runs (lib/ui/added_relays_section.dart).
+    PaneSection(
+      title: 'Your relays',
+      description: const Tr('Relays other people run, added by their address. Press one to use it.'),
+      children: const [SettingRowBox(key: ValueKey('added-relays'), child: AddedRelaysBox())],
+    ),
     if (net.board != null && net.hub != null) relaySection(context, net),
   ];
 }
