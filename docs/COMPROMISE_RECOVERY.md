@@ -166,9 +166,10 @@ since a thief could otherwise sign in through one that doesn't.
   keeping the day it was first claimed (`at`, which the Marketplace's week counts from) and the previous names
   (`_was`, for bug bounties). Linked handles and the verified phone number move too. A contested old id's username is
   frozen, as above.
-- **Things the relay keeps per hub id** move with the username: souls, badges, nameplates and items bought
-  (`shopPrices`, `itemPrices`, Galaxy), the profile blobs (`keep`/`kept`), the cURL blob (re-sealed by the app under
-  the new key), relay rewards' uptime claims. Open question 4.
+- **Things the relay keeps per hub id** move to the new id **once the 24-hour window has closed with no contest**
+  (Matt, 2026-12-05): souls, badges, nameplates and items bought (`shopPrices`, `itemPrices`, Galaxy), relay rewards'
+  uptime claims. A contested move moves none of them until one claimant gives it up. The profile blobs (`keep`/`kept`)
+  and the cURL blob are the app's to re-seal under the new key, and go at once.
 - **The account** (`acct-move`): the old account record keeps only a tombstone (its address, the new address, the move,
   the day); both its sealed blobs are deleted (they hold the old words and identity), and so is its device list. A
   sign-in to the old account by its words (`acct-seed`) or by the username's old password is answered "This account
@@ -244,7 +245,7 @@ The circle sees a quiet line: "Maya started over with new keys." Members' apps s
 
 **A circle the person administers.** The admin grant is the owner's to sign. The owner's device asks rather than does:
 "Maya started over with new keys. Give the new keys her admin role?" Until pressed, the new id is a member (as above,
-with the old id banned and so no longer an admin). Open question 2.
+with the old id banned and so no longer an admin). Matt chose asking over doing it automatically (2026-12-05).
 
 **A circle the person owns.** The owner is the key in every link and every manifest is judged by it, so the thief
 holding the old key would stay the owner for ever. A new manifest field moves it:
@@ -253,7 +254,7 @@ holding the old key would stay the owner for ever. A new manifest field moves it
   (`ghost-circle-owner v1`). Members' devices take the first such field seen for a circle, and from then on judge
   every manifest by the new owner and refuse any signed by the old key, at any version. A competing one is contested,
   and the circle stops taking manifest changes from either until a member device that saw both is told which by its
-  person (open question 3).
+  person. Matt chose this field over making a new circle (2026-12-05).
 - Links shared before keep working: a link names the old owner, and a device joining by it takes the manifest whose
   chain shows the move.
 - The new owner then rekeys at once (B6's "renew this circle's key"), with the old id banned, and re-grants every admin
@@ -417,26 +418,21 @@ friends, two circles (one owned), a paired Mac and a full drive starts over; a f
 gets the friend request; the Mac is paired again; then on the official relays with Matt's test accounts before
 stage 4.
 
-## Open questions for Matt
+## Decided (Matt, 2026-12-05)
 
-1. **The window.** 24 hours in which another listed device can say "This wasn't me", or none (faster, but a thief who
-   added themselves to the list wins ties), or longer? And should a move started from an **unlisted** device (the
-   person's only phone was stolen, they sign in fresh with the words) be allowed at all? This design allows it, ranked
-   behind a listed one in the window.
-2. **Roles.** Should a circle owner's device give the new keys a moved admin's role automatically (fast, but a thief who
-   moves first becomes admin) or ask the owner, as designed?
-3. **Owned circles.** `owner-move` in the manifest (keeps links, needs every member's build to understand it) as
-   designed, or the simpler "make a new circle and invite everyone to it", leaving the old circle to the thief?
-4. **What the relay keeps per id**: should souls, badges, nameplates (Galaxy) and relay rewards move with the username
-   automatically, or only after the window closes uncontested? Moving them is also a way a thief could take them
-   by moving first.
-5. **Friends on older builds**: is a friend request from the new keys the right fallback, or should the relay go on
-   passing packets to the old id for them (which the thief could then also read)?
-6. **Contests**: is "nothing is sent to either until you check" right for a friend's app, or should it keep sending to
-   the first seen while showing the line?
-7. **The drive copy**: copy everything automatically, or ask (a big drive on a metered connection)? And may the relay
-   count two drives against one account during the copy?
-8. **Order of work.** Safety numbers for friends by username (stage 0) are worth having now on their own; do them
-   first, with or before A3 (the relay enforcing the account's list)?
-9. **The table.** After stage 4, does "Yes" fit, with the footnote that Files spaces in circles wait for D10, or should
-   it say "Yes, by starting over" since it isn't automatic as Signal's ratchet is?
+Matt answered the open questions the same day, each with the choice this design had recommended:
+
+1. **The window** is 24 hours, in which another device on the account's list can press "This wasn't me".
+2. **A move from an unlisted device** (someone whose only device was stolen, signing in fresh with the words) is
+   allowed, ranked behind a move from a listed device within the window.
+3. **A moved admin's role** comes back only when the circle's owner presses to give it; until then the new keys are a
+   member.
+4. **Owned circles** move by the `owner-move` field in the manifest, not by making a new circle.
+5. **Souls, badges, nameplates and relay rewards** move once the window closes with no contest, not straight away.
+6. **Friends on older builds** get a friend request from the new keys; packets to the old id are dropped.
+7. **A contested friend** is sent nothing, under either new key, until their person compares a safety number and
+   picks one.
+8. **My files** is copied automatically, resumably, and the relay counts two drives for the account while it copies.
+9. **Safety numbers for friends by username** (stage 0) are built now, before A3.
+10. **The site's table**, once stage 4 ships, says "Yes, by starting over", with a note that Files spaces in circles
+    wait for D10.
