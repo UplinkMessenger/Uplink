@@ -1,9 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/safety_number.dart';
 import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/safety_number_ui.dart';
 
 import 'support/list_harness.dart';
@@ -11,7 +12,8 @@ import 'support/list_harness.dart';
 // Safety numbers for friends by username (docs/COMPROMISE_RECOVERY.md, stage 0; Matt, 2026-12-06: "Start, safety
 // numbers first").
 void main() {
-  String keyOf(NetKeys k) => NetCrypto.hex(k.public);
+  // As friends' keys are kept (Buddy.key, Buddies.me): base64.
+  String keyOf(NetKeys k) => base64Encode(k.public);
 
   group('the sixty digits', () {
     test('both sides make the same sixty, in twelve groups of five; another key on either side makes others', () {
@@ -28,6 +30,9 @@ void main() {
       // And the same key under another id.
       expect(SafetyNumber.of(myId: maya.id, myKey: keyOf(maya), theirId: eve.id, theirKey: keyOf(sam)), isNot(his));
       expect(SafetyNumber.of(myId: maya.id, myKey: keyOf(maya), theirId: sam.id, theirKey: 'not a key'), isNull);
+      // The same keys written in hex make the same digits.
+      SafetyNumber.forget();
+      expect(SafetyNumber.of(myId: maya.id, myKey: NetCrypto.hex(maya.public), theirId: sam.id, theirKey: NetCrypto.hex(sam.public)), hers);
     });
 
     test('fixed: the same keys give the same digits on every build (a change here would break comparing across versions)', () {
@@ -36,6 +41,7 @@ void main() {
       final a = SafetyNumber.half(id: 'a' * 32, key: key);
       expect(a, '717964001434049741277818269396');
       expect(SafetyNumber.half(id: 'a' * 32, key: key), a);
+      expect(SafetyNumber.half(id: 'a' * 32, key: base64Encode(NetCrypto.unhex(key))), a, reason: 'base64, as friends\' keys are kept');
       expect(SafetyNumber.half(id: 'b' * 32, key: key), isNot(a));
       expect(SafetyNumber.iterations, 5200);
       expect(String.fromCharCodes(SafetyNumber.versionBytes), 'ghost safety v1');

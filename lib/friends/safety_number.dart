@@ -24,9 +24,11 @@ class SafetyNumber {
 
   static final _version = utf8.encode('ghost safety v1');
 
-  /// The thirty digits of one side: from its identity key ([key], the compressed P-256 key in hex) and its id.
+  /// The thirty digits of one side: from its identity key ([key], the compressed P-256 key in base64 as friends' keys
+  /// are kept, or in hex) and its id. Both spellings of one key make the same digits.
   static String half({required String id, required String key}) {
-    final k = NetCrypto.unhex(key);
+    final k = keyBytes(key);
+    if (k == null) throw ArgumentError('not an identity key');
     final idBytes = utf8.encode(id);
     var h = sha512.convert([..._version, ...k, ...idBytes]).bytes;
     for (var i = 1; i < iterations; i++) {
@@ -49,13 +51,23 @@ class SafetyNumber {
   /// The sixty digits two people share: both halves, the lower first, so both sides make the same. Null where either
   /// key isn't one.
   static String? of({required String myId, required String myKey, required String theirId, required String theirKey}) {
-    if (!_isKey(myKey) || !_isKey(theirKey)) return null;
-    String side(String id, String key) => _made['$id:$key'] ??= half(id: id, key: key);
+    if (keyBytes(myKey) == null || keyBytes(theirKey) == null) return null;
+    String side(String id, String key) => _made['$id:${NetCrypto.hex(keyBytes(key)!)}'] ??= half(id: id, key: key);
     final a = side(myId, myKey), b = side(theirId, theirKey);
     return a.compareTo(b) <= 0 ? '$a$b' : '$b$a';
   }
 
-  static bool _isKey(String key) => RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(key);
+  /// [key]'s 33 bytes, a compressed P-256 key written in base64 (Buddy.key, Buddies.me) or hex; null where it is
+  /// neither.
+  static Uint8List? keyBytes(String key) {
+    if (RegExp(r'^0[23][0-9a-fA-F]{64}$').hasMatch(key)) return NetCrypto.unhex(key.toLowerCase());
+    try {
+      final b = base64Decode(key);
+      return b.length == 33 && (b[0] == 2 || b[0] == 3) ? b : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// [digits] in twelve groups of five, as they are read aloud.
   static List<String> groups(String digits) => [for (var i = 0; i + 5 <= digits.length; i += 5) digits.substring(i, i + 5)];
