@@ -263,6 +263,10 @@ by the signer's hub key (`NetKeys`), base64.
   again with that relay's own key; `copies-get {name, since}` brings copies back (`"copies":[base64,…]`). A second hop
   is `hop-open` with `"to":"<official relay name>"`; the public relay carries it only between two official relays that
   admitted it. Apps ask for two hops at `/hop?to=<host>&hops=2`, refused (503) where no second can be had.
+  Public placement goes only by the public share: the official relay asks `chunk-room {room:"*"}` as a relay is
+  admitted and every 10 minutes, and keeps the `left` of every answer since; a relay that hasn't said has no room.
+  Standing needs no inbound address: everything rides the link the relay dialled, kept open by the official relay's
+  pings every 20 s; the relay dials again after 90 s of silence, and a new address within 10 minutes keeps its watch.
 
 - **Shares** (section 9): `limits.json` adds `"shares":{"public":<weight>,"<roomHash>":<weight>,…}`, weights summed
   to divide `disk` (missing ones count 1, so evenly by default); usage counts by the same keys (`byRoom`, with
