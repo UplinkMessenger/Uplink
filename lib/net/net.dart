@@ -38,6 +38,7 @@ import 'routes_kept.dart';
 import 'sms_carrier.dart';
 import 'switchboard.dart';
 import 'tunnel/tunnel.dart' show Tunnel;
+import '../circles/circle_keys.dart' show CircleKeys;
 import '../site.dart';
 
 /// Something the routes did, for Settings › Network to show: what, to or from whom, by which route, and when.
@@ -683,6 +684,8 @@ class Net extends ChangeNotifier implements PeerBook {
       // the app comes back; until then everything is sealed the old way, with no prekey, which tells friends to do the
       // same (ForwardSecrecy.sawOld), and forward-secret packets are passed on to a sibling device, not answered.
       final fs = ForwardSecrecy(device: device, secrets: _SecretFsStore(), plain: _ChoiceFsStore(app))..wantsPq = postQuantumIn(app.choice(postQuantumName, ''));
+      // Circles too: whether this device says its inbox's ML-KEM key (docs/POST_QUANTUM.md, "Circles").
+      CircleKeys.postQuantum = fs.wantsPq;
       final was = app.choice(replacedName, '').split(':');
       if (was.length == 2 && was[0].length == 32 && int.tryParse(was[1]) != null) {
         fs
@@ -987,6 +990,7 @@ class Net extends ChangeNotifier implements PeerBook {
   void setPostQuantum(bool on) {
     _app?.keep(postQuantumName, on ? 'on' : 'off');
     _board?.fs?.wantsPq = on;
+    CircleKeys.postQuantum = on;
     notifyListeners();
   }
 

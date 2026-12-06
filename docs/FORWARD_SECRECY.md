@@ -16,6 +16,9 @@ works with one account on several devices and with builds from before it.
 > on" below. A device using the account that isn't on its list is
 > warned of since 2026-12-05 (see "A device that isn't on your list").
 
+Post-quantum (ML-KEM-768 beside P-256) is in docs/POST_QUANTUM.md: for friends since 0.13.18, and for handing out
+circles' keys since 2026-12-06.
+
 Code: `lib/net/forward_secrecy.dart` (friends and an account's own devices), `lib/circles/circle_keys.dart` (circles),
 with the switchboard (`lib/net/switchboard.dart`), the circle's room (`CircleRoom` in `lib/circles/circles.dart`) and a
 space's chat (`HangoutRoom` in `lib/voice/hangout.dart`) using them. Tests: `test/forward_secrecy_test.dart`,
@@ -252,9 +255,10 @@ When the owner or an admin **bans** (`removeMember`) or **kicks** (`kickMember`)
    Members believe a header only if it is signed by the owner or an admin of the circle (`CircleManifest.canSign`).
 3. Seals the key separately to each eligible member's devices (see "Inboxes" below):
    `HKDF(salt = Circle.key, ikm = ECDH(one-off, inbox), info = "ghost-circle box v1|seed|epoch|commit|id|device")`, then AES-GCM.
-   The person put out gets no box.
-4. Says it in the circle's room (`rk`, then `kb` for every 200 boxes). The relay keeps these messages for devices
-   that come in later.
+   Since 2026-12-06, to an inbox that says an ML-KEM key, an ML-KEM secret joins the ECDH one ("ghost-circle box
+   pq1", docs/POST_QUANTUM.md, "Circles"). The person put out gets no box.
+4. Says it in the circle's room (`rk`, then `kb` for every 200 boxes or about 50 KB of them). The relay keeps these
+   messages for devices that come in later.
 
 From then on, the circle's spaces' chat and reactions (and the room's `was`) are sealed under
 `HKDF(salt = epoch key, ikm = the seed's own key for that room, info = "ghost-circle epoch v1|purpose|epoch")`, laid
@@ -362,8 +366,8 @@ due a new key:
   circle, and without this every circle would cost a new key a week. When a message was last said is kept with the
   keys, written at most once an hour.
 - **The newest key is old enough** (`renewEveryFor`, by the number of member devices whose inboxes it has heard):
-  7 days up to 2,000 devices, 14 days up to 10,000, and 30 days past that. A circle that has never had a key of its
-  own gets its first once something is said.
+  7 days up to 1,000 devices, 14 days up to 10,000, and 30 days past that (until post-quantum boxes, 2026-12-06, it
+  was 7 days up to 2,000). A circle that has never had a key of its own gets its first once something is said.
 - **It is this device's turn.** The owner and admins in the room are taken in order of their ids, an hour apart
   (`renewTurn`). Each device of one identity is a further part of half an hour behind, by its device name. So
   usually one makes the key and the others hear it before their turn. Two who make one at once settle it as any two
@@ -378,13 +382,17 @@ coming in later applies unchanged:
 - a brand-new device learns of the key from the manifest and asks;
 - what a member writes while it lacks the key waits for it.
 
-**Cost.** A box is about 240 bytes as JSON, one for each member device:
+**Cost.** One box for each member device: about 1,700 bytes as JSON where it is post-quantum (an inbox that says an
+ML-KEM key, up to 2,000 devices; docs/POST_QUANTUM.md, "Circles"), about 250 on P-256 alone (a build from before, a
+device set to Standard, or past 2,000 devices). Measured on 2026-12-06:
 
-- **On the relay:** a circle of 1,000 members with 2 devices each is about 480 KB in 10 kept messages a week. That
-  is small beside a room's month of 5,000 packets or 32 MB. Circles past 2,000 devices get a new key less often, as
-  above.
-- **On the admin's device:** each box is an EC key made and multiplied. They are made on an isolate of their own
-  (`runAside`), not the screens', so 2,000 boxes take a few seconds in the background.
+- **On the relay:** 1,000 member devices post-quantum are about 1.7 MB in 35 kept messages a week (250 KB in 6 on
+  P-256 alone). 2,000 are about 3.4 MB in 70 every two weeks; 10,000, on P-256, about 2.4 MB in 50 every two weeks.
+  All of it fits a room's month of 5,000 packets or 32 MB. Circles past 1,000 devices get a new key less often, as
+  above: weekly for them would be some 7 MB a month.
+- **On the admin's device:** each box is an EC key made and multiplied, and an ML-KEM encapsulation where it is
+  post-quantum (the app's Rust core where it is there, about 10 µs; Dart elsewhere, 1 to 3 ms). They are made on an
+  isolate of their own (`runAside`), not the screens', so 2,000 boxes take a few seconds in the background.
 - **On members' devices:** one box opened each, and a new manifest.
 
 **Builds from before `enabled`** (2026-11-26) can't read anything under an epoch's key. With `renews` on, they stop

@@ -46,6 +46,17 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   each week in circles, on (707a0c89), with the site's row saying circles heal within about 2 weeks (2394612c); also the
   hover bar's half-second wait (ac0e596e), smaller status dots on your own face (55f49bb5) and quotes drawn unclipped
   (d51092c5).
+- **Post-quantum for circles** (not yet released, 2026-12-06). Matt: "enable post quantum encryption on circles and
+  spaces" (through Crypto Plugin). Each device's circle inbox has an ML-KEM-768 key pair beside it, made, kept (38
+  days once put away) and renewed weekly with it; the inbox says its ML-KEM key in the room, signed by the identity with
+  the inbox. A new key is boxed to such an inbox hybrid, the ECDH and ML-KEM secrets together into the box's key, using
+  the Rust core's libcrux where it is built and the Dart one elsewhere; an inbox from a build from before or a device
+  set to Standard still gets a P-256 box, and past 2,000 member devices every box is P-256 (the relay's room). Since
+  everything else in a circle is symmetric (epoch keys, seeds), its room, spaces' chat, call setup and Files spaces are
+  covered under every key handed out that way. A post-quantum box is about 1,700 bytes, so a new key each week now stops
+  at 1,000 member devices (14 days up to 10,000): 1,000 devices are about 1.7 MB in 36 kept messages. Boxes go into
+  messages by size as well as count. lib/circles/circle_keys.dart, lib/net/net.dart (the setting reaches circles);
+  test/circle_keys_test.dart ("post-quantum"); docs/POST_QUANTUM.md ("Circles"), docs/FORWARD_SECRECY.md.
 - **No old-sealed copies for builds from before forward secrecy** (not yet released, 2026-12-06). Matt: "Turn them
   on" (D9, through Crypto Plugin; the date is the next release). `ForwardSecrecy.oldBuildsCopied` off: an account with
   a build from before 2026-11-22 beside newer devices no longer gets an old-sealed copy of everything for a week, a copy
