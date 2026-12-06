@@ -168,6 +168,22 @@ by the signer's hub key (`NetKeys`), base64.
   `{"v":1,"disk":…,"up":…|0,"down":…|0,"month":…|0,"resetDay":1-28,"wifiOnly":bool,"drive":"<path>"}`, 0 meaning no
   cap. Its split of `disk`: history 20%, Files 70%, held DMs 10%. Usage counters in `relay/usage.json`:
   `{"month":"YYYY-MM","up":…,"down":…,"byRoom":{"<roomHash>":{"up":…,"down":…,"disk":…}}}`.
+- **Signer key** (added 2026-12-06, from stage 2): offer, grant and withdraw each carry `"key"`, the signer's P-256
+  public key (33 bytes, hex); `idOf(key)` must equal `by`.
+- **Grant `roster`** (from stage 2): a circle's admins live in its manifest (`CircleManifest.adminGrants`, `gv`, `gs`),
+  so `roster` is base64 of the canonical JSON `{"o":<owner key hex>,"gv":<generation>,"g":{<admin id>:<owner sig hex
+  of 'ghost-circle admin|o|id'>},"gs":<owner sig hex of the generation, CircleManifest.grantsMessage>}`, or `""` when
+  `by` is the owner. A verifier checks `idOf(o) == owner`, `gs` (or each single grant at `gv` 0), and that `by` is in
+  `g`; a relay keeps the highest `gv` seen for each room and refuses an older one, as `files_roster.dart` does.
+- **`addr`** (from stage 2): offer and grant carry the relay's `ghost-relay://<name>?via=<official relay>` address,
+  with no `n=` (a Direct node id leads to a device's address; members reach a circle relay only through hops, section
+  4). Sealed in the circle's room only; never shown.
+- **`direct`** (decided 2026-12-06, for stage 5's question): offer and grant may carry `"direct":"<Direct node id>"`,
+  only where the host turned on "Let my circles reach me directly if Uplink's relays are down (they'll see my IP
+  address)" in the wizard's Circles step and on the dashboard (stage 1; off by default; kept in `limits.json` as
+  `"directWhenDown":bool`). A member's app uses it only when the official relays are down, the circle has no second
+  relay to hop through, and the member has said yes to "<host>'s relay will see your IP address". Where there is no
+  `direct`, the fallback passes that circle over.
 - **Room hash:** hex SHA-256 of the circle's room id (`Circle.room`), what every grant and count names a circle by.
 - **Offer** (stage 2, posted sealed in the circle's room): `{"t":"relay-offer","v":1,"relay":"<relay name>",
   "room":"<roomHash>","disk":…,"up":…,"down":…,"by":"<host hub id>","at":…,"sig":…}`.

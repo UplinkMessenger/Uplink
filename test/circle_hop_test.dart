@@ -32,6 +32,9 @@ void main() {
       expect(CircleHop.pick(target: a, relays: undialled, official: 'satellite.im').host, 'satellite.im');
       expect(CircleHop.pick(target: a, relays: two, official: 'satellite.im', tor: true).host, 'satellite.im');
       expect(CircleHop.pick(target: a, relays: two, official: 'satellite.im').host, 'b.example');
+      // The official relay the circle relay stays linked to, where its address says.
+      final linked = [CircleRelayWay(name: a, address: 'ghost-relay://$a?via=${Uri.encodeQueryComponent('wss://sea.deepspaceshipping.co/hub')}')];
+      expect(CircleHop.pick(target: a, relays: linked, official: 'satellite.im').host, 'sea.deepspaceshipping.co');
     });
 
     test('until the circle relay list is wired in, a circle has none', () {

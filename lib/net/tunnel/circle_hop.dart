@@ -26,9 +26,21 @@ class CircleRelayWay {
   /// The relay's name: 32 hex digits.
   final String name;
 
-  /// How it is reached as its grant says: a hub's address (`wss://host/hub`), or a `ghost-relay://` one (Direct, which
-  /// can't carry a hop); null for none.
+  /// How it is reached as its grant's `addr` says: `ghost-relay://<name>?via=<official relay>` (no Direct node: members
+  /// reach it only through hops), or a hub's address (`wss://host/hub`) for one with an address of its own; null for
+  /// none. A grant's `direct` is stage 5's fallback's alone, never a hop's.
   final String? address;
+
+  /// The official relay it stays linked to, by host, from its address's `via`: where a hop to it surely reaches it.
+  String? get via {
+    final a = address;
+    if (a == null) return null;
+    final u = Uri.tryParse(a);
+    final v = u == null || u.scheme != 'ghost-relay' ? null : u.queryParameters['via'];
+    final h = v == null ? null : Uri.tryParse(v);
+    if (h == null || h.host.isEmpty) return null;
+    return h.hasPort && h.port != 443 ? '${h.host}:${h.port}' : h.host;
+  }
 
   /// The host to dial it at as a hop: only for an address on the internet a WebSocket can reach.
   String? get hopHost {
@@ -46,10 +58,11 @@ class CircleHop {
   static List<CircleRelayWay> Function(Object circle) relaysOf = (_) => const [];
 
   /// The hop's WebSocket for reaching the circle relay named [target], among [relays] (the circle's, from [relaysOf]):
-  /// one of the others at random that can be dialled, or [official] (an official relay's host) where the circle has
-  /// fewer than two, none of the others can be dialled, or [tor] is on.
+  /// one of the others at random that can be dialled, or an official relay where the circle has fewer than two, none of
+  /// the others can be dialled, or [tor] is on: the one [target] stays linked to (its address's `via`), else
+  /// [official].
   static Uri pick({required String target, required List<CircleRelayWay> relays, required String official, bool tor = false, Random? random}) {
-    String host = official;
+    String host = relays.where((r) => r.name == target).firstOrNull?.via ?? official;
     if (!tor && relays.length >= 2) {
       final others = [for (final r in relays) if (r.name != target && r.hopHost != null) r.hopHost!];
       if (others.isNotEmpty) host = others[(random ?? Random.secure()).nextInt(others.length)];
