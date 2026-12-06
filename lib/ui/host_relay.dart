@@ -19,6 +19,7 @@ import '../relay_host/words.dart';
 import 'circles/new_circle.dart' show circlePeople;
 import 'common.dart';
 import 'relay_host_section.dart';
+import 'remote_relay_ui.dart';
 
 /// Settings › Host Relay (docs/CIRCLE_RELAYS.md, section 1; Matt, 2026-12-06: "a new section in the settings called
 /// "Host Relay" for this with a good UI to follow all traffic configure circles etc"): in place of Settings › Routes ›
@@ -28,7 +29,7 @@ import 'relay_host_section.dart';
 List<Widget> hostRelayPage(BuildContext context, Object? _) {
   final host = Net.instance.relayHost;
   if (host == null) return const [];
-  return [HostRelayPane(host: host)];
+  return [HostRelayPane(host: host), const RemoteRelaysSection()];
 }
 
 /// Settings' line under Host Relay: off, not set up, or how it stands.
@@ -60,7 +61,7 @@ List<HostCircle> hostCirclesNow() => [
 /// The page: the wizard or the dashboard, once its limits are read.
 class HostRelayPane extends StatefulWidget {
   const HostRelayPane({super.key, required this.host, this.circles = hostCirclesNow, this.now});
-  final RelayHosting host;
+  final ManagedRelay host;
 
   /// The circles listed; the device's own unless a test gives others.
   final List<HostCircle> Function() circles;
@@ -92,17 +93,20 @@ class _HostRelayPaneState extends State<HostRelayPane> {
       listenable: widget.host,
       builder: (context, _) {
         final host = widget.host;
+        final circles = widget.circles();
+        // Which rooms are each chosen circle's, so the relay keeps their data under its share: only members know.
+        host.circleRooms({for (final c in circles) if (host.circlesChosen.contains(c.room)) c.room: c.rooms});
         if (!host.setUp || _again) {
           return HostRelayWizard(
             key: const ValueKey('host-wizard'),
             host: host,
-            circles: widget.circles(),
+            circles: circles,
             start: host.limits,
             onDone: () => setState(() => _again = false),
             onCancel: _again ? () => setState(() => _again = false) : null,
           );
         }
-        return HostRelayDashboard(key: const ValueKey('host-dashboard'), host: host, circles: widget.circles(), now: widget.now, onSetUpAgain: () => setState(() => _again = true));
+        return HostRelayDashboard(key: const ValueKey('host-dashboard'), host: host, circles: circles, now: widget.now, onSetUpAgain: () => setState(() => _again = true));
       },
     );
   }
@@ -156,13 +160,13 @@ String _rateChoice(int r) => r == 0 ? 'Unlimited'.t : rateWords(r);
 String _monthChoice(int m) => m == 0 ? 'No cap'.t : sizeWords(m);
 
 /// The disk steps the slider offers on a drive with [most] to give: whole GB from 1, by 1 to 10, by 5 to 50, by 10 to
-/// 200, by 50 past that; and [most] itself last.
+/// 200, by 50 to 1 TB, by 250 GB past that (an 8 TB drive in 77 steps); and [most] itself last.
 List<int> diskSteps(int most) {
   final steps = <int>[];
   var g = 1;
   while (g * _gb <= most) {
     steps.add(g * _gb);
-    g += g < 10 ? 1 : (g < 50 ? 5 : (g < 200 ? 10 : 50));
+    g += g < 10 ? 1 : (g < 50 ? 5 : (g < 200 ? 10 : (g < 1000 ? 50 : 250)));
   }
   if (steps.isEmpty || steps.last < most) steps.add(math.max(HostLimits.leastDisk, most));
   return steps;
@@ -174,7 +178,7 @@ List<int> diskSteps(int most) {
 /// ready, with a pass phrase and Start relay. Opened again from the dashboard ([start] the limits it had).
 class HostRelayWizard extends StatefulWidget {
   const HostRelayWizard({super.key, required this.host, required this.circles, this.start, this.onDone, this.onCancel, this.step = 0});
-  final RelayHosting host;
+  final ManagedRelay host;
   final List<HostCircle> circles;
   final HostLimits? start;
   final VoidCallback? onDone, onCancel;
@@ -350,7 +354,7 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
             ),
         ],
       ),
-      SizedBox(height: context.tokens.space(5)),
+      if (_chosen.isNotEmpty || _limits.public) HostSharesBox(limits: _limits, circles: [for (final c in circles) if (_chosen.contains(c.room)) c], onChanged: (l) => setState(() => _limits = l)),
       PaneSection(children: [directWhenDownRow(_limits.directWhenDown, (v) => setState(() => _limits = _limits.copyWith(directWhenDown: v)))]),
     ];
   }
@@ -372,6 +376,7 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
           SettingRow(icon: _icon(Lucide.users), label: 'Circles', value: Text('${chosen.length}'), hint: chosen.isEmpty ? const Tr('None yet') : Text(chosen.join(', '))),
         ],
       ),
+      if (!widget.host.remote)
       PaneSection(
         title: 'Pass phrase',
         description: const Tr('Optional. Only those you give it to can use your relay directly; your circles reach it either way.'),
@@ -491,7 +496,7 @@ class InkButton extends StatelessWidget {
 
 // --- the limits' boxes, the wizard's and the dashboard's -----------------------------------------------------------
 
-/// How much disk the relay may use: a slider from 1 GB to 80% of what is free on [drive], in steps, and what that
+/// How much disk the relay may use: a slider from 1 GB to all that is free on [drive] (and what it keeps there), in steps, and what that
 /// holds. Re-checked while it runs: within 5% of full it takes no new files.
 class HostDiskBox extends StatelessWidget {
   const HostDiskBox({super.key, required this.limits, required this.onChanged, this.drive, this.phone = false});
@@ -509,7 +514,7 @@ class HostDiskBox extends StatelessWidget {
     if (at < 0) at = steps.length - 1;
     return PaneSection(
       title: 'Storage',
-      description: Text(phone ? 'It keeps everything in Uplink\'s own files on this phone.'.t : (drive == null ? 'How much of this drive it may use.'.t : '{free} free on {drive}. It may use up to 80% of that.'.tf({'free': sizeWords(drive!.free), 'drive': drive!.mount}))),
+      description: Text(phone ? 'It keeps everything in Uplink\'s own files on this phone.'.t : (drive == null ? 'How much of this drive it may use.'.t : '{free} free on {drive}.'.tf({'free': sizeWords(drive!.free), 'drive': drive!.mount}))),
       footer: const Tr('If the drive gets within 5% of full, it stops taking new files and says so.'),
       children: [
         SettingRowBox(
@@ -651,6 +656,57 @@ class StepSlider extends StatelessWidget {
   }
 }
 
+/// How the disk given is divided (docs/CIRCLE_RELAYS.md, section 9): a share for "Everyone on Uplink" where the relay
+/// is shared with everyone, and for each circle it serves, each a weight from 1 to [mostWeight] (evenly by default),
+/// with what that comes to. A share not used lends its room to the others. [used]: what each keeps now, on the
+/// dashboard.
+class HostSharesBox extends StatelessWidget {
+  const HostSharesBox({super.key, required this.limits, required this.circles, required this.onChanged, this.used});
+  final HostLimits limits;
+
+  /// The circles it serves (or is offered to), in the order listed.
+  final List<HostCircle> circles;
+  final ValueChanged<HostLimits> onChanged;
+  final Map<String, int>? used;
+
+  static const mostWeight = 10;
+
+  /// The shares listed, by key, with each one's name: the public's first.
+  static List<(String, String)> keysOf(HostLimits limits, List<HostCircle> circles) => [
+        if (limits.public) (HostLimits.publicShare, 'Everyone on Uplink'.t),
+        for (final c in circles) (c.room, c.name),
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    final keys = keysOf(limits, circles);
+    if (keys.isEmpty) return const SizedBox.shrink();
+    final bytes = limits.shareBytes([for (final (k, _) in keys) k]);
+    return PaneSection(
+      key: const ValueKey('host-shares'),
+      title: 'Dividing the disk',
+      description: const Tr('A share for each, evenly unless you choose. One not used lends its room to the others until it needs it back.'),
+      children: [
+        for (final (key, name) in keys)
+          SettingRow(
+            key: ValueKey('host-share-${key == HostLimits.publicShare ? key : _short(key)}'),
+            icon: AppIcon(key == HostLimits.publicShare ? Lucide.globe : Lucide.users, size: 18),
+            label: name,
+            value: Text(used == null ? sizeWords(bytes[key] ?? 0) : '{used} of {share}'.tf({'used': sizeWords(used![key] ?? 0), 'share': sizeWords(bytes[key] ?? 0)}), key: ValueKey('host-share-size-${key == HostLimits.publicShare ? key : _short(key)}')),
+            layout: SettingRowLayout.stacked,
+            control: StepSlider(
+              steps: mostWeight,
+              at: limits.weightOf(key).clamp(1, mostWeight) - 1,
+              label: '{name}\'s share'.tf({'name': name}),
+              valueOf: (i) => sizeWords(limits.copyWith(shares: {...limits.shares, key: i + 1}).shareBytes([for (final (k, _) in keys) k])[key] ?? 0),
+              onChanged: (i) => onChanged(limits.copyWith(shares: {...limits.shares, key: i + 1})),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 // --- the dashboard -------------------------------------------------------------------------------------------------
 
 /// Settings › Host Relay's dashboard: how it stands and a pause button, with its health; traffic live over a minute,
@@ -659,7 +715,7 @@ class StepSlider extends StatelessWidget {
 /// its pass phrase), as Settings › Routes had it.
 class HostRelayDashboard extends StatefulWidget {
   const HostRelayDashboard({super.key, required this.host, required this.circles, this.now, this.onSetUpAgain, this.reach = true});
-  final RelayHosting host;
+  final ManagedRelay host;
   final List<HostCircle> circles;
   final DateTime Function()? now;
   final VoidCallback? onSetUpAgain;
@@ -674,8 +730,27 @@ class HostRelayDashboard extends StatefulWidget {
 class _HostRelayDashboardState extends State<HostRelayDashboard> {
   TrafficView _span = TrafficView.minute;
   HostLimits? _draft;
+  List<DriveChoice> _drives = const [];
 
   DateTime get _now => widget.now?.call() ?? DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.host.drives().then((d) {
+      if (mounted) setState(() => _drives = d);
+    }, onError: (Object _) {}));
+  }
+
+  /// The circles it serves or is offered to: chosen, and not declined.
+  List<HostCircle> get _served => [for (final c in widget.circles) if (widget.host.circlesChosen.contains(c.room) && widget.host.circleState(c.room) != HostCircleState.declined) c];
+
+  /// The drive its files are on, with what it keeps there: the most it may be given is all of that.
+  DriveChoice? _driveOf(HostLimits l) {
+    final d = _drives.where((x) => l.drive.isEmpty ? x.own : x.path == l.drive).firstOrNull;
+    if (d == null) return null;
+    return DriveChoice(mount: d.mount, path: d.path, total: d.total, free: d.free, own: d.own, kept: widget.host.stats.value.used);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -692,7 +767,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
           _hopsSection(context, s),
           ..._limitsSections(context),
           _activitySection(context),
-          if (widget.reach) ...relayHostMoreSections(context, Net.instance, via: true),
+          if (widget.reach && host is RelayHosting) ...relayHostMoreSections(context, Net.instance, via: true),
         ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -910,7 +985,8 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
     final draft = _draft ?? kept;
     final changed = draft != kept;
     return [
-      HostDiskBox(limits: draft, phone: widget.host.phone, onChanged: (l) => setState(() => _draft = l)),
+      HostDiskBox(limits: draft, drive: _driveOf(draft), phone: widget.host.phone, onChanged: (l) => setState(() => _draft = l)),
+      HostSharesBox(limits: draft, circles: _served, used: widget.host.stats.value.diskByRoom, onChanged: (l) => setState(() => _draft = l)),
       HostTrafficBox(limits: draft, phone: widget.host.phone || PlatformInfo.isAndroid, onChanged: (l) => setState(() => _draft = l)),
       if (changed)
         Padding(
@@ -1180,6 +1256,6 @@ Widget directWhenDownRow(bool on, ValueChanged<bool> onChanged) => SettingRow(
       key: const ValueKey('host-direct-when-down'),
       icon: const AppIcon(Lucide.eye, size: 18),
       label: 'Let my circles reach me directly if Uplink\'s relays are down (they\'ll see my IP address)',
-      hint: const Tr('Only while Uplink\'s relays are down, and only members who say yes.'),
+      hint: const Tr('Only while Uplink\'s relays are down, and only members who say yes. It can\'t work behind CGNAT, as on most mobile networks and some home connections.'),
       control: GlacierSwitch(checked: on, ariaLabel: 'Let my circles reach me directly if Uplink\'s relays are down (they\'ll see my IP address)'.t, onCheckedChange: onChanged),
     );

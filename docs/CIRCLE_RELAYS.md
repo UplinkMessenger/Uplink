@@ -179,6 +179,31 @@ then "yes".
 - **Rewards:** public relays are where relay rewards (uptime pay, GHOST_REWARDS) fit, paid for what the official
   relays saw them hold and serve, once the reward claims can't be farmed.
 
+## 9. Dividing the disk, CGNAT, and a home server
+
+Matt, 2026-12-06: "if someone adds a public relay, i'd like it to divide the storage between public data, and the
+circles the relay is partnered with so we can get bigger storage without having to run our own relay I'd like to also
+make sure it can work behind a CGNat so I can setup my home server as a relay with it's 8tb drive for our alpha testers
+and private circles i'm a part of".
+
+- **Dividing the disk.** The host divides what they gave between "Everyone on Uplink" (when shared) and each circle
+  that accepted the relay: a share for each, in the wizard's Circles step and on the dashboard, evenly by default.
+  Each share is a ceiling for that circle's (or the public's) Files chunks, history and held messages; a share that
+  isn't used lends its room to the others until its owner needs it back, when the borrowed chunks are moved elsewhere
+  by the official relays. The official relays place a circle's data on its own relays' shares first, then the official
+  relays, and public data on public shares.
+- **Behind CGNAT.** Nothing reaches in: a relay keeps outbound links to the official relays (and to the circle relays
+  it hops for), and everything it serves comes over those (sections 4 and 8), so a home connection behind CGNAT, with
+  no public address and no port opened, works as well as any. The links keep themselves alive (a ping well inside
+  CGNAT's idle timeouts, about every 25 seconds) and dial again by themselves when the address changes. Only `direct`
+  (section 6's last resort) can't work behind CGNAT, and the wizard says so beside its switch.
+- **A home server.** The relay with a window of its own (section 7) also runs headless, for a server with no screen
+  (Linux and the Mac): the same relay, key, folder and `limits.json`, started as a service (systemd, launchd). It is
+  set up and watched from Uplink on another device: Settings › Host Relay › Manage a relay on another device pairs with
+  it by a code it prints, and the wizard and dashboard then work on it over the official relays (signed by the paired
+  device's key, nothing open on the server). An 8 TB drive is one more size to the limits: no ceiling of their own
+  below the drive.
+
 ## Contracts between the stages
 
 The stages are built at the same time, each on its own branch, so these shapes are fixed here and changed only here
@@ -229,6 +254,13 @@ by the signer's hub key (`NetKeys`), base64.
   adds `"public":true`; the official relay answers `"standing":"public"` once admitted (or `"public":"waiting"` with
   how long), and gives it work over the link with stage 4's chunk frames, `room` naming the space (or `"*"` for
   history and held messages), and stage 3's hop frames for second hops.
+
+- **Shares** (section 9): `limits.json` adds `"shares":{"public":<weight>,"<roomHash>":<weight>,…}`, weights summed
+  to divide `disk` (missing ones count 1, so evenly by default); usage counts by the same keys (`byRoom`, with
+  `"public"`). The official relays learn each relay's share for a circle or the public from its `chunk-room` answer.
+- **Managing from another device** (section 9, stage 6): the headless relay prints a pairing code; the paired device's
+  hub key is kept in `relay/managers.json`; requests over the link `manage {op, body}` (`get-limits`, `set-limits`,
+  `stats`, `pause`, `resume`) signed by that key, answered with the same stats stage 1's dashboard reads.
 
 ## The order of work
 

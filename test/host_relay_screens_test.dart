@@ -8,6 +8,8 @@ import 'package:ghost_messaging/relay_host/relay_stats.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show PaneBody;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/host_relay.dart';
+import 'package:ghost_messaging/relay_host/remote_relay.dart';
+import 'package:ghost_messaging/ui/remote_relay_ui.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 
@@ -65,10 +67,7 @@ class _Host extends ChangeNotifier implements RelayHosting {
   }
 
   @override
-  Future<List<DriveChoice>> drives() async => const [
-        DriveChoice(mount: '/', path: '/Users/me/Library/Uplink/relay', total: 994 * _gb, free: 412 * _gb, own: true),
-        DriveChoice(mount: '/Volumes/Archive', path: '/Volumes/Archive/Uplink Relay', total: 4000 * _gb, free: 2710 * _gb),
-      ];
+  Future<List<DriveChoice>> drives() async => driveList;
   @override
   void chooseCircle(String room, bool on, {required String name}) => on ? circlesChosen.add(room) : circlesChosen.remove(room);
   @override
@@ -77,6 +76,16 @@ class _Host extends ChangeNotifier implements RelayHosting {
         'c' => HostCircleState.waiting,
         _ => HostCircleState.chosen,
       };
+
+  @override
+  bool get remote => false;
+  Map<String, Set<String>> rooms = const {};
+  @override
+  void circleRooms(Map<String, Set<String>> byCircle) => rooms = byCircle;
+  List<DriveChoice> driveList = const [
+    DriveChoice(mount: '/', path: '/Users/me/Library/Uplink/relay', total: 994 * _gb, free: 412 * _gb, own: true),
+    DriveChoice(mount: '/Volumes/Archive', path: '/Volumes/Archive/Uplink Relay', total: 4000 * _gb, free: 2710 * _gb),
+  ];
 
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
@@ -147,8 +156,8 @@ void main() {
   setUp(() => Words.instance.setForTest('en', const {}));
   tearDown(() => Words.instance.setForTest('en', const {}));
 
-  Future<void> wizard(WidgetTester tester, SpaceHarness h, String name, {required int step, Size size = SpaceHarness.phone, bool dark = false}) async {
-    final host = _Host();
+  Future<void> wizard(WidgetTester tester, SpaceHarness h, String name, {required int step, Size size = SpaceHarness.phone, bool dark = false, Set<String> chosen = const {}}) async {
+    final host = _Host(chosen: chosen);
     await h.shoot(tester, _page(HostRelayWizard(host: host, circles: _circles, step: step)), name, size: size, dark: dark, dir: _dir);
     expect(find.byKey(const ValueKey('host-step-count')), findsOneWidget);
   }
@@ -169,6 +178,15 @@ void main() {
     // Reaching this device directly while Uplink's relays are down: off unless chosen.
     expect(find.byKey(const ValueKey('host-direct-when-down')), findsOneWidget);
     expect(tester.widget<GlacierSwitch>(find.descendant(of: find.byKey(const ValueKey('host-direct-when-down')), matching: find.byType(GlacierSwitch))).checked, isFalse);
+    expect(find.textContaining('CGNAT'), findsOneWidget, reason: 'it says it can\'t work behind CGNAT');
+    expect(find.byKey(const ValueKey('host-shares')), findsNothing, reason: 'no circle chosen, not shared with everyone: nothing to divide');
+    // Two circles chosen: the disk divided between them, evenly unless the host chooses.
+    for (final dark in [false, true]) {
+      await wizard(tester, h, 'host-wizard-3-shares', step: 3, chosen: {'a', 'b'}, dark: dark, size: const Size(412, 1400));
+    }
+    String sizeOf(String key) => tester.widget<Text>(find.byKey(ValueKey('host-share-size-$key'))).data!;
+    expect([sizeOf('a'), sizeOf('b')], ['10 GB', '10 GB']);
+    expect(find.byKey(const ValueKey('host-share-c')), findsNothing);
   });
 
   testWidgets('the wizard on a Mac', (tester) async {
@@ -200,6 +218,57 @@ void main() {
     await h.again(tester, 'host-dashboard-mac-hour', dir: _dir);
   });
 
+  testWidgets('a home server with an 8 TB drive, shared with everyone: no ceiling below the drive, the disk divided', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final host = _running()
+      ..limits = const HostLimits(disk: 6000 * _gb, public: true, shares: {'public': 2})
+      ..driveList = const [DriveChoice(mount: '/srv', path: '/srv/uplink-relay', total: 8000 * _gb, free: 7900 * _gb, own: true)];
+    await h.shoot(tester, _page(HostRelayDashboard(host: host, circles: _circles, now: () => _at, reach: false)), 'host-dashboard-8tb-mac', size: const Size(1280, 3000), dir: _dir);
+    expect(find.text('of 7.9 TB'), findsOneWidget, reason: 'all that is free and what it keeps there, the 20 GB it keeps');
+    String sizeOf(String key) => tester.widget<Text>(find.byKey(ValueKey('host-share-size-$key'))).data!;
+    // Everyone 2, three circles 1 each: 6 TB in fifths.
+    expect(sizeOf('public'), '{used} of {share}'.tf({'used': '0 B', 'share': '2.4 TB'}));
+    expect(sizeOf('b'), contains('1.2 TB'));
+    expect(host.rooms, isEmpty, reason: 'a dashboard alone: the pane gives the circles\' rooms');
+  });
+
+  testWidgets('a relay on another device: paired by its code, then the same dashboard over the link', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final kept = <String, String>{};
+    final relays = RemoteRelays(read: (k) => kept[k] ?? '', write: (k, v) => kept[k] = v);
+    expect(await tester.runAsync(() => relays.pair('ABCD-1234')), 'This build can\'t pair with a relay on another device yet.');
+    final link = _Link();
+    relays.link = link;
+    await h.shoot(tester, _page(RemoteRelaysSection(relays: relays, circles: () => _circles)), 'host-other-devices', size: const Size(412, 600), dir: _dir);
+    await tester.tap(find.byKey(const ValueKey('host-manage-other')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await h.again(tester, 'host-remote-pair', dir: _dir);
+    await tester.enterText(find.byKey(const ValueKey('host-pair-code')), 'WRONG');
+    await tester.tap(find.byKey(const ValueKey('host-pair')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    expect(find.text('That code isn\'t one your relay printed.'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('host-pair-code')), 'ABCD-1234');
+    await tester.tap(find.byKey(const ValueKey('host-pair')));
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(relays.all.single.label, 'Home server');
+    expect(find.byKey(const ValueKey('host-dashboard')), findsOneWidget);
+    expect(link.asked, containsAll(['stats', 'get-limits']));
+    expect(find.byKey(const ValueKey('host-wizard-pass')), findsNothing);
+    await h.again(tester, 'host-remote-dashboard', dir: _dir);
+    // Paused from here: asked of the relay.
+    await tester.tap(find.byKey(const ValueKey('host-pause')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    expect(link.asked, contains('pause'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('in Arabic, drawn right to left: the wizard\'s storage and the dashboard', (tester) async {
     final h = await SpaceHarness.load(tester);
     final en = l10n.readArb(File('assets/l10n/app_en.arb')), ar = l10n.readArb(File('assets/l10n/app_ar.arb'));
@@ -209,4 +278,42 @@ void main() {
     await h.shoot(tester, rtl(_page(HostRelayDashboard(host: _running(), circles: _circles, now: () => _at, reach: false))), 'host-dashboard-ar', size: const Size(412, 2600), dir: _dir);
     expect(find.text('Storage'), findsNothing, reason: 'its words are Arabic');
   });
+}
+
+/// Stage 6's link as a test has it: a relay on a home server, paired by ABCD-1234.
+class _Link implements RelayManageLink {
+  final asked = <String>[];
+  var limits = const HostLimits(disk: 6000 * _gb, month: 0, public: true);
+  bool on = true;
+
+  @override
+  Future<({String relay, String label})> pair(String code) async {
+    if (code != 'ABCD-1234') throw const RelayManageError('That code isn\'t one your relay printed.');
+    return (relay: 'f00dfeed' * 4, label: 'Home server');
+  }
+
+  @override
+  Future<Map<String, Object?>> manage(String relay, String op, [Map<String, Object?> body = const {}]) async {
+    asked.add(op);
+    switch (op) {
+      case 'get-limits':
+        return {'limits': limits.toJson()};
+      case 'set-limits':
+        limits = HostLimits.fromJson(body['limits'])!;
+        return {};
+      case 'pause' || 'resume':
+        on = op == 'resume';
+        return {};
+      default:
+        return {
+          'on': on,
+          'state': on ? 'up' : 'off',
+          'since': _at.subtract(const Duration(days: 12)).millisecondsSinceEpoch,
+          'via': 'stays',
+          'stats': _stats().toJson(),
+          'activity': [RelayActivity(_at.subtract(const Duration(days: 12)), RelayEvent.started).toJson()],
+          'drive': {'mount': '/srv', 'total': 8000 * _gb, 'free': 7900 * _gb},
+        };
+    }
+  }
 }

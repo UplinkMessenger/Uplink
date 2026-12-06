@@ -385,6 +385,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
       final data = limits == null ? null : (limits.drive.isEmpty ? dir : Directory(limits.drive));
       if (data != null) await data.create(recursive: true);
       final traffic = limits == null ? null : Traffic(limits: _forRelay(limits), usageFile: dir == null ? null : relayUsageFile(dir), drivePath: data?.path);
+      traffic?.circles(_circleRooms);
       if (!_passRead) {
         final kept = await _secretRead(passKey).catchError((Object _) => null);
         _pass = (kept ?? '').isEmpty ? null : kept;
@@ -1026,6 +1027,17 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
 
   @override
   HostCircleState circleState(String room) => HostCircleState.chosen;
+
+  @override
+  bool get remote => false;
+
+  Map<String, Set<String>> _circleRooms = const {};
+
+  @override
+  void circleRooms(Map<String, Set<String>> byCircle) {
+    _circleRooms = {for (final e in byCircle.entries) e.key: {...e.value}};
+    _traffic?.circles(_circleRooms);
+  }
 
   // Only on Wi-Fi or Ethernet (always, on a phone): with no address on a local network it pauses, and starts again
   // once it has one, while it is still switched on.

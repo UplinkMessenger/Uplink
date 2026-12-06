@@ -16,110 +16,37 @@ bool hostAwayIn(AppLifecycleState state) => state == AppLifecycleState.paused ||
 /// lib/relay_host/relay_host_io.dart, the same hub satellite.im runs (relay/lib/hub.dart), on the Mac, Windows, Linux and
 /// Android; an iPhone and a browser have none (lib/relay_host/relay_host.dart makes nothing there). Off unless the
 /// person switches it on.
-abstract class RelayHosting implements Listenable {
-  /// The person's choice: host it or not. Kept with the app's choices (`relay_host_on`); off unless switched on.
+/// A circle relay as Settings › Host Relay's wizard and dashboard work on it (docs/CIRCLE_RELAYS.md, sections 1, 2 and
+/// 9): the one on this device ([RelayHosting], lib/relay_host/relay_host_io.dart), or one on another device paired with
+/// this app (lib/relay_host/remote_relay.dart, a home server's headless relay, managed over the official relays). The
+/// screens see only this, so either plugs in the same way.
+abstract class ManagedRelay implements Listenable {
+  /// The host's choice: run it or not (paused).
   bool get on;
 
   /// How it stands now.
   HostState get state;
 
-  /// Why it isn't running, or what of it isn't (the local network's door), in words to show; null where nothing is
-  /// wrong.
+  /// Why it isn't running, in words to show; null where nothing is wrong.
   String? get problem;
 
-  /// The relay's name (32 hex), made from its own key, which is kept in its folder: known once it has started once.
-  String? get relayId;
-
-  /// The public relay it stays linked to (`via`): Uplink's own, `wss://satellite.im/hub`, unless the person chose
-  /// another ([setVia]).
-  String get via;
-
-  /// Chooses the public relay it stays linked to: a public relay's address (`relay.example.com`), or empty for Uplink's
-  /// own. A problem in words where it isn't one; running, it starts again linked there.
-  Future<String?> setVia(String typed);
-
-  /// How many installs are signed in to it now, this app among them where it uses it.
+  /// How many installs are signed in to it now.
   int get connections;
 
-  /// Whether devices on the same network may use it, and the port they reach it at; the addresses they reach it by
-  /// (`ws://address:port/hub`), while it listens.
-  bool get lan;
-  int get port;
-  List<String> get lanUrls;
-
-  /// This build has a direct route at all (lib/net/p2p), and Direct is switched on: then anyone given [directUrl] can
-  /// reach it from anywhere, Direct on at their end too. The address, while the node is up.
-  bool get directBuilt;
-  bool get directOn;
-  String? get directUrl;
-
-  /// Whether people must give a pass phrase to use it.
-  bool get hasPass;
-
-  /// Whether this device's Direct knows a link helper: devices far away find it through one. None is known until a
-  /// relay this app signs in to names one, so a relay hosted before any was named is found only by devices nearby.
-  bool get directHelped;
-
-  /// Whether this is a phone, where it runs only while the app is in use: not offered for this app there.
+  /// Whether it runs on a phone, where it runs only while the app is in use and never on mobile data.
   bool get phone;
 
-  /// How the link to [via] stands, said as [viaWords] says it.
+  /// How its link to Uplink's relays stands.
   ViaLink get viaLink;
 
-  /// The address this app reaches it by, in memory: `ghost-relay://<its name>?via=…`; null until it has a name.
-  String? get ownUrl;
+  /// Whether it runs on another device, managed from this one.
+  bool get remote;
 
-  /// Whether this app uses it now (Settings › Routes' relay is [ownUrl]).
-  bool get inUse;
-
-  /// The relay this app used before it moved onto this one, which it goes back to when this is switched off: empty for
-  /// Uplink's own.
-  String get usedBefore;
-
-  /// Switches it on or off: on starts it (and keeps the choice), off stops it, moving this app back to the relay it
-  /// used before where it was using this one. What it keeps is said in lib/relay_host/words.dart (keptWords).
+  /// Runs it, or pauses it.
   Future<void> setOn(bool on);
 
-  /// Starts it where the person has it on and it isn't running: as the routes start.
-  Future<void> startIfOn();
-
-  /// Devices on the same network: their door opened or closed, and the port it listens at (a problem in words where
-  /// the port is not one, or is taken).
-  Future<void> setLan(bool on);
-  Future<String?> setPort(int port);
-
-  /// Sets the pass phrase (null or empty: none). Everyone signed in is signed out to sign in again with it, this app
-  /// too.
+  /// Sets the pass phrase people must give to use it directly, or none.
   Future<void> setPass(String? phrase);
-
-  /// Moves this app onto it (Settings › Routes' relay switch, with its home record's move), the relay it used before
-  /// kept to go back to; a problem in words, or null where it moved.
-  Future<String?> useHere();
-
-  /// Whether [url] is this relay ([ownUrl], or its address over Direct).
-  bool isMine(String url);
-
-  /// A hub connection to it in memory, for this app ([HubDials.hosted]).
-  Future<HubLink> dialHere();
-
-  /// The pass phrase this app gives it, where it asks one.
-  String? get ownPass;
-
-  /// Direct was switched on or off in the routes (Net.setDirect), which made or dropped its P2p: channel 1 is opened on
-  /// the new one, or closed. Without it a relay started with Direct off never opened it (found in the fourth review,
-  /// 2026-11-23), and one kept across Direct off and on held the dropped one.
-  void directChanged();
-
-  /// The app put away, or back (Android stops it a minute after the app is put away, and starts it as it comes back).
-  void appAway(bool away);
-
-  /// The person signed out: stopped, switched off, and this app's relay set back to the one before it.
-  Future<void> signedOut();
-
-  /// The routes are going: stopped, the choice kept.
-  Future<void> shutdown();
-
-  // --- a circle relay (docs/CIRCLE_RELAYS.md, sections 1 and 2) ---------------------------------------------------
 
   /// The limits its host chose in Settings › Host Relay's wizard, kept as `limits.json` in its folder; null until it
   /// is set up, when it runs with the small limits it always had.
@@ -161,6 +88,122 @@ abstract class RelayHosting implements Listenable {
 
   /// How a circle chosen stands with it.
   HostCircleState circleState(String room);
+
+  /// Which rooms belong to each circle it serves ([byCircle]: each circle's room hash, and its rooms' hashes), so their
+  /// data is counted and kept under that circle's share. Known only to the circle's members: the screens give it.
+  void circleRooms(Map<String, Set<String>> byCircle);
+}
+
+abstract class RelayHosting implements ManagedRelay {
+  /// The person's choice: host it or not. Kept with the app's choices (`relay_host_on`); off unless switched on.
+  @override
+  bool get on;
+
+  /// How it stands now.
+  @override
+  HostState get state;
+
+  /// Why it isn't running, or what of it isn't (the local network's door), in words to show; null where nothing is
+  /// wrong.
+  @override
+  String? get problem;
+
+  /// The relay's name (32 hex), made from its own key, which is kept in its folder: known once it has started once.
+  String? get relayId;
+
+  /// The public relay it stays linked to (`via`): Uplink's own, `wss://satellite.im/hub`, unless the person chose
+  /// another ([setVia]).
+  String get via;
+
+  /// Chooses the public relay it stays linked to: a public relay's address (`relay.example.com`), or empty for Uplink's
+  /// own. A problem in words where it isn't one; running, it starts again linked there.
+  Future<String?> setVia(String typed);
+
+  /// How many installs are signed in to it now, this app among them where it uses it.
+  @override
+  int get connections;
+
+  /// Whether devices on the same network may use it, and the port they reach it at; the addresses they reach it by
+  /// (`ws://address:port/hub`), while it listens.
+  bool get lan;
+  int get port;
+  List<String> get lanUrls;
+
+  /// This build has a direct route at all (lib/net/p2p), and Direct is switched on: then anyone given [directUrl] can
+  /// reach it from anywhere, Direct on at their end too. The address, while the node is up.
+  bool get directBuilt;
+  bool get directOn;
+  String? get directUrl;
+
+  /// Whether people must give a pass phrase to use it.
+  bool get hasPass;
+
+  /// Whether this device's Direct knows a link helper: devices far away find it through one. None is known until a
+  /// relay this app signs in to names one, so a relay hosted before any was named is found only by devices nearby.
+  bool get directHelped;
+
+  /// Whether this is a phone, where it runs only while the app is in use: not offered for this app there.
+  @override
+  bool get phone;
+
+  /// How the link to [via] stands, said as [viaWords] says it.
+  @override
+  ViaLink get viaLink;
+
+  /// The address this app reaches it by, in memory: `ghost-relay://<its name>?via=…`; null until it has a name.
+  String? get ownUrl;
+
+  /// Whether this app uses it now (Settings › Routes' relay is [ownUrl]).
+  bool get inUse;
+
+  /// The relay this app used before it moved onto this one, which it goes back to when this is switched off: empty for
+  /// Uplink's own.
+  String get usedBefore;
+
+  /// Switches it on or off: on starts it (and keeps the choice), off stops it, moving this app back to the relay it
+  /// used before where it was using this one. What it keeps is said in lib/relay_host/words.dart (keptWords).
+  @override
+  Future<void> setOn(bool on);
+
+  /// Starts it where the person has it on and it isn't running: as the routes start.
+  Future<void> startIfOn();
+
+  /// Devices on the same network: their door opened or closed, and the port it listens at (a problem in words where
+  /// the port is not one, or is taken).
+  Future<void> setLan(bool on);
+  Future<String?> setPort(int port);
+
+  /// Sets the pass phrase (null or empty: none). Everyone signed in is signed out to sign in again with it, this app
+  /// too.
+  @override
+  Future<void> setPass(String? phrase);
+
+  /// Moves this app onto it (Settings › Routes' relay switch, with its home record's move), the relay it used before
+  /// kept to go back to; a problem in words, or null where it moved.
+  Future<String?> useHere();
+
+  /// Whether [url] is this relay ([ownUrl], or its address over Direct).
+  bool isMine(String url);
+
+  /// A hub connection to it in memory, for this app ([HubDials.hosted]).
+  Future<HubLink> dialHere();
+
+  /// The pass phrase this app gives it, where it asks one.
+  String? get ownPass;
+
+  /// Direct was switched on or off in the routes (Net.setDirect), which made or dropped its P2p: channel 1 is opened on
+  /// the new one, or closed. Without it a relay started with Direct off never opened it (found in the fourth review,
+  /// 2026-11-23), and one kept across Direct off and on held the dropped one.
+  void directChanged();
+
+  /// The app put away, or back (Android stops it a minute after the app is put away, and starts it as it comes back).
+  void appAway(bool away);
+
+  /// The person signed out: stopped, switched off, and this app's relay set back to the one before it.
+  Future<void> signedOut();
+
+  /// The routes are going: stopped, the choice kept.
+  Future<void> shutdown();
 }
 
 enum HostState {

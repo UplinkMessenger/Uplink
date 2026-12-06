@@ -81,6 +81,42 @@ class RelayStats {
   /// Installs signed in to it now.
   final int connections;
 
+  /// As a relay on another device answers `stats` (lib/relay_host/remote_relay.dart): the same names, series as
+  /// `[[up, down], …]`, times in milliseconds since 1970.
+  Map<String, Object?> toJson() => {
+        'up': up, 'down': down,
+        'minute': [for (final (u, d) in minute) [u, d]], 'hour': [for (final (u, d) in hour) [u, d]], 'day': [for (final (u, d) in day) [u, d]],
+        'month': month, 'monthUp': monthUp, 'monthDown': monthDown, 'monthCap': monthCap, 'resets': resets?.millisecondsSinceEpoch,
+        'messages': messages, 'files': files, 'hops': hops, 'history': history,
+        'given': given, 'historyBytes': historyBytes, 'filesBytes': filesBytes, 'heldBytes': heldBytes, 'oldestKept': oldestKept?.millisecondsSinceEpoch,
+        'diskByRoom': diskByRoom, 'trafficByRoom': trafficByRoom,
+        'hopsNow': hopsNow, 'hopsAll': hopsAll, 'driveFree': driveFree, 'driveTotal': driveTotal,
+        'diskLow': diskLow, 'capped': capped, 'connections': connections,
+      };
+
+  /// What [j] says, anything missing or of the wrong kind as none.
+  static RelayStats fromJson(Object? j) {
+    if (j is! Map) return none;
+    int n(String k) => j[k] is num && (j[k] as num).isFinite ? (j[k] as num).toInt() : 0;
+    int? maybe(String k) => j[k] is num && (j[k] as num).isFinite ? (j[k] as num).toInt() : null;
+    DateTime? at(String k) => maybe(k) == null ? null : DateTime.fromMillisecondsSinceEpoch(maybe(k)!);
+    List<(int, int)> series(String k) => [
+          if (j[k] is List)
+            for (final p in j[k] as List)
+              if (p is List && p.length == 2 && p[0] is num && p[1] is num) ((p[0] as num).toInt(), (p[1] as num).toInt()),
+        ];
+    Map<String, int> counts(String k) => {if (j[k] is Map) for (final e in (j[k] as Map).entries) if (e.key is String && e.value is num) e.key as String: (e.value as num).toInt()};
+    return RelayStats(
+      up: n('up'), down: n('down'), minute: series('minute'), hour: series('hour'), day: series('day'),
+      month: j['month'] is String ? j['month'] as String : '', monthUp: n('monthUp'), monthDown: n('monthDown'), monthCap: n('monthCap'), resets: at('resets'),
+      messages: n('messages'), files: n('files'), hops: n('hops'), history: n('history'),
+      given: n('given'), historyBytes: n('historyBytes'), filesBytes: n('filesBytes'), heldBytes: n('heldBytes'), oldestKept: at('oldestKept'),
+      diskByRoom: counts('diskByRoom'), trafficByRoom: counts('trafficByRoom'),
+      hopsNow: n('hopsNow'), hopsAll: n('hopsAll'), driveFree: maybe('driveFree'), driveTotal: maybe('driveTotal'),
+      diskLow: j['diskLow'] == true, capped: j['capped'] == true, connections: n('connections'),
+    );
+  }
+
   /// [hashes]' share of disk and of the month's traffic: a circle's rooms together.
   int diskOf(Iterable<String> hashes) => hashes.fold(0, (n, h) => n + (diskByRoom[h] ?? 0));
   int trafficOf(Iterable<String> hashes) => hashes.fold(0, (n, h) => n + (trafficByRoom[h] ?? 0));
@@ -139,15 +175,20 @@ class RelayActivity {
 /// in there.
 @immutable
 class DriveChoice {
-  const DriveChoice({required this.mount, required this.path, required this.total, required this.free, this.own = false});
+  const DriveChoice({required this.mount, required this.path, required this.total, required this.free, this.own = false, this.kept = 0});
   final String mount, path;
   final int total, free;
+
+  /// What the relay keeps there already, which is its to keep.
+  final int kept;
 
   /// The drive the app's own folder is on: the relay's folder is used there.
   final bool own;
 
-  /// The most the relay may be given on it: 80% of what is free.
-  int get most => free * 8 ~/ 10;
+  /// The most the relay may be given on it: what is free and what it keeps there already, the whole drive where it is
+  /// empty (docs/CIRCLE_RELAYS.md, section 9: no ceiling of its own below the drive). Within 5% of full it takes no
+  /// new files.
+  int get most => free + kept;
 }
 
 /// A circle the host may offer the relay to, as the wizard and the dashboard list it: its name, how many are in it,

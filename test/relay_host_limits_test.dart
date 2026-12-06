@@ -19,14 +19,16 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('limits.json: the app writes what the relay reads, key for key; the room hash is the relay\'s', () {
-    const l = HostLimits(disk: 40 * _gb, up: 5000000, down: 0, month: 500 * _gb, resetDay: 14, wifiOnly: true, drive: '/Volumes/Big/Uplink Relay', directWhenDown: true, public: true);
+    const l = HostLimits(disk: 40 * _gb, up: 5000000, down: 0, month: 500 * _gb, resetDay: 14, wifiOnly: true, drive: '/Volumes/Big/Uplink Relay', directWhenDown: true, public: true, shares: {'public': 2, 'ab': 3});
     final r = relay.HostLimits.decode(l.encode())!;
     expect(r.encode(), l.encode());
     expect([r.historyBytes, r.filesBytes, r.heldBytes], [l.historyBytes, l.filesBytes, l.heldBytes]);
     expect(HostLimits.decode(r.encode()), l);
-    expect((jsonDecode(l.encode()) as Map).keys, ['v', 'disk', 'up', 'down', 'month', 'resetDay', 'wifiOnly', 'drive', 'directWhenDown', 'public']);
+    expect((jsonDecode(l.encode()) as Map).keys, ['v', 'disk', 'up', 'down', 'month', 'resetDay', 'wifiOnly', 'drive', 'directWhenDown', 'public', 'shares']);
     const room = '0123456789abcdef0123456789abcdef';
     expect(roomHashOf(room), relay.roomHashOf(room));
+    expect(l.shareBytes(['public', 'ab', 'cd']), r.shareBytes(['public', 'ab', 'cd']), reason: 'the disk divided alike');
+    expect(l.shareBytes(['public', 'ab', 'cd']).values.fold<int>(0, (a, b) => a + b), l.disk);
     expect(HostLimits.decode(''), isNull);
     expect(HostLimits.decode('{"v":1,"disk":5}'), isNull, reason: 'less than a gigabyte');
   });
@@ -122,6 +124,17 @@ void main() {
       expect(jsonDecode(kept[RelayHost.circlesKey]!), isEmpty);
       // Read back as written.
       expect(RelayActivity.readAll(kept[RelayHost.activityKey]!).map((a) => a.event), [RelayEvent.circleOff, RelayEvent.circleOn]);
+    });
+
+    test('a chosen circle\'s rooms are counted under its share, given by the screens', () async {
+      await host.setLimits(const HostLimits(disk: 2 * _gb, public: true));
+      await host.setOn(true);
+      final circle = roomHashOf('circle-room'), space = roomHashOf('space-room');
+      host.circleRooms({circle: {circle, space}});
+      expect(host.traffic!.keyOf('space-room'), circle);
+      expect(host.traffic!.keyOf('stranger'), 'public');
+      expect(host.traffic!.shares, {circle: _gb, 'public': _gb});
+      expect(host.remote, isFalse);
     });
 
     test('without limits it is the relay it always was: small, in memory, no caps', () async {
