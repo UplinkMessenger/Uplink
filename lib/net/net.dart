@@ -33,6 +33,7 @@ import 'p2p/node_factory.dart' show letP2pNodeGo;
 import 'p2p/p2p.dart';
 import 'p2p/p2p_carrier.dart' show P2pCarrier;
 import 'packet.dart';
+import 'official_relays.dart' show roomsKeptAt;
 import 'relay_choice.dart';
 import 'routes_kept.dart';
 import 'sms_carrier.dart';
@@ -472,9 +473,14 @@ class Net extends ChangeNotifier implements PeerBook {
   HubCarrier _hubFor(String url, NetSigner signer) {
     final hub = HubCarrier(url: url, signer: signer)..push = _push;
     hub.pass = () => _passFor(hub.url);
-    // When each room was last joined on this relay, kept across a restart: the next join is handed only what came since.
-    hub.recallJoinedAt = (room) => int.tryParse(recall('hub_room_at|$url|$room'));
-    hub.rememberJoinedAt = (room, at) => remember('hub_room_at|$url|$room', '$at');
+    // When each room was last joined, kept across a restart: the next join is handed only what came since. Kept by where
+    // the rooms are, not by this relay (Matt, 2026-12-06: "messages are still getting lost on circles"): each of Uplink's
+    // relays keeps its rooms on the box, so a time from New Jersey's own copy of a room, kept from before, made the box
+    // hand over only what came after it and what the others had said meanwhile was never fetched. The relay says where
+    // (HubCarrier.roomsAt); one that says nothing is taken as the box for Uplink's relays, as they all are.
+    String roomsKey(String room) => 'hub_room_at|${roomsKeptAt(url, hub.roomsAt)}|$room';
+    hub.recallJoinedAt = (room) => int.tryParse(recall(roomsKey(room)));
+    hub.rememberJoinedAt = (room, at) => remember(roomsKey(room), '$at');
     return _presenceOf(hub);
   }
 
