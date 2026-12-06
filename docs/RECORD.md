@@ -46,6 +46,15 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   each week in circles, on (707a0c89), with the site's row saying circles heal within about 2 weeks (2394612c); also the
   hover bar's half-second wait (ac0e596e), smaller status dots on your own face (55f49bb5) and quotes drawn unclipped
   (d51092c5).
+- **Safety numbers for friends by username** (not yet released, 2026-12-06). Matt: "Start, safety numbers first"
+  (through Crypto Plugin; stage 0 of docs/COMPROMISE_RECOVERY.md). A friend's conversation settings have a Safety
+  number row: sixty digits from both identity keys (each half 5,200 rounds of SHA-512, as Signal's; the halves in
+  order, so both phones show the same), in twelve groups of five read left to right in every language, and a QR code
+  ('uplink-safety:1:' and the digits). Compared in person or on a trusted call, or by scanning the other phone's code on
+  Android (the camera screen pairing uses). Marked as verified by hand or by a matching scan, kept on the device by
+  friend and key, so a friend whose key changes is no longer marked. Not on a computer showing its phone's friends.
+  lib/friends/safety_number.dart, lib/ui/safety_number_ui.dart, lib/ui/chat_settings.dart; test/safety_number_test.dart;
+  13 phrases in all 28 languages.
 - **Post-quantum for circles** (not yet released, 2026-12-06). Matt: "enable post quantum encryption on circles and
   spaces" (through Crypto Plugin). Each device's circle inbox has an ML-KEM-768 key pair beside it, made, kept (38
   days once put away) and renewed weekly with it; the inbox says its ML-KEM key in the room, signed by the identity with

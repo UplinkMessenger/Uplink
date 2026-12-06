@@ -2336,5 +2336,18 @@
   "wf8e0e1f7": "{circle} tiene una clave nueva",
   "w7b8e6903": "Mostrar en la barra de título",
   "w88614040": "Retransmisión oculta de la barra de título. Ajustes › Rutas › Servidor de retransmisión la vuelve a mostrar.",
-  "wbdc30dd1": "La retransmisión en uso y su ping; púlsala para ver este mapa."
+  "wbdc30dd1": "La retransmisión en uso y su ping; púlsala para ver este mapa.",
+  "w0a2eefe0": "Número de seguridad",
+  "w3e11d819": "Escanea su código",
+  "w53c6ac83": "Compáralo con {name} para asegurarte de que nadie está en medio.",
+  "w61d26739": "Coinciden: {name} está verificado.",
+  "w8125b668": "El número de seguridad, como código QR",
+  "w88c82ca2": "No coinciden. Puede que alguien esté en medio: compruébalo con {name} en persona antes de confiar en esta conversación.",
+  "w8f880b4d": "Número de seguridad con {name}",
+  "w934b2c18": "Compáralo con el de {name}, en persona o en una llamada de confianza, o escanea su código. Lo encuentra en los ajustes de vuestra conversación. Los mismos dígitos en ambos teléfonos significan que nadie cambió una clave por el camino.",
+  "wac890121": "Verificado: lo comparaste con {name}.",
+  "wc6bd0da6": "Ese no es el código de un número de seguridad.",
+  "wd23d8a68": "Se rechazó la cámara. Compara los dígitos en su lugar, o permite la cámara en la página de la app en Android.",
+  "w224f77df": "Marcar como no verificado",
+  "wf6e89d11": "Coinciden: marcar como verificado"
 }
