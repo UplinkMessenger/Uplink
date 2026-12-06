@@ -6,11 +6,13 @@ part of 'circles.dart';
 /// **The API, for the other stages.** One of these hangs off [Circles] ([Circles.relays]).
 ///
 /// - Stage 1 (the wizard and the dashboard): [offerRelay] offers this device's relay to a circle with the limits the
-///   host chose, [withdraw] takes it back (a circle turned off), and [statuses] is each circle's answer to this
+///   host chose (its Direct node id goes too only where they turned on `directWhenDown`), [withdraw] takes it back (a circle turned off), and [statuses] is each circle's answer to this
 ///   identity's offers, by the circle's seed: [CircleRelayStatus.offered], `accepted`, `declined` or `withdrawn`.
 /// - Stages 4 and 5 (Files storage, falling back): [Circles.relaysOf] is a circle's live grants, each a [CircleRelay]
 ///   with the relay's name ([CircleRelay.relay], its federation name) and how it is reached ([CircleRelay.addr], its
-///   `ghost-relay://` address). Listen to [Circles] (or to this) for changes: a grant comes, is withdrawn or runs out.
+///   `ghost-relay://<name>?via=<official relay>` address), and [CircleRelay.direct], its Direct node id where the
+///   host lets its circles reach it directly while Uplink's relays are down (never shown; stage 5 uses it only after
+///   the member says yes to the warning that the host will see their IP address). Listen to [Circles] (or to this) for changes: a grant comes, is withdrawn or runs out.
 /// - Stage 3 (the link): the grant a relay shows the official relays is [CircleRelay.grant], exactly as signed; the
 ///   relay checks it with relay/lib/circle_grants.dart.
 ///
@@ -51,14 +53,18 @@ class CircleRelays extends ChangeNotifier {
   /// Each circle's answer to this identity's offers, by the circle's seed: what the dashboard shows.
   ValueListenable<Map<String, CircleRelayStatus>> get statuses => _statuses;
 
-  /// Offers [limits] of this device's relay ([relay], its federation name; [addr], its `ghost-relay://` address) to
-  /// [circle]: posted, signed, in the circle's room, where its owner and admins see it to accept or decline. False where
-  /// this device has no identity or isn't in the circle's room.
-  Future<bool> offerRelay(Circle circle, CircleRelayLimits limits, {required String relay, required String addr}) async {
+  /// Offers [limits] of this device's relay ([relay], its federation name; [addr], its address through the official
+  /// relay it stays linked to, `ghost-relay://<name>?via=…` with no node id) to [circle]: posted, signed, in the
+  /// circle's room, where its owner and admins see it to accept or decline. [direct], the relay's Direct node id, goes
+  /// with it only where [CircleRelayLimits.directWhenDown] is on. False where this device has no identity, isn't in
+  /// the circle's room, or the address isn't one of that shape.
+  Future<bool> offerRelay(Circle circle, CircleRelayLimits limits, {required String relay, required String addr, String? direct}) async {
     final s = _c.signer;
     final room = _c._rooms[circle.seed];
-    if (s == null || room == null || !RelayCanon.isName(relay)) return false;
-    final m = await RelayCanon.sign({'t': 'relay-offer', 'v': 1, 'relay': relay, 'addr': addr, 'room': roomHashOf(circle), 'disk': limits.disk, 'up': limits.up, 'down': limits.down, 'at': _now}, s);
+    if (s == null || room == null || !RelayCanon.isName(relay) || !RelayCanon.isAddr(addr, relay)) return false;
+    final d = limits.directWhenDown ? direct : null;
+    if (d != null && !RelayCanon.isNode(d)) return false;
+    final m = await RelayCanon.sign({'t': 'relay-offer', 'v': 1, 'relay': relay, 'addr': addr, 'direct': ?d, 'room': roomHashOf(circle), 'disk': limits.disk, 'up': limits.up, 'down': limits.down, 'at': _now}, s);
     _take(circle, m);
     room.sayRelay(m);
     return true;
@@ -68,7 +74,7 @@ class CircleRelays extends ChangeNotifier {
   Future<bool> accept(Circle circle, String relay) async {
     final offer = _heard[circle.seed]?[relay]?.offer;
     if (offer == null) return false;
-    return _grant(circle, relay, offer.addr, (disk: offer.disk, up: offer.up, down: offer.down));
+    return _grant(circle, relay, offer.addr, offer.direct, (disk: offer.disk, up: offer.up, down: offer.down));
   }
 
   /// Declines [relay]'s offer in [circle], as its owner or an admin.
@@ -111,7 +117,7 @@ class CircleRelays extends ChangeNotifier {
     for (final r in (_heard[c.seed] ?? const <String, _RelayRecord>{}).values) {
       final g = r.grant;
       if (g == null || _statusOf(c, r) != CircleRelayStatus.accepted) continue;
-      out.add(CircleRelay(relay: g.relay, addr: g.addr, host: r.offer?.by ?? '', disk: g.disk, up: g.up, down: g.down, until: g.until, by: g.by, grant: Map.unmodifiable(g.raw)));
+      out.add(CircleRelay(relay: g.relay, addr: g.addr, direct: g.direct, host: r.offer?.by ?? '', disk: g.disk, up: g.up, down: g.down, until: g.until, by: g.by, grant: Map.unmodifiable(g.raw)));
     }
     return out..sort((a, b) => a.relay.compareTo(b.relay));
   }
@@ -136,13 +142,13 @@ class CircleRelays extends ChangeNotifier {
         final g = r.grant;
         if (g == null || g.by != s.id || _statusOf(c, r) != CircleRelayStatus.accepted) continue;
         if (g.until - _now >= const Duration(days: renewUnderDays).inMilliseconds) continue;
-        if (await _grant(c, g.relay, g.addr, (disk: g.disk, up: g.up, down: g.down))) done++;
+        if (await _grant(c, g.relay, g.addr, g.direct, (disk: g.disk, up: g.up, down: g.down))) done++;
       }
     }
     return done;
   }
 
-  Future<bool> _grant(Circle circle, String relay, String addr, ({int disk, int up, int down}) l) async {
+  Future<bool> _grant(Circle circle, String relay, String addr, String? direct, ({int disk, int up, int down}) l) async {
     final s = _c.signer;
     final c = _c.bySeed(circle.seed) ?? circle;
     final room = _c._rooms[c.seed];
@@ -154,6 +160,7 @@ class CircleRelays extends ChangeNotifier {
       'v': 1,
       'relay': relay,
       'addr': addr,
+      'direct': ?direct,
       'room': roomHashOf(c),
       'owner': owner,
       'disk': l.disk,
@@ -180,6 +187,9 @@ class CircleRelays extends ChangeNotifier {
     if (!RelayCanon.checks(m) || m['room'] != roomHashOf(c) || m['v'] != 1) return false;
     final relay = m['relay'];
     if (relay is! String || !RelayCanon.isName(relay)) return false;
+    // An address naming a node, or a node id that isn't one, is refused: members reach a circle relay through hops.
+    if (m['t'] != 'relay-withdraw' && (m['addr'] is! String || !RelayCanon.isAddr(m['addr'] as String, relay))) return false;
+    if (m['direct'] != null && (m['direct'] is! String || !RelayCanon.isNode(m['direct'] as String))) return false;
     final r = (_heard[c.seed] ??= {})[relay] ??= _RelayRecord();
     switch (m['t']) {
       case 'relay-offer':
@@ -332,11 +342,14 @@ String roomHashOf(Circle c) => NetCrypto.hex(NetCrypto.sha256(utf8.encode(c.room
 /// limits, `lib/relay_host/limits.dart`, of which these three go to a circle).
 @immutable
 class CircleRelayLimits {
-  const CircleRelayLimits({required this.disk, this.up = 0, this.down = 0});
+  const CircleRelayLimits({required this.disk, this.up = 0, this.down = 0, this.directWhenDown = false});
   final int disk, up, down;
 
-  /// From stage 1's limits as written (`{"v":1,"disk":…,"up":…,"down":…,…}`).
-  factory CircleRelayLimits.fromJson(Map<String, Object?> j) => CircleRelayLimits(disk: _int(j['disk']), up: _int(j['up']), down: _int(j['down']));
+  /// "Let my circles reach me directly if Uplink's relays are down": the relay's Direct node id goes with its offers.
+  final bool directWhenDown;
+
+  /// From stage 1's limits as written (`{"v":1,"disk":…,"up":…,"down":…,"directWhenDown":bool,…}`).
+  factory CircleRelayLimits.fromJson(Map<String, Object?> j) => CircleRelayLimits(disk: _int(j['disk']), up: _int(j['up']), down: _int(j['down']), directWhenDown: j['directWhenDown'] == true);
 }
 
 int _int(Object? v) => v is int && v >= 0 ? v : 0;
@@ -344,8 +357,11 @@ int _int(Object? v) => v is int && v >= 0 ? v : 0;
 /// An offer, as heard.
 @immutable
 class CircleRelayOffer {
-  const CircleRelayOffer._(this.relay, this.addr, this.disk, this.up, this.down, this.by, this.at, this.raw);
+  const CircleRelayOffer._(this.relay, this.addr, this.direct, this.disk, this.up, this.down, this.by, this.at, this.raw);
   final String relay, addr;
+
+  /// Its Direct node id, where the host lets its circles reach it directly while Uplink's relays are down.
+  final String? direct;
   final int disk, up, down;
 
   /// The host's hub id, and when it was offered (ms).
@@ -355,22 +371,23 @@ class CircleRelayOffer {
 
   static CircleRelayOffer? _of(Map<String, Object?> m) {
     if (m['at'] is! int) return null;
-    return CircleRelayOffer._(m['relay'] as String, m['addr'] is String ? m['addr'] as String : '', _int(m['disk']), _int(m['up']), _int(m['down']), m['by'] as String, m['at'] as int, RelayCanon.bare(m));
+    return CircleRelayOffer._(m['relay'] as String, m['addr'] as String, m['direct'] as String?, _int(m['disk']), _int(m['up']), _int(m['down']), m['by'] as String, m['at'] as int, RelayCanon.bare(m));
   }
 }
 
 /// A grant, as heard.
 @immutable
 class CircleRelayGrant {
-  const CircleRelayGrant._(this.relay, this.addr, this.owner, this.disk, this.up, this.down, this.until, this.by, this.roster, this.raw);
+  const CircleRelayGrant._(this.relay, this.addr, this.direct, this.owner, this.disk, this.up, this.down, this.until, this.by, this.roster, this.raw);
   final String relay, addr, owner;
+  final String? direct;
   final int disk, up, down, until;
   final String by, roster;
   final Map<String, Object?> raw;
 
   static CircleRelayGrant? _of(Map<String, Object?> m) {
     if (m['until'] is! int || m['owner'] is! String) return null;
-    return CircleRelayGrant._(m['relay'] as String, m['addr'] is String ? m['addr'] as String : '', m['owner'] as String, _int(m['disk']), _int(m['up']), _int(m['down']), m['until'] as int, m['by'] as String, m['roster'] is String ? m['roster'] as String : '', RelayCanon.bare(m));
+    return CircleRelayGrant._(m['relay'] as String, m['addr'] as String, m['direct'] as String?, m['owner'] as String, _int(m['disk']), _int(m['up']), _int(m['down']), m['until'] as int, m['by'] as String, m['roster'] is String ? m['roster'] as String : '', RelayCanon.bare(m));
   }
 }
 
@@ -388,10 +405,14 @@ class CircleRelayWithdraw {
 /// A relay serving a circle ([Circles.relaysOf]).
 @immutable
 class CircleRelay {
-  const CircleRelay({required this.relay, required this.addr, required this.host, required this.disk, required this.up, required this.down, required this.until, required this.by, required this.grant});
+  const CircleRelay({required this.relay, required this.addr, this.direct, required this.host, required this.disk, required this.up, required this.down, required this.until, required this.by, required this.grant});
 
-  /// The relay's federation name (32 hex digits) and its `ghost-relay://` address. Never shown.
+  /// The relay's federation name (32 hex digits) and its `ghost-relay://<name>?via=…` address. Never shown.
   final String relay, addr;
+
+  /// Its Direct node id (64 hex digits), only where its host lets its circles reach it directly while Uplink's relays
+  /// are down; null otherwise. Never shown: it leads to the host's device and address (stage 5 asks the member first).
+  final String? direct;
 
   /// Its host's hub id, where their offer was heard ('' where not); named on screens by who they are.
   final String host;
@@ -411,6 +432,15 @@ class CircleRelay {
 abstract final class RelayCanon {
   /// A relay's federation name: 32 hex digits.
   static bool isName(String s) => RegExp(r'^[0-9a-f]{32}$').hasMatch(s);
+
+  /// A Direct node id: 64 hex digits.
+  static bool isNode(String s) => RegExp(r'^[0-9a-f]{64}$').hasMatch(s);
+
+  /// Whether [addr] is [relay]'s address through an official relay: `ghost-relay://<relay>?via=<hub>`, with no node id.
+  static bool isAddr(String addr, String relay) {
+    final a = GhostRelayAddress.parse(addr);
+    return a != null && a.relay == relay && a.node == null && a.via != null && !addr.contains('n=');
+  }
 
   /// The UTF-8 of [m]'s canonical JSON: every field but `sig`, keys sorted, no spaces.
   static List<int> canonical(Map<String, Object?> m) {

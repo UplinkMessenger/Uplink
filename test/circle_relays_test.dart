@@ -34,6 +34,9 @@ Future<void> _until(bool Function() ok, String why) async {
 
 Circle _copy(Circle c) => Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
 
+/// [relay]'s address through the box, as a hosted relay is reached by hops.
+String _addr(String relay) => 'ghost-relay://$relay?via=wss%3A%2F%2Fbox.test%2Fhub';
+
 /// A relay's federation name, made up.
 String _relayName(int n) => n.toRadixString(16).padLeft(32, 'a');
 
@@ -84,7 +87,7 @@ void main() {
   test('Hal offers his relay; Ana sees it waiting and accepts; everyone has it as the circle\'s; Hal\'s dashboard says accepted', () async {
     final (c, ana, ben, hal, sam) = await bookClub();
     final relay = _relayName(1);
-    expect(await hal.relays.offerRelay(c, _limits, relay: relay, addr: 'ghost-relay://$relay?via=box.test'), isTrue);
+    expect(await hal.relays.offerRelay(c, _limits, relay: relay, addr: _addr(relay)), isTrue);
     expect(hal.relays.statuses.value, {c.seed: CircleRelayStatus.offered});
     await _until(() => ana.relays.waiting(c).isNotEmpty, 'the offer never reached Ana');
     final o = ana.relays.waiting(c).single;
@@ -95,7 +98,7 @@ void main() {
     expect(await ana.relays.accept(c, relay), isTrue);
     await _until(() => [ben, hal, sam].every((p) => p.circles.relaysOf(c).length == 1), 'the grant never reached everyone');
     final r = sam.circles.relaysOf(c).single;
-    expect([r.relay, r.addr, r.host, r.by, r.disk], [relay, 'ghost-relay://$relay?via=box.test', hal.id, ana.id, 20 * _gb]);
+    expect([r.relay, r.addr, r.direct, r.host, r.by, r.disk], [relay, _addr(relay), null, hal.id, ana.id, 20 * _gb]);
     expect(r.until - DateTime.now().millisecondsSinceEpoch, closeTo(const Duration(days: 90).inMilliseconds, 60000));
     expect(hal.relays.statuses.value, {c.seed: CircleRelayStatus.accepted});
     expect(ana.relays.waiting(c), isEmpty);
@@ -110,7 +113,7 @@ void main() {
   test('Ben, an admin, declines one offer and accepts another; the relay believes his grant through the owner\'s list', () async {
     final (c, ana, ben, hal, sam) = await bookClub();
     final first = _relayName(2), second = _relayName(3);
-    await hal.relays.offerRelay(c, _limits, relay: first, addr: 'ghost-relay://$first');
+    await hal.relays.offerRelay(c, _limits, relay: first, addr: _addr(first));
     await _until(() => ben.relays.waiting(c).isNotEmpty, 'the offer never reached Ben');
     expect(await ben.relays.decline(c, first), isTrue);
     await _until(() => hal.relays.statuses.value[c.seed] == CircleRelayStatus.declined, 'Hal never heard it declined');
@@ -118,7 +121,7 @@ void main() {
     expect(sam.circles.relaysOf(c), isEmpty);
 
     // Sam offers one of his own; Ben accepts it.
-    await sam.relays.offerRelay(c, const CircleRelayLimits(disk: 5 * _gb), relay: second, addr: 'ghost-relay://$second');
+    await sam.relays.offerRelay(c, const CircleRelayLimits(disk: 5 * _gb), relay: second, addr: _addr(second));
     await _until(() => ben.relays.waiting(c).isNotEmpty, 'Sam\'s offer never reached Ben');
     expect(await ben.relays.accept(c, second), isTrue);
     await _until(() => ana.circles.relaysOf(c).isNotEmpty, 'Ben\'s grant never reached Ana');
@@ -131,12 +134,12 @@ void main() {
   test('a grant signed by a member, or forged, or for another circle, is refused by every app and by the relay', () async {
     final (c, ana, _, hal, sam) = await bookClub();
     final relay = _relayName(4);
-    await hal.relays.offerRelay(c, _limits, relay: relay, addr: 'ghost-relay://$relay');
+    await hal.relays.offerRelay(c, _limits, relay: relay, addr: _addr(relay));
     await _until(() => ana.relays.waiting(c).isNotEmpty, 'the offer never reached Ana');
 
     final until = DateTime.now().add(const Duration(days: 90)).millisecondsSinceEpoch;
     Map<String, Object?> body({String? owner, String? room, String roster = ''}) =>
-        {'t': 'relay-grant', 'v': 1, 'relay': relay, 'addr': 'ghost-relay://$relay', 'room': room ?? roomHashOf(c), 'owner': owner ?? ana.id, 'disk': 1, 'up': 0, 'down': 0, 'until': until, 'roster': roster};
+        {'t': 'relay-grant', 'v': 1, 'relay': relay, 'addr': _addr(relay), 'room': room ?? roomHashOf(c), 'owner': owner ?? ana.id, 'disk': 1, 'up': 0, 'down': 0, 'until': until, 'roster': roster};
     void say(Map<String, Object?> m) => sam.hub.sendRoom(c.room, NetCrypto.seal(c.key, utf8.encode(jsonEncode(m))), keep: true);
 
     // Sam, a member, signs one and says it with the owner's admin list (which doesn't name him).
@@ -182,7 +185,7 @@ void main() {
   test('withdrawn by the host, or by the owner after granting: off for everyone at once; offered again, it waits again', () async {
     final (c, ana, ben, hal, sam) = await bookClub();
     final relay = _relayName(5);
-    await hal.relays.offerRelay(c, _limits, relay: relay, addr: 'ghost-relay://$relay');
+    await hal.relays.offerRelay(c, _limits, relay: relay, addr: _addr(relay));
     await _until(() => ana.relays.waiting(c).isNotEmpty, 'the offer never reached Ana');
     await ana.relays.accept(c, relay);
     await _until(() => sam.circles.relaysOf(c).isNotEmpty, 'the grant never reached Sam');
@@ -196,7 +199,7 @@ void main() {
 
     // Offered again: waiting again; accepted, then the owner ends the grant.
     await Future<void>.delayed(const Duration(milliseconds: 5));
-    await hal.relays.offerRelay(c, _limits, relay: relay, addr: 'ghost-relay://$relay');
+    await hal.relays.offerRelay(c, _limits, relay: relay, addr: _addr(relay));
     await _until(() => ana.relays.waiting(c).isNotEmpty, 'the second offer never reached Ana');
     await ana.relays.accept(c, relay);
     await _until(() => sam.circles.relaysOf(c).isNotEmpty, 'the second grant never reached Sam');
@@ -224,7 +227,7 @@ void main() {
     for (final p in people) {
       p.relays.clock = () => DateTime.now().add(shift);
     }
-    await hal.relays.offerRelay(c, _limits, relay: relay, addr: 'ghost-relay://$relay');
+    await hal.relays.offerRelay(c, _limits, relay: relay, addr: _addr(relay));
     await _until(() => ana.relays.waiting(c).isNotEmpty, 'the offer never reached Ana');
     await ana.relays.accept(c, relay);
     await _until(() => sam.circles.relaysOf(c).isNotEmpty, 'the grant never reached Sam');
@@ -261,7 +264,7 @@ void main() {
   test('someone who comes in later is handed the grants, whatever the room kept', () async {
     final (c, ana, _, hal, _) = await bookClub();
     final relay = _relayName(7);
-    await hal.relays.offerRelay(c, _limits, relay: relay, addr: 'ghost-relay://$relay');
+    await hal.relays.offerRelay(c, _limits, relay: relay, addr: _addr(relay));
     await _until(() => ana.relays.waiting(c).isNotEmpty, 'the offer never reached Ana');
     await ana.relays.accept(c, relay);
     await _until(() => hal.relays.statuses.value[c.seed] == CircleRelayStatus.accepted, 'Hal never heard it');
@@ -269,5 +272,34 @@ void main() {
     zoe.circles.join(_copy(ana.circles.bySeed(c.seed)!));
     await _until(() => zoe.circles.relaysOf(c).length == 1, 'Zoe never heard of the relay');
     expect(zoe.circles.relaysOf(c).single.host, hal.id);
+  });
+
+  test('an address naming a Direct node is never offered nor believed; a node id goes only where the host allows it', () async {
+    final (c, ana, _, hal, sam) = await bookClub();
+    final relay = _relayName(8), node = 'ef' * 32;
+    final withNode = 'ghost-relay://$relay?n=$node&via=wss%3A%2F%2Fbox.test%2Fhub';
+    expect(await hal.relays.offerRelay(c, _limits, relay: relay, addr: withNode), isFalse);
+    expect(await hal.relays.offerRelay(c, _limits, relay: relay, addr: 'ghost-relay://$relay'), isFalse, reason: 'no official relay to reach it through');
+    // Said in the room by hand: refused by everyone who hears it.
+    final forged = await RelayCanon.sign({'t': 'relay-offer', 'v': 1, 'relay': relay, 'addr': withNode, 'room': roomHashOf(c), 'disk': 1, 'up': 0, 'down': 0, 'at': DateTime.now().millisecondsSinceEpoch}, KeysSigner(hal.keys));
+    hal.hub.sendRoom(c.room, NetCrypto.seal(c.key, utf8.encode(jsonEncode(forged))), keep: true);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(ana.relays.waiting(c), isEmpty);
+
+    // A node id handed over without the host's switch is left out.
+    expect(await hal.relays.offerRelay(c, _limits, relay: relay, addr: _addr(relay), direct: node), isTrue);
+    await _until(() => ana.relays.waiting(c).isNotEmpty, 'the offer never reached Ana');
+    expect(ana.relays.waiting(c).single.direct, isNull);
+
+    // With "Let my circles reach me directly" on, it goes with the offer, and the grant carries it to everyone.
+    final other = _relayName(9);
+    const direct = CircleRelayLimits(disk: 20 * _gb, directWhenDown: true);
+    expect(CircleRelayLimits.fromJson({'v': 1, 'disk': 5, 'directWhenDown': true}).directWhenDown, isTrue);
+    expect(await hal.relays.offerRelay(c, direct, relay: other, addr: _addr(other), direct: node), isTrue);
+    await _until(() => ana.relays.waiting(c).length == 2, 'the second offer never reached Ana');
+    await ana.relays.accept(c, other);
+    await _until(() => sam.circles.relaysOf(c).isNotEmpty, 'the grant never reached Sam');
+    expect(sam.circles.relaysOf(c).single.direct, node);
+    expect(CircleGrant.check(sam.circles.relaysOf(c).single.grant)?.direct, node);
   });
 }

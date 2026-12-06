@@ -46,9 +46,9 @@ void main() {
     final hosted = _relayName(1), offered = _relayName(2);
     final now = DateTime.now().millisecondsSinceEpoch;
     await tester.runAsync(() async {
-      Map<String, Object?> offer(String relay, int disk, int up, int at) => {'t': 'relay-offer', 'v': 1, 'relay': relay, 'addr': 'ghost-relay://$relay', 'room': roomHashOf(c), 'disk': disk, 'up': up, 'down': 0, 'at': at};
+      Map<String, Object?> offer(String relay, int disk, int up, int at) => {'t': 'relay-offer', 'v': 1, 'relay': relay, 'addr': 'ghost-relay://$relay?via=wss%3A%2F%2Fbox.test%2Fhub', 'room': roomHashOf(c), 'disk': disk, 'up': up, 'down': 0, 'at': at};
       expect(relays.hear(c, await RelayCanon.sign(offer(hosted, 40 * _gb, 10 * _mb, now - 5000), KeysSigner(hal))), isTrue);
-      final grant = {'t': 'relay-grant', 'v': 1, 'relay': hosted, 'addr': 'ghost-relay://$hosted', 'room': roomHashOf(c), 'owner': ana.id, 'disk': 40 * _gb, 'up': 10 * _mb, 'down': 0, 'until': now + const Duration(days: 90).inMilliseconds, 'roster': ''};
+      final grant = {'t': 'relay-grant', 'v': 1, 'relay': hosted, 'addr': 'ghost-relay://$hosted?via=wss%3A%2F%2Fbox.test%2Fhub', 'room': roomHashOf(c), 'owner': ana.id, 'disk': 40 * _gb, 'up': 10 * _mb, 'down': 0, 'until': now + const Duration(days: 90).inMilliseconds, 'roster': ''};
       expect(relays.hear(c, await RelayCanon.sign(grant, KeysSigner(ana))), isTrue);
       expect(relays.hear(c, await RelayCanon.sign(offer(offered, 20 * _gb, 5 * _mb, now), KeysSigner(maya))), isTrue);
     });

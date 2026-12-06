@@ -32,6 +32,7 @@ import '../net/moves.dart';
 import '../net/net.dart';
 import '../net/packet.dart';
 import '../net/switchboard.dart';
+import '../relay_host/address.dart' show GhostRelayAddress;
 import '../sms.dart';
 import '../voice/channels.dart';
 import '../voice/hangout.dart' show HangoutRoom;
