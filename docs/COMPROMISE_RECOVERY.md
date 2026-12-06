@@ -150,7 +150,7 @@ the old id (4), friends stop sealing to it (5), circles stop handing it keys (6)
 ## 4. The relay: retiring the old id, moving the username and the account
 
 All of this is new relay code (`relay/lib/hub.dart`, `accounts.dart`, `handles.dart`, federation), and **every
-official relay** (the box and the eight Vultr relays, `~/.config/uplink`) must run it before step 3 of the rollout,
+official relay** (the box and every relay listed in `~/.config/uplink`, more than eight since 2026-12-06) must run it before step 3 of the rollout,
 since a thief could otherwise sign in through one that doesn't.
 
 - **Retired ids** (`moves.json`, kept like `handles.json`): old id to its move, listed or not, contested or not, and
@@ -379,7 +379,7 @@ All of these are new phrases in all 28 languages, counted per the l10n test (and
 | --- | --- | --- |
 | 0 | Safety numbers for friends by username (60 digits and a QR from both identity keys), in chat settings. **Built 2026-12-06** (lib/friends/safety_number.dart) | first, on its own |
 | 1 | **Read side**: every build verifies move statements, takes the first seen, folds old into new for friends, circles and own devices, shows the lines, contests; owner and admin devices ban and re-admit; `owner-move` judged. Nothing makes a move | with stage 0 or the release after |
-| 2 | **Relay**: `moves.json`, refusing and closing the old id, `moved` to senders, username and kept things moved, `acct-move` and the tombstone, the window and "This wasn't me", federation by home record. Deployed to the box and the eight official relays | 2 to 4 weeks after stage 1, once most active builds have it (PostHog's version counts) |
+| 2 | **Relay**: `moves.json`, refusing and closing the old id, `moved` to senders, username and kept things moved, `acct-move` and the tombstone, the window and "This wasn't me", federation by home record. Deployed to the box and every official relay | 2 to 4 weeks after stage 1, once most active builds have it (PostHog's version counts) |
 | 3 | **Write side** behind a switch (`Recovery.on`, off as `CircleKeys.renews` shipped): the flow, the drive copy, re-pairing, re-addressing local history | after stage 2 is on every official relay |
 | 4 | The switch on for Matt's own test accounts, then for everyone; the site's table row and docs/FORWARD_SECRECY.md updated ("Only a new identity shuts such a device out" now has a way) | after stage 3 has run on test accounts end to end |
 
