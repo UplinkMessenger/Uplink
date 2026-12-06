@@ -18,6 +18,7 @@ import '../relay_host/hosting.dart';
 import '../relay_host/words.dart';
 import '../sms.dart';
 import 'common.dart';
+import 'host_relay_public.dart';
 import 'network.dart' show movingWords, relayLimitsWords;
 import '../l10n/words.dart';
 
@@ -132,6 +133,7 @@ List<Widget> relayHostMoreSections(BuildContext context, Net net, {bool via = fa
           ],
         ],
       ),
+    ...publicShareSections(host),
     if (host.on)
       PaneSection(
         title: 'Pass phrase',

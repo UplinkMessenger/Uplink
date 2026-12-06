@@ -2547,5 +2547,17 @@
   "wad6363e0": "Uplinks relays zijn onbereikbaar, dus de relays van je kring dragen je kringchats, hun geschiedenis en berichten en bestanden tussen leden. Tot Uplinks relays weer antwoorden, werkt dit niet: mensen met wie je geen kring met een werkende relay deelt, aanmelden, gebruikersnamen, meldingen en gesprekken die een relay nodig hebben om door te komen.",
   "w160f6a5d": "De relay van {host} ziet je IP-adres. Doorgaan?",
   "wb68d20dc": "Doorgaan",
-  "wf62f3ed5": "Deze kring heeft geen tweede relay om het te verbergen."
+  "wf62f3ed5": "Deze kring heeft geen tweede relay om het te verbergen.",
+  "w75541806": "De relay waar je doorheen gaat, stuurt je verbinding eerst door een relay die iemand met iedereen op Uplink deelt. Die ziet nooit je adres of wat je zegt; de eerste relay ziet je adres, maar niet waar de verbinding uitkomt. Trager, en het werkt niet zolang er geen gedeelde relay is.",
+  "wfffba61f": "Twee hops",
+  "w75fec620": "De relays van Uplink geven hem verzegelde bestanden en kopieën voor iedereen, binnen dezelfde grenzen. Hij ziet nooit iemands adres of wat iemand zegt, en niemand maakt er verbinding mee behalve de relays van Uplink, die hem een dag in de gaten houden voor ze hem iets geven.",
+  "w867b4e10": "Leen je relay uit aan heel Uplink, niet alleen aan je kringen. Elke byte gaat nog steeds eerst langs de eigen relays van Uplink.",
+  "wc406b53b": "Delen met iedereen op Uplink",
+  "wc3fd1573": "Gedeeld",
+  "wc9450e48": "Wacht",
+  "w847e3967": "Wacht · nog {time}",
+  "w38f7bea5": "Nu geen ruimte op de relays van Uplink",
+  "w39639ac5": "Nog niet verbonden",
+  "w1eea6813": "{n} u",
+  "w3853b798": "{state} · {size} bewaard voor iedereen"
 }

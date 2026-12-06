@@ -2547,5 +2547,17 @@
   "wad6363e0": "Seva za kupitisha za Uplink hazifikiki, kwa hivyo seva za kupitisha za duara lako zinabeba gumzo za maduara yako, historia yake, na ujumbe na faili kati ya wanachama. Hadi seva za kupitisha za Uplink zijibu tena, haya hayafanyi kazi: watu ambao hamshiriki duara lenye seva ya kupitisha inayofanya kazi, kujisajili, majina ya watumiaji, arifa, na simu zinazohitaji seva ya kupitisha ili kupita.",
   "w160f6a5d": "Seva ya kupitisha ya {host} itaona anwani yako ya IP. Uendelee?",
   "wb68d20dc": "Endelea",
-  "wf62f3ed5": "Duara hili halina seva ya pili ya kupitisha ya kuificha."
+  "wf62f3ed5": "Duara hili halina seva ya pili ya kupitisha ya kuificha.",
+  "w75541806": "Seva ya kupitisha unayopitia hupitisha muunganisho wako kwanza kupitia seva ambayo mtu ameishiriki na kila mtu kwenye Uplink. Hiyo haioni kamwe anwani yako wala unachosema; ya kwanza huona anwani yako, lakini si mahali muunganisho unapoishia. Ni polepole zaidi, na huacha kufanya kazi muda wote hakuna seva iliyoshirikiwa.",
+  "wfffba61f": "Mirukaruka miwili",
+  "w75fec620": "Seva za kupitisha za Uplink huipa faili na nakala zilizofungwa kwa ajili ya mtu yeyote, ndani ya mipaka ileile. Haioni kamwe anwani ya mtu yeyote wala wanachosema, na hakuna anayeiunganisha isipokuwa seva za Uplink, ambazo huiangalia kwa siku moja kabla ya kuipa chochote.",
+  "w867b4e10": "Azima seva yako kwa Uplink yote, si kwa duara zako tu. Kila baiti bado hupita kwanza kwenye seva za Uplink zenyewe.",
+  "wc406b53b": "Shiriki na kila mtu kwenye Uplink",
+  "wc3fd1573": "Inashirikiwa",
+  "wc9450e48": "Inasubiri",
+  "w847e3967": "Inasubiri · zimebaki {time}",
+  "w38f7bea5": "Hakuna nafasi kwenye seva za Uplink sasa",
+  "w39639ac5": "Bado haijaunganishwa",
+  "w1eea6813": "Saa {n}",
+  "w3853b798": "{state} · {size} zimehifadhiwa kwa kila mtu"
 }

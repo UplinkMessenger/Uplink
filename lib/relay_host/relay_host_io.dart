@@ -12,6 +12,7 @@ import 'package:ghost_relay/home_record.dart' show HomeBook;
 import 'package:ghost_relay/host_limits.dart' as relay show HostLimits, HostUsage;
 import 'package:ghost_relay/hub.dart';
 import 'package:ghost_relay/traffic.dart';
+import 'package:ghost_relay/public_relays.dart' show PublicConfig, PublicStore;
 import 'package:ghost_relay/ws_door.dart' show WireBudget, WireHold;
 
 import '../account/account.dart' show AppAccountProfiles;
@@ -29,6 +30,7 @@ import 'direct_link.dart' show DirectFrames;
 import 'handover.dart';
 import 'hosting.dart';
 import 'lan_door.dart';
+import 'public_share.dart';
 import 'limits.dart';
 import 'relay_stats.dart';
 
@@ -93,7 +95,7 @@ RelayHosting? makeRelayHost() {
 ///   between rooms' history, Files spaces' files and DMs held for people away, each kept on the chosen drive (`held/`,
 ///   `files/`); every connection, Files and hops pass through the host's caps ([Traffic]), counted for the month in
 ///   `usage.json`; no new file is taken within 5% of a full drive. Its counts every [lookEvery] are [stats].
-class RelayHost extends ChangeNotifier implements RelayHosting {
+class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing {
   RelayHost({
     String Function(String key)? read,
     void Function(String key, String value)? write,
@@ -335,6 +337,49 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
   @visibleForTesting
   Federation? get federation => _fed;
 
+  // --- sharing with everyone on Uplink (public_share.dart) ---------------------------------------------------------
+
+  bool _sharePublic = false;
+
+  /// The relay's limits.json, as stage 1 writes it in its folder; empty where there is none or it can't be read.
+  Future<Map<String, Object?>> _limitsMap(Directory? dir) async {
+    if (dir == null) return {};
+    try {
+      final m = jsonDecode(await File('${dir.path}/limits.json').readAsString());
+      return m is Map ? Map<String, Object?>.from(m) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  @override
+  bool get sharePublic => _sharePublic;
+
+  @override
+  Future<void> setSharePublic(bool on) async {
+    final dir = await _folder();
+    if (dir != null) {
+      await dir.create(recursive: true);
+      await File('${dir.path}/limits.json').writeAsString(jsonEncode(limitsWithPublic(await _limitsMap(dir), on)), flush: true);
+    }
+    _sharePublic = on;
+    // Asked of the official relay as the link is made: it starts again, and its circles' members reconnect by
+    // themselves.
+    if (_hub != null) {
+      await _stop();
+      await _start();
+    }
+    notifyListeners();
+  }
+
+  @override
+  PublicShareView get publicShare {
+    final fed = _fed;
+    if (fed == null || _state != HostState.up) return const PublicShareView();
+    final s = fed.publicShare, kept = fed.publicStore?.counts;
+    return PublicShareView(state: s.state, wait: s.wait, chunks: kept?.chunks ?? 0, copies: kept?.copies ?? 0, bytes: kept?.bytes ?? 0);
+  }
+
   @override
   String? get ownUrl {
     final id = relayId;
@@ -514,10 +559,13 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
       traffic?.circles(_circleRooms);
       if (!_passRead) await _readPass();
       // Linked to the public relay as a relay with no address is: it dials out and asks to stay, and links with no
-      // other (list mode, with nobody on the list: its via is always let).
+      // other (list mode, with nobody on the list: its via is always let). Shared with everyone where limits.json says
+      // so (public_share.dart): it asks the official relay for public standing too.
+      final limits = await _limitsMap(dir);
+      final share = limits['public'] == true;
       final fed = Federation(
         dataDir: dir,
-        config: FedConfig(mode: FedMode.list, via: canonicalVia, plain: viaPlain, ports: viaPorts),
+        config: FedConfig(mode: FedMode.list, via: canonicalVia, plain: viaPlain, ports: viaPorts, public: PublicConfig(share: share, disk: publicDiskOf(limits))),
         dial: _viaDial,
         queueBytes: viaQueue,
         queuedBytes: viaQueue,
@@ -551,6 +599,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
         // Direct are added as they open.
         names: [fed.id],
       );
+      if (share) fed.publicStore = PublicStore(capacity: publicDiskOf(limits), dir: dir == null ? null : Directory('${dir.path}/public'));
+      _sharePublic = share;
       hub.start();
       // A circle relay's Files spaces, on its drive, as much as its share of the disk.
       Files? files;

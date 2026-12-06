@@ -2547,5 +2547,17 @@
   "wad6363e0": "I relay di Uplink non sono raggiungibili, quindi i relay della tua cerchia portano le chat delle tue cerchie, la loro cronologia e i messaggi e i file tra i membri. Finché i relay di Uplink non rispondono di nuovo, non funzionano: le persone con cui non condividi nessuna cerchia con un relay attivo, le iscrizioni, i nomi utente, le notifiche e le chiamate che hanno bisogno di un relay per passare.",
   "w160f6a5d": "Il relay di {host} vedrà il tuo indirizzo IP. Continuare?",
   "wb68d20dc": "Continua",
-  "wf62f3ed5": "Questa cerchia non ha un secondo relay per mascherarlo."
+  "wf62f3ed5": "Questa cerchia non ha un secondo relay per mascherarlo.",
+  "w75541806": "Il relay da cui passi inoltra la tua connessione prima tramite un relay che qualcuno condivide con tutti su Uplink. Quello non vede mai il tuo indirizzo né quello che dici; il primo relay vede il tuo indirizzo, ma non dove arriva la connessione. Più lento, e smette di funzionare finché non c'è nessun relay condiviso.",
+  "wfffba61f": "Due salti",
+  "w75fec620": "I relay di Uplink gli affidano file e copie sigillati per chiunque, entro gli stessi limiti. Non vede mai l'indirizzo di nessuno né quello che dice, e nessuno vi si collega tranne i relay di Uplink, che lo osservano per un giorno prima di dargli qualcosa.",
+  "w867b4e10": "Presta il tuo relay a tutto Uplink, non solo alle tue cerchie. Ogni byte passa comunque prima dai relay di Uplink.",
+  "wc406b53b": "Condividi con tutti su Uplink",
+  "wc3fd1573": "In condivisione",
+  "wc9450e48": "In attesa",
+  "w847e3967": "In attesa · mancano {time}",
+  "w38f7bea5": "Nessuno spazio sui relay di Uplink ora",
+  "w39639ac5": "Non ancora collegato",
+  "w1eea6813": "{n} h",
+  "w3853b798": "{state} · {size} conservati per tutti"
 }

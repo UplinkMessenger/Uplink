@@ -269,6 +269,19 @@ by the signer's hub key (`NetKeys`), base64.
   adds `"public":true`; the official relay answers `"standing":"public"` once admitted (or `"public":"waiting"` with
   how long), and gives it work over the link with stage 4's chunk frames, `room` naming the space (or `"*"` for
   history and held messages), and stage 3's hop frames for second hops.
+  As built (stage 7, `relay/lib/public_relays.dart`): the answer carries `"public":"public"|"waiting"|"full"` (with
+  `"wait":<ms>` while waiting, `"why":"range"|"all"|"no address"` when full), and `"standing":"public"` too once
+  admitted where it isn't a circle relay's link (a circle relay keeps `"standing":"circle"`). Later word goes over the
+  link as `{"t":"public","public":"public"|"none","why"?,"wait"?}`. Work is stage 4's frames with an `id`, answered
+  `chunk-ans`; for `room:"*"`, `history-put {name, at, frame}` and `held-put {to, at, frame}` carry no `token`, `name`
+  and `to` are the official relay's keyed tags of the room and the person (never their ids), and `frame` is sealed
+  again with that relay's own key; `copies-get {name, since}` brings copies back (`"copies":[base64,…]`). A second hop
+  is `hop-open` with `"to":"<official relay name>"`; the public relay carries it only between two official relays that
+  admitted it. Apps ask for two hops at `/hop?to=<host>&hops=2`, refused (503) where no second can be had.
+  Public placement goes only by the public share: the official relay asks `chunk-room {room:"*"}` as a relay is
+  admitted and every 10 minutes, and keeps the `left` of every answer since; a relay that hasn't said has no room.
+  Standing needs no inbound address: everything rides the link the relay dialled, kept open by the official relay's
+  pings every 20 s; the relay dials again after 90 s of silence, and a new address within 10 minutes keeps its watch.
 
 - **Shares** (section 9): `limits.json` adds `"shares":{"public":<weight>,"<roomHash>":<weight>,…}`, weights summed
   to divide `disk` (missing ones count 1, so evenly by default); usage counts by the same keys (`byRoom`, with

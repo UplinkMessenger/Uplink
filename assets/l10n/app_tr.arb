@@ -2547,5 +2547,17 @@
   "wad6363e0": "Uplink'in aktarma sunucularına ulaşılamıyor, bu yüzden çevrenin aktarma sunucuları çevre sohbetlerini, geçmişlerini ve üyeler arasındaki mesajları ve dosyaları taşıyor. Uplink'in aktarma sunucuları yeniden yanıt verene kadar bunlar çalışmaz: çalışan bir aktarma sunucusu olan hiçbir çevreyi paylaşmadığın kişiler, kayıt olma, kullanıcı adları, bildirimler ve geçmek için aktarma sunucusu gereken aramalar.",
   "w160f6a5d": "{host} kişisinin aktarma sunucusu IP adresini görecek. Devam edilsin mi?",
   "wb68d20dc": "Devam et",
-  "wf62f3ed5": "Bu çevrenin onu gizleyecek ikinci bir aktarma sunucusu yok."
+  "wf62f3ed5": "Bu çevrenin onu gizleyecek ikinci bir aktarma sunucusu yok.",
+  "w75541806": "Üzerinden geçtiğin aktarma sunucusu, bağlantını önce birinin Uplink'teki herkesle paylaştığı bir aktarma sunucusundan geçirir. O sunucu adresini ya da söylediklerini asla görmez; ilk sunucu adresini görür ama bağlantının sonunda nereye vardığını görmez. Daha yavaştır ve paylaşılan bir sunucu olmadığı sürece çalışmaz.",
+  "wfffba61f": "İki atlama",
+  "w75fec620": "Uplink'in aktarma sunucuları, aynı sınırlar içinde, herkes için mühürlü dosyaları ve kopyaları ona verir. Kimsenin adresini ya da söylediklerini asla görmez ve ona Uplink'in sunucularından başka kimse bağlanmaz; ona bir şey vermeden önce bir gün boyunca onu izlerler.",
+  "w867b4e10": "Sunucunu yalnızca çevrelerine değil, tüm Uplink'e ödünç ver. Her bayt yine de önce Uplink'in kendi sunucularından geçer.",
+  "wc406b53b": "Uplink'teki herkesle paylaş",
+  "wc3fd1573": "Paylaşılıyor",
+  "wc9450e48": "Bekliyor",
+  "w847e3967": "Bekliyor · {time} kaldı",
+  "w38f7bea5": "Şu an Uplink'in sunucularında yer yok",
+  "w39639ac5": "Henüz bağlanmadı",
+  "w1eea6813": "{n} sa",
+  "w3853b798": "{state} · herkes için {size} saklanıyor"
 }

@@ -2547,5 +2547,17 @@
   "wad6363e0": "No se puede llegar a los servidores de retransmisión de Uplink, así que los de tu círculo llevan los chats de tus círculos, su historial y los mensajes y archivos entre miembros. Hasta que los servidores de retransmisión de Uplink respondan de nuevo, esto no funciona: las personas con las que no compartes ningún círculo con un servidor de retransmisión activo, los registros, los nombres de usuario, las notificaciones y las llamadas que necesitan un servidor de retransmisión para pasar.",
   "w160f6a5d": "El servidor de retransmisión de {host} verá tu dirección IP. ¿Continuar?",
   "wb68d20dc": "Continuar",
-  "wf62f3ed5": "Este círculo no tiene un segundo servidor de retransmisión para ocultarla."
+  "wf62f3ed5": "Este círculo no tiene un segundo servidor de retransmisión para ocultarla.",
+  "w75541806": "El servidor de retransmisión por el que pasas envía tu conexión primero a través de uno que alguien comparte con todos en Uplink. Ese nunca ve tu dirección ni lo que dices; el primero ve tu dirección, pero no adónde llega. Más lento, y deja de funcionar mientras no haya ninguno compartido.",
+  "wfffba61f": "Dos saltos",
+  "w75fec620": "Los servidores de retransmisión de Uplink le pasan archivos y copias sellados para cualquiera, dentro de los mismos límites. Nunca ve la dirección de nadie ni lo que dice, y nadie se conecta a él salvo los servidores de Uplink, que lo observan un día antes de darle nada.",
+  "w867b4e10": "Presta tu servidor a todo Uplink, no solo a tus círculos. Cada byte sigue pasando primero por los servidores de Uplink.",
+  "wc406b53b": "Compartir con todos en Uplink",
+  "wc3fd1573": "Compartiendo",
+  "wc9450e48": "En espera",
+  "w847e3967": "En espera · faltan {time}",
+  "w38f7bea5": "No hay sitio en los servidores de Uplink ahora",
+  "w39639ac5": "Aún sin conectar",
+  "w1eea6813": "{n} h",
+  "w3853b798": "{state} · {size} guardados para todos"
 }

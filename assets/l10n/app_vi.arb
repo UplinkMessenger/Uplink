@@ -2547,5 +2547,17 @@
   "wad6363e0": "Không thể kết nối tới máy chủ chuyển tiếp của Uplink, nên máy chủ chuyển tiếp của vòng kết nối bạn đang chuyển các cuộc trò chuyện trong vòng kết nối, lịch sử của chúng, cùng tin nhắn và tệp giữa các thành viên. Cho tới khi máy chủ chuyển tiếp của Uplink phản hồi lại, những thứ này không hoạt động: những người không chung vòng kết nối nào có máy chủ chuyển tiếp đang chạy với bạn, đăng ký, tên người dùng, thông báo và các cuộc gọi cần máy chủ chuyển tiếp để đi qua.",
   "w160f6a5d": "Máy chủ chuyển tiếp của {host} sẽ thấy địa chỉ IP của bạn. Tiếp tục?",
   "wb68d20dc": "Tiếp tục",
-  "wf62f3ed5": "Vòng kết nối này không có máy chủ chuyển tiếp thứ hai để ẩn nó."
+  "wf62f3ed5": "Vòng kết nối này không có máy chủ chuyển tiếp thứ hai để ẩn nó.",
+  "w75541806": "Máy chủ chuyển tiếp bạn đi qua sẽ chuyển kết nối của bạn trước qua một máy chủ chuyển tiếp mà ai đó chia sẻ với mọi người trên Uplink. Máy chủ đó không bao giờ thấy địa chỉ của bạn hay những gì bạn nói; máy chủ đầu tiên thấy địa chỉ của bạn, nhưng không biết kết nối đi đến đâu. Chậm hơn, và ngừng hoạt động khi không có máy chủ chia sẻ nào.",
+  "wfffba61f": "Hai chặng",
+  "w75fec620": "Các máy chủ chuyển tiếp của Uplink giao cho nó tệp và bản sao đã niêm phong của bất kỳ ai, trong cùng giới hạn. Nó không bao giờ thấy địa chỉ của ai hay những gì họ nói, và không ai kết nối với nó ngoài các máy chủ của Uplink, vốn theo dõi nó một ngày trước khi giao cho nó bất cứ thứ gì.",
+  "w867b4e10": "Cho cả Uplink mượn máy chủ của bạn, không chỉ các vòng kết nối của bạn. Mỗi byte vẫn đi qua các máy chủ của chính Uplink trước.",
+  "wc406b53b": "Chia sẻ với mọi người trên Uplink",
+  "wc3fd1573": "Đang chia sẻ",
+  "wc9450e48": "Đang chờ",
+  "w847e3967": "Đang chờ · còn {time}",
+  "w38f7bea5": "Hiện không còn chỗ trên các máy chủ của Uplink",
+  "w39639ac5": "Chưa kết nối",
+  "w1eea6813": "{n} giờ",
+  "w3853b798": "{state} · giữ {size} cho mọi người"
 }
