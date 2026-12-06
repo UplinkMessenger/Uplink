@@ -33,6 +33,13 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **The relay notices a device not on its account's list, stage 1** (relay c0d67d1, pushed and deployed to the box,
+  2026-12-06; Matt: "Push and deploy A3", "Yes, push A3"). Matt, of the gap "Keys heal after a device is broken into", A3 stage 1 ("Start any
+  remaining work now"). A copied phone can sign in to the hub as one more device of its identity under a device name
+  of its own. The hub now notices a connection sending under a name whose account lists its devices' hub names, from
+  a device the list doesn't have: one log line a day each (first 8 hex of the name and device, and a count), the last
+  1,000 kept in memory; nothing refused. relay/lib/hub.dart (`unlistedDevices`, `_noteUnlisted`), relay/lib/accounts.dart
+  (`listsDevice`, `generation`); relay/test/accounts_test.dart; relay/README.md; docs/FORWARD_SECRECY.md.
 - **A circle's Files spaces under its keys, built and switched off** (not yet released, 2026-12-06). Matt, of the gap
   "Keys heal after a device is broken into", D10 ("Start any remaining work now"). Each file's own key and its small
   picture travel in its log entry; with `CircleKeys.files` on, a circle's Files space seals those entries under the

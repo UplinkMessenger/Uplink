@@ -548,6 +548,14 @@ so it is never heard from here. Only the relay's hub knows every device signed i
 (`relay/lib/hub.dart`, `_here`). Having the hub tell an identity's devices which devices are signed in under it would
 close that, but it needs a relay change.
 
+**On the relay, stage 1** (A3, 2026-12-06; relay c0d67d1, pushed and deployed to the box on Matt's word: "Push and
+deploy A3", "Yes, push A3"; the other eight official relays still run the build before it). The hub notices a connection sending packets under a name whose account here lists its
+devices' hub names, from a device name the list doesn't have, and writes it to its log once a day (the first 8 hex
+digits of the name and device, and a count), keeping the last 1,000 in memory (`Hub.unlistedDevices`). It refuses
+nothing. It sees what the app can't: a copy that never writes to its own account. Later stages, each a relay deploy:
+tell the account's devices, then refuse a device not on the list, for names with an account only, once builds that
+don't say their hub name are gone (relay/README.md, "Devices not on their account's list").
+
 ## A friend's new device
 
 Matt, 2026-12-06, of the gap "Keys heal after a device is broken into": "Yes, A2 next". Code:
