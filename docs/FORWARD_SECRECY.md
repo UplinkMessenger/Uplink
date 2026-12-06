@@ -376,6 +376,20 @@ reading every circle where anything is said within about a week, not only the ci
 update, they ask and are given the keys. This is why it ships off, and switching it on is Matt's call. A build from
 after `enabled` without `renews` takes the new keys like any other and never makes one on the schedule.
 
+### Renew this circle's key
+
+Matt, 2026-12-06, of the gap "Keys heal after a device is broken into" (B6, "Start any remaining work now"). A circle's
+owner and its admins have **Renew this circle's key** on the circle's Overview (`CircleRenewKeySection`,
+lib/ui/circles/circle_settings.dart; an admin whose roles don't let them change the circle sees the Overview for it).
+Pressed, it makes a new key at once with the schedule's own machinery (`Circles.renewKeyNow`, which runs `rotateKey`):
+handed sealed to each member's device that may have it (`mayHaveKey`), named in the manifest, and one at a time per
+circle, shared with the schedule (`renewingKey`). It is **not** behind `CircleKeys.renews`: a press always makes one,
+on any build that makes keys (`CircleKeys.makes`). Use it after a member's device was lost or taken, or whenever the
+owner wants a copy of an old key to stop reading. Messages from before stay readable to members, who keep every epoch
+key they held. Builds from before `enabled` stop reading the circle until they update, as at a ban. Tests:
+`test/circle_keys_test.dart` ("the owner renews the key with a press"), `test/circle_settings_test.dart` ("renew this
+circle's key", right to left in ar, fa, he and ur).
+
 ### Mixed versions in circles
 
 - A build from before keeps sealing with the seed's keys. Newer builds open what it sends until the circle's key first
@@ -433,7 +447,7 @@ after `enabled` without `renews` takes the new keys like any other and never mak
 - **Circles heal only partly after a device is copied.** A copy holds every key the circle had, and the device's
   inbox as it was then. A new inbox is made each week (see "Inboxes"), so a key made after the members hear the new
   one is closed to the copy. But while `CircleKeys.renews` is off (as it ships), a new key is made only when someone
-  is put out, so until then the copy reads everything under the key it holds. With it on, a new key comes within
+  is put out or an owner or admin presses Renew this circle's key, so until then the copy reads everything under the key it holds. With it on, a new key comes within
   about a week of talk (see "A new key each week"), so a copy reads a circle for at most about two weeks: until its
   inbox is made anew, then the next key after that. And someone who uses the copied identity to say an inbox of their
   own is handed keys like any device of the member's.

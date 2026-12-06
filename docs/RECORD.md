@@ -33,6 +33,15 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Renew this circle's key** (not yet released, 2026-12-06). Matt, of the gap "Keys heal after a device is broken
+  into", B6 ("Start any remaining work now"). A circle's owner and admins have it on the circle's Overview: pressed, a
+  new key is made at once and handed sealed to every member's device that may have it, so a copy of an old key (a
+  device that was taken, someone removed) reads nothing said after. Uses B5's machinery but not its switch: a press
+  always makes one (`CircleKeys.makes` only). One at a time per circle, shared with the schedule. An admin whose roles
+  don't change the circle still sees the Overview for it. Six new phrases in every language. lib/circles/circles.dart
+  (mayRenewKey, renewingKey, renewKeyNow), lib/ui/circles/circle_settings.dart (CircleRenewKeySection); tests in
+  circle_keys_test and circle_settings_test (right to left in ar, fa, he, ur); docs/FORWARD_SECRECY.md ("Renew this
+  circle's key").
 - **A new key for the Mac's link to the phone each connection** (not yet released, 2026-12-06). Matt, of the gap
   "Keys heal after a device is broken into", D7 ("Start any remaining work now"). The key a Mac and its phone were
   paired under never changed, so a copy of it passed for the Mac until they were paired again. Each connection with a
