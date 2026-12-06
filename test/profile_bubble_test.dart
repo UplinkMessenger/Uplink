@@ -71,22 +71,32 @@ void main() {
     expect(_key('profile-peek-name'), findsNothing);
   });
 
-  // Half as big again as its own 14, the mark was over half the rail's face, two thirds on a computer (Matt,
-  // 2026-12-04: "The online offline etc indicator is too large on the navigation rail"): it is the share of the face
-  // the mark on anyone's face is, its middle 5 in from the face's corner, as it always was.
+  // The mark was over half the rail's face twice (Matt, 2026-12-04: "The online offline etc indicator is too large on
+  // the navigation rail"; 2026-12-06: "the activity indicator is humungous on profiles and in the navigation rail"):
+  // it is the rail's own share of the face, under anyone's, its middle 5 in from the face's corner, as it always was.
   for (final platform in ['mobile', 'desktop']) {
-    testWidgets('its mark is the share of the face anyone\'s is ($platform)', (tester) async {
+    testWidgets('its mark is the rail\'s share of the face ($platform)', (tester) async {
       await frame(tester, platform: platform);
       final ring = tester.element(_key('rail-profile')).tokens.len('app-rail-ring');
       final face = tester.getRect(_key('profile-bubble-face')), mark = tester.getRect(_key('profile-bubble-mode-online'));
       expect(face.width, closeTo(ring, 0.01));
-      expect(mark.width, closeTo(Avatar.dotOn(ring), 0.01));
-      // Over half the face since Matt chose bigger marks on every face (2026-12-06: "B: everywhere", 0.58 of it).
-      expect(mark.width, lessThan(face.width * 0.6), reason: 'no bigger than every face wears it');
+      expect(mark.width, closeTo(Avatar.dotInRailOn(ring), 0.01));
+      expect(mark.width, lessThan(face.width * 0.4), reason: 'not humungous: well under the share a list\'s faces wear');
       expect(face.right - mark.center.dx, closeTo(5, 0.01));
       expect(face.bottom - mark.center.dy, closeTo(5, 0.01));
     });
   }
+
+  // The card's mark was anyone's 0.58 of its big face, "humungous" (Matt, 2026-12-06): a profile's own share now.
+  testWidgets('its card\'s mark is a profile\'s share of the face', (tester) async {
+    await frame(tester);
+    await tester.tap(_key('rail-profile'));
+    await settle(tester);
+    final face = tester.element(_key('rail-profile')).tokens.lenOf('4.5rem');
+    final mark = tester.getSize(_key('profile-peek-mark-online'));
+    expect(mark.width, closeTo(Avatar.dotOnProfile(face), 0.01));
+    expect(mark.width, lessThan(face * 0.35));
+  });
 
   testWidgets('its card: who you are, how you are shown changed in place, the status kept', (tester) async {
     await frame(tester);
