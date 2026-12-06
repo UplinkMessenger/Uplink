@@ -2307,7 +2307,6 @@
   "w1d0f433e": "Pytamy każdy przekaźnik o stan…",
   "w2079bf29": "Przekaźnik: {relay}",
   "w40fbbac2": "Używany: {relay}",
-  "w414a409b": "Przekazują sobie wiadomości, więc znajomi na którymkolwiek z nich do ciebie dotrą.",
   "w6ab557eb": "Przekaźnik Uplink: {city}",
   "w8c1d26f0": "Używany: {city}",
   "wa4995035": "Nie działa",
@@ -2334,5 +2333,8 @@
   "w62b178cf": "Odnów klucz tego kręgu",
   "w72293424": "To, co mówi się w {circle}, jest zapieczętowane kluczem kręgu. Nowy klucz zatrzymuje każdego, kto ma kopię starego: zabrane urządzenie lub kogoś usuniętego.",
   "w8c16bda9": "Nie udało się utworzyć nowego klucza",
-  "wf8e0e1f7": "{circle} ma nowy klucz"
+  "wf8e0e1f7": "{circle} ma nowy klucz",
+  "w7b8e6903": "Pokazuj na pasku tytułu",
+  "w88614040": "Przekaźnik ukryty na pasku tytułu. Ustawienia › Trasy › Serwer przekaźnikowy pokazuje go ponownie.",
+  "wbdc30dd1": "Przekaźnik w użyciu i jego ping; naciśnij, aby zobaczyć tę mapę."
 }

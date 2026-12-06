@@ -2307,7 +2307,6 @@
   "w1d0f433e": "Chiedo a ogni relay come sta…",
   "w2079bf29": "Relay: {relay}",
   "w40fbbac2": "In uso {relay}",
-  "w414a409b": "Si passano i messaggi a vicenda, così gli amici su uno qualsiasi ti raggiungono.",
   "w6ab557eb": "Relay di Uplink a {city}",
   "w8c1d26f0": "In uso {city}",
   "wa4995035": "Non attivo",
@@ -2334,5 +2333,8 @@
   "w62b178cf": "Rinnova la chiave di questa cerchia",
   "w72293424": "Ciò che si dice in {circle} è sigillato con la chiave della cerchia. Una nuova chiave tiene fuori chiunque abbia una copia di una vecchia: un dispositivo sottratto, o qualcuno rimosso.",
   "w8c16bda9": "Impossibile creare una nuova chiave",
-  "wf8e0e1f7": "{circle} ha una nuova chiave"
+  "wf8e0e1f7": "{circle} ha una nuova chiave",
+  "w7b8e6903": "Mostra nella barra del titolo",
+  "w88614040": "Relay nascosto dalla barra del titolo. Impostazioni › Percorsi › Server relay lo mostra di nuovo.",
+  "wbdc30dd1": "Il relay in uso e il suo ping; premilo per questa mappa."
 }

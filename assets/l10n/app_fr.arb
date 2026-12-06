@@ -2307,7 +2307,6 @@
   "w1d0f433e": "Interrogation de chaque relais…",
   "w2079bf29": "Relais : {relay}",
   "w40fbbac2": "Utilise {relay}",
-  "w414a409b": "Ils se transmettent les messages, donc vos amis sur n'importe lequel vous joignent.",
   "w6ab557eb": "Relais d'Uplink à {city}",
   "w8c1d26f0": "Utilise {city}",
   "wa4995035": "Hors service",
@@ -2334,5 +2333,8 @@
   "w62b178cf": "Renouveler la clé de ce cercle",
   "w72293424": "Ce qui se dit dans {circle} est scellé avec la clé du cercle. Une nouvelle clé tient à l’écart quiconque détient une copie d’une ancienne : un appareil volé, ou quelqu’un qui a été retiré.",
   "w8c16bda9": "Impossible de créer une nouvelle clé",
-  "wf8e0e1f7": "{circle} a une nouvelle clé"
+  "wf8e0e1f7": "{circle} a une nouvelle clé",
+  "w7b8e6903": "Afficher dans la barre de titre",
+  "w88614040": "Relais masqué de la barre de titre. Réglages › Routes › Serveur relais l'affiche à nouveau.",
+  "wbdc30dd1": "Le relais utilisé et son ping ; appuyez dessus pour cette carte."
 }

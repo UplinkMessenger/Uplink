@@ -2307,7 +2307,6 @@
   "w1d0f433e": "Đang hỏi tình trạng từng máy chủ chuyển tiếp…",
   "w2079bf29": "Chuyển tiếp: {relay}",
   "w40fbbac2": "Đang dùng {relay}",
-  "w414a409b": "Chúng chuyển tin nhắn cho nhau, nên bạn bè ở máy chủ nào cũng liên lạc được với bạn.",
   "w6ab557eb": "Máy chủ chuyển tiếp của Uplink tại {city}",
   "w8c1d26f0": "Đang dùng {city}",
   "wa4995035": "Ngừng hoạt động",
@@ -2334,5 +2333,8 @@
   "w62b178cf": "Làm mới khóa của vòng kết nối này",
   "w72293424": "Những gì nói trong {circle} được niêm phong bằng khóa của vòng kết nối. Khóa mới chặn bất kỳ ai giữ bản sao của khóa cũ: một thiết bị bị lấy mất, hoặc một người đã bị xóa.",
   "w8c16bda9": "Không thể tạo khóa mới",
-  "wf8e0e1f7": "{circle} có khóa mới"
+  "wf8e0e1f7": "{circle} có khóa mới",
+  "w7b8e6903": "Hiện trên thanh tiêu đề",
+  "w88614040": "Đã ẩn máy chủ chuyển tiếp khỏi thanh tiêu đề. Cài đặt › Tuyến › Máy chủ chuyển tiếp sẽ hiện lại.",
+  "wbdc30dd1": "Máy chủ chuyển tiếp đang dùng và độ trễ của nó; nhấn để xem bản đồ này."
 }

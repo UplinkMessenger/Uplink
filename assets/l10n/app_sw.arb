@@ -2307,7 +2307,6 @@
   "w1d0f433e": "Tunauliza kila seva ya kupitisha hali yake…",
   "w2079bf29": "Seva ya kupitisha: {relay}",
   "w40fbbac2": "Inatumia {relay}",
-  "w414a409b": "Hupitishiana ujumbe, kwa hivyo marafiki walio kwenye yoyote wanakufikia.",
   "w6ab557eb": "Seva ya kupitisha ya Uplink huko {city}",
   "w8c1d26f0": "Inatumia {city}",
   "wa4995035": "Haifanyi kazi",
@@ -2334,5 +2333,8 @@
   "w62b178cf": "Fanya upya ufunguo wa duara hili",
   "w72293424": "Yanayosemwa katika {circle} yamefungwa kwa ufunguo wa duara. Ufunguo mpya unamzuia yeyote mwenye nakala ya ufunguo wa zamani: kifaa kilichochukuliwa, au mtu aliyeondolewa.",
   "w8c16bda9": "Imeshindwa kutengeneza ufunguo mpya",
-  "wf8e0e1f7": "{circle} lina ufunguo mpya"
+  "wf8e0e1f7": "{circle} lina ufunguo mpya",
+  "w7b8e6903": "Onyesha kwenye upau wa kichwa",
+  "w88614040": "Seva ya kupitisha imefichwa kwenye upau wa kichwa. Mipangilio › Njia › Seva ya kupitisha inaionyesha tena.",
+  "wbdc30dd1": "Seva ya kupitisha inayotumika na ping yake; ibonyeze kwa ramani hii."
 }

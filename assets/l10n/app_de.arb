@@ -2307,7 +2307,6 @@
   "w1d0f433e": "Jeder Relay-Server wird gefragt, wie er steht…",
   "w2079bf29": "Relay: {relay}",
   "w40fbbac2": "Verwendet {relay}",
-  "w414a409b": "Sie reichen Nachrichten untereinander weiter, sodass Freunde auf jedem von ihnen dich erreichen.",
   "w6ab557eb": "Uplinks Relay in {city}",
   "w8c1d26f0": "Verwendet {city}",
   "wa4995035": "Nicht erreichbar",
@@ -2334,5 +2333,8 @@
   "w62b178cf": "Schlüssel dieses Kreises erneuern",
   "w72293424": "Was in {circle} gesagt wird, ist mit dem Schlüssel des Kreises versiegelt. Ein neuer Schlüssel sperrt alle aus, die eine Kopie eines alten haben: ein entwendetes Gerät oder jemand, der entfernt wurde.",
   "w8c16bda9": "Neuer Schlüssel konnte nicht erstellt werden",
-  "wf8e0e1f7": "{circle} hat einen neuen Schlüssel"
+  "wf8e0e1f7": "{circle} hat einen neuen Schlüssel",
+  "w7b8e6903": "In der Titelleiste zeigen",
+  "w88614040": "Relay in der Titelleiste ausgeblendet. Einstellungen › Routen › Relay-Server zeigt es wieder.",
+  "wbdc30dd1": "Das Relay in Verwendung und sein Ping, gedrückt für diese Karte."
 }

@@ -2307,7 +2307,6 @@
   "w1d0f433e": "Menanyakan keadaan setiap relay…",
   "w2079bf29": "Relay: {relay}",
   "w40fbbac2": "Memakai {relay}",
-  "w414a409b": "Relay saling meneruskan pesan, jadi teman di relay mana pun bisa menjangkaumu.",
   "w6ab557eb": "Relay Uplink di {city}",
   "w8c1d26f0": "Memakai {city}",
   "wa4995035": "Mati",
@@ -2334,5 +2333,8 @@
   "w62b178cf": "Perbarui kunci lingkaran ini",
   "w72293424": "Yang dibicarakan di {circle} disegel dengan kunci lingkaran. Kunci baru menjauhkan siapa pun yang memegang salinan kunci lama: perangkat yang diambil, atau seseorang yang dikeluarkan.",
   "w8c16bda9": "Tidak bisa membuat kunci baru",
-  "wf8e0e1f7": "{circle} punya kunci baru"
+  "wf8e0e1f7": "{circle} punya kunci baru",
+  "w7b8e6903": "Tampilkan di bilah judul",
+  "w88614040": "Relay disembunyikan dari bilah judul. Setelan › Rute › Server relay menampilkannya lagi.",
+  "wbdc30dd1": "Relay yang sedang dipakai dan ping-nya; tekan untuk peta ini."
 }

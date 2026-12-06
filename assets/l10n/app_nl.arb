@@ -2307,7 +2307,6 @@
   "w1d0f433e": "Elke relay vragen hoe hij ervoor staat…",
   "w2079bf29": "Relay: {relay}",
   "w40fbbac2": "Gebruikt {relay}",
-  "w414a409b": "Ze geven berichten aan elkaar door, dus vrienden op elk van hen bereiken je.",
   "w6ab557eb": "Uplinks relay in {city}",
   "w8c1d26f0": "Gebruikt {city}",
   "wa4995035": "Onbereikbaar",
@@ -2334,5 +2333,8 @@
   "w62b178cf": "Sleutel van deze kring vernieuwen",
   "w72293424": "Wat in {circle} gezegd wordt, is verzegeld met de sleutel van de kring. Een nieuwe sleutel houdt iedereen buiten die een kopie van een oude heeft: een apparaat dat is meegenomen, of iemand die is verwijderd.",
   "w8c16bda9": "Kan geen nieuwe sleutel maken",
-  "wf8e0e1f7": "{circle} heeft een nieuwe sleutel"
+  "wf8e0e1f7": "{circle} heeft een nieuwe sleutel",
+  "w7b8e6903": "Tonen in de titelbalk",
+  "w88614040": "Relay verborgen in de titelbalk. Instellingen › Routes › Relayserver toont hem weer.",
+  "wbdc30dd1": "De relay in gebruik en zijn ping; druk erop voor deze kaart."
 }

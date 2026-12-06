@@ -2307,7 +2307,6 @@
   "w1d0f433e": "Her aktarma sunucusuna durumu soruluyor…",
   "w2079bf29": "Aktarma: {relay}",
   "w40fbbac2": "{relay} kullanılıyor",
-  "w414a409b": "Mesajları birbirlerine iletirler, böylece herhangi birindeki arkadaşların sana ulaşır.",
   "w6ab557eb": "Uplink'in {city} aktarma sunucusu",
   "w8c1d26f0": "{city} kullanılıyor",
   "wa4995035": "Çalışmıyor",
@@ -2334,5 +2333,8 @@
   "w62b178cf": "Bu çevrenin anahtarını yenile",
   "w72293424": "{circle} içinde söylenenler çevrenin anahtarıyla mühürlenir. Yeni bir anahtar, eski bir anahtarın kopyasını tutan herkesi dışarıda bırakır: alınmış bir cihaz ya da çıkarılmış biri.",
   "w8c16bda9": "Yeni anahtar oluşturulamadı",
-  "wf8e0e1f7": "{circle} yeni bir anahtara sahip"
+  "wf8e0e1f7": "{circle} yeni bir anahtara sahip",
+  "w7b8e6903": "Başlık çubuğunda göster",
+  "w88614040": "Aktarma başlık çubuğundan gizlendi. Ayarlar › Yollar › Aktarma sunucusu onu yeniden gösterir.",
+  "wbdc30dd1": "Kullanımdaki aktarma sunucusu ve ping'i; bu harita için ona bas."
 }
