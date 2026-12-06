@@ -246,6 +246,21 @@ by the signer's hub key (`NetKeys`), base64.
 - **The link** (stage 3): the circle relay's federation hello to an official relay adds `"grants":[<grant>,…]`; the
   official relay answers `"stay":true` while one is valid, and `"standing":"circle"`. Over the link, besides what
   federation carries: `hop-open`/`hop-data`/`hop-close` frames for hops reaching a relay with no address (section 4).
+  As built (stage 3, `relay/lib/hop_link.dart`): `{"t":"hop-open","h":n}` (to the relay at the other end's own hub), with
+  `"to":"<relay name>"` from a circle relay to an official one (carry it on to that circle relay, where the two share a
+  circle); `[43][h, 4 bytes][bytes]` hop-data; `[44][h, 4][n, 4]` hop-ack (256 KB unanswered per hop at most);
+  `{"t":"hop-close","h":n}`. A hop's number has its top bit set where its opener dialled the link. Also on the link:
+  `{"t":"grants","grants":[…]}` from the circle relay when its grants change, and `{"t":"withdrawn","room":…}` to it
+  when an app gave the official relay a withdraw (`{"dir":"relay-withdraw","w":<withdraw>}`). Apps reach a circle relay
+  at an official relay's `/hop?relay=<relay name>`. Managing (`relay/lib/manage_link.dart`): the device's app gives an
+  official relay `{"dir":"relay-manage","relay":<name>,"m":<request>}`, passed over the link as
+  `{"t":"manage","q":n,"m":…}` and answered `{"t":"manage-back","q":n,"a":…,"rkey":<relay key hex>,"rsig":…}`, to the
+  app as `{"dir":"relay-manage","relay":…,"a":…,"rkey":…,"rsig":…}` (`ok:false, err:"down"` after 15 s or where it isn't
+  linked). A request is `{op, body, relay, at, n (32 hex), key (33 bytes hex), sig}`, signed as every contract
+  signature; the relay takes it only for a key in `managers.json` (`{"managers":["<key hex>",…]}`), naming it, within
+  five minutes, `n` unseen; `rsig` is the relay's over the canonical JSON of `{"a","n","relay"}`. Behind CGNAT: a relay
+  with no address that has grants or managers pings its links to the official relays every 20 s and dials again any
+  that says nothing for 50 s.
 - **Chunks** (stage 4, over the link): `chunk-put {room, hash, bytes}`, `chunk-get {room, hash}`, `chunk-del {room,
   hash}`, `chunk-room {room}` (how much it has left for that room), each answered `ok`/`full`/`gone`; the official
   relay's Files store keeps which relays hold each chunk.
