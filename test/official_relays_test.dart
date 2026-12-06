@@ -37,7 +37,7 @@ void main() {
     }
     expect(officialRelayAt('wss://fra.deepspaceshipping.co/hub')?.city, 'Frankfurt');
     expect(officialRelayAt('wss://relay.example.com/hub'), isNull);
-    expect(officialRelays.map((r) => r.host).toSet(), hasLength(9));
+    expect(officialRelays.map((r) => r.host).toSet(), hasLength(17));
     expect(relayInUseWords('wss://fra.deepspaceshipping.co/hub'), 'Uplink\'s relay in Frankfurt');
     expect(Net.isFormerDefaultHub('wss://satellite.im/hub'), isTrue, reason: 'kept as a choice from before the move, it is ours at its name now');
     expect(Net.isFormerDefaultHub('wss://fra.deepspaceshipping.co/hub'), isFalse, reason: 'another relay, chosen');
@@ -56,7 +56,7 @@ void main() {
     final relays = OfficialRelays(ask: ask);
     await relays.refresh();
     expect(relays.statusOf(officialRelays.first)!.ms, 20);
-    expect(relays.links, hasLength(36));
+    expect(relays.links, hasLength(136));
     expect(relays.links.where((l) => !l.up).map((l) => '${l.a}-${l.b}'), ['sao-syd']);
     final quiet = OfficialRelays(ask: (r) async => r.code == 'jnb' ? null : (ms: 50, mesh: null));
     await quiet.refresh();
@@ -122,7 +122,7 @@ void main() {
       for (final r in officialRelays) {
         expect(find.byKey(ValueKey('relay-web-${r.code}')), findsOneWidget, reason: r.code);
       }
-      expect(find.text('Using Seattle · 35 of 36 links between the relays up'), findsOneWidget);
+      expect(find.text('Using Seattle · 135 of 136 links between the relays up'), findsOneWidget);
       // Each relay's name inside the picture.
       final box = tester.getRect(find.byType(RelayWeb));
       for (final r in officialRelays) {

@@ -29,7 +29,14 @@ const _world = WorldBox(west: -168, east: 180, north: 74, south: -50);
 const _band = WorldBox(west: -168, east: 180, north: 60, south: -40);
 
 /// Whether a relay's name goes under its dot, so near neighbours (Frankfurt and Warsaw) don't cover each other.
-const _nameBelow = {'ewr', 'sao', 'fra', 'jnb', 'bom', 'syd'};
+const _nameBelow = {'sao', 'fra', 'jnb', 'bom', 'sgp', 'nrt', 'syd'};
+
+/// Names beside their dots, where the relays are too close for above and below alone (Matt, 2026-12-06, adding
+/// Toronto, London, Amsterdam, Stockholm, Tel Aviv, Mexico City, Seoul and Singapore): London left of Amsterdam and
+/// Warsaw right of it, Seoul left of Tokyo (whose name goes under it), New Jersey right of Toronto. The map is the world's, so these stay where
+/// they are in the mirrored languages too.
+const _nameLeft = {'lhr', 'icn'};
+const _nameRight = {'ewr', 'waw'};
 
 class RelayWeb extends StatelessWidget {
   const RelayWeb({super.key, this.relays, this.net, this.onPick, this.trueShape = false}) : _small = false;
@@ -99,8 +106,12 @@ class RelayWeb extends StatelessWidget {
                             ),
                           ),
                         ),
-                        for (final r in officialRelays)
-                          _small ? _dot(context, r, of(r), rs.statusOf(r), r == here) : _node(context, r, of(r), rs.statusOf(r), r == here, n),
+                        if (_small)
+                          for (final r in officialRelays) _dot(context, r, of(r), rs.statusOf(r), r == here)
+                        else ...() {
+                          final named = _named(context, of, here, rs);
+                          return [for (final r in officialRelays) _node(context, r, of(r), rs.statusOf(r), r == here, n, named: named.contains(r.code))];
+                        }(),
                       ],
                     );
                   },
@@ -159,30 +170,132 @@ class RelayWeb extends StatelessWidget {
     );
   }
 
-  Widget _node(BuildContext context, OfficialRelay r, Offset at, RelayStatus? s, bool inUse, Net n) {
+  /// The relays whose names fit: each name measured where it goes (above, below or beside its dot), and left off where
+  /// it would cover a name already placed or another relay's dot, the one in use placed first. In Europe on a phone
+  /// six relays sit within a finger's width; those left unnamed keep their dot, are pressed as before and are read by
+  /// a screen reader with their names.
+  Set<String> _named(BuildContext context, Offset Function(OfficialRelay) of, OfficialRelay? here, OfficialRelays rs) {
+    final t = context.tokens;
+    final scaler = MediaQuery.textScalerOf(context);
+    double widthOf(String s, TextStyle style) =>
+        (TextPainter(text: TextSpan(text: s, style: style), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1)..layout()).width;
+    Rect dotRect(OfficialRelay r) {
+      final d = r == here ? 14.0 : 10.0;
+      return Rect.fromCenter(center: of(r), width: d, height: d).inflate(1);
+    }
+
+    Rect nameRect(OfficialRelay r) {
+      final inUse = r == here;
+      final d = inUse ? 14.0 : 10.0;
+      final w = math.min(
+        _nameWidth,
+        math.max(
+          widthOf(r.city, pageText(t, t.fontSize('xs'), weight: inUse ? 'bold' : 'semibold')),
+          widthOf(pingWords(rs.statusOf(r)), pageText(t, t.fontSize('xs'))),
+        ),
+      );
+      final at = of(r);
+      if (_nameLeft.contains(r.code)) return Rect.fromLTWH(at.dx - d / 2 - 4 - w, at.dy - _nameTall / 2, w, _nameTall);
+      if (_nameRight.contains(r.code)) return Rect.fromLTWH(at.dx + d / 2 + 4, at.dy - _nameTall / 2, w, _nameTall);
+      final top = _nameBelow.contains(r.code) ? at.dy + d / 2 : at.dy - d / 2 - _nameTall;
+      return Rect.fromLTWH(at.dx - w / 2, top, w, _nameTall);
+    }
+
+    final placed = <Rect>[];
+    final named = <String>{};
+    for (final r in [?here, ...officialRelays.where((o) => o != here)]) {
+      // The lines' boxes are a little taller than their letters, so a near miss of a couple of points still reads.
+      final rect = nameRect(r).deflate(2);
+      final covers = placed.any(rect.overlaps) || officialRelays.any((o) => o != r && rect.overlaps(dotRect(o)));
+      if (covers) continue;
+      placed.add(rect);
+      named.add(r.code);
+    }
+    return named;
+  }
+
+  static const _nameWidth = 96.0, _nameTall = 34.0;
+
+  Widget _node(BuildContext context, OfficialRelay r, Offset at, RelayStatus? s, bool inUse, Net n, {bool named = true}) {
     final t = context.tokens;
     final hue = relayHue(t, s);
     final below = _nameBelow.contains(r.code);
+    final left = _nameLeft.contains(r.code), right = _nameRight.contains(r.code);
     final dot = inUse ? 14.0 : 10.0;
-    const w = 96.0;
+    const w = _nameWidth;
+    final align = left ? TextAlign.right : (right ? TextAlign.left : TextAlign.center);
     final words = Column(
       mainAxisSize: MainAxisSize.min,
+      textDirection: TextDirection.ltr,
+      crossAxisAlignment: left ? CrossAxisAlignment.end : (right ? CrossAxisAlignment.start : CrossAxisAlignment.center),
       children: [
         Text(
           r.city,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
+          textAlign: align,
           style: pageText(t, t.fontSize('xs'), weight: inUse ? 'bold' : 'semibold', color: t.color('app-ink')),
         ),
         Text(
           pingWords(s),
           maxLines: 1,
-          textAlign: TextAlign.center,
+          textAlign: align,
           style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
         ),
       ],
     );
+    Widget dotOf(PressState press) => Container(
+          width: dot,
+          height: dot,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: hue,
+            border: Border.all(color: inUse ? t.online.withValues(alpha: 0.35) : t.color('app-paper'), width: inUse ? 4 : 2),
+            boxShadow: press.hovered ? [BoxShadow(color: hue.withValues(alpha: 0.5), blurRadius: 8)] : null,
+          ),
+        );
+    if (!named) {
+      // No room for its name: the dot alone, a little larger to press, its name still said to a screen reader.
+      final hit = dot + 8;
+      return Positioned(
+        left: at.dx - hit / 2,
+        top: at.dy - hit / 2,
+        width: hit,
+        height: hit,
+        child: GlacierPressable(
+          key: ValueKey('relay-web-${r.code}'),
+          semanticLabel: '${r.city}, ${pingWords(s)}${inUse ? ', ${'in use'.t}' : ''}',
+          onPressed: inUse ? null : () => onPick != null ? onPick!(r) : unawaited(pickRelay(context, r, net: n)),
+          builder: (context, press) => Center(child: dotOf(press)),
+        ),
+      );
+    }
+    if (left || right) {
+      // Beside the dot: the dot at the row's near end, on the relay's place, the words reaching away from it.
+      const tall = _nameTall;
+      return Positioned(
+        left: left ? at.dx + dot / 2 - w : at.dx - dot / 2,
+        top: at.dy - tall / 2,
+        width: w,
+        height: tall,
+        child: GlacierPressable(
+          key: ValueKey('relay-web-${r.code}'),
+          semanticLabel: '${r.city}, ${pingWords(s)}${inUse ? ', ${'in use'.t}' : ''}',
+          onPressed: inUse ? null : () => onPick != null ? onPick!(r) : unawaited(pickRelay(context, r, net: n)),
+          builder: (context, press) => Row(
+            textDirection: TextDirection.ltr,
+            mainAxisAlignment: left ? MainAxisAlignment.end : MainAxisAlignment.start,
+            children: [
+              if (right) dotOf(press),
+              if (right) const SizedBox(width: 4),
+              Flexible(child: words),
+              if (left) const SizedBox(width: 4),
+              if (left) dotOf(press),
+            ],
+          ),
+        ),
+      );
+    }
     return Positioned(
       left: at.dx - w / 2,
       top: below ? at.dy - dot / 2 : at.dy - dot / 2 - 34,
@@ -199,16 +312,7 @@ class RelayWeb extends StatelessWidget {
                 height: 34,
                 child: Align(alignment: Alignment.bottomCenter, child: words),
               ),
-            Container(
-              width: dot,
-              height: dot,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: hue,
-                border: Border.all(color: inUse ? t.online.withValues(alpha: 0.35) : t.color('app-paper'), width: inUse ? 4 : 2),
-                boxShadow: press.hovered ? [BoxShadow(color: hue.withValues(alpha: 0.5), blurRadius: 8)] : null,
-              ),
-            ),
+            dotOf(press),
             if (below) words,
           ],
         ),
@@ -226,12 +330,14 @@ class _WebPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     // Each link as a gentle arc, as a route on a map is drawn: solid while up, dashed in the danger colour while down.
+    // Very faint (Matt, 2026-12-06, with seventeen relays and 136 links: "make the connection lines between relays very
+    // faint, they are overwhelming right now"), so the relays and their names read first; a link down stays plainer.
     for (final l in links) {
       final path = _arc(l.a, l.b);
       final p = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = l.up ? 1.2 : 1
-        ..color = l.up ? line.withValues(alpha: 0.55) : down.withValues(alpha: 0.6);
+        ..strokeWidth = l.up ? 0.8 : 1
+        ..color = l.up ? line.withValues(alpha: 0.14) : down.withValues(alpha: 0.5);
       canvas.drawPath(l.up ? path : _dashed(path), p);
     }
   }
