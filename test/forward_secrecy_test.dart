@@ -803,9 +803,10 @@ void main() {
       expect(b.words, ['warm', '0', '1', '2']);
     });
 
-    test('an old build on the account, with old builds copied: once it is heard from, what goes to the account is sealed the old way so it can read it', () async {
-      ForwardSecrecy.oldBuildsCopied = true;
-      addTearDown(() => ForwardSecrecy.oldBuildsCopied = false);
+    test('an old build on the account, before 2026-12-20: once it is heard from, what goes to the account is sealed the old way so it can read it', () async {
+      final until = ForwardSecrecy.oldBuildsCopiedUntil;
+      ForwardSecrecy.oldBuildsCopiedUntil = DateTime.now().add(const Duration(days: 30));
+      addTearDown(() => ForwardSecrecy.oldBuildsCopiedUntil = until);
       final a = await phone(alice, [bob]);
       final phoneB = await phone(bob, [alice]), oldTablet = await phone(bob, [alice], fs: false);
       await phoneB.say(alice, 'from the phone');
@@ -834,8 +835,9 @@ void main() {
     });
 
     test('a replayed old packet with no prekey doesn\'t turn forward secrecy off', () async {
-      ForwardSecrecy.oldBuildsCopied = true;
-      addTearDown(() => ForwardSecrecy.oldBuildsCopied = false);
+      final until = ForwardSecrecy.oldBuildsCopiedUntil;
+      ForwardSecrecy.oldBuildsCopiedUntil = DateTime.now().add(const Duration(days: 30));
+      addTearDown(() => ForwardSecrecy.oldBuildsCopiedUntil = until);
       final a = await phone(alice, [bob]);
       final phoneB = await phone(bob, [alice]), oldTablet = await phone(bob, [alice], fs: false);
       await phoneB.say(alice, 'p');
@@ -862,9 +864,12 @@ void main() {
       expect(a.dev.fs.needsOld(bob.id), isFalse, reason: 'seen before');
     });
 
-    // D9 (Matt, 2026-12-06: "Turn them on"): no old-sealed copy for a build from before forward secrecy.
-    test('an old build on the account, as it ships: it gets no old copy, the account\'s other devices forward secret only', () async {
-      expect(ForwardSecrecy.oldBuildsCopied, isFalse, reason: 'off as it ships');
+    // D9 (Matt, 2026-12-06, picked "2026-12-20"): no old-sealed copy for a build from before forward secrecy from then.
+    test('an old build on the account, from 2026-12-20: it gets no old copy, the account\'s other devices forward secret only', () async {
+      expect(ForwardSecrecy.oldBuildsCopiedUntil, DateTime.utc(2026, 12, 20), reason: 'as it ships');
+      final until = ForwardSecrecy.oldBuildsCopiedUntil;
+      ForwardSecrecy.oldBuildsCopiedUntil = DateTime.now().subtract(const Duration(days: 1));
+      addTearDown(() => ForwardSecrecy.oldBuildsCopiedUntil = until);
       final a = await phone(alice, [bob]);
       final phoneB = await phone(bob, [alice]), oldTablet = await phone(bob, [alice], fs: false);
       await phoneB.say(alice, 'from the phone');
@@ -881,7 +886,10 @@ void main() {
       expect(oldTablet.words, isNot(contains('forward secret only')));
     });
 
-    test('as it ships, a friend with only a build from before, no device of theirs offering a prekey, is still sent the old way', () async {
+    test('from 2026-12-20, a friend with only a build from before, no device of theirs offering a prekey, is still sent the old way', () async {
+      final until = ForwardSecrecy.oldBuildsCopiedUntil;
+      ForwardSecrecy.oldBuildsCopiedUntil = DateTime.now().subtract(const Duration(days: 1));
+      addTearDown(() => ForwardSecrecy.oldBuildsCopiedUntil = until);
       final a = await phone(alice, [bob]);
       final oldB = await phone(bob, [alice], fs: false);
       await oldB.say(alice, 'old only');

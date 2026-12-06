@@ -57,10 +57,11 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   at 1,000 member devices (14 days up to 10,000): 1,000 devices are about 1.7 MB in 36 kept messages. Boxes go into
   messages by size as well as count. lib/circles/circle_keys.dart, lib/net/net.dart (the setting reaches circles);
   test/circle_keys_test.dart ("post-quantum"); docs/POST_QUANTUM.md ("Circles"), docs/FORWARD_SECRECY.md.
-- **No old-sealed copies for builds from before forward secrecy** (not yet released, 2026-12-06). Matt: "Turn them
-  on" (D9, through Crypto Plugin; the date is the next release). `ForwardSecrecy.oldBuildsCopied` off: an account with
-  a build from before 2026-11-22 beside newer devices no longer gets an old-sealed copy of everything for a week, a copy
-  the long-term keys open, so a copied device's key no longer reads it forever. That old build reads nothing new sent
+- **No old-sealed copies for builds from before forward secrecy, from 2026-12-20** (not yet released, 2026-12-06).
+  Matt: "Turn them on" (D9, through Crypto Plugin), then picked "2026-12-20" (through General).
+  `ForwardSecrecy.oldBuildsCopiedUntil`: from the start of 2026-12-20, UTC, an account with a build from before
+  2026-11-22 beside newer devices no longer gets an old-sealed copy of everything for a week, a copy the long-term keys
+  open, so a copied device's key no longer reads it forever. That old build reads nothing new sent
   to the account until it updates; what it sends is still read. Still old-sealed, as before: everything to a device that
   said `nofs` (an iPhone before its first unlock) until it offers a prekey, everything to an account none of whose
   devices has offered one, acks, `fsk`, and data texts by SMS. lib/net/forward_secrecy.dart; test/forward_secrecy_test.dart;
