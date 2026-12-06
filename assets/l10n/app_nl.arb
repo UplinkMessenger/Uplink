@@ -2361,5 +2361,8 @@
   "w959c0f1f": "Je account is verhuisd naar nieuwe sleutels",
   "wcd90f399": "Het is verhuisd vanaf een ander apparaat, {day}. Log op dit apparaat opnieuw in met je nieuwe herstelwoorden. Tot die tijd verstuurt en ontvangt het niets.",
   "we0b32981": "{name} is opnieuw begonnen met nieuwe sleutels. De nieuwe sleutels hun beheerdersrol geven?",
-  "w9f7c92d3": "Relayinstellingen"
+  "w9f7c92d3": "Relayinstellingen",
+  "wf0ffec5d": "Minimaliseren",
+  "w604e45af": "Maximaliseren",
+  "w0ff87f71": "Vorig formaat"
 }

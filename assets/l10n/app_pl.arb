@@ -2361,5 +2361,8 @@
   "w959c0f1f": "Twoje konto przeniesiono na nowe klucze",
   "wcd90f399": "Przeniesiono je z innego urządzenia, {day}. Zaloguj się ponownie na tym urządzeniu nowymi słowami odzyskiwania. Do tego czasu nic nie wysyła ani nie odbiera.",
   "we0b32981": "{name} zaczyna od nowa z nowymi kluczami. Nadać nowym kluczom rolę administratora?",
-  "w9f7c92d3": "Ustawienia przekaźnika"
+  "w9f7c92d3": "Ustawienia przekaźnika",
+  "wf0ffec5d": "Minimalizuj",
+  "w604e45af": "Maksymalizuj",
+  "w0ff87f71": "Przywróć"
 }

@@ -2361,5 +2361,8 @@
   "w959c0f1f": "Tu cuenta pasó a claves nuevas",
   "wcd90f399": "Pasó desde otro dispositivo, {day}. Vuelve a iniciar sesión en este dispositivo con tus nuevas palabras de recuperación. Hasta entonces no envía ni recibe nada.",
   "we0b32981": "{name} empezó de nuevo con claves nuevas. ¿Dar a las claves nuevas su rol de administrador?",
-  "w9f7c92d3": "Ajustes de retransmisión"
+  "w9f7c92d3": "Ajustes de retransmisión",
+  "wf0ffec5d": "Minimizar",
+  "w604e45af": "Maximizar",
+  "w0ff87f71": "Restaurar"
 }
