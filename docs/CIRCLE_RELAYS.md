@@ -157,6 +157,53 @@ Once this works in the app, the wizard, the dashboard and the relay are moved in
 the same code, the Mac, Windows and Linux) that starts with the computer and runs without Uplink open. The relay keeps
 its key and folder, so moving to it changes nothing for its circles.
 
+## 8. Sharing with everyone
+
+Matt, 2026-12-06: "Would it be possible for relays to join the public network so they can share their connection with
+all users on the uplink network optionally, without seeing IPs or data by proxying through an official relay first",
+then "yes".
+
+- **Optional,** a switch in Host Relay ("Share with everyone on Uplink"), off by default, beside the circles a relay
+  serves. Its limits are the same ones; the dashboard shows the public share as one more line, like a circle's.
+- **Official relay first, always.** Nobody's app connects to a public relay. Apps stay on the official relays; an
+  official relay passes work to public relays over each one's outbound link. A public relay sees an official relay's
+  address and sealed bytes, never a user's address, a name or what was said.
+- **What it carries:** sealed Files chunks for any space (two copies, never both on public relays where a circle or
+  official relay can hold one; the official relay keeps the index and moves what a relay loses), a copy of rooms'
+  history and of held messages, and second hops for people who ask for two. Never anyone's home relay; never the only
+  copy of anything.
+- **Standing:** given and taken back by the official relays, not by circles: a public relay is admitted after it has
+  kept its link for a while (watched by the official relays, not claimed), at most a few for each network range and in
+  all, and dropped when it loses or refuses what it was given. Saves storage and work on the official relays, not
+  bandwidth, since every byte still passes through one.
+- **Rewards:** public relays are where relay rewards (uptime pay, GHOST_REWARDS) fit, paid for what the official
+  relays saw them hold and serve, once the reward claims can't be farmed.
+
+## 9. Dividing the disk, CGNAT, and a home server
+
+Matt, 2026-12-06: "if someone adds a public relay, i'd like it to divide the storage between public data, and the
+circles the relay is partnered with so we can get bigger storage without having to run our own relay I'd like to also
+make sure it can work behind a CGNat so I can setup my home server as a relay with it's 8tb drive for our alpha testers
+and private circles i'm a part of".
+
+- **Dividing the disk.** The host divides what they gave between "Everyone on Uplink" (when shared) and each circle
+  that accepted the relay: a share for each, in the wizard's Circles step and on the dashboard, evenly by default.
+  Each share is a ceiling for that circle's (or the public's) Files chunks, history and held messages; a share that
+  isn't used lends its room to the others until its owner needs it back, when the borrowed chunks are moved elsewhere
+  by the official relays. The official relays place a circle's data on its own relays' shares first, then the official
+  relays, and public data on public shares.
+- **Behind CGNAT.** Nothing reaches in: a relay keeps outbound links to the official relays (and to the circle relays
+  it hops for), and everything it serves comes over those (sections 4 and 8), so a home connection behind CGNAT, with
+  no public address and no port opened, works as well as any. The links keep themselves alive (a ping well inside
+  CGNAT's idle timeouts, about every 25 seconds) and dial again by themselves when the address changes. Only `direct`
+  (section 6's last resort) can't work behind CGNAT, and the wizard says so beside its switch.
+- **A home server.** The relay with a window of its own (section 7) also runs headless, for a server with no screen
+  (Linux and the Mac): the same relay, key, folder and `limits.json`, started as a service (systemd, launchd). It is
+  set up and watched from Uplink on another device: Settings › Host Relay › Manage a relay on another device pairs with
+  it by a code it prints, and the wizard and dashboard then work on it over the official relays (signed by the paired
+  device's key, nothing open on the server). An 8 TB drive is one more size to the limits: no ceiling of their own
+  below the drive.
+
 ## Contracts between the stages
 
 The stages are built at the same time, each on its own branch, so these shapes are fixed here and changed only here
@@ -205,10 +252,30 @@ by the signer's hub key (`NetKeys`), base64.
   `{"t":"hop-close","h":n}`. A hop's number has its top bit set where its opener dialled the link. Also on the link:
   `{"t":"grants","grants":[…]}` from the circle relay when its grants change, and `{"t":"withdrawn","room":…}` to it
   when an app gave the official relay a withdraw (`{"dir":"relay-withdraw","w":<withdraw>}`). Apps reach a circle relay
-  at an official relay's `/hop?relay=<relay name>`.
+  at an official relay's `/hop?relay=<relay name>`. Managing (`relay/lib/manage_link.dart`): the device's app gives an
+  official relay `{"dir":"relay-manage","relay":<name>,"m":<request>}`, passed over the link as
+  `{"t":"manage","q":n,"m":…}` and answered `{"t":"manage-back","q":n,"a":…,"rkey":<relay key hex>,"rsig":…}`, to the
+  app as `{"dir":"relay-manage","relay":…,"a":…,"rkey":…,"rsig":…}` (`ok:false, err:"down"` after 15 s or where it isn't
+  linked). A request is `{op, body, relay, at, n (32 hex), key (33 bytes hex), sig}`, signed as every contract
+  signature; the relay takes it only for a key in `managers.json` (`{"managers":["<key hex>",…]}`), naming it, within
+  five minutes, `n` unseen; `rsig` is the relay's over the canonical JSON of `{"a","n","relay"}`. Behind CGNAT: a relay
+  with no address that has grants or managers pings its links to the official relays every 20 s and dials again any
+  that says nothing for 50 s.
 - **Chunks** (stage 4, over the link): `chunk-put {room, hash, bytes}`, `chunk-get {room, hash}`, `chunk-del {room,
   hash}`, `chunk-room {room}` (how much it has left for that room), each answered `ok`/`full`/`gone`; the official
   relay's Files store keeps which relays hold each chunk.
+
+- **Public standing** (stage 7): `limits.json` adds `"public":bool`. The relay's federation hello to an official relay
+  adds `"public":true`; the official relay answers `"standing":"public"` once admitted (or `"public":"waiting"` with
+  how long), and gives it work over the link with stage 4's chunk frames, `room` naming the space (or `"*"` for
+  history and held messages), and stage 3's hop frames for second hops.
+
+- **Shares** (section 9): `limits.json` adds `"shares":{"public":<weight>,"<roomHash>":<weight>,…}`, weights summed
+  to divide `disk` (missing ones count 1, so evenly by default); usage counts by the same keys (`byRoom`, with
+  `"public"`). The official relays learn each relay's share for a circle or the public from its `chunk-room` answer.
+- **Managing from another device** (section 9, stage 6): the headless relay prints a pairing code; the paired device's
+  hub key is kept in `relay/managers.json`; requests over the link `manage {op, body}` (`get-limits`, `set-limits`,
+  `stats`, `pause`, `resume`) signed by that key, answered with the same stats stage 1's dashboard reads.
 
 ## The order of work
 
