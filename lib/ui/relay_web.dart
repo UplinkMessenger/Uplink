@@ -2,7 +2,9 @@
 /// other and a network web should be shown under routes"): each official relay where it is in the world
 /// (lib/net/official_relays.dart), a line between two wherever they said their link is up (dashed in the danger
 /// colour where it is down), the one this device uses ringed, and each relay's ping from here. Pressing a relay moves to it, as the title
-/// bar's pill does (lib/ui/relay_pill.dart).
+/// bar's pill does (lib/ui/relay_pill.dart). The world under it is real map tiles, flat (lib/ui/world_tiles.dart; Matt,
+/// 2026-12-06: "the map ... is very low poly and looks terrible, in the app and on the website use something like
+/// mapbox tiles", then "I want them on a flat map, not a globe"), with the old coasts standing in until they come.
 library;
 
 import 'dart:async';
@@ -17,28 +19,17 @@ import '../l10n/words.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart';
 import 'relay_pill.dart' show pickRelay, pingWords, relayHue;
-import 'world_land.dart';
+import 'world_tiles.dart';
 
 /// The part of the world the web draws, in degrees: the whole of it from Alaska east, from the Arctic shores to Cape
 /// Horn, so the land reads as the world.
-const _world = MapFrame(west: -168, east: 180, north: 74, south: -50);
+const _world = WorldBox(west: -168, east: 180, north: 74, south: -50);
 
 /// The small map's: the polar seas left off, so it is low enough for the top of Routes with the world's own shape.
-const _band = MapFrame(west: -168, east: 180, north: 60, south: -40);
-
-/// A part of the world in degrees, and where a longitude and latitude fall in a box drawn of it.
-class MapFrame {
-  const MapFrame({required this.west, required this.east, required this.north, required this.south});
-  final double west, east, north, south;
-  double get aspect => (east - west) / (north - south);
-  Offset at(double lon, double lat, Size size) => Offset((lon - west) / (east - west) * size.width, (north - lat) / (north - south) * size.height);
-}
+const _band = WorldBox(west: -168, east: 180, north: 60, south: -40);
 
 /// Whether a relay's name goes under its dot, so near neighbours (Frankfurt and Warsaw) don't cover each other.
 const _nameBelow = {'ewr', 'sao', 'fra', 'jnb', 'bom', 'syd'};
-
-/// Where [r] is in a box [size] of the whole map: x from the longitude, y from the latitude.
-Offset relayAt(OfficialRelay r, Size size, [MapFrame frame = _world]) => frame.at(r.lon, r.lat, size);
 
 class RelayWeb extends StatelessWidget {
   const RelayWeb({super.key, this.relays, this.net, this.onPick, this.trueShape = false}) : _small = false;
@@ -59,7 +50,7 @@ class RelayWeb extends StatelessWidget {
   /// The world's own proportions however narrow the space (the title bar's popunder); otherwise taller where under 520.
   final bool trueShape;
   final bool _small;
-  MapFrame get _frame => _small ? _band : _world;
+  WorldBox get _frame => _small ? _band : _world;
 
   @override
   Widget build(BuildContext context) {
@@ -85,9 +76,13 @@ class RelayWeb extends StatelessWidget {
                 // As wide as the world is, so the land isn't stretched (Matt, 2026-12-06: "the relay pill card map is
                 // stretched out"); taller only on a phone, where near relays' names need room above and below each other.
                 aspectRatio: _small ? _band.aspect : (tall(outer.maxWidth) ? 1.35 : _world.aspect),
-                child: LayoutBuilder(
-                  builder: (context, box) {
-                    final size = Size(box.maxWidth, box.maxHeight);
+                child: WorldMap(
+                  box: _frame,
+                  land: t.color('app-ink').withValues(alpha: 0.1),
+                  // The lines between countries on the map you look at; none behind Routes' summary, kept quiet there.
+                  border: _small ? null : t.color('app-ink').withValues(alpha: 0.12),
+                  over: (context, at) {
+                    Offset of(OfficialRelay r) => at(r.lon, r.lat);
                     return Stack(
                       clipBehavior: Clip.none,
                       children: [
@@ -97,18 +92,15 @@ class RelayWeb extends StatelessWidget {
                             painter: _WebPainter(
                               links: [
                                 for (final l in links)
-                                  if (!_small || l.a == here?.code || l.b == here?.code) (a: relayAt(_byCode(l.a), size, _frame), b: relayAt(_byCode(l.b), size, _frame), up: l.up),
+                                  if (!_small || l.a == here?.code || l.b == here?.code) (a: of(_byCode(l.a)), b: of(_byCode(l.b)), up: l.up),
                               ],
                               line: t.color('app-ink-3'),
                               down: t.danger,
-                              grid: _small ? null : t.color('app-rule'),
-                              land: t.color('app-ink').withValues(alpha: 0.07),
-                              frame: _frame,
                             ),
                           ),
                         ),
                         for (final r in officialRelays)
-                          _small ? _dot(context, r, relayAt(r, size, _frame), rs.statusOf(r), r == here) : _node(context, r, relayAt(r, size), rs.statusOf(r), r == here, n),
+                          _small ? _dot(context, r, of(r), rs.statusOf(r), r == here) : _node(context, r, of(r), rs.statusOf(r), r == here, n),
                       ],
                     );
                   },
@@ -225,34 +217,14 @@ class RelayWeb extends StatelessWidget {
   }
 }
 
+/// The links between the relays, over the map (the world itself is lib/ui/world_tiles.dart's, under it).
 class _WebPainter extends CustomPainter {
-  _WebPainter({required this.links, required this.line, required this.down, required this.grid, required this.land, required this.frame});
+  _WebPainter({required this.links, required this.line, required this.down});
   final List<({Offset a, Offset b, bool up})> links;
-  final Color line, down, land;
-  final Color? grid;
-  final MapFrame frame;
+  final Color line, down;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // The world's land under it all (lib/ui/world_land.dart), so each relay is seen where it stands.
-    canvas.save();
-    canvas.clipRect(Offset.zero & size);
-    canvas.drawPath(worldPath((lon, lat) => frame.at(lon, lat, size)), Paint()..color = land);
-    canvas.restore();
-    // A faint grid of meridians and parallels, every 30 degrees, for a sense of the world.
-    if (grid != null) {
-      final g = Paint()
-        ..color = grid!
-        ..strokeWidth = 1;
-      for (var lon = -150.0; lon <= frame.east; lon += 30) {
-        final x = frame.at(lon, 0, size).dx;
-        canvas.drawLine(Offset(x, 0), Offset(x, size.height), g);
-      }
-      for (var lat = -30.0; lat <= frame.north; lat += 30) {
-        final y = frame.at(0, lat, size).dy;
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), g);
-      }
-    }
     // Each link as a gentle arc, as a route on a map is drawn: solid while up, dashed in the danger colour while down.
     for (final l in links) {
       final path = _arc(l.a, l.b);
