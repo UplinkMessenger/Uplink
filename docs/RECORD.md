@@ -33,6 +33,16 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **A new key for the Mac's link to the phone each connection** (not yet released, 2026-12-06). Matt, of the gap
+  "Keys heal after a device is broken into", D7 ("Start any remaining work now"). The key a Mac and its phone were
+  paired under never changed, so a copy of it passed for the Mac until they were paired again. Each connection with a
+  phone that can now makes the key the next one is made under, kept by both: the phone holds it beside the old one
+  until the Mac says it kept it (`rekeyed`), and a hello naming no key gets the pairing's own only while the two never
+  changed it. The pairing's id, relay channel, code and the Mac's cache stay on the pairing's own key. Old phones and
+  old Macs go on as before (`"r": 1` beside `"v": 1`). lib/desktop/link/crypto.dart, session.dart, link.dart,
+  lib/desktop/store.dart; android DeskCrypto.kt, DeskSession.kt (DeskLinks), Desk.kt; tool/desk_vectors.mjs and
+  test/desk_vectors.json; tests in desk_crypto_test, desk_link_test, DeskCryptoTest.kt, DeskSessionTest.kt;
+  docs/desktop.md ("A new key each connection"), docs/FORWARD_SECRECY.md.
 - **A friend's new device said in their conversation** (not yet released, 2026-12-06). Matt, of the gap "Keys heal
   after a device is broken into": "Yes, A2 next". Whoever copies a phone can connect as one more device of its account,
   and friends' apps sealed to it without a word. Each app now keeps the device names each friend's account offers

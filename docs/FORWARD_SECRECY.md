@@ -455,6 +455,14 @@ after `enabled` without `renews` takes the new keys like any other and never mak
   the seed's key, because it can't know better. A device gets the newest manifest as it comes into the circle, so this
   is a device that was away through the change with nobody else online when it came back.
 
+## A computer paired with a phone
+
+The Mac's link to an Android phone has its own sealing (docs/desktop.md, "Sealing"). Each connection was already
+forward secret, but the pairing's key never changed, so a copy of it let someone pass for the Mac until the two were
+paired again. Since D7 (Matt, 2026-12-06) each connection makes the key the next one is made under, and both keep it:
+a copy taken before stops working once the real Mac has connected again (docs/desktop.md, "A new key each
+connection"; `DeskLinks`, `lib/desktop/link/session.dart`).
+
 ## A device that isn't on your list
 
 Matt, 2026-12-05, of the gap "Keys heal after a device is broken into": "Start with A1". Code:
