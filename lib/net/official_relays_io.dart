@@ -3,7 +3,7 @@
 /// the way there and back is under 100: "The relays have insane latency"): one connection, `/mesh` asked once to make
 /// it, then three more times, each timed to its answer's first line, the least kept.
 ///
-/// Not while the app hides this device's address ([Tunnel.on], Tor or a hop): a new isolate has none of the main
+/// Not while the app hides this device's address ([Tunnel.on], Tor or a hop): an isolate aside (runAside) has none of the main
 /// one's [HttpOverrides], so it would go straight out and show every relay this address. Then it is asked here, through
 /// the tunnel as everything else is, and the time is the tunnel's way there (seconds through Tor), which is the truth
 /// of how far each relay is from the app.
@@ -11,14 +11,14 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
+import '../aside.dart';
 
 import 'official_relays.dart';
 import 'tunnel/tunnel.dart' show Tunnel;
 
 Future<({int ms, Map<String, Object?>? mesh})?> askRelay(OfficialRelay relay) async {
   final url = relay.meshUrl;
-  final r = Tunnel.instance.on ? await _ask(url) : await Isolate.run(() => _ask(url));
+  final r = Tunnel.instance.on ? await _ask(url) : await runAside(() => _ask(url));
   if (r == null) return null;
   return (ms: r.$1, mesh: r.$2 == null ? null : OfficialRelays.meshFrom(r.$2!));
 }
