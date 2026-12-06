@@ -1,9 +1,9 @@
 /// Uplink's official relays (Matt, 2026-12-05: "add a status pill to the titlebar that we can hover to see all the
 /// offical relay status with pings and pick which relay we want to use, all relays should talk to each other and a
 /// network web should be shown under routes"): the box in Seattle at [backendHost], and one small server in each of
-/// sixteen other places at `<code>.deepspaceshipping.co` (eight more on 2026-12-06: Seoul, Singapore, then Toronto,
+/// nineteen other places at `<code>.deepspaceshipping.co` (eight more on 2026-12-06: Seoul, Singapore, then Toronto,
 /// London, Amsterdam, Stockholm, Tel Aviv and Mexico City, Matt: "let's add Canada, UK, Netherlands, and Sweden, and
-/// Israel", "and Mexico"), all running relay/ with federation on and every other one kept
+/// Israel", "and Mexico"; then Santiago, Madrid and Paris, Matt: "add them", Milan having no small server free), all running relay/ with federation on and every other one kept
 /// linked (`GHOST_FED_KEEP`). Each says at `/mesh` how its links to the others stand (relay/lib/federation.dart mesh).
 ///
 /// [OfficialRelays] asks every one of them while something listens (the title bar's pill while it is shown, the web on
@@ -56,8 +56,11 @@ const officialRelays = [
   OfficialRelay('mex', 'Mexico City', lon: -99.1, lat: 19.4),
   OfficialRelay('yto', 'Toronto', lon: -79.4, lat: 43.7),
   OfficialRelay('ewr', 'New Jersey', lon: -74.2, lat: 40.7),
+  OfficialRelay('scl', 'Santiago', lon: -70.7, lat: -33.4),
   OfficialRelay('sao', 'São Paulo', lon: -46.6, lat: -23.5),
+  OfficialRelay('mad', 'Madrid', lon: -3.7, lat: 40.4),
   OfficialRelay('lhr', 'London', lon: -0.1, lat: 51.5),
+  OfficialRelay('cdg', 'Paris', lon: 2.4, lat: 48.9),
   OfficialRelay('ams', 'Amsterdam', lon: 4.9, lat: 52.4),
   OfficialRelay('fra', 'Frankfurt', lon: 8.7, lat: 50.1),
   OfficialRelay('sto', 'Stockholm', lon: 18.1, lat: 59.3),

@@ -33,9 +33,10 @@ const _nameBelow = {'sao', 'fra', 'jnb', 'bom', 'sgp', 'nrt', 'syd'};
 
 /// Names beside their dots, where the relays are too close for above and below alone (Matt, 2026-12-06, adding
 /// Toronto, London, Amsterdam, Stockholm, Tel Aviv, Mexico City, Seoul and Singapore): London left of Amsterdam and
-/// Warsaw right of it, Seoul left of Tokyo (whose name goes under it), New Jersey right of Toronto. The map is the world's, so these stay where
+/// Warsaw right of it, Seoul left of Tokyo (whose name goes under it), New Jersey right of Toronto; Santiago left of its dot,
+/// clear of São Paulo's name (added with Madrid and Paris). The map is the world's, so these stay where
 /// they are in the mirrored languages too.
-const _nameLeft = {'lhr', 'icn'};
+const _nameLeft = {'lhr', 'icn', 'scl'};
 const _nameRight = {'ewr', 'waw'};
 
 class RelayWeb extends StatelessWidget {
