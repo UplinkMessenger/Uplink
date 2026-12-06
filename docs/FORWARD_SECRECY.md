@@ -4,8 +4,9 @@ From the Uplink gap review: "Forward secrecy and key rotation for friends and ci
 2026-11-22. This file is the design: what was built, what it protects, what it does not, the wire format, and how it
 works with one account on several devices and with builds from before it.
 
-> **Status.** The friends half (friends and an account's own devices) is on. The circle half is in switches,
-> three on. `CircleKeys.enabled` (taking part) since 2026-11-26: every device holds an inbox and says it, takes a key
+> **Status.** The friends half (friends and an account's own devices) is on; since 2026-12-06 (D9) a build from
+> before it beside newer devices is no longer sent old-sealed copies (see "When it falls back to the old sealing"). The
+> circle half is in switches, all four on. `CircleKeys.enabled` (taking part) since 2026-11-26: every device holds an inbox and says it, takes a key
 > handed to it, asks for one it lacks, and opens and seals under a circle's newest key. `CircleKeys.makes` (making a
 > new key at a ban or kick) since 0.13.13 (2026-12-04): banning or kicking someone gives the circle a new key they
 > aren't handed. `CircleKeys.renews` (a new key each week where something is said) since 2026-12-06 (Matt: "Turn on
@@ -171,9 +172,18 @@ them).
     from before, which can't say which device it is;
   - an `fsk` with `nofs` from a named device.
 
-  For 7 days after that (`oldDeviceFor`), every envelope to that id also goes as an old-sealed copy, which the device
-  reads. The id's other devices still get the forward-secret packet. For a named device, the copies stop as soon as it
-  offers a prekey. This applies to friends and to the account's own id (copies to an old sibling).
+  For 7 days after a named device's `fsk` (`oldDeviceFor`), every envelope to that id also goes as an old-sealed copy,
+  which the device reads. The id's other devices still get the forward-secret packet. The copies stop as soon as it
+  offers a prekey. This applies to friends and to the account's own id (copies to a sibling).
+
+  **No copy for a build from before** (the first way), since 2026-12-06 (D9; Matt: "Turn them on";
+  `ForwardSecrecy.oldBuildsCopied`, off). Until then it got the copy for 7 days too, and that copy opens with the two
+  accounts' long-term keys, so while an account had such a device, a copy taken of either side read everything sent to
+  it, and never stopped. Now a build from before 2026-11-22 on an account whose other devices take forward-secret
+  packets **gets nothing sent to that account** by updated friends or by its own updated siblings, until it updates;
+  what it sends is still read, and it is still warned of as a device that may be new (see "A friend's new device"). An
+  account none of whose devices has offered a prekey (a build from before alone) still gets everything the old way,
+  as below: nothing else could reach it.
   - It counts only from an envelope that is new (its id not seen before, checked after the duplicate check) and
     current (its time within 5 minutes of now). So a replayed old packet can't turn forward secrecy off.
   - Duplicates are dropped by envelope id, as before.
@@ -193,12 +203,12 @@ step.
 
 - A new device, or one the sender hasn't heard of, answers with `fsk` and passes the packet on to the siblings it
   knows, as described above. The sender sends again, sealed for it too, whatever it hasn't had acknowledged.
-- A build from before on one of the account's devices never offers a prekey. Once it has sent anything, everything
-  to that account also goes as an old-sealed copy for a week, so it reads it. Until it has sent something, it is unknown: what it
-  gets sealed for its siblings it can't open, and it can't pass on or ask, so that is lost to that old device. The
-  siblings still get it.
+- A build from before on one of the account's devices never offers a prekey. What it gets sealed for its siblings it
+  can't open, and it can't pass on or ask, so that is lost to that old device; the siblings still get it. Until
+  2026-12-06 everything to the account also went as an old-sealed copy for a week once it had sent anything; no longer
+  (D9, above), so it reads nothing new until it updates.
 - Device sync of history (GMFB-21) keeps working. Copies go to the account's own id, sealed to the siblings'
-  prekeys, or the old way while a sibling without forward secrecy has been heard from.
+  prekeys, or also the old way while a sibling whose forward secrecy hasn't loaded has said so.
 
 ## Circles: a new key when someone is put out
 
@@ -470,10 +480,10 @@ build. Tests: `test/files_space_test.dart`, "in a circle, under its keys".
 - **Anything stored on a device.** Your message history is kept on your devices. Whoever takes a device reads what's
   stored there, forward secrecy or not. Forward secrecy protects traffic that was recorded, not your history.
 - **Traffic recorded before this release,** and anything sealed the old way. That includes:
-  - the old-sealed copy sent for a week to an account (yours included) that has a device without forward secrecy: a
-    build from before, or one whose Keychain wasn't unlocked yet. Copies to a named device stop once it offers a
-    prekey. Anyone who recorded the old copy can open it with the long-term key;
-  - everything to and from builds from before;
+  - the old-sealed copy sent for up to a week to an account (yours included) with a device whose Keychain wasn't
+    unlocked yet (it said so with `nofs`); copies stop once it offers a prekey. Anyone who recorded the old copy can
+    open it with the long-term key. Until 2026-12-06 a build from before on the account got such a copy too (D9);
+  - everything to and from an account whose only devices are builds from before, and what those builds send;
   - acknowledgements and `fsk` (which hold no content);
   - data texts (SMS route).
 - **Active attacks after long-term secrets leak.** With an account's identity key, an attacker can seal messages as
@@ -613,7 +623,8 @@ is that device to everyone, and nothing here tells the two apart.
 | Old build | New | Old sealing, accepted as always |
 | New | New, prekey heard within 7 days | Forward-secret sealing for every device of theirs heard from |
 | New | New, one of their devices quiet 7 to 38 days | Sealed for their other devices; it answers with `fsk` and a fresh prekey if it comes back, and is forgotten at 7 days by the sender |
-| New | An account with a device without forward secrecy in the last 7 days | Forward-secret packet plus an old-sealed copy for that device |
+| New | An account with a device that said `nofs` in the last 7 days | Forward-secret packet plus an old-sealed copy for that device |
+| New | An account with a build from before beside newer devices | Forward-secret packet only; the old build reads nothing new until it updates (since 2026-12-06, D9) |
 | Any | Acknowledgements and `fsk` | Old sealing, with the prekey |
 | Any | Over data texts (SMS) | Old sealing, nothing added |
 | Circle, new, epoch held | Circle, old build | Old build can't read it until it updates and is given the key |

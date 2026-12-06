@@ -132,6 +132,16 @@ class ForwardSecrecy {
   /// too, so that device can read it (GMFB-26 review, finding 2).
   static const oldDeviceFor = Duration(days: 7);
 
+  /// Whether an old-sealed copy still goes besides to an account one of whose devices can't say it can do forward
+  /// secrecy at all (a build from before 2026-11-22, heard sending the old way with no prekey). Off since 2026-12-06
+  /// (D9; Matt: "Turn them on"): such a copy opens with the two accounts' long-term keys, so while one went out a copy of
+  /// either device read everything, healing never. Such a device now gets nothing from an account whose other devices
+  /// take forward-secret packets, until it updates. Still sent old-sealed, as before: everything to a device that said
+  /// which it is and that its forward secrecy hasn't loaded yet (`nofs`, an iPhone before its first unlock), everything
+  /// to an account none of whose devices has offered a prekey yet (a build from before alone, or someone not yet heard
+  /// from), acks and asks for keys (`fsk`), and what goes by small routes (data texts by SMS).
+  static bool oldBuildsCopied = false;
+
   /// Whether sealing and opening run on an isolate of their own, off the one that draws the screens (finding 9).
   static bool offThread = true;
 
@@ -404,9 +414,10 @@ class ForwardSecrecy {
   /// Whether what goes to [peer] needs a copy sealed the old way besides (third review, item 3): one of their devices
   /// said, freshly, within [oldDeviceFor], that it can't do forward secrecy, and hasn't offered a prekey since. Their
   /// devices that can still get it forward secret; that one gets the old copy (the envelope's id drops the second).
+  /// Only a device that said which it is ([sawOld] with a device), unless [oldBuildsCopied].
   bool needsOld(String peer) {
     final now = _now().millisecondsSinceEpoch;
-    return (_old[peer] ?? const <String, int>{}).values.any((at) => now - at < oldDeviceFor.inMilliseconds);
+    return (_old[peer] ?? const <String, int>{}).entries.any((e) => (e.key.isNotEmpty || oldBuildsCopied) && now - e.value < oldDeviceFor.inMilliseconds);
   }
 
   /// The device names in a forward-secret packet's header, those it was sealed for; empty for one that isn't one.

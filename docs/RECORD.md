@@ -46,6 +46,14 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   each week in circles, on (707a0c89), with the site's row saying circles heal within about 2 weeks (2394612c); also the
   hover bar's half-second wait (ac0e596e), smaller status dots on your own face (55f49bb5) and quotes drawn unclipped
   (d51092c5).
+- **No old-sealed copies for builds from before forward secrecy** (not yet released, 2026-12-06). Matt: "Turn them
+  on" (D9, through Crypto Plugin; the date is the next release). `ForwardSecrecy.oldBuildsCopied` off: an account with
+  a build from before 2026-11-22 beside newer devices no longer gets an old-sealed copy of everything for a week, a copy
+  the long-term keys open, so a copied device's key no longer reads it forever. That old build reads nothing new sent
+  to the account until it updates; what it sends is still read. Still old-sealed, as before: everything to a device that
+  said `nofs` (an iPhone before its first unlock) until it offers a prekey, everything to an account none of whose
+  devices has offered one, acks, `fsk`, and data texts by SMS. lib/net/forward_secrecy.dart; test/forward_secrecy_test.dart;
+  docs/FORWARD_SECRECY.md.
 - **A circle's Files spaces under its keys, switched on** (not yet released, 2026-12-06). Matt: "Turn them on" (D10
   and D9, through Crypto Plugin). `CircleKeys.files` on: in a circle's Files space each entry (and so each file's own
   key and small picture) is sealed under the circle's newest key, so someone put out, who still holds the seed, can't

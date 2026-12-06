@@ -803,7 +803,9 @@ void main() {
       expect(b.words, ['warm', '0', '1', '2']);
     });
 
-    test('an old build on the account: once it is heard from, what goes to the account is sealed the old way so it can read it', () async {
+    test('an old build on the account, with old builds copied: once it is heard from, what goes to the account is sealed the old way so it can read it', () async {
+      ForwardSecrecy.oldBuildsCopied = true;
+      addTearDown(() => ForwardSecrecy.oldBuildsCopied = false);
       final a = await phone(alice, [bob]);
       final phoneB = await phone(bob, [alice]), oldTablet = await phone(bob, [alice], fs: false);
       await phoneB.say(alice, 'from the phone');
@@ -832,6 +834,8 @@ void main() {
     });
 
     test('a replayed old packet with no prekey doesn\'t turn forward secrecy off', () async {
+      ForwardSecrecy.oldBuildsCopied = true;
+      addTearDown(() => ForwardSecrecy.oldBuildsCopied = false);
       final a = await phone(alice, [bob]);
       final phoneB = await phone(bob, [alice]), oldTablet = await phone(bob, [alice], fs: false);
       await phoneB.say(alice, 'p');
@@ -856,6 +860,38 @@ void main() {
       a.hub.take(old, from: bob.id);
       await _tick();
       expect(a.dev.fs.needsOld(bob.id), isFalse, reason: 'seen before');
+    });
+
+    // D9 (Matt, 2026-12-06: "Turn them on"): no old-sealed copy for a build from before forward secrecy.
+    test('an old build on the account, as it ships: it gets no old copy, the account\'s other devices forward secret only', () async {
+      expect(ForwardSecrecy.oldBuildsCopied, isFalse, reason: 'off as it ships');
+      final a = await phone(alice, [bob]);
+      final phoneB = await phone(bob, [alice]), oldTablet = await phone(bob, [alice], fs: false);
+      await phoneB.say(alice, 'from the phone');
+      await _tick();
+      await oldTablet.say(alice, 'from the tablet');
+      await _tick();
+      expect(a.words, contains('from the tablet'), reason: 'what it sends is still read');
+      expect(a.dev.fs.needsOld(bob.id), isFalse);
+      final before = bus.carried.length;
+      await a.say(bob, 'forward secret only');
+      await _tick();
+      expect(_isFs(bus.carried[before]), isTrue, reason: 'no old-sealed copy first');
+      expect(phoneB.words, contains('forward secret only'));
+      expect(oldTablet.words, isNot(contains('forward secret only')));
+    });
+
+    test('as it ships, a friend with only a build from before, no device of theirs offering a prekey, is still sent the old way', () async {
+      final a = await phone(alice, [bob]);
+      final oldB = await phone(bob, [alice], fs: false);
+      await oldB.say(alice, 'old only');
+      await _tick();
+      expect(a.words, contains('old only'));
+      final before = bus.carried.length;
+      await a.say(bob, 'still reaches you');
+      await _tick();
+      expect(_isFs(bus.carried[before]), isFalse);
+      expect(oldB.words, contains('still reaches you'));
     });
 
     test('a device of theirs gone quiet is forgotten past a week; the rest still get forward secrecy', () async {
