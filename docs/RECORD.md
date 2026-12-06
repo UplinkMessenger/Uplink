@@ -33,6 +33,11 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.25** (2026-12-06). Matt: "Release 0.13.25", then "Wait for the fix" for the lost circle messages.
+  Carries the missed circle and space messages fetched once (General's b08cf6ac; its relay half ce103bf not deployed
+  yet), safety numbers for friends by username (4c623cd1), post-quantum circle keys (556babfa), a circle's Files spaces
+  under its keys (fc7a207c), the old-sealed copies' end on 2026-12-20 (9e60817e, e3e37841), the title bar's relay map
+  popunder (53cedcb8, 9d76b9ed, 50d765c1) and what members last wore kept in a circle (562890d7).
 - **Uplink 0.13.24** (2026-12-06). Matt: "Once all sessions are done please deploy to all relays and tag a release and
   push it to all devices". Uplink's relays as one network (9af3f905): Files, circle pictures, souls and feedback to the
   box from any official relay (sharedHubFor), sign-in and add-me links treating them all as the box; relay fc3cef8,
