@@ -2364,5 +2364,7 @@
   "w9f7c92d3": "Impostazioni relay",
   "wf0ffec5d": "Riduci a icona",
   "w604e45af": "Ingrandisci",
-  "w0ff87f71": "Ripristina"
+  "w0ff87f71": "Ripristina",
+  "w2c54a718": "Usa il relay più veloce",
+  "w93f634f6": "Passa da solo al relay di Uplink più vicino. Sceglierne uno lo disattiva."
 }

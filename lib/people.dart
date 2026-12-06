@@ -20,6 +20,7 @@ import 'me/me.dart';
 import 'net/carrier.dart';
 import 'net/home_record.dart' show splitUsername;
 import 'net/hub_carrier.dart';
+import 'net/auto_relay.dart';
 import 'net/name_watch.dart';
 import 'net/net.dart';
 import 'scheduled.dart';
@@ -40,6 +41,8 @@ void startOwnFriends(AppState app) {
   FriendDevices.instance ??= FriendDevices(AppMeStore(app));
   _startMoves(app);
   Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(() => _checkRelay(app))).then((_) => _watchStrangers(app));
+  // The fastest of Uplink's relays, used by itself unless someone chose one (lib/net/auto_relay.dart); not mid-call.
+  AutoRelay.instance.start(app, busy: () => Voice.instance.session != null);
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));
   // An Uplink account of this computer's own, under the identity it took on (Matt, 2026-11-18: "there doesn't seem to be
   // a way to login on desktop just to claim a username, i would like to be able to link a session to a new account").
@@ -119,6 +122,8 @@ void startPeople(AppState app) {
   FriendDevices.instance ??= FriendDevices(AppMeStore(app));
   _startMoves(app);
   Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(() => _checkRelay(app))).then((_) => Groups.instance.start()).then((_) => Voice.instance.start(app)).then((_) => Circles.instance.start(app)).then((_) => _watchStrangers(app));
+  // The fastest of Uplink's relays, used by itself unless someone chose one (lib/net/auto_relay.dart); not mid-call.
+  AutoRelay.instance.start(app, busy: () => Voice.instance.session != null);
   // The accounts linked and the handles watched for (Settings › Me): spoken of to the relay server only once one has
   // been.
   Me.instance.start(AppMeStore(app), Net.instance, () => Net.instance.hub, needHub: (yes) => Net.instance.want('me', yes));

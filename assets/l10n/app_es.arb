@@ -2364,5 +2364,7 @@
   "w9f7c92d3": "Ajustes de retransmisión",
   "wf0ffec5d": "Minimizar",
   "w604e45af": "Maximizar",
-  "w0ff87f71": "Restaurar"
+  "w0ff87f71": "Restaurar",
+  "w2c54a718": "Usar el servidor de retransmisión más rápido",
+  "w93f634f6": "Cambia por sí solo al servidor de retransmisión de Uplink más cercano. Elegir uno lo desactiva."
 }
