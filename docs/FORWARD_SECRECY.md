@@ -11,7 +11,7 @@ works with one account on several devices and with builds from before it.
 > aren't handed. `CircleKeys.renews` (a new key each week where something is said) since 2026-12-06 (Matt: "Turn on
 > B5"): circles heal within about a week of a device being copied. The gaps for chat and calls (step 2 of "Switching it
 > on") were closed on 2026-11-28. Files spaces
-> under epochs, the step left, are built behind a fourth switch, `CircleKeys.files`, off (2026-12-06). See "Switching it
+> under epochs, the last step, are on too: `CircleKeys.files` since 2026-12-06 (Matt: "Turn them on"). See "Switching it
 > on" below. A device using the account that isn't on its list is
 > warned of since 2026-12-05 (see "A device that isn't on your list").
 
@@ -229,8 +229,8 @@ undone for a circle. So, in steps:
    Tested in `test/circle_keys_test.dart` (the tests after "GMFB-26, step 2").
 3. **Switch `makes` on** once nearly every device has updated past step 1 (Matt's call: it is the moment older builds
    stop reading a circle that bans someone). Done in 0.13.13 (2026-12-04; Matt: "switch on next release").
-4. **Files spaces** under epochs (D10, 2026-12-06): built, behind `CircleKeys.files`, which ships **off**. See
-   "Files spaces" below.
+4. **Files spaces** under epochs (D10, 2026-12-06): built behind `CircleKeys.files`, off at first, **on** since
+   2026-12-06 (Matt: "Turn them on"). See "Files spaces" below.
 
 ### Epochs
 
@@ -428,9 +428,11 @@ from the seed, which someone put out still holds.
   key in the chat message, already under the epoch key. A space not in a circle, a blend's, and your own drive are as
   before.
 
-**Why it ships off:** a build from before this can't open an entry under an epoch's key, so it would see none of the
-files added after a circle's first key. Switching it on is Matt's call, once nearly every device runs a build that reads
-them. Tests: `test/files_space_test.dart`, "in a circle, under its keys".
+**On since 2026-12-06** (Matt: "Turn them on"), built off first. **What builds from before lose:** a build from
+before 0.13.23 can't open an entry under an epoch's key, so in a circle's Files space it stops seeing files added (and
+renames, moves and removals made) by updated devices once the circle has a key; files from before stay listed and
+open, and it sees the rest once it updates. What it uploads itself is still sealed the old way and still read by every
+build. Tests: `test/files_space_test.dart`, "in a circle, under its keys".
 
 ### Mixed versions in circles
 
@@ -502,8 +504,8 @@ them. Tests: `test/files_space_test.dart`, "in a circle, under its keys".
 - **A banned member can still see the circle's traffic:** who is in its rooms, and when and how much is said. They can
   also come back openly under a new identity through the link, if they still have it. Members see them join, and
   can ban them again. Links themselves can't be revoked yet.
-- **Not covered in a circle:** files in its Files spaces while `CircleKeys.files` is off (as it ships; see "Files
-  spaces"). Spaces that aren't in a circle are also not covered. For these, the seed is still the key. (Its voice spaces' call signalling is covered since 2026-11-28; call audio and video
+- **Not covered in a circle:** files in its Files spaces until the circle has its first key, and those a build from
+  before 0.13.23 uploads (see "Files spaces"). Spaces that aren't in a circle are also not covered. For these, the seed is still the key. (Its voice spaces' call signalling is covered since 2026-11-28; call audio and video
   were already sealed per call by WebRTC.)
 - **The 2 minutes after a change:** someone put out can still write under the old key in that window, to devices that
   learned of the change within it.
@@ -629,7 +631,7 @@ saves passed-on packets from bouncing back. The app works without it.
 - One-time prekeys (per-message deletion on the receiving side), or a ratchet per pair of devices. Both would shorten
   the 38-day window for a stolen device. The multi-device hand-off would need to change for either one.
 - Rotating a circle's seed and links, so a banned member can't come back through an old link.
-- Epochs for circle Files spaces are built but switched off (`CircleKeys.files`). None for browser guests.
+- Epochs for browser guests.
 - Scheduled circle rotation (`CircleKeys.renews`, on) doesn't count calls with no messages in a space as talk, and
   needs an owner or admin online.
 - A way to see, in Settings, which friends' devices get forward-secret messages.

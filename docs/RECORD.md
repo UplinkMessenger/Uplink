@@ -46,6 +46,12 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   each week in circles, on (707a0c89), with the site's row saying circles heal within about 2 weeks (2394612c); also the
   hover bar's half-second wait (ac0e596e), smaller status dots on your own face (55f49bb5) and quotes drawn unclipped
   (d51092c5).
+- **A circle's Files spaces under its keys, switched on** (not yet released, 2026-12-06). Matt: "Turn them on" (D10
+  and D9, through Crypto Plugin). `CircleKeys.files` on: in a circle's Files space each entry (and so each file's own
+  key and small picture) is sealed under the circle's newest key, so someone put out, who still holds the seed, can't
+  open files added after. Builds from before 0.13.23 stop seeing files added there by updated devices once the circle
+  has a key, until they update; files from before stay readable, and what they upload is still read. lib/circles/
+  circle_keys.dart; test/files_space_test.dart checks it on as it ships, with off still covered; docs/FORWARD_SECRECY.md.
 - **A new key each week in circles, switched on** (not yet released, 2026-12-06). Matt: "Turn on B5". `CircleKeys.renews`
   on: the device of a circle's owner or an admin, online with its room open, makes the circle a new key once the newest
   is a week old (14 days past 2,000 member devices, 30 past 10,000) and something has been said under it, so a copy of

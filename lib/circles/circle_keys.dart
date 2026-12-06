@@ -78,9 +78,10 @@ class CircleKeys {
   /// "Switching it on"). Each file's own key and its small picture travel in its log entry, so someone put out, who
   /// still holds the seed, can't open the entries written after and so neither the files added after. Every build
   /// with this opens entries either way, under any key of the circle it holds, old ones too, so files from before
-  /// stay readable. Off: builds from before this can't open an entry under an epoch's key and would not see files
-  /// added after it, so it is staged as [makes] was. Matt's call to switch on.
-  static bool files = false;
+  /// stay readable. Built off and staged as [makes] was, since builds from before this (before 0.13.23) can't open an
+  /// entry under an epoch's key and so don't see files added to a circle's Files space after its first key. On since
+  /// 2026-12-06 (Matt: "Turn them on").
+  static bool files = true;
 
   final FsStore _secrets;
 
