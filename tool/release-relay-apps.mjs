@@ -181,9 +181,19 @@ run(DART, ['pub', 'get'], { cwd: HEADLESS, stdio: ['ignore', 'ignore', 'inherit'
   const dir = join(OUT, name);
   cpSync(join(tmp, 'bundle'), dir, { recursive: true });
   rmSync(tmp, { recursive: true });
-  for (const at of walk(dir)) {
-    if (statSync(at).isFile() && (/\.dylib$/.test(at) || /Mach-O/.test(read('file', ['-b', at])))) sign(at);
+  // Dart's runtime maps the program's own AOT snapshot as code, which the hardened runtime kills at launch (137) unless
+  // it is allowed unsigned executable memory: that one entitlement, on the program alone.
+  const entitlements = join(OUT, 'server.entitlements');
+  writeFileSync(entitlements, '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/></dict></plist>\n');
+  for (const at of existsSync(join(dir, 'lib')) ? walk(join(dir, 'lib')) : []) {
+    if (statSync(at).isFile()) sign(at);
   }
+  const program = join(dir, 'bin/uplink_relay');
+  sign(program, ['--entitlements', entitlements]);
+  rmSync(entitlements);
+  // Run once here, as a person would first: a program the system kills would otherwise ship.
+  const tried = spawnSync(program, ['help'], { encoding: 'utf8' });
+  if (tried.status !== 0 || !tried.stdout.includes('Uplink Relay')) fail(`the signed Mac server program doesn't run (exit ${tried.status ?? tried.signal})`);
   writeFileSync(join(dir, 'README.txt'), readme('bin/uplink_relay'));
   const zip = join(OUT, `${name}.zip`);
   run('ditto', ['-c', '-k', '--norsrc', '--noextattr', '--noqtn', '--noacl', '--keepParent', dir, zip]);
