@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import '../net/crypto.dart';
+import '../platform_info.dart';
 
 /// Managing a relay from another device (docs/CIRCLE_RELAYS.md, section 9, "A home server"): Uplink Relay running
 /// headless on a server with no screen is set up and watched from Uplink on a phone or computer, over the official
@@ -205,7 +206,7 @@ class PairingSlot {
 
   static const fileName = 'pairing.json', lasts = Duration(minutes: 30), tries = 5;
 
-  File get _file => File('${dir.path}${Platform.pathSeparator}$fileName');
+  File get _file => File('${dir.path}${PlatformInfo.pathSeparator}$fileName');
 
   static String _hash(String salt, String code) => NetCrypto.hex(NetCrypto.sha256(utf8.encode('$salt|${RelayPairing.normal(code)}')));
 
@@ -298,7 +299,7 @@ class ManagersBook {
 
   static const fileName = 'managers.json', most = 8;
 
-  File get _file => File('${dir.path}${Platform.pathSeparator}$fileName');
+  File get _file => File('${dir.path}${PlatformInfo.pathSeparator}$fileName');
 
   Future<List<RelayManager>> all() async {
     try {

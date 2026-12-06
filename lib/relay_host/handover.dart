@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../platform_info.dart';
+
 /// Which of the two runs a relay hosted on this computer: Uplink itself (Settings › Host Relay), or Uplink Relay, the
 /// relay with a window of its own (apps/relay; docs/CIRCLE_RELAYS.md, section 7).
 enum RelaySide {
@@ -79,7 +81,7 @@ class RelayHandover {
 
   Future<File?> _file(String name) async {
     final d = await _folder();
-    return d == null ? null : File('${d.path}${Platform.pathSeparator}$name');
+    return d == null ? null : File('${d.path}${PlatformInfo.pathSeparator}$name');
   }
 
   /// Whether this side holds the lock now.

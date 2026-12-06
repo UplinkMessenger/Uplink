@@ -40,7 +40,7 @@ class UplinkRelaySection extends StatefulWidget {
 
   /// Uplink Relay in one of the Mac's Applications folders.
   static bool installedOnMac() {
-    final home = Platform.environment['HOME'] ?? '';
+    final home = PlatformInfo.environment['HOME'] ?? '';
     return Directory('/Applications/Uplink Relay.app').existsSync() || (home.isNotEmpty && Directory('$home/Applications/Uplink Relay.app').existsSync());
   }
 
