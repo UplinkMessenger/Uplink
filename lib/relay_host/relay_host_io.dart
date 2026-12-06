@@ -26,6 +26,7 @@ import '../platform_info.dart';
 import '../sms.dart';
 import 'address.dart';
 import 'direct_link.dart' show DirectFrames;
+import 'handover.dart';
 import 'hosting.dart';
 import 'lan_door.dart';
 import 'limits.dart';
@@ -58,8 +59,13 @@ void writeRelayLimits(Directory dir, HostLimits limits) {
 relay.HostLimits _forRelay(HostLimits limits) => relay.HostLimits.fromJson(limits.toJson())!;
 
 /// This device's relay host (lib/relay_host/relay_host.dart): one where the device can host one (the Mac, Windows,
-/// Linux, Android), none on an iPhone.
-RelayHosting? makeRelayHost() => RelayHost.canHost ? RelayHost() : null;
+/// Linux, Android), none on an iPhone. On a computer it shares its relay with Uplink Relay (apps/relay), which may run
+/// it instead where the person chose (lib/relay_host/handover.dart); a phone has no Uplink Relay.
+RelayHosting? makeRelayHost() {
+  if (!RelayHost.canHost) return null;
+  if (PlatformInfo.isAndroid) return RelayHost();
+  return RelayHost(handover: RelayHandover(folder: RelayHost.defaultFolder, side: RelaySide.app));
+}
 
 /// A relay hosted from the app (docs/OPEN_NETWORK.md, section 5; Matt, 2026-11-22: "i'd like everyone to be able to host
 /// a relay from their client"): the same hub satellite.im runs (relay/lib/hub.dart), in the app.
@@ -109,6 +115,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
     void Function(String url)? forgetHub,
     void Function()? passChanged,
     bool Function()? routesDirect,
+    this.handover,
     Future<List<DriveChoice>> Function()? drives,
   })  : _drives = drives,
         _read = read ?? Net.instance.recall,
@@ -160,6 +167,26 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
   final void Function() _passChanged;
   final bool Function() _routesDirect;
   final Future<List<DriveChoice>> Function()? _drives;
+
+  /// How this relay is shared with the other program that may run it (Uplink, or Uplink Relay: lib/relay_host/handover.dart):
+  /// only the side the person chose runs it, holding the folder's lock while it does; the other hands it over at its next
+  /// look. None: this one alone runs it, as before there was Uplink Relay.
+  final RelayHandover? handover;
+
+  /// The other side runs it now, as the person chose ([handover]): not a problem, so not [HostState.failed].
+  bool get handedAway => _handedAway;
+  bool _handedAway = false;
+
+  /// How long the side the person moved it to waits for the other to let it go: the other's next look
+  /// ([lookEvery]) and its stop.
+  static const handoverWait = Duration(seconds: 15);
+
+  /// The choices that move with the relay from one side to the other (with its pass phrase); its key and what it keeps
+  /// are in the folder both use.
+  static const movedKeys = [lanKey, portKey, viaKey, helpersKey, idKey];
+
+  /// The last move ([RelayHandover.homeAt]) this side handed its choices over for, where it wasn't running it.
+  static const givenKey = 'relay_host_given';
 
   /// Ports besides 443 the public relay may be dialled at, and whether `ws://` may be (a local relay, for a test).
   final Set<int> viaPorts;
@@ -363,8 +390,91 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
 
   @override
   Future<void> startIfOn() async {
+    if (handover != null) await lookAtHandover();
     await _loadLimits();
     if (on) await _start();
+  }
+
+  /// Where the person moved the relay to the other side and this one isn't running it, hands this side's choices over,
+  /// once for each move; where something was handed to this side while it runs it, takes it. Called as it starts, and
+  /// at each look while it runs; the window or the app may call it more often.
+  Future<void> lookAtHandover() async {
+    final seat = handover;
+    if (seat == null || _handing) return;
+    _handing = true;
+    try {
+      final home = await seat.home();
+      if (home != seat.side) {
+        _handedAway = true;
+        _lookAgain();
+        if (_hub != null) {
+          // Handed over before it stops, read only once the lock is let go: the other side waits for the lock.
+          await seat.give(_movedChoices(), _pass);
+          _write(givenKey, '${await seat.homeAt()}');
+          await _stop();
+        } else if (_starting == null) {
+          // Only after a move the person made, and only from a side that has run it: a side that never has holds no
+          // choices of the relay's, and would reset the other's (found running Uplink Relay the first time).
+          final at = '${await seat.homeAt()}';
+          if (at != '0' && _read(idKey).isNotEmpty && _read(givenKey) != at) {
+            if (!_passRead) await _readPass();
+            await seat.give(_movedChoices(), _pass);
+            _write(givenKey, at);
+            notifyListeners();
+          }
+        }
+        return;
+      }
+      if (_handedAway) {
+        // Moved back to this side: started where the person has it on.
+        _handedAway = false;
+        notifyListeners();
+        if (on && _hub == null) unawaited(_start());
+      }
+      // The other side, not running it, handed its choices over while this one runs it: started again with them.
+      if (_hub != null && seat.holding && await _takeHanded(seat)) {
+        await _stop();
+        await _start();
+      }
+    } finally {
+      _handing = false;
+    }
+  }
+
+  bool _handing = false;
+
+  /// While the other side has it, looked at again every [lookEvery]: moved back, this side starts it; and this side's
+  /// choices are handed over for each move. Stopped as the routes go ([shutdown]).
+  Timer? _awayLook;
+
+  void _lookAgain() {
+    _awayLook ??= _timer(lookEvery, () {
+      _awayLook = null;
+      if (_handedAway) unawaited(lookAtHandover());
+    });
+  }
+
+  Map<String, String> _movedChoices() => {for (final k in movedKeys) k: _read(k)};
+
+  Future<void> _readPass() async {
+    final kept = await _secretRead(passKey).catchError((Object _) => null);
+    _pass = (kept ?? '').isEmpty ? null : kept;
+    _passRead = true;
+  }
+
+  /// What the other side handed this one, kept as this side's own: true where anything was.
+  Future<bool> _takeHanded(RelayHandover seat) async {
+    final h = await seat.receive();
+    if (h == null) return false;
+    for (final k in movedKeys) {
+      final v = h.settings[k];
+      if (v != null) _write(k, v);
+    }
+    final p = (h.pass ?? '').trim();
+    await _secretKeep(passKey, p).catchError((Object _) {});
+    _pass = p.isEmpty ? null : p;
+    _passRead = true;
+    return true;
   }
 
   Future<void> _start() {
@@ -379,6 +489,22 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
     try {
       final dir = await _folder();
       if (dir != null) await dir.create(recursive: true);
+      final seat = handover;
+      if (seat != null) {
+        if (await seat.home() != seat.side) {
+          // The person chose the other side: it runs it, or will once it is opened.
+          _handedAway = true;
+          _lookAgain();
+          _state = HostState.off;
+          notifyListeners();
+          return;
+        }
+        _handedAway = false;
+        if (!await seat.takeWithin(handoverWait)) {
+          throw _StillThere(seat.side.other);
+        }
+        await _takeHanded(seat);
+      }
       await _loadLimits();
       final limits = _limits;
       // A circle relay keeps its history and files on the drive its host chose, its own folder unless another.
@@ -386,11 +512,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
       if (data != null) await data.create(recursive: true);
       final traffic = limits == null ? null : Traffic(limits: _forRelay(limits), usageFile: dir == null ? null : relayUsageFile(dir), drivePath: data?.path);
       traffic?.circles(_circleRooms);
-      if (!_passRead) {
-        final kept = await _secretRead(passKey).catchError((Object _) => null);
-        _pass = (kept ?? '').isEmpty ? null : kept;
-        _passRead = true;
-      }
+      if (!_passRead) await _readPass();
       // Linked to the public relay as a relay with no address is: it dials out and asks to stay, and links with no
       // other (list mode, with nobody on the list: its via is always let).
       final fed = Federation(
@@ -511,6 +633,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
     files?.stop();
     traffic?.close();
     await server?.close(force: true);
+    // Let go once what it keeps is written: the other side may start it the moment it is.
+    await handover?.release();
   }
 
   // --- the local network's door ------------------------------------------------------------------------------------
@@ -725,6 +849,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
       if (_looks % (addressesEvery.inSeconds ~/ lookEvery.inSeconds) == 0) unawaited(_lookAtAddresses());
       // Direct looked at again: a node that couldn't come up a moment ago (what it keeps not read yet) is tried again.
       if (_direct != null) _directChanged();
+      // Moved to the other side by the person: handed over and stopped.
+      if (handover != null) unawaited(lookAtHandover());
       _lookAtStats();
       _notifyIfChanged();
       _watch();
@@ -881,6 +1007,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
 
   @override
   Future<void> shutdown() async {
+    _awayLook?.cancel();
+    _awayLook = null;
     _netWatch?.cancel();
     _netWatch = null;
     await _stop();
@@ -1125,6 +1253,14 @@ class RelayHost extends ChangeNotifier implements RelayHosting {
   /// Looks at the counts now, for a test (the screen looks every [lookEvery]).
   @visibleForTesting
   void lookAtStats() => _lookAtStats();
+}
+
+/// The other side still holds the relay's lock after [RelayHost.handoverWait]: said as the problem.
+class _StillThere implements Exception {
+  const _StillThere(this.side);
+  final RelaySide side;
+  @override
+  String toString() => '${side.words} still runs it. Quit the relay there, or try again in a moment.';
 }
 
 /// A hub connection over the direct network, as the hub holds it ([HubSocket]): each message one frame of the stream
