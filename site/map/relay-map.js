@@ -50,7 +50,9 @@ function palette() {
     sea: mix(paper, ink, 0.035),
     land: mix(paper, ink, 0.16),
     border: mix(paper, ink, 0.3),
-    link: mix(paper, ink, 0.55),
+    // Very faint, as the app's (Matt, 2026-12-06: "make the connection lines between relays very faint, they are
+    // overwhelming right now"): seventeen relays are 136 links.
+    link: mix(paper, ink, 0.3),
   };
 }
 
@@ -138,7 +140,7 @@ async function start() {
         { id: 'land', type: 'fill', source: 'world', 'source-layer': 'earth', paint: { 'fill-color': c.land, 'fill-antialias': true } },
         { id: 'lakes', type: 'fill', source: 'world', 'source-layer': 'water', paint: { 'fill-color': c.sea } },
         { id: 'borders', type: 'line', source: 'world', 'source-layer': 'boundaries', filter: ['==', ['get', 'kind'], 'country'], paint: { 'line-color': c.border, 'line-width': 0.6 } },
-        { id: 'links', type: 'line', source: 'links', layout: { 'line-cap': 'round' }, paint: { 'line-color': c.link, 'line-width': 1.3, 'line-opacity': 0.75 } },
+        { id: 'links', type: 'line', source: 'links', layout: { 'line-cap': 'round' }, paint: { 'line-color': c.link, 'line-width': 0.9, 'line-opacity': 0.8 } },
       ],
     },
   });
@@ -146,7 +148,7 @@ async function start() {
   // Each relay a white dot that breathes, its name above or below as the app places it.
   relays.forEach((r, i) => {
     const pin = document.createElement('div');
-    pin.className = `rm-pin${r.below ? ' rm-pin--below' : ''}`;
+    pin.className = `rm-pin rm-pin--${r.side || 'above'}`;
     pin.style.setProperty('--i', i);
     pin.dataset.code = r.code;
     pin.innerHTML = '<i class="rm-pin-halo"></i><i class="rm-pin-dot"></i><span></span>';
@@ -169,7 +171,27 @@ async function start() {
     map.fitBounds(bounds, { animate: false, padding: 0 });
   }).observe(el);
 
-  map.once('load', () => frame.classList.add('is-tiled-ready'));
+  // A name is left off where it would cover a name already placed or another relay's dot, as the app does, so Europe
+  // shows the names that fit; the dot stays. In the list's order, west to east.
+  const pins = [...el.querySelectorAll('.rm-pin')];
+  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const tidy = () => {
+    const dots = pins.map((p) => p.querySelector('.rm-pin-dot').getBoundingClientRect());
+    const kept = [];
+    pins.forEach((p, i) => {
+      const name = p.querySelector('span');
+      name.style.visibility = '';
+      const box = name.getBoundingClientRect();
+      const hit = kept.some((k) => overlap(k, box)) || dots.some((d, j) => j !== i && overlap(d, box));
+      name.style.visibility = hit ? 'hidden' : '';
+      if (!hit) kept.push(box);
+    });
+  };
+  map.on('resize', tidy);
+  map.once('load', () => {
+    tidy();
+    frame.classList.add('is-tiled-ready');
+  });
   map.on('error', (e) => console.warn('relay map', e.error || e));
 
 }
