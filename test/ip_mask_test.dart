@@ -5,6 +5,7 @@ import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/ui/ip_mask.dart';
 import 'package:ghost_messaging/ui/relay_pill.dart';
+import 'package:ghost_messaging/ui/tor_chip.dart' show TorChip;
 
 import 'support/direct_world.dart' show PlainCarrier;
 import 'support/list_harness.dart';
@@ -65,7 +66,8 @@ void main() {
     );
     expect(find.byKey(const ValueKey('relay-pill-shield-off')), findsOneWidget);
     expect(find.text('Not masked'), findsOneWidget);
-    expect(find.byKey(const ValueKey('privacy-tor')), findsNothing, reason: 'no Tor in a test\'s build');
+    // Route through Tor is there exactly where this build carries Tor (a copy with Tor's files built has it).
+    expect(find.byKey(const ValueKey('privacy-tor')), TorChip.offered() ? findsOneWidget : findsNothing);
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const ValueKey('privacy-mask-switch')));
       await Future<void>.delayed(const Duration(milliseconds: 50));
