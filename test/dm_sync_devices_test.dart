@@ -433,6 +433,29 @@ void main() {
       expect(endsFor(w.phone, sent.first.body['n']), hasLength(1), reason: 'and answered once');
     });
 
+    test('an asking the relay kept and then lost goes again when the phone shows itself, though the computer stayed open', () async {
+      final w = await world(held: {
+        '@ben': <PastRow>[(t: 'while you were closed', at: now - hour, o: false)],
+      }, macStarts: false);
+      await w.onPhone.shutdown();
+      w.mac.twinAway = true;
+      await w.onMac.start(w.macApp);
+      await until(() => asks(w.mac) >= 1);
+      await settle();
+      // The phone is woken in the background: the relay hands over what it kept, into a connection that dies.
+      w.mac.mineHeld.clear();
+      w.mac.twinAway = false;
+      // Later the phone's app is opened, and asks for what it missed itself.
+      final onPhone = Friends(w.phone);
+      addTearDown(onPhone.shutdown);
+      await onPhone.start(w.phoneApp);
+      await until(() => w.mac.pastKept.isNotEmpty);
+      expect(keptFrom(w.mac, '@ben'), ['while you were closed']);
+      final sent = w.mac.mineSent.where((e) => e.kind == Friends.sinceAsk).toList();
+      expect(sent.map((e) => e.id).toSet(), hasLength(1), reason: 'the same asking, sent again');
+      expect(sent, hasLength(2));
+    });
+
     test('an answer that came short of what its end counted moves nothing, and the next asking has it all', () async {
       Friends.sinceAnswerEvery = const Duration(milliseconds: 500);
       final w = await world(held: {
@@ -455,6 +478,18 @@ void main() {
       expect(keptFrom(w.mac, '@ben'), ['while you were closed']);
       await until(() => w.macApp.choice('since_last', '').isNotEmpty);
       expect(w.mac.mineSent.where((e) => e.kind == Friends.sinceAsk).last.body, isNot(contains('by')), reason: 'asked from as far back as the first time');
+    });
+
+    test('a long conversation of short messages comes whole, no part with more messages than a device keeps at a time', () async {
+      final w = await world(held: {
+        '@ben': <PastRow>[for (var i = 0; i < 1000; i++) (t: 'ok $i', at: now - hour + i * 1000, o: i.isEven)],
+      });
+      await until(() => (w.mac.pastKept['@ben']?.length ?? 0) >= 1000);
+      expect(w.mac.pastKept['@ben']!.map((r) => r.t).toSet(), {for (var i = 0; i < 1000; i++) 'ok $i'});
+      final ask = w.mac.mineSent.firstWhere((e) => e.kind == Friends.sinceAsk);
+      final parts = partsFor(w.phone, ask.body['n']).toList();
+      expect(parts.length, 4);
+      expect([for (final p in parts) (p.body['r'] as List).length], everyElement(lessThanOrEqualTo(Friends.historyMost)));
     });
 
     test('carried on, a round ends before messages kept in one moment, so the next has all of them', () async {

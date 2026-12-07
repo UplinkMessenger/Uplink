@@ -1416,7 +1416,7 @@ class Friends extends ChangeNotifier {
   static const sinceOpenFor = Duration(days: 35);
   static const sinceRounds = 40;
   static const sinceTaken = sinceRounds * historyParts * 2;
-  static const sinceRows = historyMost * 4;
+  static const sinceRows = historyMost * sinceRounds * historyParts;
 
   /// How long after its last part an answer from a build that says no end is taken to be whole; how long the parts an
   /// end counts may still be on their way; how long after another device took an asking this one asks again where
@@ -1626,26 +1626,38 @@ class Friends extends ChangeNotifier {
     if (!_started || !_port.internet) return;
     if (!all && _copiesOut.any((c) => c.taken > 0)) unawaited(_sendCopies());
     _readAgain(all: all);
-    final a = _catchUp, me = _port.thisDevice;
-    if (a == null || me == null || _asking) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (a.state == 'sent' && a.tries < askTriesMost) {
-      if (!all && now < a.next) return;
-      a.tries++;
-      a.next = now + resendAfter(a.tries).inMilliseconds;
-      _asking = true;
-      unawaited(_sendAsking(a, me.device).then((d) {
-        if (d.sent) _raise(a, d.acked ? 'got' : d.handed == Handed.held ? 'kept' : 'sent');
-      }, onError: (_) {}).whenComplete(() {
-        _asking = false;
-        if (!_started) return;
-        _keepAskings();
-        _watchOut();
-      }));
-    } else if (a.state == 'got' && _sinceRetried < 1 && now - max(a.at, a.lastAt) >= sinceNoEnd.inMilliseconds) {
+    final a = _catchUp;
+    if (a == null || _asking) return;
+    if (a.state == 'sent') return _askingAgain(all: all);
+    if (a.state == 'got' && _sinceRetried < 1 && DateTime.now().millisecondsSinceEpoch - max(a.at, a.lastAt) >= sinceNoEnd.inMilliseconds) {
       _sinceRetried++;
       unawaited(_askSince(force: true));
     }
+  }
+
+  /// This run's asking sent once more, the same one, [askTriesMost] times at most: where a route took it and no device
+  /// has said it has it, once it is due ([all]: now); and with [kept], where the relay said it keeps it for the others
+  /// and one of them has just shown itself. What the relay keeps it hands over once, to a connection that may die as
+  /// it does (a phone woken in the background and frozen again); the asking was then gone, and this device waited
+  /// hours before it asked anew.
+  void _askingAgain({bool all = false, bool kept = false}) {
+    final a = _catchUp, me = _port.thisDevice;
+    if (a == null || me == null || _asking || !_started || !_port.internet || a.tries >= askTriesMost) return;
+    if (a.state != 'sent' && !(kept && a.state == 'kept')) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // The first time for one the relay kept, whenever that is: the device that has shown itself may have come at once.
+    if (!all && now < a.next && !(kept && a.tries == 1)) return;
+    a.tries++;
+    a.next = now + resendAfter(a.tries).inMilliseconds;
+    _asking = true;
+    unawaited(_sendAsking(a, me.device).then((d) {
+      if (d.sent) _raise(a, d.acked ? 'got' : d.handed == Handed.held ? 'kept' : 'sent');
+    }, onError: (_) {}).whenComplete(() {
+      _asking = false;
+      if (!_started) return;
+      _keepAskings();
+      _watchOut();
+    }));
   }
 
   /// Whether anything this device sent its account's own devices still waits for one of them to say it has it
@@ -1825,6 +1837,9 @@ class Friends extends ChangeNotifier {
     if (from == null || from.isEmpty || n is! String || n.isEmpty || device is! String || device.isEmpty || since is! num || me == null || device == me.device) return;
     // This device's own asking, come back to it.
     if (_askingOf(n) != null) return;
+    // That device is there now, and was handed what the relay kept for it, this device's own asking with the rest,
+    // unless that went into a connection that died: sent once more, the same one, which it takes once.
+    _askingAgain(kept: true);
     final v2 = b['v'] is num && (b['v'] as num) >= 2;
     final now = DateTime.now().millisecondsSinceEpoch;
     // From when, by this device's clock: what it said its last answer to that device went up to, where the asking says
@@ -1962,7 +1977,10 @@ class Friends extends ChangeNotifier {
       for (; n < most; n++) {
         final m = all[n];
         final at = open[m.address];
-        if (at == null || size[m.address]! + m.bytes > historyBytes - 512) {
+        // A part holds no more messages than a device keeps of one ([FriendsPort.keepHistory] takes [historyMost] at
+        // a time): past that, short messages went in a part by the thousand and all but the first few hundred of
+        // them were dropped where it was kept.
+        if (at == null || size[m.address]! + m.bytes > historyBytes - 512 || parts[at].rows.length >= historyMost) {
           if (parts.length >= historyParts) break;
           open[m.address] = parts.length;
           size[m.address] = m.bytes;
