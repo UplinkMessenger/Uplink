@@ -62,6 +62,19 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   each week in circles, on (707a0c89), with the site's row saying circles heal within about 2 weeks (2394612c); also the
   hover bar's half-second wait (ac0e596e), smaller status dots on your own face (55f49bb5) and quotes drawn unclipped
   (d51092c5).
+- **Starting over with new keys, the write side** (not yet released, 2026-12-07). Matt: "start it now" (through
+  Crypto Plugin), stage 3 of docs/COMPROMISE_RECOVERY.md, built behind `Recovery.on` and shipped off. Settings ›
+  Security › "Start over with new keys" (lib/ui/start_over_screens.dart) says what it does, makes new recovery words
+  (shown, three checked) and a new password, then lib/account/recovery.dart does the move as resumable steps kept in
+  the keychain: new keys and account made, this device switched to them through the old connection (forward-secrecy
+  and circle keys wiped, the hub device name kept so the relay counts the move as listed), the relay told (`dir move`,
+  `acct-move`), friends told by a `moved` envelope (in the clear), circles told (a member's `was`; an owner hands each
+  circle over with `om` and re-signed grants, then leaves), a phone's paired computers forgotten, My files copied to
+  the new words' drive and removed from the old (lib/account/recovery_world.dart), the old secrets deleted last. A
+  progress page ticks each off; a contested or beaten move asks friends to check in person. Within 24 h of an
+  account-moved line, "This wasn't me" sends the relay `acct-wasnt`. Not done: Files spaces outside circles, Android
+  friends by number, vouch re-asks, friends on builds before stage 1. test/recovery_flow_test.dart,
+  start_over_ui_test.dart, friends_move_test.dart, circles_move_test.dart; 47 phrases in all 28 languages.
 - **Starting over with new keys, the read side** (not yet released, 2026-12-06). Matt: "Start, safety numbers first"
   (through Crypto Plugin), then the stages of docs/COMPROMISE_RECOVERY.md in order; this is stage 1, which every build
   has before anyone can move, and nothing in it makes a move. A move statement (an old identity retired in favour of a
