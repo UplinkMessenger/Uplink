@@ -1301,6 +1301,35 @@ class Friends extends ChangeNotifier {
     return 0;
   }
 
+  /// What the store answers of the conversations it holds (`netHistory`, lib/sms.dart: `{a: address, r: [[words, when,
+  /// 1 where ours, the message's own name or '', when this device kept it], …]}` each), as [FriendsPort.history]
+  /// gives it. A message kept by a build from before has no name, and is taken to have been kept when it was written.
+  static List<Held> heldIn(Iterable<Map> answer) {
+    final all = <Held>[];
+    for (final c in answer) {
+      final address = c['a'];
+      if (address is! String) continue;
+      final rows = <PastRow>[];
+      final ids = <String?>[];
+      final kept = <int>[];
+      for (final r in (c['r'] as List? ?? const [])) {
+        if (r is! List || r.length < 3 || r[0] is! String || r[1] is! num) continue;
+        final at = (r[1] as num).toInt();
+        rows.add((t: r[0] as String, at: at, o: r[2] == 1));
+        ids.add(r.length > 3 && r[3] is String && (r[3] as String).isNotEmpty ? r[3] as String : null);
+        kept.add(r.length > 4 && r[4] is num && (r[4] as num) > 0 ? (r[4] as num).toInt() : at);
+      }
+      all.add((address: address, rows: rows, ids: ids, kept: kept));
+    }
+    return all;
+  }
+
+  /// Messages another device held, as the store takes them (`netHistoryKeep`): `[words, when, 1 where ours]` each,
+  /// with the message's own name after where [ids] has one for it.
+  static List<List<Object>> rowsOf(List<PastRow> rows, List<String?>? ids) => [
+        for (var i = 0; i < rows.length; i++) [rows[i].t, rows[i].at, rows[i].o ? 1 : 0, if (ids != null && i < ids.length && ids[i] != null) ids[i]!],
+      ];
+
   /// The messages in a part of an answer, as [FriendsPort.keepHistory] takes them: [most] at most, each with its own
   /// name where the part says one.
   static ({List<PastRow> rows, List<String?> ids}) _rowsIn(List rows, int most) {
@@ -2402,27 +2431,7 @@ class _AppPort implements FriendsPort {
   bool isMine(Peer peer) => peer.id == Net.instance.id && peer.key != null;
 
   @override
-  Future<List<Held>> history({int? keptSince, int? keptBefore}) async {
-    final all = <Held>[];
-    for (final c in await Sms.instance.netHistory(since: keptSince, before: keptBefore)) {
-      final address = c['a'];
-      if (address is! String) continue;
-      final rows = <PastRow>[];
-      final ids = <String?>[];
-      final kept = <int>[];
-      for (final r in (c['r'] as List? ?? const [])) {
-        if (r is! List || r.length < 3 || r[0] is! String || r[1] is! num) continue;
-        final at = (r[1] as num).toInt();
-        rows.add((t: r[0] as String, at: at, o: r[2] == 1));
-        // Its own name and when it was kept here; a message kept by a build from before has neither, and is taken to
-        // have been kept when it was written.
-        ids.add(r.length > 3 && r[3] is String && (r[3] as String).isNotEmpty ? r[3] as String : null);
-        kept.add(r.length > 4 && r[4] is num && (r[4] as num) > 0 ? (r[4] as num).toInt() : at);
-      }
-      all.add((address: address, rows: rows, ids: ids, kept: kept));
-    }
-    return all;
-  }
+  Future<List<Held>> history({int? keptSince, int? keptBefore}) async => Friends.heldIn(await Sms.instance.netHistory(since: keptSince, before: keptBefore));
 
   @override
   ({String device, String name})? get thisDevice => _own.here;
@@ -2441,9 +2450,7 @@ class _AppPort implements FriendsPort {
   }
 
   @override
-  Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) => Sms.instance.netHistoryKeep(address, [
-        for (var i = 0; i < rows.length; i++) [rows[i].t, rows[i].at, rows[i].o ? 1 : 0, if (ids != null && i < ids.length && ids[i] != null) ids[i]!],
-      ], readAt: readAt);
+  Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) => Sms.instance.netHistoryKeep(address, Friends.rowsOf(rows, ids), readAt: readAt);
 
   @override
   Future<Map<String, int>?> readMarks() => Sms.instance.netReadMarks();
