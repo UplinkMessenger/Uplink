@@ -33,6 +33,13 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.36** (2026-12-07). Matt: "Release it", of the notifications that say who wrote and what. Carries
+  them (92be6a48: a closed Android phone starting the app with no screen to take what the relay held and say it by
+  name, a friend's notification with every unread line, a reply sent from a closed app, and the Mac's own
+  notifications; seen on two emulators, the Mac's compiled and unit-tested and never run), a business that writes by
+  RCS as one conversation under its name (25e4328a; unit-tested, never run on a phone: the phone's Developer log, tag
+  "bridge", says whether a doubled chat came together), and relay 943c366 (d5d722c1: a connection's rooms over the
+  one link it signed in over), already on uplink-main and the 19 regional relays.
 - **Uplink 0.13.35** (2026-12-07). Matt: "Release 0.13.35", of the fix for two stuck notifications on the Mac's dock.
   Carries the dock counting only what the navigation shows, and news that comes by way of Google Messages (or from a
   friend, in Uplink's own chats) bringing an archived conversation back to the list (13c5a4e7; the phone's side
