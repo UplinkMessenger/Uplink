@@ -892,6 +892,12 @@ void main() {
       await startOn(r.url);
       await _until(() => Net.instance.own?.joined ?? false, 'the app never came into the account\'s own room');
       final own = Net.instance.own!;
+      // The relay hands what the room kept as the app signs in, and says when it has all been handed (Buddies waits
+      // for it before asking the account's other devices again).
+      await _until(() => !own.handingOver, 'the room never finished handing over');
+      Net.instance.hub!.redial('the way out changed');
+      await _until(() => own.handingOver, 'signed in again, the room was never said to be handing over');
+      await _until(() => own.joined && !own.handingOver, 'the room never finished handing over again');
       // The account's computer hears it by the room alone, as one on another relay does, and says it is here.
       final desk = await computer(r.url, roomOnly: true);
       await desk.board.send(desk.me, Envelope(kind: OwnRoom.helloKind, body: const {'d': 'desk'}, ack: false), only: const {OwnRoom.liveId});

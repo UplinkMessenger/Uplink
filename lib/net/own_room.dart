@@ -208,7 +208,10 @@ class OwnRoom {
   void _hubChanged() {
     if (hub.state.value != CarrierState.up) {
       _in = false;
+      _handing = false;
     } else {
+      // The relay hands what the room kept as it is signed in to.
+      _handing = true;
       // Signed in. A room the relay refused is one the route no longer joins by itself: asked for again, once the
       // route has said what it says as it signs in.
       scheduleMicrotask(() {
@@ -294,11 +297,20 @@ class OwnRoom {
       try {
         await _handled?.call();
       } catch (_) {
+        _handing = false;
         return;
       }
+      _handing = false;
       if (!_disposed) _write(name, '$at');
     });
   }
+
+  /// Whether the relay is handing this device what the room kept, from its sign-in until the join has been handed
+  /// everything and what came has been handled ([_settledAt]): what the account's devices told each other is not all
+  /// here yet. Lib/friends/buddies.dart waits for it before asking them again what they hold, or it asks with what it
+  /// had before (found in review, 2026-12-07).
+  bool get handingOver => _handing && !_disposed;
+  bool _handing = false;
 
   // --- what comes -----------------------------------------------------------------------------------------------------
 

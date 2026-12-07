@@ -546,6 +546,9 @@ class _Device extends VouchPort implements BuddiesMine {
   final mine = <Envelope>[];
 
   @override
+  bool get handingOver => false;
+
+  @override
   Future<bool> sendMine(Envelope envelope, {bool keep = true}) async {
     mine.add(envelope);
     for (final o in others) {
