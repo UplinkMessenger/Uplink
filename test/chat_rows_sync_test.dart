@@ -131,6 +131,32 @@ void main() {
       expect(c.threadWith('@ben').rows.last.state, 'delivered');
     });
 
+    test('a copy of what another device of the account sent starts as gone, and is handed on from then; one here already stays as it stands', () {
+      final c = device().chats;
+      // Not this device's to send (Friends._mine): never on its way here.
+      final copy = c.textOut('@ben', 'from the phone', at: 1000, mid: 'e1', state: 'sent');
+      final t = c.threadWith('@ben');
+      expect(t.rows.single.state, 'sent');
+      expect(c.history().single.ids, ['e1'], reason: 'kept, and handed to a device catching up, at once');
+      // The friend's app says it has it; the copy comes again: no "delivered" is taken back.
+      c.textState(copy, 'delivered');
+      expect(c.textOut('@ben', 'from the phone', at: 1000, mid: 'e1', state: 'sent'), copy);
+      expect(t.rows.single.state, 'delivered');
+      // One this device is sending itself, whose copy another device passes back meanwhile: still on its way here.
+      final own = c.textOut('@ben', 'from here', at: 2000, mid: 'e2');
+      expect(c.textOut('@ben', 'from here', at: 2000, mid: 'e2', state: 'sent'), own);
+      expect(t.rows.last.state, 'sending');
+      expect(c.history().single.ids, ['e1']);
+      // One kept with no name that never went here, and went from the other device a moment later: gone, and kept
+      // from now.
+      final failed = c.textOut('@amy', 'ok', at: 100000);
+      c.textState(failed, 'failed');
+      expect(c.history().map((h) => h.address), ['@ben']);
+      expect(c.textOut('@amy', 'ok', at: 102000, mid: 'e3', state: 'sent'), failed);
+      expect(c.threadWith('@amy').rows.single.state, 'sent');
+      expect(c.history().map((h) => h.address), ['@ben', '@amy']);
+    });
+
     test('taken back only while it is on its way: a row that was here already stays when what was to be it could not go', () {
       final c = device().chats;
       // Kept by a build from before names, and gone.
@@ -174,21 +200,30 @@ void main() {
       expect(c.textOut('@ben', 'see you at 8', at: 1700000000004, mid: 'e1'), mine);
       expect(c.threadWith('@ben').rows.single.mid, 'e1');
       expect(d.saves(), greaterThan(saved), reason: 'the name is kept');
-      // Theirs, as another device of the account held it: five minutes on (it was news there).
-      expect(c.textIn('@amy', 'ok', 1000 + 5 * minute, mid: 'f1'), (at: 1000, added: false));
-      expect(c.threadWith('@amy').rows.single.mid, 'f1');
+      // Theirs, as another device of the account held it: five minutes on, a millisecond after something this account
+      // said (it was news there, kept just after what had been read: the friend's phone had stamped it earlier).
+      c.textState(c.textOut('@amy', 'are you coming?', at: 1000 + 5 * minute - 1, mid: 'e9'), 'sent');
+      expect(c.textIn('@amy', 'ok', 1000 + 5 * minute, fresh: false, mid: 'f1'), (at: 1000, added: false));
+      expect(c.threadWith('@amy').rows.first.mid, 'f1');
       // Named, it is that message alone: the same words under another name are another message.
       expect(c.textOut('@ben', 'see you at 8', at: 1700000000004, mid: 'e2'), isNot(mine));
       expect(c.textIn('@amy', 'ok', 1000, mid: 'f2').added, isTrue);
     });
 
-    test('only one near enough in time: five seconds for what one wrote, ten minutes for what a friend did', () {
+    test('only one near enough in time: five seconds, and for what a friend wrote ten minutes where the later time is one this app made', () {
       final c = device().chats;
       final first = c.textOut('@ben', 'ok', at: 100000);
       expect(c.textOut('@ben', 'ok', at: 108000, mid: 'e1'), isNot(first), reason: 'eight seconds on: said again');
+      // "yes", and "yes" again five minutes on: two messages. Taken for one, the second was kept by no device that had
+      // the first (Matt, 2026-12-07: "a bunch of the messages are missing").
       c.textIn('@amy', 'yes', 1000);
-      expect(c.textIn('@amy', 'yes', 1000 + 11 * minute, mid: 'f1').added, isTrue);
-      expect(c.threadWith('@amy').rows.map((r) => r.mid), [null, 'f1']);
+      expect(c.textIn('@amy', 'yes', 1000 + 5 * minute, mid: 'f1').added, isTrue);
+      expect(c.textIn('@amy', 'yes', 1000 + 4000, fresh: false, mid: 'f0').added, isFalse, reason: 'four seconds: the one message');
+      expect(c.threadWith('@amy').rows.map((r) => r.mid), ['f0', 'f1']);
+      // Eleven minutes on is another message, even one kept just after what was read.
+      c.textIn('@amy', 'no', 2000, fresh: false);
+      c.textState(c.textOut('@amy', 'right', at: 2000 + 11 * minute - 1, mid: 'e2'), 'sent');
+      expect(c.textIn('@amy', 'no', 2000 + 11 * minute, fresh: false, mid: 'f2').added, isTrue);
     });
 
     test('the nearest in time is the one, and never one said the other way', () {
@@ -341,6 +376,21 @@ void main() {
       expect(c.history(most: 0), isEmpty);
     });
 
+    test('a device catching up is answered with all that was kept in that time; a new device with each conversation\'s newest three hundred', () {
+      final c = device().chats;
+      // A long conversation of short messages, the oldest written kept last (they came late).
+      for (var i = 0; i < 800; i++) {
+        c.textIn('@ben', 'line $i', 1000000 - i * 1000, fresh: false, mid: 'f$i');
+      }
+      expect((c.historyAnswer().single['r'] as List), hasLength(UsernameChats.historyMost));
+      final all = c.historyAnswer(keptSince: 0).single['r'] as List;
+      expect(all, hasLength(800), reason: 'cut at three hundred by when they were written, five hundred were said to be handed over and were not');
+      // Each round of an answer asks for what was kept before the last (Friends._roundOf): none is left out there.
+      final kept = [for (final r in all) (r as List)[4] as int]..sort();
+      expect(c.historyAnswer(keptSince: 0, keptBefore: kept[500]).single['r'] as List, hasLength(500));
+      expect(c.historyAnswer(keptBefore: kept[500]).single['r'] as List, hasLength(500));
+    });
+
     test('only conversations with a friend of the account signed in now, as ever', () {
       final c = device().chats;
       c.textIn('@alice_of_account_a', 'my bank pin is 1234', 1000, mid: 'x1');
@@ -436,17 +486,51 @@ void main() {
       expect(c.keepHistory('@ben', [(t: 'hello', at: 9000000, o: false)], ids: ['f1']), 0);
     });
 
-    test('what a friend wrote, held eight seconds or five minutes apart, is one message; eleven minutes apart, two', () {
-      for (final apart in [8000, 5 * minute, -5 * minute]) {
+    test('what a friend wrote, held apart by two devices, is one message where the later time is one this app made, and two where it is not', () {
+      // News is kept just after what has been read, where the friend's phone stamped it earlier: a millisecond after
+      // another message of the conversation. The other device holds it eight seconds or five minutes before that.
+      for (final apart in [8000, 5 * minute]) {
+        // Here as the friend stamped it; handed over as the other device kept it, with what it was kept after.
         final c = device().chats;
         c.keepHistory('@ben', [(t: 'are you there?', at: 100 * minute, o: false)]);
-        expect(c.keepHistory('@ben', [(t: 'are you there?', at: 100 * minute + apart, o: false)], ids: ['f1']), 0, reason: '$apart ms apart');
-        expect(c.keepHistory('@ben', [(t: 'are you there?', at: 100 * minute + apart, o: false)]), 0, reason: '$apart ms apart, from a build that says no names');
-        expect(c.threadWith('@ben').rows.single.mid, 'f1');
+        final later = <PastRow>[(t: 'I am out', at: 100 * minute + apart - 1, o: true), (t: 'are you there?', at: 100 * minute + apart, o: false)];
+        expect(c.keepHistory('@ben', later, ids: ['e1', 'f1']), 1, reason: '$apart ms apart: only what was said meanwhile is new');
+        expect(c.keepHistory('@ben', later), 0, reason: '$apart ms apart, from a build that says no names');
+        expect(c.threadWith('@ben').rows.map((r) => (r.body, r.mid)), [('are you there?', 'f1'), ('I am out', 'e1')]);
+        // And the other way: here just after what was read, handed over as the friend stamped it.
+        final d = device().chats;
+        d.keepHistory('@ben', later);
+        expect(d.keepHistory('@ben', [(t: 'are you there?', at: 100 * minute, o: false)], ids: ['f1']), 0, reason: '$apart ms apart, the later one here');
+        expect(d.threadWith('@ben').rows.map((r) => r.mid), [null, 'f1']);
       }
+      // "ok", and "ok" again five minutes on, with nothing to say either time was made here: two messages. A device
+      // that had the first and was handed the second alone kept nothing, and the second was on one device for good.
       final c = device().chats;
-      c.keepHistory('@ben', [(t: 'are you there?', at: 100 * minute, o: false)]);
-      expect(c.keepHistory('@ben', [(t: 'are you there?', at: 111 * minute, o: false)]), 1);
+      c.keepHistory('@ben', [(t: 'ok', at: 100 * minute, o: false)]);
+      expect(c.keepHistory('@ben', [(t: 'ok', at: 105 * minute, o: false)], ids: ['f2']), 1);
+      expect(c.keepHistory('@ben', [(t: 'ok', at: 110 * minute, o: false)]), 1, reason: 'from a build that says no names, too');
+      // Eleven minutes apart is two, whatever the later time is.
+      expect(c.keepHistory('@ben', [(t: 'I am out', at: 121 * minute - 1, o: true), (t: 'ok', at: 121 * minute, o: false)]), 2);
+      expect(c.threadWith('@ben').rows.where((r) => r.body == 'ok'), hasLength(4));
+    });
+
+    test('one cut short, handed back to the device that holds the whole of it, is kept no second time', () {
+      final c = device().chats;
+      c.textState(c.textOut('@ben', 'A very long message, and all the rest of it', at: 2000, mid: 'e1'), 'sent');
+      c.textIn('@ben', 'Their very long answer, to the end', 3000, mid: 'f1');
+      const cut = 'A very long message${Friends.cutNote}', theirs = 'Their very long${Friends.cutNote}';
+      // By the device it was handed to, which keeps it under no name, as by a build from before names.
+      expect(c.keepHistory('@ben', [(t: cut, at: 2000, o: true), (t: theirs, at: 3000, o: false)]), 0);
+      expect(c.threadWith('@ben').rows.map((r) => r.mid), ['e1', 'f1']);
+      // Cut somewhere else, the same. Said the other way, or at another time, it is another message.
+      expect(c.keepHistory('@ben', [(t: 'A very${Friends.cutNote}', at: 2000, o: true)]), 0);
+      expect(c.keepHistory('@ben', [(t: cut, at: 2000, o: false)]), 1);
+      expect(c.keepHistory('@ben', [(t: cut, at: 60000, o: true)]), 1);
+      expect(c.threadWith('@ben').rows, hasLength(4));
+      // Where what is here is itself the shorter cut, the longer one handed over is that message still.
+      final d = device().chats;
+      expect(d.keepHistory('@amy', [(t: 'A very${Friends.cutNote}', at: 2000, o: true)]), 1);
+      expect(d.keepHistory('@amy', [(t: cut, at: 2000, o: true)]), 0);
     });
 
     test('what one wrote, eight seconds apart, is said twice', () {
@@ -690,6 +774,12 @@ void main() {
       await Sms.instance.netTextDrop(await Sms.instance.netTextOut('@bee', 'ping', at: 10000, mid: 'e1'));
       await Sms.instance.netTextDrop(await Sms.instance.netTextOut('@bee', 'never left', at: 30000, mid: 'e2'));
       expect(c.chats.threadWith('@bee').rows.map((r) => (r.body, r.state)), [('ping', 'delivered'), ('pong', 'received'), ('no name', 'received')]);
+      // A copy of what another device of the account sent starts as gone (`state`); here already, it stays as it is.
+      final copy = await Sms.instance.netTextOut('@bee', 'from the phone', at: 40000, mid: 'e3', state: 'sent');
+      expect(c.chats.threadWith('@bee').rows.last.state, 'sent');
+      await Sms.instance.netTextState(copy, 'delivered');
+      expect(await Sms.instance.netTextOut('@bee', 'from the phone', at: 40000, mid: 'e3', state: 'sent'), copy);
+      expect(c.chats.threadWith('@bee').rows.last.state, 'delivered');
     });
 
     test('netHistory answers five to a row, all of it or since and before as it is asked', () async {
@@ -783,6 +873,9 @@ void main() {
         },
       ]);
       expect(await calls.invokeMethod('netHistoryKeep', {'address': '@bee', 'rows': [['are you up', 99000, 0, 'f1'], ['older', 100, 0, 'f0']]}), 1);
+      // A copy of what the account's computer sent starts as gone.
+      await calls.invokeMethod<int>('netTextOut', {'address': '@bee', 'body': 'from the computer', 'at': 9700, 'mid': 'e2', 'state': 'sent'});
+      expect(calls.chats.threadWith('@bee').rows.where((r) => r.mid == 'e2').single.state, 'sent');
       expect(phone.asked, isNot(anyOf(contains('netTextIn'), contains('netTextOut'), contains('netHistory'), contains('netHistoryKeep'))));
       await calls.invokeMethod('netTextIn', {'address': '+15551234567', 'body': 'a text', 'at': 1, 'mid': 'x'});
       expect(phone.asked, contains('netTextIn'));

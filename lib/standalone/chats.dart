@@ -2,6 +2,7 @@ import '../dm_reply.dart';
 import '../l10n/words.dart';
 import '../notes_to_self.dart';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../friends/buddies.dart';
@@ -303,24 +304,45 @@ class UsernameChats {
   ///
   /// It is the row kept under that name, whatever it says and whenever: another device may hold the message at another
   /// moment, or cut short. Else it is a row kept with no name (by a build from before names, or handed over by one)
-  /// that says the same, the same way, near enough in time ([sameMessageWithin] for ours, [sameIncomingWithin] for
-  /// theirs; the nearest of those): that row takes the name, and is kept with it. A row under another name is never
-  /// it, and neither is a line about a call.
-  ChatRow? _held(ChatThread t, String mid, String body, int at, {required bool out}) {
-    final within = out ? sameMessageWithin : sameIncomingWithin;
+  /// that says the same, the same way, near enough in time ([_sameMoment]; the nearest of those): that row takes the
+  /// name, and is kept with it. A row under another name is never it, and neither is a line about a call.
+  ///
+  /// [state], where the message is not this device's to send (a copy of what another device of the account sent,
+  /// Friends._mine): what one of ours that never went becomes, in place of being on its way again.
+  ChatRow? _held(ChatThread t, String mid, String body, int at, {required bool out, String? state}) {
     ChatRow? near;
+    Set<int>? times;
     for (final r in t.rows) {
       if (r.mid == mid) return r;
-      if (r.mid != null || r.notice != null || r.out != out || r.body != body || (r.at - at).abs() > within) continue;
+      if (r.mid != null || r.notice != null || r.out != out || r.body != body) continue;
+      if (!_sameMoment(r.at, at, out: out, times: () => times ??= {for (final x in t.rows) x.at})) continue;
       if (near == null || (r.at - at).abs() < (near.at - at).abs()) near = r;
     }
     if (near == null) return null;
     near.mid = mid;
     // One of ours that never went is on its way again as this message: what becomes of it is said next ([textState]),
-    // or it is taken back ([dropRow]).
-    if (out && near.state == 'failed') near.state = 'sending';
+    // or it is taken back ([dropRow]). Or it went from another device of the account, and is kept from now.
+    if (out && near.state == 'failed') {
+      near.state = state ?? 'sending';
+      if (near._handed) near.kept = _keptNow();
+    }
     save();
     return near;
+  }
+
+  /// Whether two rows that say the same, the same way, at [a] and at [b] can be one message, where no name tells:
+  /// within [sameMessageWithin] of each other. For what a friend wrote, within [sameIncomingWithin] too, where the
+  /// later of the two is a time this app made: just after what had been read ([_newsAt]), which is a millisecond after
+  /// another row of the conversation ([times]: when each row here, and each handed over with it, was written).
+  ///
+  /// Two devices hold one message from a friend at two moments only that way: the friend's app stamps it, and the
+  /// device it comes to keeps it later where it has read past that stamp already. Without that sign, two that say the
+  /// same minutes apart are two messages ("ok", and "ok" again): taken for one, the second was handed to a device that
+  /// had the first and was kept by nobody.
+  static bool _sameMoment(int a, int b, {required bool out, required Set<int> Function() times}) {
+    final apart = (a - b).abs();
+    if (apart <= sameMessageWithin) return true;
+    return !out && apart <= sameIncomingWithin && times().contains(max(a, b) - 1);
   }
 
   /// What friends write, kept here as [Friends] sends and receives it.
@@ -330,17 +352,21 @@ class UsernameChats {
   /// already ([_held]) is kept once: the row it has is the answer and nothing is added, so its copy coming again, or
   /// after a catching up has handed it over, keeps nothing twice (Matt, 2026-12-07: "the sidebar of chats don't match
   /// up 1 to 1"). With no name (said by a build from before), kept as it always was.
-  int textOut(String address, String body, {int? at, String? mid}) {
+  ///
+  /// [state]: where a row newly kept starts, in place of on its way: 'sent' for a copy of what another device of the
+  /// account sent, which is not this device's to send (Friends._mine). One kept already stays as it stands: a copy
+  /// that comes again takes no "delivered" back, and says nothing of one this device is still sending itself.
+  int textOut(String address, String body, {int? at, String? mid, String? state}) {
     final t = threadWith(address);
     final name = mid == null || mid.isEmpty ? null : mid;
-    final had = name == null ? null : _held(t, name, body, at ?? DateTime.now().millisecondsSinceEpoch, out: true);
+    final had = name == null ? null : _held(t, name, body, at ?? DateTime.now().millisecondsSinceEpoch, out: true, state: state);
     if (had != null) {
       // Answered all the same: what came before the answer has been read, however the answer came to be here (handed
       // over as a past message, it read nothing).
       if (had.out && t.readTo(had.at)) _changed(t.id);
       return had.id;
     }
-    final row = ChatRow(id: _nextRow++, body: body, at: at ?? DateTime.now().millisecondsSinceEpoch, out: true, state: 'sending', mid: name, kept: _keptNow());
+    final row = ChatRow(id: _nextRow++, body: body, at: at ?? DateTime.now().millisecondsSinceEpoch, out: true, state: state ?? 'sending', mid: name, kept: _keptNow());
     final before = at == null ? -1 : t.rows.indexWhere((r) => r.at > at);
     if (before < 0) {
       t.rows.add(row);
@@ -490,9 +516,13 @@ class UsernameChats {
   /// switch to desktop a bunch of the messages are missing"). The [most] are counted after that: the newest written
   /// of what was kept in that time, so what came late is not crowded out by a conversation's newest messages kept
   /// long before.
-  List<({String address, List<PastRow> rows, List<String?> ids, List<int> kept})> history({int most = 300, int? keptSince, int? keptBefore}) {
+  ///
+  /// [most] null: all of it. A device catching up is answered so ([historyAnswer]): its answer is cut into rounds by
+  /// when each message was kept (Friends._roundOf), each round saying how far back it reaches. Cut here by when they
+  /// were written, a round would say it reached past messages it never held, and those were handed to nobody.
+  List<({String address, List<PastRow> rows, List<String?> ids, List<int> kept})> history({int? most = historyMost, int? keptSince, int? keptBefore}) {
     final out = <({String address, List<PastRow> rows, List<String?> ids, List<int> kept})>[];
-    if (most <= 0) return out;
+    if (most != null && most <= 0) return out;
     for (final t in threads.values) {
       if (!isUsername(t.address) || (buddyAt(t.address) == null && !_notesHere(t.address))) continue;
       var held = [
@@ -500,7 +530,7 @@ class UsernameChats {
           if (r._handed && (keptSince == null || r._keptAt >= keptSince) && (keptBefore == null || r._keptAt < keptBefore)) r,
       ];
       if (held.isEmpty) continue;
-      if (held.length > most) held = held.sublist(held.length - most);
+      if (most != null && held.length > most) held = held.sublist(held.length - most);
       out.add((
         address: t.address,
         rows: [for (final r in held) (t: r.body, at: r.at, o: r.out)],
@@ -513,9 +543,10 @@ class UsernameChats {
 
   /// [history] as the `netHistory` call answers it (lib/sms.dart): `{a: address, r: rows}` for each conversation, a
   /// row `[words, when, 1 where ours, the message's own name or '', when this device kept it]`. What [pastRows] and
-  /// [pastIds] read back.
+  /// [pastIds] read back. With neither time (a new device's history), each conversation's newest [historyMost]; with
+  /// either (a device catching up), everything kept in that time.
   List<Map<String, Object?>> historyAnswer({int? keptSince, int? keptBefore}) => [
-        for (final c in history(keptSince: keptSince, keptBefore: keptBefore))
+        for (final c in history(most: keptSince == null && keptBefore == null ? historyMost : null, keptSince: keptSince, keptBefore: keptBefore))
           {
             'a': c.address,
             'r': [
@@ -547,17 +578,30 @@ class UsernameChats {
   /// device from before GMFB-53's fix was a moment before its copy's envelope.
   static const sameMessageWithin = 5000;
 
-  /// The same for what a friend wrote, where one of the two rows has no name to tell by: ten minutes. What has just
-  /// come is kept just after what the account has read, where the friend's clock says it is older ([_newsAt]), and
-  /// that is the time on the device it came to alone: another device holds the same message at the friend's stamp, or
-  /// just after its own mark. With five seconds, as it was, a message two devices held further apart than that was
-  /// kept twice by whichever was handed the other's.
+  /// How far apart two devices can hold one message a friend wrote: ten minutes, and only where the later of the two
+  /// times is one this app made ([_sameMoment]). What has just come is kept just after what the account has read,
+  /// where the friend's stamp says it is older ([_newsAt]: their clock runs behind, or it was a while on its way and
+  /// something was said here meanwhile), and that is the time on the device it came to alone: another device holds the
+  /// same message at the friend's stamp, or just after its own mark. With five seconds, as it was, such a message was
+  /// kept twice by whichever device was handed the other's.
   static const sameIncomingWithin = 10 * 60 * 1000;
+
+  /// The most messages of one conversation handed to a new device, and taken from one handover at a time.
+  static const historyMost = Friends.historyMost;
 
   /// Whether [words] are a message cut short to fit a part of a handover (Friends.cutNote). It is kept, as the most
   /// this device has of the message, but under no name: named, it would be the message, and the whole of it would be
   /// passed over as here already when its copy came, where it has always been kept.
   static bool _cutShort(String words) => words.endsWith(Friends.cutNote);
+
+  /// Whether [cut], a message cut short ([_cutShort]), is as much of [words] as fitted: [words] is the whole of it,
+  /// or the same message cut somewhere else. A device hands on what it was handed, so the device that holds a long
+  /// message whole is handed it back cut short by the one it gave it to, and kept that beside the message itself.
+  static bool _cutOf(String cut, String words) {
+    String start(String w) => _cutShort(w) ? w.substring(0, w.length - Friends.cutNote.length) : w;
+    final a = start(cut), b = start(words);
+    return a.isNotEmpty && b.isNotEmpty && (b.startsWith(a) || (_cutShort(words) && a.startsWith(b)));
+  }
 
   /// Messages of the conversation with [address] that another device of the account holds (its [history]), kept here
   /// in their places by when they were written, each once, so two devices answering, or a copy that came live
@@ -567,12 +611,12 @@ class UsernameChats {
   ///
   /// [ids]: each message's own name, in step with [rows]; null where the device that hands them over said none
   /// ([pastIds]). A message is here already where a row is kept under its name, whenever and however the two devices
-  /// hold it. Or where the nearest row in time that says the same, the same way, is near enough ([sameMessageWithin]
-  /// for ours, [sameIncomingWithin] for theirs), is not what an earlier one of [rows] was, and the two are not each
-  /// under a name of their own: that is the message, and where it had no name it takes the one it is handed over
-  /// with. Anything else is new, kept under its name, and stands for itself alone, so two that say the same in one
-  /// handover are two messages, and the same handover kept again keeps nothing. One cut short to fit its part is kept
-  /// under no name ([_cutShort]).
+  /// hold it. Or where the nearest row in time that says the same, the same way, is near enough ([_sameMoment]), is
+  /// not what an earlier one of [rows] was, and the two are not each under a name of their own: that is the message,
+  /// and where it had no name it takes the one it is handed over with. Anything else is new, kept under its name, and
+  /// stands for itself alone, so two that say the same in one handover are two messages, and the same handover kept
+  /// again keeps nothing. One cut short to fit its part is kept under no name ([_cutShort]), and not at all where the
+  /// message it is cut from is here ([_cutOf]).
   ///
   /// By words and times alone, as it was, a message two devices held more than five seconds apart was kept twice,
   /// and "ok" said twice in five seconds was kept once (Matt, 2026-12-07: "a bunch of the messages are missing and the
@@ -583,7 +627,7 @@ class UsernameChats {
   /// friend is unread where it is newer than the mark: a message that came while this device was closed and has been
   /// read nowhere is unread here too, where it used to arrive read. From a build that says none, nothing is made
   /// unread, as before.
-  int keepHistory(String address, List<PastRow> rows, {int most = 300, int? readAt, List<String?>? ids}) {
+  int keepHistory(String address, List<PastRow> rows, {int most = historyMost, int? readAt, List<String?>? ids}) {
     if (!isUsername(address) || (buddyAt(address) == null && !_notesHere(address))) return 0;
     if (rows.isEmpty) {
       if (readAt != null) readUpTo(address, readAt);
@@ -604,6 +648,10 @@ class UsernameChats {
     final taken = Set<ChatRow>.identity();
     final fresh = <ChatRow>[];
     var renamed = false;
+    // When each row here, and each handed over, was written: a time a millisecond after one of them is a time this
+    // app made ([_sameMoment]).
+    Set<int>? written;
+    Set<int> times() => written ??= {for (final r in t.rows) r.at, for (var i = 0; i < rows.length && i < most; i++) rows[i].at};
     for (var i = 0; i < rows.length && i < most; i++) {
       final p = rows[i];
       if (p.t.isEmpty) continue;
@@ -615,11 +663,22 @@ class UsernameChats {
         continue;
       }
       final like = alike.putIfAbsent('${p.o ? 1 : 0}${p.t}', () => []);
-      final within = p.o ? sameMessageWithin : sameIncomingWithin;
       ChatRow? near;
       for (final r in like) {
-        if ((id != null && r.mid != null) || (r.at - p.at).abs() > within || taken.contains(r)) continue;
+        if ((id != null && r.mid != null) || taken.contains(r) || !_sameMoment(r.at, p.at, out: p.o, times: times)) continue;
         if (near == null || (r.at - p.at).abs() < (near.at - p.at).abs()) near = r;
+      }
+      // Cut short, and the message it is cut from is here (whole, or cut elsewhere): this device's own, handed back
+      // by the device it was handed to. Looked for among every row: a message that long is rare.
+      if (near == null && _cutShort(p.t)) {
+        for (final r in t.rows) {
+          if (r.notice != null || r.out != p.o || taken.contains(r) || !_cutOf(p.t, r.body) || !_sameMoment(r.at, p.at, out: p.o, times: times)) continue;
+          if (near == null || (r.at - p.at).abs() < (near.at - p.at).abs()) near = r;
+        }
+        if (near != null) {
+          taken.add(near);
+          continue;
+        }
       }
       if (near != null) {
         taken.add(near);

@@ -141,7 +141,7 @@ abstract class UsernameOverlay implements SmsCalls {
       // What friends write: each under its own name where one is said (`mid`), so one that is here already is kept
       // once (UsernameChats.textOut).
       case 'netTextOut' when _isName(a['address']):
-        return chats.textOut(a['address'] as String, '${a['body']}', at: (a['at'] as num?)?.toInt(), mid: a['mid'] as String?);
+        return chats.textOut(a['address'] as String, '${a['body']}', at: (a['at'] as num?)?.toInt(), mid: a['mid'] as String?, state: a['state'] as String?);
       case 'callNote' when _isName(a['address']):
         chats.callNote(a['address'] as String, '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, out: a['out'] == true);
         return null;

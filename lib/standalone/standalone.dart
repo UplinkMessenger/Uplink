@@ -268,9 +268,10 @@ class StandaloneCalls implements SmsCalls {
         return null;
 
       // What friends write, kept here ([Friends] by the routes): each under its own name where one is said (`mid`), so
-      // one that is here already is kept once, and what came says when it is kept at (UsernameChats.textIn).
+      // one that is here already is kept once, and what came says when it is kept at (UsernameChats.textIn). `state`:
+      // where a copy of what another device of the account sent starts (UsernameChats.textOut).
       case 'netTextOut':
-        return chats.textOut('${a['address']}', '${a['body']}', at: (a['at'] as num?)?.toInt(), mid: a['mid'] as String?);
+        return chats.textOut('${a['address']}', '${a['body']}', at: (a['at'] as num?)?.toInt(), mid: a['mid'] as String?, state: a['state'] as String?);
       case 'netTextState':
         chats.textState((a['id'] as num).toInt(), '${a['state']}');
         return null;

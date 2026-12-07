@@ -1702,10 +1702,20 @@ class Friends extends ChangeNotifier {
     final past = _rowsIn(rows, room);
     if (past.rows.isEmpty) return;
     a.rows[address] = (a.rows[address] ?? 0) + past.rows.length;
-    final keeping = _port.keepHistory(address, past.rows, readAt: _readAtOf(b), ids: past.ids).then<void>((_) {}, onError: (_) {});
+    final keeping = _keepPast(address, past.rows, past.ids, _readAtOf(b)).then<void>((_) {}, onError: (_) {});
     a.keeping.add(keeping);
     await keeping;
     a.keeping.remove(keeping);
+  }
+
+  /// Keeps the messages of one part of an answer, [historyMost] at a time: a device keeps no more than that of one
+  /// handover ([FriendsPort.keepHistory]), and a build from before cuts its parts by their size alone, so a
+  /// conversation of short messages comes a thousand to a part, of which all but the oldest three hundred were dropped.
+  Future<void> _keepPast(String address, List<PastRow> rows, List<String?> ids, int? readAt) async {
+    for (var i = 0; i < rows.length; i += historyMost) {
+      final to = min(i + historyMost, rows.length);
+      await _port.keepHistory(address, rows.sublist(i, to), readAt: readAt, ids: ids.sublist(i, to));
+    }
   }
 
   /// The device [who] says the round [round] of its answer to [a] has ended. Where every part it counts has come (and
