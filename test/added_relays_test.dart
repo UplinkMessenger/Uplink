@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/added_relays.dart';
+import 'package:ghost_messaging/net/circle_relay_places.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
@@ -132,16 +133,32 @@ void main() {
     Future<({int ms, Map<String, Object?>? mesh})?> ask(OfficialRelay r) async => (ms: 30, mesh: null);
     final official = OfficialRelays(ask: ask);
     await tester.runAsync(official.refresh);
+    // A circle's relay, hosted at home and reached through its official relay, says Charlotte; another says nothing.
+    const charlotte = RelayPlace(city: 'Charlotte', lat: 35.2271, lon: -80.8431);
+    final circles = CircleRelayPlaces(
+      relays: () => [
+        (name: 'c' * 32, addr: 'ghost-relay://${'c' * 32}?via=wss%3A%2F%2Fdeepspaceshipping.co%2Fhub', circle: 'Deep Space Shipping Co'),
+        (name: 'd' * 32, addr: 'ghost-relay://${'d' * 32}?via=wss%3A%2F%2Fdeepspaceshipping.co%2Fhub', circle: 'Book club'),
+      ],
+      check: (a) async => RelayCheck.answered(const Duration(milliseconds: 80), hosted: true, place: a.contains('c' * 32) ? charlotte : null),
+    );
+    await tester.runAsync(circles.refresh);
+    expect(circles.placed.map((p) => [p.circle, p.place.city, p.ms]), [['Deep Space Shipping Co', 'Charlotte', 80]]);
     final picked = <String>[];
     Widget map() => Padding(
           padding: const EdgeInsets.all(16),
-          child: Align(alignment: Alignment.topCenter, child: RelayWeb(relays: official, added: added, onPickAdded: picked.add)),
+          child: Align(alignment: Alignment.topCenter, child: RelayWeb(relays: official, added: added, onPickAdded: picked.add, circles: circles)),
         );
     for (final dark in [false, true]) {
       await h.shoot(tester, map(), 'relay-web-added', size: const Size(720, 500), dark: dark, dir: '../build/relays');
       expect(find.byKey(const ValueKey('relay-web-added-wss://ice.example.com/hub')), findsOneWidget);
       expect(find.byKey(const ValueKey('relay-web-added-wss://nowhere.example.com/hub')), findsNothing);
       expect(find.text('Reykjavík'), findsOneWidget);
+      // Among New Jersey's and Mexico City's names there is no room for its own: the diamond, read with its name.
+      expect(find.byKey(ValueKey('relay-web-added-circle-${'c' * 32}')), findsOneWidget);
+      expect(find.text('Charlotte'), findsNothing);
+      expect(find.byKey(ValueKey('relay-web-added-circle-${'d' * 32}')), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Charlotte, 80 ms, Deep Space Shipping Co')), findsOneWidget);
       final mark = tester.getRect(find.byKey(const ValueKey('relay-web-added-mark-wss://ice.example.com/hub')));
       final box = tester.getRect(find.byType(RelayWeb));
       expect(box.contains(mark.center), isTrue);
@@ -152,6 +169,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('relay-web-added-wss://ice.example.com/hub')));
     await tester.pump();
     expect(picked, ['wss://ice.example.com/hub']);
+    await tester.tap(find.byKey(ValueKey('relay-web-added-circle-${'c' * 32}')), warnIfMissed: false);
+    await tester.pump();
+    expect(picked, ['wss://ice.example.com/hub'], reason: 'a circle\'s relay is only shown: the app goes onto it only by falling back');
     await tester.pumpWidget(const SizedBox());
   });
 }

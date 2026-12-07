@@ -9,6 +9,8 @@
 /// Relays added by hand (Settings › Routes › Relay server › Your relays) are on it too where they say where they are
 /// (relay/lib/place.dart; Matt, 2026-12-07: "Add our custom relays to the relay map but show them up as a different icon
 /// than a dot"): each a diamond, not a dot, in the colour of how it answers, ringed while in use, pressed to move to it.
+/// So are the relays the person's circles have taken in (lib/net/circle_relay_places.dart), named by their circle and not
+/// pressed: the app goes onto those only by falling back (lib/net/circle_fallback.dart).
 library;
 
 import 'dart:async';
@@ -21,6 +23,7 @@ import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../net/added_relays.dart';
+import '../net/circle_relay_places.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart';
 import '../net/relay_choice.dart' show RelayPlace, tidyRelayAddress;
@@ -47,13 +50,13 @@ const _nameLeft = {'lhr', 'icn', 'scl'};
 const _nameRight = {'ewr', 'waw'};
 
 class RelayWeb extends StatelessWidget {
-  const RelayWeb({super.key, this.relays, this.net, this.onPick, this.trueShape = false, this.added, this.onPickAdded}) : _small = false;
+  const RelayWeb({super.key, this.relays, this.net, this.onPick, this.trueShape = false, this.added, this.onPickAdded, this.circles}) : _small = false;
 
   /// The map behind the summary at the top of Settings › Routes (Matt, 2026-12-06: "show the relay map over a SVG of
   /// the world map and show it on the main routes page at the top"): as large as the space it is given allows, to the
   /// end of it (the right, mirrored the left), each relay a dot with no name, only the links of the one in use, no
   /// grid and nothing to press, so what is drawn over it reads as before.
-  const RelayWeb.behind({super.key, this.relays, this.net, this.added}) : _small = true, onPick = null, trueShape = true, onPickAdded = null;
+  const RelayWeb.behind({super.key, this.relays, this.net, this.added, this.circles}) : _small = true, onPick = null, trueShape = true, onPickAdded = null;
 
   final OfficialRelays? relays;
   final Net? net;
@@ -68,6 +71,9 @@ class RelayWeb extends StatelessWidget {
   /// What pressing one of them does, as [onPick]; [useAddedRelay] here where null.
   final void Function(String url)? onPickAdded;
 
+  /// The relays the person's circles have taken in; the app's own where null.
+  final CircleRelayPlaces? circles;
+
   /// The world's own proportions however narrow the space (the title bar's popunder); otherwise taller where under 520.
   final bool trueShape;
   final bool _small;
@@ -79,11 +85,13 @@ class RelayWeb extends StatelessWidget {
     final rs = relays ?? OfficialRelays.instance;
     final n = net ?? Net.instance;
     final mine = added ?? AddedRelays.instance;
+    final theirs = circles ?? CircleRelayPlaces.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([rs, n, mine]),
+      listenable: Listenable.merge([rs, n, mine, theirs]),
       builder: (context, _) {
         final here = officialRelayAt(n.hubUrl);
         final placed = mine.placed;
+        final circled = theirs.placed;
         final hub = tidyRelayAddress(n.hubUrl) ?? n.hubUrl;
         final links = rs.links;
         final up = links.where((l) => l.up).length;
@@ -132,9 +140,13 @@ class RelayWeb extends StatelessWidget {
                         // The relays added by hand that say where they are: diamonds, over Uplink's own.
                         ...() {
                           final taken = [for (final r in officialRelays) Rect.fromCenter(center: of(r), width: 12, height: 12)];
+                          // Clear of Uplink's relays' names as well as their dots.
+                          if (!_small) _named(context, of, here, rs, rects: taken);
                           return [
                             for (final a in placed)
                               _diamond(context, a.url, a.place, at(a.place.lon, a.place.lat), addedStatus(mine.statusOf(a.url)), a.url == hub, n, taken: taken),
+                            for (final c in circled)
+                              _diamond(context, 'circle-${c.name}', c.place, at(c.place.lon, c.place.lat), RelayStatus(up: c.up, ms: c.ms, at: c.at), false, n, taken: taken, circle: c.circle),
                           ];
                         }(),
                       ],
@@ -199,7 +211,7 @@ class RelayWeb extends StatelessWidget {
   /// it would cover a name already placed or another relay's dot, the one in use placed first. In Europe on a phone
   /// six relays sit within a finger's width; those left unnamed keep their dot, are pressed as before and are read by
   /// a screen reader with their names.
-  Set<String> _named(BuildContext context, Offset Function(OfficialRelay) of, OfficialRelay? here, OfficialRelays rs) {
+  Set<String> _named(BuildContext context, Offset Function(OfficialRelay) of, OfficialRelay? here, OfficialRelays rs, {List<Rect>? rects}) {
     final t = context.tokens;
     final scaler = MediaQuery.textScalerOf(context);
     double widthOf(String s, TextStyle style) =>
@@ -236,6 +248,7 @@ class RelayWeb extends StatelessWidget {
       placed.add(rect);
       named.add(r.code);
     }
+    rects?.addAll(placed);
     return named;
   }
 
@@ -350,7 +363,7 @@ class RelayWeb extends StatelessWidget {
 /// under it where they cover no relay and no other added relay's (each placed name is added to [taken]). On the small
 /// map behind Routes, the diamond alone.
 extension on RelayWeb {
-  Widget _diamond(BuildContext context, String url, RelayPlace place, Offset at, RelayStatus? s, bool inUse, Net n, {required List<Rect> taken}) {
+  Widget _diamond(BuildContext context, String url, RelayPlace place, Offset at, RelayStatus? s, bool inUse, Net n, {required List<Rect> taken, String? circle}) {
     final t = context.tokens;
     final hue = relayHue(t, s);
     final side = _small ? (inUse ? 9.0 : 7.0) : (inUse ? 12.0 : 9.0);
@@ -384,7 +397,7 @@ extension on RelayWeb {
     final spot = spots.where((r) => !taken.any(r.deflate(2).overlaps)).firstOrNull;
     taken.add(Rect.fromCenter(center: at, width: box, height: box));
     if (spot != null) taken.add(spot);
-    final label = '${place.city}, ${pingWords(s)}${inUse ? ', ${'in use'.t}' : ''}';
+    final label = '${place.city}, ${pingWords(s)}${inUse ? ', ${'in use'.t}' : ''}${circle != null ? ', ${'{host}\'s relay'.tf({'host': circle})}' : ''}';
     void pick() => onPickAdded != null ? onPickAdded!(url) : unawaited(useAddedRelay(context, url, net: n));
     final left = spot == null || spot.center.dx == at.dx ? TextAlign.center : (spot.center.dx > at.dx ? TextAlign.left : TextAlign.right);
     return Positioned.fill(
@@ -409,7 +422,7 @@ extension on RelayWeb {
           child: GlacierPressable(
             key: ValueKey('relay-web-added-$url'),
             semanticLabel: label,
-            onPressed: inUse ? null : pick,
+            onPressed: inUse || circle != null ? null : pick,
             builder: (context, press) => Center(child: mark(press.hovered)),
           ),
         ),
