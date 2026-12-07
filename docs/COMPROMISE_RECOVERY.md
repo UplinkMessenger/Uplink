@@ -6,7 +6,7 @@ ghost device visible. Item C, the full recovery, "gets designed separately". Thi
 does when they think a device of theirs was copied, what changes for them, their friends, their circles, the relay and
 their files, how a thief who races them is handled, what older builds see, and how it ships. Stage 0 (safety numbers)
 and stage 1 (the read side) are built, stage 2 (the relay) is on every official relay, and stage 3 (the write side) is
-built behind `Recovery.on`, off; see "What stage 1 built" and after at the end.
+built; `Recovery.on` turned on for everyone 2026-12-07 (stage 4); see "What stage 1 built" and after at the end.
 
 Code it touches: `lib/account/account.dart` (words, identity, the account's list), `lib/account/handover.dart` (a new
 device signed in by QR), `lib/friends/handover.dart` and `lib/desktop/link/` (the paired computer),
@@ -382,7 +382,7 @@ All of these are new phrases in all 28 languages, counted per the l10n test (and
 | 1 | **Read side**: every build verifies move statements, takes the first seen, folds old into new for friends, circles and own devices, shows the lines, contests; owner and admin devices ban and re-admit; `owner-move` judged. Nothing makes a move | with stage 0 or the release after |
 | 2 | **Relay**: `moves.json`, refusing and closing the old id, `moved` to senders, username and kept things moved, `acct-move` and the tombstone, the window and "This wasn't me", federation by home record. Deployed to the box and every official relay | 2 to 4 weeks after stage 1, once most active builds have it (PostHog's version counts) |
 | 3 | **Write side** behind a switch (`Recovery.on`, off as `CircleKeys.renews` shipped): the flow, the drive copy, re-pairing, re-addressing local history. **Built 2026-12-07**, off | after stage 2 is on every official relay |
-| 4 | The switch on for Matt's own test accounts, then for everyone; the site's table row and docs/FORWARD_SECRECY.md updated ("Only a new identity shuts such a device out" now has a way) | after stage 3 has run on test accounts end to end |
+| 4 | The switch on for Matt's own test accounts, then for everyone. **On for everyone 2026-12-07** (Matt chose it over test accounts first, before an end-to-end run on real accounts); the site's table row and docs/FORWARD_SECRECY.md updated ("Only a new identity shuts such a device out" now has a way) | after stage 3 has run on test accounts end to end |
 
 The read side costs nothing until someone moves, so it can ship early and wait.
 

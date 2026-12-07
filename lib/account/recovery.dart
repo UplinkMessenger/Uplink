@@ -24,9 +24,9 @@ part of 'account.dart';
 class Recovery extends ChangeNotifier {
   Recovery(this.account, {RecoveryWorld? world, Duration? again}) : _world = world, _again = again ?? const Duration(minutes: 2);
 
-  /// The switch: the flow is offered only while it is on (stage 4 turns it on, for Matt's test accounts first). What
-  /// [run] does for a start already made goes on either way.
-  static bool on = false;
+  /// The switch: the flow is offered only while it is on (stage 4: on for everyone, Matt, 2026-12-07). What [run] does
+  /// for a start already made goes on either way.
+  static bool on = true;
 
   static Recovery? _instance;
   static Recovery get instance => _instance ??= Recovery(Account.instance);

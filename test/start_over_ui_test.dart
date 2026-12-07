@@ -28,7 +28,7 @@ void main() {
   tearDown(() {
     r.dispose();
     Recovery.instance = null;
-    Recovery.on = false;
+    Recovery.on = true;
     Words.instance.setForTest('en', const {});
   });
 
@@ -40,6 +40,8 @@ void main() {
       });
 
   testWidgets('offered in Settings › Security only while the switch is on', (tester) async {
+    expect(Recovery.on, isTrue, reason: 'on for everyone (stage 4)');
+    Recovery.on = false;
     Recovery.instance = r = Recovery(phone.account);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, Builder(builder: startOverSection), AppState());

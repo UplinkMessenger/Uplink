@@ -62,6 +62,10 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   each week in circles, on (707a0c89), with the site's row saying circles heal within about 2 weeks (2394612c); also the
   hover bar's half-second wait (ac0e596e), smaller status dots on your own face (55f49bb5) and quotes drawn unclipped
   (d51092c5).
+- **Starting over with new keys, switched on for everyone** (not yet released, 2026-12-07). Matt: "go ahead", then,
+  asked whether that meant test accounts first, "On for everyone now". `Recovery.on` is true: Settings › Security offers
+  "Start over with new keys" on every device. Friends on builds before 0.13.25 are not sent a friend request from the
+  new keys yet.
 - **Starting over with new keys, the write side** (not yet released, 2026-12-07). Matt: "start it now" (through
   Crypto Plugin), stage 3 of docs/COMPROMISE_RECOVERY.md, built behind `Recovery.on` and shipped off. Settings ›
   Security › "Start over with new keys" (lib/ui/start_over_screens.dart) says what it does, makes new recovery words
