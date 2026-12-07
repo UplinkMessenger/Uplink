@@ -21,6 +21,7 @@ import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/friends.dart' show Friends, PastRow;
 import 'package:ghost_messaging/notes_to_self.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/standalone/chat_notice.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/overlay.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
@@ -835,6 +836,9 @@ void main() {
     });
 
     test('on the phone: a friend\'s message is told of when it comes, and not again when it comes again', () async {
+      // Said at once: a notification otherwise waits a moment for more to come (ChatNotice.soon).
+      ChatNotice.after = Duration.zero;
+      addTearDown(ChatNotice.resetTiming);
       final phone = _Phone();
       final calls = OverlayCalls(phone, File('${root.path}/chats.json'));
       await calls.load();
