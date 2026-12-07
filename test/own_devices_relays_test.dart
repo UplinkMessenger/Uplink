@@ -7,12 +7,10 @@
 // catching up each sat in a mailbox on a relay the other device never signs in on. Seen on the live relays on
 // 2026-12-07 (two connections of one identity: the packet crossed on one relay, and never between New Jersey, Toronto
 // and Seattle), and here on the relays the tests run in memory.
-import 'dart:typed_data';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/net/own_room.dart';
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 
@@ -20,37 +18,10 @@ import 'support/hub_pair.dart';
 import 'support/relay_app.dart';
 import 'support/relay_net.dart';
 
-/// One device of an account: an install (test/support/relay_app.dart) that also reaches the account's own name, with
-/// the key the account's devices share ([mine], Me.mineKey), as lib/net/net.dart's list of people does.
-class OwnDevice extends RelayApp {
-  OwnDevice(super.net, super.name, super.relay, {super.keys, required this.mine, required this.device});
-  final Uint8List mine;
-
-  /// Its name on the hub (HubCarrier.device is one for the whole app; a test with two devices sets it as each signs in).
-  final String device;
-
-  /// What the account's other devices sent its own name, as it came.
-  final List<String> heard = [];
-
-  @override
-  Peer? byId(String id) => id == this.id ? Peer(id: id, key: mine) : super.byId(id);
-
-  Future<void> open() async {
-    HubCarrier.device = device;
-    // Listening before it signs in: what the relay kept for the name is handed over as the sign-in is answered.
-    received.listen((r) {
-      if (r.from == id && r.envelope.kind == 'mine') heard.add('${r.envelope.body['t']}');
-    });
-    await start();
-  }
-
-  /// A copy of a message, to the account's own name, by the relay.
-  Future<Delivery> copy(String words) => sendOwn(copyOf(words));
-
-  /// The envelope of a copy, to send more than once under one name ([sendOwn]).
-  static Envelope copyOf(String words) => Envelope(kind: 'mine', body: {'a': '@ben', 't': words, 'i': words, 'at': 1, 'o': true});
-  Future<Delivery> sendOwn(Envelope e) => board!.send(byId(id)!, Envelope(id: e.id, kind: e.kind, body: e.body, at: e.at), only: const {'hub'});
-}
+// The account's devices are test/support/relay_app.dart's OwnDevice: an install that reaches the account's own name
+// with the key its devices share, and is in the account's own room (lib/net/own_room.dart) as lib/net/net.dart puts a
+// device there. Each says it is here as it comes in (OwnRoom.helloKind), which is how the other knows the account has
+// another device and that a copy is worth keeping in the room.
 
 void main() {
   const boxUrl = 'wss://home.test/hub', ewrUrl = 'wss://ewr.test/hub', ytoUrl = 'wss://yto.test/hub';
@@ -69,8 +40,6 @@ void main() {
     return (net: net, box: box, ewr: ewr, yto: yto);
   }
 
-  tearDown(() => HubCarrier.device = '');
-
   test('on one relay, what a device sends the account\'s own name reaches its other device', () async {
     final w = await network();
     final mine = NetCrypto.randomBytes(32);
@@ -88,7 +57,12 @@ void main() {
 
   // What lib/friends/friends.dart goes by when it decides whether a copy is safe (its journal, `copies_out`), on the
   // relay itself and the app's own routes: test/support/fake_friends.dart stands in for exactly these three answers.
+  // By the relay alone, as a copy went before the account's own room: what the room adds is the test after these.
   group('on one relay, the routes say of a copy to the account\'s own name', () {
+    Envelope copyOf(String words) => Envelope(kind: 'mine', body: {'a': '@ben', 't': words, 'i': words, 'at': 1, 'o': true});
+    // Sent again under one name, as the app sends a copy again ([Friends._sendCopy]).
+    Future<Delivery> sendOwn(OwnDevice d, Envelope e) => d.board!.send(d.self, Envelope(id: e.id, kind: e.kind, body: e.body, at: e.at), only: const {'hub'});
+
     test('that the other device has it, where it is there and answers', () async {
       final w = await network();
       final mine = NetCrypto.randomBytes(32);
@@ -96,7 +70,7 @@ void main() {
       await phone.open();
       final desk = OwnDevice(w.net, 'matt', w.ewr, keys: phone.keys, mine: mine, device: 'desk');
       await desk.open();
-      final d = await phone.copy('hello');
+      final d = await sendOwn(phone, copyOf('hello'));
       expect((d.sent, d.acked, d.handed), (true, true, Handed.passed));
       await phone.stop();
       await desk.stop();
@@ -107,8 +81,8 @@ void main() {
       final mine = NetCrypto.randomBytes(32);
       final phone = OwnDevice(w.net, 'matt', w.ewr, mine: mine, device: 'phone');
       await phone.open();
-      final e = OwnDevice.copyOf('kept for the desk');
-      final d = await phone.sendOwn(e);
+      final e = copyOf('kept for the desk');
+      final d = await sendOwn(phone, e);
       expect((d.sent, d.acked, d.handed), (true, false, Handed.held));
       final desk = OwnDevice(w.net, 'matt', w.ewr, keys: phone.keys, mine: mine, device: 'desk');
       await desk.open();
@@ -128,19 +102,19 @@ void main() {
       await desk.open();
       // The desk's lid shuts: the relay goes on writing into its connection.
       final dead = w.ewr.pairs.last..dropToApp = (_) => true;
-      final e = OwnDevice.copyOf('into the dead connection');
-      final d = await phone.sendOwn(e);
+      final e = copyOf('into the dead connection');
+      final d = await sendOwn(phone, e);
       expect((d.sent, d.acked, d.handed), (true, false, Handed.passed), reason: 'every route says it went');
       expect(desk.heard, isEmpty);
       expect(w.ewr.hub.heldFor(phone.id), 0, reason: 'and the relay kept nothing');
       // The desk is back on a new connection; the copy goes again as it first went.
       dead.cut();
       await until(() => w.ewr.pairs.last != dead && desk.hub.state.value == CarrierState.up, 'the desk never came back');
-      final again = await phone.sendOwn(e);
+      final again = await sendOwn(phone, e);
       expect((again.sent, again.acked), (true, true));
       expect(desk.heard, ['into the dead connection']);
       // And once more, as where its answer was the thing lost: answered, and handed to the app no second time.
-      final third = await phone.sendOwn(e);
+      final third = await sendOwn(phone, e);
       expect(third.acked, isTrue);
       await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(desk.heard, ['into the dead connection']);
@@ -157,12 +131,17 @@ void main() {
     await phone.open();
     final desk = OwnDevice(w.net, 'matt', w.yto, keys: phone.keys, mine: mine, device: 'desk');
     await desk.open();
+    // The computer said it is here as it came into the account's own room, and the phone, in it, heard.
+    await until(() => phone.own.siblings, 'the phone never heard that the account has another device');
     final d = await phone.copy('hello from the phone');
     expect(d.sent, isTrue, reason: 'the phone\'s relay took it: ${d.tried}');
     for (var i = 0; i < 300 && desk.heard.isEmpty; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
-    expect(desk.heard, ['hello from the phone'], reason: 'kept by ${[for (final r in [w.ewr, w.yto, w.box]) '${r.url}: ${r.hub.heldFor(phone.id)}'].join(', ')} (${d.handed})');
+    expect(desk.heard, ['hello from the phone'], reason: 'kept by ${[for (final r in [w.ewr, w.yto, w.box]) '${r.url}: ${r.hub.heldFor(phone.id)} for its name, ${r.hub.keptIn(OwnRoom.namesOf(mine).room)} in its room'].join(', ')} (${d.handed})');
+    expect(desk.came.last.device, 'phone', reason: 'and which of the account\'s devices sent it');
+    // What the relay keeps for the account's name stayed on New Jersey, as ever: it came by the room.
+    expect([desk.came.last.via, w.box.hub.keptIn(phone.own.room)], [OwnRoom.liveId, greaterThanOrEqualTo(1)]);
     await phone.stop();
     await desk.stop();
   });
