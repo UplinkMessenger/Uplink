@@ -972,6 +972,10 @@ class Sms {
   /// A friend by username's notification's Reply, Mark as read or Mute (android Notifier.chat, GMFB-133): what was
   /// pressed (`reply`, `read`, `mute`), the conversation, and a reply's words. Answered by lib/standalone/overlay.dart.
   final chatActions = StreamController<({String what, int thread, String text})>.broadcast();
+
+  /// The phone's look found something held at the relay while the app, still running, was held back by Android (android
+  /// MainActivity.startScreenless): the connection to the relay is made again now (lib/main.dart).
+  final wakes = StreamController<void>.broadcast();
   StreamSubscription<dynamic>? _sub;
 
   /// Starts hearing the native side's events, once, and passes each on by its 'type' to the stream of its kind above.
@@ -989,6 +993,7 @@ class Sms {
       if (m['type'] == 'voiceFull') voiceFull.add(null);
       if (m['type'] == 'voiceStopped') voiceStopped.add(null);
       if (m['type'] == 'netSms') netSms.add((address: m['address'] as String, bytes: m['bytes'] as Uint8List));
+      if (m['type'] == 'wake') wakes.add(null);
       if (m['type'] == 'chatAction' && m['do'] is String && m['thread'] is num) chatActions.add((what: m['do'] as String, thread: (m['thread'] as num).toInt(), text: m['text'] is String ? m['text'] as String : ''));
       if (m['type'] == 'sharedFiles') sharedIn.add([for (final u in (m['uris'] as List? ?? const [])) u as String]);
     });
@@ -1148,6 +1153,22 @@ class Sms {
 
   /// What the phone lets the app do now, and Android asked to make it the default texting app.
   Future<SmsStatus> status() async => SmsStatus.from(await _calls.invokeMethod('status') as Map);
+
+  /// The app was started with no screen (android MainActivity.startScreenless; Matt, 2026-12-07: "I don't see stuff
+  /// like "new message from tintin" with a message preview"): a closed phone's look found something held for it at the
+  /// relay, and the app runs to take it and say who wrote and what. Nobody opened it, so it says it is put away
+  /// (lib/main.dart), asks the person nothing, and counts no opening (lib/analytics). False again once a screen shows it.
+  static bool noScreen = false;
+
+  /// Asks the phone whether this start has a screen ([noScreen]); it has wherever that can't be asked.
+  Future<bool> hasScreen() async {
+    if (remote || !PlatformInfo.isAndroid) return true;
+    try {
+      return await _calls.invokeMethod<bool>('screen') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
   Future<bool> requestDefault() async => await _calls.invokeMethod<bool>('requestDefault') ?? false;
 
   /// Beside Google Messages: Android's page for notification access, opened at Uplink (android GmBridge.kt).
