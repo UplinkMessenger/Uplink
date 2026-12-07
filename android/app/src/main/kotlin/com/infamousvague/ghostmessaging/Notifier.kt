@@ -191,7 +191,7 @@ object Notifier {
         // message from jade not from the group chat").
         val bridgedGroup = if (thread >= 0) null else try { GmBridge.Db.get(context).conversations().firstOrNull { it.thread == thread && it.group } } catch (_: Exception) { null }
         val group = people.size > 1 || bridgedGroup != null
-        val title = store.threadName(thread) ?: bridgedGroup?.title?.takeIf { it.isNotBlank() } ?: people.joinToString(", ") { (it["name"] as String?) ?: (it["address"] as String) }
+        val title = store.threadName(thread) ?: bridgedGroup?.title?.takeIf { it.isNotBlank() } ?: people.joinToString(", ") { Store.shown(it) }
         val me = Person.Builder().setName("You").build()
         val senders = LinkedHashMap<String, Person>()
         val style = Notification.MessagingStyle(me).setGroupConversation(group)
@@ -199,7 +199,7 @@ object Notifier {
         for (m in unread) {
             val addr = (m["address"] as String).ifEmpty { (people.firstOrNull()?.get("address") as String?) ?: "" }
             val c = store.contact(addr)
-            val sender = Person.Builder().setName((c["name"] as String?) ?: addr).setKey(addr).build()
+            val sender = Person.Builder().setName(Store.shown(c).ifEmpty { addr }).setKey(addr).build()
             senders[addr] = sender
             var body = m["body"] as String
             when (m["notice"]) {
@@ -248,7 +248,7 @@ object Notifier {
             .setGroup(GROUP)
             .setShortcutId(shortcut(context, thread, title, people.map { p ->
                 val a = p["address"] as String
-                senders[a] ?: Person.Builder().setName((p["name"] as String?) ?: a).setKey(a).build()
+                senders[a] ?: Person.Builder().setName(Store.shown(p)).setKey(a).build()
             }, avatar))
             // The conversation as a bubble on the side of the screen (GMFB-8; Bubbles.kt), where Settings ›
             // Notifications › Bubbles is on and Android lets this conversation bubble.
@@ -446,7 +446,7 @@ object Notifier {
         // The conversation is open in front: it says so itself, over its message field.
         if (MainActivity.openThread == thread && MainActivity.inFront) return
         val people = Store(context).threadPeople(thread)
-        val who = people.joinToString(", ") { (it["name"] as String?) ?: (it["address"] as String) }.ifEmpty { "Someone" }
+        val who = people.joinToString(", ") { Store.shown(it) }.ifEmpty { "Someone" }
         val n = Notification.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_ghost)
             .setContentTitle("$who sent a text that isn't encrypted")
@@ -462,7 +462,7 @@ object Notifier {
     fun failed(context: Context, thread: Long) {
         if (thread < 0) return
         val people = Store(context).threadPeople(thread)
-        val who = people.joinToString(", ") { (it["name"] as String?) ?: (it["address"] as String) }
+        val who = people.joinToString(", ") { Store.shown(it) }
         val n = Notification.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_ghost)
             .setContentTitle("Message not sent")

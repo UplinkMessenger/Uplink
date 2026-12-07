@@ -12,15 +12,21 @@ import 'package:flutter/services.dart';
 
 /// A person in a conversation: their number (or email address, for an MMS) and what the phone's contacts know of them.
 class Person {
-  const Person({required this.address, this.name, this.photo});
+  const Person({required this.address, this.name, this.photo, this.business});
   final String address;
   final String? name;
   final String? photo;
 
-  /// What they are called on the screen: their name in the contacts, else the number.
-  String get label => (name != null && name!.isNotEmpty) ? name! : address;
+  /// What Google Messages calls them, for a business that writes by RCS: it has an id where a person has a number,
+  /// and its conversation was called by that id (android RcsBusiness). Not a [name]: a business is in nobody's
+  /// contacts, so what is sorted and hushed for someone unknown is for it too.
+  final String? business;
 
-  factory Person.from(Map m) => Person(address: (m['address'] as String?) ?? '', name: m['name'] as String?, photo: m['photo'] as String?);
+  /// What they are called on the screen: their name in the contacts, else a business's name, else the number.
+  String get label => (name != null && name!.isNotEmpty) ? name! : (business != null && business!.isNotEmpty) ? business! : address;
+
+  factory Person.from(Map m) =>
+      Person(address: (m['address'] as String?) ?? '', name: m['name'] as String?, photo: m['photo'] as String?, business: m['business'] as String?);
 }
 
 /// One conversation as the list shows it, read from the map the native side (or the link to the phone) answers with.
