@@ -25,6 +25,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.13.38', '2026-12-07', [
+    'Privacy behind one shield: on a computer, the title bar has one shield where the IP mask, Tor and relay buttons were. Click it for Mask my IP address and Route through Tor, each a switch, and the relay map. The shield turns green while your address is hidden.',
+  ]),
+  ReleaseNotes('0.13.37', '2026-12-07', [
+    'Updates when they\'re needed: when a version of Uplink is too old to keep working with Uplink\'s relays, it says so and updates before you go on, instead of quietly losing messages. Computers now look for a new version every hour.',
+  ]),
   ReleaseNotes('0.13.36', '2026-12-07', [
     'Notifications that say who wrote: with Uplink closed on Android, a friend\'s message shows their name, their picture and what they wrote, with Reply, Mark as read and Mute. Before, it said only "New message".',
     'Every unread message in a notification: a friend\'s notification lists all their unread messages, not only the newest.',

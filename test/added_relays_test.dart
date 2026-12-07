@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/added_relays.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/relay_choice.dart';
+import 'package:ghost_messaging/net/official_relays.dart';
 import 'package:ghost_messaging/ui/added_relays_section.dart';
+import 'package:ghost_messaging/ui/relay_web.dart';
 
 import 'support/space_call_harness.dart';
 
@@ -99,5 +101,57 @@ void main() {
     expect(relays.urls, ['wss://second.example.com/hub']);
     expect(find.text('linked.example.com'), findsNothing);
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  test('a relay says where it is only as a city and a point on the earth', () {
+    final p = RelayPlace.from({'city': '  Reykjavík ', 'lat': 64.15, 'lon': -21.94})!;
+    expect([p.city, p.lat, p.lon], ['Reykjavík', 64.15, -21.94]);
+    expect(RelayPlace.from(null), isNull);
+    expect(RelayPlace.from({'city': '', 'lat': 1, 'lon': 1}), isNull);
+    expect(RelayPlace.from({'city': 'X', 'lat': 91, 'lon': 1}), isNull);
+    expect(RelayPlace.from({'city': 'X', 'lat': 1, 'lon': -181}), isNull);
+    expect(RelayPlace.from({'city': 'X', 'lat': '1', 'lon': 1}), isNull);
+    expect(RelayPlace.from({'city': 'x' * 61, 'lat': 1, 'lon': 1})!.city, hasLength(60), reason: 'a long name cut short');
+  });
+
+  testWidgets('relays added by hand that say where they are: diamonds on the map, pressed to move to them', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    const reykjavik = RelayPlace(city: 'Reykjavík', lat: 64.15, lon: -21.94);
+    var store = '';
+    final added = AddedRelays(
+      read: () => store,
+      write: (v) => store = v,
+      check: (u) async => RelayCheck.answered(const Duration(milliseconds: 64), relay: HubRelay(id: 'r', key: 'k', url: u, fed: true), place: u.contains('ice') ? reykjavik : null),
+    );
+    await tester.runAsync(() async {
+      await added.add('ice.example.com');
+      await added.add('nowhere.example.com');
+    });
+    expect(added.statusOf('wss://ice.example.com/hub')!.place?.city, 'Reykjavík', reason: 'kept from its greeting');
+    expect(added.placed.map((a) => a.url), ['wss://ice.example.com/hub'], reason: 'one that says no place is not on the map');
+    Future<({int ms, Map<String, Object?>? mesh})?> ask(OfficialRelay r) async => (ms: 30, mesh: null);
+    final official = OfficialRelays(ask: ask);
+    await tester.runAsync(official.refresh);
+    final picked = <String>[];
+    Widget map() => Padding(
+          padding: const EdgeInsets.all(16),
+          child: Align(alignment: Alignment.topCenter, child: RelayWeb(relays: official, added: added, onPickAdded: picked.add)),
+        );
+    for (final dark in [false, true]) {
+      await h.shoot(tester, map(), 'relay-web-added', size: const Size(720, 500), dark: dark, dir: '../build/relays');
+      expect(find.byKey(const ValueKey('relay-web-added-wss://ice.example.com/hub')), findsOneWidget);
+      expect(find.byKey(const ValueKey('relay-web-added-wss://nowhere.example.com/hub')), findsNothing);
+      expect(find.text('Reykjavík'), findsOneWidget);
+      final mark = tester.getRect(find.byKey(const ValueKey('relay-web-added-mark-wss://ice.example.com/hub')));
+      final box = tester.getRect(find.byType(RelayWeb));
+      expect(box.contains(mark.center), isTrue);
+      // North Atlantic: west of Frankfurt, east of New Jersey, north of both.
+      final fra = tester.getRect(find.byKey(const ValueKey('relay-web-fra'))).center;
+      expect(mark.center.dx < fra.dx && mark.center.dy < fra.dy, isTrue);
+    }
+    await tester.tap(find.byKey(const ValueKey('relay-web-added-wss://ice.example.com/hub')));
+    await tester.pump();
+    expect(picked, ['wss://ice.example.com/hub']);
+    await tester.pumpWidget(const SizedBox());
   });
 }
