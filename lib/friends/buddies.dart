@@ -19,6 +19,7 @@ import '../net/moves.dart';
 import '../net/homes.dart';
 import '../net/name_watch.dart';
 import '../net/net.dart';
+import '../net/own_room.dart';
 import '../net/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
@@ -181,8 +182,10 @@ abstract class BuddiesSigner {
 /// the way a message's copy goes (lib/friends/friends.dart, Friends.copyKind). What they send comes in [BuddiesPort.received]
 /// under this account's own name. A port without it tells no other device anything, as every port did before.
 abstract class BuddiesMine {
-  /// Sends [envelope] to this account's other devices; false where nothing took it.
-  Future<bool> sendMine(Envelope envelope);
+  /// Sends [envelope] to this account's other devices; false where nothing took it. [keep] false for an asking made as
+  /// the app starts: what is kept for the devices that are away is what they were told, not each time another device
+  /// opened ([Buddies.toOwnDevices]).
+  Future<bool> sendMine(Envelope envelope, {bool keep = true});
 }
 
 /// What a [BuddiesPort] adds where relays talk to each other (docs/OPEN_NETWORK.md, section 4): this account's home
@@ -643,17 +646,23 @@ class Buddies extends ChangeNotifier {
     // side takes a request it holds already as the same one, and answers one it has said yes to again.
     Timer(const Duration(seconds: 15), () {
       unawaited(askAgain().then((_) => checkRequests()));
-      // The account's other devices are asked what they vouched for, and told what this one did (GMFB-33).
-      unawaited(syncVouches(ask: true));
-      // And what they have of the profile that is newer than this one's (a picture changed while this was closed);
-      // and the words as the relay keeps them, for a change made while every other device was away (Me.syncOwnWords).
-      unawaited(askOwnProfile());
+      // The account's other devices are asked what they vouched for, and told what this one did (GMFB-33); and what
+      // they have of the profile that is newer than this one's (a picture changed while this was closed). In the
+      // account's own room only to the devices in it now, kept for none: one that was away was told each vouch and each
+      // change of the profile as it was made, and an asking kept each time the app opens would push the messages kept
+      // there out within the month (found in review, 2026-12-07). Not where another device's saying it is here has had
+      // them asked, and kept, or is about to ([_heardOwnHere]).
+      if (!_askingHere) {
+        unawaited(syncVouches(ask: true, keep: false));
+        unawaited(askOwnProfile());
+      }
+      // And the words as the relay keeps them, for a change made while every other device was away (Me.syncOwnWords).
       if (!_remote) unawaited(Me.instance.syncOwnWords());
     });
     _again = Timer.periodic(askEvery, (_) {
       unawaited(askAgain().then((_) => checkRequests()));
       // Asked again until the routes took it once.
-      if (!_ownAsked) unawaited(syncVouches(ask: true));
+      if (!_ownAsked) unawaited(syncVouches(ask: true, keep: false));
       if (!_profileAsked) unawaited(askOwnProfile());
       if (!_remote) unawaited(Me.instance.syncOwnWords());
       // And whoever has not heard this account's home record yet (the relay was away when they were to be told).
@@ -1173,6 +1182,19 @@ class Buddies extends ChangeNotifier {
   /// those. Builds from before pass the kind over.
   static const profileKind = 'profile-mine';
 
+  /// How what this account's devices say to each other here goes ([BuddiesMine.sendMine] in the app): by the relay,
+  /// which hands it to the account's devices on it and keeps it for those away from it, straight to one that is linked,
+  /// and by the account's own room (lib/net/own_room.dart), kept there for the devices that are away or on another
+  /// relay. By the relay alone, a device of the account on another relay was told nothing: a relay hands what an
+  /// account sends its own name only to that account's devices on it, so a picture changed or a vouch given on the
+  /// phone stayed on the phone, as messages did (found as the account's own room was made, 2026-12-07). [keep] false
+  /// for an asking made as the app starts: in the room only to the devices in it now, kept for none. A device that was
+  /// away was told each vouch and each change of the profile as it was made, and is handed them as it comes into the
+  /// room; an asking kept each time a device opened would push the copies of messages kept there out within the month
+  /// (found in review, 2026-12-07). True where a route took it.
+  static Future<bool> toOwnDevices(Envelope envelope, {bool keep = true}) async =>
+      (await Net.instance.sendMine(envelope, room: keep ? 'kept' : 'live')).sent;
+
   bool _profileAsked = false;
   final Map<String, Timer> _profileTimers = {};
   final Map<String, DateTime> _profileTold = {};
@@ -1210,20 +1232,23 @@ class Buddies extends ChangeNotifier {
   }
 
   /// Asks this account's other devices for any part of the profile newer than this one's (once a run, a little after
-  /// starting, until the routes take it).
+  /// starting, until the routes take it). Kept for the devices that are away only with [keep] ([_heardOwnHere]).
   @visibleForTesting
-  Future<void> askOwnProfile() async {
+  Future<void> askOwnProfile({bool keep = false}) async {
     final port = _port;
     if (_remote || port is! BuddiesMine || _me == null) return;
     final me = Me.instance;
     try {
-      if (await (port as BuddiesMine).sendMine(Envelope(kind: profileKind, body: {'q': {for (final p in Me.ownParts) p: me.ownAt(p)}}))) _profileAsked = true;
+      final asking = Envelope(kind: profileKind, body: {'q': {for (final p in Me.ownParts) p: me.ownAt(p)}});
+      if (await (port as BuddiesMine).sendMine(asking, keep: keep)) _profileAsked = true;
     } catch (_) {}
   }
 
   void _heardOwnProfile(String from, Map body) {
     final me = _me;
     if (_remote || me == null || from != me.id) return;
+    // What is being handed with another device's word that it is here is taken in before this one asks it again.
+    if (_hereLater != null) _askHereLater();
     final q = body['q'];
     if (q is Map) {
       var askBack = false;
@@ -1266,21 +1291,66 @@ class Buddies extends ChangeNotifier {
     Me.instance.takeOwn(part, at, held);
   }
 
+  /// How long this device waits, after another device of the account said it is here and after the last of what the
+  /// account's devices told each other of the profile and the vouches came, before it asks again ([_heardOwnHere]).
+  @visibleForTesting
+  static Duration hereWait = const Duration(seconds: 10);
+
+  /// When this run last asked the account's other devices again for one saying it is here ([_heardOwnHere]), and the
+  /// asking waiting to go.
+  DateTime? _hereAskedAt;
+  Timer? _hereLater;
+
+  /// Whether another device's saying it is here has this one asking again: about to, or in the last minute.
+  bool get _askingHere {
+    final at = _hereAskedAt;
+    return _hereLater != null || (at != null && DateTime.now().difference(at) < const Duration(minutes: 1));
+  }
+
+  /// Another device of this account says it is here, in the account's own room (OwnRoom.helloKind): it is asked again
+  /// what it gave and what it has of the profile newer than this device's, and told what this one gave, kept in the
+  /// room for it if it is away again. On the first run with the room, what this device asked as it started went by the
+  /// relay alone, before either device had heard of the other, and waited in a mailbox a device on another relay never
+  /// opens, as Friends' asking to catch up did (lib/friends/friends.dart). At most once a minute, and not at once: a
+  /// device coming into the room is handed what the room kept, oldest first, the others' words that they are here
+  /// among it, and asking as it heard one it asked with the times it had before the pictures and the vouches handed
+  /// after it were taken in, and was answered with all of them again, kept again (found in review, 2026-12-07). So it
+  /// asks once [hereWait] has gone by with no more of those coming ([_askHereLater]).
+  void _heardOwnHere(String from) {
+    final me = _me;
+    if (_remote || me == null || from != me.id) return;
+    final at = _hereAskedAt;
+    if (at != null && DateTime.now().difference(at) < const Duration(minutes: 1)) return;
+    _askHereLater();
+  }
+
+  /// Puts the asking another device's saying it is here has waiting ([_heardOwnHere]) [hereWait] from now.
+  void _askHereLater() {
+    _hereLater?.cancel();
+    _hereLater = Timer(hereWait, () {
+      _hereLater = null;
+      _hereAskedAt = DateTime.now();
+      unawaited(syncVouches(ask: true));
+      unawaited(askOwnProfile(keep: true));
+    });
+  }
+
   /// Whether this run has asked the account's other devices what they gave, and when one was last answered.
   bool _ownAsked = false;
   DateTime? _ownAnswered;
 
   /// Tells this account's other devices the vouches this one gave; with [ask], asks for theirs too (once a run, a
-  /// little after starting: a device that was closed heard nothing of what was given meanwhile). The timers call it; a
-  /// test calls it itself.
+  /// little after starting: a device that was closed heard nothing of what was given meanwhile). Kept in the account's
+  /// own room for the devices that are away unless [keep] is false, as the asking made as the app starts is not
+  /// ([Buddies.toOwnDevices]). The timers call it; a test calls it itself.
   @visibleForTesting
-  Future<void> syncVouches({bool ask = false}) async {
+  Future<void> syncVouches({bool ask = false, bool keep = true}) async {
     final port = _port;
     if (_remote || port is! BuddiesMine || _me == null) return;
     final own = vouches.own();
     if (own.isEmpty && !ask) return;
     try {
-      final sent = await (port as BuddiesMine).sendMine(Envelope(kind: ownKind, body: {'v': own, if (ask) 'q': 1}));
+      final sent = await (port as BuddiesMine).sendMine(Envelope(kind: ownKind, body: {'v': own, if (ask) 'q': 1}), keep: keep);
       if (ask && sent) _ownAsked = true;
     } catch (_) {}
   }
@@ -1292,6 +1362,7 @@ class Buddies extends ChangeNotifier {
   void _heardOwn(String from, Map body) {
     final me = _me;
     if (_remote || me == null || from != me.id) return;
+    if (_hereLater != null) _askHereLater();
     final said = body['v'];
     final took = vouches.tookOwn(said, me: me.id, myKey: me.key, keyOf: (id) {
       final f = byId(id);
@@ -1755,6 +1826,8 @@ class Buddies extends ChangeNotifier {
     if (e.kind == ownKind) return _heardOwn(from, e.body);
     // This account's profile as another of its devices has it.
     if (e.kind == profileKind) return _heardOwnProfile(from, e.body);
+    // Another device of this account saying it is here, in the account's own room (lib/net/net.dart).
+    if (e.kind == OwnRoom.helloKind) return _heardOwnHere(from);
     if (e.kind != 'buddy') return;
     final had = byId(from);
     if (had == null || had.state == 'blocked') return;
@@ -1813,6 +1886,7 @@ class Buddies extends ChangeNotifier {
     _again?.cancel();
     _teller?.cancel();
     _carrier?.cancel();
+    _hereLater?.cancel();
     _across?.homesChanged.removeListener(_homesChanged);
     for (final s in _subs) {
       s.cancel();
@@ -1905,14 +1979,9 @@ class _AppBuddiesPort implements BuddiesPort, BuddiesAcross, BuddiesSigner, Budd
   }
 
   /// To the account's own other devices, as a message's copy goes to them (lib/friends/friends.dart, sendMine): by the
-  /// relay, and straight to one that is linked.
+  /// relay, straight to one that is linked, and by the account's own room ([Buddies.toOwnDevices]).
   @override
-  Future<bool> sendMine(Envelope envelope) async {
-    final board = Net.instance.board;
-    final me = await Net.instance.mine();
-    if (board == null || me == null) return false;
-    return (await board.send(me, envelope, only: const {'hub', 'p2p', 'lan'})).sent;
-  }
+  Future<bool> sendMine(Envelope envelope, {bool keep = true}) => Buddies.toOwnDevices(envelope, keep: keep);
 
   @override
   Stream<({String from, Envelope envelope})> get received => _in.stream;

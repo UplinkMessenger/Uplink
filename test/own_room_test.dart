@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/friends/buddies.dart' show Buddies;
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
@@ -25,6 +26,10 @@ import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/own_room.dart';
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
+import 'package:ghost_messaging/voice/channels.dart' show VoiceRing;
+import 'package:ghost_messaging/voice/friend_calls.dart';
+import 'package:ghost_messaging/voice/remote_call.dart';
+import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import 'package:ghost_relay/federation.dart';
 import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/hub.dart';
@@ -778,11 +783,12 @@ void main() {
     }
 
     /// The account's computer on the relay at [url]: the relay's route, a switchboard and the account's own room, as
-    /// test/support/relay_app.dart's OwnDevice holds them, over a real socket.
-    Future<({Switchboard board, OwnRoom own, List<Received> got, Peer me})> computer(String url, {String device = 'desk'}) async {
+    /// test/support/relay_app.dart's OwnDevice holds them, over a real socket. With [roomOnly], the relay's route is
+    /// not among its switchboard's: it hears the account only by the room, as a computer on another relay does.
+    Future<({Switchboard board, OwnRoom own, List<Received> got, Peer me})> computer(String url, {String device = 'desk', bool roomOnly = false}) async {
       final hub = HubCarrier(url: url, signer: KeysSigner(keys), retry: const Duration(milliseconds: 50), dial: (u) async => DeviceLink(await dialHub(u), device));
       final me = Peer(id: keys.id, key: mine);
-      final board = Switchboard(me: keys.id, peers: _Book(me), carriers: [hub]);
+      final board = Switchboard(me: keys.id, peers: _Book(me), carriers: [if (!roomOnly) hub]);
       final own = OwnRoom(hub: hub, key: mine, device: device, handled: () => board.handled);
       board
         ..add(own.kept)
@@ -876,6 +882,47 @@ void main() {
       final plain = Envelope(kind: 'mine', body: const {'t': 'by the relay alone'});
       final byRelay = await Net.instance.sendMine(plain, hubOnly: true);
       expect([byRelay.via, own.keeps(plain.id), r.hub.keptIn('ro:${own.room}')], ['hub', isFalse, 2]);
+    });
+
+    // A call answered, how a call stands, the profile and the vouches went to the account's other devices by the relay
+    // alone (lib/voice/friend_calls.dart, lib/voice/remote_call.dart, lib/friends/buddies.dart), which hands them to
+    // none of its devices on another relay (found as the room was made, 2026-12-07).
+    test('what calls, the profile and vouches tell the account\'s other devices goes by its room too: kept, but for an asking made as the app starts and how a call is worked, which go live', () async {
+      final r = await relay();
+      await startOn(r.url);
+      await _until(() => Net.instance.own?.joined ?? false, 'the app never came into the account\'s own room');
+      final own = Net.instance.own!;
+      // The account's computer hears it by the room alone, as one on another relay does, and says it is here.
+      final desk = await computer(r.url, roomOnly: true);
+      await desk.board.send(desk.me, Envelope(kind: OwnRoom.helloKind, body: const {'d': 'desk'}, ack: false), only: const {OwnRoom.liveId});
+      await _until(() => own.siblings, 'the app never heard of the account\'s computer');
+
+      // What the app asks as it starts goes to the devices in the room now (Buddies.toOwnDevices, keep false); what it
+      // tells, an asking a device's saying it is here has it make among it, is kept.
+      final asked = Envelope(kind: Buddies.profileKind, body: const {'q': {'picture': 0}});
+      final gave = Envelope(kind: Buddies.ownKind, body: const {'v': [], 'q': 1});
+      expect([await Buddies.toOwnDevices(asked, keep: false), await Buddies.toOwnDevices(gave)], [isTrue, isTrue]);
+      FriendCalls().answered(VoiceRing(VoiceChannel.make('call'), 'Ben', DateTime.now(), call: 'call-1'));
+      RemoteCall().ask(RemoteCallState(device: 'desk', deviceName: 'Mac', channel: VoiceChannel.make('call'), heard: DateTime.now()), 'mute', true);
+      bool answered(Envelope e) => e.kind == 'voice' && e.body['t'] == 'answered' && e.body['i'] == 'call-1';
+      bool muted(Envelope e) => e.kind == 'voice' && e.body['t'] == 'rcc' && e.body['to'] == 'desk' && e.body['c'] == 'mute' && e.body['v'] == true;
+      Envelope? came(List<Received> got, bool Function(Envelope e) which) => got.map((x) => x.envelope).where(which).firstOrNull;
+      final all = [(Envelope e) => e.id == asked.id, (Envelope e) => e.id == gave.id, answered, muted];
+      bool heardAll() => all.every((w) => came(desk.got, w) != null);
+      for (var i = 0; i < 800 && !heardAll(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      String said(Envelope e) => e.kind == 'voice' ? 'voice ${e.body['t']}' : e.kind;
+      expect(heardAll(), isTrue, reason: 'the computer never heard them all: ${desk.got.map((x) => said(x.envelope)).toList()}');
+      // Kept there for a device that comes later, but for the asking, which the devices in the room have been asked,
+      // and a call worked from here, which is nothing to one that comes later (it asks how a call stands as it opens).
+      final ring = came(desk.got, answered)!, mute = came(desk.got, muted)!;
+      await _until(() => own.keeps(gave.id) && own.keeps(ring.id), 'the room never kept them');
+      expect([own.keeps(asked.id), own.keeps(mute.id)], [isFalse, isFalse]);
+      final laptop = await computer(r.url, device: 'laptop', roomOnly: true);
+      await _until(() => [gave.id, ring.id].every((id) => laptop.got.any((x) => x.envelope.id == id)), 'the laptop was never handed what the room kept');
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(laptop.got.where((x) => x.envelope.id == mute.id || x.envelope.id == asked.id), isEmpty);
     });
 
     // A copy is handed to whoever listens and kept by them a moment later (lib/friends/friends.dart): the app closed in
