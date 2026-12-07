@@ -5,6 +5,12 @@
 /// (lib/ui/relay_web.dart) with its ping and links, the one in use ringed; pressing another moves this account to it,
 /// as Settings › Routes › Relay server does (Net.useRelay, asked first with what moving means), and its switch takes
 /// the pill off the strip.
+///
+/// It is the strip's one place for privacy too (Matt, 2026-12-07: "move ip masking, onion router and the relay into one
+/// popunder that has a shield icon"): the pill leads with a shield, checked in the online colour while this device's
+/// address is masked or it goes through Tor, and the popunder opens with Mask my IP address and Route through Tor,
+/// each a switch, over the relays. The IP and Tor bubbles that stood beside it (lib/ui/ip_mask.dart IpMaskChip,
+/// lib/ui/tor_chip.dart TorChip) are off the strip.
 library;
 
 import 'dart:async';
@@ -25,7 +31,11 @@ import '../net/circle_fallback.dart';
 import '../net/net.dart';
 import '../net/official_relays.dart';
 import '../net/relay_choice.dart' show relayInUseWords, tidyRelayAddress;
+import '../net/tunnel/tunnel.dart' show Tunnel, TunnelWay;
 import 'common.dart';
+import 'hide_from_relay.dart' show chooseTunnel, hideFromRelayOffered, tunnelSays, tunnelStatusWords;
+import 'ip_mask.dart' show ipMaskLabel, setIpMask;
+import 'tor_chip.dart' show TorChip, TorChipState, torChipState;
 import 'added_relays_section.dart' show useAddedRelay;
 import 'circle_fallback_ui.dart';
 import 'relay_host_section.dart' show decideRelay;
@@ -75,7 +85,7 @@ const relayPillKey = 'title_relay_pill';
 bool relayPillShown(AppState? app) => app?.flag(relayPillKey) ?? true;
 
 class RelayPill extends StatefulWidget {
-  const RelayPill({super.key, this.side = 28, required this.under, this.relays, this.added, this.net, this.app, this.fallback});
+  const RelayPill({super.key, this.side = 28, required this.under, this.relays, this.added, this.net, this.app, this.fallback, this.tunnel});
   final double side;
 
   /// The context under the strip, for the sheet and the toasts: the strip stands above the app's navigator.
@@ -93,6 +103,9 @@ class RelayPill extends StatefulWidget {
 
   /// Whether the app is on a circle's relays (lib/net/circle_fallback.dart); the app's own where null.
   final CircleFallback? fallback;
+
+  /// The way out past the relay (Tor or another relay); the app's own where null.
+  final Tunnel? tunnel;
 
   @override
   State<RelayPill> createState() => _RelayPillState();
@@ -116,6 +129,15 @@ class _RelayPillState extends State<RelayPill> {
   AddedRelays get _added => widget.added ?? AddedRelays.instance;
   Net get _net => widget.net ?? Net.instance;
   CircleFallback get _fallback => widget.fallback ?? CircleFallback.instance;
+  Tunnel get _tunnel => widget.tunnel ?? Tunnel.instance;
+
+  /// Tor turned on or off from the popunder: put away first, as turning it on may ask something of its own.
+  Future<void> _tor(bool on) async {
+    _hide();
+    final c = widget.under() ?? context;
+    final problem = await chooseTunnel(c, on ? TunnelWay.tor : TunnelWay.off, tunnel: _tunnel);
+    if (problem != null && c.mounted) toast(c, tunnelSays(problem), tone: GlacierToastTone.danger);
+  }
 
   void _toggle() {
     if (_portal.isShowing) {
@@ -161,9 +183,16 @@ class _RelayPillState extends State<RelayPill> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ListenableBuilder(
-      listenable: Listenable.merge([_relays, _added, _net, _fallback]),
+      listenable: Listenable.merge([_relays, _added, _net, _fallback, _tunnel]),
       builder: (context, _) {
         final hub = _net.hubUrl;
+        // The shield: checked while this device's address is hidden (masked, or through Tor or another relay that has
+        // found its way), in the warning colour while a way out is still being found or can't be.
+        final through = _tunnel.on;
+        final stuck = through && (!_tunnel.ready || _tunnel.trouble != null);
+        final shielded = !stuck && (_net.masked || through);
+        final shieldHue = stuck ? t.warn : shielded ? t.online : t.color('app-ink-3');
+        final shieldWords = stuck ? (tunnelStatusWords(_tunnel) ?? 'Not masked'.t) : shielded ? (through ? (tunnelStatusWords(_tunnel) ?? 'Masked'.t) : 'Masked'.t) : 'Not masked'.t;
         final here = officialRelayAt(hub);
         // A relay added by hand is timed as the official ones are, while the pill is shown.
         final added = here == null ? _added.urls.where((u) => u == hub || u == tidyRelayAddress(hub)).firstOrNull : null;
@@ -202,6 +231,7 @@ class _RelayPillState extends State<RelayPill> {
                       autofocus: true,
                       child: RelayCard(
                         width: _cardWidth(context),
+                        privacy: PrivacyRows(net: _net, tunnel: _tunnel, onMask: (on) => unawaited(setIpMask(widget.under() ?? context, on)), onTor: (on) => unawaited(_tor(on))),
                         relays: _relays,
                         added: _added,
                         net: _net,
@@ -233,7 +263,7 @@ class _RelayPillState extends State<RelayPill> {
               link: _link,
               child: GlacierPressable(
                 key: const ValueKey('relay-pill'),
-                semanticLabel: 'Relay: {relay}'.tf({'relay': label}),
+                semanticLabel: '$shieldWords. ${'Relay: {relay}'.tf({'relay': label})}',
                 onPressed: _toggle,
                 builder: (context, press) => GlacierFocusRing(
                   visible: press.focused,
@@ -249,6 +279,8 @@ class _RelayPillState extends State<RelayPill> {
                     alignment: Alignment.center,
                     child: ExcludeSemantics(
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        AppIcon(shielded ? Lucide.shieldCheck : Lucide.shield, key: ValueKey('relay-pill-shield-${stuck ? 'stuck' : shielded ? 'on' : 'off'}'), size: 15, color: shieldHue),
+                        SizedBox(width: t.space(2)),
                         Container(key: const ValueKey('relay-pill-dot'), width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: hue)),
                         SizedBox(width: t.space(2)),
                         Text(label, key: const ValueKey('relay-pill-label'), maxLines: 1, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
@@ -268,8 +300,11 @@ class _RelayPillState extends State<RelayPill> {
 /// The popunder under the pill: Uplink's relays on the map of the world with their pings and links (lib/ui/relay_web.dart),
 /// each pressed to move to it; those added by hand under it; and a switch that takes the pill off the title strip.
 class RelayCard extends StatelessWidget {
-  const RelayCard({super.key, this.width = 600, required this.relays, this.added, this.net, required this.hubUrl, required this.onPick, this.onPickAdded, this.onTurnOff, this.onSettings, this.onCircle});
+  const RelayCard({super.key, this.width = 600, required this.relays, this.added, this.net, required this.hubUrl, required this.onPick, this.onPickAdded, this.onTurnOff, this.onSettings, this.onCircle, this.privacy});
   final double width;
+
+  /// Masking and Tor's switches, at the top ([PrivacyRows]); none where null.
+  final Widget? privacy;
   final OfficialRelays relays;
   final AddedRelays? added;
   final Net? net;
@@ -303,6 +338,14 @@ class RelayCard extends StatelessWidget {
           boxShadow: [BoxShadow(color: const Color(0x33000000), blurRadius: 24, offset: const Offset(0, 8))],
         ),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (privacy != null) ...[
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(1)),
+              child: Text('Privacy'.t, style: head),
+            ),
+            privacy!,
+            Padding(padding: EdgeInsets.symmetric(vertical: t.space(2)), child: Container(height: 1, color: t.color('app-rule'))),
+          ],
           if (onCircle != null)
             Padding(
               key: const ValueKey('relay-card-circle'),
@@ -394,4 +437,69 @@ class RelayCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The popunder's privacy switches: Mask my IP address (lib/ui/ip_mask.dart), and Route through Tor where this build
+/// has Tor (lib/ui/tor_chip.dart), each with how it stands under it.
+class PrivacyRows extends StatelessWidget {
+  const PrivacyRows({super.key, required this.net, required this.tunnel, required this.onMask, required this.onTor});
+  final Net net;
+  final Tunnel tunnel;
+  final void Function(bool on) onMask;
+  final void Function(bool on) onTor;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return ListenableBuilder(
+      listenable: Listenable.merge([net, tunnel]),
+      builder: (context, _) {
+        final tor = torChipState(tunnel);
+        final torHue = switch (tor) {
+          TorChipState.through => t.online,
+          TorChipState.coming || TorChipState.stuck => t.warn,
+          TorChipState.off => t.color('app-ink-3'),
+        };
+        return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _row(
+            t,
+            key: 'privacy-mask',
+            icon: net.masked ? Lucide.shieldCheck : Lucide.eye,
+            hue: net.masked ? t.online : t.color('app-ink-3'),
+            label: ipMaskLabel.t,
+            state: net.masked ? 'Masked'.t : 'Not masked'.t,
+            on: net.masked,
+            onChange: onMask,
+          ),
+          if (hideFromRelayOffered() && TorChip.offered(tunnel))
+            _row(
+              t,
+              key: 'privacy-tor',
+              icon: Lucide.onion,
+              hue: torHue,
+              label: 'Route through Tor'.t,
+              state: tor == TorChipState.off ? null : (tunnelStatusWords(tunnel) ?? 'Through Tor'.t),
+              on: tor != TorChipState.off,
+              onChange: onTor,
+            ),
+        ]);
+      },
+    );
+  }
+
+  Widget _row(Tokens t, {required String key, required LucideIcon icon, required Color hue, required String label, String? state, required bool on, required void Function(bool) onChange}) => Padding(
+        key: ValueKey(key),
+        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
+        child: Row(children: [
+          AppIcon(icon, size: 16, color: hue),
+          SizedBox(width: t.space(2)),
+          Expanded(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'))),
+              if (state != null) Text(state, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+            ]),
+          ),
+          GlacierSwitch(key: ValueKey('$key-switch'), checked: on, onCheckedChange: onChange, ariaLabel: label),
+        ]),
+      );
 }

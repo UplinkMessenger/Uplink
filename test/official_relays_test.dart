@@ -75,8 +75,11 @@ void main() {
       alignment: Alignment.topRight,
       child: Padding(padding: const EdgeInsets.all(12), child: RelayPill(under: () => null, relays: relays, app: app)),
     );
-    await h.shoot(tester, strip, 'relay-pill', size: const Size(700, 520), dir: '../build/relays');
+    await h.shoot(tester, strip, 'relay-pill', size: const Size(700, 680), dir: '../build/relays');
     expect(find.text('Seattle · 20 ms'), findsOneWidget);
+    // The shield leads it (Matt, 2026-12-07: "move ip masking, onion router and the relay into one popunder that has a
+    // shield icon"): open, not masked here.
+    expect(find.byKey(const ValueKey('relay-pill-shield-off')), findsOneWidget);
     // A mouse resting on it opens nothing: a press does.
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
@@ -89,6 +92,11 @@ void main() {
     await h.again(tester, 'relay-pill-card', dir: '../build/relays');
     expect(find.byKey(const ValueKey('relay-card')), findsOneWidget);
     expect(find.byKey(const ValueKey('relay-card-map')), findsOneWidget);
+    // Privacy's switches over the relays: masking, unmasked here.
+    expect(find.text('Privacy'), findsOneWidget);
+    expect(find.byKey(const ValueKey('privacy-mask')), findsOneWidget);
+    expect(find.text('Not masked'), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(const ValueKey('privacy-mask'))).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey('relay-card-map'))).dy), reason: 'above the map');
     for (final r in officialRelays) {
       expect(find.byKey(ValueKey('relay-web-${r.code}')), findsOneWidget, reason: r.code);
     }

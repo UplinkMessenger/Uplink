@@ -2,7 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/ui/ip_mask.dart';
+import 'package:ghost_messaging/ui/relay_pill.dart';
 
 import 'support/direct_world.dart' show PlainCarrier;
 import 'support/list_harness.dart';
@@ -44,6 +46,35 @@ void main() {
     expect(Net.instance.masked, isTrue);
     await tester.pump(const Duration(seconds: 5));
     expect(find.text('Masked'), findsOneWidget);
+    await tester.runAsync(Net.instance.shutdown);
+  });
+
+  testWidgets('the relay pill\'s shield: masking is a switch in its popunder, and the shield is checked once masked', (tester) async {
+    // Matt, 2026-12-07: "move ip masking, onion router and the relay into one popunder that has a shield icon".
+    final app = AppState();
+    await tester.runAsync(() => Net.instance.start(app, carriers: [PlainCarrier('hub')]));
+    final sheet = await loadSheet(tester);
+    await pumpScreen(
+      tester,
+      sheet,
+      Column(children: [
+        RelayPill(under: () => null, app: app),
+        PrivacyRows(net: Net.instance, tunnel: Tunnel.instance, onMask: (on) => setIpMask(null, on), onTor: (_) {}),
+      ]),
+      app,
+    );
+    expect(find.byKey(const ValueKey('relay-pill-shield-off')), findsOneWidget);
+    expect(find.text('Not masked'), findsOneWidget);
+    expect(find.byKey(const ValueKey('privacy-tor')), findsNothing, reason: 'no Tor in a test\'s build');
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const ValueKey('privacy-mask-switch')));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    expect(Net.instance.masked, isTrue);
+    expect(find.byKey(const ValueKey('relay-pill-shield-on')), findsOneWidget);
+    expect(find.text('Masked'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
     await tester.runAsync(Net.instance.shutdown);
   });
 }
