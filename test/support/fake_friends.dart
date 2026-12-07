@@ -242,13 +242,17 @@ class FakePort implements FriendsPort {
   /// kept again, whatever its time says.
   final pastKeptIds = <String, Set<String>>{};
 
+  /// The most messages of one handover a device keeps (lib/standalone/chats.dart keepHistory): the rest are dropped,
+  /// with nothing said.
+  static const keepsMost = 300;
+
   @override
   Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) async {
     pastMarks[address] = readAt;
     final kept = pastKept.putIfAbsent(address, () => []);
     final names = pastKeptIds.putIfAbsent(address, () => {});
     var added = 0;
-    for (var i = 0; i < rows.length; i++) {
+    for (var i = 0; i < rows.length && i < keepsMost; i++) {
       final id = ids != null && i < ids.length ? ids[i] : null;
       if (kept.contains(rows[i]) || (id != null && !names.add(id))) continue;
       kept.add(rows[i]);

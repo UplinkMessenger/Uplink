@@ -627,6 +627,21 @@ void main() {
       expect(w.macApp.choice('since_by', ''), isEmpty, reason: 'it said nothing of its own clock');
     });
 
+    test('which cuts its parts by their size alone: a thousand short messages in one part are all kept', () async {
+      Friends.sinceQuiet = const Duration(milliseconds: 300);
+      final w = await world(macStarts: false);
+      await w.onPhone.shutdown();
+      await w.onMac.start(w.macApp);
+      await until(() => asks(w.mac) >= 1);
+      final ask = w.mac.mineSent.firstWhere((e) => e.kind == Friends.sinceAsk);
+      // A device keeps three hundred of one handover (lib/standalone/chats.dart keepHistory): all but the oldest three
+      // hundred of such a part were dropped.
+      final rows = [for (var i = 0; i < 1000; i++) ['line $i', now - hour + i * 1000, i.isEven ? 1 : 0]];
+      w.mac.arriveFrom('mine', '', Envelope(kind: Friends.historyKind, body: {'n': ask.body['n'], 'a': '@ben', 'r': rows}), device: w.phone.hubDevice);
+      await until(() => (w.mac.pastKept['@ben'] ?? const []).length >= 1000);
+      expect(keptFrom(w.mac, '@ben'), [for (var i = 0; i < 1000; i++) 'line $i']);
+    });
+
     test('which asks by when a message was written: answered so, with an end it passes over; asked again at once, as far back as both', () async {
       Friends.sinceAnswerEvery = const Duration(milliseconds: 700);
       final w = await world(held: {
