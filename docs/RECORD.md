@@ -33,6 +33,12 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.35** (2026-12-07). Matt: "Release 0.13.35", of the fix for two stuck notifications on the Mac's dock.
+  Carries the dock counting only what the navigation shows, and news that comes by way of Google Messages (or from a
+  friend, in Uplink's own chats) bringing an archived conversation back to the list (13c5a4e7; the phone's side
+  unit-tested, not tried on a phone). 0.13.34 (starting over with new keys, de2f6265, switched on in b0d703b3) had
+  gone out for Android alone, its release stopped midway, so this is its first release for the Mac, Windows, Linux
+  and the web app too. Relay unchanged (1c43ee4).
 - **Uplink 0.13.27** (2026-12-06). Matt: "Yes, release it", of the fix for chats that went quiet after moving relays.
   Carries a space's chat following the app to another relay (d5295ed8: Channels' chats kept the route over the relay
   left behind, so after a move by hand, or to the fastest relay 8 s after start, nothing went or came in them until a
