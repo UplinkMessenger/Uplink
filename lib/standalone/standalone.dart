@@ -267,9 +267,10 @@ class StandaloneCalls implements SmsCalls {
       case 'friendSet':
         return null;
 
-      // What friends write, kept here ([Friends] by the routes).
+      // What friends write, kept here ([Friends] by the routes): each under its own name where one is said (`mid`), so
+      // one that is here already is kept once, and what came says when it is kept at (UsernameChats.textIn).
       case 'netTextOut':
-        return chats.textOut('${a['address']}', '${a['body']}', at: (a['at'] as num?)?.toInt());
+        return chats.textOut('${a['address']}', '${a['body']}', at: (a['at'] as num?)?.toInt(), mid: a['mid'] as String?);
       case 'netTextState':
         chats.textState((a['id'] as num).toInt(), '${a['state']}');
         return null;
@@ -280,8 +281,7 @@ class StandaloneCalls implements SmsCalls {
         chats.callNote('${a['address']}', '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, out: a['out'] == true);
         return null;
       case 'netTextIn':
-        chats.textIn('${a['address']}', '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, fresh: a['fresh'] != false);
-        return null;
+        return chats.textIn('${a['address']}', '${a['body']}', (a['at'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch, fresh: a['fresh'] != false, mid: a['mid'] as String?).at;
 
       // Read marks, to and from this account's other devices (Friends.readKind).
       case 'netReadMarks':
@@ -289,11 +289,12 @@ class StandaloneCalls implements SmsCalls {
       case 'netReadKeep':
         return chats.readUpTo('${a['address']}', (a['at'] as num?)?.toInt() ?? 0);
 
-      // A new device's history (GMFB-53): what is held here for it, and what another device held, taken.
+      // A new device's history (GMFB-53): what is held here for it, and what another device held, taken. For a device
+      // catching up, only what was kept here `since` a time and `before` another, where the call says them.
       case 'netHistory':
-        return [for (final c in chats.history()) {'a': c.address, 'r': [for (final r in c.rows) [r.t, r.at, r.o ? 1 : 0]]}];
+        return chats.historyAnswer(keptSince: (a['since'] as num?)?.toInt(), keptBefore: (a['before'] as num?)?.toInt());
       case 'netHistoryKeep':
-        return chats.keepHistory('${a['address']}', UsernameChats.pastRows(a['rows']), readAt: (a['readAt'] as num?)?.toInt());
+        return chats.keepHistory('${a['address']}', UsernameChats.pastRows(a['rows']), readAt: (a['readAt'] as num?)?.toInt(), ids: UsernameChats.pastIds(a['rows']));
 
       // The list and a conversation.
       case 'conversations':
