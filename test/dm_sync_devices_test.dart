@@ -170,7 +170,9 @@ void main() {
       expect(w.phoneApp.choice('copies_out', ''), isEmpty);
     });
 
-    test('is let go half an hour after a route first took it; one from a moment ago still goes', () async {
+    // The app may have been asleep or closed all that half hour (found in review, 2026-12-07): a copy the room never
+    // kept was let go then without going again.
+    test('half an hour after a route first took it, goes once more and is let go, whatever became of it; one from a moment ago goes as ever', () async {
       final w = await world();
       await settle();
       await w.onPhone.shutdown();
@@ -178,9 +180,22 @@ void main() {
       final again = Friends(w.phone);
       addTearDown(again.shutdown);
       await again.start(w.phoneApp);
-      await until(() => w.mac.rows.values.any((r) => r.words == 'from a moment ago'));
+      await until(() => w.mac.rows.values.any((r) => r.words == 'from a moment ago') && w.mac.rows.values.any((r) => r.words == 'from this morning'));
       await settle();
-      expect(w.mac.rows.values.map((r) => r.words), ['from a moment ago'], reason: 'the other is what the computer asks for when it is back');
+      expect(w.mac.rows.values.map((r) => r.words), unorderedEquals(['from this morning', 'from a moment ago']));
+      expect(w.phoneApp.choice('copies_out', ''), isEmpty);
+
+      // Gone into a connection that had died that last time: let go all the same, once it has gone.
+      await again.shutdown();
+      w.phone.mineLost = true;
+      w.phoneApp.set('copies_out', jsonEncode([waiting('from last night', 'm-night', taken: now - 40 * 60 * 1000)]));
+      final third = Friends(w.phone);
+      addTearDown(third.shutdown);
+      final sent = copies(w.phone);
+      await third.start(w.phoneApp);
+      await until(() => copies(w.phone) > sent);
+      await settle();
+      expect(w.phone.mineSent.where((e) => e.kind == Friends.copyKind && e.body['i'] == 'm-night'), hasLength(1));
       expect(w.phoneApp.choice('copies_out', ''), isEmpty);
     });
 
@@ -734,6 +749,70 @@ void main() {
       expect(partsFor(w.phone, 'made up'), isEmpty);
       expect(endsFor(w.phone, 'made up'), isEmpty);
       expect(w.phone.mineSent.skip(before).where((e) => e.kind == Friends.historyKind || e.kind == Friends.sinceEnd), isEmpty);
+    });
+
+    // Found in review, 2026-12-07: a computer that stays open, in the room all along, asked again only as its own
+    // routes changed; what the phone let go of while it was away, or sent while the room could not keep it, reached it
+    // hours later.
+    test('a device that asks to catch up is asked in turn: a computer that stayed open learns what the phone holds', () async {
+      final w = await world();
+      await settle();
+      // What the phone holds that never went to the computer as it was said: sent while the room could not keep it.
+      w.phone.pastHeld['@ben'] = <PastRow>[(t: 'while the room could not keep it', at: DateTime.now().millisecondsSinceEpoch, o: false)];
+      // Each asked as it started; a moment on, each may ask again, and is answered at once.
+      Friends.sinceEvery = const Duration(seconds: 1);
+      Friends.sinceAnswerEvery = Duration.zero;
+      await settle(1100);
+      final before = asks(w.mac);
+      // The phone comes back from away and asks; the computer, open all along, asks it in turn, and is answered.
+      w.phone.bump();
+      await until(() => keptFrom(w.mac, '@ben').contains('while the room could not keep it'));
+      expect(asks(w.mac), greaterThan(before));
+      expect(keptFrom(w.mac, '@ben'), contains('while the room could not keep it'));
+      // Made in turn, which the phone does not ask back: once each, not back and forth.
+      expect(w.mac.mineSent.lastWhere((e) => e.kind == Friends.sinceAsk).body['b'], 1);
+      await settle(500);
+      expect(asks(w.mac), before + 1);
+    });
+
+    // Asked back as often as [Friends.sinceEvery] let them, two devices asked each other on and on, and in the tests,
+    // where it is nothing, without end.
+    test('an asking made in turn is answered, and not asked back; one that was not is', () async {
+      final w = await world();
+      await settle();
+      Friends.sinceEvery = Duration.zero;
+      Friends.sinceAnswerEvery = Duration.zero;
+      // What the computer asks is kept for the phone: nothing goes between the two here but what the test hands it.
+      w.mac.twinAway = true;
+      final before = asks(w.mac);
+      Envelope asking(String n, {bool turn = false}) => Envelope(kind: Friends.sinceAsk, body: {'n': n, 'd': w.phone.device, 's': now - hour, 'v': 2, if (turn) 'b': 1});
+      w.mac.arriveFrom('mine', '@matt', asking('made in turn', turn: true), device: w.phone.hubDevice);
+      await until(() => endsFor(w.mac, 'made in turn').isNotEmpty);
+      expect(endsFor(w.mac, 'made in turn'), isNotEmpty, reason: 'answered as any asking is');
+      await settle();
+      expect(asks(w.mac), before, reason: 'and not asked back');
+      w.mac.arriveFrom('mine', '@matt', asking('the phone back'), device: w.phone.hubDevice);
+      await until(() => asks(w.mac) > before);
+      await settle();
+      expect(asks(w.mac), before + 1);
+      expect(w.mac.mineSent.lastWhere((e) => e.kind == Friends.sinceAsk).body['b'], 1);
+    });
+
+    // Found in review, 2026-12-07: a copy sent again (the room could not keep it the first time) came after the mark
+    // of the device the message was read on, was taken as news, put after this device's mark, unread, with a
+    // notification, for a message already read.
+    test('a copy of a friend\'s message that comes after the mark of the device it was read on is no news; one before any mark is', () async {
+      final w = await world();
+      await settle();
+      final at = DateTime.now().millisecondsSinceEpoch - 5000;
+      w.mac.arriveFrom('mine', '@matt', Envelope(kind: Friends.readKind, body: {'r': {'@ben': at}}), device: 'phone');
+      await settle(100);
+      w.mac.arriveFrom('mine', '@matt', Envelope(kind: Friends.copyKind, body: {'a': '@ben', 't': 'are you there?', 'i': 'm-read', 'at': at, 'n': 1}), device: 'phone');
+      await until(() => w.mac.came.any((c) => c.words == 'are you there?'));
+      expect(w.mac.cameFresh.last, isFalse, reason: 'read on the phone already: not unread here, and no notification');
+      w.mac.arriveFrom('mine', '@matt', Envelope(kind: Friends.copyKind, body: {'a': '@ben', 't': 'and now?', 'i': 'm-new', 'at': at + 1000, 'n': 1}), device: 'phone');
+      await until(() => w.mac.came.any((c) => c.words == 'and now?'));
+      expect(w.mac.cameFresh.last, isTrue);
     });
   });
 }

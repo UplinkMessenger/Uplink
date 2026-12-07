@@ -1088,12 +1088,18 @@ class HubCarrier implements Carrier, QuietSender {
   static Duration markWait = const Duration(seconds: 2);
 
   /// The room a join's mark is kept in, and its token ([_settle]): made from the room's own name and token, so only
-  /// who could join the room can find them.
+  /// who could join the room can find them. For a room only its [owner] may come into ([join]'s `ro`, `only`), the
+  /// mark's is the owner's alone as well, made from [base] and the owner's key as the relay checks
+  /// (relay/lib/hub.dart adminsOnlyName): whoever learnt the room's token could otherwise take the mark's room, and no
+  /// join of the room would ever be told its time again.
   @visibleForTesting
-  static ({String room, String token}) markOf(String room, String token) => (
-        room: NetCrypto.hex(NetCrypto.sha256(utf8.encode('uplink room mark v1 $room $token'))).substring(0, 32),
-        token: NetCrypto.hex(NetCrypto.sha256(utf8.encode('uplink room mark token v1 $room $token'))),
-      );
+  static ({String room, String token, String? base}) markOf(String room, String token, {String? owner}) {
+    final plain = NetCrypto.hex(NetCrypto.sha256(utf8.encode('uplink room mark v1 $room $token'))).substring(0, 32);
+    final markToken = NetCrypto.hex(NetCrypto.sha256(utf8.encode('uplink room mark token v1 $room $token')));
+    if (owner == null) return (room: plain, token: markToken, base: null);
+    final owned = NetCrypto.hex(NetCrypto.sha256([...utf8.encode('ghost-adm|'), ...NetCrypto.unhex(plain), ...NetCrypto.unhex(owner)]).sublist(0, 16));
+    return (room: owned, token: markToken, base: plain);
+  }
 
   /// Has [join]'s `settled` told, once everything [room] kept for the join the relay timed [at] has come on [ws].
   ///
@@ -1112,9 +1118,11 @@ class HubCarrier implements Carrier, QuietSender {
   void _settle(HubLink ws, String room, int at) {
     final token = _joined[room];
     if (token == null || _asks[room]?.settled == null || !_tried.add(room)) return;
-    final mark = markOf(room, token);
+    final ro = _readOnly[room];
+    final owner = ro != null && ro['only'] == true && ro['owner'] is String ? ro['owner'] as String : null;
+    final mark = markOf(room, token, owner: owner);
     _markRooms.add(mark.room);
-    void ask() => ws.say(jsonEncode({'join': mark.room, 'token': mark.token, 'after': 0}));
+    void ask() => ws.say(jsonEncode({'join': mark.room, 'token': mark.token, if (owner != null) 'ro': {'base': mark.base, 'owner': owner, 'only': true}, 'after': 0}));
     ask();
     final again = Timer(markWait, () {
       if (!identical(_ws, ws) || !identical(_marks[mark.room]?.ws, ws)) return;

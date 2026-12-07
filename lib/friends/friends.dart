@@ -346,6 +346,7 @@ class Friends extends ChangeNotifier {
     _sinceAnswered.clear();
     _sinceDone.clear();
     _sinceCut.clear();
+    _marksHeard.clear();
     _vouches.clear();
     if (_started) _port.changed.removeListener(_changed);
     if (_port is _AppPort && Net.instance.ownHandled == _ownSettled) Net.instance.ownHandled = null;
@@ -918,12 +919,13 @@ class Friends extends ChangeNotifier {
         if (!_started) return;
         final c = waiting[(from + i) % waiting.length];
         if (!_copiesOut.contains(c)) continue;
-        if (c.taken > 0 && now - c.taken > copyGiveUpAfter.inMilliseconds) {
-          _copiesOut.remove(c);
-          continue;
-        }
-        if (c.taken > 0 && !all && now < c.next) continue;
+        // Past [copyGiveUpAfter] since a route first took it, it goes once more and is then let go, whatever became
+        // of it: the app may have been asleep or closed for all of that time, and a copy the room never kept was let
+        // go without ever going again (found in review, 2026-12-07). One no route takes waits, as any copy does.
+        final late = c.taken > 0 && now - c.taken > copyGiveUpAfter.inMilliseconds;
+        if (!late && c.taken > 0 && !all && now < c.next) continue;
         final went = await _sendCopy(c, again: all);
+        if (late && went == true) _copiesOut.remove(c);
         if (went == true) {
           refused = 0;
         } else if (went == false && _copiesOut.contains(c) && ++refused >= 2) {
@@ -962,7 +964,10 @@ class Friends extends ChangeNotifier {
         // from there, from a build that says nothing, or kept by the relay for this device until long after, it is
         // unread only where the account has not read that far ([readKind]): read on the other device meanwhile, a
         // copy that came after its mark would be unread here with nothing left to read it.
-        final news = b['n'] == 1 && (DateTime.now().millisecondsSinceEpoch - e.at).abs() <= newsFor.inMilliseconds;
+        // Nor where a mark from another device that covers it came first: a copy that went again (the room could not
+        // keep it the first time) came after the mark of the device it was read on, and was put after this device's
+        // mark, unread, with a notification, for a message already read (found in review, 2026-12-07).
+        final news = b['n'] == 1 && (DateTime.now().millisecondsSinceEpoch - e.at).abs() <= newsFor.inMilliseconds && at.toInt() > (_marksHeard[address] ?? 0);
         await _port.storeIn(address, words, at.toInt(), fresh: news, id: id);
       }
     } catch (_) {
@@ -1143,8 +1148,13 @@ class Friends extends ChangeNotifier {
         }
       } catch (_) {}
       if (moved) noteRead(key, at.toInt(), passedOn: true);
+      if (key.startsWith('@')) _marksHeard[key] = max(_marksHeard[key] ?? 0, at.toInt());
     }
   }
+
+  /// How far the account's other devices said each conversation with a friend by username was read, this run: a copy
+  /// of a message that comes after a mark that covers it is no news ([_mine]).
+  final Map<String, int> _marksHeard = {};
 
   /// How far ahead of this device's clock a mark from another device may be and still be taken. A mark is the time a
   /// friend's device stamped their message with, and a friend's clock may be hours out (a wrong time zone): dropped
@@ -1657,14 +1667,14 @@ class Friends extends ChangeNotifier {
   /// [a] to this account's other devices, under the name it first went with. By the hub, which says which device sent
   /// it (as [historyAsk] is; the direct route can't), and kept for the devices that are away or on another relay.
   Future<Delivery> _sendAsking(_Asking a, String device) => _port.sendMine(
-        Envelope(id: a.e, kind: sinceAsk, at: a.at, body: {'n': a.n, 'd': device, 's': a.s, 'v': 2, 's0': a.at - sinceBack.inMilliseconds, if (a.by.isNotEmpty) 'by': a.by, if (a.again) 'g': 1}),
+        Envelope(id: a.e, kind: sinceAsk, at: a.at, body: {'n': a.n, 'd': device, 's': a.s, 'v': 2, 's0': a.at - sinceBack.inMilliseconds, if (a.by.isNotEmpty) 'by': a.by, if (a.again) 'g': 1, if (a.turn) 'b': 1}),
         hubOnly: true,
         room: 'kept',
       );
 
   /// Asks this account's other devices for what they have kept since this device was last in step with each, where
   /// an asking is due ([force]: now, whenever the last was).
-  Future<void> _askSince({bool force = false}) async {
+  Future<void> _askSince({bool force = false, bool inTurn = false}) async {
     if (!_started || !_port.internet || _asking) return;
     final me = _port.thisDevice;
     if (me == null) return;
@@ -1702,6 +1712,7 @@ class Friends extends ChangeNotifier {
       s: last > 0 ? max(last - sinceMargin.inMilliseconds, floor) : floor,
       by: _sinceBy(),
       again: again,
+      turn: inTurn,
       relay: _port.relay,
     );
     _catchUpAt = now;
@@ -2002,6 +2013,13 @@ class Friends extends ChangeNotifier {
     // That device is there now, and was handed what the relay kept for it, this device's own asking with the rest,
     // unless that went into a connection that died: sent once more, the same one, which it takes once.
     _askingAgain(kept: true);
+    // And it was away, so what it holds may be news here too: copies it let go of unsent while it was away, or sent
+    // while the room could not keep them, or before either device had heard of the other. Asked for in turn, as often
+    // as this device asks at all ([sinceEvery]): a computer that stayed open and in the room asked again only as its
+    // own routes changed, and went on without them for hours (found in review, 2026-12-07). Not for an asking that
+    // was itself made in turn (`b`): the device that made it has just been asked, and two devices would ask each
+    // other back and forth for as long as [sinceEvery] let them.
+    if (!more && b['b'] != 1) unawaited(_askSince(inTurn: true));
     final v2 = b['v'] is num && (b['v'] as num) >= 2;
     final now = DateTime.now().millisecondsSinceEpoch;
     // From when, by this device's clock: what it said its last answer to that device went up to, where the asking says
@@ -2104,7 +2122,12 @@ class Friends extends ChangeNotifier {
       // What has been read here, first and whatever was said since: a conversation read on this device while the
       // other was away has nothing new in it, and was unread there until it was opened ([readKind]).
       final marks = await _marksHere();
-      final back = _backBy(a.via, room: 'live');
+      // Back the way the asking came. By the room, the first round is kept there, as a history answer is: an asking
+      // the room kept is handed to this device as it comes in, maybe hours after it was made, and the device that made
+      // it may be away by now. Put only to whoever was in the room that moment, the answer reached nobody and the
+      // asking was done with all the same (found in review, 2026-12-07). The rounds after it are asked for by a
+      // device that is there ([sinceMore]), and go to it as it is.
+      final back = _backBy(a.via, room: a.round == 0 ? 'kept' : 'live');
       if (a.round == 0) unawaited(_allMarks().then((m) => _sendMarks(m, room: back.room, relay: back.relay)).then((_) {}, onError: (_) {}));
       final round = _roundOf(held, marks, {'n': a.n, 'd': me.device, 'k': a.round});
       final end = <String, Object?>{'n': a.n, 'e': round.cut ? 2 : 1, 'c': round.parts.length, 'd': me.device, 't': now - sinceMargin.inMilliseconds, 'k': a.round, if (round.cut) 'u': round.before};
@@ -2143,8 +2166,8 @@ class Friends extends ChangeNotifier {
     }
     all.sort((x, y) => y.kept.compareTo(x.kept));
     // The first [most] of them in parts; how many went in before the round was full.
-    (int, List<({String address, List<({List<Object> row, int at})> rows})>) pack(int most) {
-      final parts = <({String address, List<({List<Object> row, int at})> rows})>[];
+    (int, List<({String address, List<({List<Object> row, int at, int kept})> rows})>) pack(int most) {
+      final parts = <({String address, List<({List<Object> row, int at, int kept})> rows})>[];
       final open = <String, int>{}, size = <String, int>{};
       var n = 0, bytes = 0;
       for (; n < most; n++) {
@@ -2159,10 +2182,10 @@ class Friends extends ChangeNotifier {
           if (parts.length >= roundParts) break;
           open[m.address] = parts.length;
           size[m.address] = m.bytes;
-          parts.add((address: m.address, rows: [(row: m.row, at: m.at)]));
+          parts.add((address: m.address, rows: [(row: m.row, at: m.at, kept: m.kept)]));
         } else {
           size[m.address] = size[m.address]! + m.bytes;
-          parts[at].rows.add((row: m.row, at: m.at));
+          parts[at].rows.add((row: m.row, at: m.at, kept: m.kept));
         }
       }
       return (n, parts);
@@ -2188,7 +2211,11 @@ class Friends extends ChangeNotifier {
     }
     return (
       parts: [
-        for (final p in parts) {...head, 'a': p.address, 'r': [for (final r in p.rows..sort((x, y) => x.at.compareTo(y.at))) r.row], ..._markOf(marks, p.address)},
+        // By their time, and those of one time in the order they were kept here, as they are shown here: the round
+        // took them newest kept first, and a device that keeps a part as it comes put messages of one time (a friend's
+        // that came behind this device's mark are all given the one after it) the other way round (found in review,
+        // 2026-12-07).
+        for (final p in parts) {...head, 'a': p.address, 'r': [for (final r in p.rows..sort((x, y) => x.at != y.at ? x.at.compareTo(y.at) : x.kept.compareTo(y.kept))) r.row], ..._markOf(marks, p.address)},
       ],
       cut: cut,
       before: before,
@@ -2687,7 +2714,7 @@ class _Copy {
 
 /// An asking of this device's that an answer may still come for ([Friends.sinceAsk], [Friends._askings]).
 class _Asking {
-  _Asking({required this.n, required this.e, required this.at, required this.s, required this.by, this.again = false, this.relay = '', this.state = 'sent'});
+  _Asking({required this.n, required this.e, required this.at, required this.s, required this.by, this.again = false, this.turn = false, this.relay = '', this.state = 'sent'});
 
   /// Its name, and its envelope's.
   final String n;
@@ -2695,11 +2722,13 @@ class _Asking {
 
   /// When it was made, by this device's clock; the time it asked builds from before to answer from; what it said back
   /// to each device that had answered before ([Friends._sinceBy], as it stood then); whether it asked from the start
-  /// again; and the relay it went by.
+  /// again; whether it was made in turn, for another device's asking (`b`), which is not asked back; and the relay it
+  /// went by.
   final int at;
   final int s;
   final Map<String, int> by;
   final bool again;
+  final bool turn;
   final String relay;
 
   /// Where it stands ([Friends._states]).
@@ -2727,7 +2756,7 @@ class _Asking {
   /// The rounds, by answering device, a part of which this device could not keep: nothing moves for them.
   final Set<String> failed = {};
 
-  Map<String, Object?> toJson() => {'n': n, 'e': e, 'at': at, 's': s, if (by.isNotEmpty) 'by': by, if (again) 'g': 1, if (relay.isNotEmpty) 'r': relay, 'st': state};
+  Map<String, Object?> toJson() => {'n': n, 'e': e, 'at': at, 's': s, if (by.isNotEmpty) 'by': by, if (again) 'g': 1, if (turn) 'b': 1, if (relay.isNotEmpty) 'r': relay, 'st': state};
 
   static _Asking? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -2740,6 +2769,7 @@ class _Asking {
       s: s.toInt(),
       by: {if (by is Map) for (final x in by.entries) if (x.value is num) '${x.key}': (x.value as num).toInt()},
       again: j['g'] == 1,
+      turn: j['b'] == 1,
       relay: j['r'] is String ? j['r'] as String : '',
       state: st is String && Friends._states.contains(st) ? st : 'sent',
     );

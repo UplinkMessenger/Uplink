@@ -197,11 +197,13 @@ void main() {
     expect(said(w.mac), said(w.phone), reason: 'each message once, in the same order');
     expect(sidebar(w.mac), sidebar(w.phone));
     // The phone answered the computer's catching up the way it came, by the room alone: kept in New Jersey's mailbox
-    // besides, it would wait for a device that never signs in there.
+    // besides, it would wait for a device that never signs in there. Its first round kept in the room, for a computer
+    // that asked and was closed before the answer came; the rounds after it live, asked for by a computer that is there.
     final asked = w.mac.mineSent.lastWhere((e) => e.kind == Friends.sinceAsk);
     final answer = w.phone.mineSent.where((e) => e.body['n'] == asked.body['n']).toList();
     expect(answer, isNotEmpty);
-    expect(answer.map((e) => (w.phone.roomOnly.contains(e.id), w.phone.rooms[e.id])), everyElement((true, 'live')));
+    expect(answer.map((e) => (w.phone.roomOnly.contains(e.id), w.phone.rooms[e.id])),
+        [for (final e in answer) (true, (e.body['k'] ?? 0) == 0 ? 'kept' : 'live')]);
   });
 
   // The first run with the room. Neither device has heard of the other yet, so what each sends the account goes by
@@ -226,6 +228,31 @@ void main() {
     // And from then on each copy goes by the room: the phone heard of the computer as its asking came.
     w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'bring the keys'}));
     await soon(() => said(w.mac)['@ben']?.length == 3, 'the copy of what Ben wrote next, on the computer');
+  });
+
+  // Found in review, 2026-12-07: an asking the room kept was answered to whoever was in the room that moment, and done
+  // with; the device that asked had gone away by then, and a phone and a computer are seldom open at the same time.
+  test('an asking the room kept for the phone is answered there, kept: the computer has the answer when it is back, though the two were never open at once', () async {
+    final w = await world();
+    await soon(() => w.macApp.choice('since_by', '').contains('phone'), 'the computer in step with the phone');
+    // Something the phone holds that never went to the computer as it was said: from before the room, say.
+    await w.phoneDev.away();
+    w.phone.chats.textIn('@ben', 'from before the room', DateTime.now().millisecondsSinceEpoch - 60000, fresh: false, mid: 'old-1');
+    // The computer asks while the phone is away, the room keeps the asking, and the computer is closed.
+    final asked = w.mac.mineSent.where((e) => e.kind == Friends.sinceAsk).length;
+    w.mac.bump();
+    await soon(() => w.mac.mineSent.where((e) => e.kind == Friends.sinceAsk).length > asked, 'the computer never asked');
+    final n = w.mac.mineSent.lastWhere((e) => e.kind == Friends.sinceAsk).body['n'];
+    await soon(() => w.macApp.choice('since_asks', '').contains('"st":"kept"'), 'the room never kept the asking');
+    await w.macDev.away();
+    // The phone opens, is handed the asking, answers it, and is closed before the computer opens again.
+    await w.phoneDev.back();
+    await soon(() => w.phone.mineSent.any((e) => e.kind == Friends.sinceEnd && e.body['n'] == n), 'the phone never answered');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await w.phoneDev.away();
+    // The computer opens: the room hands it the answer it kept.
+    await w.macDev.back();
+    await soon(() => said(w.mac)['@ben']?.contains(('from before the room', false)) ?? false, 'the computer never had the answer');
   });
 
   test('a copy the room could not keep is not let go: sent again, it reaches the computer once the room takes it', () async {

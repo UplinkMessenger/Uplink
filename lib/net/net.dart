@@ -228,6 +228,10 @@ class Net extends ChangeNotifier implements PeerBook {
       write: remember,
       handled: () async {
         await board.handled;
+        // What the switchboard has handed on is still on its way to whoever listens, through two streams: a turn of
+        // the event loop, so all of it has reached them before they are asked whether they have kept it (found in
+        // review, 2026-12-07).
+        await Future<void>.delayed(Duration.zero);
         await ownHandled?.call();
       },
     );

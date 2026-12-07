@@ -52,9 +52,10 @@ class OwnRoom {
         _write = write ?? ((_, _) {}),
         _handled = handled,
         _now = now ?? DateTime.now {
-    final names = namesOf(key);
+    final names = namesOf(key, hub.signer.publicKey);
     room = names.room;
     token = names.token;
+    _base = names.base;
     kept = _OwnRoute(this, keptId, keeps: true);
     live = _OwnRoute(this, liveId, keeps: false);
     _readHeard();
@@ -87,12 +88,31 @@ class OwnRoom {
   @visibleForTesting
   static Duration joinWait = const Duration(seconds: 5);
 
-  /// The room's name and token on the relay, made from the key the account's devices share and nothing else: every
-  /// device of the account finds the same room, on any relay, and nobody else can name it.
-  static ({String room, String token}) namesOf(Uint8List copiesKey) => (
-        room: NetCrypto.hex(NetCrypto.sha256([...utf8.encode('uplink own devices room v1'), ...copiesKey])).substring(0, 32),
-        token: NetCrypto.hex(NetCrypto.sha256([...utf8.encode('uplink own devices token v1'), ...copiesKey])),
-      );
+  /// The room's name and token on the relay, made from the key the account's devices share and the account's own
+  /// public key ([owner], what it signs in with, the same on each of its devices): every device of the account finds
+  /// the same room, on any relay, and nobody else can name it.
+  ///
+  /// The room is the account's own on the relay, as a circle's admins-only call is its admins' (relay/lib/hub.dart
+  /// adminsOnlyName): its name is made from [base] and [owner] together, and the relay lets into it, and keeps what is
+  /// sent there from, only who signs in as [owner]. A relay the account signs in through is told the room and its token
+  /// as it joins, and anyone who had them could otherwise have come into the room on the rooms' relay: taken it while
+  /// the account's devices were away (whoever comes into an empty room first sets its token, and the devices are then
+  /// refused), or put enough in it to push out the month it keeps (found in review, 2026-12-07).
+  static ({String room, String token, String base}) namesOf(Uint8List copiesKey, Uint8List owner) {
+    final base = NetCrypto.hex(NetCrypto.sha256([...utf8.encode('uplink own devices room v1'), ...copiesKey])).substring(0, 32);
+    return (
+      room: NetCrypto.hex(NetCrypto.sha256([...utf8.encode('ghost-adm|'), ...NetCrypto.unhex(base), ...owner]).sublist(0, 16)),
+      token: NetCrypto.hex(NetCrypto.sha256([...utf8.encode('uplink own devices token v1'), ...copiesKey])),
+      base: base,
+    );
+  }
+
+  /// What the room's name is made from besides the account's key, said to the relay with each join so it can check
+  /// the room is that account's ([namesOf]).
+  late final String _base;
+
+  /// How the room is joined: the account's alone ([namesOf]).
+  Map<String, Object?> get _owned => {'base': _base, 'owner': NetCrypto.hex(hub.signer.publicKey), 'only': true};
 
   /// [packet] as [device] puts it in the room.
   static Uint8List frame(String device, Uint8List packet) {
@@ -183,7 +203,7 @@ class OwnRoom {
   }
 
   /// The route joins it again by itself at each sign-in; what it answers comes as the room's news ([_event]).
-  void _join() => unawaited(hub.join(room, token, after: _after, settled: _settledAt).then<void>((_) {}, onError: (Object _) {}));
+  void _join() => unawaited(hub.join(room, token, ro: _owned, after: _after, settled: _settledAt).then<void>((_) {}, onError: (Object _) {}));
 
   void _hubChanged() {
     if (hub.state.value != CarrierState.up) {

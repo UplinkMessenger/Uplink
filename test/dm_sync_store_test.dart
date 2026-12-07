@@ -115,6 +115,23 @@ void main() {
     expect(w.mac.chats.threads.values.single.rows, hasLength(800));
   });
 
+  // Found in review, 2026-12-07: a round took them newest kept first, and the computer kept the three the other way
+  // round, its list ending on another line.
+  test('messages of one time come to the computer in the order the phone shows them, and its list ends on the same line', () async {
+    final w = world();
+    final at = now - hour;
+    w.phone.chats.textOut('@ben', 'see you there', at: at - minute, mid: 'e0', state: 'sent');
+    // A friend whose clock is behind: three of Ben's messages kept at one time, in the order they came.
+    for (final (i, words) in ['wait', 'what?', 'ok'].indexed) {
+      w.phone.chats.textIn('@ben', words, at, fresh: false, mid: 'f$i');
+    }
+    await open(w);
+    await until(() => (said(w.mac)['@ben']?.length ?? 0) == 4 && w.macApp.choice('since_by', '').isNotEmpty, 'the Mac in step with the phone');
+    await settle();
+    expect(said(w.mac), said(w.phone));
+    expect(sidebar(w.mac), sidebar(w.phone));
+  });
+
   test('fifty conversations going at once, a month of them: every message reaches the computer, and the lists match one to one', () async {
     final names = [for (var i = 0; i < 50; i++) 'friend$i'];
     final w = world(names);

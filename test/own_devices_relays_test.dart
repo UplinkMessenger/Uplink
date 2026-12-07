@@ -138,10 +138,10 @@ void main() {
     for (var i = 0; i < 300 && desk.heard.isEmpty; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
-    expect(desk.heard, ['hello from the phone'], reason: 'kept by ${[for (final r in [w.ewr, w.yto, w.box]) '${r.url}: ${r.hub.heldFor(phone.id)} for its name, ${r.hub.keptIn(OwnRoom.namesOf(mine).room)} in its room'].join(', ')} (${d.handed})');
+    expect(desk.heard, ['hello from the phone'], reason: 'kept by ${[for (final r in [w.ewr, w.yto, w.box]) '${r.url}: ${r.hub.heldFor(phone.id)} for its name, ${r.hub.keptIn('ro:${OwnRoom.namesOf(mine, phone.keys.public).room}')} in its room'].join(', ')} (${d.handed})');
     expect(desk.came.last.device, 'phone', reason: 'and which of the account\'s devices sent it');
     // What the relay keeps for the account's name stayed on New Jersey, as ever: it came by the room.
-    expect([desk.came.last.via, w.box.hub.keptIn(phone.own.room)], [OwnRoom.liveId, greaterThanOrEqualTo(1)]);
+    expect([desk.came.last.via, w.box.hub.keptIn('ro:${phone.own.room}')], [OwnRoom.liveId, greaterThanOrEqualTo(1)]);
     await phone.stop();
     await desk.stop();
   });
