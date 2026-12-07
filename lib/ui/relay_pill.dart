@@ -1,4 +1,5 @@
-/// The relay pill on the Mac's title strip (Matt, 2026-12-05: "add a status pill to the titlebar that we can hover to
+/// The relay pill on the Mac's title strip (a shield alone since 2026-12-07, below, which grows to say the relay while
+/// its popunder is open) (Matt, 2026-12-05: "add a status pill to the titlebar that we can hover to
 /// see all the offical relay status with pings and pick which relay we want to use"): a dot in the colour of how the
 /// relay in use stands, its city and how far it is. Pressed, a popunder (Matt, 2026-12-06: "open a popunder that shows
 /// the relay map and the option to turn it off or switch to different relays") draws every official relay on the map
@@ -33,6 +34,7 @@ import '../net/official_relays.dart';
 import '../net/relay_choice.dart' show relayInUseWords, tidyRelayAddress;
 import '../net/tunnel/tunnel.dart' show Tunnel, TunnelWay;
 import 'common.dart';
+import 'nav_bar.dart' show HoverTip;
 import 'hide_from_relay.dart' show chooseTunnel, hideFromRelayOffered, tunnelSays, tunnelStatusWords;
 import 'ip_mask.dart' show ipMaskLabel, setIpMask;
 import 'tor_chip.dart' show TorChip, TorChipState, torChipState;
@@ -261,33 +263,56 @@ class _RelayPillState extends State<RelayPill> {
             ),
             child: CompositedTransformTarget(
               link: _link,
-              child: GlacierPressable(
+              // Pointed at while closed, what the shield stands for: masked or not, and the relay in use.
+              child: HoverTip(
+                message: '$shieldWords · $label',
+                below: true,
+                end: true,
+                child: GlacierPressable(
                 key: const ValueKey('relay-pill'),
                 semanticLabel: '$shieldWords. ${'Relay: {relay}'.tf({'relay': label})}',
                 onPressed: _toggle,
-                builder: (context, press) => GlacierFocusRing(
-                  visible: press.focused,
-                  radius: t.radius('full'),
-                  child: Container(
-                    height: widget.side,
-                    padding: EdgeInsets.symmetric(horizontal: t.space(3)),
-                    decoration: BoxDecoration(
-                      color: t.color(press.pressed || _portal.isShowing ? 'app-paper-3' : (press.hovered ? 'app-paper-3' : 'app-paper-2')),
-                      borderRadius: BorderRadius.circular(widget.side / 2),
-                      border: Border.all(color: status != null && !status.up ? hue.withValues(alpha: 0.6) : t.color('app-rule')),
+                builder: (context, press) {
+                  // Closed, the shield alone (Matt, 2026-12-07: "remove the relay name from the topbar, it should just be a
+                  // shield icon"); open, it grows to say the relay in use, its dot and ping ("when clicking it can expand
+                  // the pill"). Ringed in the warning colour, closed too, while the relay is down or the app is on a
+                  // circle's relays.
+                  final open = _portal.isShowing;
+                  final edge = (widget.side - 15) / 2;
+                  return GlacierFocusRing(
+                    visible: press.focused,
+                    radius: t.radius('full'),
+                    child: Container(
+                      height: widget.side,
+                      constraints: BoxConstraints(minWidth: widget.side),
+                      padding: EdgeInsets.symmetric(horizontal: edge),
+                      decoration: BoxDecoration(
+                        color: t.color(press.pressed || open ? 'app-paper-3' : (press.hovered ? 'app-paper-3' : 'app-paper-2')),
+                        borderRadius: BorderRadius.circular(widget.side / 2),
+                        border: Border.all(color: circle != null || (status != null && !status.up) ? hue.withValues(alpha: 0.6) : t.color('app-rule')),
+                      ),
+                      alignment: Alignment.center,
+                      child: ExcludeSemantics(
+                        child: AnimatedSize(
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOutCubic,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            AppIcon(shielded ? Lucide.shieldCheck : Lucide.shield, key: ValueKey('relay-pill-shield-${stuck ? 'stuck' : shielded ? 'on' : 'off'}'), size: 15, color: shieldHue),
+                            if (open) ...[
+                              SizedBox(width: t.space(2)),
+                              Container(key: const ValueKey('relay-pill-dot'), width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: hue)),
+                              SizedBox(width: t.space(2)),
+                              Text(label, key: const ValueKey('relay-pill-label'), maxLines: 1, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
+                              SizedBox(width: t.space(3) - edge > 0 ? t.space(3) - edge : 0),
+                            ],
+                          ]),
+                        ),
+                      ),
                     ),
-                    alignment: Alignment.center,
-                    child: ExcludeSemantics(
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        AppIcon(shielded ? Lucide.shieldCheck : Lucide.shield, key: ValueKey('relay-pill-shield-${stuck ? 'stuck' : shielded ? 'on' : 'off'}'), size: 15, color: shieldHue),
-                        SizedBox(width: t.space(2)),
-                        Container(key: const ValueKey('relay-pill-dot'), width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: hue)),
-                        SizedBox(width: t.space(2)),
-                        Text(label, key: const ValueKey('relay-pill-label'), maxLines: 1, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
-                      ]),
-                    ),
-                  ),
-                ),
+                  );
+                },
+              ),
               ),
             ),
           ),

@@ -76,7 +76,9 @@ void main() {
       child: Padding(padding: const EdgeInsets.all(12), child: RelayPill(under: () => null, relays: relays, app: app)),
     );
     await h.shoot(tester, strip, 'relay-pill', size: const Size(700, 680), dir: '../build/relays');
-    expect(find.text('Seattle · 20 ms'), findsOneWidget);
+    // Closed, the shield alone (Matt, 2026-12-07: "remove the relay name from the topbar, it should just be a shield
+    // icon"); the relay is said once it is pressed ("when clicking it can expand the pill").
+    expect(find.text('Seattle · 20 ms'), findsNothing);
     // The shield leads it (Matt, 2026-12-07: "move ip masking, onion router and the relay into one popunder that has a
     // shield icon"): open, not masked here.
     expect(find.byKey(const ValueKey('relay-pill-shield-off')), findsOneWidget);
@@ -89,8 +91,10 @@ void main() {
     expect(find.byKey(const ValueKey('relay-card')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('relay-pill')));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await h.again(tester, 'relay-pill-card', dir: '../build/relays');
     expect(find.byKey(const ValueKey('relay-card')), findsOneWidget);
+    expect(find.text('Seattle · 20 ms'), findsOneWidget, reason: 'open, the pill says the relay');
     expect(find.byKey(const ValueKey('relay-card-map')), findsOneWidget);
     // Privacy's switches over the relays: masking, unmasked here.
     expect(find.text('Privacy'), findsOneWidget);
