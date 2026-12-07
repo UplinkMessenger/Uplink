@@ -1095,8 +1095,11 @@ class Sms {
   /// Keeps [body], on its way to [address] by the routes, with the phone's messages; its row, for [netTextState].
   /// [mid]: the message's own name (its envelope's id), the same on every device of the account: one kept under a name
   /// already here is kept once, and its row is the one it has (lib/standalone/chats.dart textOut).
-  Future<int> netTextOut(String address, String body, {int? at, String? mid}) async =>
-      ((await _calls.invokeMethod('netTextOut', {'address': address, 'body': body, 'at': ?at, 'mid': ?mid})) as num).toInt();
+  /// [state]: where a row newly kept starts ('sent' for a copy of what another device of the account sent, which is
+  /// not this device's to send); one kept already stays as it stands, so a copy that comes again takes no "delivered"
+  /// back.
+  Future<int> netTextOut(String address, String body, {int? at, String? mid, String? state}) async =>
+      ((await _calls.invokeMethod('netTextOut', {'address': address, 'body': body, 'at': ?at, 'mid': ?mid, 'state': ?state})) as num).toInt();
 
   /// What became of a row from [netTextOut]: 'sent', 'delivered' or 'failed'.
   Future<void> netTextState(int id, String state) => _calls.invokeMethod('netTextState', {'id': id, 'state': state});

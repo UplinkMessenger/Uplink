@@ -95,6 +95,9 @@ class FakePort implements FriendsPort {
   /// Where set, every packet to the account's own devices is refused (the relay's mailbox for them full).
   bool mineRefused = false;
 
+  /// Where set, what it answers true for is refused the same way, and the rest goes.
+  bool Function(Envelope envelope)? mineRefuses;
+
   /// What went by the hub alone ([sendMine]'s hubOnly), by envelope id.
   final hubOnly = <String>{};
 
@@ -109,15 +112,30 @@ class FakePort implements FriendsPort {
   /// it passed it on, and nothing arrives or answers.
   bool mineLost = false;
 
+  /// Where set, what it answers true for goes the same way, and the rest arrives.
+  bool Function(Envelope envelope)? mineDrops;
+
+  /// The account's other device says it has the envelope [id], late: after the route had said only that it passed it on.
+  void ackMine(String id) => _acks.add(id);
+
+  /// How each thing sent to the account's own devices was to reach those on another relay ([sendMine]'s room: `kept`,
+  /// `live` or not at all), by envelope id.
+  final rooms = <String, String?>{};
+
+  /// The relay this device is signed in on.
   @override
-  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false}) async {
+  String relay = 'wss://relay.test/hub';
+
+  @override
+  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room}) async {
     if (envelope.encode().length > routeMost) return Delivery(envelope.id, tried: const ['too big for any route']);
-    if (mineRefused) return Delivery(envelope.id, tried: const ['hub: nak full']);
+    if (mineRefused || (mineRefuses?.call(envelope) ?? false)) return Delivery(envelope.id, tried: const ['hub: nak full']);
     mineSent.add(envelope);
+    rooms[envelope.id] = room;
     if (hubOnly) this.hubOnly.add(envelope.id);
     final t = twin;
     if (t == null) return Delivery(envelope.id, tried: const ['no account here']);
-    if (mineLost) return Delivery(envelope.id, via: 'hub', handed: Handed.passed);
+    if (mineLost || (mineDrops?.call(envelope) ?? false)) return Delivery(envelope.id, via: 'hub', handed: Handed.passed);
     if (twinAway) {
       mineHeld.add(envelope);
       return Delivery(envelope.id, via: 'hub', handed: Handed.held);
@@ -175,15 +193,29 @@ class FakePort implements FriendsPort {
   /// by its conversation's address and its words.
   final pastHeldLate = <String, int>{};
 
-  /// [keptSince]: only what this device kept at or after then, whenever it was written.
+  /// The own names of messages of [pastHeld], where a test gives them any: by conversation's address and words.
+  final pastIds = <String, String>{};
+
+  /// How many times the conversations were read for another device ([history]).
+  int historyRead = 0;
+
+  /// [keptSince], [keptBefore]: only what this device kept at or after the one and before the other, whenever it was
+  /// written. With neither, every conversation, as a new device is handed them.
   @override
-  Future<List<({String address, List<PastRow> rows})>> history({int? keptSince}) async => [
-        for (final e in pastHeld.entries)
-          if (keptSince == null)
-            (address: e.key, rows: e.value)
-          else if (e.value.any((r) => (pastHeldLate['${e.key}|${r.t}'] ?? r.at) >= keptSince))
-            (address: e.key, rows: [for (final r in e.value) if ((pastHeldLate['${e.key}|${r.t}'] ?? r.at) >= keptSince) r]),
+  Future<List<Held>> history({int? keptSince, int? keptBefore}) async {
+    historyRead++;
+    int keptOf(String a, PastRow r) => pastHeldLate['$a|${r.t}'] ?? r.at;
+    final all = <Held>[];
+    for (final e in pastHeld.entries) {
+      final rows = [
+        for (final r in e.value)
+          if ((keptSince == null || keptOf(e.key, r) >= keptSince) && (keptBefore == null || keptOf(e.key, r) < keptBefore)) r,
       ];
+      if (rows.isEmpty && (keptSince != null || keptBefore != null)) continue;
+      all.add((address: e.key, rows: rows, ids: [for (final r in rows) pastIds['${e.key}|${r.t}']], kept: [for (final r in rows) keptOf(e.key, r)]));
+    }
+    return all;
+  }
 
   @override
   Future<Map<String, int>?> readMarks() async => keepsMarks ? Map.of(readAt) : null;
@@ -206,14 +238,20 @@ class FakePort implements FriendsPort {
     return true;
   }
 
+  /// The own names the past messages kept came with ([keepHistory]'s ids), by conversation: one known already is not
+  /// kept again, whatever its time says.
+  final pastKeptIds = <String, Set<String>>{};
+
   @override
-  Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt}) async {
+  Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) async {
     pastMarks[address] = readAt;
     final kept = pastKept.putIfAbsent(address, () => []);
+    final names = pastKeptIds.putIfAbsent(address, () => {});
     var added = 0;
-    for (final r in rows) {
-      if (kept.contains(r)) continue;
-      kept.add(r);
+    for (var i = 0; i < rows.length; i++) {
+      final id = ids != null && i < ids.length ? ids[i] : null;
+      if (kept.contains(rows[i]) || (id != null && !names.add(id))) continue;
+      kept.add(rows[i]);
       added++;
     }
     return added;
@@ -295,12 +333,19 @@ class FakePort implements FriendsPort {
     book[address] = E2eState(address: address, state: s?.state == 'pending' ? 'on' : 'offered', friend: s?.friend ?? '', hasGhost: true, id: s?.id ?? idAt(address));
   }
 
+  /// The row each message kept under its own name has ([storeOut]'s id).
+  final rowOf = <String, int>{};
+
   @override
-  Future<int> storeOut(String address, String words, {int? at}) async {
-    final id = rows.length + 1;
-    rows[id] = (address: address, words: words, state: 'sending');
-    if (at != null) keptAt[id] = at;
-    return id;
+  Future<int> storeOut(String address, String words, {int? at, String? id, String? state}) async {
+    // Kept under that name already: the row it has, as it stands.
+    final had = id == null ? null : rowOf[id];
+    if (had != null && rows.containsKey(had)) return had;
+    final row = rows.length + 1;
+    rows[row] = (address: address, words: words, state: state ?? 'sending');
+    if (at != null) keptAt[row] = at;
+    if (id != null) rowOf[id] = row;
+    return row;
   }
 
   @override
@@ -311,10 +356,15 @@ class FakePort implements FriendsPort {
     dropped.add(id);
   }
 
+  /// The own names of what came ([storeIn]'s id): one kept already is not kept again.
+  final cameIds = <String>{};
+
   @override
-  Future<void> storeIn(String address, String words, int at, {bool fresh = true}) async {
+  Future<int?> storeIn(String address, String words, int at, {bool fresh = true, String? id}) async {
+    if (id != null && !cameIds.add(id)) return null;
     came.add((address: address, words: words));
     cameFresh.add(fresh);
+    return at;
   }
 
   /// Whether each of [came] was said to be news (from the friend) or a copy passed on by a device of the account.
