@@ -25,6 +25,9 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.13.34', '2026-12-07', [
+    'Start over with new keys: if you think a device of yours was copied, Settings › Security makes you new keys and recovery words, tells your friends and circles, and moves your files across.',
+  ]),
   ReleaseNotes('0.13.33', '2026-12-07', [
     'Big drives for circles\' files: a relay keeps at most 100 GB for history and 50 GB for held DMs, and gives the rest of its drive to its circles\' files.',
   ]),
