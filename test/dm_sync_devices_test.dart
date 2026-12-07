@@ -196,8 +196,10 @@ void main() {
       await until(() => w.mac.rows.length >= 3);
       expect(w.mac.rows.values.map((r) => r.words), ['second', 'third', 'fourth']);
       expect(w.phoneApp.choice('copies_out', ''), allOf(contains('m-1'), isNot(contains('m-2'))), reason: 'it waits, alone');
-      // Refused each time while others go, it is let go the third time.
-      for (var i = 0; i < 2; i++) {
+      // Refused each time while others go, it still waits: a refusal says nothing of the copy itself (the relay's
+      // mailbox full, or the route gone down after the last copy went), and letting it go lost copies that had never
+      // left the phone. It goes once the route takes it.
+      for (var i = 0; i < 3; i++) {
         await again.sendText('@ben', 'more $i');
         w.phone.mineLost = true;
         await again.sendText('@ben', 'and more $i');
@@ -206,6 +208,11 @@ void main() {
         await until(() => w.mac.rows.values.any((r) => r.words == 'and more $i'));
         await settle();
       }
+      expect(w.phoneApp.choice('copies_out', ''), contains('m-1'));
+      w.phone.mineRefuses = null;
+      w.phone.bump();
+      await until(() => w.mac.rows.values.any((r) => r.words == 'refused'));
+      await until(() => w.phoneApp.choice('copies_out', '').isEmpty);
       expect(w.phoneApp.choice('copies_out', ''), isEmpty);
     });
 
@@ -495,17 +502,17 @@ void main() {
     test('carried on, a round ends before messages kept in one moment, so the next has all of them', () async {
       const base = 2 * hour;
       final w = await world(held: {
-        for (var i = 0; i < 14; i++) '@friend$i': <PastRow>[(t: 'said by $i', at: now - base + i * 1000, o: false)],
+        for (var i = 0; i < 66; i++) '@friend$i': <PastRow>[(t: 'said by $i', at: now - base + i * 1000, o: false)],
       }, macStarts: false);
-      // The twelfth and thirteenth newest reached the phone in the same moment.
+      // The sixty-fourth and sixty-fifth newest reached the phone in the same moment (a round holds 64 conversations).
       w.phone.pastHeldLate['@friend1|said by 1'] = now - base + 2000;
       await w.onMac.start(w.macApp);
-      await until(() => w.mac.pastKept.length >= 14);
-      expect(w.mac.pastKept.keys.toSet(), {for (var i = 0; i < 14; i++) '@friend$i'});
+      await until(() => w.mac.pastKept.length >= 66);
+      expect(w.mac.pastKept.keys.toSet(), {for (var i = 0; i < 66; i++) '@friend$i'});
       await settle();
       final ask = w.mac.mineSent.firstWhere((e) => e.kind == Friends.sinceAsk);
       final ends = endsFor(w.phone, ask.body['n']).toList();
-      expect(ends.map((e) => (e.body['e'], e.body['c'], e.body['k'])), [(2, 11, 0), (1, 3, 1)]);
+      expect(ends.map((e) => (e.body['e'], e.body['c'], e.body['k'])), [(2, Friends.roundParts - 1, 0), (1, 3, 1)]);
       expect(ends.first.body['u'], now - base + 3000, reason: 'everything kept at or after this has gone');
       final more = w.mac.mineSent.singleWhere((e) => e.kind == Friends.sinceMore);
       expect(more.body, allOf(containsPair('to', w.phone.device), containsPair('k', 1), containsPair('u', now - base + 3000), containsPair('n', ask.body['n'])));
@@ -656,6 +663,77 @@ void main() {
       old('old-2', now - hour);
       await until(() => endsFor(w.phone, 'old-2').isNotEmpty);
       expect([for (final p in partsFor(w.phone, 'old-2')) for (final r in p.body['r'] as List) (r as List)[0]], ['ninety minutes ago']);
+    });
+  });
+
+  group('found in review', () {
+    test('copies the route took one of in each look, before it went down again, all go once it stays up', () async {
+      final w = await world();
+      await settle();
+      await w.onPhone.shutdown();
+      w.phoneApp.set('copies_out', jsonEncode([for (var i = 1; i <= 5; i++) waiting('message $i', 'm-$i')]));
+      // The route carries one copy a look, then is down for the rest of it.
+      var room = 1;
+      w.phone.mineRefuses = (e) => e.kind == Friends.copyKind && room-- <= 0;
+      final again = Friends(w.phone);
+      addTearDown(again.shutdown);
+      await again.start(w.phoneApp);
+      for (var look = 0; look < 3; look++) {
+        await settle();
+        room = 1;
+        w.phone.bump();
+      }
+      await settle();
+      w.phone.mineRefuses = null;
+      w.phone.bump();
+      await until(() => w.mac.rows.length >= 5);
+      expect(w.mac.rows.values.map((r) => r.words).toSet(), {for (var i = 1; i <= 5; i++) 'message $i'}, reason: 'none was let go for the route going down');
+    });
+
+    test('asked for from the start with no route up, and closed before one came, the next run asks from the start', () async {
+      final w = await world(macStarts: false);
+      w.mac.up = false;
+      await w.onMac.start(w.macApp);
+      w.onMac.catchUpAgain();
+      await settle();
+      expect(asks(w.mac), 0);
+      await w.onMac.shutdown();
+      w.mac.up = true;
+      final again = Friends(w.mac);
+      addTearDown(again.shutdown);
+      await again.start(w.macApp);
+      await until(() => asks(w.mac) >= 1);
+      expect(w.mac.mineSent.firstWhere((e) => e.kind == Friends.sinceAsk).body, containsPair('g', 1));
+      expect(w.macApp.choice('since_again', ''), isEmpty, reason: 'asked, it is done');
+    });
+
+    test('a part of an answer the store could not keep moves nothing', () async {
+      final w = await world(held: {
+        '@ben': <PastRow>[(t: 'kept nowhere', at: now - hour, o: false)],
+      }, macStarts: false);
+      w.mac.keepFails = 1;
+      await w.onMac.start(w.macApp);
+      final ask = await (() async {
+        await until(() => asks(w.mac) >= 1);
+        return w.mac.mineSent.firstWhere((e) => e.kind == Friends.sinceAsk);
+      })();
+      await until(() => endsFor(w.phone, ask.body['n']).isNotEmpty);
+      await settle(600);
+      expect(w.macApp.choice('since_by', ''), isEmpty, reason: 'in step with the phone it is not');
+      expect(w.macApp.choice('since_last', ''), isEmpty);
+    });
+
+    test('the rest of an answer is given only where this device cut one for that device', () async {
+      final w = await world(held: {
+        '@ben': <PastRow>[(t: 'anything', at: now - hour, o: false)],
+      });
+      await settle();
+      final before = w.phone.mineSent.length;
+      await w.mac.sendMine(Envelope(kind: Friends.sinceMore, body: {'n': 'made up', 'd': w.mac.device, 'to': w.phone.device, 'k': 1, 'u': now, 'v': 2, 's': now - hour, 's0': now - hour}));
+      await settle(600);
+      expect(partsFor(w.phone, 'made up'), isEmpty);
+      expect(endsFor(w.phone, 'made up'), isEmpty);
+      expect(w.phone.mineSent.skip(before).where((e) => e.kind == Friends.historyKind || e.kind == Friends.sinceEnd), isEmpty);
     });
   });
 }

@@ -10,6 +10,7 @@ import '../account/strangers.dart';
 import '../app_state.dart';
 import '../desktop/own_calls.dart' show DeskOwnCalls;
 import '../net/carrier.dart';
+import '../net/hub_carrier.dart' show HubCarrier;
 import '../net/hub_link.dart';
 import '../net/net.dart';
 import '../net/packet.dart';
@@ -310,6 +311,7 @@ class Friends extends ChangeNotifier {
     _sinceWaiting.clear();
     _sinceAnswered.clear();
     _sinceDone.clear();
+    _sinceCut.clear();
     _vouches.clear();
     if (_started) _port.changed.removeListener(_changed);
     _started = false;
@@ -339,7 +341,8 @@ class Friends extends ChangeNotifier {
       // And what was read while no route would take it ([noteRead]).
       if (_port.internet && _readOut.isNotEmpty) unawaited(_sendRead());
       // And the copies of messages for the account's other devices that none of them has said it has.
-      if (_port.internet && _copiesOut.isNotEmpty) unawaited(_sendCopies(all: true));
+      // Whether or not the relay is up: a direct link to the device may be (with none, a look ends at two refusals).
+      if (_copiesOut.isNotEmpty) unawaited(_sendCopies(all: true));
       // Away from the relay, whatever the account's other devices said or read was handed to them alone
       // ([_askSince] asks for it, even where it has only just asked). On another relay than before, too: what this
       // device asked on the last one is kept there, where the others may never look.
@@ -751,6 +754,12 @@ class Friends extends ChangeNotifier {
   static const copiesMost = 300;
   static const copyGiveUpAfter = Duration(minutes: 30);
 
+  /// The longest a copy may be, written out, to go by the hub or the direct route whole once it is sealed
+  /// (HubCarrier.maxPacket, less room for the seal). Longer, it is never sent: no route would take it, and what the
+  /// switchboard says then ("no route reaches them now") is what it says when the routes are down, so the copy stayed
+  /// in the journal for good (found in review, 2026-12-07).
+  static const copyMost = HubCarrier.maxPacket - 2048;
+
   /// Writes the copy [body] down to be sent; null where the message it is of is waiting already.
   _Copy? _holdCopy(Map<String, Object?> body) {
     if (_copiesOut.any((c) => c.body['i'] == body['i'])) return null;
@@ -777,29 +786,29 @@ class Friends extends ChangeNotifier {
 
   /// Sends [c] to the account's other devices once more, under the name it first went with and at the time it was
   /// first made (a copy that comes long after is news to nobody, [newsFor]). False where no route took it: it waits.
-  Future<bool> _sendCopy(_Copy c) async {
-    if (c.going) return true;
+  Future<bool?> _sendCopy(_Copy c) async {
+    if (c.going) return null;
+    final envelope = Envelope(id: c.id, kind: copyKind, body: c.body, at: c.first);
+    if (envelope.encode().length > copyMost) {
+      // Longer than any route carries (the message fitted; its copy, which says more, did not): it never will go, and
+      // the other devices are handed the message, cut to fit, when they next catch up ([sinceAsk]).
+      _copiesOut.remove(c);
+      _keepCopiesOut();
+      return null;
+    }
     c.going = true;
     Delivery d;
     try {
       // One passed on goes to the devices on this relay alone: the copy it was made from is kept for the rest.
-      d = await _port.sendMine(Envelope(id: c.id, kind: copyKind, body: c.body, at: c.first), room: c.body['p'] == 1 ? null : 'kept');
+      d = await _port.sendMine(envelope, room: c.body['p'] == 1 ? null : 'kept');
     } catch (_) {
       d = Delivery(c.id);
     } finally {
       c.going = false;
     }
     // Answered while it went (the answer can come before the route says what became of it), or the app is closing.
-    if (!_copiesOut.contains(c)) return true;
-    if (!d.sent) {
-      // Longer than any route carries (the message fitted; its copy, which says more, did not): it never will go, and
-      // the other devices are handed the message, cut to fit, when they next catch up ([sinceAsk]).
-      if (d.tried.isNotEmpty && d.tried.every((t) => t.contains('too long') || t.contains('too big'))) {
-        _copiesOut.remove(c);
-        _keepCopiesOut();
-      }
-      return false;
-    }
+    if (!_copiesOut.contains(c)) return null;
+    if (!d.sent) return false;
     if (d.acked || d.handed == Handed.held) {
       _copiesOut.remove(c);
     } else {
@@ -820,10 +829,11 @@ class Friends extends ChangeNotifier {
   int _copyFrom = 0;
 
   /// The copies waiting ([_copiesOut]) sent: those no route has taken yet, and of those taken and not answered the
-  /// ones that are due ([all]: every one, as the app opens or a route comes up). Two in a row that no route takes,
-  /// with none taken before them, and the rest wait: no route is up. The next look starts after those, so one that is
-  /// refused for itself (longer than a packet holds) never holds the others back; such a one is let go the third time
-  /// it is refused while others go.
+  /// ones that are due ([all]: every one, as the app opens or a route comes up). Two in a row that no route takes, and
+  /// the rest wait: no route is up. None is let go for being refused: a route that went down in the middle of a look
+  /// refuses every copy after the last that went, and letting those go after three such looks lost copies that had
+  /// never left the device (found in review, 2026-12-07). A copy too long for any route is let go by its size
+  /// ([copyMost]).
   Future<void> _sendCopies({bool all = false}) async {
     if (_copying || _copiesOut.isEmpty || !_started) return;
     _copying = true;
@@ -832,8 +842,7 @@ class Friends extends ChangeNotifier {
       final waiting = List.of(_copiesOut);
       final from = _copyFrom % waiting.length;
       _copyFrom = 0;
-      var refused = 0, went = false;
-      final failed = <_Copy>[];
+      var refused = 0;
       for (var i = 0; i < waiting.length; i++) {
         if (!_started) return;
         final c = waiting[(from + i) % waiting.length];
@@ -843,20 +852,12 @@ class Friends extends ChangeNotifier {
           continue;
         }
         if (c.taken > 0 && !all && now < c.next) continue;
-        if (await _sendCopy(c)) {
-          went = true;
+        final went = await _sendCopy(c);
+        if (went == true) {
           refused = 0;
-        } else if (_copiesOut.contains(c)) {
-          failed.add(c);
-          if (++refused >= 2 && !went) {
-            _copyFrom = from + i + 1;
-            break;
-          }
-        }
-      }
-      if (went) {
-        for (final c in failed) {
-          if (++c.fails >= 3) _copiesOut.remove(c);
+        } else if (went == false && _copiesOut.contains(c) && ++refused >= 2) {
+          _copyFrom = from + i + 1;
+          break;
         }
       }
       if (_started) {
@@ -1444,8 +1445,16 @@ class Friends extends ChangeNotifier {
   static const sinceOpen = 6;
   static const sinceOpenFor = Duration(days: 35);
   static const sinceRounds = 40;
-  static const sinceTaken = sinceRounds * historyParts * 2;
+  static const sinceTaken = sinceRounds * roundParts * 2;
   static const sinceRows = historyMost * sinceRounds * historyParts;
+
+  /// What one round of an answer to a catching up carries at most: as many messages, and as many bytes, as
+  /// [historyParts] full parts, in as many parts as the conversations they are in need, up to [roundParts]. A round
+  /// ended at its thirteenth conversation: with many conversations going, each round carried a dozen messages, and
+  /// forty rounds a few hundred of a month's (found in review, 2026-12-07).
+  static const roundRows = historyParts * historyMost;
+  static const roundBytes = historyParts * historyBytes;
+  static const roundParts = 64;
 
   /// How long after its last part an answer from a build that says no end is taken to be whole; how long the parts an
   /// end counts may still be on their way; how long after another device took an asking this one asks again where
@@ -1507,6 +1516,7 @@ class Friends extends ChangeNotifier {
     _sinceDone
       ..clear()
       ..addAll((_app?.choice('since_done', '') ?? '').split(',').where((x) => x.isNotEmpty));
+    if (_app?.choice('since_again', '') == '1') _fromStart = true;
   }
 
   void _keepAskings() => _app?.keep('since_asks', _askings.isEmpty ? '' : jsonEncode([for (final a in _askings) a.toJson()]));
@@ -1544,7 +1554,7 @@ class Friends extends ChangeNotifier {
   /// (lib/account/account.dart takeIn), and what they said was passed over while they were nobody here. Asked before
   /// the friends are started, or with no route up, it is what the next asking does.
   void catchUpAgain() {
-    _fromStart = true;
+    _againLater();
     if (!_started) return;
     unawaited(_askSince(force: true));
   }
@@ -1553,10 +1563,18 @@ class Friends extends ChangeNotifier {
   /// copies to each other with (lib/desktop/main.dart). It asks for what the others hold and for what it missed, as it
   /// would have as it started had it been one then.
   void nowOfAccount() {
-    _fromStart = true;
+    _againLater();
     if (!_started) return;
     unawaited(_askHistory());
     unawaited(_askSince(force: true));
+  }
+
+  /// Asks from the start again at the next asking, and is kept so (`since_again`): asked for with no route up and the
+  /// app closed before one came, the next run asked from where it was, and what was passed over stayed so (found in
+  /// review, 2026-12-07).
+  void _againLater() {
+    _fromStart = true;
+    _app?.keep('since_again', '1');
   }
 
   /// [a] to this account's other devices, under the name it first went with. By the hub, which says which device sent
@@ -1595,6 +1613,8 @@ class Friends extends ChangeNotifier {
     if (again) {
       _app?.keep('since_last', '');
       _app?.keep('since_by', '');
+      // An answer to an asking made before this one, ending after it, moves nothing ([_sinceWhole]).
+      _app?.keep('since_reset', '$now');
     }
     final last = int.tryParse(_app?.choice('since_last', '') ?? '') ?? 0;
     final floor = now - sinceBack.inMilliseconds;
@@ -1639,6 +1659,7 @@ class Friends extends ChangeNotifier {
     _watchOut();
     if (again) {
       _fromStart = false;
+      _app?.keep('since_again', '');
     } else if (_fromStart) {
       // Asked for from the start while this one was going.
       unawaited(_askSince(force: true));
@@ -1671,7 +1692,11 @@ class Friends extends ChangeNotifier {
   /// hours before it asked anew.
   void _askingAgain({bool all = false, bool kept = false}) {
     final a = _catchUp, me = _port.thisDevice;
-    if (a == null || me == null || _asking || !_started || !_port.internet || a.tries >= askTriesMost) return;
+    if (a == null || me == null || _asking || !_started || !_port.internet) return;
+    // Past [askTriesMost], only where a device of the account has just shown itself: with the tries spent on route
+    // changes, an asking the relay kept was never sent again when one came, and none was made for six hours (found in
+    // review, 2026-12-07).
+    if (a.tries >= askTriesMost && !(kept && a.state == 'kept')) return;
     if (a.state != 'sent' && !(kept && a.state == 'kept')) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     // The first time for one the relay kept, whenever that is: the device that has shown itself may have come at once.
@@ -1731,7 +1756,7 @@ class Friends extends ChangeNotifier {
     final past = _rowsIn(rows, room);
     if (past.rows.isEmpty) return;
     a.rows[address] = (a.rows[address] ?? 0) + past.rows.length;
-    final keeping = _keepPast(address, past.rows, past.ids, _readAtOf(b)).then<void>((_) {}, onError: (_) {});
+    final keeping = _keepPast(address, past.rows, past.ids, _readAtOf(b)).then<void>((_) {}, onError: (_) => a.failed.add(key));
     a.keeping.add(keeping);
     await keeping;
     a.keeping.remove(keeping);
@@ -1766,8 +1791,14 @@ class Friends extends ChangeNotifier {
       await Future.wait(List.of(a.keeping));
       if (!_started || !_askings.contains(a)) return;
       if ((a.parts[key] ?? 0) < count) return _sinceShort();
+      // A part this device could not keep: taken as kept, what it is in step up to moved past its messages for good.
+      if (a.failed.contains(key)) return _sinceShort();
       final u = b['u'], me = _port.thisDevice;
-      if (b['e'] == 2 && u is num && round + 1 < sinceRounds && me != null) {
+      if (b['e'] == 2) {
+        // Cut, and not to be carried on here (the most rounds one asking is carried on for, or no way to say where it
+        // was cut): it is not whole. Taken as whole, what this device said it was in step up to moved past everything
+        // older than the cut, and that was never asked for again (found in review, 2026-12-07).
+        if (u is! num || round + 1 >= sinceRounds || me == null) return _sinceShort();
         a.round[who] = round + 1;
         var went = false;
         try {
@@ -1791,6 +1822,13 @@ class Friends extends ChangeNotifier {
   void _sinceWhole(_Asking a, [String? who]) {
     _raise(a, 'end');
     final now = DateTime.now().millisecondsSinceEpoch;
+    // Made before everything was asked for again: its answer put back the times that asking cleared, and the asking
+    // from the start, answered from them, passed over what it was for (found in review, 2026-12-07).
+    if (a.at < (int.tryParse(_app?.choice('since_reset', '') ?? '') ?? 0)) {
+      _keepAskings();
+      _watchOut();
+      return;
+    }
     if (who != null) {
       final t = a.firstT[who];
       final by = _sinceBy();
@@ -1836,6 +1874,12 @@ class Friends extends ChangeNotifier {
   /// The askings (and rounds of them) answered, the newest 64 (`since_done`): one the relay hands over a second time is
   /// answered once.
   final List<String> _sinceDone = [];
+
+  /// The answers this device cut, by asking: who it was for, the round that carries it on and where that starts, and
+  /// when. The rest of an answer ([sinceMore]) is given only where it is one of these: asked for under any name, it
+  /// was answered at once, past the two minutes one device waits between answers (found in review, 2026-12-07).
+  final Map<String, ({String device, String hub, int k, int u, int at})> _sinceCut = {};
+  static const sinceCutFor = Duration(minutes: 30);
 
   /// The devices vouched for a moment ago, by number and hub name ([_vouched]).
   final Map<String, ({String name, int at})> _vouches = {};
@@ -1893,6 +1937,8 @@ class Friends extends ChangeNotifier {
     if (more) {
       final k = b['k'], u = b['u'];
       if (!v2 || b['to'] != me.device || u is! num || k is! num || k < 1 || k >= sinceRounds || _sinceDone.contains('$n|${k.toInt()}')) return;
+      final cut = _sinceCut[n];
+      if (cut == null || cut.device != device || cut.hub != from || cut.k != k.toInt() || cut.u != u.toInt() || now - cut.at > sinceCutFor.inMilliseconds) return;
       unawaited(_answerSince(_Ask(n: n, device: device, hub: from, from: fromT, before: u.toInt(), round: k.toInt(), v2: true, again: false, at: e.at, came: now, last: now)));
       return;
     }
@@ -1989,6 +2035,12 @@ class Friends extends ChangeNotifier {
         if (historyPace > Duration.zero) await Future<void>.delayed(historyPace);
       }
       _sinceDid(a.round == 0 ? a.n : '${a.n}|${a.round}');
+      if (round.cut) {
+        _sinceCut.removeWhere((_, c) => now - c.at > sinceCutFor.inMilliseconds);
+        _sinceCut[a.n] = (device: a.device, hub: a.hub, k: a.round + 1, u: round.before, at: now);
+      } else {
+        _sinceCut.remove(a.n);
+      }
       final said = _sinceAnswered[a.device];
       if (a.round == 0 && said != null && said.at == now) _sinceAnswered[a.device] = (at: now, from: said.from, whole: whole, v2: said.v2, againAt: said.againAt, asked: said.asked);
     } finally {
@@ -1996,8 +2048,8 @@ class Friends extends ChangeNotifier {
     }
   }
 
-  /// One round of an answer: of [held], the messages this device kept most lately, as many as [historyParts] parts
-  /// hold, each conversation's in parts of its own with [head] on each. [cut] where there are more, with [before]:
+  /// One round of an answer: of [held], the messages this device kept most lately, as many as [roundRows] and
+  /// [roundBytes] allow, each conversation's in parts of its own with [head] on each, [roundParts] at most. [cut] where there are more, with [before]:
   /// everything kept at or after it is in the round, and the next round is what was kept before it.
   static ({List<Map<String, Object?>> parts, bool cut, int before}) _roundOf(List<Held> held, Map<String, int>? marks, Map<String, Object?> head) {
     final all = <({String address, List<Object> row, int bytes, int kept, int at})>[];
@@ -2008,19 +2060,21 @@ class Friends extends ChangeNotifier {
       }
     }
     all.sort((x, y) => y.kept.compareTo(x.kept));
-    // The first [most] of them in parts; how many went in before a part past [historyParts] was wanted.
+    // The first [most] of them in parts; how many went in before the round was full.
     (int, List<({String address, List<({List<Object> row, int at})> rows})>) pack(int most) {
       final parts = <({String address, List<({List<Object> row, int at})> rows})>[];
       final open = <String, int>{}, size = <String, int>{};
-      var n = 0;
+      var n = 0, bytes = 0;
       for (; n < most; n++) {
         final m = all[n];
+        if (n >= roundRows || bytes + m.bytes > roundBytes) break;
+        bytes += m.bytes;
         final at = open[m.address];
         // A part holds no more messages than a device keeps of one ([FriendsPort.keepHistory] takes [historyMost] at
         // a time): past that, short messages went in a part by the thousand and all but the first few hundred of
         // them were dropped where it was kept.
         if (at == null || size[m.address]! + m.bytes > historyBytes - 512 || parts[at].rows.length >= historyMost) {
-          if (parts.length >= historyParts) break;
+          if (parts.length >= roundParts) break;
           open[m.address] = parts.length;
           size[m.address] = m.bytes;
           parts.add((address: m.address, rows: [(row: m.row, at: m.at)]));
@@ -2533,9 +2587,8 @@ class _Copy {
   int next;
   int taken;
 
-  /// Being sent now; and how many times no route took it while others went (this run only).
+  /// Being sent now (this run only).
   bool going = false;
-  int fails = 0;
 
   Map<String, Object?> toJson() => {'e': id, 'b': body, 'f': first, 'n': tries, 'x': next, if (taken > 0) 'h': taken};
 
@@ -2591,6 +2644,9 @@ class _Asking {
   int lastAt = 0;
   final List<Future<void>> keeping = [];
   Timer? quiet;
+
+  /// The rounds, by answering device, a part of which this device could not keep: nothing moves for them.
+  final Set<String> failed = {};
 
   Map<String, Object?> toJson() => {'n': n, 'e': e, 'at': at, 's': s, if (by.isNotEmpty) 'by': by, if (again) 'g': 1, if (relay.isNotEmpty) 'r': relay, 'st': state};
 

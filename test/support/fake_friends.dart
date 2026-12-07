@@ -246,8 +246,15 @@ class FakePort implements FriendsPort {
   /// with nothing said.
   static const keepsMost = 300;
 
+  /// How many of the next handovers the store fails to keep (a disk full, a store that can't be written just now).
+  int keepFails = 0;
+
   @override
   Future<int> keepHistory(String address, List<PastRow> rows, {int? readAt, List<String?>? ids}) async {
+    if (keepFails > 0) {
+      keepFails--;
+      throw StateError('the store could not be written');
+    }
     pastMarks[address] = readAt;
     final kept = pastKept.putIfAbsent(address, () => []);
     final names = pastKeptIds.putIfAbsent(address, () => {});

@@ -145,14 +145,16 @@ void main() {
     expect(w.mac.chats.threads.values.single.rows, hasLength(800));
   });
 
-  test('more conversations than one round of an answer holds: the lists of the two devices match one to one', () async {
-    final names = [for (var i = 0; i < 30; i++) 'friend$i'];
+  test('fifty conversations going at once, a month of them: every message reaches the computer, and the lists match one to one', () async {
+    final names = [for (var i = 0; i < 50; i++) 'friend$i'];
     final w = world(names);
-    // Thirty conversations on the phone, a few lines each: more parts than a round carries, so the answer goes on in
-    // rounds, each asked for by the Mac.
-    for (var i = 0; i < names.length; i++) {
-      for (var k = 0; k < 4; k++) {
-        final at = now - 10 * hour + (i * 4 + k) * minute;
+    // Twelve messages in each, the conversations taking turns: newest first, every message is in another conversation
+    // from the one before it. A round of an answer ended at its thirteenth conversation, so each carried twelve
+    // messages, and forty rounds, the most one asking is carried on for, did not reach the oldest; the Mac then took
+    // itself to be in step and never asked for them (found in review, 2026-12-07).
+    for (var k = 0; k < 12; k++) {
+      for (var i = 0; i < names.length; i++) {
+        final at = now - 20 * hour + (k * names.length + i) * minute;
         if (k.isEven) {
           w.phone.chats.textIn('@${names[i]}', 'hello $k from ${names[i]}', at, fresh: false, mid: 'f$i-$k');
         } else {
@@ -161,8 +163,7 @@ void main() {
       }
     }
     await open(w);
-    await until(() => w.mac.chats.threads.length >= 30 && w.macApp.choice('since_by', '').isNotEmpty, 'the Mac in step with the phone');
-    expect(ends(w.phone), greaterThan(1), reason: 'an answer in rounds');
+    await until(() => w.mac.chats.threads.length >= 50 && w.macApp.choice('since_by', '').isNotEmpty, 'the Mac in step with the phone');
     expect(said(w.mac), said(w.phone));
     expect(sidebar(w.mac), sidebar(w.phone), reason: 'the same conversations, each with the same last line, in the same order');
   });
