@@ -464,10 +464,20 @@ class _OwnRoute implements Carrier, QuietSender {
 /// [OwnRoom.helloKind], always), and once: an envelope the room keeps already ([OwnRoom.keeps]) is not put there
 /// again. An envelope nobody wrote is never kept.
 ///
-/// The two go at the same time, and this answers when both are over. What became of it by the relay where a route
-/// took it; else by the room where the room did; else that nothing took it, with what each tried. The room failing
-/// never makes what the relay took look unsent: [OwnRoom.keeps] says afterwards whether the room has it.
-Future<Delivery> sendToOwn(Switchboard board, Peer me, Envelope envelope, {bool hubOnly = false, String? room, OwnRoom? own}) async {
+/// The two go at the same time, and this answers when both are over: what became of it by the relay where a route
+/// took it, else by the room where the room did, else that nothing took it, with what each tried. The room failing
+/// never makes what the relay took look unsent. What the relay keeps, though, it keeps for the devices that sign in to
+/// that relay, and where the account has a device that is on another, kept by the relay alone is kept from that one:
+/// a copy to be kept ([room] `'kept'`, the account known to have another device) that the room did not keep is said to
+/// have been passed on, not kept ([Handed.passed]), so the app sends it again until a device says it has it. Said to
+/// be kept, the app let go of copies that sat in a relay's mailbox the other device never opens (found joining the
+/// app to the room, 2026-12-07). Kept by the room, it is kept for every device ([Handed.held], by the room) unless the
+/// relay's own answer says one has it already.
+///
+/// [relay] false sends it by the room alone, as [room] says: what answers something that came by the room goes back
+/// that way (lib/friends/friends.dart), and put in the relay's mailbox besides it would wait there for a device that
+/// is on another relay, beside the copies the mailbox is for.
+Future<Delivery> sendToOwn(Switchboard board, Peer me, Envelope envelope, {bool hubOnly = false, String? room, OwnRoom? own, bool relay = true}) async {
   // (Not in the room when the wait is over, the send finds no route by that name and says so.)
   Future<Delivery> byRoom(OwnRoom own, String route) async {
     try {
@@ -478,18 +488,23 @@ Future<Delivery> sendToOwn(Switchboard board, Peer me, Envelope envelope, {bool 
     }
   }
 
-  final relay = board.send(me, envelope, only: hubOnly ? const {'hub'} : const {'hub', 'p2p', 'lan'});
+  // Whether the room is to keep it for the account's other devices: what the relay keeps is then not enough.
+  final keeping = room == 'kept' && own != null && (own.siblings || envelope.kind == OwnRoom.helloKind);
   final also = own == null || !(own.joined || own._coming)
       ? null
       : switch (room) {
           'live' => byRoom(own, OwnRoom.liveId),
-          'kept' when own.siblings || envelope.kind == OwnRoom.helloKind => own._keepOnce(envelope.id, () => byRoom(own, OwnRoom.keptId)),
+          'kept' when keeping => own._keepOnce(envelope.id, () => byRoom(own, OwnRoom.keptId)),
           _ => null,
         };
-  if (also == null) return relay;
+  if (!relay) return also ?? Delivery(envelope.id, tried: const ['not in the account\'s own room']);
+  // Kept by the relay alone, where the room was to keep it: passed on, as far as the account's other devices go.
+  Delivery onlyRelay(Delivery d) => keeping && d.sent && !d.acked && d.handed == Handed.held ? Delivery(d.id, via: d.via, handed: Handed.passed, tried: d.tried) : d;
+  final relayed = board.send(me, envelope, only: hubOnly ? const {'hub'} : const {'hub', 'p2p', 'lan'});
+  if (also == null) return onlyRelay(await relayed);
   final Delivery byRelay;
   try {
-    byRelay = await relay;
+    byRelay = await relayed;
   } catch (_) {
     // The send by the relay failed outright: said as it would be without the room, unless the room took it.
     final inRoom = await also;
@@ -497,7 +512,12 @@ Future<Delivery> sendToOwn(Switchboard board, Peer me, Envelope envelope, {bool 
     rethrow;
   }
   final inRoom = await also;
-  if (byRelay.sent) return byRelay;
+  final roomKept = inRoom.sent && inRoom.handed == Handed.held;
+  if (byRelay.sent) {
+    if (byRelay.acked || (roomKept && byRelay.handed == Handed.held)) return byRelay;
+    if (roomKept) return inRoom;
+    return onlyRelay(byRelay);
+  }
   if (inRoom.sent) return inRoom;
   return Delivery(envelope.id, tried: [...byRelay.tried, ...inRoom.tried]);
 }

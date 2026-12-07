@@ -13,6 +13,7 @@ import '../net/carrier.dart';
 import '../net/hub_carrier.dart' show HubCarrier;
 import '../net/hub_link.dart';
 import '../net/net.dart';
+import '../net/own_room.dart' show OwnRoom;
 import '../net/packet.dart';
 import '../net/switchboard.dart';
 import '../sms.dart';
@@ -71,8 +72,9 @@ abstract class FriendsPort {
   /// the account's own key, so only they open it. A delivery with nothing sent where there is no account here
   /// (GMFB-21). The relay hands it to the devices connected to it and keeps it only while none is; [room] sends it to
   /// those on another relay too (lib/net/own_room.dart): `kept` has it kept for each device of the account, handed over
-  /// once whenever that device is next there, and `live` reaches those there now and is kept for none.
-  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room});
+  /// once whenever that device is next there, and `live` reaches those there now and is kept for none. [relay] false
+  /// sends it by the room alone: an answer to what came by the room goes back that way ([Friends._backBy]).
+  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true});
 
   /// The relay this device is signed in on now, by its address; '' where that is not known.
   String get relay;
@@ -252,7 +254,9 @@ class Friends extends ChangeNotifier {
     if (_started) return;
     _started = true;
     _app = app;
-    _subs.add(_port.received.listen(_received));
+    _subs.add(_port.received.listen(_take));
+    // The account's own room moves the time it is asked from next only once what came from it is kept here.
+    if (_port is _AppPort) Net.instance.ownHandled = _ownSettled;
     _subs.add(_port.acked.listen(_acked));
     _port.changed.addListener(_changed);
     _loadOut();
@@ -274,6 +278,35 @@ class Friends extends ChangeNotifier {
     }
   }
 
+  /// What the routes brought, handled ([_received]); and what the account's other devices sent, watched until it is
+  /// kept here ([_ownSettled]).
+  void _take(Received r) {
+    final handling = _received(r);
+    if (!_port.isMine(r.peer)) return;
+    final done = handling.then<void>((_) {}, onError: (Object e, StackTrace s) => Zone.current.handleUncaughtError(e, s));
+    _ownWork.add(done);
+    unawaited(done.whenComplete(() => _ownWork.remove(done)));
+  }
+
+  final Set<Future<void>> _ownWork = {};
+
+  /// Completes once everything the account's other devices sent that has come so far is kept here: until then the
+  /// account's own room is asked again from where it was (Net.ownHandled), so what was handed over and not kept yet as
+  /// the app was closed is handed over again.
+  Future<void> _ownSettled() async {
+    while (_ownWork.isNotEmpty) {
+      await Future.wait(List.of(_ownWork));
+    }
+  }
+
+  /// How what answers something another device of the account sent goes: back the way it came. What came by the
+  /// account's own room (lib/net/own_room.dart) came from a device on another relay, and goes back by the room alone,
+  /// as [room] says: put in this relay's mailbox besides, it would wait there for a device that never signs in to it,
+  /// beside the copies the mailbox is for, and say it was kept. What came by the relay or a direct link goes back so,
+  /// as it always did.
+  static ({String? room, bool relay}) _backBy(String? via, {required String room}) =>
+      via == OwnRoom.keptId || via == OwnRoom.liveId ? (room: room, relay: false) : (room: null, relay: true);
+
   /// Whether this device acts on [s]: every record on the phone; elsewhere friends by username alone ([FriendsPort.numbers]).
   bool _actsOn(E2eState s) => _port.numbers || s.address.startsWith('@');
 
@@ -291,6 +324,7 @@ class Friends extends ChangeNotifier {
     _readUnsure.clear();
     _readTries = 0;
     _copiesOut.clear();
+    _copyAgain = _copyAgainAll = false;
     _sinceLater?.cancel();
     _sinceLater = null;
     _wasAway = false;
@@ -314,6 +348,8 @@ class Friends extends ChangeNotifier {
     _sinceCut.clear();
     _vouches.clear();
     if (_started) _port.changed.removeListener(_changed);
+    if (_port is _AppPort && Net.instance.ownHandled == _ownSettled) Net.instance.ownHandled = null;
+    _ownWork.clear();
     _started = false;
     _by.clear();
     _byId = {};
@@ -548,13 +584,20 @@ class Friends extends ChangeNotifier {
     // What another device of this account has read ([readKind]).
     if (r.envelope.kind == readKind && r.sealed && _port.isMine(r.peer)) return _takeRead(r.envelope);
     // A new device of this account asking for what is held here, and the answer to this device's own asking (GMFB-53).
-    if (r.envelope.kind == historyAsk && r.sealed && _port.isMine(r.peer)) return _answerHistory(r.envelope, r.device);
+    if (r.envelope.kind == historyAsk && r.sealed && _port.isMine(r.peer)) return _answerHistory(r.envelope, r.device, r.via);
     if (r.envelope.kind == historyKind && r.sealed && _port.isMine(r.peer)) return _takeHistory(r.envelope);
     if (r.envelope.kind == historyGot && r.sealed && _port.isMine(r.peer)) return _historyHad(r.envelope, r.device);
     // A device of this account catching up on what it missed while it was away ([sinceAsk]).
-    if (r.envelope.kind == sinceAsk && r.sealed && _port.isMine(r.peer)) return _sinceAsked(r.envelope, r.device);
-    if (r.envelope.kind == sinceMore && r.sealed && _port.isMine(r.peer)) return _sinceAsked(r.envelope, r.device, more: true);
-    if (r.envelope.kind == sinceEnd && r.sealed && _port.isMine(r.peer)) return _takeEnd(r.envelope);
+    if (r.envelope.kind == sinceAsk && r.sealed && _port.isMine(r.peer)) return _sinceAsked(r.envelope, r.device, via: r.via);
+    if (r.envelope.kind == sinceMore && r.sealed && _port.isMine(r.peer)) return _sinceAsked(r.envelope, r.device, via: r.via, more: true);
+    if (r.envelope.kind == sinceEnd && r.sealed && _port.isMine(r.peer)) return _takeEnd(r.envelope, r.via);
+    // Another of this account's devices saying it is here, in the account's own room (lib/net/own_room.dart): this
+    // device's asking goes again where the relay alone kept it, now by the room as well. Sent before this device had
+    // heard of any other, it went by the relay alone, into a mailbox a device on another relay never opens.
+    if (r.envelope.kind == OwnRoom.helloKind && r.sealed && _port.isMine(r.peer)) {
+      _askingAgain(kept: true);
+      return;
+    }
     if (!r.sealed) return;
     final kind = r.envelope.kind;
     // A friend typing (lib/typing.dart): shown in their chat; from anyone else, passed over without a word.
@@ -786,8 +829,14 @@ class Friends extends ChangeNotifier {
 
   /// Sends [c] to the account's other devices once more, under the name it first went with and at the time it was
   /// first made (a copy that comes long after is news to nobody, [newsFor]). False where no route took it: it waits.
-  Future<bool?> _sendCopy(_Copy c) async {
-    if (c.going) return null;
+  Future<bool?> _sendCopy(_Copy c, {bool again = false}) async {
+    if (c.going) {
+      // On its way still: where a route has come up since it went ([again]), it goes once more as soon as this send
+      // is over and did not leave it kept. A route that came up while it waited (the room waiting for the rooms' relay
+      // to answer) was passed over, and it waited for its next turn.
+      if (again) c.again = true;
+      return null;
+    }
     final envelope = Envelope(id: c.id, kind: copyKind, body: c.body, at: c.first);
     if (envelope.encode().length > copyMost) {
       // Longer than any route carries (the message fitted; its copy, which says more, did not): it never will go, and
@@ -808,22 +857,39 @@ class Friends extends ChangeNotifier {
     }
     // Answered while it went (the answer can come before the route says what became of it), or the app is closing.
     if (!_copiesOut.contains(c)) return null;
+    if (c.again && !(d.acked || d.handed == Handed.held)) {
+      c.again = false;
+      if (d.sent) _sentOnce(c);
+      unawaited(_sendCopy(c));
+      return d.sent;
+    }
+    c.again = false;
     if (!d.sent) return false;
     if (d.acked || d.handed == Handed.held) {
       _copiesOut.remove(c);
     } else {
-      // Passed on, and no device has said it has it: it may have gone into a connection that had died.
-      final now = DateTime.now().millisecondsSinceEpoch;
-      if (c.taken == 0) c.taken = now;
-      c.tries++;
-      c.next = now + resendAfter(c.tries).inMilliseconds;
+      _sentOnce(c);
     }
     _keepCopiesOut();
     _watchOut();
     return true;
   }
 
+  /// [c] was passed on, and no device has said it has it: it may have gone into a connection that had died. Sent
+  /// again when its turn comes.
+  void _sentOnce(_Copy c) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (c.taken == 0) c.taken = now;
+    c.tries++;
+    c.next = now + resendAfter(c.tries).inMilliseconds;
+  }
+
   bool _copying = false;
+
+  /// Asked for while a look was going, and whether for every copy ([_sendCopies]'s all): looked again once it is over.
+  /// Passed over, a route that came up while a copy was still on its way (the room waiting for the rooms' relay to
+  /// answer) was the signal to send the rest, and they waited for their next turn.
+  bool _copyAgain = false, _copyAgainAll = false;
 
   /// Where the next look through the copies starts, after one that stopped early ([_sendCopies]).
   int _copyFrom = 0;
@@ -835,7 +901,12 @@ class Friends extends ChangeNotifier {
   /// never left the device (found in review, 2026-12-07). A copy too long for any route is let go by its size
   /// ([copyMost]).
   Future<void> _sendCopies({bool all = false}) async {
-    if (_copying || _copiesOut.isEmpty || !_started) return;
+    if (_copiesOut.isEmpty || !_started) return;
+    if (_copying) {
+      _copyAgain = true;
+      _copyAgainAll |= all;
+      return;
+    }
     _copying = true;
     try {
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -852,7 +923,7 @@ class Friends extends ChangeNotifier {
           continue;
         }
         if (c.taken > 0 && !all && now < c.next) continue;
-        final went = await _sendCopy(c);
+        final went = await _sendCopy(c, again: all);
         if (went == true) {
           refused = 0;
         } else if (went == false && _copiesOut.contains(c) && ++refused >= 2) {
@@ -866,6 +937,11 @@ class Friends extends ChangeNotifier {
       }
     } finally {
       _copying = false;
+      if (_copyAgain && _started) {
+        final again = _copyAgainAll;
+        _copyAgain = _copyAgainAll = false;
+        unawaited(_sendCopies(all: again));
+      }
     }
   }
 
@@ -1008,13 +1084,13 @@ class Friends extends ChangeNotifier {
   /// [marks] to this account's other devices, [readMost] an envelope; false where any was not taken. [room] as
   /// [FriendsPort.sendMine]'s. [watched]: what a route took and no device answered is said again later
   /// ([_readUnsure]).
-  Future<bool> _sendMarks(Map<String, int> marks, {String? room, bool watched = false}) async {
+  Future<bool> _sendMarks(Map<String, int> marks, {String? room, bool relay = true, bool watched = false}) async {
     final entries = marks.entries.toList();
     for (var i = 0; i < entries.length; i += readMost) {
       final some = Map<String, int>.fromEntries(entries.skip(i).take(readMost));
       try {
         final e = Envelope(kind: readKind, body: {'r': some});
-        final d = await _port.sendMine(e, room: room);
+        final d = await _port.sendMine(e, room: room, relay: relay);
         if (!d.sent) return false;
         if (d.acked || d.handed == Handed.held) {
           _readTries = 0;
@@ -1210,7 +1286,7 @@ class Friends extends ChangeNotifier {
   /// saw the list can name a listed device and be answered in its place. Answered once per device (again after a day
   /// only where it never said it had the answer, [historyGot]), and said where the person sees their devices, under the
   /// name the list gives it ([historyNote]).
-  Future<void> _answerHistory(Envelope e, String? from) async {
+  Future<void> _answerHistory(Envelope e, String? from, [String? via]) async {
     final b = e.body;
     final n = b['n'], device = b['d'];
     final me = _port.thisDevice;
@@ -1254,9 +1330,10 @@ class Friends extends ChangeNotifier {
       }
       final going = parts.take(historyParts).toList();
       final end = {'n': n, 'e': parts.length > historyParts ? 2 : 1, 'c': going.length, 'd': me.device};
+      // Back the way the asking came; by the room, kept as a copy is: it is answered once, and may be away by now.
+      final back = _backBy(via, room: 'kept');
       for (final body in [...going, end]) {
-        // Kept for a device on another relay as a copy is: it is answered once, and may be away by now.
-        if (await _sendPart(body, room: 'kept') == 0) return;
+        if (await _sendPart(body, room: back.room, relay: back.relay) == 0) return;
         if (historyPace > Duration.zero) await Future<void>.delayed(historyPace);
       }
       _setAnswered(device, {'n': n, 'h': from, 'at': DateTime.now().millisecondsSinceEpoch});
@@ -1291,10 +1368,10 @@ class Friends extends ChangeNotifier {
   /// One part sent, tried three times a moment apart: 0 where none went (too big, the mailbox full, no route), 2 where
   /// the asking device said it has it or the relay keeps it for that device, 1 where a route took it and no more is
   /// known (it may have gone into a connection that had died). [room] as [FriendsPort.sendMine]'s.
-  Future<int> _sendPart(Map<String, Object?> body, {String? room, String kind = historyKind}) async {
+  Future<int> _sendPart(Map<String, Object?> body, {String? room, bool relay = true, String kind = historyKind}) async {
     for (var tries = 0; tries < 3; tries++) {
       try {
-        final d = await _port.sendMine(Envelope(kind: kind, body: body), room: room);
+        final d = await _port.sendMine(Envelope(kind: kind, body: body), room: room, relay: relay);
         if (d.sent) return d.acked || d.handed == Handed.held ? 2 : 1;
       } catch (_) {}
       await Future<void>.delayed(Duration(milliseconds: 300 * (tries + 1)));
@@ -1724,11 +1801,11 @@ class Friends extends ChangeNotifier {
   }
 
   /// The end of a round of an answer ([sinceEnd]) to one of this device's askings.
-  Future<void> _takeEnd(Envelope e) async {
+  Future<void> _takeEnd(Envelope e, [String? via]) async {
     final b = e.body;
     final a = _askingOf(b['n']);
     if (a == null || (b['e'] != 1 && b['e'] != 2)) return;
-    return _sinceEnded(a, b['d'] is String ? b['d'] as String : '', b['k'] is num ? (b['k'] as num).toInt() : 0, b);
+    return _sinceEnded(a, b['d'] is String ? b['d'] as String : '', b['k'] is num ? (b['k'] as num).toInt() : 0, b, via);
   }
 
   /// A part of an answer to one of this device's askings: its messages are kept in its conversation, each once
@@ -1775,7 +1852,7 @@ class Friends extends ChangeNotifier {
   /// The device [who] says the round [round] of its answer to [a] has ended. Where every part it counts has come (and
   /// been kept), the answer is carried on where it was cut, or is whole; where they have not, nothing moves and this
   /// device asks again in a while.
-  Future<void> _sinceEnded(_Asking a, String who, int round, Map<String, Object?> b) async {
+  Future<void> _sinceEnded(_Asking a, String who, int round, Map<String, Object?> b, [String? via]) async {
     final key = '$who|$round';
     if (who.isEmpty || round != (a.round[who] ?? 0) || a.done.contains(who) || !a.ending.add(key)) return;
     try {
@@ -1803,7 +1880,9 @@ class Friends extends ChangeNotifier {
         var went = false;
         try {
           final more = Envelope(kind: sinceMore, body: {'n': a.n, 'd': me.device, 'to': who, 'k': round + 1, 'u': u.toInt(), 'v': 2, 's': a.s, 's0': a.at - sinceBack.inMilliseconds, if (a.by.isNotEmpty) 'by': a.by});
-          went = (await _port.sendMine(more, hubOnly: true, room: 'live')).sent;
+          // Back the way the end came: to the answering device on this relay, or by the room to it on another.
+          final back = _backBy(via, room: 'live');
+          went = (await _port.sendMine(more, hubOnly: true, room: back.room, relay: back.relay)).sent;
         } catch (_) {}
         if (!went) _sinceShort();
         return;
@@ -1913,7 +1992,7 @@ class Friends extends ChangeNotifier {
   /// came ([sinceSettle]): the askings a computer made while the phone was away are all handed to the phone at once,
   /// the oldest first. Answered as they came and the rest dropped, the oldest was answered, and its answer passed over
   /// by the computer, which by then took an answer to its newest alone (Matt, 2026-12-07).
-  void _sinceAsked(Envelope e, String? from, {bool more = false}) {
+  void _sinceAsked(Envelope e, String? from, {String? via, bool more = false}) {
     final b = e.body;
     final n = b['n'], device = b['d'], since = b['s'];
     final me = _port.thisDevice;
@@ -1939,7 +2018,7 @@ class Friends extends ChangeNotifier {
       if (!v2 || b['to'] != me.device || u is! num || k is! num || k < 1 || k >= sinceRounds || _sinceDone.contains('$n|${k.toInt()}')) return;
       final cut = _sinceCut[n];
       if (cut == null || cut.device != device || cut.hub != from || cut.k != k.toInt() || cut.u != u.toInt() || now - cut.at > sinceCutFor.inMilliseconds) return;
-      unawaited(_answerSince(_Ask(n: n, device: device, hub: from, from: fromT, before: u.toInt(), round: k.toInt(), v2: true, again: false, at: e.at, came: now, last: now)));
+      unawaited(_answerSince(_Ask(n: n, device: device, hub: from, from: fromT, before: u.toInt(), round: k.toInt(), v2: true, again: false, at: e.at, came: now, last: now, via: via)));
       return;
     }
     if (_sinceDone.contains(n)) return;
@@ -1956,6 +2035,8 @@ class Friends extends ChangeNotifier {
       at: newest ? e.at : waiting.at,
       came: waiting?.came ?? now,
       last: now,
+      // Answered the way the newest of them came.
+      via: newest ? via : waiting.via,
     );
     _sinceRun(key);
   }
@@ -2023,13 +2104,14 @@ class Friends extends ChangeNotifier {
       // What has been read here, first and whatever was said since: a conversation read on this device while the
       // other was away has nothing new in it, and was unread there until it was opened ([readKind]).
       final marks = await _marksHere();
-      if (a.round == 0) unawaited(_allMarks().then((m) => _sendMarks(m, room: 'live')).then((_) {}, onError: (_) {}));
+      final back = _backBy(a.via, room: 'live');
+      if (a.round == 0) unawaited(_allMarks().then((m) => _sendMarks(m, room: back.room, relay: back.relay)).then((_) {}, onError: (_) {}));
       final round = _roundOf(held, marks, {'n': a.n, 'd': me.device, 'k': a.round});
       final end = <String, Object?>{'n': a.n, 'e': round.cut ? 2 : 1, 'c': round.parts.length, 'd': me.device, 't': now - sinceMargin.inMilliseconds, 'k': a.round, if (round.cut) 'u': round.before};
       var whole = true;
       for (final body in [...round.parts, end]) {
         if (!_started) return;
-        final went = await _sendPart(body, room: 'live', kind: identical(body, end) ? sinceEnd : historyKind);
+        final went = await _sendPart(body, room: back.room, relay: back.relay, kind: identical(body, end) ? sinceEnd : historyKind);
         if (went == 0) return;
         if (went == 1) whole = false;
         if (historyPace > Duration.zero) await Future<void>.delayed(historyPace);
@@ -2469,14 +2551,11 @@ class _AppPort implements FriendsPort {
   Future<int> storeOut(String address, String words, {int? at, String? id, String? state}) => Sms.instance.netTextOut(address, words, at: at, mid: id, state: state);
 
   @override
-  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room}) async {
-    final board = Net.instance.board;
-    final me = await Net.instance.mine();
-    if (board == null || me == null) return Delivery(envelope.id, tried: const ['no account here to send to']);
-    // By the relay, which keeps it for the devices that are away; and straight to one that is linked, or to all of
-    // them where the relay can't be reached (the direct route, lib/net/p2p; the local network route, lib/net/lan).
-    return board.send(me, envelope, only: hubOnly ? const {'hub'} : const {'hub', 'p2p', 'lan'});
-  }
+  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) =>
+      // By the relay, which keeps it for the devices that are away from it; straight to one that is linked, or to all
+      // of them where the relay can't be reached (the direct route, lib/net/p2p; the local network route, lib/net/lan);
+      // and by the account's own room as [room] says, for the devices on another relay (Net.sendMine, sendToOwn).
+      Net.instance.sendMine(envelope, hubOnly: hubOnly, room: room, relay: relay);
 
   @override
   String get relay => Net.instance.hubUrl;
@@ -2587,8 +2666,8 @@ class _Copy {
   int next;
   int taken;
 
-  /// Being sent now (this run only).
-  bool going = false;
+  /// Being sent now, and to be sent once more as soon as that is over (this run only).
+  bool going = false, again = false;
 
   Map<String, Object?> toJson() => {'e': id, 'b': body, 'f': first, 'n': tries, 'x': next, if (taken > 0) 'h': taken};
 
@@ -2669,7 +2748,7 @@ class _Asking {
 
 /// An asking from another device of the account, as it waits to be answered ([Friends._sinceAsked]).
 class _Ask {
-  const _Ask({required this.n, required this.device, required this.hub, required this.from, this.before, this.round = 0, required this.v2, required this.again, required this.at, required this.came, required this.last});
+  const _Ask({required this.n, required this.device, required this.hub, required this.from, this.before, this.round = 0, required this.v2, required this.again, required this.at, required this.came, required this.last, this.via});
 
   /// The asking's name; the device that asked, by its number on the account's list and by its name on the hub.
   final String n;
@@ -2691,5 +2770,8 @@ class _Ask {
   final int came;
   final int last;
 
-  _Ask since(int from) => _Ask(n: n, device: device, hub: hub, from: from, before: before, round: round, v2: v2, again: again, at: at, came: came, last: last);
+  /// The route it came by ([Received.via]): what answers it goes back that way ([Friends._backBy]).
+  final String? via;
+
+  _Ask since(int from) => _Ask(n: n, device: device, hub: hub, from: from, before: before, round: round, v2: v2, again: again, at: at, came: came, last: last, via: via);
 }

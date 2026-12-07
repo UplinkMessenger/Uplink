@@ -295,8 +295,9 @@ class OwnDevice extends RelayApp {
     if (hello) await sayHere();
   }
 
-  /// Says it is here to the account's other devices, kept in the room for those that are away (OwnRoom.helloKind).
-  Future<Delivery> sayHere() => sendToOwn(board!, self, Envelope(kind: OwnRoom.helloKind, body: {'d': device}, ack: false), hubOnly: true, room: 'kept', own: own);
+  /// Says it is here to the account's other devices, kept in the room for those that are away (OwnRoom.helloKind): by
+  /// the room alone, as lib/net/net.dart says it; by the relay as well where [relay].
+  Future<Delivery> sayHere({bool relay = false}) => sendToOwn(board!, self, Envelope(kind: OwnRoom.helloKind, body: {'d': device}, ack: false), hubOnly: true, room: 'kept', own: own, relay: relay);
 
   /// A copy of a message, to the account's own name: by the relay, and by the account's own room as [room] says
   /// (`'kept'`, `'live'`, or not at all for null).

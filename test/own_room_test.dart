@@ -586,6 +586,9 @@ void main() {
       final lost = envelopeId();
       final unsure = await phone.copy('four', id: lost);
       expect([unsure.via, unsure.sent, phone.own.keeps(lost)], ['hub', isTrue, isFalse]);
+      // Kept by New Jersey's relay alone, where the computer, on Toronto's, never looks: passed on, not kept, so the
+      // app sends it again.
+      expect(unsure.handed, Handed.passed);
       phone.board!.off.add('hub');
       final neither = await phone.copy('five');
       expect(neither.sent, isFalse);
@@ -596,6 +599,35 @@ void main() {
       await phone.away();
       final gone = await phone.copy('six');
       expect([gone.sent, gone.tried], [isFalse, ['no route reaches them now']]);
+    });
+
+    test('kept by the relay alone is not said to be kept where the account has a device elsewhere; by the room alone, as asked', () async {
+      final w = await network();
+      final phone = device(w.net, w.ewr, 'phone');
+      await phone.open(hello: false);
+      // The account's only device that is known of: what the relay keeps is kept for whoever comes.
+      final alone = await phone.copy('to nobody yet');
+      expect([alone.via, alone.handed], ['hub', Handed.held]);
+      final desk = device(w.net, w.yto, 'desk');
+      await desk.open();
+      await until(() => phone.own.siblings, 'the phone never heard of the computer');
+      // The computer is on Toronto's relay: the rooms' relay doesn't answer, so the room keeps nothing, and New
+      // Jersey's mailbox is one the computer never opens.
+      phone.pair!.dropToApp = (said) => said is String && said.contains('"look"');
+      final unkept = await phone.copy('kept by the relay alone');
+      expect([unkept.via, unkept.sent, unkept.handed], ['hub', isTrue, Handed.passed]);
+      phone.pair!.dropToApp = null;
+      // A live send is no keeping: the relay's word stands.
+      final live = await phone.copy('live', room: 'live');
+      expect([live.via, live.handed], ['hub', Handed.held]);
+      // By the room alone: the relay's mailbox is left out of it.
+      final held = w.ewr.hub.heldFor(phone.id);
+      final roomOnly = await sendToOwn(phone.board!, phone.self, Envelope(kind: 'mine', body: {'t': 'room only'}), room: 'live', own: phone.own, relay: false);
+      expect([roomOnly.via, roomOnly.handed, w.ewr.hub.heldFor(phone.id)], [OwnRoom.liveId, Handed.passed, held]);
+      await until(() => desk.came.any((r) => r.envelope.body['t'] == 'room only'), 'the computer never heard what went by the room alone');
+      // And with no room asked for, by nothing.
+      final nowhere = await sendToOwn(phone.board!, phone.self, Envelope(kind: 'mine', body: {'t': 'nowhere'}), own: phone.own, relay: false);
+      expect([nowhere.sent, nowhere.tried], [isFalse, ['not in the account\'s own room']]);
     });
 
     // What the relay kept for the account comes as the account signs in, and the copy of each message for the account's
@@ -664,10 +696,13 @@ void main() {
       final room = phone.own.room;
       expect([phone.hub.roomsAt, phone.own.joined], [seaUrl, isTrue]);
       // By the relay it goes, as ever; the room does not take it to keep.
-      final byRelay = await phone.sayHere();
+      final byRelay = await phone.sayHere(relay: true);
       expect([byRelay.via, sea.hub.keptIn(room), w.box.hub.keptIn(room)], ['hub', 0, 0]);
+      // By the room alone, as the app says it is here, nothing is said to have gone (lib/net/net.dart says it again).
+      final alone = await phone.sayHere();
+      expect([alone.sent, alone.tried, sea.hub.keptIn(room)], [isFalse, ['own: not in that room'], 0]);
       phone.board!.off.add('hub');
-      final d = await phone.sayHere();
+      final d = await phone.sayHere(relay: true);
       expect([d.sent, d.tried], [isFalse, ['no route reaches them now', 'own: not in that room']]);
       // To whoever is in that copy now, it still goes.
       final live = await phone.copy('to whoever is here', room: 'live');
@@ -695,20 +730,21 @@ void main() {
       return r;
     }
 
-    /// The app's routes started on the relay at [url], signed in.
-    Future<void> startOn(String url) async {
-      await Net.instance.start(AppState()..set('net_hub', url));
+    /// The app's routes started on the relay at [url], signed in; with [app]'s choices where given, as the app starts
+    /// again with what it kept.
+    Future<void> startOn(String url, [AppState? app]) async {
+      await Net.instance.start((app ?? AppState())..set('net_hub', url));
       await Net.instance.want('test', true);
       await _until(() => Net.instance.hub?.state.value == CarrierState.up, 'never signed in: ${Net.instance.hub?.problem} ${Net.instance.error}');
     }
 
     /// The account's computer on the relay at [url]: the relay's route, a switchboard and the account's own room, as
     /// test/support/relay_app.dart's OwnDevice holds them, over a real socket.
-    Future<({Switchboard board, OwnRoom own, List<Received> got, Peer me})> computer(String url) async {
-      final hub = HubCarrier(url: url, signer: KeysSigner(keys), retry: const Duration(milliseconds: 50), dial: (u) async => DeviceLink(await dialHub(u), 'desk'));
+    Future<({Switchboard board, OwnRoom own, List<Received> got, Peer me})> computer(String url, {String device = 'desk'}) async {
+      final hub = HubCarrier(url: url, signer: KeysSigner(keys), retry: const Duration(milliseconds: 50), dial: (u) async => DeviceLink(await dialHub(u), device));
       final me = Peer(id: keys.id, key: mine);
       final board = Switchboard(me: keys.id, peers: _Book(me), carriers: [hub]);
-      final own = OwnRoom(hub: hub, key: mine, device: 'desk', handled: () => board.handled);
+      final own = OwnRoom(hub: hub, key: mine, device: device, handled: () => board.handled);
       board
         ..add(own.kept)
         ..add(own.live);
@@ -794,12 +830,13 @@ void main() {
       expect(own.heard.keys, ['desk']);
       final kept = Envelope(kind: 'mine', body: const {'t': 'from the phone'});
       final d = await Net.instance.sendMine(kept, room: 'kept');
-      expect([d.sent, own.keeps(kept.id), r.hub.keptIn(own.room)], [isTrue, isTrue, 1], reason: '${d.tried}');
+      // Kept there, after what the app said as it came in: that it is here.
+      expect([d.sent, own.keeps(kept.id), r.hub.keptIn(own.room)], [isTrue, isTrue, 2], reason: '${d.tried}');
       await _until(() => desk.got.any((x) => x.envelope.body['t'] == 'from the phone'), 'the computer never heard its phone');
       // And not where it isn't asked to: by the relay, as ever.
       final plain = Envelope(kind: 'mine', body: const {'t': 'by the relay alone'});
       final byRelay = await Net.instance.sendMine(plain, hubOnly: true);
-      expect([byRelay.via, own.keeps(plain.id), r.hub.keptIn(own.room)], ['hub', isFalse, 1]);
+      expect([byRelay.via, own.keeps(plain.id), r.hub.keptIn(own.room)], ['hub', isFalse, 2]);
     });
 
     // A copy is handed to whoever listens and kept by them a moment later (lib/friends/friends.dart): the app closed in
@@ -838,6 +875,54 @@ void main() {
       await _until(() => failed > 0, 'whoever keeps what came was never asked again');
       await _tick(100);
       expect(Net.instance.recall(at), first, reason: 'the next join is handed it all again');
+    });
+
+    // How the account's other devices come to know it has this one (Net._sayHere): until one has heard of another,
+    // what it sends the account goes by its relay alone (sendToOwn), to a mailbox a device on another relay never opens.
+    test('the app says it is here as it comes into the account\'s own room, by the room alone; not again that week, and again to a device heard for the first time', () async {
+      Net.ownHelloAgain = const Duration(milliseconds: 50);
+      addTearDown(() => Net.ownHelloAgain = const Duration(minutes: 1));
+      final r = await relay();
+      final app = AppState();
+      await startOn(r.url, app);
+      await _until(() => Net.instance.own?.joined ?? false, 'the app never came into the account\'s own room');
+      final own = Net.instance.own!;
+      await _until(() => r.hub.keptIn(own.room) == 1, 'the app never said it is here');
+      expect(r.hub.heldFor(keys.id), 0, reason: 'and nothing waits in the relay\'s mailbox for the account\'s name');
+
+      // The account's computer comes in, and is handed it: which device, sealed with the key the account's share.
+      final desk = await computer(r.url);
+      await _until(() => desk.got.any((x) => x.envelope.kind == OwnRoom.helloKind), 'the computer never heard the app');
+      final hello = desk.got.firstWhere((x) => x.envelope.kind == OwnRoom.helloKind);
+      expect([hello.via, hello.device, hello.envelope.body['d'], hello.sealed, hello.peer.id], [OwnRoom.liveId, own.device, own.device, isTrue, keys.id]);
+
+      // In the room again on a new connection, and started again with what the app kept: nothing more said that week.
+      Net.instance.hub!.redial('the way out changed');
+      await _until(() => !(Net.instance.own?.joined ?? true), 'the connection was never made again');
+      await _until(() => Net.instance.own?.joined ?? false, 'the room was never joined again');
+      await Net.instance.shutdown();
+      await startOn(r.url, app);
+      await _until(() => Net.instance.own?.joined ?? false, 'the room was never joined as the app started again');
+      await _tick(300);
+      expect(r.hub.keptIn(own.room), 1);
+
+      // A device of the account it has not heard of: it says it is here again, and that one, in the room, hears it.
+      final second = await computer(r.url, device: 'laptop');
+      await second.board.send(second.me, Envelope(kind: OwnRoom.helloKind, body: const {'d': 'laptop'}, ack: false), only: const {OwnRoom.keptId});
+      await _until(() => Net.instance.own!.heard.containsKey('laptop'), 'the app never heard the laptop');
+      bool fromApp(Received x) => x.envelope.kind == OwnRoom.helloKind && x.device == own.device;
+      await _until(() => second.got.where(fromApp).length == 2, 'the app never said it again: ${second.got.where(fromApp).length}');
+      expect([r.hub.keptIn(own.room), r.hub.heldFor(keys.id)], [3, 0]);
+      // Past the minute (a moment, here) the next device heard for the first time has it said again; one heard
+      // already, not.
+      await _tick(100);
+      Future<void> deskHere() => desk.board.send(desk.me, Envelope(kind: OwnRoom.helloKind, body: const {'d': 'desk'}, ack: false), only: const {OwnRoom.keptId});
+      await deskHere();
+      await _until(() => second.got.where(fromApp).length == 3, 'the app never said it again for the computer');
+      await _tick(100);
+      await deskHere();
+      await _tick(300);
+      expect(second.got.where(fromApp), hasLength(3), reason: 'and no more for a device it has heard of');
     });
 
     test('moved to another relay, the room is joined there; with the account\'s key gone it is left, and with another account\'s it is that account\'s', () async {

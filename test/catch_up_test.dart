@@ -74,7 +74,7 @@ void main() {
     expect(answer.first.body, allOf(containsPair('a', '@ben'), containsPair('d', w.phone.device), containsPair('k', 0)));
     expect(answer.last.body, allOf(containsPair('e', 1), containsPair('c', 1), containsPair('d', w.phone.device), containsPair('k', 0)));
     expect(answer.last.body['t'], closeTo(DateTime.now().millisecondsSinceEpoch - Friends.sinceMargin.inMilliseconds, 10000), reason: 'how far it goes, by the phone\'s own clock');
-    expect(answer.map((e) => w.phone.rooms[e.id]), everyElement('live'), reason: 'for a device that is there now: kept, an answer would only lie on the relay');
+    expect(answer.map((e) => (w.phone.rooms[e.id], w.phone.roomOnly.contains(e.id))), everyElement((null, false)), reason: 'back by the relay, the way the asking came: kept, an answer would only lie on the relay');
     expect(w.phone.pastKept, isEmpty, reason: 'the phone keeps nothing of its own answer');
   });
 

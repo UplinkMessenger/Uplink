@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:ghost_messaging/friends/friends.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show HubCarrier;
+import 'package:ghost_messaging/net/own_room.dart' show OwnRoom;
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/net/switchboard.dart';
 import 'package:ghost_messaging/sms.dart';
@@ -119,15 +120,18 @@ class FakePort implements FriendsPort {
   void ackMine(String id) => _acks.add(id);
 
   /// How each thing sent to the account's own devices was to reach those on another relay ([sendMine]'s room: `kept`,
-  /// `live` or not at all), by envelope id.
+  /// `live` or not at all), by envelope id; and what went by the account's own room alone ([sendMine]'s relay false),
+  /// which reaches the other device as the room hands it over ([OwnRoom.liveId]).
   final rooms = <String, String?>{};
+  final roomOnly = <String>{};
 
   /// The relay this device is signed in on.
   @override
   String relay = 'wss://relay.test/hub';
 
   @override
-  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room}) async {
+  Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false, String? room, bool relay = true}) async {
+    if (!relay && room == null) return Delivery(envelope.id, tried: const ['not in the account\'s own room']);
     if (envelope.encode().length > routeMost) return Delivery(envelope.id, tried: const ['too big for any route']);
     if (mineRefused || (mineRefuses?.call(envelope) ?? false)) return Delivery(envelope.id, tried: const ['hub: nak full']);
     mineSent.add(envelope);
@@ -135,6 +139,13 @@ class FakePort implements FriendsPort {
     if (hubOnly) this.hubOnly.add(envelope.id);
     final t = twin;
     if (t == null) return Delivery(envelope.id, tried: const ['no account here']);
+    if (!relay) {
+      // By the room alone: live to the other device where it is there, and nothing kept for it where it is not.
+      roomOnly.add(envelope.id);
+      if (twinAway || mineLost || (mineDrops?.call(envelope) ?? false)) return Delivery(envelope.id, via: OwnRoom.liveId, handed: Handed.passed);
+      _handToTwin(t, envelope, via: OwnRoom.liveId);
+      return Delivery(envelope.id, via: OwnRoom.liveId, handed: Handed.passed, acked: envelope.ack);
+    }
     if (mineLost || (mineDrops?.call(envelope) ?? false)) return Delivery(envelope.id, via: 'hub', handed: Handed.passed);
     if (twinAway) {
       mineHeld.add(envelope);
@@ -146,8 +157,8 @@ class FakePort implements FriendsPort {
   }
 
   // As the hub hands it: with the device that sent it (relay/lib/hub.dart toPeerFromDevice).
-  void _handToTwin(FakePort t, Envelope envelope) =>
-      t._in.add(Received(Peer(id: 'mine', key: Uint8List(32)), envelope, 'hub', arrived: Arrived('hub', Uint8List(0), device: hubDevice)));
+  void _handToTwin(FakePort t, Envelope envelope, {String via = 'hub'}) =>
+      t._in.add(Received(Peer(id: 'mine', key: Uint8List(32)), envelope, via, arrived: Arrived(via, Uint8List(0), device: hubDevice)));
 
   /// The account's other device comes back: it is handed what the relay kept for it, oldest first, and answers each.
   void twinBack() {
@@ -298,9 +309,9 @@ class FakePort implements FriendsPort {
 
   /// [envelope] arrives sealed by the install named [id], which the routes hold under [address]: on Android, a member of
   /// a group under whatever its admin wrote.
-  /// [device]: the device of this account the hub says sent it (one's own name only).
-  void arriveFrom(String id, String address, Envelope envelope, {String? device}) =>
-      _in.add(Received(Peer(id: id, key: Uint8List(32), address: address), envelope, 'hub', arrived: device == null ? null : Arrived('hub', Uint8List(0), device: device)));
+  /// [device]: the device of this account the hub says sent it (one's own name only). [via]: the route it came by.
+  void arriveFrom(String id, String address, Envelope envelope, {String? device, String via = 'hub'}) =>
+      _in.add(Received(Peer(id: id, key: Uint8List(32), address: address), envelope, via, arrived: device == null ? null : Arrived(via, Uint8List(0), device: device)));
 
   /// The other phone's app opens: what the relay server kept is handed over, and each is answered.
   void otherBack() {
