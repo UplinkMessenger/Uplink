@@ -98,7 +98,17 @@ class FakePort implements FriendsPort {
   /// What went by the hub alone ([sendMine]'s hubOnly), by envelope id.
   final hubOnly = <String>{};
 
-  @override
+  /// The account's other device is away (its app closed): the relay keeps what is sent to the account's own name
+  /// ([mineHeld]) and says so, as relay/lib/hub.dart does while no other connection of the name is there, until
+  /// [twinBack] hands it over, oldest first.
+  bool twinAway = false;
+  final mineHeld = <Envelope>[];
+
+  /// The relay hands what is sent to the account's own name to a connection of the other device's that has died without
+  /// closing (a lid shut, an app frozen in the background: up to a minute before the relay's ping finds out): it says
+  /// it passed it on, and nothing arrives or answers.
+  bool mineLost = false;
+
   @override
   Future<Delivery> sendMine(Envelope envelope, {bool hubOnly = false}) async {
     if (envelope.encode().length > routeMost) return Delivery(envelope.id, tried: const ['too big for any route']);
@@ -107,9 +117,30 @@ class FakePort implements FriendsPort {
     if (hubOnly) this.hubOnly.add(envelope.id);
     final t = twin;
     if (t == null) return Delivery(envelope.id, tried: const ['no account here']);
-    // As the hub hands it: with the device that sent it (relay/lib/hub.dart toPeerFromDevice).
-    t._in.add(Received(Peer(id: 'mine', key: Uint8List(32)), envelope, 'hub', arrived: Arrived('hub', Uint8List(0), device: hubDevice)));
-    return Delivery(envelope.id, via: 'hub', handed: Handed.passed);
+    if (mineLost) return Delivery(envelope.id, via: 'hub', handed: Handed.passed);
+    if (twinAway) {
+      mineHeld.add(envelope);
+      return Delivery(envelope.id, via: 'hub', handed: Handed.held);
+    }
+    _handToTwin(t, envelope);
+    // The other device's routes answer what they open (lib/net/switchboard.dart), as a friend's do.
+    return Delivery(envelope.id, via: 'hub', handed: Handed.passed, acked: envelope.ack);
+  }
+
+  // As the hub hands it: with the device that sent it (relay/lib/hub.dart toPeerFromDevice).
+  void _handToTwin(FakePort t, Envelope envelope) =>
+      t._in.add(Received(Peer(id: 'mine', key: Uint8List(32)), envelope, 'hub', arrived: Arrived('hub', Uint8List(0), device: hubDevice)));
+
+  /// The account's other device comes back: it is handed what the relay kept for it, oldest first, and answers each.
+  void twinBack() {
+    twinAway = false;
+    final t = twin;
+    if (t == null) return;
+    for (final e in List.of(mineHeld)) {
+      _handToTwin(t, e);
+      if (e.ack) _acks.add(e.id);
+    }
+    mineHeld.clear();
   }
 
   @override
@@ -140,8 +171,19 @@ class FakePort implements FriendsPort {
   final pastHeld = <String, List<PastRow>>{};
   final pastKept = <String, List<PastRow>>{};
 
+  /// When this device kept a message of [pastHeld], where that is not when it was written (one that reached it late):
+  /// by its conversation's address and its words.
+  final pastHeldLate = <String, int>{};
+
+  /// [keptSince]: only what this device kept at or after then, whenever it was written.
   @override
-  Future<List<({String address, List<PastRow> rows})>> history() async => [for (final e in pastHeld.entries) (address: e.key, rows: e.value)];
+  Future<List<({String address, List<PastRow> rows})>> history({int? keptSince}) async => [
+        for (final e in pastHeld.entries)
+          if (keptSince == null)
+            (address: e.key, rows: e.value)
+          else if (e.value.any((r) => (pastHeldLate['${e.key}|${r.t}'] ?? r.at) >= keptSince))
+            (address: e.key, rows: [for (final r in e.value) if ((pastHeldLate['${e.key}|${r.t}'] ?? r.at) >= keptSince) r]),
+      ];
 
   @override
   Future<Map<String, int>?> readMarks() async => keepsMarks ? Map.of(readAt) : null;
