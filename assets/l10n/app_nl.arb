@@ -2636,5 +2636,9 @@
   "wf81767c4": "Wachten op de relayserver",
   "wfcad956a": "Die pincode klopt niet.",
   "w045da5c9": "Werk Uplink bij om door te gaan",
-  "w9d576780": "Deze versie werkt niet meer met de relays van Uplink. Werk bij om berichten te blijven versturen en ontvangen."
+  "w9d576780": "Deze versie werkt niet meer met de relays van Uplink. Werk bij om berichten te blijven versturen en ontvangen.",
+  "w0d775e0c": "Op de relaykaart",
+  "w2c4a19c9": "In {city}, de stad van de tijdzone van dit apparaat.",
+  "w85d9902a": "Uit: het staat op niemands relaykaart.",
+  "wcba49aa2": "Hele kaart"
 }

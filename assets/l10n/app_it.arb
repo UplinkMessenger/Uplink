@@ -2636,5 +2636,9 @@
   "wf81767c4": "In attesa del server relay",
   "wfcad956a": "Il PIN non è corretto.",
   "w045da5c9": "Aggiorna Uplink per continuare",
-  "w9d576780": "Questa versione non funziona più con i relay di Uplink. Aggiorna per continuare a inviare e ricevere messaggi."
+  "w9d576780": "Questa versione non funziona più con i relay di Uplink. Aggiorna per continuare a inviare e ricevere messaggi.",
+  "w0d775e0c": "Sulla mappa dei relay",
+  "w2c4a19c9": "A {city}, la città del fuso orario di questo dispositivo.",
+  "w85d9902a": "Disattivato: non è sulla mappa dei relay di nessuno.",
+  "wcba49aa2": "Mappa intera"
 }

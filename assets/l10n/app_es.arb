@@ -2636,5 +2636,9 @@
   "wf81767c4": "Esperando al servidor de retransmisión",
   "wfcad956a": "Ese PIN no es correcto.",
   "w045da5c9": "Actualiza Uplink para seguir",
-  "w9d576780": "Esta versión ya no funciona con los servidores de Uplink. Actualiza para seguir enviando y recibiendo mensajes."
+  "w9d576780": "Esta versión ya no funciona con los servidores de Uplink. Actualiza para seguir enviando y recibiendo mensajes.",
+  "w0d775e0c": "En el mapa de retransmisión",
+  "w2c4a19c9": "En {city}, la ciudad de la zona horaria de este dispositivo.",
+  "w85d9902a": "Desactivado: no aparece en el mapa de retransmisión de nadie.",
+  "wcba49aa2": "Mapa completo"
 }

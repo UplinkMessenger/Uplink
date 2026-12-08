@@ -2636,5 +2636,9 @@
   "wf81767c4": "Đang chờ máy chủ chuyển tiếp",
   "wfcad956a": "Mã PIN không đúng.",
   "w045da5c9": "Cập nhật Uplink để tiếp tục",
-  "w9d576780": "Phiên bản này không còn hoạt động với các máy chủ của Uplink. Hãy cập nhật để tiếp tục gửi và nhận tin nhắn."
+  "w9d576780": "Phiên bản này không còn hoạt động với các máy chủ của Uplink. Hãy cập nhật để tiếp tục gửi và nhận tin nhắn.",
+  "w0d775e0c": "Trên bản đồ máy chủ chuyển tiếp",
+  "w2c4a19c9": "Tại {city}, thành phố theo múi giờ của thiết bị này.",
+  "w85d9902a": "Tắt: không xuất hiện trên bản đồ máy chủ chuyển tiếp của ai.",
+  "wcba49aa2": "Toàn bản đồ"
 }

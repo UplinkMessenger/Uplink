@@ -2636,5 +2636,9 @@
   "wf81767c4": "Aktarma sunucusu bekleniyor",
   "wfcad956a": "Bu PIN doğru değil.",
   "w045da5c9": "Devam etmek için Uplink'i güncelle",
-  "w9d576780": "Bu sürüm artık Uplink'in sunucularıyla çalışmıyor. Mesaj göndermeye ve almaya devam etmek için güncelle."
+  "w9d576780": "Bu sürüm artık Uplink'in sunucularıyla çalışmıyor. Mesaj göndermeye ve almaya devam etmek için güncelle.",
+  "w0d775e0c": "Aktarma haritasında",
+  "w2c4a19c9": "{city}'de, bu cihazın saat diliminin şehri.",
+  "w85d9902a": "Kapalı: kimsenin aktarma haritasında görünmez.",
+  "wcba49aa2": "Haritanın tamamı"
 }

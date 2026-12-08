@@ -2636,5 +2636,9 @@
   "wf81767c4": "En attente du serveur relais",
   "wfcad956a": "Ce code PIN est incorrect.",
   "w045da5c9": "Mettez à jour Uplink pour continuer",
-  "w9d576780": "Cette version ne fonctionne plus avec les relais d'Uplink. Mettez à jour pour continuer à envoyer et recevoir des messages."
+  "w9d576780": "Cette version ne fonctionne plus avec les relais d'Uplink. Mettez à jour pour continuer à envoyer et recevoir des messages.",
+  "w0d775e0c": "Sur la carte des relais",
+  "w2c4a19c9": "À {city}, la ville du fuseau horaire de cet appareil.",
+  "w85d9902a": "Désactivé : il n'apparaît sur la carte des relais de personne.",
+  "wcba49aa2": "Carte entière"
 }

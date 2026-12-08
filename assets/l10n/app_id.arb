@@ -2636,5 +2636,9 @@
   "wf81767c4": "Menunggu server relay",
   "wfcad956a": "PIN itu salah.",
   "w045da5c9": "Perbarui Uplink untuk melanjutkan",
-  "w9d576780": "Versi ini tidak lagi bekerja dengan relay Uplink. Perbarui agar tetap bisa mengirim dan menerima pesan."
+  "w9d576780": "Versi ini tidak lagi bekerja dengan relay Uplink. Perbarui agar tetap bisa mengirim dan menerima pesan.",
+  "w0d775e0c": "Di peta relay",
+  "w2c4a19c9": "Di {city}, kota zona waktu perangkat ini.",
+  "w85d9902a": "Mati: tidak ada di peta relay siapa pun.",
+  "wcba49aa2": "Seluruh peta"
 }
