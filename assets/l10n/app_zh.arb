@@ -2738,5 +2738,9 @@
   "w9ea2cc2a": "你的星尘不够。",
   "wa2eface4": "购买更多",
   "wda40eb6d": "先用你的钱包连接一次 VPN，然后再购买更多流量。",
-  "wdd0ca0da": "已添加 {n} GB"
+  "wdd0ca0da": "已添加 {n} GB",
+  "w251f13ef": "位置",
+  "w6fa834c0": "VPN 设置",
+  "w713a95be": "VPN：{state}",
+  "wef96ac2d": "你显示在{city}"
 }

@@ -2738,5 +2738,9 @@
   "w9ea2cc2a": "Nie masz dość gwiezdnego pyłu.",
   "wa2eface4": "Kup więcej",
   "wda40eb6d": "Połącz raz VPN ze swoim portfelem, a potem kup więcej danych.",
-  "wdd0ca0da": "Dodano {n} GB"
+  "wdd0ca0da": "Dodano {n} GB",
+  "w251f13ef": "Lokalizacje",
+  "w6fa834c0": "Ustawienia VPN",
+  "w713a95be": "VPN: {state}",
+  "wef96ac2d": "Widać cię w lokalizacji {city}"
 }

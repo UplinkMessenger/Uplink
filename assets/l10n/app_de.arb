@@ -2738,5 +2738,9 @@
   "w9ea2cc2a": "Du hast nicht genug Sternenstaub.",
   "wa2eface4": "Mehr kaufen",
   "wda40eb6d": "Verbinde das VPN einmal mit deiner Wallet, dann kaufe mehr Daten.",
-  "wdd0ca0da": "{n} GB hinzugefügt"
+  "wdd0ca0da": "{n} GB hinzugefügt",
+  "w251f13ef": "Standorte",
+  "w6fa834c0": "VPN-Einstellungen",
+  "w713a95be": "VPN: {state}",
+  "wef96ac2d": "Du erscheinst in {city}"
 }
