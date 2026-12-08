@@ -1529,7 +1529,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         const NavItem(id: 'new', icon: Lucide.plus, label: 'New'),
         // Home, in Uplink's own mark (Matt, 2026-12-08: "Set the chat bubble icon to the uplink icon and convert it to be
         // a global \"home\" button"): from anywhere, back to the conversations with nothing open over them ([_dockGo]).
-        NavItem(id: 'messages', icon: uplinkLogoIcon, label: 'Home', count: messagesUnread.value),
+        NavItem(id: 'messages', icon: uplinkLogoIcon, label: 'Home', count: messagesUnread.value, logo: true),
         // Contacts with how many friend requests wait for an answer there (lib/ui/username_friends.dart).
         NavItem(id: 'contacts', icon: Lucide.users, label: 'Contacts', count: Sms.paired ? 0 : Buddies.instance.requests.length),
         NavItem(id: 'archive', icon: Lucide.archive, label: 'Archive', count: archivedCount, menu: _archiveRows),
