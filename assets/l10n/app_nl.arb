@@ -2836,5 +2836,8 @@
   "wed50867f": "Cadeaus blijven in de app en verdiensten wachten 30 dagen.",
   "wf655a4b9": "Sterrenstof kan nog niet naar een wallet op deze relay worden verplaatst.",
   "wf85c56a5": "{n} sterrenstof claimen",
-  "wf86227f9": "{amount} in Uplink storten?"
+  "wf86227f9": "{amount} in Uplink storten?",
+  "w02b79e59": "De VPN heeft een wallet nodig omdat je je niet hoeft aan te melden: je wallet ondertekent elke verbinding, en je data van de maand wordt op die wallet geteld in plaats van op een naam, e-mailadres of telefoonnummer.",
+  "w54078485": "Toon een code om een wallet te koppelen",
+  "wcaca7799": "Voorlopig alleen testgeld: de Uplink-wallet staat op het testnet van Monad, waar MON en Sterrenstof testmunten zijn die niets waard zijn. Een verbinding ondertekenen kost niets, en er wordt geen echt geld gebruikt."
 }

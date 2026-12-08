@@ -2836,5 +2836,8 @@
   "wed50867f": "Los regalos se quedan en la app y lo ganado espera 30 días.",
   "wf655a4b9": "Todavía no se puede mover polvo de estrellas a una cartera en este servidor de retransmisión.",
   "wf85c56a5": "Reclamar {n} de polvo de estrellas",
-  "wf86227f9": "¿Depositar {amount} en Uplink?"
+  "wf86227f9": "¿Depositar {amount} en Uplink?",
+  "w02b79e59": "La VPN necesita una cartera porque no tiene registro: tu cartera firma cada conexión, y tus datos del mes se cuentan en ella en lugar de en un nombre, un correo o un número de teléfono.",
+  "w54078485": "Mostrar un código para conectar una cartera",
+  "wcaca7799": "Solo fondos de prueba, por ahora: la cartera de Uplink está en la testnet de Monad, donde MON y Polvo de estrellas son monedas de prueba sin valor. Firmar una conexión no gasta nada y no se usa dinero real."
 }

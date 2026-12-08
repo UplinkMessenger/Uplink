@@ -2836,5 +2836,8 @@
   "wed50867f": "Les cadeaux restent dans l'app, et les gains attendent 30 jours.",
   "wf655a4b9": "On ne peut pas encore déplacer de la poussière d'étoiles vers un portefeuille sur ce relais.",
   "wf85c56a5": "Réclamer {n} de poussière d'étoiles",
-  "wf86227f9": "Déposer {amount} dans Uplink ?"
+  "wf86227f9": "Déposer {amount} dans Uplink ?",
+  "w02b79e59": "Le VPN a besoin d'un portefeuille car il n'a pas d'inscription : ton portefeuille signe chaque connexion, et tes données du mois sont comptées sur lui plutôt que sur un nom, un e-mail ou un numéro de téléphone.",
+  "w54078485": "Afficher un code pour connecter un portefeuille",
+  "wcaca7799": "Fonds de test uniquement, pour l'instant : le portefeuille Uplink est sur le testnet de Monad, où les MON et la Poussière d'étoiles sont des coins de test sans valeur. Signer une connexion ne coûte rien, et aucun argent réel n'est utilisé."
 }

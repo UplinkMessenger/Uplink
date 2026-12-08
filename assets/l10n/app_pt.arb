@@ -2836,5 +2836,8 @@
   "wed50867f": "Presentes ficam no app, e os ganhos esperam 30 dias.",
   "wf655a4b9": "Ainda não é possível mover poeira estelar para uma carteira nesta retransmissão.",
   "wf85c56a5": "Resgatar {n} de poeira estelar",
-  "wf86227f9": "Depositar {amount} no Uplink?"
+  "wf86227f9": "Depositar {amount} no Uplink?",
+  "w02b79e59": "A VPN precisa de uma carteira porque não tem cadastro: sua carteira assina cada conexão, e os dados do seu mês são contados nela em vez de em um nome, e-mail ou número de telefone.",
+  "w54078485": "Mostrar um código para conectar uma carteira",
+  "wcaca7799": "Só fundos de teste, por enquanto: a carteira Uplink está na testnet da Monad, onde MON e Poeira estelar são moedas de teste sem valor. Assinar uma conexão não gasta nada, e nenhum dinheiro real é usado."
 }

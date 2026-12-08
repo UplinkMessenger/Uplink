@@ -2836,5 +2836,8 @@
   "wed50867f": "Prezenty zostają w aplikacji, a zarobki czekają 30 dni.",
   "wf655a4b9": "Gwiezdnego pyłu nie można jeszcze przenieść do portfela na tym przekaźniku.",
   "wf85c56a5": "Odbierz {n} gwiezdnego pyłu",
-  "wf86227f9": "Wpłacić {amount} do Uplink?"
+  "wf86227f9": "Wpłacić {amount} do Uplink?",
+  "w02b79e59": "VPN potrzebuje portfela, bo nie ma rejestracji: twój portfel podpisuje każde połączenie, a miesięczne dane są liczone na niego zamiast na imię, e-mail czy numer telefonu.",
+  "w54078485": "Pokaż kod do połączenia portfela",
+  "wcaca7799": "Na razie tylko środki testowe: portfel Uplink działa w sieci testowej Monad, gdzie MON i Gwiezdny pył to bezwartościowe monety testowe. Podpisanie połączenia nic nie kosztuje i nie są używane prawdziwe pieniądze."
 }
