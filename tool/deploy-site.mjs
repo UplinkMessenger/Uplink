@@ -36,7 +36,7 @@
  * does. THE CADDYFILE IS
  * SHARED (attack.fm, ghostmarkdown.com, ghostkbd.com and more), so --caddy is glyph's scripts/deploy-landing.mjs
  * procedure, line for line: it touches only this site's own blocks (satellite.im's, gogho.st's, ghost-sms.com's,
- * app.satellite.im's, and deepspaceshipping.co's, which serves the site itself); a timestamped backup; every other site asked
+ * app.satellite.im's, and deepspaceshipping.co's and uplinkmessenger.com's, which serve the site themselves); a timestamped backup; every other site asked
  * for its page before; the block written; `caddy validate`; a reload; every other site asked again; a failed
  * validate, or any site answering differently, puts the backup back. Caddy gets the certificate by itself, once the
  * domain's DNS points at the box. The box counts logins: this spends one.
@@ -84,7 +84,14 @@ const OLD = 'ghost-sms.com';
 // satellite.im and deepspaceshipping.co don't redirect simply serve the uplink page"). satellite.im was one of them until
 // it became the site's first address (DOMAIN, 2026-12-04). A name's DNS has to point at the box (as satellite.im's does)
 // before Caddy can get it a certificate, so each gets its block only once it does (alsoBlock, and ALSO_IN on the box).
-const ALSO = ['deepspaceshipping.co'];
+// uplinkmessenger.com joined them on 2026-12-08 (Matt: "wire up uplinkmessenger.com in gandi to point to satellite.im so
+// we can use uplinkmessenger.com instead in the future"), its A record at Gandi pointed at the box that day and its www a
+// CNAME to it; the apps' links and addresses stay satellite.im's (lib/site.dart) until the name is moved over to.
+const ALSO = ['deepspaceshipping.co', 'uplinkmessenger.com'];
+// The one of them the other official relays are named under (<code>.deepspaceshipping.co, lib/net/official_relays.dart):
+// only its block answers for sea.<name> as well. Another name has no sea. record, and Caddy would keep asking for a
+// certificate it can't get.
+const RELAYS_NAME = 'deepspaceshipping.co';
 // Uplink Relay, the circle relay that runs with Uplink closed (tool/release-relay-apps.mjs --publish puts them beside the
 // release's own): the Mac's window, the server program for a Mac and Linux, and what they are.
 const RELAY_APPS = '/uplink-relay-mac.dmg /uplink-relay-server-macos-arm64.zip /uplink-relay-server-linux-x64.tar.gz /uplink-relay-server-linux-arm64.tar.gz /relay-apps.json';
@@ -394,12 +401,12 @@ www.${OLD} {
 // "deepspaceshipping.co which will be the domain name for all backend actions and updates"; lib/site.dart backendHost):
 // the relay's hub and pairing channels, its plain HTTP (Files, the Marketplace, rewards and the rest), the Discord bot
 // and the release's files, all passed to the same services as ${DOMAIN}'s block passes them, not sent on (a WebSocket
-// can't follow a redirect). sea.<name> is this box under the name the other relays' (<code>.<name>) go by. What can
+// can't follow a redirect). sea.<name> (RELAYS_NAME's alone) is this box under the name the other relays' (<code>.<name>) go by. What can
 // only be ${DOMAIN}'s goes there: the app in a browser (its page's policy, and the account a browser keeps, are
 // ${DOMAIN}'s) and the pages an app's link opens (an invite, an add-me link, a circle's word, a pairing code: the apps
 // write those links with ${DOMAIN}). Anything else is the site's own page under the name.
 const alsoBlock = (name) => `
-${name}, sea.${name} {
+${name === RELAYS_NAME ? `${name}, sea.${name}` : name} {
 	encode zstd gzip
 ${RENAMES}
 	@release path ${RELEASED}
