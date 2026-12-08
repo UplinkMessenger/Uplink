@@ -50,7 +50,6 @@
 		5A1EAC000000000000000002 /* VpnChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1EAC000000000000000001 /* VpnChannel.swift */; };
 		5A1EAC000000000000000004 /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1EAC000000000000000003 /* PacketTunnelProvider.swift */; };
 		5A1EAC000000000000000014 /* WireGuardKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1EAC000000000000000015 /* WireGuardKit */; };
-		5A1EAC00000000000000000B /* com.infamousvague.ghostmessaging.mac.vpn.systemextension in Embed */ = {isa = PBXBuildFile; fileRef = 5A1EAC00000000000000000A /* com.infamousvague.ghostmessaging.mac.vpn.systemextension */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5A1EAC000000000000000006 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1EAC000000000000000005 /* main.swift */; };
 /* End PBXBuildFile section */
 
@@ -94,17 +93,6 @@
 			files = (
 			);
 			name = "Bundle Framework";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		5A1EAC000000000000000020 /* Embed System Extensions */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "$(CONTENTS_FOLDER_PATH)/Library/SystemExtensions";
-			dstSubfolderSpec = 16;
-			files = (
-				5A1EAC00000000000000000B /* com.infamousvague.ghostmessaging.mac.vpn.systemextension in Embed */,
-			);
-			name = "Embed System Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -370,7 +358,7 @@
 				33CC10EA2044A3C60003C045 /* Frameworks */,
 				33CC10EB2044A3C60003C045 /* Resources */,
 				33CC110E2044A8840003C045 /* Bundle Framework */,
-				5A1EAC000000000000000020 /* Embed System Extensions */,
+				5A1EAC000000000000000030 /* Embed the VPN tunnel when signed */,
 				3399D490228B24CF009A79C7 /* ShellScript */,
 				00A11C5D787A0D0DDDAB463E /* [CP] Embed Pods Frameworks */,
 			);
@@ -493,6 +481,26 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		5A1EAC000000000000000030 /* Embed the VPN tunnel when signed */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed the VPN tunnel when signed";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# The tunnel target is always built; it goes into the app only with the VPN's signing (UPLINK_VPN_SIGNED = YES).\n# Without it the app signs, ships and notarises as before, and VpnChannel.swift says the VPN is coming soon.\ndest=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Library/SystemExtensions\"\nrm -rf \"$dest/com.infamousvague.ghostmessaging.mac.vpn.systemextension\"\nif [ \"$UPLINK_VPN_SIGNED\" = YES ]; then\n  mkdir -p \"$dest\"\n  ditto \"${BUILT_PRODUCTS_DIR}/com.infamousvague.ghostmessaging.mac.vpn.systemextension\" \"$dest/com.infamousvague.ghostmessaging.mac.vpn.systemextension\"\nfi\n";
+			showEnvVarsInLog = 0;
+		};
 		00A11C5D787A0D0DDDAB463E /* [CP] Embed Pods Frameworks */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
@@ -731,6 +739,8 @@
 				UPLINK_VPN_SUFFIX_YES = "+Vpn";
 				UPLINK_VPN_ENTITLEMENTS_NO = "";
 				UPLINK_VPN_ENTITLEMENTS_YES = UplinkVpn/UplinkVpn.entitlements;
+				UPLINK_VPN_SIGNING_NO = NO;
+				UPLINK_VPN_SIGNING_YES = YES;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -812,6 +822,8 @@
 				UPLINK_VPN_SUFFIX_YES = "+Vpn";
 				UPLINK_VPN_ENTITLEMENTS_NO = "";
 				UPLINK_VPN_ENTITLEMENTS_YES = UplinkVpn/UplinkVpn.entitlements;
+				UPLINK_VPN_SIGNING_NO = NO;
+				UPLINK_VPN_SIGNING_YES = YES;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -873,6 +885,8 @@
 				UPLINK_VPN_SUFFIX_YES = "+Vpn";
 				UPLINK_VPN_ENTITLEMENTS_NO = "";
 				UPLINK_VPN_ENTITLEMENTS_YES = UplinkVpn/UplinkVpn.entitlements;
+				UPLINK_VPN_SIGNING_NO = NO;
+				UPLINK_VPN_SIGNING_YES = YES;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -978,6 +992,7 @@
 			baseConfigurationReference = 5A1EAC000000000000000009 /* UplinkVpn.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = "$(UPLINK_VPN_ENTITLEMENTS_$(UPLINK_VPN_SIGNED))";
+				CODE_SIGNING_ALLOWED = "$(UPLINK_VPN_SIGNING_$(UPLINK_VPN_SIGNED))";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = F6ZAL7ANAD;
@@ -1007,6 +1022,7 @@
 			baseConfigurationReference = 5A1EAC000000000000000009 /* UplinkVpn.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = "$(UPLINK_VPN_ENTITLEMENTS_$(UPLINK_VPN_SIGNED))";
+				CODE_SIGNING_ALLOWED = "$(UPLINK_VPN_SIGNING_$(UPLINK_VPN_SIGNED))";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = F6ZAL7ANAD;
@@ -1036,6 +1052,7 @@
 			baseConfigurationReference = 5A1EAC000000000000000009 /* UplinkVpn.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = "$(UPLINK_VPN_ENTITLEMENTS_$(UPLINK_VPN_SIGNED))";
+				CODE_SIGNING_ALLOWED = "$(UPLINK_VPN_SIGNING_$(UPLINK_VPN_SIGNED))";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = F6ZAL7ANAD;

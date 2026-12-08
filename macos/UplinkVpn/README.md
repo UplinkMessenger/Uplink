@@ -32,13 +32,18 @@ System Settings › General › Login Items & Extensions, and it is only activat
 
 ## Then, in the repo
 
-- **iOS** is already wired: `Runner.entitlements` has the VPN keys, and both targets sign automatically with team F6ZAL7ANAD.
-  Until steps 1–3 are done, a build for a phone fails at signing. Simulator builds don't need the portal, but the
-  Simulator cannot run a packet tunnel.
-- **Mac**: one switch, the project-level build setting `UPLINK_VPN_SIGNED`, which is `NO` for now. With `NO`, Runner signs
-  with `DebugProfile.entitlements` / `Release.entitlements` as before, and the tunnel signs without entitlements:
-  everything builds, but the tunnel cannot run. Debug is signed ad hoc ("-"), and Xcode won't sign restricted
-  entitlements that way. A Mac app that claims them without a profile is not allowed to open. Once the profiles exist:
+- **Both projects** have the same switch, the project-level build setting `UPLINK_VPN_SIGNED`, which is `NO` for now.
+  With `NO`, the tunnel target is built but not signed (`CODE_SIGNING_ALLOWED`), and Runner's build phase "Leave out
+  the VPN tunnel unless signed" removes it from the app. The app then signs, ships and notarises exactly as before the
+  VPN, and `VpnChannel.swift` answers `prepare` with `not_offered`, which the app shows as "coming soon on this device".
+- **iOS**: once steps 1–3 are done, set `UPLINK_VPN_SIGNED = YES` in `ios/Runner.xcodeproj`. Runner then signs with
+  `Runner+Vpn.entitlements` (the VPN keys and the app group), and the tunnel with `UplinkVpn/UplinkVpn.entitlements`;
+  both sign automatically with team F6ZAL7ANAD. Simulator builds don't need the portal, but the Simulator cannot run
+  a packet tunnel.
+- **Mac**: with `NO`, Runner signs with `DebugProfile.entitlements` / `Release.entitlements` as before, and the tunnel
+  is left out, so `tool/release-mac.mjs` needs no change until the switch is turned on. Debug is signed ad hoc ("-"),
+  and Xcode won't sign restricted entitlements that way. A Mac app that claims them without a profile is not allowed
+  to open. Once the profiles exist:
   - Set `UPLINK_VPN_SIGNED = YES`. Runner then signs with `DebugProfile+Vpn.entitlements` / `Release+Vpn.entitlements`
     and the tunnel with `UplinkVpn/UplinkVpn.entitlements`.
   - Sign Debug with the team (Apple Development) rather than "-".

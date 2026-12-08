@@ -93,6 +93,9 @@ class FakeVpnTunnel implements VpnTunnel {
 
   bool allow;
   Object? failUp;
+
+  /// Thrown by [prepare] where set (a platform's error, such as a build with no tunnel).
+  Object? failPrepare;
   VpnTunnelState current = VpnTunnelState.off;
   ({int rx, int tx}) counted = (rx: 0, tx: 0);
 
@@ -110,6 +113,7 @@ class FakeVpnTunnel implements VpnTunnel {
   @override
   Future<bool> prepare() async {
     prepares++;
+    if (failPrepare != null) throw failPrepare!;
     return allow;
   }
 

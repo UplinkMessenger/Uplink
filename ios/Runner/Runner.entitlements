@@ -4,14 +4,5 @@
 <dict>
 	<key>aps-environment</key>
 	<string>development</string>
-	<!-- The built-in VPN (VpnChannel.swift): saving and starting the tunnel in UplinkVpn, which shares the group. -->
-	<key>com.apple.developer.networking.networkextension</key>
-	<array>
-		<string>packet-tunnel-provider</string>
-	</array>
-	<key>com.apple.security.application-groups</key>
-	<array>
-		<string>group.com.infamousvague.ghostmessaging</string>
-	</array>
 </dict>
 </plist>

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
@@ -207,6 +208,20 @@ void main() {
     await v.turnOn();
     expect(v.problem!.code, 'permission');
 
+    // A Mac or phone build made without the VPN's signing carries no tunnel: coming soon, not a failure.
+    tunnel.allow = true;
+    tunnel.failPrepare = PlatformException(code: 'not_offered');
+    await v.turnOn();
+    expect(v.problem!.code, 'not_offered');
+    expect(vpnProblemWords(v.problem!), 'The VPN is coming soon on this device.');
+    tunnel.failPrepare = PlatformException(code: 'save');
+    await v.turnOn();
+    expect(v.problem!.code, 'tunnel');
+    tunnel.failPrepare = null;
+    tunnel.allow = false;
+    await v.turnOn();
+    expect(v.problem!.code, 'permission');
+
     final none = Wallet(config: testConfig, vault: MemoryVault(), dial: relay.dial, open: (_) async => true, rpc: (c) => FakeChain(c).rpc, write: (_, _) async => true);
     wallets.add(none);
     tunnel.allow = true;
@@ -215,9 +230,10 @@ void main() {
     expect(nobody.problem!.code, 'no_wallet');
 
     final elsewhere = make(w, offered: false);
+    final asked = tunnel.prepares;
     await elsewhere.turnOn();
     expect(elsewhere.problem!.code, 'not_offered');
-    expect(tunnel.prepares, 3, reason: 'a device without the VPN asks nothing of the system');
+    expect(tunnel.prepares, asked, reason: 'a device without the VPN asks nothing of the system');
   });
 
   test('while on, the month is asked: spent, the tunnel comes down; taken by another device, it ends here', () async {

@@ -101,7 +101,22 @@ final class VpnChannel: NSObject, FlutterStreamHandler {
     }
   }
 
+  /// Whether this build carries the tunnel. A build made without the VPN's signing (UPLINK_VPN_SIGNED = NO in the
+  /// Xcode project) leaves it out, and the app says the VPN is coming soon here.
+  private var tunnelBundled: Bool {
+    #if os(macOS)
+    let at = Bundle.main.bundleURL.appendingPathComponent("Contents/Library/SystemExtensions/\(providerBundle).systemextension")
+    #else
+    guard let plugins = Bundle.main.builtInPlugInsURL else { return false }
+    let at = plugins.appendingPathComponent("UplinkVpn.appex")
+    #endif
+    return FileManager.default.fileExists(atPath: at.path)
+  }
+
   private func prepare(_ result: @escaping FlutterResult) {
+    guard tunnelBundled else {
+      return result(FlutterError(code: "not_offered", message: "this build has no tunnel", details: nil))
+    }
     #if os(macOS)
     activateExtension { [weak self] ready in
       guard let self else { return }

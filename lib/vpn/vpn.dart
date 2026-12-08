@@ -31,6 +31,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import '../l10n/words.dart';
 import '../me/me.dart' show Me;
@@ -467,6 +468,9 @@ class Vpn extends ChangeNotifier {
       bool allowed;
       try {
         allowed = await tunnel.prepare();
+      } on PlatformException catch (e) {
+        // A Mac or phone build made without the VPN's signing carries no tunnel (VpnChannel.swift).
+        throw VpnError(e.code == 'not_offered' ? 'not_offered' : 'tunnel');
       } catch (_) {
         throw const VpnError('tunnel');
       }
