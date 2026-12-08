@@ -76,7 +76,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   // note (lib/notes), out in 0.13.42 with no line of its own.
   (['vpn in the title bar'], Lucide.globe),
   (['uplink wallet built in'], LucideMore.wallet),
-  (['stardust to your wallet'], Lucide.sparkles),
+  (['stardust to your wallet'], Lucide.arrowDownToLine),
   (['notes is one note'], Lucide.fileText),
   // The TL;DR dashboard (lib/ui/tldr_dashboard.dart): out in 0.13.42 with no note of its own, so named in the next
   // release's (Matt, 2026-12-08: "Yes, next notes").
