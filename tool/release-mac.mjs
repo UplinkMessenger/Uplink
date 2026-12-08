@@ -334,7 +334,7 @@ if (existsSync(tunnel)) {
   sign(tunnel, ['--entitlements', withIds(join(ROOT, 'macos/UplinkVpn/UplinkVpn.entitlements'), tunnelId)]);
   appEntitlements = withIds(join(ROOT, 'macos/Runner/Release+Vpn.entitlements'), BUNDLE_ID);
   say('ok the VPN tunnel signed with its profile');
-} else if (/UPLINK_VPN_SIGNED = YES/.test(readFileSync(join(ROOT, 'macos/Runner.xcodeproj/project.pbxproj'), 'utf8'))) {
+} else if (/^\s*UPLINK_VPN_SIGNED = YES;/m.test(readFileSync(join(ROOT, 'macos/Runner.xcodeproj/project.pbxproj'), 'utf8'))) {
   fail('UPLINK_VPN_SIGNED is YES but the built app has no VPN tunnel.');
 }
 sign(app, ['--entitlements', appEntitlements]);
