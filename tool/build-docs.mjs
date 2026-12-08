@@ -360,6 +360,15 @@ function expand(html) {
   return out;
 }
 
+// The book (tool/build-book.mjs) draws its figures with these same tags: `--expand <in.json> <out.json>` reads a list of
+// HTML pieces, writes them expanded with the sprite of every icon they use, and stops before any page is built.
+const expandAt = process.argv.indexOf('--expand');
+if (expandAt >= 0) {
+  const pieces = JSON.parse(readFileSync(process.argv[expandAt + 1], 'utf8')).map((h) => expand(h));
+  writeFileSync(process.argv[expandAt + 2], JSON.stringify({ pieces, sprite: sprite() }));
+  process.exit(0);
+}
+
 // --- the pages ----------------------------------------------------------------------------------------------------------
 
 const hrefOf = (p) => (p.slug === 'index' ? '/docs/' : `/docs/${p.slug}/`);
