@@ -2,10 +2,11 @@
 
 The design for letting Stardust, Uplink's points, leave the app as a token on a chain and come back, without making
 the ways Stardust is earned worth farming. Written 8 December 2026. **On Monad's testnet only**: the contracts are
-compiled and tested (Foundry, 35 tests) but not audited, and deployed on the testnet (chain 10143) on 8 December 2026:
-the token `0xe91003a0DB71E25B705B2f97fDD03739B4C30ee6`, the bridge `0x76210Ae6b7b7527da46ec1211ef656bB95590203`, both
-verified on Sourcify ([the record](../contracts/stardust/deployments/monad-testnet.json)). Every part of the relay's
-side is off until a setting turns it on, and no relay has it on.
+compiled and tested (Foundry, 43 tests) and reviewed in-house (section 6.1), not audited, and deployed on the testnet
+(chain 10143) on 8 December 2026, after that review: the token `0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB`, the bridge
+`0x930E25719b31b4FF3f3F6169518409bfd3Fe2693`, both verified on Sourcify
+([the record](../contracts/stardust/deployments/monad-testnet.json), with the two earlier deployments it replaced).
+Every part of the relay's side is off until a setting turns it on.
 
 Code:
 
@@ -16,7 +17,8 @@ Code:
 | `lib/stardust/stardust_voucher.dart` | A voucher as the relay sends it; its EIP-712 hashing; who signed it; the call data for `claim` and `sendToApp` |
 | `test/stardust_voucher_test.dart` | The hashing held to EIP-712's own example, and the voucher to the vector the relay is held to |
 | [uplink-relay](https://github.com/Satellite-im/uplink-relay) `lib/stardust_buckets.dart` | Bound, held and free Stardust, and debt |
-| uplink-relay `lib/stardust_bridge.dart` | Linking a wallet, withdrawals and their vouchers, deposit codes, reading `SentToApp` and `isUsed` |
+| uplink-relay `lib/stardust_bridge.dart` | Linking a wallet, withdrawals and their vouchers, deposit codes, reading `SentToApp`, `Claimed` and `statusOf`, the alarm |
+| uplink-relay `lib/eth_tx.dart` | The guardian: an EIP-1559 transaction that pauses the bridge, signed with the relay's guardian key |
 | uplink-relay `lib/eip712.dart` | The relay's EIP-712 hashing and signing, held to the same vectors as the app's |
 | uplink-relay `lib/invite_rewards.dart` | Who invited whom, the milestones, the caps and taking back |
 | uplink-relay `lib/rewards.dart` | The signed `/reward` challenge, the daily pool for relays, and the per-network and per-keeper weights |
@@ -145,8 +147,8 @@ can free amounts that the grant log shows were really earned, such as past relay
    MON. The bridge checks the signer, the deadline, that the id is unused, and its own limits, then mints `amount` to
    `to`.
 4. **If it is never claimed,** the relay gives the Stardust back only after the deadline has passed **and**
-   `isUsed(id)` reads false at a block the chain has finalized (or after its own `cancel(id)` went through). Nothing
-   can be both claimed and given back.
+   `statusOf(id)` reads open at a block the chain has finalized, every RPC agreeing (or reads cancelled, after its own
+   `cancel(id)` went through). Nothing can be both claimed and given back.
 
 The voucher's `id` is a fresh random number. The chain therefore never sees an Uplink id, and two withdrawals by the
 same person can't be tied together through it.
@@ -182,23 +184,34 @@ bridge `0x5FbDB2315678afecb367f032d93F642f64180aa3`, 1000 Stardust to `0x7E5F455
    (transaction, log index).
 4. Unknown or expired codes are kept on a list for support. The tokens are burned either way, so nothing can be
    credited twice.
+5. A code sent to twice is credited twice (both burns are real), but the two deposits are then tied together on the
+   chain by the code. The app should ask for a fresh code each time.
 
 ### 3.4 The contracts (`contracts/stardust/`)
 
 **`Stardust.sol`**
-- ERC-20 with Permit (EIP-2612), 18 decimals. The name and symbol are set when it is deployed.
-- Capped at 1,000,000,000 outstanding. Only the bridge may mint (`MINTER_ROLE`); a multisig is the admin that grants it.
+- ERC-20, 18 decimals, **no permits** (no signed message moves anyone's tokens). The name and symbol are set when it
+  is deployed.
+- Capped at 1,000,000,000 outstanding. Only its one `minter`, the bridge, may mint. The owner (a multisig, handed over
+  in two steps, never given up) names the first minter at once; every later one is announced (`MinterProposed`) and
+  takes effect only after `MINTER_DELAY`, 7 days, even when the minter was taken away in between. Taking the minter
+  away is at once.
 - `sendToApp(bytes32 code, uint256 amount)` takes whole tokens only, burns them from the caller, and emits
   `SentToApp(address indexed from, bytes32 indexed code, uint256 amount)`.
 
 **`StardustBridge.sol`**
 - EIP-712 domain `("Stardust Bridge", "1", chainId, bridge)`; `VOUCHER_TYPEHASH` is
   `keccak256("Voucher(address to,uint256 amount,bytes32 id,uint64 deadline)")`.
-- `claim(voucher, signature)`: refused when paused, past the deadline, for a used id, for no recipient or nothing to
-  mint, above `maxPerClaim`, or past the UTC day's `dailyMintCap`; the signature (OpenZeppelin's ECDSA, low s only)
-  must be the signer's. Then the id is marked used, the day's total counted, the tokens minted, and `Claimed` emitted.
-- Limits: `maxPerClaim`, and `dailyMintCap` under a ceiling fixed at deploy (`hardDailyCap`).
-- `used`, `isUsed(id)`, and `digest(voucher)` and `domainSeparator()` for clients to check their own encoding.
+- `claim(voucher, signature)`: refused when paused, past the deadline, for an id not open, for no recipient or
+  nothing to mint, above `maxPerClaim`, or above what the mint budget holds (`mintable()`); the signature
+  (OpenZeppelin's ECDSA, low s only) must be the signer's. Then the id is marked claimed, the budget drawn down,
+  `Claimed` emitted, and the tokens minted.
+- Limits: `maxPerClaim`, and `dailyMintCap` under a ceiling fixed at deploy (`hardDailyCap`). The cap is a **budget**
+  that refills at `dailyMintCap` a day and never holds more than one cap, not a UTC day: a fixed day would let a
+  stolen key mint two caps in a second either side of midnight. `setLimits` counts the budget at the old rate up to
+  the change, so raising the cap fills it no faster.
+- `statusOf(id)` (0 open, 1 claimed, 2 cancelled), `isUsed(id)`, and `digest(voucher)` and `domainSeparator()` for
+  clients to check their own encoding.
 - `cancel(id)` lets the signer (or the owner) close a voucher without minting it; it is refused for one already
   claimed.
 - Roles:
@@ -206,11 +219,15 @@ bridge `0x5FbDB2315678afecb367f032d93F642f64180aa3`, 1000 Stardust to `0x7E5F455
   | Role | Holder | Can |
   |---|---|---|
   | **owner** | a multisig, handed over in two steps | change the signer, the guardian and the limits within the ceiling, unpause, cancel; never give ownership up |
-  | **guardian** | a hot key held by the watcher | pause, and nothing else |
+  | **guardian** | the relay's guardian key, a random key of its own | pause, and nothing else |
   | **signer** | the relay's voucher key | sign vouchers, cancel one |
 
-**What a stolen signer key can do:** mint at most one day's cap before the watcher sees a claim the relay never issued
-and pauses the bridge. A **watcher** compares every `Claimed` event with the relay's own list of vouchers it issued.
+**What a stolen signer key can do:** mint at most what the budget holds, one day's cap, before the relay sees a claim
+it never issued. **The relay is the watcher**: it compares every `Claimed` event with its own list of the vouchers it
+issued (to whom, how much). On one it never issued, or for another wallet or amount, or given back and claimed after
+all, it stops its own bridge at once (no withdrawals, no reading of the chain, until someone puts a file named
+`stardust-resume` in its data folder) and pauses the contract with the guardian key (`GHOST_STARDUST_GUARDIAN_KEY_FILE`),
+sending to every RPC it knows.
 
 **The signer key.** On testnet the relay may hold it, in a file outside any repository named by
 `GHOST_STARDUST_SIGNER_KEY_FILE`.
@@ -230,8 +247,17 @@ which is fine for checking signatures but is not constant-time for signing on a 
 | When it is final | at once | **held for 30 days**, and taken back if the relay is found faking |
 | The project's own relays | could claim | excluded (an `official` list) |
 
+Since the review (section 6.1), with the buckets on:
+- **A keeper is a person**: someone whose username is a month old and whose phone was verified a month ago. Only such
+  a keeper may claim, and a person's relays count together (5 in all, ×1, ×½, …) whatever keys they claim with.
+- **Pay for people carried, not bytes.** A relay's day pays only if it carried packets for at least 3 established
+  people on its side of the link. Each person counts for one relay a day, and only 100 MB of each one's bytes count.
+  A keeper's own bots make nothing unless each of them is a person a month old.
+- **The network is where the answer came from**: the address the `/reward` look connected to, not what the keeper's
+  DNS says. Relays whose network can't be found all count as one network.
+- **The pool and signed answers are forced on** (a pool of 5,000 a day if none is set).
+
 Later:
-- **Pay for distinct people served instead of bytes.** Bytes can be made by a keeper's own clients.
 - **A bond.** About 10,000 Stardust locked to earn, and lost for cheating. This makes each extra fake relay cost
   something.
 - **Probes from more than one place**, so a relay can't answer only the main relay's address.
@@ -278,6 +304,7 @@ not who they were. It keeps only a count of salted hashes per invitee, for at mo
 | Least per withdrawal | 1,000 | `GHOST_STARDUST_MIN_WITHDRAW` |
 | Most per person per day / per 30 days, counted by `whoOf` (a verified phone or linked account), not by key | 10,000 / 50,000 | `GHOST_STARDUST_DAY_LIMIT`, `GHOST_STARDUST_MONTH_LIMIT` |
 | Account age, verified phone | 30 days, required | `GHOST_STARDUST_MIN_AGE_DAYS` |
+| Phone number verified on this account at least | 30 days ago (a number moved onto an account can't withdraw at once) | `GHOST_STARDUST_PHONE_AGE_DAYS` |
 | Wallet linked for | 7 days | `GHOST_STARDUST_WALLET_WAIT_DAYS` |
 | After the account moves to new keys | 72 h with no withdrawals | `GHOST_STARDUST_MOVE_FREEZE_HOURS` |
 | Voucher lifetime | 24 h | `GHOST_STARDUST_VOUCHER_HOURS` |
@@ -304,14 +331,17 @@ not who they were. It keeps only a count of salted hashes per invitee, for at mo
 | Emulator and device farms | Milestones need weeks of real activity. Play Integrity / App Attest can be a signal (later). |
 | Static `/reward` files posing as relays | A signed challenge with the relay's own key |
 | One machine posing as many relays | /24 and /48 counting, per-keeper weights, the pool, and later a bond |
-| A keeper sending their own traffic through their relay | A pool cap on bytes, holding plus take-back. Later: count distinct established people, not bytes. |
+| A keeper sending their own traffic through their relay | Pay needs 3 established people carried (a month-old username and phone each), 100 MB each at most, one relay each a day; the pool; holding plus take-back |
+| A script signing for a thousand keeper keys | Only an established person may claim, and one person's relays share one set of halves |
+| A relay naming its own network through DNS | The network is the peer address the answer came from; unknown networks share one slot |
 | Selling cheap tokens for VPN data | Cap per wallet per 30 days; the price is a setting |
-| Withdrawing, then saying it never arrived (double spend) | Debited when the voucher is issued; given back only after the deadline **and** `isUsed` reads false at a finalized block |
-| Reusing a voucher, or using it on another chain | `used[id]` in the contract; the EIP-712 domain carries the chain id and the bridge address |
+| Withdrawing, then saying it never arrived (double spend) | Debited when the voucher is issued; given back only after the deadline **and** `statusOf` reads open at a finalized block on every RPC, or cancelled |
+| Reusing a voucher, or using it on another chain | `statusOf[id]` in the contract; the EIP-712 domain carries the chain id and the bridge address |
 | Changing the signature's bytes (malleability) | OpenZeppelin ECDSA refuses high-s signatures; the voucher id, not the signature, is what is marked used |
 | Someone submitting the claim before the owner does | Harmless: the voucher names `to`, and only `to` receives |
-| Faked or reorganised deposit events | Logs from the token's own address only, 3 blocks deep, read the same from two RPCs, credited once per (tx, log index) |
-| A stolen signer key | Daily cap under a fixed ceiling; the watcher pauses on any voucher the relay never issued; the multisig changes the signer |
+| Faked or reorganised deposit events | Logs from the token's own address only, 3 blocks deep (`GHOST_STARDUST_DEEP`), read the same from every RPC or not read at all, credited once per (tx, log index) |
+| A stolen signer key | The mint budget (one day's cap) under a fixed ceiling; the relay stops and pauses the contract on any claim it never issued; the multisig changes the signer |
+| A stolen owner key naming itself minter | A new minter waits 7 days, announced on the chain, even after the minter is taken away; no permits |
 | A stolen account | 72 h freeze after a key move, 7 days after a wallet change, every device told of each withdrawal |
 | An admin giving themselves Stardust | Admin gifts are bound; freeing them is a separate, logged step |
 | Debt dodging (spend held Stardust, then get caught) | The unspent part is taken back; the spent part becomes debt that blocks withdrawals and sends |
@@ -320,6 +350,38 @@ not who they were. It keeps only a count of salted hashes per invitee, for at mo
 
 **Daily check:** the sum of every app balance plus the token's supply on chain must equal everything ever granted,
 minus everything spent and burned. Any difference is an alarm.
+
+### 6.1 The review of 8 December 2026
+
+Before anything was switched on, the contracts, the relay's Stardust code and the ways to earn were read again by
+people trying to break them (three passes: the contracts, the bridge, the earning rules). What was found, and what was
+changed (relay `stardust-audit`, and the contracts deployed again):
+
+**Contracts**
+- The token's admin could grant itself the minter role and mint the cap at once. Now there is one `minter`, and a new
+  one waits 7 days, announced on the chain, even when the minter was taken away in between.
+- Permits (EIP-2612) let a signed message move tokens: removed.
+- The UTC day let a stolen signer key mint two caps in a second around midnight: now a budget that refills.
+- `isUsed` could not tell a cancelled voucher from a claimed one: `statusOf`.
+
+**The relay's bridge**
+- It only logged an alarm. Now a claim it never signed (or for another wallet or amount, or one already given back)
+  stops its bridge until a person puts `stardust-resume` in the data folder, and the guardian key pauses the contract.
+- Logs read from one RPC could be wrong or short: every RPC must give the same logs for a range, or it is read again
+  later; the head is the lowest any RPC reports; `statusOf` counts only where all agree.
+- Vouchers are settled by `statusOf` against the bridge that issued them, so a change of bridge can't give back
+  Stardust for vouchers claimed at the old one.
+
+**Earning**
+- A script signing for a thousand keeper keys could take most of the relay pool; one fresh key per relay dodged the
+  keeper's halves; a keeper's own clients made the bytes that paid; DNS chose the network. Now: keepers must be
+  established people, a person's relays count together, pay needs 3 established people carried, and the network is
+  the peer address (section 4.1).
+- A number verified before invite rewards were on, moved to a fresh account, counted as a new person; writing to
+  one's own other devices counted as an active day; milestone B was paid past the inviter's caps. Now every number
+  already verified is seen at start, writing to oneself is no active day, and B is paid only where A was.
+- Taking back Stardust already spent was lost. Now it becomes debt, and a take-back never takes bound Stardust (which
+  was given, not earned).
 
 ## 7. Privacy
 
@@ -359,7 +421,7 @@ features declaration if it applies.
 | Phase | What | Chain |
 |---|---|---|
 | **0** | Buckets, invite milestones (bound), signed relay checks, the relay pool. This already closes today's holes. | none |
-| **1** | Deploy to Monad testnet (10143): done 8 December 2026, and the relay's own code checked against it (`tool/stardust_check.dart` in the relay: a claim, the same voucher refused, a deposit credited once, a cancel, a lapse, the alarm). Next: withdraw and deposit with testnet tokens, internal testers only, and run the watcher. | testnet |
+| **1** | Deploy to Monad testnet (10143): done 8 December 2026, reviewed and deployed again the same day, and the relay's own code checked against it (`tool/stardust_check.dart` in the relay: a claim, the same voucher refused, a deposit credited once, an unknown code kept aside, a cancel, a lapse, the alarm stopping the relay and the guardian pausing the contract). Next: switched on at uplink-main for testers; the app's withdraw and deposit screens. | testnet |
 | **2** | External audit of the two contracts. Legal review. Mainnet with low caps (100,000 a day). Withdraw only, Android and desktop only, relay keepers first. | Monad 143 |
 | **3** | Deposits, sponsored claims (the relay pays the MON), higher caps. Consider making invite rewards withdrawable. | Monad 143 |
 
@@ -373,7 +435,10 @@ features declaration if it applies.
 4. **Invite amounts** (250 / 250 / 250) and whether they should ever become withdrawable.
 5. **Who holds the signer key** (KMS, HSM, or a separate signing box) and who signs as the multisig owner.
 6. **iOS:** drop deposits there, or keep deposited Stardust apart?
-7. **Existing balances:** all bound when this is switched on, with past relay rewards freed by hand?
+7. **Existing balances:** all bound when this is switched on, with past relay rewards freed by hand? Past relay
+   rewards were paid under the old rules (a static `/reward` file, bytes not people), so they should stay bound.
+8. **The welcome gift without a phone.** It is bound, so it never leaves the app, but it still buys VPN data and
+   cosmetics for anyone who makes an account. Should it wait for a verified phone?
 
 ## Sources (checked 7–8 December 2026)
 

@@ -3,35 +3,58 @@
   "network": "Monad testnet",
   "rpc": "https://testnet-rpc.monad.xyz",
   "deployed": "2026-12-08",
-  "block": 86458635,
+  "block": 86469255,
   "token": {
-    "address": "0xe91003a0DB71E25B705B2f97fDD03739B4C30ee6",
+    "address": "0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB",
     "name": "Stardust",
     "symbol": "SDUST",
     "cap": "1000000000",
-    "tx": "0x7260f66a5562c7a2c077d10662eb0c8fe706d5084df9654508f9c4d58f8c2b43"
+    "minterDelayDays": 7,
+    "tx": "0x7368697b09e2c4d9f1a19373fafbe755af968a6d08d8a79f55eaebbb45bbf3d3"
   },
   "bridge": {
-    "address": "0x76210Ae6b7b7527da46ec1211ef656bB95590203",
-    "tx": "0xcc72d61a56c1fceceb141a5c4e0403a7e7a81ad80adf6b4ee6fdf710f443d944",
+    "address": "0x930E25719b31b4FF3f3F6169518409bfd3Fe2693",
+    "tx": "0x0ce4c1f4345cb05012f2d6c6a579e4da3ac47a88eb64a5c8c8cefcc050231848",
     "maxPerClaim": "50000",
     "dailyMintCap": "500000",
     "hardDailyCap": "5000000",
-    "domainSeparator": "0xa8a16c0008e11724a8bfc9a877f94e24104b49e968fd7ecda1ec735dfaf6aed8"
+    "domainSeparator": "0xd557ca46187b75e61e0bc887b1e132b619cd727b83e55b57a0c5e1a073a2327b"
   },
-  "minterGranted": {
-    "tx": "0x942dbb52674de009d731ca7b4eabcf94f2ba9ae43df6b6aacc54ed2ee8c6d74e"
+  "minter": {
+    "address": "0x930E25719b31b4FF3f3F6169518409bfd3Fe2693",
+    "tx": "0x4f20a8c62c250b5652184b50df275e76719947023097e288d0def576c9789a17"
   },
+  "verified": "Sourcify, exact match, both",
   "roles": {
-    "admin": "0xe988F13E2819251e7D45a15454f6666a3CDee815",
     "owner": "0xe988F13E2819251e7D45a15454f6666a3CDee815",
-    "signer": "0x99E9C5A1CCfaeB09F768B632651C29a785DB5889",
-    "guardian": "0x8c014D65B6B796D3FD1156b26EeD662801E05FB6"
+    "signer": "0xaB0C61007F595f5e6e50223bFE80800e962B82Dc",
+    "guardian": "0x1A0A4E3dA09CE7d6280cD0DF0ee33eB02DB2Af20"
   },
+  "keys": "owner: index 0 of the phrase in ~/.config/uplink/stardust/mnemonic.txt; signer and guardian: random keys of their own (signer.key, guardian.key there), not derived from the phrase",
   "gas": {
-    "deploy": 3548156,
-    "claimNewHolder": 189017,
-    "sendToApp": 48815
+    "deploy": 3148154,
+    "claimNewHolder": 145811,
+    "sendToApp": 48771
   },
-  "checked": "relay tool/stardust_check.dart, every step held (claim, refused twice, deposit once, unknown code kept aside, cancel, lapse, alarm)"
+  "checked": "relay tool/stardust_check.dart, all 22 held: signer and guardian, claim, refused twice, claim read as signed, deposit once, unknown code kept aside, cancel, lapse, alarm stops the relay, guardian pauses the contract, owner unpauses, the ledger adds up",
+  "replaced": [
+    {
+      "why": "the 2026-12-08 review: an admin could grant itself MINTER_ROLE and mint at once; permits; a UTC-day cap; isUsed only",
+      "block": 86458635,
+      "token": "0xe91003a0DB71E25B705B2f97fDD03739B4C30ee6",
+      "bridge": "0x76210Ae6b7b7527da46ec1211ef656bB95590203",
+      "signer": "0x99E9C5A1CCfaeB09F768B632651C29a785DB5889",
+      "guardian": "0x8c014D65B6B796D3FD1156b26EeD662801E05FB6",
+      "paused": "0x5e0e300b3dbe4bd72973b705d03fae094b1097bc3d2d8c399e80f0b534601f6f"
+    },
+    {
+      "why": "taking the minter away and naming another skipped the 7-day wait",
+      "block": 86468485,
+      "token": "0x6eA9Db7cA8Bb3d21D810c773D160d626f2C6b225",
+      "bridge": "0x0D6ed01CE3eDCbc19c52be58CEBCdae12C8c255d",
+      "signer": "0xaB0C61007F595f5e6e50223bFE80800e962B82Dc",
+      "guardian": "0x1A0A4E3dA09CE7d6280cD0DF0ee33eB02DB2Af20",
+      "paused": "0x560c0662f9b81e4dbf55365aa5b325f21d3382fe4c50eaec72ff1eca90698378"
+    }
+  ]
 }

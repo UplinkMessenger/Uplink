@@ -47,7 +47,7 @@ contract StardustBridgeTest is TestBase {
         signer = vm.addr(SIGNER_KEY);
         token = new Stardust("Stardust", "SDUST", 1_000_000_000 * ONE, address(this));
         bridge = new StardustBridge(token, signer, GUARDIAN, OWNER, MAX_PER_CLAIM, DAILY_CAP, HARD_DAILY_CAP);
-        token.grantRole(token.MINTER_ROLE(), address(bridge));
+        token.setMinter(address(bridge));
     }
 
     // --- helpers ---------------------------------------------------------------------------------------------------
@@ -117,7 +117,7 @@ contract StardustBridgeTest is TestBase {
         vm.prank(ANVIL_FIRST);
         StardustBridge b = new StardustBridge(t, vm.addr(2), GUARDIAN, OWNER, MAX_PER_CLAIM, DAILY_CAP, HARD_DAILY_CAP);
         assertEq(address(b), SHARED_BRIDGE, "deployed where the vector says");
-        t.grantRole(t.MINTER_ROLE(), address(b));
+        t.setMinter(address(b));
 
         StardustBridge.Voucher memory v = _sharedVoucher();
         assertEq(b.domainSeparator(), 0x9ec160005453366dba69942a0f3bb4ddf0f86ab1ab0055fe7335915a119695e0, "the contract's domain");
@@ -152,8 +152,8 @@ contract StardustBridgeTest is TestBase {
         assertEq(token.balanceOf(ALICE), 1000 * ONE, "minted to Alice");
         assertEq(token.balanceOf(RELAYER), 0, "not to whoever sent it");
         assertTrue(bridge.isUsed(v.id), "used");
-        assertEq(bridge.mintedToday(), 1000 * ONE, "counted today");
-        assertEq(bridge.mintDay(), NOON / 1 days, "today");
+        assertEq(uint256(bridge.statusOf(v.id)), uint256(bridge.CLAIMED()), "claimed, not cancelled");
+        assertEq(bridge.mintable(), DAILY_CAP - 1000 * ONE, "taken from the budget");
     }
 
     function test_aVoucherIsClaimedOnce() public {
@@ -245,29 +245,61 @@ contract StardustBridgeTest is TestBase {
         assertEq(token.balanceOf(ALICE), MAX_PER_CLAIM, "the most one voucher may mint");
     }
 
-    function test_dailyCapAndTheNextDay() public {
+    function test_theBudgetRefillsAtTheCapsRate() public {
         for (uint256 i = 0; i < DAILY_CAP / MAX_PER_CLAIM; i++) {
             StardustBridge.Voucher memory each = _voucher(ALICE, MAX_PER_CLAIM, bytes32(i + 1));
             bridge.claim(each, _sign(each, SIGNER_KEY));
         }
-        assertEq(bridge.mintedToday(), DAILY_CAP, "the day's cap reached");
+        assertEq(bridge.mintable(), 0, "the cap minted at once, and no more");
 
-        StardustBridge.Voucher memory v = _voucher(ALICE, ONE, keccak256("one more"));
+        StardustBridge.Voucher memory v = _voucher(ALICE, MAX_PER_CLAIM, keccak256("one more"));
         bytes memory sig = _sign(v, SIGNER_KEY);
-        vm.expectRevert(abi.encodeWithSelector(StardustBridge.OverDailyCap.selector, DAILY_CAP + ONE, DAILY_CAP));
+        vm.expectRevert(abi.encodeWithSelector(StardustBridge.OverDailyCap.selector, MAX_PER_CLAIM, 0));
         bridge.claim(v, sig);
 
-        // The last second of the UTC day is still that day.
+        // A tenth of a day later, a tenth of the cap: exactly one more voucher of the most.
+        vm.warp(NOON + 1 days / 10 - 1);
+        vm.expectRevert(abi.encodeWithSelector(StardustBridge.OverDailyCap.selector, MAX_PER_CLAIM, (DAILY_CAP * (1 days / 10 - 1)) / 1 days));
+        bridge.claim(v, sig);
+        vm.warp(NOON + 1 days / 10);
+        bridge.claim(v, sig);
+        assertEq(bridge.mintable(), 0, "spent again");
+
+        // Never more than the cap, however long it waits.
+        vm.warp(NOON + 30 days);
+        assertEq(bridge.mintable(), DAILY_CAP, "full, not more");
+    }
+
+    function test_noBurstAcrossMidnight() public {
+        // The 2026-12-08 audit's case for the old UTC day: the cap at 23:59:59 and the cap again at 00:00:00. With a
+        // budget, a second after the cap is spent a second's refill is all there is.
         vm.warp(DAY_START + 1 days - 1);
-        vm.expectRevert(abi.encodeWithSelector(StardustBridge.OverDailyCap.selector, DAILY_CAP + ONE, DAILY_CAP));
-        bridge.claim(v, sig);
-
-        // The next day starts again from nothing, and the same voucher (still before its deadline) goes through.
+        for (uint256 i = 0; i < DAILY_CAP / MAX_PER_CLAIM; i++) {
+            StardustBridge.Voucher memory each = _voucher(ALICE, MAX_PER_CLAIM, bytes32(i + 1));
+            bridge.claim(each, _sign(each, SIGNER_KEY));
+        }
         vm.warp(DAY_START + 1 days);
+        assertEq(bridge.mintable(), DAILY_CAP / 1 days, "a second's refill after midnight");
+        StardustBridge.Voucher memory v = _voucher(ALICE, MAX_PER_CLAIM, keccak256("after midnight"));
+        bytes memory sig = _sign(v, SIGNER_KEY);
+        vm.expectRevert(abi.encodeWithSelector(StardustBridge.OverDailyCap.selector, MAX_PER_CLAIM, DAILY_CAP / 1 days));
         bridge.claim(v, sig);
-        assertEq(bridge.mintedToday(), ONE, "a new day");
-        assertEq(bridge.mintDay(), (DAY_START + 1 days) / 1 days, "tomorrow");
-        assertEq(token.balanceOf(ALICE), DAILY_CAP + ONE, "everything minted");
+    }
+
+    function test_changingTheCapCountsTheBudgetAtTheOldRateFirst() public {
+        StardustBridge.Voucher memory v = _voucher(ALICE, MAX_PER_CLAIM, keccak256("one"));
+        bridge.claim(v, _sign(v, SIGNER_KEY));
+        assertEq(bridge.mintable(), DAILY_CAP - MAX_PER_CLAIM, "after one");
+        // Lowered under what is left: the budget is the new cap at once.
+        vm.prank(OWNER);
+        bridge.setLimits(MAX_PER_CLAIM, MAX_PER_CLAIM);
+        assertEq(bridge.mintable(), MAX_PER_CLAIM, "lowered at once");
+        // Raised: no fuller than it was; it fills at the new rate from now.
+        vm.prank(OWNER);
+        bridge.setLimits(MAX_PER_CLAIM, HARD_DAILY_CAP);
+        assertEq(bridge.mintable(), MAX_PER_CLAIM, "raising fills nothing at once");
+        vm.warp(NOON + 1 hours);
+        assertEq(bridge.mintable(), MAX_PER_CLAIM + HARD_DAILY_CAP / 24, "an hour at the new rate");
     }
 
     function test_theOwnerSetsLimitsUnderTheHardCap() public {
@@ -357,6 +389,7 @@ contract StardustBridgeTest is TestBase {
         vm.prank(signer);
         bridge.cancel(v.id);
         assertTrue(bridge.isUsed(v.id), "closed");
+        assertEq(uint256(bridge.statusOf(v.id)), uint256(bridge.CANCELLED()), "cancelled, not claimed");
         vm.expectRevert(abi.encodeWithSelector(StardustBridge.VoucherUsed.selector, v.id));
         bridge.claim(v, sig);
         assertEq(token.totalSupply(), 0, "nothing minted");

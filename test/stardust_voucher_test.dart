@@ -119,6 +119,22 @@ void main() {
       }
     });
 
+    test('a claim is checked before a wallet is asked: chain and bridge, signer, wallet, whole, deadline', () {
+      final chain = StardustChain.monadTestnet;
+      final here = StardustVoucher(to: to, amount: voucher.amount, id: id, deadline: 1767225600, chain: chain.id, bridge: chain.bridge!);
+      final signed = here.withSignature(AccountCrypto.signHash(signerKey, here.digest));
+      final before = DateTime.utc(2025, 12, 31);
+      expect(signed.problemFor(chain: chain, signer: signerAddress, wallet: to, now: before), isNull);
+      expect(voucher.withSignature(unhex(sharedSig)).problemFor(chain: chain, signer: signerAddress, wallet: to, now: before), 'chain', reason: 'another bridge');
+      expect(signed.problemFor(chain: StardustChain.monad, signer: signerAddress, wallet: to, now: before), 'chain');
+      expect(signed.problemFor(chain: chain, signer: to, wallet: to, now: before), 'signer');
+      expect(signed.problemFor(chain: chain, signer: signerAddress, wallet: signerAddress, now: before), 'wallet');
+      expect(signed.problemFor(chain: chain, signer: signerAddress, wallet: to, now: DateTime.utc(2026, 1, 2)), 'expired');
+      final part = StardustVoucher(to: to, amount: voucher.amount + BigInt.one, id: id, deadline: 1767225600, chain: chain.id, bridge: chain.bridge!);
+      expect(part.withSignature(AccountCrypto.signHash(signerKey, part.digest)).problemFor(chain: chain, signer: signerAddress, wallet: to, now: before), 'part');
+      expect(hex(StardustCalls.statusOf), hex(StardustCalls.selector('statusOf(bytes32)')));
+    });
+
     test('as JSON, the way the relay sends it, and back', () {
       final signed = voucher.withSignature(unhex(sharedSig));
       final json = jsonDecode(jsonEncode(signed.toJson())) as Map<String, Object?>;
@@ -259,17 +275,17 @@ void main() {
 
     test('deployed on the testnet, not yet on the main network', () {
       expect(StardustChain.monadTestnet.deployed, isTrue);
-      expect(StardustChain.monadTestnet.token, '0xe91003a0DB71E25B705B2f97fDD03739B4C30ee6');
-      expect(StardustChain.monadTestnet.bridge, '0x76210Ae6b7b7527da46ec1211ef656bB95590203');
+      expect(StardustChain.monadTestnet.token, '0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB');
+      expect(StardustChain.monadTestnet.bridge, '0x930E25719b31b4FF3f3F6169518409bfd3Fe2693');
       expect(StardustChain.monad.deployed, isFalse);
       expect(StardustChain.monad.token, isNull);
       expect(StardustChain.monad.bridge, isNull);
     });
 
     test('the deployed bridge\'s domain is the one the app hashes vouchers under', () {
-      // `cast call 0x76210Ae6b7b7527da46ec1211ef656bB95590203 'domainSeparator()(bytes32)'` on Monad's testnet.
+      // `cast call 0x930E25719b31b4FF3f3F6169518409bfd3Fe2693 'domainSeparator()(bytes32)'` on Monad's testnet.
       final there = StardustVoucher(to: '0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf', amount: StardustUnits.of(1000), id: '0x${'01' * 32}', deadline: 1767225600, chain: 10143, bridge: StardustChain.monadTestnet.bridge!);
-      expect(hex(there.domainSeparator), '0xa8a16c0008e11724a8bfc9a877f94e24104b49e968fd7ecda1ec735dfaf6aed8');
+      expect(hex(there.domainSeparator), '0xd557ca46187b75e61e0bc887b1e132b619cd727b83e55b57a0c5e1a073a2327b');
     });
   });
 }

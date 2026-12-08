@@ -49,13 +49,13 @@ class StardustChain {
   bool get deployed => token != null && bridge != null;
 
   /// Monad's test network (chain 10143; docs.monad.xyz, Network information), with tokens worth nothing, for testers
-  /// only. Deployed 2026-12-08 from block 86458635 (contracts/stardust/deployments/monad-testnet.json).
+  /// only. Deployed 2026-12-08 from block 86469255, after the day's audit (contracts/stardust/deployments/monad-testnet.json).
   static const monadTestnet = StardustChain._(
     id: 10143,
     name: 'Monad testnet',
     rpc: ['https://testnet-rpc.monad.xyz'],
-    token: '0xe91003a0DB71E25B705B2f97fDD03739B4C30ee6',
-    bridge: '0x76210Ae6b7b7527da46ec1211ef656bB95590203',
+    token: '0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB',
+    bridge: '0x930E25719b31b4FF3f3F6169518409bfd3Fe2693',
   );
 
   /// Monad's main network (chain 143), the Wallet plugin's [WalletChain.monad]: after an audit of the contracts.

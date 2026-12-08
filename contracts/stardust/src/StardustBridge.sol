@@ -19,13 +19,15 @@ import {Stardust} from "./Stardust.sol";
 ///   bridge, and nowhere else.
 /// - What is marked used is the voucher's id, not its signature, and OpenZeppelin's ECDSA refuses the high-s twin of a
 ///   signature, so changing a signature's bytes gets nothing.
-/// - A stolen signer key can mint at most a day's cap before the watcher, which compares every `Claimed` with the
-///   vouchers the relay issued, pauses the bridge. The day's cap can be lowered at once, and raised only as far as
-///   `hardDailyCap`, which is fixed at deploy.
+/// - What all vouchers together may mint is a budget that refills at `dailyMintCap` a day and never holds more than
+///   `dailyMintCap` (a token bucket). A stolen signer key can mint at most one `dailyMintCap` at once and then
+///   `dailyMintCap` a day, until the watcher, which compares every `Claimed` with the vouchers the relay issued, pauses
+///   the bridge. A fixed UTC day would let it mint two caps in a second, either side of midnight (2026-12-08 audit).
+///   The cap can be lowered at once, and raised only as far as `hardDailyCap`, which is fixed at deploy.
 ///
 /// Roles: the owner (a multisig, handed over in two steps) changes the signer, the guardian and the limits, and
 /// unpauses; the guardian (a hot key the watcher holds) can pause and nothing else; the signer (the relay's voucher
-/// key) can cancel a voucher it issued.
+/// key) can cancel a voucher it issued. The bridge must be the token's `minter`.
 contract StardustBridge is EIP712, Ownable2Step, Pausable {
     // A withdrawal the relay signed. `amount` is in the token's units (whole Stardust × 10^18); `id` is 32 random
     // bytes, never an Uplink id; `deadline` is a Unix time in seconds, the last one the voucher is good in.
@@ -39,7 +41,7 @@ contract StardustBridge is EIP712, Ownable2Step, Pausable {
     /// @notice The voucher's EIP-712 type hash. The relay signs exactly this type, and the app checks it.
     bytes32 public constant VOUCHER_TYPEHASH = keccak256("Voucher(address to,uint256 amount,bytes32 id,uint64 deadline)");
 
-    /// @notice The token this bridge mints. The bridge must hold its MINTER_ROLE.
+    /// @notice The token this bridge mints. The bridge must be its `minter`.
     Stardust public immutable token;
 
     /// @notice The most the owner may ever set `dailyMintCap` to, fixed at deploy.
@@ -54,15 +56,18 @@ contract StardustBridge is EIP712, Ownable2Step, Pausable {
     /// @notice The most one voucher may mint.
     uint256 public maxPerClaim;
 
-    /// @notice The most all vouchers together may mint in one UTC day.
+    /// @notice The rate all vouchers together may mint at, a day, and the most they may mint at once.
     uint256 public dailyMintCap;
 
-    /// @notice The UTC day (`block.timestamp / 1 days`) `mintedToday` counts, and what has been minted in it.
-    uint256 public mintDay;
-    uint256 public mintedToday;
+    /// @notice The mint budget as it stood at `budgetAt` (a Unix time); `mintable()` is what it is now.
+    uint256 public budget;
+    uint256 public budgetAt;
 
-    /// @notice Voucher ids claimed or cancelled.
-    mapping(bytes32 id => bool) public used;
+    /// @notice A voucher id's state: `OPEN` (never seen), `CLAIMED` or `CANCELLED`.
+    uint8 public constant OPEN = 0;
+    uint8 public constant CLAIMED = 1;
+    uint8 public constant CANCELLED = 2;
+    mapping(bytes32 id => uint8) public statusOf;
 
     event Claimed(bytes32 indexed id, address indexed to, uint256 amount);
     event Cancelled(bytes32 indexed id);
@@ -76,7 +81,7 @@ contract StardustBridge is EIP712, Ownable2Step, Pausable {
     error NoRecipient();
     error NothingToMint();
     error OverClaimLimit(uint256 amount, uint256 maxPerClaim);
-    error OverDailyCap(uint256 total, uint256 dailyMintCap);
+    error OverDailyCap(uint256 amount, uint256 mintable);
     error WrongSigner(address recovered);
     error NotSignerOrOwner(address caller);
     error NotGuardianOrOwner(address caller);
@@ -88,7 +93,7 @@ contract StardustBridge is EIP712, Ownable2Step, Pausable {
     /// @param guardian_ The watcher's pausing key.
     /// @param owner_ The multisig.
     /// @param maxPerClaim_ The most one voucher may mint, in the token's units.
-    /// @param dailyMintCap_ The most all vouchers may mint in a UTC day, in the token's units.
+    /// @param dailyMintCap_ The most all vouchers may mint at once, and a day, in the token's units.
     /// @param hardDailyCap_ The most `dailyMintCap` may ever be, fixed here for good.
     constructor(
         Stardust token_,
@@ -107,6 +112,8 @@ contract StardustBridge is EIP712, Ownable2Step, Pausable {
         guardian = guardian_;
         emit GuardianChanged(address(0), guardian_);
         _setLimits(maxPerClaim_, dailyMintCap_, hardDailyCap_);
+        budget = dailyMintCap_;
+        budgetAt = block.timestamp;
     }
 
     // --- claiming --------------------------------------------------------------------------------------------------
@@ -114,21 +121,20 @@ contract StardustBridge is EIP712, Ownable2Step, Pausable {
     /// @notice Mints a voucher's tokens to the address it names. Anyone may send it.
     function claim(Voucher calldata v, bytes calldata signature) external whenNotPaused {
         if (block.timestamp > v.deadline) revert VoucherExpired(v.deadline);
-        if (used[v.id]) revert VoucherUsed(v.id);
+        if (statusOf[v.id] != OPEN) revert VoucherUsed(v.id);
         if (v.to == address(0)) revert NoRecipient();
         if (v.amount == 0) revert NothingToMint();
         if (v.amount > maxPerClaim) revert OverClaimLimit(v.amount, maxPerClaim);
 
-        uint256 day = block.timestamp / 1 days;
-        uint256 total = (day == mintDay ? mintedToday : 0) + v.amount;
-        if (total > dailyMintCap) revert OverDailyCap(total, dailyMintCap);
+        uint256 left = mintable();
+        if (v.amount > left) revert OverDailyCap(v.amount, left);
 
         address recovered = ECDSA.recover(_hashTypedDataV4(_structHash(v)), signature);
         if (recovered != signer) revert WrongSigner(recovered);
 
-        used[v.id] = true;
-        mintDay = day;
-        mintedToday = total;
+        statusOf[v.id] = CLAIMED;
+        budget = left - v.amount;
+        budgetAt = block.timestamp;
         emit Claimed(v.id, v.to, v.amount);
         token.mint(v.to, v.amount);
     }
@@ -137,15 +143,23 @@ contract StardustBridge is EIP712, Ownable2Step, Pausable {
     /// behind, or the owner. Refused for one already claimed, which is how the relay learns it was.
     function cancel(bytes32 id) external {
         if (msg.sender != signer && msg.sender != owner()) revert NotSignerOrOwner(msg.sender);
-        if (used[id]) revert VoucherUsed(id);
-        used[id] = true;
+        if (statusOf[id] != OPEN) revert VoucherUsed(id);
+        statusOf[id] = CANCELLED;
         emit Cancelled(id);
     }
 
-    /// @notice Whether a voucher id has been claimed or cancelled. The relay gives Stardust back for an unclaimed
-    /// voucher only once its deadline has passed and this reads false at a finalized block.
+    /// @notice Whether a voucher id has been claimed or cancelled. `statusOf` says which: the relay gives Stardust back
+    /// for a voucher cancelled, or one still open at a finalized block past its deadline, and never for one claimed.
     function isUsed(bytes32 id) external view returns (bool) {
-        return used[id];
+        return statusOf[id] != OPEN;
+    }
+
+    /// @notice What all vouchers together may mint now: the budget as it stood, refilled at `dailyMintCap` a day since,
+    /// never more than `dailyMintCap`.
+    function mintable() public view returns (uint256) {
+        uint256 cap = dailyMintCap;
+        uint256 refilled = budget + (cap * (block.timestamp - budgetAt)) / 1 days;
+        return refilled > cap ? cap : refilled;
     }
 
     /// @notice What the signer signs for `v`: the EIP-712 digest, for clients to check their own encoding against.
@@ -191,10 +205,13 @@ contract StardustBridge is EIP712, Ownable2Step, Pausable {
         guardian = next;
     }
 
-    /// @notice New limits, in the token's units. The day's cap never past `hardDailyCap`. Lowering the day's cap below
-    /// what has been minted today stops claims until the next UTC day.
+    /// @notice New limits, in the token's units. The cap never past `hardDailyCap`. The budget is counted at the old
+    /// rate up to now, then refills at the new one: lowering the cap lowers it at once, raising it fills it no faster.
     function setLimits(uint256 maxPerClaim_, uint256 dailyMintCap_) external onlyOwner {
+        uint256 now_ = mintable();
         _setLimits(maxPerClaim_, dailyMintCap_, hardDailyCap);
+        budget = now_ > dailyMintCap_ ? dailyMintCap_ : now_;
+        budgetAt = block.timestamp;
     }
 
     /// @notice The bridge always has an owner: without one nobody could unpause it or change its signer.

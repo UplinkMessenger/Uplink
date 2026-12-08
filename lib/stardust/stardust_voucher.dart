@@ -201,6 +201,25 @@ class StardustVoucher {
     return who != null && EthAddress.same(who, address);
   }
 
+  /// What would make claiming it a mistake, checked before a wallet is ever asked to send it: null where nothing does,
+  /// else a code for the screen to word. Every claim goes through this (the 2026-12-08 audit: a voucher from the relay
+  /// is only data until each of these holds).
+  ///
+  /// - `chain`: it names another chain, or another bridge than [chain]'s, the one the app knows. The claim is sent to
+  ///   [StardustChain.bridge], never to the bridge a voucher names.
+  /// - `signer`: not signed by [signer], the bridge's signer as the chain says it is (`signer()` read from the bridge).
+  /// - `wallet`: it pays another address than [wallet], the one about to send it.
+  /// - `part`: it carries a part of a Stardust, which the relay never signs.
+  /// - `expired`: its deadline is past at [now].
+  String? problemFor({required StardustChain chain, required String signer, required String wallet, required DateTime now}) {
+    if (!isFor(chain)) return 'chain';
+    if (!signedBy(signer)) return 'signer';
+    if (!EthAddress.same(to, wallet)) return 'wallet';
+    if (whole == null) return 'part';
+    if (expiredAt(now)) return 'expired';
+    return null;
+  }
+
   /// The call data of `claim((address,uint256,bytes32,uint64),bytes)` for this voucher: what a wallet sends to the
   /// [bridge]. The signature goes with v as 27 or 28, the only ones OpenZeppelin's ECDSA takes. Throws a [StateError]
   /// for one unsigned, or whose v is neither.
@@ -255,6 +274,9 @@ abstract final class StardustCalls {
 
   /// `StardustBridge.isUsed(bytes32 id)`: whether a voucher has been claimed or cancelled.
   static final Uint8List isUsed = selector('isUsed(bytes32)');
+
+  /// `StardustBridge.statusOf(bytes32 id)`: 0 open, 1 claimed, 2 cancelled.
+  static final Uint8List statusOf = selector('statusOf(bytes32)');
 
   /// The call data of `sendToApp(code, amount)`: [code] the 32-byte deposit code the relay gave, [amount] in the
   /// token's units. Throws where [amount] is nothing or not whole Stardust, which the token would refuse.
