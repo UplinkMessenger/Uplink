@@ -2776,5 +2776,6 @@
   "wc2c499ec": "Su clave se crea a partir de las palabras de recuperación de tu cuenta y nunca sale de este dispositivo. Quien tenga tus palabras de recuperación también tiene esta cartera, así que guárdalas bien. No se envía nada hasta que lo apruebes aquí.",
   "wea8b9468": "Desde tu cartera de Uplink. Una transferencia no se puede deshacer.",
   "wec39333c": "{network}, desde tu cartera de Uplink",
-  "wf2b72525": "Enviar MON a tu dirección"
+  "wf2b72525": "Enviar MON a tu dirección",
+  "wac2e769f": "Eso es más datos de VPN de los que un monedero puede comprar en 30 días."
 }

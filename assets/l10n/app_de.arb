@@ -2776,5 +2776,6 @@
   "wc2c499ec": "Ihr Schlüssel wird aus den Wiederherstellungswörtern deines Kontos erstellt und verlässt dieses Gerät nie. Wer deine Wiederherstellungswörter hat, hat auch diese Wallet, also bewahre sie sicher auf. Nichts wird gesendet, bevor du es hier bestätigst.",
   "wea8b9468": "Aus deiner Uplink-Wallet. Eine Überweisung kann nicht zurückgenommen werden.",
   "wec39333c": "{network}, aus deiner Uplink-Wallet",
-  "wf2b72525": "MON an deine Adresse senden"
+  "wf2b72525": "MON an deine Adresse senden",
+  "wac2e769f": "Das ist mehr VPN-Daten, als eine Wallet in 30 Tagen kaufen kann."
 }

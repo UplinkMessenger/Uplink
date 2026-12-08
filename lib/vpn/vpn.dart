@@ -175,6 +175,7 @@ String vpnProblemWords(VpnError e) => switch (e.code) {
       'buy_no_wallet' => 'Connect the VPN once with your wallet, then buy more data.'.t,
       'pack' => 'Pick one of the sizes on offer.'.t,
       'not_enough' => 'You don\'t have enough stardust.'.t,
+      'buy_cap' => 'That\'s more VPN data than a wallet can buy in 30 days.'.t,
       'billing_off' => 'More data can\'t be bought yet.'.t,
       'tunnel' => 'The tunnel couldn\'t be started on this device.'.t,
       'unreachable' => 'Couldn\'t reach the VPN. Check your connection and try again.'.t,
@@ -496,7 +497,9 @@ class Vpn extends ChangeNotifier {
   Future<VpnHeld> _newLease(VpnNodeInfo node) async {
     final w = wallet;
     await w.load();
-    if (w.session == null) throw const VpnError('no_wallet');
+    // A connected wallet, or the built-in one made from the account (lib/wallet: Matt, 2026-12-08, "generate a wallet
+    // from our account").
+    if (!w.ready) throw const VpnError('no_wallet');
     final chain = w.chains.where((c) => !c.isSolana).firstOrNull;
     final address = chain == null ? null : w.addressOn(chain)?.toLowerCase();
     if (address == null) throw const VpnError('no_evm');

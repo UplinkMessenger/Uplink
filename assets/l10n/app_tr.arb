@@ -2776,5 +2776,6 @@
   "wc2c499ec": "Anahtarı hesabının kurtarma sözcüklerinden oluşturulur ve bu cihazdan asla çıkmaz. Kurtarma sözcüklerine sahip olan herkes bu cüzdana da sahiptir, bu yüzden onları güvende tut. Burada onaylamadıkça hiçbir şey gönderilmez.",
   "wea8b9468": "Uplink cüzdanından. Bir transfer geri alınamaz.",
   "wec39333c": "{network}, Uplink cüzdanından",
-  "wf2b72525": "Adresine MON gönder"
+  "wf2b72525": "Adresine MON gönder",
+  "wac2e769f": "Bu, bir cüzdanın 30 günde satın alabileceğinden daha fazla VPN verisi."
 }

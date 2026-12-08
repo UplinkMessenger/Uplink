@@ -2776,5 +2776,6 @@
   "wc2c499ec": "Sa clé est créée à partir des mots de récupération de ton compte et ne quitte jamais cet appareil. Quiconque a tes mots de récupération a aussi ce portefeuille, alors garde-les en sécurité. Rien n'est envoyé tant que tu ne l'as pas approuvé ici.",
   "wea8b9468": "Depuis ton portefeuille Uplink. Un transfert ne peut pas être annulé.",
   "wec39333c": "{network}, depuis ton portefeuille Uplink",
-  "wf2b72525": "Envoyer des MON à ton adresse"
+  "wf2b72525": "Envoyer des MON à ton adresse",
+  "wac2e769f": "C'est plus de données VPN qu'un portefeuille ne peut en acheter en 30 jours."
 }

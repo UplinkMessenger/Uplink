@@ -2776,5 +2776,6 @@
   "wc2c499ec": "Jego klucz powstaje ze słów odzyskiwania twojego konta i nigdy nie opuszcza tego urządzenia. Każdy, kto ma twoje słowa odzyskiwania, ma też ten portfel, więc przechowuj je bezpiecznie. Nic nie zostanie wysłane, dopóki tego tu nie zatwierdzisz.",
   "wea8b9468": "Z twojego portfela Uplink. Przelewu nie można cofnąć.",
   "wec39333c": "{network}, z twojego portfela Uplink",
-  "wf2b72525": "Wyślij MON na swój adres"
+  "wf2b72525": "Wyślij MON na swój adres",
+  "wac2e769f": "To więcej danych VPN, niż portfel może kupić w ciągu 30 dni."
 }

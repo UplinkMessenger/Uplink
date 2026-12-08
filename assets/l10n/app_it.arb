@@ -2776,5 +2776,6 @@
   "wc2c499ec": "La sua chiave è creata dalle parole di recupero del tuo account e non lascia mai questo dispositivo. Chiunque abbia le tue parole di recupero ha anche questo wallet, quindi tienile al sicuro. Non viene inviato nulla finché non lo approvi qui.",
   "wea8b9468": "Dal tuo wallet Uplink. Un trasferimento non può essere annullato.",
   "wec39333c": "{network}, dal tuo wallet Uplink",
-  "wf2b72525": "Invia MON al tuo indirizzo"
+  "wf2b72525": "Invia MON al tuo indirizzo",
+  "wac2e769f": "Sono più dati VPN di quanti un wallet possa acquistarne in 30 giorni."
 }
