@@ -589,6 +589,31 @@ class Wallet extends ChangeNotifier {
     }
   }
 
+  /// Calls [contract] with [data] from the built-in wallet, once [approve] says yes to the sheet that shows [value] of
+  /// [asset] going to [to] (lib/stardust/stardust_bridge_api.dart: a voucher claimed, Stardust sent into the app): the
+  /// transaction's hash. Throws a [WalletError] where nothing was sent, `unsure` where that isn't known.
+  Future<String> callOwn({required WalletAsset asset, required String contract, required String data, required String to, required BigInt value, required String call, required Future<bool> Function(OwnSendQuote quote) approve}) async {
+    await load();
+    final own = _own;
+    if (own == null) throw const WalletError('There is no Uplink wallet on this device.');
+    if (_sendingOwn) throw const WalletError('Your Uplink wallet is already sending something. Wait for it, then try again.');
+    _sendingOwn = true;
+    notifyListeners();
+    try {
+      final OwnSendQuote quote;
+      try {
+        quote = await own.quoteCall(_rpc(asset.chain), asset, contract: contract, data: data, to: to, value: value, call: call);
+      } on RpcError catch (e) {
+        throw WalletError('${e.message} Nothing was sent.');
+      }
+      if (!await approve(quote)) throw const WalletError('You said no. Nothing was sent.');
+      return await own.send(_rpc(asset.chain), quote);
+    } finally {
+      _sendingOwn = false;
+      notifyListeners();
+    }
+  }
+
   Future<String> _send(WalletAsset asset, {required String to, required BigInt value, required String address, String note = '', String? request}) async {
     final chain = asset.chain;
     await load();

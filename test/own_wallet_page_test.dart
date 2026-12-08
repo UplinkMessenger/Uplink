@@ -69,6 +69,10 @@ void main() {
     expect(find.text('1.5 MON'), findsOneWidget);
     expect(find.text('42 SDUST'), findsOneWidget);
     expect(find.text('Your address on Monad testnet'), findsOneWidget);
+    // Stardust moves between Uplink and the wallet from here (test/stardust_move_test.dart).
+    expect(find.text('Withdraw Stardust from Uplink'), findsOneWidget);
+    expect(find.text('Deposit Stardust into Uplink'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('wallet-own-fund')), 200, scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('faucet.monad.xyz'), findsOneWidget);
     expect(find.textContaining('never leaves this device'), findsOneWidget);
     expect(find.textContaining('Anyone with your recovery words has this wallet too'), findsOneWidget);

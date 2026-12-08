@@ -19,10 +19,14 @@ Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name}
   final amount = q.asset.amount(q.value);
   await showChoices(
     context,
-    title: name == null ? 'Send {amount}?'.tf({'amount': amount}) : 'Send {amount} to {name}?'.tf({'amount': amount, 'name': name}),
+    title: switch (q.call) {
+      'withdraw' => 'Claim {amount} into your Uplink wallet?'.tf({'amount': amount}),
+      'deposit' => 'Deposit {amount} into Uplink?'.tf({'amount': amount}),
+      _ => name == null ? 'Send {amount}?'.tf({'amount': amount}) : 'Send {amount} to {name}?'.tf({'amount': amount, 'name': name}),
+    },
     header: OwnSendSummary(quote: q, name: name),
     choices: [
-      Choice('Approve and send', Lucide.send, () => yes = true, hint: 'From your Uplink wallet. A transfer can\'t be taken back.'.t),
+      Choice(q.call == null ? 'Approve and send'.t : 'Approve'.t, Lucide.send, () => yes = true, hint: q.call == 'withdraw' ? 'Your Uplink wallet pays the network\'s fee.'.t : 'From your Uplink wallet. A transfer can\'t be taken back.'.t),
     ],
   );
   return yes;
@@ -50,7 +54,12 @@ class OwnSendSummary extends StatelessWidget {
       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(2)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         row('To'.t, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (q.call == 'deposit')
+            Text('Your Stardust in Uplink'.t, key: const ValueKey('own-send-to-app'), style: value)
+          else if (q.call == 'withdraw')
+            Text('Your Uplink wallet'.t, style: value),
           if (name != null) Text(name!, style: value),
+          if (q.call != 'deposit')
           // An address reads left to right in every language.
           Directionality(textDirection: TextDirection.ltr, child: Text(q.to, key: const ValueKey('own-send-to'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'), mono: true))),
         ])),

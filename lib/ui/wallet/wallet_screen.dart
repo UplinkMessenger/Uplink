@@ -28,10 +28,12 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
+import '../../platform_info.dart';
 import '../../wallet/chains.dart';
 import '../../wallet/wallet.dart';
 import '../common.dart';
 import 'coin_icon.dart';
+import 'stardust_move.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../souls.dart' show stardustGold;
 
@@ -161,9 +163,27 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
             child: Center(child: Padding(padding: EdgeInsets.symmetric(vertical: t.space(2)), child: QrView(key: const ValueKey('wallet-own-qr'), data: address, size: 184, radius: isBevelChrome(t) ? 0 : 14, label: 'Your wallet address, as a QR code'))),
           ),
           SettingRow(key: const ValueKey('wallet-own-mon'), icon: CoinIcon(mon, size: 22), label: 'MON', hint: Text(test ? 'Monad\'s test coin, worth nothing. Pays each transfer\'s fee.'.t : 'Monad\'s own coin. Pays each transfer\'s fee.'.t), value: _held(t, mon), onPress: _readAgain),
-          if (stardust != null)
-            SettingRow(key: const ValueKey('wallet-own-stardust'), icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)), label: 'Stardust', value: _held(t, stardust), onPress: _readAgain)
-          else
+          if (stardust != null) ...[
+            SettingRow(key: const ValueKey('wallet-own-stardust'), icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)), label: 'Stardust', value: _held(t, stardust), onPress: _readAgain),
+            // Not on an iPhone at first: Stardust moved in and out as a token is kept off it for the App Store's rules on
+            // in-app currency (docs/stardust_token.md).
+            if (!PlatformInfo.isIOS) ...[
+              SettingRow(
+                key: const ValueKey('wallet-own-withdraw'),
+                icon: AppIcon(Lucide.arrowDownToLine, size: 18),
+                label: 'Withdraw Stardust from Uplink',
+                hint: const Tr('Your Stardust in the app, as tokens in this wallet.'),
+                onPress: () => unawaited(push(context, (_) => StardustMoveScreen(deposit: false, wallet: wallet)).then((_) => _readAgain())),
+              ),
+              SettingRow(
+                key: const ValueKey('wallet-own-deposit'),
+                icon: AppIcon(Lucide.arrowUpToLine, size: 18),
+                label: 'Deposit Stardust into Uplink',
+                hint: const Tr('Tokens in this wallet, back as Stardust to spend in the app.'),
+                onPress: () => unawaited(push(context, (_) => StardustMoveScreen(deposit: true, wallet: wallet)).then((_) => _readAgain())),
+              ),
+            ],
+          ] else
             SettingRow(key: const ValueKey('wallet-own-stardust'), icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)), label: 'Stardust', hint: Text('Not on {network} yet. Your Stardust is kept by Uplink until it is.'.tf({'network': chain.name})), value: Text('—', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
         ],
       ),

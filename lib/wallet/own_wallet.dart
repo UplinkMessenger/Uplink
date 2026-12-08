@@ -29,7 +29,7 @@ import 'wallet.dart' show WalletError;
 /// A transfer the built-in wallet has worked out and not yet sent: what the approval sheet shows, and what is signed
 /// once it is approved.
 class OwnSendQuote {
-  const OwnSendQuote({required this.asset, required this.to, required this.value, required this.tx, required this.fee, required this.held});
+  const OwnSendQuote({required this.asset, required this.to, required this.value, required this.tx, required this.fee, required this.held, this.call});
   final WalletAsset asset;
 
   /// The person's address it goes to (for a token, not the contract the transaction calls).
@@ -45,6 +45,10 @@ class OwnSendQuote {
 
   /// The MON the wallet held when it was worked out.
   final BigInt held;
+
+  /// What a contract call does, where it is one other than a transfer ([OwnWallet.quoteCall]): 'withdraw' (a Stardust
+  /// voucher claimed) or 'deposit' (Stardust sent into the app). Null for a transfer.
+  final String? call;
 }
 
 class OwnWallet {
@@ -116,6 +120,30 @@ class OwnWallet {
       throw WalletError('Your Uplink wallet doesn\'t hold ${asset.amount(value)}. Nothing was sent.');
     }
     return OwnSendQuote(asset: asset, to: to, value: value, tx: tx, fee: gas * (base + tip), held: held);
+  }
+
+  /// Works out calling [contract] with [data] on [OwnChain]'s chain, for a [call] that moves [value] of [asset] to
+  /// [to] (what the approval sheet shows): a Stardust voucher claimed on the bridge, or Stardust sent into the app.
+  /// Throws a [WalletError] where the wallet hasn't the MON for the fee, or the call would fail.
+  Future<OwnSendQuote> quoteCall(ChainRpc rpc, WalletAsset asset, {required String contract, required String data, required String to, required BigInt value, required String call}) async {
+    final chain = asset.chain;
+    final bytes = hexBytes(data);
+    final results = await Future.wait([rpc.nonce(address), rpc.baseFee(), rpc.priorityFee(), rpc.balance(address)]);
+    final nonce = results[0], base = results[1], tip = results[2], held = results[3];
+    BigInt guess;
+    try {
+      guess = await rpc.estimateGas({'from': address, 'to': contract, 'value': '0x0', 'data': data});
+    } on RpcError catch (e) {
+      // The chain ran it and it reverted: a voucher claimed already or past its time, or not the tokens for it.
+      throw WalletError('${chain.name} wouldn\'t take it (${e.message}). Nothing was sent.');
+    }
+    final gas = guess + guess ~/ BigInt.from(10);
+    final tx = Eip1559Tx(chainId: chain.id, nonce: nonce, maxPriorityFeePerGas: tip, maxFeePerGas: base * BigInt.two + tip, gasLimit: gas, to: contract, value: BigInt.zero, data: bytes);
+    final mon = WalletAsset.nativeOf(chain);
+    if (held < tx.mostFee) {
+      throw WalletError('Your Uplink wallet needs a little ${mon.symbol} for the network\'s fee (up to ${coinsAbout(tx.mostFee, most: 6)}). Nothing was sent.');
+    }
+    return OwnSendQuote(asset: asset, to: to, value: value, tx: tx, fee: gas * (base + tip), held: held, call: call);
   }
 
   /// Signs [q] and sends it: the transfer's hash. Throws a [WalletError], `unsure` where it isn't known whether it

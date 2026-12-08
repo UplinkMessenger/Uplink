@@ -293,9 +293,9 @@ abstract final class OwnChain {
   /// Monad's testnet for now.
   static const WalletChain chain = WalletChain.monadTestnet;
 
-  /// The Stardust token (contracts/stardust/src/Stardust.sol) on [chain], deployed 2026-12-08 from block 86469255
-  /// after the day's review (contracts/stardust/deployments/monad-testnet.json on the stardust-token branch); its
-  /// bridge is 0x930E25719b31b4FF3f3F6169518409bfd3Fe2693. Null where there is none on [chain].
+  /// The Stardust token (contracts/stardust/src/Stardust.sol) on [chain]: lib/stardust/stardust_chain.dart's
+  /// `StardustChain.monadTestnet.token`, written out again because a constant can't read another's field
+  /// (test/own_wallet_test.dart holds the two the same). Null where there is none on [chain].
   // ignore: unnecessary_nullable_for_final_variable_declarations
   static const String? stardustToken = '0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB';
 }
