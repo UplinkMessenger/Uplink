@@ -103,7 +103,7 @@ class NotesDoc extends ChangeNotifier {
 
   /// When each version was last given as an answer, and when the note was last asked for.
   final Map<String, int> _answered = {};
-  int _askedAt = -1 << 40;
+  int _askedAt = -0x10000000000;
 
   /// Whether nothing has ever been written in the note on this device or heard from another.
   bool get empty => _history.head == null && _typed == null;
@@ -199,7 +199,7 @@ class NotesDoc extends ChangeNotifier {
       return;
     }
     // Not sent: it holds back no other asking.
-    _askedAt = -1 << 40;
+    _askedAt = -0x10000000000;
     if (++_askFailed <= askTries) _askLater ??= Timer(askRetry, _askAgain);
   }
 
@@ -246,7 +246,7 @@ class NotesDoc extends ChangeNotifier {
       NoteAskMessage() => '?',
     };
     final now = _port.now();
-    if (now - (_answered[id] ?? (-1 << 40)) < answerEvery.inMilliseconds) return;
+    if (now - (_answered[id] ?? (-0x10000000000)) < answerEvery.inMilliseconds) return;
     _answered[id] = now;
     unawaited(_port.send(message.toJson(), keep: false));
   }
