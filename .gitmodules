@@ -22,3 +22,6 @@
 [submodule "packages/uplink_icons"]
 	path = packages/uplink_icons
 	url = https://github.com/Satellite-im/uplink-icons.git
+[submodule "packages/uplink_notes"]
+	path = packages/uplink_notes
+	url = https://github.com/Satellite-im/uplink-notes.git

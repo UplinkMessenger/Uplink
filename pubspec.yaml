@@ -16,6 +16,10 @@ dependencies:
   # The app's icons and AppIcon: github.com/Satellite-im/uplink-icons, a git submodule here (lib/art re-exports them).
   uplink_icons:
     path: packages/uplink_icons
+  # Notes (lib/notes): Ghost.md's markdown editor and the one note kept the same on every device,
+  # github.com/Satellite-im/uplink-notes, a git submodule here.
+  uplink_notes:
+    path: packages/uplink_notes
   pointycastle: ^4.0.0
   # gzip for the account's backup in a browser, where dart:io's isn't (lib/account/gzip.dart). Already in every build,
   # by way of `image`.
