@@ -408,6 +408,10 @@ ${RENAMES}
 		header Cache-Control "no-cache"
 		file_server
 	}
+	@vpnnode path /vpn-node/*
+	handle @vpnnode {
+		reverse_proxy 127.0.0.1:18790
+	}
 	@relay path /hub /hop /relay/* /link/* /word/*
 	handle @relay {
 		reverse_proxy 127.0.0.1:18787
