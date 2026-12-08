@@ -40,8 +40,8 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
   strip, its city map and flags), 6978c55f and 58e8957a (the VPN for Uplink's own connections alone: WireGuard in the
   core, native/p2p 3088e79, behind a loopback SOCKS5 proxy), 0b278064 and 219d7ce8 (the Uplink wallet made from the
   account, MON and Stardust on Monad's testnet, signing for the VPN), 271f7fd4 and 42261228 (Stardust withdrawn to it
-  and deposited back, not on iPhone), Notes as one note (e3457728, out in 0.13.42 unnamed) and the TL;DR dashboard's
-  line. Relay 96e697b (VPN data bought with Stardust capped at 100 GB a wallet in 30 days; the chain pass for the
+  and deposited back, not on iPhone), Notes as one note (e3457728, new here: it was on a branch beside 0.13.42, not in it) and the TL;DR dashboard's
+  line. The Mac app zips to 204 MB with the Notes editor; its limit was raised to 220 MB (Matt). Relay 96e697b (VPN data bought with Stardust capped at 100 GB a wallet in 30 days; the chain pass for the
   built-in wallet) deployed to uplink-main first. A real VPN connection was not tried before release.
 - **Uplink 0.13.42** (2026-12-08). Matt: "Also I don't see my relay on the relay map, figure out how to show that and
   also please make it so that you can zoom and pan on the relay map in app", then of Home "the logo is too small cut out
