@@ -52,11 +52,25 @@ class _DeviceVault implements WalletVault {
 /// Why something the wallet was asked for didn't happen, in words for the person. [unsure]: it is not known whether
 /// coins went (the wallet was asked and no answer was heard), so nothing must be sent again without looking first.
 class WalletError implements Exception {
-  const WalletError(this.message, {this.unsure = false});
+  const WalletError(this.message, {this.unsure = false, this.reconnect = false});
   final String message;
   final bool unsure;
+
+  /// The connection can't do what was asked (a session from before signing was asked for, or a wallet that refused
+  /// the method): connecting the wallet again is the way on.
+  final bool reconnect;
   @override
   String toString() => message;
+}
+
+/// What a wallet signed ([Wallet.signMessage]): the chain and address it signed as, and the signature as that chain
+/// writes one (Ethereum: 0x and 65 bytes in hex, r s v; Solana: 64 bytes in base58).
+@immutable
+class WalletSignature {
+  const WalletSignature({required this.chain, required this.address, required this.signature});
+  final WalletChain chain;
+  final String address;
+  final String signature;
 }
 
 /// A transfer the wallet was asked for and has not answered: enough to write its card when the answer comes.
@@ -564,6 +578,52 @@ class Wallet extends ChangeNotifier {
     } finally {
       if (_asked == id) _asked = null;
       unawaited(_save());
+      notifyListeners();
+    }
+  }
+
+  // --- signing words -----------------------------------------------------------------------------------------------------
+
+  /// Asks the connected wallet to sign [text] as words, which it shows the person as they are: `personal_sign`
+  /// (EIP-191) with its Ethereum address, or on Solana ([solana]) `solana_signMessage`. Nothing is sent or spent. The
+  /// VPN signs each connection this way (lib/vpn/vpn.dart).
+  ///
+  /// Throws a [WalletError]: `reconnect` where the session was approved before signing was asked for, or the wallet
+  /// says it doesn't sign words, so the person connects it again.
+  Future<WalletSignature> signMessage(String text, {bool solana = false}) async {
+    await load();
+    final client = _client, s = session;
+    if (client == null || s == null) throw const WalletError('Connect a wallet first.');
+    final method = solana ? WcClient.signMethods.solana : WcClient.signMethods.evm;
+    final chain = solana ? (addressOn(WalletChain.solana) == null ? null : WalletChain.solana) : chains.where((c) => !c.isSolana).firstOrNull;
+    final address = chain == null ? null : addressOn(chain);
+    if (chain == null || address == null) throw WalletError(solana ? '${s.peer.name} shared no Solana account. Connect it again with Solana switched on.' : '${s.peer.name} shared no Ethereum account. Connect it again with Ethereum switched on.');
+    final reconnect = WalletError('${s.peer.name} was connected before Uplink asked wallets to sign. Disconnect it and connect it again.', reconnect: true);
+    if (!s.allows(method)) throw reconnect;
+    final bytes = utf8.encode(text);
+    final id = client.newRequestId();
+    _asked = id;
+    notifyListeners();
+    try {
+      final result = await client.request(chain: chain.caip, method: method, params: solana ? {'message': base58Encode(bytes), 'pubkey': address} : ['0x${WcCrypto.hex(bytes)}', address], id: id);
+      final said = solana && result is Map ? result['signature'] : result;
+      final signature = said is! String
+          ? null
+          : solana
+              ? (base58Decode(said)?.length == 64 ? said : null)
+              : (RegExp(r'^0x[0-9a-fA-F]{130}$').hasMatch(said) ? said.toLowerCase() : null);
+      if (signature == null) throw const WalletError('Your wallet answered, but not with a signature. Try again.');
+      return WalletSignature(chain: chain, address: address, signature: signature);
+    } on WcRelayError catch (e) {
+      throw WalletError(e.message);
+    } on WcError catch (e) {
+      if (e.unsupported) throw reconnect;
+      if (e.rejected) throw const WalletError('You said no in your wallet.');
+      if (e == WcError.timedOut || e == WcError.cancelled) throw const WalletError('Your wallet didn\'t answer. Try again.');
+      if (e == WcError.ended || e == WcError.noSession) throw const WalletError('The wallet isn\'t connected any more.');
+      throw WalletError('${s.peer.name} couldn\'t sign it: ${e.message}');
+    } finally {
+      if (_asked == id) _asked = null;
       notifyListeners();
     }
   }
