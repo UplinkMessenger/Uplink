@@ -3,12 +3,18 @@
 /// table of zones (`zone1970.tab`, `zone.tab`), so a relay hosted at home stands near home and never at the home itself.
 /// Nothing is looked up anywhere and no location is asked for: a device whose zone isn't one of the table's (UTC), or
 /// that has no table (Windows, Android), says no place, and its relay is listed under the map as before.
+///
+/// A place here is a city and where it is ([ZonePlace]); the relay's own kind (ghost_relay's RelayPlace) is made from it
+/// by lib/relay_host/relay_host_io.dart, the one half that names the relay package.
 library;
 
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ghost_relay/place.dart';
+import '../platform_info.dart';
+
+/// A city, and its latitude and longitude.
+typedef ZonePlace = ({String city, double lat, double lon});
 
 /// The zone a link to the system's zone file names (`/var/db/timezone/zoneinfo/America/New_York`: `America/New_York`).
 String? zoneOfLink(String target) {
@@ -19,14 +25,14 @@ String? zoneOfLink(String target) {
 }
 
 /// [zone]'s city and place in [table], a zone table's text; null where it isn't listed.
-RelayPlace? zonePlaceIn(String table, String zone) {
+ZonePlace? zonePlaceIn(String table, String zone) {
   for (final line in const LineSplitter().convert(table)) {
     if (line.startsWith('#')) continue;
     final f = line.split('\t');
     if (f.length < 3 || f[2].trim() != zone) continue;
     final at = zoneCoordinates(f[1].trim());
     if (at == null) return null;
-    return RelayPlace(city: zone.split('/').last.replaceAll('_', ' '), lat: at.lat, lon: at.lon);
+    return (city: zone.split('/').last.replaceAll('_', ' '), lat: at.lat, lon: at.lon);
   }
   return null;
 }
@@ -41,9 +47,9 @@ RelayPlace? zonePlaceIn(String table, String zone) {
 }
 
 /// This device's zone's place; null where it can't be had.
-RelayPlace? thisDeviceZonePlace() {
+ZonePlace? thisDeviceZonePlace() {
   try {
-    var zone = Platform.environment['TZ']?.replaceFirst(':', '');
+    var zone = PlatformInfo.environment['TZ']?.replaceFirst(':', '');
     if (zone == null || !zone.contains('/')) {
       zone = null;
       final link = Link('/etc/localtime');

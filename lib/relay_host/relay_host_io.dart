@@ -131,7 +131,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
         _folder = folder ?? defaultFolder,
         _p2p = p2p ?? (() => Net.instance.p2p),
         _viaDial = viaDial ?? (_inTest ? _noVia : null),
-        _zonePlace = zonePlace ?? (_inTest ? (() => null) : thisDeviceZonePlace),
+        _zonePlace = zonePlace ?? (_inTest ? (() => null) : _zoneRelayPlace),
         // Under a test, this machine alone, at a port it is given: a test never opens a door to the network (a
         // computer's firewall would ask the person sitting at it).
         _listenOn = listenOn ?? (_inTest ? InternetAddress.loopbackIPv4 : InternetAddress.anyIPv4),
@@ -326,6 +326,12 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   /// How many connections are at the local network's door now, and how many it closed (full, or too slow); for a test.
   int get doorOpen => _lanDoor?.open ?? 0;
   int get doorClosed => (_lanDoor?.turnedAway ?? 0) + (_lanDoor?.timedOut ?? 0);
+  /// This device's zone's city ([thisDeviceZonePlace]) as the relay says a place.
+  static RelayPlace? _zoneRelayPlace() {
+    final z = thisDeviceZonePlace();
+    return z == null ? null : RelayPlace(city: z.city, lat: z.lat, lon: z.lon);
+  }
+
   /// Where this device's time zone puts it, asked once.
   final RelayPlace? Function() _zonePlace;
   late final RelayPlace? _zone = _zonePlace();
