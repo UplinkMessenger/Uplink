@@ -2687,13 +2687,10 @@
   "w229b6ac6": "{n} miễn phí mỗi tháng",
   "w24951dd6": "Ví đó đã được một tài khoản Uplink khác dùng cho VPN.",
   "w2f977b2c": "Máy chủ chuyển tiếp đầu ra",
-  "w3795f3ad": "Lưu lượng của bạn đi ra qua một máy chủ chuyển tiếp của Uplink",
   "w3a2ebdbb": "Tối đa {n} Mbit/s",
   "w3bcc59d5": "VPN đã kết nối trên thiết bị khác bằng ví này, nên đã được tắt ở đây.",
-  "w4252c563": "Lưu lượng của bạn đi ra như bình thường",
   "w4ba8b4e6": "Chữ ký của ví không hợp lệ. Hãy thử lại.",
   "w4fb6f424": "Bật · {city}",
-  "w50b29d5d": "Lưu lượng của bạn đi ra qua {city}",
   "w55ee4fbd": "VPN của Uplink hiện chạy trên Android, iPhone và Mac. Tiếp theo là Windows và Linux.",
   "w57cfd9ea": "Đã mua {n}, còn {left}",
   "w5e8f56d2": "VPN của máy chủ chuyển tiếp đó đang đầy. Hãy chọn máy chủ khác.",
@@ -2726,7 +2723,6 @@
   "we28aff4b": "Bật để đi ra qua {city}",
   "we2a4389a": "Hãy kết nối lại để ví có thể ký.",
   "we3952e14": "Kết nối VPN đã kết thúc. Hãy bật lại để kết nối.",
-  "we46b9256": "Trang web và ứng dụng thấy địa chỉ VPN của máy chủ chuyển tiếp, không phải của bạn. Máy chủ chuyển tiếp chuyển tiếp lưu lượng của bạn và đếm bao nhiêu, không bao giờ đếm nó đi đâu, và không lưu nhật ký nào về nó. Ví của bạn ký từng kết nối; không mất phí gì.",
   "we7e70a76": "VPN mở cho tài khoản đã được một tuần. Hãy thử lại sau vài ngày.",
   "wfe8c1e41": "Đã dùng {used} trên {limit}",
   "w2a70f278": "{n} GB",
@@ -2742,5 +2738,9 @@
   "w251f13ef": "Vị trí",
   "w6fa834c0": "Cài đặt VPN",
   "w713a95be": "VPN: {state}",
-  "wef96ac2d": "Bạn hiện ở {city}"
+  "wef96ac2d": "Bạn hiện ở {city}",
+  "w5389b8c3": "Kết nối của Uplink đi ra như bình thường",
+  "wa1c34c1a": "Kết nối của Uplink đi ra qua {city}",
+  "wc5d96844": "Kết nối của Uplink đi ra qua một relay của Uplink",
+  "w7736396d": "Chỉ Uplink đi qua VPN: các relay, bản xem trước liên kết và tệp mà nó truy cập thấy địa chỉ VPN của relay, không phải của bạn. Các ứng dụng khác trên thiết bị này đi ra như bình thường. Relay chuyển tiếp lưu lượng của Uplink và đếm bao nhiêu, không bao giờ biết nó đi đâu, và không lưu nhật ký nào. Ví của bạn ký mỗi kết nối; không tốn gì cả."
 }

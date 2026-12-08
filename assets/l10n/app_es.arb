@@ -2687,13 +2687,10 @@
   "w229b6ac6": "{n} gratis cada mes",
   "w24951dd6": "Otra cuenta de Uplink ya usa esa cartera para la VPN.",
   "w2f977b2c": "Servidor de retransmisión de salida",
-  "w3795f3ad": "Tu tráfico sale por un servidor de retransmisión de Uplink",
   "w3a2ebdbb": "Hasta {n} Mbit/s",
   "w3bcc59d5": "La VPN se conectó en otro dispositivo con esta cartera, así que se desactivó aquí.",
-  "w4252c563": "Tu tráfico sale como siempre",
   "w4ba8b4e6": "La firma de la cartera no es válida. Vuelve a intentarlo.",
   "w4fb6f424": "Activada · {city}",
-  "w50b29d5d": "Tu tráfico sale por {city}",
   "w55ee4fbd": "La VPN de Uplink funciona por ahora en Android, iPhone y Mac. Windows y Linux vienen después.",
   "w57cfd9ea": "{n} comprados, quedan {left}",
   "w5e8f56d2": "La VPN de ese servidor de retransmisión está llena ahora mismo. Elige otro.",
@@ -2726,7 +2723,6 @@
   "we28aff4b": "Actívala para salir por {city}",
   "we2a4389a": "Vuelve a conectarla para que pueda firmar.",
   "we3952e14": "La conexión VPN terminó. Vuelve a activarla para conectarte.",
-  "we46b9256": "Los sitios y las apps ven la dirección VPN del servidor de retransmisión, no la tuya. El servidor de retransmisión pasa tu tráfico y cuenta cuánto es, nunca adónde fue, y no guarda registros de él. Tu cartera firma cada conexión; no se gasta nada.",
   "we7e70a76": "La VPN se abre a cuentas con una semana de antigüedad. Vuelve a intentarlo en unos días.",
   "wfe8c1e41": "{used} de {limit} usados",
   "w2a70f278": "{n} GB",
@@ -2742,5 +2738,9 @@
   "w251f13ef": "Ubicaciones",
   "w6fa834c0": "Ajustes de VPN",
   "w713a95be": "VPN: {state}",
-  "wef96ac2d": "Apareces en {city}"
+  "wef96ac2d": "Apareces en {city}",
+  "w5389b8c3": "Las conexiones de Uplink salen como siempre",
+  "wa1c34c1a": "Las conexiones de Uplink salen por {city}",
+  "wc5d96844": "Las conexiones de Uplink salen por un relé de Uplink",
+  "w7736396d": "Solo Uplink pasa por la VPN: los relés, las vistas previas de enlaces y los archivos a los que llega ven la dirección VPN del relé, no la tuya. Las demás apps de este dispositivo salen como siempre. El relé reenvía el tráfico de Uplink y cuenta cuánto es, nunca adónde fue, y no guarda registros. Tu monedero firma cada conexión; no se gasta nada."
 }

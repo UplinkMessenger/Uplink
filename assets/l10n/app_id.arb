@@ -2687,13 +2687,10 @@
   "w229b6ac6": "{n} gratis setiap bulan",
   "w24951dd6": "Dompet itu sudah dipakai untuk VPN oleh akun Uplink lain.",
   "w2f977b2c": "Relay keluar",
-  "w3795f3ad": "Lalu lintas Anda keluar lewat relay Uplink",
   "w3a2ebdbb": "Hingga {n} Mbit/s",
   "w3bcc59d5": "VPN terhubung di perangkat lain dengan dompet ini, jadi di sini dimatikan.",
-  "w4252c563": "Lalu lintas Anda keluar seperti biasa",
   "w4ba8b4e6": "Tanda tangan dompet tidak cocok. Coba lagi.",
   "w4fb6f424": "Aktif · {city}",
-  "w50b29d5d": "Lalu lintas Anda keluar lewat {city}",
   "w55ee4fbd": "VPN Uplink untuk saat ini berjalan di Android, iPhone dan Mac. Windows dan Linux menyusul.",
   "w57cfd9ea": "{n} dibeli, sisa {left}",
   "w5e8f56d2": "VPN relay itu sedang penuh. Pilih yang lain.",
@@ -2726,7 +2723,6 @@
   "we28aff4b": "Nyalakan untuk keluar lewat {city}",
   "we2a4389a": "Hubungkan lagi agar bisa menandatangani.",
   "we3952e14": "Koneksi VPN berakhir. Nyalakan lagi untuk terhubung.",
-  "we46b9256": "Situs dan aplikasi melihat alamat VPN relay, bukan alamat Anda. Relay meneruskan lalu lintas Anda dan menghitung jumlahnya, tidak pernah ke mana tujuannya, dan tidak menyimpan log apa pun. Dompet Anda menandatangani setiap koneksi; tidak ada yang dibelanjakan.",
   "we7e70a76": "VPN terbuka untuk akun yang berumur seminggu. Coba lagi dalam beberapa hari.",
   "wfe8c1e41": "{used} dari {limit} terpakai",
   "w2a70f278": "{n} GB",
@@ -2742,5 +2738,9 @@
   "w251f13ef": "Lokasi",
   "w6fa834c0": "Pengaturan VPN",
   "w713a95be": "VPN: {state}",
-  "wef96ac2d": "Anda terlihat di {city}"
+  "wef96ac2d": "Anda terlihat di {city}",
+  "w5389b8c3": "Koneksi Uplink keluar seperti biasa",
+  "wa1c34c1a": "Koneksi Uplink keluar melalui {city}",
+  "wc5d96844": "Koneksi Uplink keluar melalui relay Uplink",
+  "w7736396d": "Hanya Uplink yang melewati VPN: relay, pratinjau tautan, dan file yang dijangkaunya melihat alamat VPN relay, bukan alamat Anda. Aplikasi lain di perangkat ini keluar seperti biasa. Relay meneruskan lalu lintas Uplink dan menghitung jumlahnya, tidak pernah tujuannya, dan tidak menyimpan log apa pun. Dompet Anda menandatangani setiap koneksi; tidak ada yang dibelanjakan."
 }

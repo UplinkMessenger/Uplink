@@ -124,7 +124,7 @@ void main() {
     expect(v.phase, VpnPhase.on, reason: '${v.problem}');
     expect(find.text('On · New Jersey'), findsOneWidget);
     expect(find.text('You appear in New Jersey'), findsOneWidget);
-    expect(find.text('Your traffic leaves through New Jersey'), findsOneWidget);
+    expect(find.text('Uplink\'s connections leave through New Jersey'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('vpn-place-lhr')));
     await run(tester);

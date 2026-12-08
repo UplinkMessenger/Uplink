@@ -59,7 +59,7 @@ List<Widget> vpnPage(BuildContext context, {Vpn? vpn, OfficialRelays? relays}) {
     PaneLive(listenable: everything, cards: () => _wallet(context, v)),
     SettingsFootnote(
       key: const ValueKey('vpn-footnote'),
-      child: Text('Sites and apps see the relay\'s VPN address, not yours. The relay passes your traffic on and counts how much, never where it went, and keeps no logs of it. Your wallet signs each connection; nothing is spent.'.t),
+      child: Text('Only Uplink goes through the VPN: the relays, link previews and files it reaches see the relay\'s VPN address, not yours. Other apps on this device go out as usual. The relay passes Uplink\'s traffic on and counts how much, never where it went, and keeps no logs of it. Your wallet signs each connection; nothing is spent.'.t),
     ),
   ];
 }
@@ -291,10 +291,10 @@ class _VpnHeroState extends State<VpnHero> {
     final line = !v.offered
         ? 'The VPN is coming soon on this device.'.t
         : switch (v.phase) {
-            VpnPhase.on => city == null ? 'Your traffic leaves through an Uplink relay'.t : 'Your traffic leaves through {city}'.tf({'city': city}),
+            VpnPhase.on => city == null ? 'Uplink\'s connections leave through an Uplink relay'.t : 'Uplink\'s connections leave through {city}'.tf({'city': city}),
             VpnPhase.signing => 'Your wallet asks you to sign this connection. Nothing is spent.'.t,
             VpnPhase.connecting => city == null ? 'Connecting to the relay'.t : 'Connecting to {city}'.tf({'city': city}),
-            VpnPhase.off => city == null ? 'Your traffic goes out as usual'.t : 'Turn on to leave through {city}'.tf({'city': city}),
+            VpnPhase.off => city == null ? 'Uplink\'s connections go out as usual'.t : 'Turn on to leave through {city}'.tf({'city': city}),
           };
     final problem = v.problem;
     return Semantics(

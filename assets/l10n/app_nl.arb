@@ -2687,13 +2687,10 @@
   "w229b6ac6": "{n} gratis per maand",
   "w24951dd6": "Die wallet wordt al voor de VPN gebruikt door een ander Uplink-account.",
   "w2f977b2c": "Uitgangsrelay",
-  "w3795f3ad": "Je verkeer gaat naar buiten via een relay van Uplink",
   "w3a2ebdbb": "Tot {n} Mbit/s",
   "w3bcc59d5": "De VPN is op een ander apparaat met deze wallet verbonden, dus hier is hij uitgezet.",
-  "w4252c563": "Je verkeer gaat zoals gewoonlijk naar buiten",
   "w4ba8b4e6": "De handtekening van de wallet klopt niet. Probeer het opnieuw.",
   "w4fb6f424": "Aan · {city}",
-  "w50b29d5d": "Je verkeer gaat naar buiten via {city}",
   "w55ee4fbd": "De VPN van Uplink werkt voorlopig op Android, iPhone en Mac. Windows en Linux volgen.",
   "w57cfd9ea": "{n} gekocht, {left} over",
   "w5e8f56d2": "De VPN van die relay is nu vol. Kies een andere.",
@@ -2726,7 +2723,6 @@
   "we28aff4b": "Zet aan om via {city} naar buiten te gaan",
   "we2a4389a": "Koppel hem opnieuw zodat hij kan ondertekenen.",
   "we3952e14": "De VPN-verbinding is beëindigd. Zet hem weer aan om te verbinden.",
-  "we46b9256": "Sites en apps zien het VPN-adres van de relay, niet het jouwe. De relay geeft je verkeer door en telt hoeveel het is, nooit waar het heen ging, en houdt er geen logs van bij. Je wallet ondertekent elke verbinding; er wordt niets uitgegeven.",
   "we7e70a76": "De VPN gaat open voor accounts van een week oud. Probeer het over een paar dagen opnieuw.",
   "wfe8c1e41": "{used} van {limit} gebruikt",
   "w2a70f278": "{n} GB",
@@ -2742,5 +2738,9 @@
   "w251f13ef": "Locaties",
   "w6fa834c0": "VPN-instellingen",
   "w713a95be": "VPN: {state}",
-  "wef96ac2d": "Je lijkt in {city} te zijn"
+  "wef96ac2d": "Je lijkt in {city} te zijn",
+  "w5389b8c3": "De verbindingen van Uplink gaan zoals gewoonlijk naar buiten",
+  "wa1c34c1a": "De verbindingen van Uplink gaan naar buiten via {city}",
+  "wc5d96844": "De verbindingen van Uplink gaan naar buiten via een Uplink-relay",
+  "w7736396d": "Alleen Uplink gaat door de VPN: de relays, linkvoorbeelden en bestanden die het bereikt zien het VPN-adres van de relay, niet het jouwe. Andere apps op dit apparaat gaan zoals gewoonlijk naar buiten. De relay stuurt het verkeer van Uplink door en telt hoeveel het is, nooit waar het heen ging, en houdt er geen logboeken van bij. Je wallet ondertekent elke verbinding; er wordt niets uitgegeven."
 }

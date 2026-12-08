@@ -2687,13 +2687,10 @@
   "w229b6ac6": "{n} grátis por mês",
   "w24951dd6": "Essa carteira já é usada para a VPN por outra conta do Uplink.",
   "w2f977b2c": "Retransmissão de saída",
-  "w3795f3ad": "Seu tráfego sai por uma retransmissão do Uplink",
   "w3a2ebdbb": "Até {n} Mbit/s",
   "w3bcc59d5": "A VPN se conectou em outro dispositivo com esta carteira, então foi desativada aqui.",
-  "w4252c563": "Seu tráfego sai como de costume",
   "w4ba8b4e6": "A assinatura da carteira não conferiu. Tente de novo.",
   "w4fb6f424": "Ativado · {city}",
-  "w50b29d5d": "Seu tráfego sai por {city}",
   "w55ee4fbd": "A VPN do Uplink funciona por enquanto no Android, iPhone e Mac. Windows e Linux vêm a seguir.",
   "w57cfd9ea": "{n} comprados, {left} restantes",
   "w5e8f56d2": "A VPN dessa retransmissão está cheia agora. Escolha outra.",
@@ -2726,7 +2723,6 @@
   "we28aff4b": "Ative para sair por {city}",
   "we2a4389a": "Conecte-a de novo para que ela possa assinar.",
   "we3952e14": "A conexão da VPN terminou. Ative-a de novo para conectar.",
-  "we46b9256": "Sites e apps veem o endereço de VPN da retransmissão, não o seu. A retransmissão repassa seu tráfego e conta quanto foi, nunca para onde foi, e não guarda registros dele. Sua carteira assina cada conexão; nada é gasto.",
   "we7e70a76": "A VPN abre para contas com uma semana. Tente de novo em alguns dias.",
   "wfe8c1e41": "{used} de {limit} usados",
   "w2a70f278": "{n} GB",
@@ -2742,5 +2738,9 @@
   "w251f13ef": "Locais",
   "w6fa834c0": "Configurações da VPN",
   "w713a95be": "VPN: {state}",
-  "wef96ac2d": "Você aparece em {city}"
+  "wef96ac2d": "Você aparece em {city}",
+  "w5389b8c3": "As conexões do Uplink saem como sempre",
+  "wa1c34c1a": "As conexões do Uplink saem por {city}",
+  "wc5d96844": "As conexões do Uplink saem por um relay do Uplink",
+  "w7736396d": "Só o Uplink passa pela VPN: os relays, as prévias de links e os arquivos que ele alcança veem o endereço VPN do relay, não o seu. Os outros apps deste dispositivo saem como sempre. O relay repassa o tráfego do Uplink e conta quanto é, nunca para onde foi, e não guarda registros dele. Sua carteira assina cada conexão; nada é gasto."
 }

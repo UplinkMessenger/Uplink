@@ -128,7 +128,7 @@ void main() {
     await press(tester, 'vpn-switch');
     expect(v.phase, VpnPhase.on, reason: '${v.problem}');
     expect(find.text('VPN on'), findsOneWidget);
-    expect(find.text('Your traffic leaves through New Jersey'), findsOneWidget);
+    expect(find.text('Uplink\'s connections leave through New Jersey'), findsOneWidget);
     expect(find.text('Test Wallet · 0xfB69…d359'), findsOneWidget);
     expect(find.text('Connected'), findsOneWidget);
     expect(vpnSummary(vpn: v), 'On · New Jersey');

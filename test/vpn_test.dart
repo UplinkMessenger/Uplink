@@ -308,4 +308,49 @@ void main() {
     final old = Map<String, Object?>.of(w.session!.toJson())..remove('m');
     expect(WcSession.fromJson(old)!.allows('personal_sign'), isFalse);
   });
+
+  test('the core\'s tunnel (Uplink alone): no prompt; up starts it and sends the app through its proxy as one user, '
+      'moves to another node on the same port; its states said as they change; down stops it and goes straight', () async {
+    final started = <String>[];
+    final routed = <(int?, String?)>[];
+    var said = 0, stops = 0;
+    final t = CoreVpnTunnel(
+      core: CoreVpnCalls(
+        start: (config, user) {
+          started.add(config);
+          said = 1;
+          return 40123;
+        },
+        state: () => said,
+        stats: () => (rx: 10, tx: 20),
+        stop: () => stops++,
+      ),
+      route: (port, user) => routed.add((port, user)),
+      every: const Duration(milliseconds: 10),
+    );
+    final heard = <VpnTunnelState>[];
+    final sub = t.states.listen(heard.add);
+    expect(await t.prepare(), isTrue);
+    await t.up('[Interface]\nA', name: vpnTunnelName);
+    expect(routed.single, (40123, CoreVpnTunnel.user));
+    expect(CoreVpnTunnel.user, hasLength(48));
+    expect(await t.state(), VpnTunnelState.connecting);
+    said = 2;
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(await t.state(), VpnTunnelState.on);
+    expect(await t.stats(), (rx: 10, tx: 20));
+    await t.up('[Interface]\nB', name: vpnTunnelName);
+    expect(started, hasLength(2));
+    said = 3;
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    await t.down();
+    expect(routed.last, (null, null));
+    expect(stops, 1);
+    expect(await t.state(), VpnTunnelState.off);
+    expect(await t.stats(), isNull);
+    await Future<void>.delayed(Duration.zero);
+    expect(heard.first, VpnTunnelState.connecting);
+    expect(heard, containsAllInOrder([VpnTunnelState.on, VpnTunnelState.error, VpnTunnelState.off]));
+    await sub.cancel();
+  });
 }

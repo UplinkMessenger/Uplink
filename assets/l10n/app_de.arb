@@ -2687,13 +2687,10 @@
   "w229b6ac6": "{n} gratis pro Monat",
   "w24951dd6": "Diese Wallet nutzt schon ein anderes Uplink-Konto für das VPN.",
   "w2f977b2c": "Ausgangs-Relay",
-  "w3795f3ad": "Dein Datenverkehr tritt über ein Relay von Uplink aus",
   "w3a2ebdbb": "Bis zu {n} Mbit/s",
   "w3bcc59d5": "Das VPN wurde auf einem anderen Gerät mit dieser Wallet verbunden, daher wurde es hier ausgeschaltet.",
-  "w4252c563": "Dein Datenverkehr läuft wie gewohnt",
   "w4ba8b4e6": "Die Signatur der Wallet war nicht gültig. Versuche es erneut.",
   "w4fb6f424": "An · {city}",
-  "w50b29d5d": "Dein Datenverkehr tritt über {city} aus",
   "w55ee4fbd": "Das VPN von Uplink läuft vorerst auf Android, iPhone und Mac. Windows und Linux folgen als Nächstes.",
   "w57cfd9ea": "{n} gekauft, {left} übrig",
   "w5e8f56d2": "Das VPN dieses Relays ist gerade voll. Wähle ein anderes.",
@@ -2726,7 +2723,6 @@
   "we28aff4b": "Einschalten, um über {city} auszutreten",
   "we2a4389a": "Verbinde sie erneut, damit sie signieren kann.",
   "we3952e14": "Die VPN-Verbindung wurde beendet. Schalte es wieder ein, um dich zu verbinden.",
-  "we46b9256": "Websites und Apps sehen die VPN-Adresse des Relays, nicht deine. Das Relay leitet deinen Datenverkehr weiter und zählt, wie viel es ist, nie wohin er ging, und führt darüber keine Protokolle. Deine Wallet signiert jede Verbindung; dabei wird nichts ausgegeben.",
   "we7e70a76": "Das VPN steht Konten offen, die eine Woche alt sind. Versuche es in ein paar Tagen erneut.",
   "wfe8c1e41": "{used} von {limit} verbraucht",
   "w2a70f278": "{n} GB",
@@ -2742,5 +2738,9 @@
   "w251f13ef": "Standorte",
   "w6fa834c0": "VPN-Einstellungen",
   "w713a95be": "VPN: {state}",
-  "wef96ac2d": "Du erscheinst in {city}"
+  "wef96ac2d": "Du erscheinst in {city}",
+  "w5389b8c3": "Uplinks Verbindungen gehen wie gewohnt hinaus",
+  "wa1c34c1a": "Uplinks Verbindungen treten über {city} aus",
+  "wc5d96844": "Uplinks Verbindungen treten über ein Uplink-Relay aus",
+  "w7736396d": "Nur Uplink geht durch das VPN: Die Relays, Linkvorschauen und Dateien, die es erreicht, sehen die VPN-Adresse des Relays, nicht deine. Andere Apps auf diesem Gerät gehen wie gewohnt hinaus. Das Relay leitet Uplinks Datenverkehr weiter und zählt, wie viel es ist, nie wohin er ging, und führt darüber keine Protokolle. Deine Wallet signiert jede Verbindung; dabei wird nichts ausgegeben."
 }

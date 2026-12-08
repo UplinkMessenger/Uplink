@@ -2687,13 +2687,10 @@
   "w229b6ac6": "{n} bila malipo kila mwezi",
   "w24951dd6": "Pochi hiyo tayari inatumika kwa VPN na akaunti nyingine ya Uplink.",
   "w2f977b2c": "Seva ya kupitisha ya kutokea",
-  "w3795f3ad": "Trafiki yako inatoka kupitia seva ya kupitisha ya Uplink",
   "w3a2ebdbb": "Hadi {n} Mbit/s",
   "w3bcc59d5": "VPN iliunganishwa kwenye kifaa kingine kwa pochi hii, kwa hivyo imezimwa hapa.",
-  "w4252c563": "Trafiki yako inatoka kama kawaida",
   "w4ba8b4e6": "Saini ya pochi haikuthibitishwa. Jaribu tena.",
   "w4fb6f424": "Imewashwa · {city}",
-  "w50b29d5d": "Trafiki yako inatoka kupitia {city}",
   "w55ee4fbd": "VPN ya Uplink inafanya kazi kwenye Android, iPhone na Mac kwa sasa. Windows na Linux zinafuata.",
   "w57cfd9ea": "{n} zimenunuliwa, {left} zimebaki",
   "w5e8f56d2": "VPN ya seva hiyo ya kupitisha imejaa kwa sasa. Chagua nyingine.",
@@ -2726,7 +2723,6 @@
   "we28aff4b": "Washa ili kutoka kupitia {city}",
   "we2a4389a": "Iunganishe tena ili iweze kusaini.",
   "we3952e14": "Muunganisho wa VPN umeisha. Iwashe tena ili kuunganisha.",
-  "we46b9256": "Tovuti na programu zinaona anwani ya VPN ya seva ya kupitisha, si yako. Seva ya kupitisha hupitisha trafiki yako na huhesabu kiasi chake, kamwe si ilikokwenda, na haihifadhi kumbukumbu zake. Pochi yako husaini kila muunganisho; hakuna pesa inayotumika.",
   "we7e70a76": "VPN inafunguliwa kwa akaunti zenye umri wa wiki moja. Jaribu tena baada ya siku chache.",
   "wfe8c1e41": "{used} kati ya {limit} imetumika",
   "w2a70f278": "{n} GB",
@@ -2742,5 +2738,9 @@
   "w251f13ef": "Maeneo",
   "w6fa834c0": "Mipangilio ya VPN",
   "w713a95be": "VPN: {state}",
-  "wef96ac2d": "Unaonekana ukiwa {city}"
+  "wef96ac2d": "Unaonekana ukiwa {city}",
+  "w5389b8c3": "Miunganisho ya Uplink hutoka kama kawaida",
+  "wa1c34c1a": "Miunganisho ya Uplink hutoka kupitia {city}",
+  "wc5d96844": "Miunganisho ya Uplink hutoka kupitia relay ya Uplink",
+  "w7736396d": "Ni Uplink pekee inayopita kwenye VPN: relay, onyesho la viungo na faili inazofikia huona anwani ya VPN ya relay, si yako. Programu nyingine kwenye kifaa hiki hutoka kama kawaida. Relay hupitisha trafiki ya Uplink na kuhesabu kiasi chake, kamwe si ilikokwenda, na haihifadhi kumbukumbu zake. Pochi yako husaini kila muunganisho; hakuna kinachotumika."
 }

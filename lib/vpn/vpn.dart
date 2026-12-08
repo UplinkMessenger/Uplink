@@ -38,6 +38,7 @@ import '../me/me.dart' show Me;
 import '../net/crypto.dart';
 import '../net/hub_carrier.dart' show NetSigner;
 import '../net/net.dart' show Net;
+import '../net/tunnel/tunnel.dart' show Tunnel;
 import '../platform_info.dart';
 import '../site.dart';
 import '../sms.dart';
@@ -262,7 +263,7 @@ class Vpn extends ChangeNotifier {
   /// Whether this device has a tunnel in Uplink yet ([VpnTunnel.offeredHere]).
   final bool offered;
 
-  VpnTunnel get tunnel => _tunnel ?? (_channel ??= ChannelVpnTunnel());
+  VpnTunnel get tunnel => _tunnel ?? (_channel ??= VpnTunnel.forHere());
   VpnTunnel? _channel;
   Wallet get wallet => _wallet ?? Wallet.instance;
 
@@ -674,7 +675,11 @@ class Vpn extends ChangeNotifier {
 
   /// The app's own way to the authority and nodes: 15 s to connect, the answer read no further than [most].
   static Future<({int status, Map<String, String> headers, Uint8List body})> _http(String method, Uri url, Map<String, String> headers, List<int> body, {required int most}) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    // Never through the VPN itself: what asks for a lease, or moves to another node, must reach them while the one in
+    // use has stopped answering.
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15)
+      ..connectionFactory = (uri, _, _) => Tunnel.instance.connect(uri, vpn: false);
     try {
       final req = await client.openUrl(method, url);
       headers.forEach(req.headers.set);

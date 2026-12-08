@@ -2687,13 +2687,10 @@
   "w229b6ac6": "{n} za darmo co miesiąc",
   "w24951dd6": "Ten portfel jest już używany do VPN przez inne konto Uplink.",
   "w2f977b2c": "Przekaźnik wyjściowy",
-  "w3795f3ad": "Twój ruch wychodzi przez przekaźnik Uplink",
   "w3a2ebdbb": "Do {n} Mbit/s",
   "w3bcc59d5": "VPN połączył się na innym urządzeniu z tym portfelem, więc tutaj został wyłączony.",
-  "w4252c563": "Twój ruch wychodzi jak zwykle",
   "w4ba8b4e6": "Podpis portfela się nie zgadza. Spróbuj ponownie.",
   "w4fb6f424": "Włączone · {city}",
-  "w50b29d5d": "Twój ruch wychodzi przez: {city}",
   "w55ee4fbd": "VPN Uplink działa na razie na Androidzie, iPhonie i Macu. Następne będą Windows i Linux.",
   "w57cfd9ea": "Kupiono {n}, zostało {left}",
   "w5e8f56d2": "VPN tego przekaźnika jest teraz pełny. Wybierz inny.",
@@ -2726,7 +2723,6 @@
   "we28aff4b": "Włącz, aby wychodzić przez: {city}",
   "we2a4389a": "Połącz go ponownie, aby mógł podpisywać.",
   "we3952e14": "Połączenie VPN zostało zakończone. Włącz je ponownie, aby się połączyć.",
-  "we46b9256": "Strony i aplikacje widzą adres VPN przekaźnika, nie twój. Przekaźnik przekazuje twój ruch dalej i liczy, ile go jest, nigdy dokąd poszedł, i nie prowadzi z niego żadnych logów. Twój portfel podpisuje każde połączenie; nic nie jest wydawane.",
   "we7e70a76": "VPN jest dostępny dla kont, które mają co najmniej tydzień. Spróbuj ponownie za kilka dni.",
   "wfe8c1e41": "Użyto {used} z {limit}",
   "w2a70f278": "{n} GB",
@@ -2742,5 +2738,9 @@
   "w251f13ef": "Lokalizacje",
   "w6fa834c0": "Ustawienia VPN",
   "w713a95be": "VPN: {state}",
-  "wef96ac2d": "Widać cię w lokalizacji {city}"
+  "wef96ac2d": "Widać cię w lokalizacji {city}",
+  "w5389b8c3": "Połączenia Uplink wychodzą jak zwykle",
+  "wa1c34c1a": "Połączenia Uplink wychodzą przez {city}",
+  "wc5d96844": "Połączenia Uplink wychodzą przez przekaźnik Uplink",
+  "w7736396d": "Przez VPN przechodzi tylko Uplink: przekaźniki, podglądy linków i pliki, do których dociera, widzą adres VPN przekaźnika, nie twój. Inne aplikacje na tym urządzeniu wychodzą jak zwykle. Przekaźnik przekazuje ruch Uplink i liczy, ile go jest, nigdy dokąd poszedł, i nie prowadzi z niego żadnych logów. Twój portfel podpisuje każde połączenie; nic nie jest wydawane."
 }
