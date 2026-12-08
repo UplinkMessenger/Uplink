@@ -191,6 +191,10 @@ class Account extends ChangeNotifier {
   /// [keepsWords]): the password opens them there ([revealWords]).
   Future<List<String>?> wordsForNewDevice() async => signedIn && keepsWords ? _keptWords() : null;
 
+  /// The recovery words the built-in wallet's key is made from (lib/wallet/own_wallet.dart), each time it is loaded:
+  /// null where this device is signed in to nothing or keeps no words (a browser), which then has no built-in wallet.
+  Future<List<String>?> walletWords() async => signedIn && keepsWords ? _keptWords() : null;
+
   /// Notes in the preferences that this device is in the account at [address], with the password's sealed copy.
   void _keepHere({required String address, required String mode, required String sealed}) {
     store.set('acct_address', address);

@@ -210,9 +210,10 @@ Future<void> _askBuy(BuildContext context, Vpn v, int gb) async {
 PaneSection _wallet(BuildContext context, Vpn v) {
   final w = v.wallet;
   final s = w.session;
+  final own = w.usingOwn;
   final evm = w.chains.where((c) => !c.isSolana).firstOrNull;
   final address = evm == null ? null : w.addressOn(evm);
-  final again = v.problem?.reconnect ?? false;
+  final again = !own && (v.problem?.reconnect ?? false);
   return PaneSection(
     title: 'Signed by',
     children: [
@@ -220,12 +221,16 @@ PaneSection _wallet(BuildContext context, Vpn v) {
         key: const ValueKey('vpn-wallet'),
         icon: _icon(LucideMore.wallet),
         label: 'Your wallet',
-        hint: Text(s == null
-            ? 'Connect a wallet to sign each connection.'.t
-            : again
-                ? 'Connect it again so it can sign.'.t
-                : '${s.peer.name}${address == null ? '' : ' · ${shortAddress(address)}'}'),
-        value: Text(s == null || again ? 'Connect'.t : 'Connected'.t),
+        // The built-in wallet signs each connection by itself, with no prompt: turning the VPN on is the asking, and
+        // these words say so.
+        hint: Text(own
+            ? '{wallet} signs each connection by itself, as you turn the VPN on. Nothing is spent.'.tf({'wallet': '${'Your Uplink wallet'.t}${address == null ? '' : ' (${shortAddress(address)})'}'})
+            : s == null
+                ? 'Connect a wallet to sign each connection.'.t
+                : again
+                    ? 'Connect it again so it can sign.'.t
+                    : '${s.peer.name}${address == null ? '' : ' · ${shortAddress(address)}'}'),
+        value: Text(own ? 'Built in'.t : (s == null || again ? 'Connect'.t : 'Connected'.t)),
         onPress: () => push<void>(context, (_) => WalletScreen(wallet: w)),
       ),
     ],
