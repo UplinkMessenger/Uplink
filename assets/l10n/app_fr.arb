@@ -2691,7 +2691,7 @@
   "w3bcc59d5": "Le VPN s'est connecté sur un autre appareil avec ce portefeuille, il a donc été désactivé ici.",
   "w4ba8b4e6": "La signature du portefeuille n'est pas valide. Réessayez.",
   "w4fb6f424": "Activé · {city}",
-  "w55ee4fbd": "Le VPN d'Uplink fonctionne pour l'instant sur Android, iPhone et Mac. Windows et Linux suivront.",
+  "wd3fc8e9d": "Le VPN d'Uplink fonctionne dans l'app sur Android, Mac, Windows et Linux, pas dans un navigateur. L'iPhone suivra.",
   "w57cfd9ea": "{n} achetés, {left} restants",
   "w5e8f56d2": "Le VPN de ce relais est plein pour le moment. Choisissez-en un autre.",
   "w69bff49c": "Recherche de relais…",

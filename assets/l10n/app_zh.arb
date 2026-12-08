@@ -2691,7 +2691,7 @@
   "w3bcc59d5": "VPN 已在使用此钱包的另一台设备上连接，因此这里已关闭。",
   "w4ba8b4e6": "钱包的签名未通过验证。请重试。",
   "w4fb6f424": "开启 · {city}",
-  "w55ee4fbd": "Uplink 的 VPN 目前可在 Android、iPhone 和 Mac 上使用。接下来是 Windows 和 Linux。",
+  "wd3fc8e9d": "Uplink 的 VPN 可在 Android、Mac、Windows 和 Linux 的应用中使用，不能在浏览器中使用。接下来是 iPhone。",
   "w57cfd9ea": "已购买 {n}，还剩 {left}",
   "w5e8f56d2": "该中继服务器的 VPN 暂时已满。请选择其他服务器。",
   "w69bff49c": "正在查找中继服务器…",

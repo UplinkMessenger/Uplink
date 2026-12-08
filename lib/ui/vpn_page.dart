@@ -47,7 +47,7 @@ List<Widget> vpnPage(BuildContext context, {Vpn? vpn, OfficialRelays? relays}) {
   if (!v.offered) {
     return [
       VpnHero(vpn: v, relays: r),
-      SettingsFootnote(child: Text('Uplink\'s VPN runs on Android, iPhone and Mac for now. Windows and Linux are next.'.t)),
+      SettingsFootnote(child: Text('Uplink\'s VPN runs in the app on Android, Mac, Windows and Linux, not in a browser. iPhone is next.'.t)),
     ];
   }
   final everything = Listenable.merge([v, v.wallet, r]);

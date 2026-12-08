@@ -2691,7 +2691,7 @@
   "w3bcc59d5": "De VPN is op een ander apparaat met deze wallet verbonden, dus hier is hij uitgezet.",
   "w4ba8b4e6": "De handtekening van de wallet klopt niet. Probeer het opnieuw.",
   "w4fb6f424": "Aan · {city}",
-  "w55ee4fbd": "De VPN van Uplink werkt voorlopig op Android, iPhone en Mac. Windows en Linux volgen.",
+  "wd3fc8e9d": "De VPN van Uplink werkt in de app op Android, Mac, Windows en Linux, niet in een browser. De iPhone volgt.",
   "w57cfd9ea": "{n} gekocht, {left} over",
   "w5e8f56d2": "De VPN van die relay is nu vol. Kies een andere.",
   "w69bff49c": "Relays zoeken…",

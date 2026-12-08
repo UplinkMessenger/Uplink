@@ -2691,7 +2691,7 @@
   "w3bcc59d5": "このウォレットで別のデバイスが VPN に接続したため、ここではオフになりました。",
   "w4ba8b4e6": "ウォレットの署名を確認できませんでした。もう一度お試しください。",
   "w4fb6f424": "オン · {city}",
-  "w55ee4fbd": "Uplink の VPN は今のところ Android、iPhone、Mac で使えます。次は Windows と Linux です。",
+  "wd3fc8e9d": "Uplink の VPN はアプリ内で Android、Mac、Windows、Linux で使えます。ブラウザでは使えません。次は iPhone です。",
   "w57cfd9ea": "{n} 購入済み、残り {left}",
   "w5e8f56d2": "そのリレーの VPN は今いっぱいです。別のリレーを選んでください。",
   "w69bff49c": "リレーを探しています…",
