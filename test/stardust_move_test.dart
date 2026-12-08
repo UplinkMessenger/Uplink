@@ -44,7 +44,13 @@ class _Relay {
   StardustVoucher Function(int n)? voucherFor;
   String? refuse;
 
+  /// The bridge's signer as GET /stardust says it: the test's own.
+  String signer = AccountCrypto.addressOf(AccountCrypto.publicOf(_signer));
+
   Future<({int status, Map<String, String> headers, Uint8List body})> call(String method, Uri url, Map<String, String> headers, List<int> body, {required int most}) async {
+    if (method == 'GET') {
+      return (status: 200, headers: const <String, String>{}, body: Uint8List.fromList(utf8.encode(jsonEncode({'on': true, 'chain': 10143, 'signer': signer}))));
+    }
     final j = jsonDecode(utf8.decode(body)) as Map;
     asked.add((path: url.path, headers: headers, body: j));
     Map<String, Object?> a;
@@ -117,6 +123,7 @@ void main() {
       final r = _Relay();
       await _api(r).standing();
       expect(r.asked.single.path, '/stardust/list');
+      expect(stardustUrlFor('wss://satellite.im/hub').toString(), 'https://satellite.im/stardust');
       expect(stardustUrlFor('wss://satellite.im/hub', 'code').toString(), 'https://satellite.im/stardust/code');
       expect(r.asked.single.headers.keys, containsAll(['x-ghost-key', 'x-ghost-time', 'x-ghost-sig']));
     });
@@ -135,7 +142,11 @@ void main() {
       await expectLater(_api(r).withdraw(1000, to: _address), throwsA(isA<StardustMoveError>().having((e) => e.code, 'code', 'bad_voucher')));
       r.voucherFor = (n) => _voucher(n: n + 1);
       await expectLater(_api(r).withdraw(1000, to: _address), throwsA(isA<StardustMoveError>()));
+      // Signed by another key than the bridge's: the bridge would refuse it, and the app does first.
       r.voucherFor = null;
+      r.signer = '0x3535353535353535353535353535353535353535';
+      await expectLater(_api(r).withdraw(1000, to: _address), throwsA(isA<StardustMoveError>().having((e) => e.code, 'code', 'bad_voucher')));
+      r.signer = AccountCrypto.addressOf(AccountCrypto.publicOf(_signer));
       final v = await _api(r).withdraw(1000, to: _address);
       expect(v.whole, BigInt.from(1000));
       expect(r.asked.last.body['ask'], matches(RegExp(r'^[0-9a-f]{32}$')));

@@ -19,6 +19,7 @@ import '../platform_info.dart';
 import '../net/official_relays.dart' show sharedHubFor;
 import '../souls/souls_send.dart' show SoulsTransport, SoulsApi;
 import '../web/http.dart' show pageHttp;
+import 'stardust_chain.dart';
 import 'stardust_voucher.dart';
 
 /// Why the relay didn't do what was asked, in words for the person; [code] is the relay's own name for it.
@@ -144,8 +145,43 @@ class StardustBridgeApi {
     final ask = NetCrypto.hex(Uint8List.fromList([for (var i = 0; i < 16; i++) _random.nextInt(256)]));
     final j = await _ask('withdraw', {'n': n, 'ask': ask});
     final v = StardustVoucher.fromJson(j['voucher']);
-    if (v == null || v.to.toLowerCase() != to.toLowerCase() || v.whole != BigInt.from(n)) throw StardustMoveError.of('bad_voucher');
+    if (v == null || v.whole != BigInt.from(n)) throw StardustMoveError.of('bad_voucher');
+    await checked(v, to: to);
     return v;
+  }
+
+  /// [v], once it holds for claiming from [to]: for the bridge the app knows, signed by the bridge's signer (as the
+  /// relay's `GET /stardust` says it is; the bridge itself refuses any other), paying [to], whole, and not past its
+  /// time. Throws `bad_voucher` where it doesn't.
+  Future<StardustVoucher> checked(StardustVoucher v, {required String to}) async {
+    final signer = await bridgeSigner();
+    final problem = v.problemFor(chain: StardustChain.monadTestnet, signer: signer, wallet: to, now: _now());
+    if (problem != null) throw StardustMoveError.of('bad_voucher');
+    return v;
+  }
+
+  String? _signer;
+
+  /// The bridge's signer, from the relay's `GET /stardust`; asked once.
+  Future<String> bridgeSigner() async {
+    final had = _signer;
+    if (had != null) return had;
+    final ({int status, Map<String, String> headers, Uint8List body}) r;
+    try {
+      r = await _transport('GET', stardustUrlFor(hubUrl), const {}, const [], most: 16 * 1024).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw StardustMoveError.of('unreachable');
+    }
+    Object? j;
+    try {
+      j = jsonDecode(utf8.decode(r.body));
+    } catch (_) {
+      j = null;
+    }
+    if (j is! Map || j['on'] != true) throw StardustMoveError.of(j is Map && j['paused'] == true ? 'paused' : 'off');
+    final s = j['signer'];
+    if (s is! String || !RegExp(r'^0x[0-9a-fA-F]{40}$').hasMatch(s)) throw StardustMoveError.of('off');
+    return _signer = s;
   }
 
   /// A one-time code to deposit with: what `sendToApp` is called with, so the relay knows whose it is.

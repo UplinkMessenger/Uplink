@@ -233,7 +233,7 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
                 label: 'Claim {n} Stardust'.tf({'n': '${v.n}'}),
                 hint: Text('Not claimed by {date}, it comes back to the app.'.tf({'date': dayWords(v.voucher.deadline * 1000)})),
                 disabled: _busy,
-                onPress: _busy ? null : () => unawaited(_run(() => _claim(v.voucher))),
+                onPress: _busy ? null : () => unawaited(_run(() async => _claim(await api.checked(v.voucher, to: _address)))),
               ),
           ],
         ),
