@@ -25,3 +25,6 @@
 [submodule "packages/uplink_notes"]
 	path = packages/uplink_notes
 	url = https://github.com/Satellite-im/uplink-notes.git
+[submodule "docs-src"]
+	path = docs-src
+	url = https://github.com/Satellite-im/uplink-docs.git
