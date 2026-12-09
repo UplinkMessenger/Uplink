@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/claude/claude_agent.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
 import 'package:ghost_messaging/claude/claude_runner.dart';
 
 /// The Claude chat (lib/claude/claude_dm.dart) between a phone and a computer, and the computer's runner
-/// (lib/claude/claude_runner.dart) with Claude Code stood in for: the lines it writes are its stream-json.
+/// (lib/claude/claude_runner.dart, lib/claude/claude_agent.dart) with Anthropic and the shell stood in for.
 class _Port implements ClaudeDmPort {
   _Port(this.clock);
   final int Function() clock;
@@ -33,40 +35,43 @@ class _Port implements ClaudeDmPort {
   }
 }
 
-/// A Claude Code run that writes [lines] when told ([finish]), or is killed.
-class _Run {
-  _Run(this.args);
-  final List<String> args;
-  final _lines = StreamController<String>();
-  final _done = Completer<int>();
-  bool killed = false;
+/// Anthropic, answering each request when the test says.
+class _Anthropic {
+  final asked = <({Map<String, String> headers, Map<String, Object?> body, Completer<({int status, String body})> answer})>[];
 
-  void say(Map<String, Object?> line) => _lines.add(jsonEncode(line));
-
-  void finish(String result, {String session = 'sess-1', double cost = 0.12, bool error = false, int code = 0}) {
-    say({'type': 'result', 'subtype': 'success', 'is_error': error, 'result': result, 'session_id': session, 'total_cost_usd': cost});
-    unawaited(_lines.close());
-    _done.complete(code);
+  Future<({int status, String body})> send(String method, Uri url, Map<String, String> headers, String? body) {
+    expect(url.toString(), 'https://api.anthropic.com/v1/messages');
+    final c = Completer<({int status, String body})>();
+    asked.add((headers: headers, body: (jsonDecode(body!) as Map).cast<String, Object?>(), answer: c));
+    return c.future;
   }
 
-  ClaudeProcess get process => ClaudeProcess(
-        lines: _lines.stream,
-        done: _done.future,
-        kill: () {
-          killed = true;
-          if (!_done.isCompleted) {
-            unawaited(_lines.close());
-            _done.complete(-9);
-          }
-        },
-      );
+  Map<String, Object?> get last => asked.last.body;
+  List<Map<String, Object?>> get lastMessages => (last['messages'] as List).cast<Map<String, Object?>>();
 
-  String get prompt => args[args.indexOf('-p') + 1];
-  String? arg(String name) => args.contains(name) ? args[args.indexOf(name) + 1] : null;
+  /// The newest request answered with [content] (text, or tool uses as (name, input)).
+  void reply(List<Object> content, {String? stop, int input = 1000, int output = 500, int status = 200, String? raw}) {
+    final blocks = [
+      {'type': 'thinking', 'thinking': '', 'signature': 'sig'},
+      for (final (i, c) in content.indexed)
+        if (c is String) {'type': 'text', 'text': c} else if (c is (String, Map<String, Object?>)) {'type': 'tool_use', 'id': 'toolu_${asked.length}_$i', 'name': c.$1, 'input': c.$2},
+    ];
+    final uses = blocks.any((b) => b['type'] == 'tool_use');
+    asked.last.answer.complete((
+      status: status,
+      body: raw ??
+          jsonEncode({
+            'model': last['model'],
+            'content': blocks,
+            'stop_reason': stop ?? (uses ? 'tool_use' : 'end_turn'),
+            'usage': {'input_tokens': input, 'output_tokens': output},
+          }),
+    ));
+  }
 }
 
 Future<void> _settle() async {
-  for (var i = 0; i < 20; i++) {
+  for (var i = 0; i < 30; i++) {
     await Future<void>.delayed(Duration.zero);
   }
 }
@@ -77,8 +82,11 @@ void main() {
 
   late _Port phonePort, deskPort;
   late ClaudeDm phone, desk;
-  late List<_Run> runs;
+  late _Anthropic api;
+  late ClaudeTaskMemory log;
+  late List<FakeClaudeShell> shells;
   var setup = const ClaudeDeskSetup();
+  String? key = 'sk-ant-test-0123456789abcdef';
   late ClaudeRunner runner;
 
   setUp(() {
@@ -88,71 +96,100 @@ void main() {
     deskPort.others.add(phonePort);
     phone = phonePort.dm = ClaudeDm(phonePort);
     desk = deskPort.dm = ClaudeDm(deskPort);
-    runs = [];
+    api = _Anthropic();
+    log = ClaudeTaskMemory();
+    shells = [];
+    key = 'sk-ant-test-0123456789abcdef';
     setup = const ClaudeDeskSetup(folder: '/code');
-    runner = ClaudeRunner(desk, device: 'Matt\'s Mac', setup: () => setup, home: '/home', claimWait: Duration.zero, launch: (exe, args, dir) async {
-      expect(dir, '/code');
-      final r = _Run(args);
-      runs.add(r);
-      return r.process;
-    });
+    runner = ClaudeRunner(
+      desk,
+      device: 'Matt\'s Mac',
+      setup: () => setup,
+      key: () async => key,
+      send: api.send,
+      log: log,
+      home: '/home',
+      claimWait: Duration.zero,
+      shellFor: (dir) {
+        expect(dir, '/code');
+        final s = FakeClaudeShell((c) async => (code: 0, out: c.startsWith('flutter test') ? 'All tests passed!' : 'ok'));
+        shells.add(s);
+        return s;
+      },
+    );
   });
   tearDown(() => runner.dispose());
 
-  test('a task written on the phone is taken up on the computer, worked on, and answered in its thread on both', () async {
+  test('a task written on the phone is worked on through the Anthropic API on the computer, and answered in its thread on both', () async {
     runner.start();
     final task = phone.write('Fix the crash on the TL;DR page and release it');
     await _settle();
-    expect(runs, hasLength(1));
-    expect(runs.single.prompt, 'Fix the crash on the TL;DR page and release it');
-    expect(runs.single.arg('--resume'), isNull);
-    expect(runs.single.arg('--output-format'), 'stream-json');
-    expect(runs.single.arg('--permission-mode'), 'dontAsk');
-    expect(runs.single.arg('--disallowedTools'), isNull, reason: 'everything is on by default');
-    expect(runs.single.arg('--append-system-prompt'), contains('worktree'));
+    expect(api.asked, hasLength(1));
+    final first = api.last;
+    expect(first['model'], 'claude-opus-5-5');
+    expect(first['tools'], [
+      {'type': 'bash_20250124', 'name': 'bash'},
+      {'type': 'text_editor_20250728', 'name': 'str_replace_based_edit_tool'},
+    ]);
+    expect(first['thinking'], {'type': 'adaptive'});
+    expect(first['fallbacks'], 'default');
+    expect(api.asked.last.headers['x-api-key'], 'sk-ant-test-0123456789abcdef');
+    expect(api.asked.last.headers['anthropic-version'], '2026-10-21');
+    expect(api.asked.last.headers['anthropic-beta'], 'compact-2026-01-12,server-side-fallback-2026-07-01');
+    expect(((first['system'] as List).single as Map)['text'], contains('worktree'));
+    expect(api.lastMessages.single['content'], [
+      {'type': 'text', 'text': 'Fix the crash on the TL;DR page and release it'},
+    ]);
     expect(phone.stateOf(task).status, ClaudeTaskStatus.running);
     expect(phone.stateOf(task).runner, 'Matt\'s Mac');
 
-    runs.single.say({'type': 'system', 'subtype': 'init', 'session_id': 'sess-1'});
-    runs.single.say({
-      'type': 'assistant',
-      'message': {
-        'content': [
-          {'type': 'tool_use', 'name': 'Bash', 'input': {'command': 'flutter test test/tldr_dashboard_test.dart'}},
-        ],
-      },
-    });
+    // Claude runs the tests: the shell does, and its answer goes back with the next request.
+    api.reply([('bash', {'command': 'flutter test test/tldr_dashboard_test.dart'})]);
     await _settle();
+    expect(shells.single.commands, ['flutter test test/tldr_dashboard_test.dart']);
     expect(phone.stateOf(task).doing, 'Running flutter test test/tldr_dashboard_test.dart', reason: 'what it is doing now reaches the phone');
+    expect(api.asked, hasLength(2));
+    final messages = api.lastMessages;
+    expect(messages, hasLength(3));
+    expect((messages[1]['content'] as List).first, {'type': 'thinking', 'thinking': '', 'signature': 'sig'}, reason: 'its turn sent back as it came');
+    expect(messages[2]['content'], [
+      {'type': 'tool_result', 'tool_use_id': 'toolu_1_0', 'content': 'All tests passed!'},
+    ]);
 
-    runs.single.finish('Fixed and released 0.13.52.\n\nBranch claude/fix-tldr, merged to main.');
+    api.reply(['Fixed and released 0.13.52.\n\nBranch claude/fix-tldr, merged to main.'], input: 2000, output: 1000);
     await _settle();
     for (final dm in [phone, desk]) {
       expect(dm.threadOf(task).single.text, startsWith('Fixed and released 0.13.52.'));
       expect(dm.threadOf(task).single.by, ClaudeBy.claude);
       expect(dm.stateOf(task).status, ClaudeTaskStatus.done);
-      expect(dm.stateOf(task).session, 'sess-1');
-      expect(dm.stateOf(task).cost, closeTo(0.12, 1e-9));
+      // Opus 5.5: $4 in, $20 out a million: 3,000 in and 1,500 out.
+      expect(dm.stateOf(task).cost, closeTo(0.042, 1e-9));
     }
+    expect(log.kept[task], hasLength(4), reason: 'the conversation is kept here');
   });
 
-  test('Claude asks; the answer in the thread takes the same session up again, with only the new words', () async {
+  test('Claude asks; the answer in the thread carries on the same conversation, with only the new words', () async {
     runner.start();
     final task = phone.write('Release Uplink');
     await _settle();
-    runs.last.finish('The suite has two failures in profile_bubble_test.\nRelease anyway?');
+    api.reply(['The suite has two failures in profile_bubble_test.\nRelease anyway?']);
     await _settle();
     expect(phone.stateOf(task).status, ClaudeTaskStatus.asking);
 
     phone.write('Yes, they are known failures', root: task);
     await _settle();
-    expect(runs, hasLength(2));
-    expect(runs.last.arg('--resume'), 'sess-1');
-    expect(runs.last.prompt, 'Yes, they are known failures');
-    runs.last.finish('Released 0.13.52 on all five platforms.', cost: 1.5);
+    expect(api.asked, hasLength(2));
+    final m = api.lastMessages;
+    expect(m, hasLength(3));
+    expect(m[0]['content'], [
+      {'type': 'text', 'text': 'Release Uplink'},
+    ]);
+    expect(m[2]['content'], [
+      {'type': 'text', 'text': 'Yes, they are known failures'},
+    ]);
+    api.reply(['Released 0.13.52 on all five platforms.']);
     await _settle();
     expect(phone.stateOf(task).status, ClaudeTaskStatus.done);
-    expect(phone.stateOf(task).cost, closeTo(1.62, 1e-9), reason: 'what each turn cost, added up');
     expect(phone.threadOf(task).map((m) => m.by), [ClaudeBy.claude, ClaudeBy.me, ClaudeBy.claude]);
   });
 
@@ -161,62 +198,117 @@ void main() {
     runner.start();
     final a = phone.write('one'), b = phone.write('two'), c = phone.write('three');
     await _settle();
-    expect(runs.map((r) => r.prompt), ['one', 'two']);
+    expect(api.asked.map((x) => ((x.body['messages'] as List).first as Map)['content']), [
+      [
+        {'type': 'text', 'text': 'one'},
+      ],
+      [
+        {'type': 'text', 'text': 'two'},
+      ],
+    ]);
     expect(phone.stateOf(c).status, ClaudeTaskStatus.waiting);
-    runs.first.finish('Done one.');
+    api.asked.first.answer.complete((
+      status: 200,
+      body: jsonEncode({
+        'content': [
+          {'type': 'text', 'text': 'Done one.'},
+        ],
+        'stop_reason': 'end_turn',
+        'usage': {},
+      }),
+    ));
     await _settle();
-    expect(runs.map((r) => r.prompt), ['one', 'two', 'three']);
+    expect(api.asked, hasLength(3));
     expect([a, b, c].map((x) => phone.stateOf(x).status), [ClaudeTaskStatus.done, ClaudeTaskStatus.running, ClaudeTaskStatus.running]);
   });
 
-  test('stopped from the phone: the computer kills it and says so', () async {
+  test('stopped from the phone: the computer stops it and says so; a reply carries on, the stopped call answered', () async {
     runner.start();
     final task = phone.write('a long one');
     await _settle();
     phone.say(phone.stateOf(task).copyWith(status: ClaudeTaskStatus.stopped));
     await _settle();
-    expect(runs.single.killed, isTrue);
+    api.reply([('bash', {'command': 'rm -rf build'})]);
+    await _settle();
+    expect(shells.single.commands, isEmpty, reason: 'nothing more runs once stopped');
     expect(phone.threadOf(task).last.text, 'Stopped.');
     expect(phone.stateOf(task).status, ClaudeTaskStatus.stopped);
+
+    phone.write('Go on, but keep the build folder', root: task);
+    await _settle();
+    final m = api.lastMessages;
+    expect(m.last['content'], [
+      {'type': 'tool_result', 'tool_use_id': 'toolu_1_0', 'content': 'Stopped by the person.', 'is_error': true},
+      {'type': 'text', 'text': 'Go on, but keep the build folder'},
+    ], reason: 'every call answered, the new words in the same turn');
   });
 
-  test('turned off mid-task here: the task waits for a computer again, with its session', () async {
+  test('turned off mid-task here: the task waits for a computer again, its conversation kept', () async {
     runner.start();
     final task = phone.write('long task');
     await _settle();
-    runs.single.say({'type': 'system', 'subtype': 'init', 'session_id': 'sess-9'});
-    await _settle();
     await runner.stop();
+    api.reply([('bash', {'command': 'make'})]);
     await _settle();
-    expect(runs.single.killed, isTrue);
     expect(phone.stateOf(task).status, ClaudeTaskStatus.waiting);
-    expect(phone.stateOf(task).session, 'sess-9');
     expect(phone.threadOf(task), isEmpty, reason: 'nothing said: it is not over');
+    expect(log.kept[task], hasLength(3), reason: 'its call answered as stopped, so the next turn can go on');
   });
 
-  test('what is turned off is refused to Claude Code and said in what it is told', () async {
+  test('what is turned off is refused, command by command, and said in what Claude is told', () async {
     setup = const ClaudeDeskSetup(folder: '/code', push: false, merge: false, release: false);
+    expect(setup.refusal('git push origin main'), contains('pushing'));
+    expect(setup.refusal('cd relay && git -C . push --force'), contains('pushing'));
+    expect(setup.refusal('gh pr merge 12 --squash'), contains('merging'));
+    expect(setup.refusal('node tool/release.mjs --notarize --publish'), contains('releasing'));
+    expect(setup.refusal('gh pr create --fill'), isNull, reason: 'pull requests are still on');
+    expect(setup.refusal('git status && git log --oneline -3'), isNull);
     runner.start();
     phone.write('ship it');
     await _settle();
-    final refused = runs.single.arg('--disallowedTools')!;
-    expect(refused, contains('Bash(git push:*)'));
-    expect(refused, contains('Bash(gh pr merge:*)'));
-    expect(refused, isNot(contains('gh pr create')));
-    expect(runs.single.arg('--append-system-prompt'), contains('You may not push, merge pull requests, release'));
+    expect(((api.last['system'] as List).single as Map)['text'], contains('You may not push, merge pull requests, release'));
+    api.reply([('bash', {'command': 'git push origin claude/ship'})]);
+    await _settle();
+    expect(shells.single.commands, isEmpty);
+    final result = (api.lastMessages.last['content'] as List).single as Map;
+    expect(result['is_error'], isTrue);
+    expect(result['content'], contains('turned off pushing'));
   });
 
-  test('not signed in: said plainly, and a reply tries again', () async {
+  test('no key on this computer: said plainly, and a reply tries again', () async {
+    key = null;
     runner.start();
     final task = phone.write('hello');
     await _settle();
-    runs.single.finish('Not logged in · Please run /login', error: true);
+    expect(api.asked, isEmpty);
+    expect(phone.stateOf(task).status, ClaudeTaskStatus.failed);
+    expect(phone.threadOf(task).single.text, contains('Settings › Claude'));
+    key = 'sk-ant-test-0123456789abcdef';
+    phone.write('added it', root: task);
+    await _settle();
+    expect(api.asked, hasLength(1));
+  });
+
+  test('a key Anthropic refuses: the task fails, saying where to fix it', () async {
+    runner.start();
+    final task = phone.write('hello');
+    await _settle();
+    api.reply(const [], status: 401, raw: '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}');
     await _settle();
     expect(phone.stateOf(task).status, ClaudeTaskStatus.failed);
-    expect(phone.threadOf(task).single.text, contains('sign in with /login'));
-    phone.write('signed in now', root: task);
+    expect(phone.threadOf(task).single.text, contains('refused the API key'));
+  });
+
+  test('a reply that would spend past the limit stops and asks', () async {
+    setup = const ClaudeDeskSetup(folder: '/code', budget: 5);
+    runner.start();
+    final task = phone.write('big job');
     await _settle();
-    expect(runs, hasLength(2));
+    // 300,000 out on Opus: $6.
+    api.reply([('bash', {'command': 'ls'})], output: 300000);
+    await _settle();
+    expect(phone.stateOf(task).status, ClaudeTaskStatus.asking);
+    expect(phone.threadOf(task).single.text, contains('\$5 limit'));
   });
 
   test('a computer with "Run tasks here" off takes nothing', () async {
@@ -224,7 +316,7 @@ void main() {
     runner.start();
     final task = phone.write('anything');
     await _settle();
-    expect(runs, isEmpty);
+    expect(api.asked, isEmpty);
     expect(phone.stateOf(task).status, ClaudeTaskStatus.waiting);
   });
 
@@ -247,15 +339,62 @@ void main() {
     expect(again.tasks.single.id, task);
   });
 
-  test('reading Claude Code\'s lines, and what a tool\'s use is called', () {
-    final turn = ClaudeTurn();
-    expect(ClaudeRunner.read('not json', turn), isNull);
-    expect(ClaudeRunner.read(jsonEncode({'type': 'system', 'session_id': 's'}), turn), isNull);
-    expect(turn.session, 's');
-    expect(ClaudeRunner.doingOf('Edit', {'file_path': '/Users/m/Uplink/lib/ui/tldr.dart'}), 'Editing ui/tldr.dart');
-    expect(ClaudeRunner.doingOf('Grep', {'pattern': 'Qwen'}), 'Searching for Qwen');
+  test('what a tool\'s use is called, whether a reply asks, and what it costs', () {
+    expect(ClaudeAgent.doingOf('str_replace_based_edit_tool', {'command': 'str_replace', 'path': '/Users/m/Uplink/lib/ui/tldr.dart'}), 'Editing ui/tldr.dart');
+    expect(ClaudeAgent.doingOf('str_replace_based_edit_tool', {'command': 'view', 'path': 'lib/main.dart'}), 'Reading lib/main.dart');
+    expect(ClaudeAgent.doingOf('bash', {'command': 'git status\ngit log'}), 'Running git status');
     expect(ClaudeRunner.asks('Done.\n\nShould I merge it?'), isTrue);
     expect(ClaudeRunner.asks('Merged. **Anything else?**'), isTrue);
     expect(ClaudeRunner.asks('Merged and pushed.'), isFalse);
+    expect(ClaudeAgent.costOf('claude-sonnet-5-5', {'input_tokens': 1000000, 'output_tokens': 100000, 'cache_read_input_tokens': 1000000}), closeTo(3.1, 1e-9));
+    expect(ClaudeAgent.modelOf('haiku'), 'claude-haiku-5-5');
   });
+
+  test('the editor works on real files and reaches nothing outside the code folder', () async {
+    final root = await Directory.systemTemp.createTemp('claude-root');
+    addTearDown(() => root.delete(recursive: true));
+    final outside = await Directory.systemTemp.createTemp('claude-outside');
+    addTearDown(() => outside.delete(recursive: true));
+    await Link('${root.path}/sneaky').create(outside.path);
+    final agent = ClaudeAgent(send: api.send, key: 'k', setup: const ClaudeDeskSetup(), root: root.path, shell: FakeClaudeShell((_) async => (code: 0, out: '')));
+    expect(agent.inside('lib/a.dart'), '${root.path}/lib/a.dart');
+    expect(agent.inside('../etc/passwd'), isNull);
+    expect(agent.inside('/etc/passwd'), isNull);
+    expect(agent.inside('sneaky/x'), isNull, reason: 'a link out of the folder');
+
+    final messages = <Map<String, Object?>>[
+      {'role': 'user', 'content': 'go'},
+    ];
+    final done = agent.work(messages, system: 's', stopped: () => false);
+    await _settle();
+    api.reply([
+      ('str_replace_based_edit_tool', {'command': 'create', 'path': 'lib/a.dart', 'file_text': 'one\ntwo\n'}),
+      ('str_replace_based_edit_tool', {'command': 'str_replace', 'path': 'lib/a.dart', 'old_str': 'two', 'new_str': 'deux'}),
+      ('str_replace_based_edit_tool', {'command': 'view', 'path': '/etc/hosts'}),
+    ]);
+    await _settle();
+    expect(await File('${root.path}/lib/a.dart').readAsString(), 'one\ndeux\n');
+    final results = (api.lastMessages.last['content'] as List).cast<Map>();
+    expect(results.map((r) => r['is_error'] == true), [false, false, true], reason: 'all three answered in one turn');
+    api.reply(['Done.']);
+    expect((await done).text, 'Done.');
+  });
+
+  test('the real shell: one kept between commands, a cd holding, exit codes said, stdin closed, a command past its time stopped', () async {
+    final dir = await Directory.systemTemp.createTemp('claude-shell');
+    addTearDown(() => dir.delete(recursive: true));
+    await Directory('${dir.path}/sub').create();
+    final sh = ClaudeShell(dir.path, timeout: const Duration(seconds: 3));
+    addTearDown(sh.close);
+    expect((await sh.run('cd sub && export X=7')).code, 0);
+    final where = await sh.run('pwd; echo \$X');
+    expect(where.out, endsWith('sub\n7'));
+    final bad = await sh.run('echo oops >&2; false');
+    expect(bad.code, 1);
+    expect(bad.out, contains('oops'));
+    expect((await sh.run('read line; echo "got:\$line"')).out, 'got:', reason: 'nothing waits for a keyboard');
+    final slow = await sh.run('sleep 30');
+    expect(slow.code, 124);
+    expect((await sh.run('echo again')).out, 'again', reason: 'a new shell after the slow one');
+  }, skip: Platform.isWindows);
 }

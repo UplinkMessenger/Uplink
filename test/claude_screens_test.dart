@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/claude/claude_agent.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
 import 'package:ghost_messaging/claude/claude_network.dart';
 import 'package:ghost_messaging/claude/claude_runner.dart';
@@ -19,7 +20,7 @@ import 'package:ghost_messaging/ui/settings.dart';
 import 'support/list_harness.dart';
 
 /// The Claude chat's screens (lib/claude/claude_network.dart, lib/ui/claude_settings.dart): its row in Messages only
-/// while the plugin is on, a task's card and thread, Stop, and Settings › Claude. Claude Code is stood in for.
+/// while the plugin is on, a task's card and thread, Stop, and Settings › Claude. Anthropic and the shell are stood in for.
 Future<void> _fonts() async {
   final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
   await loader.load();
@@ -28,27 +29,46 @@ Future<void> _fonts() async {
 void main() {
   setUpAll(_fonts);
   late AppState app;
-  late List<({List<String> args, StreamController<String> lines, Completer<int> done})> runs;
+  late List<({Map<String, Object?> body, Completer<({int status, String body})> answer})> asked;
+  late List<FakeClaudeShell> shells;
+
+  void answer(String text) => asked.last.answer.complete((
+        status: 200,
+        body: jsonEncode({
+          'content': [
+            {'type': 'text', 'text': text},
+          ],
+          'stop_reason': 'end_turn',
+          'usage': {'input_tokens': 50000, 'output_tokens': 10000},
+        }),
+      ));
 
   setUp(() {
     ListPhone(const []).install();
     Inbox.instance = Inbox.of(const []);
     app = AppState();
-    runs = [];
+    asked = [];
+    shells = [];
     ClaudeNetwork.debugReset();
-    ClaudeNetwork.launchForTest = (exe, args, dir) async {
-      final r = (args: args, lines: StreamController<String>(), done: Completer<int>());
-      runs.add(r);
-      return ClaudeProcess(lines: r.lines.stream, done: r.done.future, kill: () {
-        if (!r.done.isCompleted) r.done.complete(-9);
-      });
-    };
-    ClaudeRunner.versionForTest = () async => '2.1.81 (Claude Code)';
+    ClaudeNetwork.forTest = (
+      send: (method, url, headers, body) {
+        final c = Completer<({int status, String body})>();
+        asked.add((body: (jsonDecode(body!) as Map).cast<String, Object?>(), answer: c));
+        return c.future;
+      },
+      log: ClaudeTaskMemory(),
+      shell: (dir) {
+        final s = FakeClaudeShell((c) async => (code: 0, out: 'ok'));
+        shells.add(s);
+        return s;
+      },
+      key: 'sk-ant-test-0123456789abcdefWXYZ',
+    );
     ClaudeNetwork.startApp(app);
   });
   tearDown(() {
     ClaudeNetwork.debugReset();
-    ClaudeNetwork.launchForTest = null;
+    ClaudeNetwork.forTest = null;
     Inbox.instance = null;
   });
 
@@ -82,14 +102,13 @@ void main() {
     await n.send(ClaudeNetwork.chatId, 'Release Uplink');
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
-    expect(runs, hasLength(1), reason: 'this computer takes it up');
+    expect(asked, hasLength(1), reason: 'this computer takes it up, asking Anthropic');
     expect(find.text('Release Uplink'), findsOneWidget);
     expect(find.text('Working'), findsOneWidget, reason: 'the card says where it stands');
     expect(find.text('Stop'), findsOneWidget);
 
-    runs.single.lines.add(jsonEncode({'type': 'result', 'is_error': false, 'result': 'Tests pass. Release 0.13.52 now?', 'session_id': 's1', 'total_cost_usd': 0.4}));
-    await runs.single.lines.close();
-    runs.single.done.complete(0);
+    // 50,000 in and 10,000 out on Opus 5.5: $0.40.
+    answer('Tests pass. Release 0.13.52 now?');
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
     final task = n.dm.tasks.single.id;
@@ -102,13 +121,16 @@ void main() {
     await n.replyInThread(ClaudeNetwork.chatId, task, 'Yes');
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);
-    expect(runs, hasLength(2));
-    expect(runs.last.args, containsAllInOrder(['--resume', 's1']));
+    expect(asked, hasLength(2));
+    expect(asked.last.body['messages'], hasLength(3), reason: 'the same conversation, carried on');
     await tester.tap(find.text('Stop'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
     expect(n.dm.stateOf(task).status, ClaudeTaskStatus.stopped);
-    expect(runs.last.done.isCompleted, isTrue, reason: 'killed');
+    answer('Released.');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+    expect(n.dm.threadOf(task).last.text, 'Stopped.', reason: 'what came after Stop is not taken as its answer');
     expect(tester.takeException(), isNull);
   });
 
@@ -138,6 +160,7 @@ void main() {
     pluginOn(true);
     await pumpScreen(tester, sheet, const SettingsSectionScreen('claude'), app, size: const Size(412, 1600));
     expect(find.text('Run tasks on this computer'), findsOneWidget);
+    expect(find.text('…WXYZ'), findsOneWidget, reason: 'the key kept here, by its end');
     expect(find.text('What Claude may do'.toUpperCase()), findsOneWidget);
     await tester.tap(find.text('Sonnet'));
     await settle(tester);

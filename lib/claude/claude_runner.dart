@@ -1,11 +1,11 @@
 /// The computer's side of the Claude chat (lib/claude/claude_dm.dart): takes the tasks written in it, on any of the
-/// account's devices, and works on each with Claude Code run headless in the folder of the person's code, several at
-/// once, each with a session of its own that a reply in its thread takes up again.
+/// account's devices, and works on each with Claude through the Anthropic API ([ClaudeAgent]) in the folder of the
+/// person's code, several at once, each with its conversation kept here so a reply in its thread carries it on.
 ///
 /// **What it may do** is the person's to say, in Settings › Claude ([ClaudeDeskSetup]): read and edit the code and run
 /// commands there, always; and each of push, open pull requests, merge them and release, a switch each (all on by
-/// default: Matt, 2026-12-09, "Everything you listed"). What is off is refused to Claude Code itself
-/// (--disallowedTools), and said in what it is told.
+/// default: Matt, 2026-12-09, "Everything you listed"). What is off is refused here, command by command
+/// ([ClaudeDeskSetup.refusal]), and said in what Claude is told.
 ///
 /// **Many at once.** Each task works in a git worktree of its own for each repository it changes (it is told so), so
 /// two tasks in one repository never write over each other; at most [ClaudeDeskSetup.most] run at a time, and the rest
@@ -19,8 +19,10 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../desktop/store.dart' show DeskStore;
 import '../l10n/words.dart';
 import '../platform_info.dart';
+import 'claude_agent.dart';
 import 'claude_dm.dart';
 
 /// What this computer is set to do for the Claude chat: kept here alone (Settings › Claude).
@@ -35,11 +37,11 @@ class ClaudeDeskSetup {
   /// folder, where none is chosen ([folderOr]).
   final String folder;
 
-  /// Claude Code's model: opus, sonnet or haiku.
+  /// The model: opus, sonnet or haiku (Claude Opus 5.5, Sonnet 5.5, Haiku 5.5: [ClaudeAgent.modelOf]).
   final String model;
   static const models = ['opus', 'sonnet', 'haiku'];
 
-  /// The most one turn of a task may spend, in US dollars (claude --max-budget-usd).
+  /// The most one turn of a task may spend, in US dollars, counted from Anthropic's usage ([ClaudeAgent.costOf]).
   final double budget;
   static const budgets = [5.0, 10.0, 20.0, 50.0, 100.0];
 
@@ -85,39 +87,88 @@ class ClaudeDeskSetup {
     );
   }
 
-  /// Claude Code's tools: everything, less what is off.
-  List<String> get refused => [
-        if (!push) ...['Bash(git push:*)', 'Bash(gh repo sync:*)'],
-        if (!prs) 'Bash(gh pr create:*)',
-        if (!merge) ...['Bash(gh pr merge:*)', 'Bash(gh api:*/merge*)'],
-      ];
-
-  static const tools = ['Read', 'Edit', 'Write', 'MultiEdit', 'Glob', 'Grep', 'Bash', 'WebFetch', 'WebSearch', 'Task', 'TodoWrite', 'NotebookEdit'];
+  /// Why [command] may not run here, where Settings › Claude turned off what it does; null where it may. Told to
+  /// Claude as the tool's answer, so it says what is ready instead.
+  String? refusal(String command) {
+    final c = command.replaceAll(RegExp(r'\s+'), ' ');
+    String no(String what) => 'Refused: the person turned off $what in Settings › Claude on this computer. Do not try another way; tell them what is ready and how they can do it themselves.';
+    if (!push && (RegExp(r'\bgit\b[^;&|]*\bpush\b').hasMatch(c) || RegExp(r'\bgh repo sync\b').hasMatch(c))) return no('pushing');
+    if (!prs && RegExp(r'\bgh pr create\b|\bhub pull-request\b').hasMatch(c)) return no('opening pull requests');
+    if (!merge && RegExp(r'\bgh pr merge\b|\bgh api\b[^;&|]*/merge\b').hasMatch(c)) return no('merging pull requests');
+    if (!release && RegExp(r'\bgh release (create|upload|edit)\b|\brelease[\w-]*\.(mjs|js|sh|py|ts)\b|\b(npm|pnpm|yarn) publish\b|\b(flutter|dart) pub publish\b|\bcargo publish\b').hasMatch(c)) {
+      return no('releasing');
+    }
+    return null;
+  }
 }
 
-/// One run of Claude Code, as [ClaudeRunner] starts it: its lines of stream-json as they come, and its end.
-class ClaudeProcess {
-  ClaudeProcess({required this.lines, required this.done, required this.kill});
-  final Stream<String> lines;
-  final Future<int> done;
-  final void Function() kill;
+/// Where each task's conversation is kept on this computer, so a reply carries it on.
+abstract class ClaudeTaskLog {
+  Future<List<Map<String, Object?>>?> read(String task);
+  Future<void> write(String task, List<Map<String, Object?>> messages);
 }
 
-typedef ClaudeLaunch = Future<ClaudeProcess> Function(String exe, List<String> args, String dir);
+/// A file a task, in the app's own folder.
+class ClaudeTaskFiles implements ClaudeTaskLog {
+  ClaudeTaskFiles([Directory? dir]) : dir = dir ?? Directory('${DeskStore.defaultDir().path}/claude-tasks');
+  final Directory dir;
 
-/// What Claude Code said in one run, read off its stream ([ClaudeRunner.read]).
-class ClaudeTurn {
-  String session = '';
-  String result = '';
-  bool error = false;
-  double cost = 0;
-  String lastText = '';
+  File _file(String task) => File('${dir.path}/${task.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}.json');
+
+  @override
+  Future<List<Map<String, Object?>>?> read(String task) async {
+    try {
+      final j = jsonDecode(await _file(task).readAsString());
+      if (j is List) return [for (final m in j) if (m is Map) m.cast<String, Object?>()];
+    } catch (_) {}
+    return null;
+  }
+
+  @override
+  Future<void> write(String task, List<Map<String, Object?>> messages) async {
+    await dir.create(recursive: true);
+    final f = _file(task);
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode(messages));
+    await tmp.rename(f.path);
+  }
+}
+
+/// Kept in memory: a test's.
+class ClaudeTaskMemory implements ClaudeTaskLog {
+  final Map<String, List<Map<String, Object?>>> kept = {};
+  @override
+  Future<List<Map<String, Object?>>?> read(String task) async => kept[task] == null ? null : jsonDecode(jsonEncode(kept[task])).cast<Map<String, Object?>>() as List<Map<String, Object?>>;
+  @override
+  Future<void> write(String task, List<Map<String, Object?>> messages) async => kept[task] = (jsonDecode(jsonEncode(messages)) as List).cast<Map<String, Object?>>();
+}
+
+/// A task at work here: how to stop it.
+class _Work {
+  _Work(this.shell);
+  final ClaudeShell shell;
+  bool stopped = false;
+  void kill() {
+    stopped = true;
+    unawaited(shell.close());
+  }
 }
 
 /// Takes the chat's tasks on this computer.
 class ClaudeRunner extends ChangeNotifier {
-  ClaudeRunner(this.dm, {required this.device, required this.setup, ClaudeLaunch? launch, String? home, this.claimWait = const Duration(milliseconds: 1500)})
-      : _launch = launch ?? _start,
+  ClaudeRunner(
+    this.dm, {
+    required this.device,
+    required this.setup,
+    required this.key,
+    ClaudeApiSend? send,
+    ClaudeTaskLog? log,
+    ClaudeShell Function(String dir)? shellFor,
+    String? home,
+    this.claimWait = const Duration(milliseconds: 1500),
+  })  : _send = send ?? ClaudeAgent.http,
+        _log = log ?? ClaudeTaskFiles(),
+        _shellFor = shellFor ?? ClaudeShell.new,
         _home = home ?? PlatformInfo.environment['HOME'] ?? '/';
 
   final ClaudeDm dm;
@@ -127,13 +178,19 @@ class ClaudeRunner extends ChangeNotifier {
 
   /// What Settings › Claude says, read each time a task starts.
   final ClaudeDeskSetup Function() setup;
-  final ClaudeLaunch _launch;
+
+  /// The Anthropic API key kept on this computer; null where there is none.
+  final Future<String?> Function() key;
+
+  final ClaudeApiSend _send;
+  final ClaudeTaskLog _log;
+  final ClaudeShell Function(String dir) _shellFor;
   final String _home;
 
   /// How long a computer waits before it takes a task, at most (a random part of it), so two of them don't both.
   final Duration claimWait;
 
-  final Map<String, ClaudeProcess> _running = {};
+  final Map<String, _Work> _running = {};
   final Set<String> _claiming = {};
 
   /// Claimed here and not over yet: counted against [ClaudeDeskSetup.most] from the claim until the run ends.
@@ -144,6 +201,7 @@ class ClaudeRunner extends ChangeNotifier {
   void notifyListeners() {
     if (!_disposed) super.notifyListeners();
   }
+
   final _rng = math.Random();
   bool _on = false;
 
@@ -160,8 +218,8 @@ class ClaudeRunner extends ChangeNotifier {
   Future<void> stop() async {
     _on = false;
     dm.removeListener(_look);
-    for (final p in _running.values) {
-      p.kill();
+    for (final w in _running.values) {
+      w.kill();
     }
   }
 
@@ -182,7 +240,7 @@ class ClaudeRunner extends ChangeNotifier {
   /// Takes up tasks that wait, as many as there is room for.
   void _look() {
     if (!_on || !setup().runHere) return;
-    // "stop" written in a task's thread stops it.
+    // "stop" written in a task's thread, or Stop on any device, stops it.
     for (final t in dm.tasks) {
       final s = dm.stateOf(t.id);
       if (_running.containsKey(t.id) && s.status == ClaudeTaskStatus.stopped) _running[t.id]?.kill();
@@ -228,151 +286,117 @@ class ClaudeRunner extends ChangeNotifier {
     return thread.sublist(lastClaude + 1).where((m) => m.by == ClaudeBy.me).map((m) => m.text).join('\n\n');
   }
 
+  /// The thread so far in words, for a computer that takes up a task another one began (its conversation is there).
+  String _story(String task) {
+    final t = dm.message(task)!;
+    final thread = dm.threadOf(task);
+    final lastClaude = thread.lastIndexWhere((m) => m.by == ClaudeBy.claude);
+    final before = thread.sublist(0, lastClaude + 1);
+    return [
+      'This task was begun on another of the person\'s computers; its work there may be in a branch or worktree you can find. The thread so far:',
+      'The person: ${t.text}',
+      for (final m in before) '${m.by == ClaudeBy.me ? 'The person' : 'You'}: ${m.text}',
+      '',
+      'Now the person says:',
+    ].join('\n\n');
+  }
+
+  /// [words] added to [messages] as the person's newest: with an answer for every tool call left without one (a task
+  /// stopped mid-way), and into the last message where it is already theirs, so turns still alternate.
+  static void addWords(List<Map<String, Object?>> messages, String words) {
+    final text = {'type': 'text', 'text': words};
+    if (messages.isEmpty) {
+      messages.add({'role': 'user', 'content': [text]});
+      return;
+    }
+    final last = messages.last;
+    if (last['role'] == 'assistant') {
+      final content = last['content'] is List ? last['content'] as List : const [];
+      messages.add({
+        'role': 'user',
+        'content': [
+          for (final b in content)
+            if (b is Map && b['type'] == 'tool_use') {'type': 'tool_result', 'tool_use_id': b['id'], 'content': 'Stopped before it ran.', 'is_error': true},
+          text,
+        ],
+      });
+      return;
+    }
+    final c = last['content'];
+    last['content'] = [
+      if (c is String) {'type': 'text', 'text': c} else if (c is List) ...c,
+      text,
+    ];
+  }
+
   Future<void> _run(String task) async {
     final s = setup();
-    final state = dm.stateOf(task);
     final dir = s.folderOr(_home);
-    final args = [
-      '-p', _ask(task),
-      if (state.session.isNotEmpty) ...['--resume', state.session],
-      '--output-format', 'stream-json',
-      '--verbose',
-      '--model', s.model,
-      '--max-budget-usd', s.budget.toStringAsFixed(2),
-      '--permission-mode', 'dontAsk',
-      '--allowedTools', ClaudeDeskSetup.tools.join(' '),
-      if (s.refused.isNotEmpty) ...['--disallowedTools', s.refused.join(' ')],
-      '--append-system-prompt', systemFor(s, dir, task),
-    ];
-    ClaudeProcess p;
+    String? k;
     try {
-      // The binary is looked for only by the real launch: a test's stands in for it whole.
-      p = await _launch(identical(_launch, _start) ? await _exe() : 'claude', args, dir);
-    } catch (e) {
-      dm.write('I couldn\'t start Claude Code on this computer: {error}'.tf({'error': '$e'}), root: task, by: ClaudeBy.claude);
+      k = await key();
+    } catch (_) {}
+    if (k == null || k.trim().isEmpty) {
+      dm.write('There\'s no Anthropic API key on this computer. Add one in Settings › Claude, then reply here to try again.'.t, root: task, by: ClaudeBy.claude);
       dm.say(dm.stateOf(task).copyWith(status: ClaudeTaskStatus.failed, doing: ''));
       return;
     }
-    _running[task] = p;
+    final messages = await _log.read(task) ?? <Map<String, Object?>>[];
+    final ask = _ask(task);
+    final began = dm.threadOf(task).any((m) => m.by == ClaudeBy.claude);
+    addWords(messages, messages.isEmpty && began ? '${_story(task)}\n\n$ask' : ask);
+    final shell = _shellFor(dir);
+    final work = _Work(shell);
+    _running[task] = work;
     notifyListeners();
-    final turn = ClaudeTurn();
+    final agent = ClaudeAgent(send: _send, key: k.trim(), setup: s, root: dir, shell: shell);
     var lastSaid = 0;
-    final sub = p.lines.listen((line) {
-      final doing = read(line, turn);
-      if (doing == null) return;
-      // What it is doing now, to the devices that are there: at most every few seconds.
-      final now = DateTime.now().millisecondsSinceEpoch;
-      if (now - lastSaid < 2500) return;
-      lastSaid = now;
-      final st = dm.stateOf(task);
-      if (st.status == ClaudeTaskStatus.running) dm.say(st.copyWith(doing: doing, session: turn.session.isEmpty ? null : turn.session), live: true);
-    });
-    final code = await p.done;
-    await sub.cancel();
+    ClaudeOutcome out;
+    try {
+      out = await agent.work(
+        messages,
+        system: systemFor(s, dir, task),
+        stopped: () => work.stopped || !_on,
+        doing: (doing) {
+          // What it is doing now, to the devices that are there: at most every few seconds.
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (now - lastSaid < 2500) return;
+          lastSaid = now;
+          final st = dm.stateOf(task);
+          if (st.status == ClaudeTaskStatus.running) dm.say(st.copyWith(doing: doing), live: true);
+        },
+        saved: () => unawaited(_log.write(task, messages)),
+      );
+    } catch (e) {
+      out = ClaudeOutcome(text: 'Something went wrong on this computer: {error}. Reply to try again.'.tf({'error': '$e'}), cost: 0, error: true);
+    }
+    await shell.close();
+    await _log.write(task, messages);
     _running.remove(task);
     notifyListeners();
 
     final now = dm.stateOf(task);
-    final cost = now.cost + turn.cost;
-    final session = turn.session.isEmpty ? now.session : turn.session;
+    final cost = now.cost + out.cost;
     if (!_on && now.status == ClaudeTaskStatus.running) {
-      // The app closing, or this computer told to run nothing: the task waits for a computer again, its session kept,
-      // so it carries on where it was.
-      if (!_disposed) dm.say(now.copyWith(status: ClaudeTaskStatus.waiting, session: session, cost: cost, doing: ''));
+      // The app closing, or this computer told to run nothing: the task waits for a computer again, its conversation
+      // kept here, so it carries on where it was.
+      if (!_disposed) dm.say(now.copyWith(status: ClaudeTaskStatus.waiting, cost: cost, doing: ''));
       return;
     }
-    if (now.status == ClaudeTaskStatus.stopped) {
+    if (now.status == ClaudeTaskStatus.stopped || work.stopped) {
       dm.write('Stopped.'.t, root: task, by: ClaudeBy.claude);
-      dm.say(now.copyWith(session: session, cost: cost, doing: ''));
+      dm.say(now.copyWith(status: ClaudeTaskStatus.stopped, cost: cost, doing: ''));
       return;
     }
-    final words = turn.result.isNotEmpty ? turn.result : turn.lastText;
-    if (notSignedIn(words)) {
-      dm.write('Claude Code isn\'t signed in on this computer. Open a terminal there, run claude, sign in with /login, then reply here to try again.'.t, root: task, by: ClaudeBy.claude);
-      dm.say(now.copyWith(status: ClaudeTaskStatus.failed, session: session, doing: ''));
-      return;
-    }
-    if (words.trim().isEmpty) {
-      dm.write(code == 0 ? 'Done.'.t : 'Claude Code stopped without saying why (exit code {code}). Reply to try again.'.tf({'code': '$code'}), root: task, by: ClaudeBy.claude);
-    } else {
-      dm.write(words.trim(), root: task, by: ClaudeBy.claude);
-    }
-    final status = turn.error || (code != 0 && words.trim().isEmpty)
+    final words = out.text.trim();
+    dm.write(words.isEmpty ? 'Done.'.t : words, root: task, by: ClaudeBy.claude);
+    final status = out.error || out.refused
         ? ClaudeTaskStatus.failed
-        : asks(words)
+        : out.overBudget || asks(words)
             ? ClaudeTaskStatus.asking
             : ClaudeTaskStatus.done;
-    dm.say(now.copyWith(status: status, session: session, cost: cost, doing: ''));
+    dm.say(now.copyWith(status: status, cost: cost, doing: ''));
   }
-
-  /// Reads one line of Claude Code's stream-json into [turn]: what it is doing now, in a few words, where the line
-  /// says (a tool begun, words written); null otherwise.
-  @visibleForTesting
-  static String? read(String line, ClaudeTurn turn) {
-    Object? j;
-    try {
-      j = jsonDecode(line);
-    } catch (_) {
-      return null;
-    }
-    if (j is! Map) return null;
-    if (j['session_id'] is String && turn.session.isEmpty) turn.session = j['session_id'] as String;
-    switch (j['type']) {
-      case 'result':
-        turn.result = j['result'] is String ? j['result'] as String : '';
-        turn.error = j['is_error'] == true;
-        if (j['total_cost_usd'] is num) turn.cost = (j['total_cost_usd'] as num).toDouble();
-        if (j['session_id'] is String) turn.session = j['session_id'] as String;
-        return null;
-      case 'assistant':
-        final content = (j['message'] is Map ? (j['message'] as Map)['content'] : null);
-        if (content is! List) return null;
-        String? doing;
-        for (final c in content) {
-          if (c is! Map) continue;
-          if (c['type'] == 'text' && c['text'] is String && (c['text'] as String).trim().isNotEmpty) {
-            turn.lastText = (c['text'] as String).trim();
-            doing ??= 'Thinking';
-          } else if (c['type'] == 'tool_use') {
-            doing = doingOf('${c['name']}', c['input'] is Map ? (c['input'] as Map).cast<String, Object?>() : const {});
-          }
-        }
-        return doing;
-    }
-    return null;
-  }
-
-  /// A tool's use in a few words: "Running flutter test", "Editing lib/tldr.dart".
-  @visibleForTesting
-  static String doingOf(String tool, Map<String, Object?> input) {
-    String short(Object? s, [int most = 60]) {
-      final t = '${s ?? ''}'.split('\n').first.trim();
-      return t.length > most ? '${t.substring(0, most - 1)}…' : t;
-    }
-
-    String file(Object? p) {
-      final s = '${p ?? ''}';
-      final parts = s.split('/').where((x) => x.isNotEmpty).toList();
-      return parts.length <= 2 ? s : parts.sublist(parts.length - 2).join('/');
-    }
-
-    return switch (tool) {
-      'Bash' => 'Running ${short(input['command'])}',
-      'Edit' || 'MultiEdit' => 'Editing ${file(input['file_path'])}',
-      'Write' => 'Writing ${file(input['file_path'])}',
-      'Read' => 'Reading ${file(input['file_path'])}',
-      'Grep' => 'Searching for ${short(input['pattern'], 40)}',
-      'Glob' => 'Looking for ${short(input['pattern'], 40)}',
-      'WebFetch' => 'Reading ${short(input['url'], 50)}',
-      'WebSearch' => 'Searching the web for ${short(input['query'], 40)}',
-      'Task' => 'Working on ${short(input['description'], 50)}',
-      'TodoWrite' => 'Planning',
-      _ => 'Using $tool',
-    };
-  }
-
-  /// Whether Claude Code's words say it is not signed in.
-  static bool notSignedIn(String words) => words.contains('Not logged in') || words.contains('Please run /login') || words.contains('Invalid API key');
 
   /// Whether a turn ended asking the person something: its last line is a question.
   static bool asks(String words) {
@@ -382,7 +406,7 @@ class ClaudeRunner extends ChangeNotifier {
     return last.endsWith('?');
   }
 
-  /// What Claude Code is told besides the person's words.
+  /// What Claude is told besides the person's words.
   @visibleForTesting
   static String systemFor(ClaudeDeskSetup s, String dir, String task) {
     final may = [
@@ -399,58 +423,14 @@ class ClaudeRunner extends ChangeNotifier {
       if (!s.release) 'release',
     ];
     return [
-      'You are working for the person through the Claude chat in their Uplink app, often from their phone. They cannot see your tool calls or this computer\'s screen: only what you write as your final reply reaches them.',
-      'Your working folder is $dir, where their repositories are. Clone a repository into it (git clone or gh repo clone) when one asked for is not there.',
+      'You are Claude, working for the person through the Claude chat in their Uplink app, often from their phone. You work on their computer with two tools: a bash shell (kept between commands, started in their code folder, with their own PATH, git and gh signed in as they are) and a file editor. They cannot see your tool calls or this computer\'s screen: only what you write as your final reply reaches them.',
+      'Their code folder is $dir, where their repositories are; the editor reaches only files inside it. Clone a repository into it (git clone or gh repo clone) when one asked for is not there.',
+      'Commands get no keyboard: use flags that never wait for input (--yes, -y, --no-edit, GIT_EDITOR=true), and run long builds or test suites with their own output kept short (tail, grep) so the result fits.',
       'Several tasks may run at once. Before changing a repository, make a git worktree of your own for this task (branch claude/${task.substring(0, math.min(8, task.length))}-<short name>, under the repository\'s .claude/worktrees/) and work there, never in the shared checkout\'s files; when the work is meant for the main branch, land it as that repository\'s own instructions say.',
-      'Follow each repository\'s own instructions (CLAUDE.md, AGENTS.md, its docs on releasing) as you would in a terminal session.',
-      'You may ${may.join(', ')}.${mayNot.isEmpty ? '' : ' You may not ${mayNot.join(', ')}: the person turned that off in Settings › Claude; say what is ready and how they can do it.'}',
+      'Follow each repository\'s own instructions (CLAUDE.md, AGENTS.md, its docs on releasing): read them before you change anything there.',
+      'You may ${may.join(', ')}.${mayNot.isEmpty ? '' : ' You may not ${mayNot.join(', ')}: the person turned that off in Settings › Claude, and such commands are refused; say what is ready and how they can do it.'}',
       'When you need a decision or information only the person has, stop and ask one clear question as the last line of your reply; they answer in this thread and you carry on from there. Ask before anything hard to undo that they did not clearly ask for.',
       'End every reply with a short plain summary: what you did, the branches, commits and pull requests (with their links), and what is left. Keep it brief; it is read on a phone.',
     ].join('\n');
-  }
-
-  static String? _claude;
-  static Future<String> _exe() async {
-    if (_claude != null) return _claude!;
-    final home = PlatformInfo.environment['HOME'] ?? '';
-    for (final p in ['/opt/homebrew/bin/claude', '/usr/local/bin/claude', '$home/.local/bin/claude', '$home/.claude/local/claude', '$home/.npm-global/bin/claude']) {
-      if (await File(p).exists()) return _claude = p;
-    }
-    return _claude = 'claude';
-  }
-
-  /// What [version] answers in a test, where nothing is run.
-  @visibleForTesting
-  static Future<String?> Function()? versionForTest;
-
-  /// Whether Claude Code is on this computer, and its version ("2.1.81 (Claude Code)"); null where it isn't.
-  static Future<String?> version() async {
-    if (versionForTest != null) return versionForTest!();
-    try {
-      final r = await Process.run(await _exe(), ['--version'], environment: {'PATH': await _shellPath()}).timeout(const Duration(seconds: 15));
-      return r.exitCode == 0 ? '${r.stdout}'.trim() : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static String? _path;
-  static Future<String> _shellPath() async {
-    if (_path != null) return _path!;
-    try {
-      final shell = PlatformInfo.environment['SHELL'] ?? '/bin/zsh';
-      final r = await Process.run(shell, ['-lic', 'printf "__PATH__%s" "\$PATH"']).timeout(const Duration(seconds: 10));
-      final out = '${r.stdout}';
-      final at = out.lastIndexOf('__PATH__');
-      if (at >= 0) return _path = out.substring(at + 8).trim();
-    } catch (_) {}
-    return _path = '/opt/homebrew/bin:/usr/local/bin:${PlatformInfo.environment['PATH'] ?? '/usr/bin:/bin'}';
-  }
-
-  static Future<ClaudeProcess> _start(String exe, List<String> args, String dir) async {
-    final p = await Process.start(exe, args, workingDirectory: dir, environment: {'PATH': await _shellPath()});
-    unawaited(p.stdin.close());
-    unawaited(p.stderr.drain<void>());
-    return ClaudeProcess(lines: p.stdout.transform(utf8.decoder).transform(const LineSplitter()), done: p.exitCode, kill: () => p.kill());
   }
 }

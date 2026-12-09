@@ -95,7 +95,7 @@ class ClaudePlugin extends GhostPlugin {
 
   @override
   List<String> get adds => const [
-        'A Claude chat in Messages: each message a task, worked on in its own thread by Claude Code on your computer',
+        'A Claude chat in Messages: each message a task, worked on in its own thread by Claude on your computer, through the Anthropic API',
         'Settings › Claude: your code\'s folder, what Claude may do, how many tasks at once',
         '@Claude in the mention list of a circle\'s chats',
         'Answers in the chat, as replies to the question',
@@ -104,7 +104,7 @@ class ClaudePlugin extends GhostPlugin {
 
   @override
   List<PluginReach> get reaches => const [
-        PluginReach(Lucide.laptop, 'Your code, on your computer', 'Claude Code runs on a computer of yours with it on, in the folder Settings › Claude names: it reads, changes, commits, pushes and releases there as you allow. Your other devices only send it words.'),
+        PluginReach(Lucide.laptop, 'Your code, on your computer', 'A computer of yours with your Anthropic API key asks Anthropic and runs Claude\'s commands there, in the folder Settings › Claude names: it reads, changes, commits, pushes and releases as you allow. Your other devices only send it words.'),
         PluginReach(Lucide.globe, 'Anthropic\'s servers, from one admin\'s device', 'A question and the chat before it go from the device that answers for the circle to api.anthropic.com. The relay sees none of it.'),
         PluginReach(Lucide.fileText, 'The circle\'s Notion, where it has Notion on', 'Claude reads what the circle\'s Notion integration was shared, and files requests on the feedback board its admins name.'),
         PluginReach(Lucide.keyRound, 'An Anthropic API key, on that device alone', 'Kept in that device\'s keychain, never in the circle\'s page: the circle\'s members never hold it.'),

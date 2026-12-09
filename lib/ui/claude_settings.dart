@@ -10,19 +10,24 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
+import '../circles/claude.dart' show ClaudeError, ClaudeHost;
 import '../claude/claude_dm.dart';
 import '../claude/claude_network.dart';
 import '../claude/claude_runner.dart';
+import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
+import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../platform_info.dart';
 import 'files_space/folder_sync_entry.dart' show pickSyncFolder;
+import 'common.dart';
 import 'settings.dart';
 
 Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
@@ -57,17 +62,18 @@ class ClaudeSettingsPane extends StatefulWidget {
 }
 
 class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
-  /// Claude Code's version here, once asked; '' while asking; null where it isn't installed.
-  String? _version = '';
+  /// The end of the Anthropic API key kept here, once read; '' while reading; null where there is none.
+  String? _key = '';
 
   @override
   void initState() {
     super.initState();
-    if (ClaudeNetwork.canRun) {
-      unawaited(ClaudeRunner.version().then((v) {
-        if (mounted) setState(() => _version = v);
-      }));
-    }
+    if (ClaudeNetwork.canRun) unawaited(_readKey());
+  }
+
+  Future<void> _readKey() async {
+    final k = await ClaudeNetwork.readKey();
+    if (mounted) setState(() => _key = k == null ? null : ClaudeHost.endOf(k));
   }
 
   @override
@@ -86,14 +92,19 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
       if (ClaudeNetwork.canRun) ...[
         PaneSection(
           title: 'On this computer'.t,
-          footer: Text(_version == null
-              ? 'Claude Code isn\'t installed here. Install it from claude.com/code, run claude in a terminal and sign in with /login. Tasks written on any of your devices then run here.'.t
-              : 'Each message you write in the Claude chat is a task. Claude Code works on it here, in your code folder, in a git worktree of its own, so several tasks run at once. Reply in a task\'s thread to answer Claude or carry the task on.'.t),
+          footer: Text(_key == null
+              ? 'Claude works through the Anthropic API, paid for with your own key. Make one at console.anthropic.com › API keys and add it above; tasks written on any of your devices then run here.'.t
+              : 'Each message you write in the Claude chat is a task. Claude works on it here, through the Anthropic API, in your code folder, in a git worktree of its own, so several tasks run at once. Reply in a task\'s thread to answer Claude or carry the task on.'.t),
           children: [
             SettingRow(
-              icon: _icon(Lucide.terminal),
-              label: 'Claude Code'.t,
-              value: Text(_version == '' ? 'Looking…'.t : _version ?? 'Not installed'.t, style: TextStyle(color: t.color('app-ink-3'))),
+              key: const ValueKey('claude-api-key'),
+              icon: _icon(Lucide.keyRound),
+              label: 'Anthropic API key'.t,
+              value: Text(_key == '' ? '…' : _key == null ? 'Add'.t : '…$_key', style: TextStyle(color: t.color(_key == null ? 'app-ink' : 'app-ink-3'))),
+              onPress: () async {
+                await push<void>(context, (_) => const ClaudeDeskKeyScreen());
+                await _readKey();
+              },
             ),
             SettingRow(
               key: const ValueKey('claude-run-here'),
@@ -165,7 +176,7 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
       ] else
         PaneSection(
           title: 'Where tasks run'.t,
-          footer: Text('Tasks run on a computer of yours with Uplink and Claude Code on it, with Settings › Claude › Run tasks on this computer on. Write them here; the answers come back to every device.'.t),
+          footer: Text('Tasks run on a computer of yours with Uplink open, an Anthropic API key added in its Settings › Claude, and Run tasks on this computer on. Write them here; the answers come back to every device.'.t),
           children: [
             SettingRow(
               icon: _icon(Lucide.laptop),
@@ -203,3 +214,131 @@ String claudeStatusWords(ClaudeTaskStatus s) => switch (s) {
       ClaudeTaskStatus.failed => 'Failed'.t,
       ClaudeTaskStatus.stopped => 'Stopped'.t,
     };
+
+/// The page the computer's Anthropic API key is given on (Matt, 2026-12-09: "Is there a spot to enter your anthropic
+/// API key?"). Anthropic is asked whether the key is good before it is kept, in this computer's keychain.
+class ClaudeDeskKeyScreen extends StatefulWidget {
+  const ClaudeDeskKeyScreen({super.key});
+
+  @override
+  State<ClaudeDeskKeyScreen> createState() => _ClaudeDeskKeyScreenState();
+}
+
+class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
+  final _key = TextEditingController();
+  bool _busy = false;
+  String? _problem;
+  String? _kept;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(ClaudeNetwork.readKey().then((k) {
+      if (mounted) setState(() => _kept = k == null ? null : ClaudeHost.endOf(k));
+    }));
+  }
+
+  @override
+  void dispose() {
+    _key.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final key = _key.text.trim();
+    if (_busy || key.isEmpty) return;
+    if (!ClaudeHost.looksLikeKey(key)) {
+      setState(() => _problem = 'That doesn\'t look like an Anthropic API key. One starts with sk-ant-; copy it from console.anthropic.com › API keys.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    String? why;
+    try {
+      await ClaudeNetwork.instance.keepKey(key);
+    } on ClaudeError catch (e) {
+      why = e.words;
+    } catch (_) {
+      why = 'The key couldn\'t be kept in this computer\'s keychain.'.t;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _problem = why;
+    });
+    if (why != null) return;
+    _key.clear();
+    toast(context, 'Claude works from this computer with this key.'.t);
+    Navigator.of(context).maybePop();
+  }
+
+  Future<void> _forget() async {
+    await ClaudeNetwork.instance.keepKey('');
+    if (mounted) setState(() => _kept = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final pad = EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom);
+    return GhostPage(
+      title: 'Anthropic API key',
+      body: SettingsPaneScope(
+        finder: SettingsFinder(),
+        child: ListView(padding: pad, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: [
+          SettingsCallout(
+            icon: _icon(Lucide.info),
+            child: Text('The key stays on this computer, in its keychain. Every task Claude works on here is paid for with it, so give it a spending limit in Anthropic\'s console.'.t),
+          ),
+          SizedBox(height: t.space(4)),
+          PaneSection(
+            title: 'The key',
+            description: const Tr('At console.anthropic.com, open API keys, make a key for Uplink, and copy it.'),
+            children: [
+              SettingRowBox(
+                child: GlacierInput(
+                  key: const ValueKey('claude-desk-key-field'),
+                  controller: _key,
+                  type: GlacierInputType.password,
+                  placeholder: 'sk-ant-…'.t,
+                  ariaLabel: 'Anthropic API key',
+                  autoCorrect: false,
+                  autoCapitalize: TextCapitalization.none,
+                  size: GlacierFieldSize.md,
+                  onChange: (_) => setState(() {}),
+                  onSubmitted: (_) => _save(),
+                ),
+              ),
+              SettingRow(
+                key: const ValueKey('claude-desk-key-save'),
+                icon: _icon(Lucide.check),
+                label: _busy ? 'Asking Anthropic…'.t : 'Keep this key'.t,
+                disabled: _busy || _key.text.trim().isEmpty,
+                onPress: _save,
+              ),
+            ],
+          ),
+          if (_kept != null)
+            PaneSection(children: [
+              SettingRow(
+                key: const ValueKey('claude-desk-key-forget'),
+                icon: _icon(Lucide.trash2),
+                label: 'Forget the key ending {end}'.tf({'end': _kept!}),
+                onPress: _forget,
+              ),
+            ]),
+          if (_problem != null)
+            Padding(
+              padding: EdgeInsets.only(top: t.space(3)),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(padding: EdgeInsetsDirectional.only(end: t.space(2), top: 2), child: AppIcon(Lucide.triangleAlert, size: 16, color: t.danger)),
+                Expanded(child: Text(_problem!, key: const ValueKey('claude-desk-key-problem'), style: pageText(t, t.fontSize('sm'), color: t.danger, height: 1.4))),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+}

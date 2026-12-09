@@ -14,7 +14,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../app_state.dart';
-import '../circles/claude.dart' show ClaudePlugin;
+import '../circles/claude.dart' show ClaudeHost, ClaudePlugin;
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../l10n/words.dart';
@@ -25,6 +25,7 @@ import '../net/packet.dart' show Envelope;
 import '../platform_info.dart';
 import '../plugins/registry.dart';
 import '../sms.dart';
+import 'claude_agent.dart';
 import 'claude_dm.dart';
 import 'claude_runner.dart';
 
@@ -173,7 +174,16 @@ class ClaudeNetwork extends InboxNetwork {
     final app = _app;
     final want = app != null && canRun && on(app) && setup.runHere;
     if (want && runner == null) {
-      runner = ClaudeRunner(dm, device: HubCarrier.device.isNotEmpty ? HubCarrier.device : PlatformInfo.localHostname, setup: () => setup, launch: launchForTest)..start();
+      final t = forTest;
+      runner = ClaudeRunner(
+        dm,
+        device: HubCarrier.device.isNotEmpty ? HubCarrier.device : PlatformInfo.localHostname,
+        setup: () => setup,
+        key: readKey,
+        send: t?.send,
+        log: t?.log,
+        shellFor: t?.shell,
+      )..start();
       notifyListeners();
     } else if (!want && runner != null) {
       unawaited(runner!.stop());
@@ -182,9 +192,34 @@ class ClaudeNetwork extends InboxNetwork {
     }
   }
 
-  /// What starts Claude Code, in a test: nothing real is run.
+  /// What a test stands in with: Anthropic, the kept conversations and the shell; nothing real is asked or run.
   @visibleForTesting
-  static ClaudeLaunch? launchForTest;
+  static ({ClaudeApiSend send, ClaudeTaskLog log, ClaudeShell Function(String dir) shell, String? key})? forTest;
+
+  /// The name the Anthropic API key is kept under in this computer's keychain (with the circles' Claude keys).
+  static const keyName = 'claude_key_desk';
+
+  /// The Anthropic API key kept on this computer; the environment's ANTHROPIC_API_KEY where none is; null where
+  /// neither is.
+  static Future<String?> readKey() async {
+    final t = forTest;
+    if (t != null) return t.key;
+    String? k;
+    try {
+      k = await ClaudeHost.instance.secrets.read(keyName);
+    } catch (_) {}
+    if (k != null && k.trim().isNotEmpty) return k.trim();
+    final env = PlatformInfo.environment['ANTHROPIC_API_KEY'];
+    return env == null || env.trim().isEmpty ? null : env.trim();
+  }
+
+  /// Keeps [key] on this computer, once Anthropic has said it is good (throws [ClaudeError] where not); '' forgets it.
+  Future<void> keepKey(String key) async {
+    final k = key.trim();
+    if (k.isNotEmpty) await ClaudeHost.instance.check(k);
+    await ClaudeHost.instance.secrets.write(keyName, k);
+    notifyListeners();
+  }
 
   /// Forgets the app's chat, for the next test.
   @visibleForTesting
