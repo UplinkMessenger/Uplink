@@ -2954,5 +2954,16 @@
   "web084176": "Niemand gevonden",
   "wee1bb502": "Nog in geen enkel kanaal. Bekijk ze om er een te volgen.",
   "wf05decf1": "Lokale tijd",
-  "wf8f2b670": "Lid"
+  "wf8f2b670": "Lid",
+  "w1bb507af": "Het model is verkeerd gedownload",
+  "w232c300b": "Kan het model niet downloaden",
+  "w2d93ddda": "Samenvattingen en antwoorden op dit apparaat · {name}, {size}",
+  "w3e2e42c5": "Samenvatten op dit apparaat · {done} van {of}",
+  "w3fc80a5e": "Antwoord: {words}",
+  "w44cf7ad4": "Model op het apparaat",
+  "w4eb08664": "{name} · {where}",
+  "w710e801c": "Model voor het apparaat downloaden · {got} van {all}",
+  "wb898b14b": "{got} van {all}",
+  "wcf85abc5": "Meerdere ongelezen berichten achter elkaar, of één lang bericht, worden in de lijst in één regel samengevat, gemarkeerd met een sprankel, en TL;DR stelt antwoorden voor. Ze worden op dit apparaat gemaakt door Qwen, het model op het apparaat hieronder; er wordt niets verstuurd.",
+  "wd3336837": "Model op het apparaat starten…"
 }
