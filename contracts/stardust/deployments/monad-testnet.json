@@ -105,6 +105,21 @@
     }
   },
   "circlePass": {
+    "address": "0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05",
+    "deployed": "2026-12-09",
+    "block": 86770520,
+    "tx": "0x3fd8791e5b88075db50baa75018d0f5337a0de19115c6fb83b613abfb0b75507",
+    "token": "0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab",
+    "owner": "0xe988F13E2819251e7D45a15454f6666a3CDee815",
+    "treasury": "0xe988F13E2819251e7D45a15454f6666a3CDee815",
+    "feeBps": 500,
+    "noticeDays": 7,
+    "domainSeparator": "0x1c21c4ad91f2b7b6bcc0261c5cbc64aa6b16ce1349bbd9db48f66cf9e7598c47",
+    "gas": 2464017,
+    "reviewed": "2026-12-09, docs/paid_circles.md Review",
+    "why": "Stardust v2 (Matt: \"deploy it\"): the first CirclePass took v1's token"
+  },
+  "circlePassV1": {
     "address": "0xA42dd249d9744c80C6354B27045BBae2b0662Cb5",
     "deployed": "2026-12-09",
     "block": 86751123,
