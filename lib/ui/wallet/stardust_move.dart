@@ -21,6 +21,7 @@ import '../../art/lucide_more.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
+import '../../me/me.dart' show Me;
 import '../../stardust/stardust_bridge_api.dart';
 import '../../stardust/stardust_chain.dart';
 import '../../stardust/stardust_voucher.dart';
@@ -295,7 +296,15 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
             final side = math.max(t.space(4), (box.maxWidth - 640) / 2);
             return ListView(
               padding: EdgeInsetsDirectional.fromSTEB(side, t.space(3), side, t.space(8) + MediaQuery.paddingOf(context).bottom),
-              children: [if (wallet.own == null || WalletAsset.stardust == null) const SizedBox.shrink() else ..._body(t)],
+              children: [
+                // Stardust v2: the chain is the only ledger, and Stardust is in the wallet already. Nothing to move.
+                if (Me.instance.chain != null)
+                  PaneSection(children: [SettingRow(key: const ValueKey('stardust-move-chain-only'), icon: AppIcon(LucideMore.wallet, size: 18), label: 'Your Stardust is in your wallet already.')])
+                else if (wallet.own == null || WalletAsset.stardust == null)
+                  const SizedBox.shrink()
+                else
+                  ..._body(t),
+              ],
             );
           },
         ),

@@ -27,6 +27,7 @@ import '../platform_info.dart';
 import '../sms.dart' show Sms;
 import '../stardust/stardust_bridge_api.dart';
 import '../stardust/stardust_chain.dart';
+import '../stardust/stardust_v2.dart' show StardustV2;
 import '../store_build.dart';
 import '../wallet/wallet.dart';
 import 'common.dart';
@@ -131,7 +132,7 @@ class _StardustGuideState extends State<StardustGuide> {
   }
 
   String? get _address => _wallet.own?.address;
-  bool get _linked => _standing?.wallet != null && _address != null && _standing!.wallet == _address!.toLowerCase();
+  bool get _linked => _v2 ? Me.instance.chain!.linkedTo(_address) : _standing?.wallet != null && _address != null && _standing!.wallet == _address!.toLowerCase();
 
   Future<void> _link() async {
     final own = _wallet.own;
@@ -217,6 +218,10 @@ class _StardustGuideState extends State<StardustGuide> {
     ];
   }
 
+  /// Whether the chain is the only ledger at the relay (Stardust v2), and the chain with its contracts.
+  bool get _v2 => Me.instance.chain != null;
+  StardustChain get _chain => StardustV2.instance.onChain;
+
   void _openUrl(String url) => unawaited((widget.openUrl ?? Sms.instance.openLink)(url));
 
   List<Widget> _walletTab(Tokens t) {
@@ -232,8 +237,13 @@ class _StardustGuideState extends State<StardustGuide> {
     return [
       _step(t, 1, 'You already have a wallet'.t, 'Uplink made one from your account, on Monad\'s test network. Nothing to install, no extra words to keep.'.t),
       _step(t, 2, 'Link it'.t, _said ?? linkWords, key: const ValueKey('guide-step-link')),
-      _step(t, 3, 'Wait for it to unlock'.t, 'Your welcome gift and Stardust you earn can be withdrawn once your account and phone number are 30 days old. Stardust from friends stays in the app.'.t),
-      _step(t, 4, 'Withdraw'.t, 'On the wallet page, choose Withdraw Stardust and approve the claim. It costs a little MON, the test coin, which the wallet page shows how to get.'.t),
+      // Stardust v2, where the chain is the only ledger: what is earned goes to the wallet by itself.
+      if (_v2)
+        _step(t, 3, 'It goes straight to your wallet'.t, 'Stardust you earn is sent to your linked wallet once it unlocks. Uplink pays the network\'s fee, and spending it costs no MON.'.t, key: const ValueKey('guide-step-v2'))
+      else ...[
+        _step(t, 3, 'Wait for it to unlock'.t, 'Your welcome gift and Stardust you earn can be withdrawn once your account and phone number are 30 days old. Stardust from friends stays in the app.'.t),
+        _step(t, 4, 'Withdraw'.t, 'On the wallet page, choose Withdraw Stardust and approve the claim. It costs a little MON, the test coin, which the wallet page shows how to get.'.t),
+      ],
       SizedBox(height: t.space(1)),
       if (address != null && _walletRead && !_linked) ...[
         _button(t, _busy ? 'Working…'.t : 'Link my Uplink wallet'.t, Lucide.link, _busy ? null : () => unawaited(_link()), key: const ValueKey('guide-link')),
@@ -241,20 +251,21 @@ class _StardustGuideState extends State<StardustGuide> {
       ],
       _button(
         t,
-        _linked ? 'Withdraw Stardust'.t : 'Open my wallet'.t,
+        _linked && !_v2 ? 'Withdraw Stardust'.t : 'Open my wallet'.t,
         LucideMore.wallet,
-        () => widget.open(_linked ? const StardustMoveScreen(deposit: false) : WalletScreen(wallet: _wallet)),
+        () => widget.open(_linked && !_v2 ? const StardustMoveScreen(deposit: false) : WalletScreen(wallet: _wallet)),
         key: const ValueKey('guide-open-wallet'),
         strong: address == null || _linked,
       ),
-      // Stardust on the chain, for anyone to look at: the token's page, and this wallet's own Stardust transfers.
-      if (StardustChain.monadTestnet.tokenPage case final page?) ...[
+      // Stardust on the chain, for anyone to look at: the token's page, and this wallet's own Stardust transfers (v2's
+      // token where the chain is the only ledger).
+      if (_chain.tokenPage case final page?) ...[
         SizedBox(height: t.space(2)),
-        _button(t, 'View Stardust on {explorer}'.tf({'explorer': StardustChain.monadTestnet.explorerName}), Lucide.externalLink, () => _openUrl(page), key: const ValueKey('guide-view-token'), strong: false),
+        _button(t, 'View Stardust on {explorer}'.tf({'explorer': _chain.explorerName}), Lucide.externalLink, () => _openUrl(page), key: const ValueKey('guide-view-token'), strong: false),
       ],
-      if (address != null && StardustChain.monadTestnet.holdingsPage(address) != null) ...[
+      if (address != null && _chain.holdingsPage(address) != null) ...[
         SizedBox(height: t.space(2)),
-        _button(t, 'View my Stardust transactions'.t, Lucide.externalLink, () => _openUrl(StardustChain.monadTestnet.holdingsPage(address)!), key: const ValueKey('guide-view-mine'), strong: false),
+        _button(t, 'View my Stardust transactions'.t, Lucide.externalLink, () => _openUrl(_chain.holdingsPage(address)!), key: const ValueKey('guide-view-mine'), strong: false),
       ],
     ];
   }
