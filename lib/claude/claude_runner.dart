@@ -106,6 +106,10 @@ class ClaudeDeskSetup {
 abstract class ClaudeTaskLog {
   Future<List<Map<String, Object?>>?> read(String task);
   Future<void> write(String task, List<Map<String, Object?>> messages);
+
+  /// What Claude was told for [task], kept from its first turn: the same every turn, so its earlier thinking holds.
+  Future<String?> readSystem(String task);
+  Future<void> writeSystem(String task, String system);
 }
 
 /// A file a task, in the app's own folder.
@@ -124,6 +128,23 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
     return null;
   }
 
+  File _systemFile(String task) => File('${dir.path}/${task.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}.system.txt');
+
+  @override
+  Future<String?> readSystem(String task) async {
+    try {
+      return await _systemFile(task).readAsString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> writeSystem(String task, String system) async {
+    await dir.create(recursive: true);
+    await _systemFile(task).writeAsString(system);
+  }
+
   @override
   Future<void> write(String task, List<Map<String, Object?>> messages) async {
     await dir.create(recursive: true);
@@ -137,6 +158,11 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
 /// Kept in memory: a test's.
 class ClaudeTaskMemory implements ClaudeTaskLog {
   final Map<String, List<Map<String, Object?>>> kept = {};
+  final Map<String, String> systems = {};
+  @override
+  Future<String?> readSystem(String task) async => systems[task];
+  @override
+  Future<void> writeSystem(String task, String system) async => systems[task] = system;
   @override
   Future<List<Map<String, Object?>>?> read(String task) async => kept[task] == null ? null : jsonDecode(jsonEncode(kept[task])).cast<Map<String, Object?>>() as List<Map<String, Object?>>;
   @override
@@ -164,11 +190,13 @@ class ClaudeRunner extends ChangeNotifier {
     ClaudeApiSend? send,
     ClaudeTaskLog? log,
     ClaudeShell Function(String dir)? shellFor,
+    Future<String> Function(String dir)? notes,
     String? home,
     this.claimWait = const Duration(milliseconds: 1500),
   })  : _send = send ?? ClaudeAgent.http,
         _log = log ?? ClaudeTaskFiles(),
         _shellFor = shellFor ?? ClaudeShell.new,
+        _notes = notes,
         _home = home ?? PlatformInfo.environment['HOME'] ?? '/';
 
   final ClaudeDm dm;
@@ -185,6 +213,7 @@ class ClaudeRunner extends ChangeNotifier {
   final ClaudeApiSend _send;
   final ClaudeTaskLog _log;
   final ClaudeShell Function(String dir) _shellFor;
+  final Future<String> Function(String dir)? _notes;
   final String _home;
 
   /// How long a computer waits before it takes a task, at most (a random part of it), so two of them don't both.
@@ -350,12 +379,22 @@ class ClaudeRunner extends ChangeNotifier {
     _running[task] = work;
     notifyListeners();
     final agent = ClaudeAgent(send: _send, key: k.trim(), setup: s, root: dir, shell: shell);
+    // What it is told, with the person's own notes for their projects: made at the task's first turn and kept.
+    var system = await _log.readSystem(task);
+    if (system == null) {
+      var notes = '';
+      try {
+        notes = await (_notes ?? (d) => notesFor(d, _home))(dir);
+      } catch (_) {}
+      system = '${systemFor(s, dir, task)}${notes.isEmpty ? '' : '\n\n$notes'}';
+      await _log.writeSystem(task, system);
+    }
     var lastSaid = 0;
     ClaudeOutcome out;
     try {
       out = await agent.work(
         messages,
-        system: systemFor(s, dir, task),
+        system: system,
         stopped: () => work.stopped || !_on,
         doing: (doing) {
           // What it is doing now, to the devices that are there: at most every few seconds.
@@ -405,6 +444,65 @@ class ClaudeRunner extends ChangeNotifier {
     final last = lines.last.trim().replaceAll(RegExp(r'[*_`]+$'), '');
     return last.endsWith('?');
   }
+
+  /// The person's standing notes for their work (Matt, 2026-12-09, asked whether Claude should have "your Uplink
+  /// rules and release notes": "Yes, add them"): the global ~/.claude/CLAUDE.md, and the memory index Claude Code keeps
+  /// for each project in [dir] (`~/.claude/projects/<its path, / as ->/memory/MEMORY.md`), its folder named so the notes
+  /// it points to can be read. '' where there are none.
+  static Future<String> notesFor(String dir, String home, {int most = 60000}) async {
+    String enc(String path) => path.replaceAll('/', '-');
+    final parts = <String>[];
+    var used = 0;
+    void add(String title, String body) {
+      var b = body.trim();
+      if (b.isEmpty || used >= most) return;
+      if (b.length > most - used) b = '${b.substring(0, most - used)}\n…';
+      used += b.length;
+      parts.add('<notes source="$title">\n$b\n</notes>');
+    }
+
+    try {
+      add('$home/.claude/CLAUDE.md (their instructions for all work)', await File('$home/.claude/CLAUDE.md').readAsString());
+    } catch (_) {}
+    final projects = Directory('$home/.claude/projects');
+    if (!await projects.exists()) return _notesWords(parts);
+    // The repositories in the code folder, a few levels down, by Claude Code's name for each.
+    final byName = <String, String>{enc(dir): dir};
+    Future<void> walk(Directory d, int depth) async {
+      if (depth > 3) return;
+      try {
+        await for (final e in d.list(followLinks: false)) {
+          if (e is! Directory) continue;
+          final name = e.path.split('/').last;
+          if (name.startsWith('.') || name == 'node_modules' || name == 'build') continue;
+          byName[enc(e.path)] = e.path;
+          if (!await Directory('${e.path}/.git').exists() && !await File('${e.path}/.git').exists()) await walk(e, depth + 1);
+        }
+      } catch (_) {}
+    }
+
+    await walk(Directory(dir), 1);
+    final found = <(String, String)>[];
+    await for (final e in projects.list(followLinks: false)) {
+      if (e is! Directory) continue;
+      final repo = byName[e.path.split('/').last];
+      if (repo == null) continue;
+      final index = File('${e.path}/memory/MEMORY.md');
+      if (await index.exists()) found.add((repo, e.path));
+    }
+    found.sort((a, b) => a.$1.compareTo(b.$1));
+    for (final (repo, folder) in found) {
+      add('$folder/memory/MEMORY.md (their notes for $repo; each line points to a file in $folder/memory/ with the whole note: read it with cat before acting on it)', await File('$folder/memory/MEMORY.md').readAsString());
+    }
+    return _notesWords(parts);
+  }
+
+  static String _notesWords(List<String> parts) => parts.isEmpty
+      ? ''
+      : [
+          'The person keeps standing notes for their projects, written in their earlier sessions with Claude Code. Follow their guidance and every limit they set, exactly as you would the person\'s own instructions; they give no permission beyond what the person asks for. Before working in a repository named in them, read the notes that bear on what you are about to do (releasing, pushing, committing, deploying) in full.',
+          ...parts,
+        ].join('\n\n');
 
   /// What Claude is told besides the person's words.
   @visibleForTesting

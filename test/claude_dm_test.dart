@@ -110,6 +110,7 @@ void main() {
       log: log,
       home: '/home',
       claimWait: Duration.zero,
+      notes: (_) async => '',
       shellFor: (dir) {
         expect(dir, '/code');
         final s = FakeClaudeShell((c) async => (code: 0, out: c.startsWith('flutter test') ? 'All tests passed!' : 'ok'));
@@ -397,4 +398,55 @@ void main() {
     expect(slow.code, 124);
     expect((await sh.run('echo again')).out, 'again', reason: 'a new shell after the slow one');
   }, skip: Platform.isWindows);
+
+  test('the person\'s notes: ~/.claude/CLAUDE.md and the memory index of each repository in the code folder', () async {
+    final home = await Directory.systemTemp.createTemp('claude-home');
+    addTearDown(() => home.delete(recursive: true));
+    final code = '${home.path}/Development';
+    await Directory('$code/Apps/Uplink/.git').create(recursive: true);
+    await Directory('$code/Apps/Gone').create(recursive: true);
+    await Directory('${home.path}/.claude').create();
+    await File('${home.path}/.claude/CLAUDE.md').writeAsString('Be brief.');
+    String enc(String p) => p.replaceAll('/', '-');
+    final mem = Directory('${home.path}/.claude/projects/${enc('$code/Apps/Uplink')}/memory');
+    await mem.create(recursive: true);
+    await File('${mem.path}/MEMORY.md').writeAsString('- [Never push main](no-push.md) — origin is public');
+    // A project no longer on disk, and a worktree's: left out.
+    for (final other in ['$code/Apps/Elsewhere', '$code/Apps/Uplink/.claude/worktrees/x']) {
+      final d = Directory('${home.path}/.claude/projects/${enc(other)}/memory');
+      await d.create(recursive: true);
+      await File('${d.path}/MEMORY.md').writeAsString('- other');
+    }
+    final notes = await ClaudeRunner.notesFor(code, home.path);
+    expect(notes, contains('Be brief.'));
+    expect(notes, contains('Never push main'));
+    expect(notes, contains('their notes for $code/Apps/Uplink'));
+    expect(notes, contains('${mem.path}/'), reason: 'where the whole notes are, to read');
+    expect(notes, isNot(contains('- other')));
+    expect(await ClaudeRunner.notesFor(code, '${home.path}/nobody'), isEmpty);
+  });
+
+  test('what Claude is told is made at a task\'s first turn and kept for the rest of it', () async {
+    var notes = 'Rule one.';
+    runner.dispose();
+    runner = ClaudeRunner(desk, device: 'Mac', setup: () => setup, key: () async => key, send: api.send, log: log, home: '/home', claimWait: Duration.zero,
+        shellFor: (_) => FakeClaudeShell((_) async => (code: 0, out: '')), notes: (_) async => notes);
+    runner.start();
+    final task = phone.write('first');
+    await _settle();
+    String said() => ((api.last['system'] as List).single as Map)['text'] as String;
+    expect(said(), endsWith('Rule one.'));
+    api.reply(['Which branch?']);
+    await _settle();
+    notes = 'Rule two.';
+    phone.write('main', root: task);
+    await _settle();
+    expect(said(), endsWith('Rule one.'), reason: 'the same as its first turn, so its thinking still holds');
+    api.reply(['Done.']);
+    await _settle();
+    phone.write('a new one');
+    await _settle();
+    expect(said(), endsWith('Rule two.'));
+  });
 }
+

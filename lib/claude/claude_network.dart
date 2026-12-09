@@ -183,6 +183,7 @@ class ClaudeNetwork extends InboxNetwork {
         send: t?.send,
         log: t?.log,
         shellFor: t?.shell,
+        notes: t == null ? null : (_) async => '',
       )..start();
       notifyListeners();
     } else if (!want && runner != null) {
