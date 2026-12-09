@@ -3143,5 +3143,6 @@
   "we1db4702": "Consultando a Anthropic…",
   "wf1f48a43": "Guardar esta clave",
   "wf23af435": "Claude trabaja desde este ordenador con esta clave.",
-  "wf655f7db": "Las tareas se ejecutan en un ordenador tuyo con Uplink abierto, una clave de la API de Anthropic añadida en sus Ajustes › Claude y Ejecutar tareas en este ordenador activado. Escríbelas aquí; las respuestas llegan a todos tus dispositivos."
+  "wf655f7db": "Las tareas se ejecutan en un ordenador tuyo con Uplink abierto, una clave de la API de Anthropic añadida en sus Ajustes › Claude y Ejecutar tareas en este ordenador activado. Escríbelas aquí; las respuestas llegan a todos tus dispositivos.",
+  "we18e39b1": "Aquí no hay canales que puedas leer."
 }

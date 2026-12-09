@@ -3143,5 +3143,6 @@
   "we1db4702": "Frage Anthropic…",
   "wf1f48a43": "Diesen Schlüssel behalten",
   "wf23af435": "Claude arbeitet mit diesem Schlüssel von diesem Computer aus.",
-  "wf655f7db": "Aufgaben laufen auf einem deiner Computer, auf dem Uplink geöffnet ist, in dessen Einstellungen › Claude ein Anthropic-API-Schlüssel hinzugefügt wurde und Aufgaben auf diesem Computer ausführen an ist. Schreib sie hier; die Antworten kommen auf jedem Gerät an."
+  "wf655f7db": "Aufgaben laufen auf einem deiner Computer, auf dem Uplink geöffnet ist, in dessen Einstellungen › Claude ein Anthropic-API-Schlüssel hinzugefügt wurde und Aufgaben auf diesem Computer ausführen an ist. Schreib sie hier; die Antworten kommen auf jedem Gerät an.",
+  "we18e39b1": "Hier gibt es keine Kanäle, die du lesen kannst."
 }
