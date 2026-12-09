@@ -2983,5 +2983,11 @@
   "w710e801c": "Model voor het apparaat downloaden · {got} van {all}",
   "wb898b14b": "{got} van {all}",
   "wcf85abc5": "Meerdere ongelezen berichten achter elkaar, of één lang bericht, worden in de lijst in één regel samengevat, gemarkeerd met een sprankel, en TL;DR stelt antwoorden voor. Ze worden op dit apparaat gemaakt door Qwen, het model op het apparaat hieronder; er wordt niets verstuurd.",
-  "wd3336837": "Model op het apparaat starten…"
+  "wd3336837": "Model op het apparaat starten…",
+  "w58ed3035": "Uitnodigingscode van een vriend",
+  "we6810f65": "Optioneel. Als een vriend je heeft uitgenodigd, bedankt zijn of haar code hem of haar met Sterrenstof.",
+  "wcc660a30": "De code van je vriend wordt toegevoegd…",
+  "w3ed2ef20": "De code van je vriend is binnen.",
+  "w2df36bf0": "De code van je vriend kon nu niet worden verstuurd.",
+  "w66fce0fc": "Je kunt hem in je eerste week invoeren op de pagina Vrienden uitnodigen."
 }

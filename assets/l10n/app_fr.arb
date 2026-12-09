@@ -2983,5 +2983,11 @@
   "w710e801c": "Téléchargement du modèle sur l'appareil · {got} sur {all}",
   "wb898b14b": "{got} sur {all}",
   "wcf85abc5": "Plusieurs messages non lus à la suite, ou un seul long, sont résumés en une ligne dans la liste, marquée d'une étincelle, et TL;DR suggère des réponses. Ils sont faits sur cet appareil par Qwen, le modèle sur l'appareil ci-dessous ; rien n'est envoyé nulle part.",
-  "wd3336837": "Démarrage du modèle sur l'appareil…"
+  "wd3336837": "Démarrage du modèle sur l'appareil…",
+  "w58ed3035": "Code d'invitation d'un ami",
+  "we6810f65": "Facultatif. Si un ami vous a invité, son code le remercie avec de la Poussière d'étoiles.",
+  "wcc660a30": "Ajout du code de votre ami…",
+  "w3ed2ef20": "Le code de votre ami est bien pris en compte.",
+  "w2df36bf0": "Le code de votre ami n'a pas pu être envoyé pour le moment.",
+  "w66fce0fc": "Vous pouvez le saisir sur la page Inviter des amis pendant votre première semaine."
 }

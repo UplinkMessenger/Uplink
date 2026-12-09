@@ -2983,5 +2983,11 @@
   "w710e801c": "Baixando o modelo no dispositivo · {got} de {all}",
   "wb898b14b": "{got} de {all}",
   "wcf85abc5": "Várias mensagens não lidas seguidas, ou uma longa, são resumidas em uma linha na lista, marcada com um brilho, e o TL;DR sugere respostas. Elas são feitas neste dispositivo pelo Qwen, o modelo no dispositivo abaixo; nada é enviado a lugar nenhum.",
-  "wd3336837": "Iniciando o modelo no dispositivo…"
+  "wd3336837": "Iniciando o modelo no dispositivo…",
+  "w58ed3035": "Código de convite do amigo",
+  "we6810f65": "Opcional. Se um amigo convidou você, o código dele agradece a ele com Poeira estelar.",
+  "wcc660a30": "Adicionando o código do seu amigo…",
+  "w3ed2ef20": "O código do seu amigo foi inserido.",
+  "w2df36bf0": "Não foi possível enviar o código do seu amigo agora.",
+  "w66fce0fc": "Você pode inseri-lo na página Convidar amigos na sua primeira semana."
 }

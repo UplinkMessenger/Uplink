@@ -2983,5 +2983,11 @@
   "w710e801c": "Descargando el modelo para el dispositivo · {got} de {all}",
   "wb898b14b": "{got} de {all}",
   "wcf85abc5": "Varios mensajes sin leer seguidos, o uno largo, se resumen en una línea de la lista, marcada con un destello, y TL;DR sugiere respuestas. Los hace en este dispositivo Qwen, el modelo en el dispositivo de abajo; no se envía nada a ningún sitio.",
-  "wd3336837": "Iniciando el modelo en el dispositivo…"
+  "wd3336837": "Iniciando el modelo en el dispositivo…",
+  "w58ed3035": "Código de invitación de un amigo",
+  "we6810f65": "Opcional. Si un amigo te invitó, su código le da las gracias con Polvo de estrellas.",
+  "wcc660a30": "Añadiendo el código de tu amigo…",
+  "w3ed2ef20": "El código de tu amigo ya está dentro.",
+  "w2df36bf0": "No se pudo enviar el código de tu amigo en este momento.",
+  "w66fce0fc": "Puedes introducirlo en la página Invitar amigos durante tu primera semana."
 }
