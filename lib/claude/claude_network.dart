@@ -2,7 +2,8 @@
 /// Claude plugin is on, with its tasks as threads, drawn by lib/ui/inbox_ui.dart as every network's chat is, with the
 /// composer every chat has.
 ///
-/// - **A task** is a message written in the chat itself; Claude's words about it are in its thread, as replies.
+/// - **A task** is a message written in the chat itself; Claude's words about it are in its thread, as replies: its word
+///   on how it is going as it works, then its answer. Only answers count as unread.
 /// - **Where it stands** is a card on the task's own message: waiting, running (and what it is doing now), waiting for
 ///   your answer, done, failed or stopped, with what it has cost, and Stop while it runs ([stopLink]).
 /// - **Stop** is that card's button, or "stop" written in the task's thread.
@@ -267,7 +268,7 @@ class ClaudeNetwork extends InboxNetwork {
   List<InboxChat> get chats {
     final all = dm.messages;
     final last = all.lastOrNull;
-    final unread = all.where((m) => m.by == ClaudeBy.claude && m.at > _readAt).length;
+    final unread = all.where((m) => m.by == ClaudeBy.claude && !m.progress && m.at > _readAt).length;
     final asking = dm.askingTasks.length, open = dm.openTasks.length;
     final snippet = asking > 0
         ? (asking == 1 ? 'Waiting for your answer'.t : 'Waiting for your answers: {n}'.tf({'n': '$asking'}))
