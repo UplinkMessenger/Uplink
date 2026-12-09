@@ -91,6 +91,13 @@ class OwnWallet {
   /// gives it back.
   String signText(String text) => hexOf(AccountCrypto.sign(_live, utf8.encode(text)));
 
+  /// An EIP-712 [digest] signed as it is, with no personal-sign prefix: "0x" and 65 bytes, r, the low s, v 27 or 28.
+  /// Only for a Stardust v2 Spend or Transfer the app has checked first (lib/stardust/stardust_typed.dart).
+  String signDigest(List<int> digest) {
+    if (digest.length != 32) throw ArgumentError.value(digest.length, 'digest', 'not 32 bytes');
+    return hexOf(AccountCrypto.signHash(_live, digest));
+  }
+
   /// Works out sending [value] of [asset] to [to] on Monad: the nonce, the fee, the gas, and whether the wallet holds
   /// enough. Throws a [WalletError] where it can't go, an [RpcError] where Monad couldn't be asked.
   Future<OwnSendQuote> quote(ChainRpc rpc, WalletAsset asset, {required String to, required BigInt value}) async {

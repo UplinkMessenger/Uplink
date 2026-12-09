@@ -79,6 +79,18 @@ class StardustChain {
   /// Monad's main network (chain 143), the Wallet plugin's [WalletChain.monad]: after an audit of the contracts.
   static const monad = StardustChain._(id: 143, name: 'Monad', rpc: [], explorer: 'https://monadscan.com', explorerName: 'Monadscan', wallet: WalletChain.monad, token: null, bridge: null);
 
+  /// [base] with the contracts the relay names (Stardust v2, deployed apart from v1's: lib/stardust/stardust_typed.dart).
+  factory StardustChain.withContracts(StardustChain base, {required String token, String? bridge}) => StardustChain._(
+    id: base.id,
+    name: base.name,
+    rpc: base._rpc,
+    explorer: base.explorer,
+    explorerName: base.explorerName,
+    wallet: base.wallet,
+    token: EthAddress.tidy(token) ?? token,
+    bridge: bridge == null ? null : (EthAddress.tidy(bridge) ?? bridge),
+  );
+
   /// Every chain Stardust may be on, the testnet first.
   static const all = [monadTestnet, monad];
 
