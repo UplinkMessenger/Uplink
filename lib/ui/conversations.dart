@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
 import '../keys.dart';
 import '../message_format.dart';
@@ -30,6 +31,8 @@ import '../art/lucide_more.dart';
 import '../plugins/registry.dart' show AppStore, PluginSection;
 import '../plugins/ui.dart' show FilterButton, MarkAllRead, PluginRow;
 import '../reactions.dart';
+import '../notes/notes_doc.dart';
+import '../notes_to_self.dart';
 import '../sms.dart';
 import '../summaries.dart';
 import 'account_screens.dart' show ShowWordsScreen, wordsLater;
@@ -1980,9 +1983,37 @@ class _RcsNotice extends StatelessWidget {
 
 /// One conversation in the list: its face, its name, its last words and when. The Mac's list (lib/desktop) draws its
 /// rows with it too.
+/// What Notes' row says to a screen reader for its preview (which says nothing itself): the note's first words with
+/// their Markdown marks off, a heading's hashes, a list's bullets and boxes, a quote's bar, emphasis.
+String notePreviewWords(String note, {int most = 200}) {
+  final lead = RegExp(r'^\s*(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)+');
+  final words = [
+    for (final line in note.split('\n'))
+      if (line.replaceFirst(lead, '').trim() case final w when w.isNotEmpty && !w.startsWith('```') && !RegExp(r'^[-|: ]+$').hasMatch(w)) MessageFormat.plain(w),
+  ].join(' ').replaceAll(RegExp(r'\s+'), ' ');
+  return words.length <= most ? words : '${words.substring(0, most).trimRight()}…';
+}
+
 class ConversationRow extends StatelessWidget {
-  const ConversationRow({super.key, required this.conversation, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false, this.summary, this.badge, this.unreadCount, this.live, this.face, this.timed = true, this.mentioned = false});
+  const ConversationRow({super.key, required this.conversation, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false, this.summary, this.badge, this.unreadCount, this.live, this.face, this.timed = true, this.mentioned = false, this.notes});
   final Conversation conversation;
+
+  /// The note Notes to self opens on, for its row's preview: [NotesDoc.instance] where the note is kept here
+  /// ([NotesDoc.ready]) and null is given; a test hands its own.
+  final NotesDoc? notes;
+
+  /// Notes' row draws the note itself, a few lines of it as Markdown, as Ghost.md's note card does (its NotePeek:
+  /// MarkdownView in packages/uplink_notes; Matt, 2026-12-09: "show a markdown preview on the notes pill, it can be a
+  /// bit larger like the ghost notes preview"). Null for any other row, and for Notes while the note isn't kept here
+  /// (a computer that follows its phone), which still shows its last words.
+  NotesDoc? get _note {
+    final c = conversation;
+    if (c.people.length != 1 || !isNotes(c.people.first.address)) return null;
+    return notes ?? (NotesDoc.ready ? NotesDoc.instance : null);
+  }
+
+  /// How many of the note's lines its preview may be tall: Ghost.md's dense card's (its own default is 6.2).
+  static const double notePeekLines = 4.2;
 
   /// Its face at a size, in place of the people's: a circle's own (the Circles tab draws its circles as conversations,
   /// so they get the same card, line, time and unread dot, Dial-Up's transcript line among them).
@@ -2119,39 +2150,23 @@ class ConversationRow extends StatelessWidget {
                           Text(listWhen(c.date), style: pageText(t, t.fontSize('xs'), weight: unread ? 'semibold' : 'regular', color: t.color(unread ? 'app-ink' : 'app-ink-3'))),
                       ]),
                       SizedBox(height: t.lenOf('0.15rem')),
-                      Row(children: [
-                        if (c.error) ...[AppIcon(Lucide.circleAlert, size: 14, color: t.danger), SizedBox(width: t.space(1))],
-                        Expanded(
-                          child: Text.rich(
-                            c.draft != null && c.draft!.trim().isNotEmpty
-                                ? TextSpan(children: [
-                                    TextSpan(text: 'Draft: ', style: TextStyle(color: t.danger, fontWeight: t.weight('medium'))),
-                                    TextSpan(text: c.draft!.replaceAll('\n', ' ')),
-                                  ])
-                                : summary != null && !c.error
-                                    // A summary, as Apple marks one: the model's mark, then its line.
-                                    ? TextSpan(children: [
-                                        WidgetSpan(
-                                          alignment: PlaceholderAlignment.middle,
-                                          child: Padding(
-                                            padding: EdgeInsetsDirectional.only(end: t.space(1)),
-                                            child: Semantics(label: 'Summary', child: AppIcon(Lucide.sparkles, size: 13, strokeWidth: 2.2, wash: false, color: t.color('app-ink-2'))),
-                                          ),
-                                        ),
-                                        TextSpan(text: summary),
-                                      ])
-                                    : TextSpan(text: c.error ? 'Not sent' : ownWords((reactionSnippet(c.snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(c.snippet))))).replaceAll('\n', ' '))),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: pageText(t, t.fontSize('sm'), weight: unread ? 'medium' : 'regular', color: t.color(unread ? 'app-ink' : 'app-ink-2'), height: 1.35),
-                          ),
-                        ),
-                        if (unread) ...[
-                          SizedBox(width: t.space(2)),
-                          // The count where it is known (a network's chat), else a dot, both large enough to see.
-                          UnreadBadge(count: unreadCount, mentioned: mentioned, color: t.unread),
-                        ],
-                      ]),
+                      if (_note case final note?)
+                        // The note as it stands, drawn again as it changes; its last words until it has any. The
+                        // preview takes no taps, so a press anywhere on the row still opens Notes.
+                        ListenableBuilder(
+                          listenable: note,
+                          builder: (context, _) => note.text.trim().isEmpty
+                              ? _words(t, c, unread)
+                              : Padding(
+                                  padding: EdgeInsets.only(top: t.lenOf('0.15rem')),
+                                  child: Semantics(
+                                    label: notePreviewWords(note.text),
+                                    child: MarkdownView(key: const ValueKey('notes-peek'), markdown: note.text, lines: notePeekLines),
+                                  ),
+                                ),
+                        )
+                      else
+                        _words(t, c, unread),
                     ],
                   ),
                 ),
@@ -2166,6 +2181,41 @@ class ConversationRow extends StatelessWidget {
       ),
     );
   }
+
+  /// The row's last words under its name: a draft, a summary, or what was said last, and the unread mark.
+  Widget _words(Tokens t, Conversation c, bool unread) => Row(children: [
+      if (c.error) ...[AppIcon(Lucide.circleAlert, size: 14, color: t.danger), SizedBox(width: t.space(1))],
+      Expanded(
+        child: Text.rich(
+          c.draft != null && c.draft!.trim().isNotEmpty
+              ? TextSpan(children: [
+                  TextSpan(text: 'Draft: ', style: TextStyle(color: t.danger, fontWeight: t.weight('medium'))),
+                  TextSpan(text: c.draft!.replaceAll('\n', ' ')),
+                ])
+              : summary != null && !c.error
+                  // A summary, as Apple marks one: the model's mark, then its line.
+                  ? TextSpan(children: [
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Padding(
+                          padding: EdgeInsetsDirectional.only(end: t.space(1)),
+                          child: Semantics(label: 'Summary', child: AppIcon(Lucide.sparkles, size: 13, strokeWidth: 2.2, wash: false, color: t.color('app-ink-2'))),
+                        ),
+                      ),
+                      TextSpan(text: summary),
+                    ])
+                  : TextSpan(text: c.error ? 'Not sent' : ownWords((reactionSnippet(c.snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(c.snippet))))).replaceAll('\n', ' '))),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: pageText(t, t.fontSize('sm'), weight: unread ? 'medium' : 'regular', color: t.color(unread ? 'app-ink' : 'app-ink-2'), height: 1.35),
+        ),
+      ),
+      if (unread) ...[
+        SizedBox(width: t.space(2)),
+        // The count where it is known (a network's chat), else a dot, both large enough to see.
+        UnreadBadge(count: unreadCount, mentioned: mentioned, color: t.unread),
+      ],
+    ]);
 
   /// Dial-Up's row, as a buddy list had them: flat across the well with a line under it, a small square face in a
   /// sunken frame, the name (bold with how many are unread after it, "Maya (3)", where a dot was), the time at the
