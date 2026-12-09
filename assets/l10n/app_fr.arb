@@ -2906,5 +2906,9 @@
   "w37503e08": "Connectez un portefeuille pour signer une fois pour le VPN.",
   "w3c573ad9": "{wallet} signe tout seul la première fois que tu actives le VPN. Rien n'est dépensé.",
   "weab7c09e": "Le VPN a besoin d'un portefeuille car il n'a pas d'inscription : ton portefeuille signe une fois pour le lier à ton compte, et tes données du mois sont comptées sur lui plutôt que sur un nom, un e-mail ou un numéro de téléphone.",
-  "web3cb60d": "Seul Uplink passe par le VPN : les relais, aperçus de liens et fichiers qu'il atteint voient l'adresse VPN du relais, pas la vôtre. Les autres apps de cet appareil sortent comme d'habitude. Le relais transmet le trafic d'Uplink et en compte la quantité, jamais sa destination, et n'en garde aucun journal. Votre portefeuille signe une fois, la première ; rien n'est dépensé."
+  "web3cb60d": "Seul Uplink passe par le VPN : les relais, aperçus de liens et fichiers qu'il atteint voient l'adresse VPN du relais, pas la vôtre. Les autres apps de cet appareil sortent comme d'habitude. Le relais transmet le trafic d'Uplink et en compte la quantité, jamais sa destination, et n'en garde aucun journal. Votre portefeuille signe une fois, la première ; rien n'est dépensé.",
+  "w344f6ed4": "Chaque ami qui rejoint avec votre code vous rapporte jusqu'à {total} de poussière d'étoiles.",
+  "w4bbe8451": "Votre lien d'invitation",
+  "w9fe50b2c": "Votre code d'invitation",
+  "wa43e4b68": "Amis que vous avez invités"
 }

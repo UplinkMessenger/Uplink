@@ -2906,5 +2906,9 @@
   "w37503e08": "Conecte uma carteira para assinar uma vez pela VPN.",
   "w3c573ad9": "{wallet} assina sozinha na primeira vez que você liga a VPN. Nada é gasto.",
   "weab7c09e": "A VPN precisa de uma carteira porque não tem cadastro: sua carteira assina uma vez para vinculá-la à sua conta, e os dados do seu mês são contados nela em vez de em um nome, e-mail ou número de telefone.",
-  "web3cb60d": "Só o Uplink passa pela VPN: os relays, as prévias de links e os arquivos que ele alcança veem o endereço VPN do relay, não o seu. Os outros apps deste dispositivo saem como sempre. O relay repassa o tráfego do Uplink e conta quanto é, nunca para onde foi, e não guarda registros dele. Sua carteira assina uma vez, na primeira; nada é gasto."
+  "web3cb60d": "Só o Uplink passa pela VPN: os relays, as prévias de links e os arquivos que ele alcança veem o endereço VPN do relay, não o seu. Os outros apps deste dispositivo saem como sempre. O relay repassa o tráfego do Uplink e conta quanto é, nunca para onde foi, e não guarda registros dele. Sua carteira assina uma vez, na primeira; nada é gasto.",
+  "w344f6ed4": "Cada amigo que entra com seu código traz para você até {total} de poeira estelar.",
+  "w4bbe8451": "Seu link de convite",
+  "w9fe50b2c": "Seu código de convite",
+  "wa43e4b68": "Amigos que você convidou"
 }

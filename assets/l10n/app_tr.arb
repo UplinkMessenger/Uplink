@@ -2906,5 +2906,9 @@
   "w37503e08": "VPN için bir kez imzalamak üzere bir cüzdan bağlayın.",
   "w3c573ad9": "VPN'i ilk kez açtığında {wallet} kendisi imzalar. Hiçbir şey harcanmaz.",
   "weab7c09e": "VPN'in bir cüzdana ihtiyacı var çünkü kayıt yok: cüzdanın hesabına bağlanmak için bir kez imzalar ve aylık verin bir ad, e-posta ya da telefon numarası yerine ona göre sayılır.",
-  "web3cb60d": "VPN'den yalnızca Uplink geçer: ulaştığı röleler, bağlantı önizlemeleri ve dosyalar sizin değil, rölenin VPN adresini görür. Bu cihazdaki diğer uygulamalar her zamanki gibi çıkar. Röle Uplink'in trafiğini iletir ve ne kadar olduğunu sayar, nereye gittiğini asla; bunun kaydını da tutmaz. Cüzdanınız yalnızca bir kez, ilk seferde imzalar; hiçbir şey harcanmaz."
+  "web3cb60d": "VPN'den yalnızca Uplink geçer: ulaştığı röleler, bağlantı önizlemeleri ve dosyalar sizin değil, rölenin VPN adresini görür. Bu cihazdaki diğer uygulamalar her zamanki gibi çıkar. Röle Uplink'in trafiğini iletir ve ne kadar olduğunu sayar, nereye gittiğini asla; bunun kaydını da tutmaz. Cüzdanınız yalnızca bir kez, ilk seferde imzalar; hiçbir şey harcanmaz.",
+  "w344f6ed4": "Kodunuzla katılan her arkadaşınız size {total} Yıldız tozuna kadar kazandırır.",
+  "w4bbe8451": "Davet bağlantınız",
+  "w9fe50b2c": "Davet kodunuz",
+  "wa43e4b68": "Davet ettiğiniz arkadaşlar"
 }

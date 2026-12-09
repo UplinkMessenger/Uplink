@@ -2906,5 +2906,9 @@
   "w37503e08": "Collega un wallet per firmare una volta per la VPN.",
   "w3c573ad9": "{wallet} firma da solo la prima volta che attivi la VPN. Non si spende nulla.",
   "weab7c09e": "La VPN ha bisogno di un wallet perché non c'è registrazione: il tuo wallet firma una volta per collegarlo al tuo account, e i dati del tuo mese vengono contati su di esso invece che su un nome, un'email o un numero di telefono.",
-  "web3cb60d": "Solo Uplink passa per la VPN: i relay, le anteprime dei link e i file che raggiunge vedono l'indirizzo VPN del relay, non il tuo. Le altre app di questo dispositivo escono come sempre. Il relay inoltra il traffico di Uplink e ne conta la quantità, mai dove è andato, e non ne tiene alcun registro. Il tuo wallet firma una volta, la prima; non si spende nulla."
+  "web3cb60d": "Solo Uplink passa per la VPN: i relay, le anteprime dei link e i file che raggiunge vedono l'indirizzo VPN del relay, non il tuo. Le altre app di questo dispositivo escono come sempre. Il relay inoltra il traffico di Uplink e ne conta la quantità, mai dove è andato, e non ne tiene alcun registro. Il tuo wallet firma una volta, la prima; non si spende nulla.",
+  "w344f6ed4": "Ogni amico che si unisce con il tuo codice ti porta fino a {total} Polvere di stelle.",
+  "w4bbe8451": "Il tuo link di invito",
+  "w9fe50b2c": "Il tuo codice di invito",
+  "wa43e4b68": "Amici che hai invitato"
 }

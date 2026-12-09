@@ -2906,5 +2906,9 @@
   "w37503e08": "Conecta una cartera para firmar una sola vez para la VPN.",
   "w3c573ad9": "{wallet} firma por sí sola la primera vez que activas la VPN. No se gasta nada.",
   "weab7c09e": "La VPN necesita una cartera porque no tiene registro: tu cartera firma una vez para vincularla a tu cuenta, y tus datos del mes se cuentan en ella en lugar de en un nombre, un correo o un número de teléfono.",
-  "web3cb60d": "Solo Uplink pasa por la VPN: los relés, las vistas previas de enlaces y los archivos a los que llega ven la dirección VPN del relé, no la tuya. Las demás apps de este dispositivo salen como siempre. El relé reenvía el tráfico de Uplink y cuenta cuánto es, nunca adónde fue, y no guarda registros. Tu monedero firma una vez, la primera; no se gasta nada."
+  "web3cb60d": "Solo Uplink pasa por la VPN: los relés, las vistas previas de enlaces y los archivos a los que llega ven la dirección VPN del relé, no la tuya. Las demás apps de este dispositivo salen como siempre. El relé reenvía el tráfico de Uplink y cuenta cuánto es, nunca adónde fue, y no guarda registros. Tu monedero firma una vez, la primera; no se gasta nada.",
+  "w344f6ed4": "Cada amigo que se une con tu código te da hasta {total} de polvo de estrellas.",
+  "w4bbe8451": "Tu enlace de invitación",
+  "w9fe50b2c": "Tu código de invitación",
+  "wa43e4b68": "Amigos que has invitado"
 }

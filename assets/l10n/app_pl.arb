@@ -2906,5 +2906,9 @@
   "w37503e08": "Połącz portfel, aby raz złożyć podpis dla VPN.",
   "w3c573ad9": "{wallet} sam podpisuje, gdy pierwszy raz włączasz VPN. Nic nie jest wydawane.",
   "weab7c09e": "VPN potrzebuje portfela, bo nie ma rejestracji: twój portfel podpisuje raz, aby powiązać go z twoim kontem, a miesięczne dane są liczone na niego zamiast na imię, e-mail czy numer telefonu.",
-  "web3cb60d": "Przez VPN przechodzi tylko Uplink: przekaźniki, podglądy linków i pliki, do których dociera, widzą adres VPN przekaźnika, nie twój. Inne aplikacje na tym urządzeniu wychodzą jak zwykle. Przekaźnik przekazuje ruch Uplink i liczy, ile go jest, nigdy dokąd poszedł, i nie prowadzi z niego żadnych logów. Twój portfel podpisuje raz, za pierwszym razem; nic nie jest wydawane."
+  "web3cb60d": "Przez VPN przechodzi tylko Uplink: przekaźniki, podglądy linków i pliki, do których dociera, widzą adres VPN przekaźnika, nie twój. Inne aplikacje na tym urządzeniu wychodzą jak zwykle. Przekaźnik przekazuje ruch Uplink i liczy, ile go jest, nigdy dokąd poszedł, i nie prowadzi z niego żadnych logów. Twój portfel podpisuje raz, za pierwszym razem; nic nie jest wydawane.",
+  "w344f6ed4": "Każdy znajomy, który dołączy z twoim kodem, przynosi ci do {total} gwiezdnego pyłu.",
+  "w4bbe8451": "Twój link z zaproszeniem",
+  "w9fe50b2c": "Twój kod zaproszenia",
+  "wa43e4b68": "Zaproszeni znajomi"
 }

@@ -2906,5 +2906,9 @@
   "w37503e08": "Verbinde eine Wallet, um einmal für das VPN zu signieren.",
   "w3c573ad9": "{wallet} signiert selbst, wenn du das VPN zum ersten Mal einschaltest. Es wird nichts ausgegeben.",
   "weab7c09e": "Das VPN braucht eine Wallet, weil es keine Anmeldung gibt: Deine Wallet signiert einmal, um sie mit deinem Konto zu verknüpfen, und dein Datenvolumen im Monat wird ihr zugerechnet statt einem Namen, einer E-Mail-Adresse oder Telefonnummer.",
-  "web3cb60d": "Nur Uplink geht durch das VPN: Die Relays, Linkvorschauen und Dateien, die es erreicht, sehen die VPN-Adresse des Relays, nicht deine. Andere Apps auf diesem Gerät gehen wie gewohnt hinaus. Das Relay leitet Uplinks Datenverkehr weiter und zählt, wie viel es ist, nie wohin er ging, und führt darüber keine Protokolle. Deine Wallet signiert einmal, beim ersten Mal; dabei wird nichts ausgegeben."
+  "web3cb60d": "Nur Uplink geht durch das VPN: Die Relays, Linkvorschauen und Dateien, die es erreicht, sehen die VPN-Adresse des Relays, nicht deine. Andere Apps auf diesem Gerät gehen wie gewohnt hinaus. Das Relay leitet Uplinks Datenverkehr weiter und zählt, wie viel es ist, nie wohin er ging, und führt darüber keine Protokolle. Deine Wallet signiert einmal, beim ersten Mal; dabei wird nichts ausgegeben.",
+  "w344f6ed4": "Freunde, die mit deinem Code beitreten, bringen dir jeweils bis zu {total} Sternenstaub.",
+  "w4bbe8451": "Dein Einladungslink",
+  "w9fe50b2c": "Dein Einladungscode",
+  "wa43e4b68": "Freunde, die du eingeladen hast"
 }

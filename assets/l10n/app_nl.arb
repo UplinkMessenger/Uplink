@@ -2906,5 +2906,9 @@
   "w37503e08": "Koppel een wallet om één keer voor de VPN te ondertekenen.",
   "w3c573ad9": "{wallet} ondertekent zelf de eerste keer dat je de VPN aanzet. Er wordt niets uitgegeven.",
   "weab7c09e": "De VPN heeft een wallet nodig omdat je je niet hoeft aan te melden: je wallet ondertekent één keer om hem aan je account te koppelen, en je data van de maand wordt op die wallet geteld in plaats van op een naam, e-mailadres of telefoonnummer.",
-  "web3cb60d": "Alleen Uplink gaat door de VPN: de relays, linkvoorbeelden en bestanden die het bereikt zien het VPN-adres van de relay, niet het jouwe. Andere apps op dit apparaat gaan zoals gewoonlijk naar buiten. De relay stuurt het verkeer van Uplink door en telt hoeveel het is, nooit waar het heen ging, en houdt er geen logboeken van bij. Je wallet ondertekent één keer, de eerste keer; er wordt niets uitgegeven."
+  "web3cb60d": "Alleen Uplink gaat door de VPN: de relays, linkvoorbeelden en bestanden die het bereikt zien het VPN-adres van de relay, niet het jouwe. Andere apps op dit apparaat gaan zoals gewoonlijk naar buiten. De relay stuurt het verkeer van Uplink door en telt hoeveel het is, nooit waar het heen ging, en houdt er geen logboeken van bij. Je wallet ondertekent één keer, de eerste keer; er wordt niets uitgegeven.",
+  "w344f6ed4": "Elke vriend die met je code meedoet, levert je tot {total} sterrenstof op.",
+  "w4bbe8451": "Je uitnodigingslink",
+  "w9fe50b2c": "Je uitnodigingscode",
+  "wa43e4b68": "Vrienden die je hebt uitgenodigd"
 }

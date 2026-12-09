@@ -2906,5 +2906,9 @@
   "w37503e08": "Kết nối ví để ký một lần cho VPN.",
   "w3c573ad9": "{wallet} tự ký vào lần đầu bạn bật VPN. Không tốn gì cả.",
   "weab7c09e": "VPN cần một ví vì không cần đăng ký: ví của bạn ký một lần để liên kết với tài khoản của bạn, và dữ liệu trong tháng của bạn được tính theo ví đó thay vì tên, email hay số điện thoại.",
-  "web3cb60d": "Chỉ Uplink đi qua VPN: các relay, bản xem trước liên kết và tệp mà nó truy cập thấy địa chỉ VPN của relay, không phải của bạn. Các ứng dụng khác trên thiết bị này đi ra như bình thường. Relay chuyển tiếp lưu lượng của Uplink và đếm bao nhiêu, không bao giờ biết nó đi đâu, và không lưu nhật ký nào. Ví của bạn chỉ ký một lần, lần đầu tiên; không tốn gì cả."
+  "web3cb60d": "Chỉ Uplink đi qua VPN: các relay, bản xem trước liên kết và tệp mà nó truy cập thấy địa chỉ VPN của relay, không phải của bạn. Các ứng dụng khác trên thiết bị này đi ra như bình thường. Relay chuyển tiếp lưu lượng của Uplink và đếm bao nhiêu, không bao giờ biết nó đi đâu, và không lưu nhật ký nào. Ví của bạn chỉ ký một lần, lần đầu tiên; không tốn gì cả.",
+  "w344f6ed4": "Mỗi người bạn tham gia bằng mã của bạn mang lại cho bạn tối đa {total} Bụi sao.",
+  "w4bbe8451": "Liên kết mời của bạn",
+  "w9fe50b2c": "Mã mời của bạn",
+  "wa43e4b68": "Bạn bè bạn đã mời"
 }

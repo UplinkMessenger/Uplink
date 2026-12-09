@@ -2906,5 +2906,9 @@
   "w37503e08": "Hubungkan dompet untuk menandatangani VPN sekali.",
   "w3c573ad9": "{wallet} menandatangani sendiri saat pertama kali Anda menyalakan VPN. Tidak ada yang dibelanjakan.",
   "weab7c09e": "VPN memerlukan dompet karena tidak ada pendaftaran: dompet Anda menandatangani sekali untuk menautkannya ke akun Anda, dan data bulanan Anda dihitung pada dompet itu, bukan pada nama, email, atau nomor telepon.",
-  "web3cb60d": "Hanya Uplink yang melewati VPN: relay, pratinjau tautan, dan file yang dijangkaunya melihat alamat VPN relay, bukan alamat Anda. Aplikasi lain di perangkat ini keluar seperti biasa. Relay meneruskan lalu lintas Uplink dan menghitung jumlahnya, tidak pernah tujuannya, dan tidak menyimpan log apa pun. Dompet Anda menandatangani sekali, hanya pertama kali; tidak ada yang dibelanjakan."
+  "web3cb60d": "Hanya Uplink yang melewati VPN: relay, pratinjau tautan, dan file yang dijangkaunya melihat alamat VPN relay, bukan alamat Anda. Aplikasi lain di perangkat ini keluar seperti biasa. Relay meneruskan lalu lintas Uplink dan menghitung jumlahnya, tidak pernah tujuannya, dan tidak menyimpan log apa pun. Dompet Anda menandatangani sekali, hanya pertama kali; tidak ada yang dibelanjakan.",
+  "w344f6ed4": "Setiap teman yang bergabung dengan kode Anda memberi Anda hingga {total} Debu bintang.",
+  "w4bbe8451": "Tautan undangan Anda",
+  "w9fe50b2c": "Kode undangan Anda",
+  "wa43e4b68": "Teman yang Anda undang"
 }
