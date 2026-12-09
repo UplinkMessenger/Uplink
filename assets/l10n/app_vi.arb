@@ -3028,5 +3028,11 @@
   "we7b88302": "Đặt giá của {name} trên mạng?",
   "wf01b10e9": "Đăng bài ở đây tốn {n} Bụi sao mỗi bài, và số dư đăng bài của bạn đã hết.",
   "wff3e5591": "Cho phép trả {amount} cho {name}?",
-  "wff7d81b0": "Vòng kết nối trả phí sẽ mở khi hợp đồng của chúng có trên {network}."
+  "wff7d81b0": "Vòng kết nối trả phí sẽ mở khi hợp đồng của chúng có trên {network}.",
+  "w22b17371": "Tổng cộng tối đa {n} Bụi sao",
+  "w518dfba5": "Thu tiền bài đăng",
+  "w747804f7": "Đã thu. Sẽ vào ví của bạn sau vài giây.",
+  "wa8fbeca6": "Biên nhận mới nhất của mỗi thành viên, theo các bài đăng của họ đến đây. Hãy thu trước khi họ rời đi: một tuần sau khi họ đòi lại phần còn lại, nó lại là của họ.",
+  "wacdc5a67": "Chưa có gì để thu.",
+  "wb9acc6d0": "Chỉ chủ sở hữu vòng kết nối mới đặt giá cho nó."
 }

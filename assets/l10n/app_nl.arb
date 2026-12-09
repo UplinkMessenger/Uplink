@@ -3028,5 +3028,11 @@
   "we7b88302": "De prijs van {name} op het netwerk instellen?",
   "wf01b10e9": "Posten kost hier {n} sterrenstof per bericht, en je tegoed voor berichten is op.",
   "wff3e5591": "Toestaan dat {amount} wordt betaald voor {name}?",
-  "wff7d81b0": "Betaalde kringen gaan open zodra hun contract op {network} staat."
+  "wff7d81b0": "Betaalde kringen gaan open zodra hun contract op {network} staat.",
+  "w22b17371": "Tot {n} sterrenstof in totaal",
+  "w518dfba5": "Innen voor berichten",
+  "w747804f7": "Geïnd. Het staat over een paar seconden in je wallet.",
+  "wa8fbeca6": "Het nieuwste bonnetje van elk lid, zoals hun berichten hier binnenkwamen. Int voordat ze vertrekken: een week nadat ze de rest terugvragen, is het weer van hen.",
+  "wacdc5a67": "Nog niets te innen.",
+  "wb9acc6d0": "Alleen de eigenaar van de kring stelt de prijzen in."
 }

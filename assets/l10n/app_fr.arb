@@ -3028,5 +3028,11 @@
   "we7b88302": "Fixer le prix de {name} sur le réseau ?",
   "wf01b10e9": "Publier ici coûte {n} poussière d'étoiles par message, et ton solde pour les messages est épuisé.",
   "wff3e5591": "Autoriser le paiement de {amount} pour {name} ?",
-  "wff7d81b0": "Les cercles payants s'ouvrent dès que leur contrat est sur {network}."
+  "wff7d81b0": "Les cercles payants s'ouvrent dès que leur contrat est sur {network}.",
+  "w22b17371": "Jusqu'à {n} poussière d'étoiles en tout",
+  "w518dfba5": "Encaisser pour les messages",
+  "w747804f7": "Encaissé. Ça arrive dans ton portefeuille en quelques secondes.",
+  "wa8fbeca6": "Le reçu le plus récent de chaque membre, tel que ses messages sont arrivés ici. Encaisse avant qu'ils partent : une semaine après qu'ils ont redemandé le reste, il leur revient.",
+  "wacdc5a67": "Rien à encaisser pour l'instant.",
+  "wb9acc6d0": "Seul le propriétaire du cercle fixe ses prix."
 }

@@ -3028,5 +3028,11 @@
   "we7b88302": "¿Fijar el precio de {name} en la red?",
   "wf01b10e9": "Publicar aquí cuesta {n} de polvo de estrellas por publicación y tu saldo para publicaciones se ha agotado.",
   "wff3e5591": "¿Permitir pagar {amount} por {name}?",
-  "wff7d81b0": "Los círculos de pago se abren cuando su contrato esté en {network}."
+  "wff7d81b0": "Los círculos de pago se abren cuando su contrato esté en {network}.",
+  "w22b17371": "Hasta {n} de polvo de estrellas en total",
+  "w518dfba5": "Cobrar por publicaciones",
+  "w747804f7": "Cobrado. Llega a tu billetera en unos segundos.",
+  "wa8fbeca6": "El recibo más reciente de cada miembro, tal como llegaron aquí sus publicaciones. Cobra antes de que se vayan: una semana después de pedir lo que queda, vuelve a ser suyo.",
+  "wacdc5a67": "Aún no hay nada que cobrar.",
+  "wb9acc6d0": "Solo el propietario del círculo fija sus precios."
 }

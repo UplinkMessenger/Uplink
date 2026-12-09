@@ -3028,5 +3028,11 @@
   "we7b88302": "{name} için fiyat ağda ayarlansın mı?",
   "wf01b10e9": "Burada gönderi başına {n} Yıldız tozu ödenir ve gönderi bakiyen bitti.",
   "wff3e5591": "{name} için {amount} ödemeye izin verilsin mi?",
-  "wff7d81b0": "Ücretli çevreler, sözleşmeleri {network} ağında olunca açılır."
+  "wff7d81b0": "Ücretli çevreler, sözleşmeleri {network} ağında olunca açılır.",
+  "w22b17371": "Toplamda {n} Yıldız tozuna kadar",
+  "w518dfba5": "Gönderiler için tahsil et",
+  "w747804f7": "Tahsil edildi. Birkaç saniye içinde cüzdanına ulaşır.",
+  "wa8fbeca6": "Her üyenin en yeni makbuzu, gönderileri buraya geldiği haliyle. Ayrılmadan önce tahsil et: kalanı geri istedikten bir hafta sonra yine onların olur.",
+  "wacdc5a67": "Henüz tahsil edilecek bir şey yok.",
+  "wb9acc6d0": "Çevrenin fiyatlarını yalnızca sahibi belirler."
 }

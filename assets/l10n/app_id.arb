@@ -3028,5 +3028,11 @@
   "we7b88302": "Tetapkan harga {name} di jaringan?",
   "wf01b10e9": "Memposting di sini seharga {n} Debu bintang per postingan, dan saldo postingan Anda sudah habis.",
   "wff3e5591": "Izinkan membayar {amount} untuk {name}?",
-  "wff7d81b0": "Lingkaran berbayar terbuka setelah kontraknya ada di {network}."
+  "wff7d81b0": "Lingkaran berbayar terbuka setelah kontraknya ada di {network}.",
+  "w22b17371": "Hingga {n} Debu bintang seluruhnya",
+  "w518dfba5": "Tagih untuk postingan",
+  "w747804f7": "Tertagih. Masuk ke dompet Anda dalam beberapa detik.",
+  "wa8fbeca6": "Tanda terima terbaru tiap anggota, sebagaimana postingan mereka tiba di sini. Tagih sebelum mereka pergi: seminggu setelah mereka meminta sisanya kembali, itu milik mereka lagi.",
+  "wacdc5a67": "Belum ada yang bisa ditagih.",
+  "wb9acc6d0": "Hanya pemilik lingkaran yang menetapkan harganya."
 }

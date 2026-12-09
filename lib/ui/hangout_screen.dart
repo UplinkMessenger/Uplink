@@ -50,6 +50,7 @@ import 'circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, Cir
 import 'circles/new_circle.dart' show circleHueInk;
 import 'circles/members_drawer.dart' show showMembersDrawer;
 import 'circles/circle_paid.dart' show PaidCircleCard;
+import '../wallet/wallet.dart' show Wallet;
 import '../circles/paid_circle.dart' show PaidPosts;
 import 'drawer_head.dart';
 import 'composer_box.dart';
@@ -2056,7 +2057,8 @@ Widget? _paidCard(VoiceChannel channel, HangoutRoom? room) {
   if (c == null || pay == null || me == null || room == null) return null;
   if (!circles.paidMay(c.manifest, me)) return PaidCircleCard(circle: c, reading: false);
   final billed = circles.billsIn(channel, me);
-  if (billed != null && !PaidPosts.instance.mayPost(billed, me)) return PaidCircleCard(circle: c, reading: true);
+  final wallet = Wallet.instance.own?.address;
+  if (billed != null && (wallet == null || !PaidPosts.instance.mayPost(billed, me, wallet))) return PaidCircleCard(circle: c, reading: true);
   return null;
 }
 

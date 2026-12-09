@@ -23,11 +23,16 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 /// **Access** is paid straight on: the payer's Stardust goes to the circle's `payee`, less the fee to `treasury`, in
 /// the same transaction, and `accessUntil` moves on. This contract holds none of it.
 ///
-/// **Posts** are paid as a one-way channel. A member deposits; the deposit is held here. Each post the member makes
-/// carries a receipt their wallet signed (EIP-712 `Spend`): "I have spent `total` in this circle, all told". Readers
-/// check it, so a post without one is not shown. The circle's payee, or anyone, brings the newest receipt to `collect`
-/// and is paid what it says beyond what was collected before. A member who wants the rest back says `leave`, waits
-/// `NOTICE` (so the payee can collect the receipts already given), and then `withdraw`s it.
+/// **Posts** are paid as a one-way channel. A member deposits from a wallet; the deposit is held here, in an account of
+/// that member and that wallet (so nobody can take a member's place by depositing first: their deposit makes an account
+/// of their own wallet's). Each post the member makes carries a receipt the wallet signed (EIP-712 `Spend`): "I have
+/// spent `total` in this circle, all told, in this `epoch` of my account". Readers check it, so a post without one is
+/// not shown. The circle's payee, or anyone, brings the newest receipt to `collect` and is paid what it says beyond what
+/// was collected before. A member who wants the rest back says `leave`, waits `NOTICE` (so the payee can collect the
+/// receipts already given), and then `withdraw`s it, which ends the account's epoch: no receipt of it pays after.
+///
+/// Reviewed 2026-12-09 (docs/paid_circles.md, "Review"): accounts per wallet, epochs in receipts, the period checked in
+/// `buy`, and no payee that strands tokens came of it.
 ///
 /// The app never holds an Uplink id on the chain: `member` is a hash of the circle's tag and the member's id, so the
 /// chain shows that a wallet paid for something, not who it is in Uplink.
@@ -45,15 +50,15 @@ contract CirclePass is EIP712, Ownable2Step {
     }
 
     struct Account {
-        address wallet; // the wallet that deposits, signs receipts and withdraws
         uint256 deposited; // all told
         uint256 collected; // all told, paid out against receipts
         uint64 leavingAt; // when `withdraw` may run; 0: not leaving
+        uint32 epoch; // receipts are good only in the epoch they name; one on from each `withdraw`
     }
 
     /// @notice A receipt's EIP-712 type hash: what a member's wallet signs for each post.
     bytes32 public constant SPEND_TYPEHASH =
-        keccak256("Spend(address circleOwner,bytes32 tag,bytes32 member,uint256 total)");
+        keccak256("Spend(address circleOwner,bytes32 tag,bytes32 member,uint32 epoch,uint256 total)");
 
     /// @notice How long after `leave` the rest of a deposit may be withdrawn: time for the payee to collect.
     uint64 public constant NOTICE = 7 days;
@@ -76,14 +81,14 @@ contract CirclePass is EIP712, Ownable2Step {
 
     mapping(bytes32 circle => Terms) internal _terms;
     mapping(bytes32 circle => mapping(bytes32 member => uint64)) internal _until;
-    mapping(bytes32 circle => mapping(bytes32 member => Account)) internal _accounts;
+    mapping(bytes32 circle => mapping(bytes32 member => mapping(address wallet => Account))) internal _accounts;
 
     event TermsSet(address indexed circleOwner, bytes32 indexed tag, address payee, uint256 price, uint32 periodDays, uint256 postPrice);
     event Bought(address indexed circleOwner, bytes32 indexed tag, bytes32 indexed member, address payer, uint256 cost, uint64 until);
     event Deposited(address indexed circleOwner, bytes32 indexed tag, bytes32 indexed member, address wallet, uint256 amount);
-    event Collected(address indexed circleOwner, bytes32 indexed tag, bytes32 indexed member, uint256 total, uint256 paid);
-    event Leaving(address indexed circleOwner, bytes32 indexed tag, bytes32 indexed member, uint64 at);
-    event Withdrawn(address indexed circleOwner, bytes32 indexed tag, bytes32 indexed member, uint256 amount);
+    event Collected(address indexed circleOwner, bytes32 indexed tag, bytes32 indexed member, address wallet, uint256 total, uint256 paid);
+    event Leaving(address indexed circleOwner, bytes32 indexed tag, bytes32 indexed member, address wallet, uint64 at);
+    event Withdrawn(address indexed circleOwner, bytes32 indexed tag, bytes32 indexed member, address wallet, uint256 amount, uint32 epoch);
     event FeeChanged(uint16 feeBps, address treasury);
 
     error ZeroAddress();
@@ -93,8 +98,9 @@ contract CirclePass is EIP712, Ownable2Step {
     error BadPeriods(uint256 periods);
     error AlreadyForever();
     error CostAbove(uint256 cost, uint256 maxCost);
+    error PeriodChanged(uint32 periodDays, uint32 expected);
+    error BadPayee();
     error NotPostPaid();
-    error NotYourAccount();
     error NothingDeposited();
     error ReceiptAboveDeposit(uint256 total, uint256 deposited);
     error NothingNew(uint256 total, uint256 collected);
@@ -119,6 +125,8 @@ contract CirclePass is EIP712, Ownable2Step {
     /// @notice Sets (or changes) the terms of the caller's circle `tag`. Time already bought and deposits already made
     /// are kept as they are; a new price counts from the next payment. `payee` address(0) takes the terms away.
     function setTerms(bytes32 tag, address payee, uint256 price, uint32 periodDays, uint256 postPrice) external {
+        // Paid to this contract or the token, collected tokens would be stuck for good.
+        if (payee == address(this) || payee == address(token)) revert BadPayee();
         _terms[circleOf(msg.sender, tag)] = Terms(payee, price, periodDays, postPrice);
         emit TermsSet(msg.sender, tag, payee, price, periodDays, postPrice);
     }
@@ -127,12 +135,15 @@ contract CirclePass is EIP712, Ownable2Step {
 
     /// @notice Buys `member` access to `circleOwner`'s circle `tag`: `periods` periods on from when it now ends (or from
     /// now), or forever where the terms sell it once. `maxCost` is the most the payer agreed to, so terms changed while
-    /// the transaction waited cost nothing unexpected. The caller must have approved this contract for the cost.
-    function buy(address circleOwner, bytes32 tag, bytes32 member, uint256 periods, uint256 maxCost) external returns (uint64 until) {
+    /// the transaction waited cost nothing unexpected, and `periodDays` the period the payer was shown (0 for life), so
+    /// a period shortened meanwhile at the same price is refused. The caller must have approved this contract for the
+    /// cost.
+    function buy(address circleOwner, bytes32 tag, bytes32 member, uint256 periods, uint32 periodDays, uint256 maxCost) external returns (uint64 until) {
         bytes32 c = circleOf(circleOwner, tag);
         Terms memory t = _terms[c];
         if (t.payee == address(0)) revert NoTerms();
         if (t.price == 0) revert NotSold();
+        if (t.periodDays != periodDays) revert PeriodChanged(t.periodDays, periodDays);
         uint64 had = _until[c][member];
         uint256 cost;
         if (t.periodDays == 0) {
@@ -159,69 +170,71 @@ contract CirclePass is EIP712, Ownable2Step {
 
     // ---- posts ------------------------------------------------------------------------------------------------------
 
-    /// @notice Puts `amount` in `member`'s balance for posts in the circle. The first deposit names the wallet that
-    /// signs the member's receipts and alone may deposit, leave and withdraw. A deposit calls off a `leave`.
+    /// @notice Puts `amount` in the account of `member` and the calling wallet, for posts in the circle. The wallet
+    /// signs that account's receipts and alone may add to it, leave and withdraw. A deposit calls off a `leave`.
     function deposit(address circleOwner, bytes32 tag, bytes32 member, uint256 amount) external {
         bytes32 c = circleOf(circleOwner, tag);
         if (_terms[c].payee == address(0)) revert NoTerms();
         if (_terms[c].postPrice == 0) revert NotPostPaid();
         if (amount == 0) revert NothingDeposited();
-        Account storage a = _accounts[c][member];
-        if (a.wallet == address(0)) a.wallet = msg.sender;
-        else if (a.wallet != msg.sender) revert NotYourAccount();
+        Account storage a = _accounts[c][member][msg.sender];
         a.deposited += amount;
         a.leavingAt = 0;
         emit Deposited(circleOwner, tag, member, msg.sender, amount);
         token.safeTransferFrom(msg.sender, address(this), amount);
     }
 
-    /// @notice Pays the circle's payee what the member's receipt says they spent beyond what was collected before.
-    /// Anyone may bring it; only the payee (and the treasury) are paid.
-    function collect(address circleOwner, bytes32 tag, bytes32 member, uint256 total, bytes calldata signature) external returns (uint256 paid) {
+    /// @notice Pays the circle's payee what `wallet`'s receipt for `member` says was spent beyond what was collected
+    /// before, in the account's current epoch. Anyone may bring it; only the payee (and the treasury) are paid.
+    function collect(address circleOwner, bytes32 tag, bytes32 member, address wallet, uint256 total, bytes calldata signature)
+        external
+        returns (uint256 paid)
+    {
         bytes32 c = circleOf(circleOwner, tag);
-        Account storage a = _accounts[c][member];
-        if (a.wallet == address(0)) revert NothingDeposited();
+        Account storage a = _accounts[c][member][wallet];
+        if (a.deposited == 0) revert NothingDeposited();
         if (total > a.deposited) revert ReceiptAboveDeposit(total, a.deposited);
         if (total <= a.collected) revert NothingNew(total, a.collected);
-        if (ECDSA.recover(spendDigest(circleOwner, tag, member, total), signature) != a.wallet) revert BadReceipt();
+        if (ECDSA.recover(spendDigest(circleOwner, tag, member, a.epoch, total), signature) != wallet) revert BadReceipt();
         address payee = _terms[c].payee;
         if (payee == address(0)) revert NoTerms();
         paid = total - a.collected;
         a.collected = total;
-        emit Collected(circleOwner, tag, member, total, paid);
+        emit Collected(circleOwner, tag, member, wallet, total, paid);
         _payFromHere(payee, paid);
     }
 
-    /// @notice Starts the member's notice: after `NOTICE`, `withdraw` gives back what was never collected.
+    /// @notice Starts the notice on the caller's account for `member`: after `NOTICE`, `withdraw` gives back what was
+    /// never collected.
     function leave(address circleOwner, bytes32 tag, bytes32 member) external {
-        Account storage a = _accounts[circleOf(circleOwner, tag)][member];
-        if (a.wallet != msg.sender || msg.sender == address(0)) revert NotYourAccount();
+        Account storage a = _accounts[circleOf(circleOwner, tag)][member][msg.sender];
+        if (a.deposited == 0) revert NothingDeposited();
         a.leavingAt = uint64(block.timestamp) + NOTICE;
-        emit Leaving(circleOwner, tag, member, a.leavingAt);
+        emit Leaving(circleOwner, tag, member, msg.sender, a.leavingAt);
     }
 
-    /// @notice After the notice, gives the member's wallet back what was never collected. Receipts above what was
-    /// collected are worth nothing after.
+    /// @notice After the notice, gives the caller back what was never collected, and ends the account's epoch: every
+    /// receipt given in it is worth nothing after, whatever is deposited later.
     function withdraw(address circleOwner, bytes32 tag, bytes32 member) external returns (uint256 amount) {
-        Account storage a = _accounts[circleOf(circleOwner, tag)][member];
-        if (a.wallet != msg.sender || msg.sender == address(0)) revert NotYourAccount();
+        Account storage a = _accounts[circleOf(circleOwner, tag)][member][msg.sender];
         if (a.leavingAt == 0) revert NotLeaving();
         if (block.timestamp < a.leavingAt) revert TooSoon(a.leavingAt);
         amount = a.deposited - a.collected;
         a.deposited = a.collected;
         a.leavingAt = 0;
-        emit Withdrawn(circleOwner, tag, member, amount);
+        a.epoch += 1;
+        emit Withdrawn(circleOwner, tag, member, msg.sender, amount, a.epoch);
         token.safeTransfer(msg.sender, amount);
     }
 
-    /// @notice A member's balance for posts, as readers check receipts against it.
-    function accountOf(address circleOwner, bytes32 tag, bytes32 member) external view returns (Account memory) {
-        return _accounts[circleOf(circleOwner, tag)][member];
+    /// @notice The account of `member` and `wallet` for posts, as readers check receipts against it.
+    function accountOf(address circleOwner, bytes32 tag, bytes32 member, address wallet) external view returns (Account memory) {
+        return _accounts[circleOf(circleOwner, tag)][member][wallet];
     }
 
     /// @notice The digest a member's wallet signs for a receipt.
-    function spendDigest(address circleOwner, bytes32 tag, bytes32 member, uint256 total) public view returns (bytes32) {
-        return _hashTypedDataV4(keccak256(abi.encode(SPEND_TYPEHASH, circleOwner, tag, member, total)));
+    function spendDigest(address circleOwner, bytes32 tag, bytes32 member, uint32 epoch, uint256 total) public view returns (bytes32) {
+        return _hashTypedDataV4(keccak256(abi.encode(SPEND_TYPEHASH, circleOwner, tag, member, epoch, total)));
     }
 
     function domainSeparator() external view returns (bytes32) {

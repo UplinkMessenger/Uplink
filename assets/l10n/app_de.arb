@@ -3028,5 +3028,11 @@
   "we7b88302": "Preis von {name} im Netzwerk festlegen?",
   "wf01b10e9": "Posten kostet hier {n} Sternenstaub pro Beitrag, und dein Guthaben für Beiträge ist aufgebraucht.",
   "wff3e5591": "Zahlung von {amount} für {name} erlauben?",
-  "wff7d81b0": "Kostenpflichtige Kreise öffnen, sobald ihr Vertrag auf {network} ist."
+  "wff7d81b0": "Kostenpflichtige Kreise öffnen, sobald ihr Vertrag auf {network} ist.",
+  "w22b17371": "Bis zu {n} Sternenstaub insgesamt",
+  "w518dfba5": "Für Beiträge einziehen",
+  "w747804f7": "Eingezogen. Es ist in wenigen Sekunden in deiner Wallet.",
+  "wa8fbeca6": "Die neueste Quittung jedes Mitglieds, wie ihre Beiträge hier ankamen. Zieh ein, bevor sie gehen: eine Woche, nachdem sie den Rest zurückverlangen, gehört er wieder ihnen.",
+  "wacdc5a67": "Noch nichts einzuziehen.",
+  "wb9acc6d0": "Nur der Besitzer des Kreises legt seine Preise fest."
 }

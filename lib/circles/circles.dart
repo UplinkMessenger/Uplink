@@ -372,6 +372,9 @@ class Circles extends ChangeNotifier {
       // The totals this identity signed for posts in paid circles, so the next is higher (lib/circles/paid_circle.dart).
       PaidPosts.instance.load((jsonDecode(app.choice('circles_paid_spent', '{}')) as Map).map((k, v) => MapEntry('$k', '$v')));
       PaidPosts.instance.onSpent = (spent) => app.set('circles_paid_spent', jsonEncode(spent));
+      // The newest receipt of each poster, for an owner to collect.
+      PaidPosts.instance.loadReceipts((jsonDecode(app.choice('circles_paid_receipts', '{}')) as Map).cast<String, Object?>());
+      PaidPosts.instance.onReceipts = (r) => app.set('circles_paid_receipts', jsonEncode(r));
       final seen = jsonDecode(app.choice('circles_seen', '{}')) as Map;
       for (final e in seen.entries) {
         _seen['${e.key}'] = {for (final p in ((e.value as Map?) ?? const {}).entries) '${p.key}': '${p.value}'};
@@ -750,22 +753,18 @@ class Circles extends ChangeNotifier {
   /// built-in wallet signs, only while its balance holds one more, and others' are shown only where theirs pays.
   void wirePaidPosts(HangoutRoom room) {
     String? mine() => signer?.id;
-    bool walletHolds(CirclePay pay, String me) {
-      final own = Wallet.instance.own, a = PaidAccess.instance.heldAccount(pay, me);
-      return own != null && a != null && a.wallet.toLowerCase() == own.address.toLowerCase();
-    }
     room.mayPay = () {
-      final me = mine();
+      final me = mine(), own = Wallet.instance.own;
       final pay = me == null ? null : billsIn(room.channel, me);
       if (pay == null) return true;
-      return PaidPosts.instance.mayPost(pay, me!) && walletHolds(pay, me);
+      return own != null && PaidPosts.instance.mayPost(pay, me!, own.address);
     };
     room.stamp = (m) {
       final pay = billsIn(room.channel, m.from);
       if (pay == null) return m;
       final own = Wallet.instance.own;
-      if (own == null || !walletHolds(pay, m.from)) return null;
-      final r = PaidPosts.instance.next(pay, m.from, own.signDigest);
+      if (own == null) return null;
+      final r = PaidPosts.instance.next(pay, m.from, own.address, own.signDigest);
       return r == null ? null : m.withPaid(r.toJson());
     };
     room.pays = (m) async {
@@ -1767,9 +1766,12 @@ class Circles extends ChangeNotifier {
   /// no until it comes: the asker asks again).
   bool paidMay(CircleManifest m, String id) {
     final pay = m.pay;
-    if (pay == null || !pay.sellsAccess) return true;
     final who = sameAs(id);
-    if (m.canSign(id) || m.canSign(who) || m.comped.contains(id) || m.comped.contains(who)) return true;
+    final free = m.canSign(id) || m.canSign(who) || m.comped.contains(id) || m.comped.contains(who);
+    // Terms that aren't the owner's own (or not on the CirclePass here): paid, with no way to pay.
+    if (m.payBroken) return free;
+    if (pay == null || !pay.sellsAccess) return true;
+    if (free) return true;
     return PaidAccess.instance.reads(pay, id) == true || (who != id && PaidAccess.instance.reads(pay, who) == true);
   }
 
@@ -1806,11 +1808,13 @@ class Circles extends ChangeNotifier {
   Future<bool> setPay(Circle c, CirclePay? pay) async {
     final s = signer;
     final have = bySeed(c.seed) ?? c;
-    if (s == null || !have.manifest.canSign(s.id)) return false;
+    // The owner alone names where payments go (review M-3), and signs the terms with their identity.
+    if (s == null || s.id != have.manifest.ownerId) return false;
     final was = have.manifest.pay;
-    final ok = await _publish(have, (m) => m.next(extra: m.withPay(pay)));
+    final signed = pay == null ? null : pay.signedWith(NetCrypto.hex(await s.sign(pay.signedText)));
+    final ok = await _publish(have, (m) => m.next(extra: m.withPay(signed)));
     // Newly sold (or sold again): whoever holds the key now, paid or not, is given no new one unless they may.
-    if (ok && pay != null && pay.sellsAccess && (was == null || !was.sellsAccess)) await rotateKey(bySeed(c.seed) ?? have);
+    if (ok && signed != null && signed.sellsAccess && (was == null || !was.sellsAccess)) await rotateKey(bySeed(c.seed) ?? have);
     return ok;
   }
 

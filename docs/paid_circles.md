@@ -38,26 +38,31 @@ a tag (32 random bytes the app makes when the circle first goes paid), so the ch
 which, and nobody can set or change another owner's terms.
 
 - `setTerms(tag, payee, price, periodDays, postPrice)`, from the owner's wallet. `periodDays` 0 sells access once, for
-  life; `price` 0 sells no access (reading is free); `postPrice` 0 bills no posts. Payee 0 takes the terms away.
-- `buy(owner, tag, member, periods, maxCost)`: the payer's Stardust goes **straight to the payee, less the fee to the
-  treasury**, in the same transaction. Access runs on from when it would end (or from now, once lapsed). `maxCost`
-  stops a price raised while the transaction waited. Anyone may pay for anyone. The contract holds none of it.
-- `deposit(owner, tag, member, amount)`: a balance for posts, held by the contract. The first deposit names the wallet
-  that signs the member's receipts and alone may add to it, leave and withdraw.
-- `collect(owner, tag, member, total, signature)`: pays the payee (less the fee) what the member's newest receipt says
-  they spent beyond what was collected before. Anyone may bring it.
-- `leave`, then `withdraw` after `NOTICE` (7 days): the rest comes back to the member's wallet. The week lets the
-  payee collect the receipts already given. A deposit calls a `leave` off.
+  life; `price` 0 sells no access (reading is free); `postPrice` 0 bills no posts. Payee 0 takes the terms away; the
+  contract itself or the token is refused as a payee (what it was paid would be stuck).
+- `buy(owner, tag, member, periods, periodDays, maxCost)`: the payer's Stardust goes **straight to the payee, less the
+  fee to the treasury**, in the same transaction. Access runs on from when it would end (or from now, once lapsed).
+  `maxCost` stops a price raised while the transaction waited, and `periodDays` (the period the payer was shown) a
+  period shortened at the same price. Anyone may pay for anyone. The contract holds none of it.
+- `deposit(owner, tag, member, amount)`: a balance for posts, held by the contract in an account of **that member and
+  the depositing wallet**. Only that wallet signs its receipts, adds to it, leaves and withdraws; someone else
+  depositing for the member makes an account of their own wallet's, so nobody can take a member's place.
+- `collect(owner, tag, member, wallet, total, signature)`: pays the payee (less the fee) what the newest receipt of
+  that account says was spent beyond what was collected before. Anyone may bring it.
+- `leave`, then `withdraw` after `NOTICE` (7 days): the rest comes back to the wallet. The week lets the payee collect
+  the receipts already given. A deposit calls a `leave` off. A withdraw ends the account's **epoch**: receipts name
+  the epoch they were signed in, so none given before pays after, whatever is deposited later.
 - The fee: `feeBps`, 500 at deploy, never above 1000 (10%); the owner (a multisig, in two steps, never given up) sets
   it and the treasury.
 
 `member` is `keccak256(tag ‖ Uplink id)`. The chain shows that a wallet paid for something, never who it is in Uplink,
 though a wallet that pays is tied to that tag for anyone who reads the chain.
 
-A receipt is EIP-712: `Spend(address circleOwner, bytes32 tag, bytes32 member, uint256 total)` under the domain
-`("Uplink Circle Pass", "1", chain, contract)`. The app and the contract's tests share a vector: chain 10143, contract
-`0x5FbDB2315678afecb367f032d93F642f64180aa3`, owner `0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf`, tag `0x0101…01`, member
-`0x0202…02`, total 1.5 Stardust: digest `0x686e6333fa51860a803884fd5631c8a832d7a5d5ed505eaa46c6cd726128426c`.
+A receipt is EIP-712: `Spend(address circleOwner, bytes32 tag, bytes32 member, uint32 epoch, uint256 total)` under the
+domain `("Uplink Circle Pass", "1", chain, contract)`. The app and the contract's tests share a vector: chain 10143,
+contract `0x5FbDB2315678afecb367f032d93F642f64180aa3`, owner `0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf`, tag
+`0x0101…01`, member `0x0202…02`, epoch 2, total 1.5 Stardust: digest
+`0x5f090263a54e351a76cb6fa771174c3d93c124c9bd1dfee8d2c9959022204037`.
 
 ### Who reads: the circle's key
 
@@ -70,7 +75,9 @@ circle that sells access it now also asks `paidMay`:
   relay's `/chain` and keeps the answer five minutes). Where nothing is held yet the answer is no, the chain is asked,
   and the asker asks again (every 30 seconds, or at once after paying).
 
-So no relay and no new server decides anything: every member's device checks the chain before handing on the key.
+So no new server decides anything: every member's device checks the chain before handing on the key. The chain is
+read through a relay, though, as the app reads every chain, and a relay that lies could say someone paid who didn't
+(see below).
 
 - **Making a circle paid** (or no longer letting someone in free) makes a new key at once. Members who haven't paid
   keep what they read before and get nothing after.
@@ -79,34 +86,64 @@ So no relay and no new server decides anything: every member's device checks the
   makes a new one they aren't given. So a lapsed member reads at most about an hour and a half past their time, and a
   circle gets at most one new key an hour however many lapse.
 - The manifest is sealed under the seed's key, so someone who joins by the link and hasn't paid reads the circle's
-  name and its terms (`pay`, signed with the rest of the manifest by the owner or an admin, so nobody else can name
-  where payments go), sees the price, and pays.
+  name and its terms (`pay`), sees the price, and pays. The terms are acted on only where the **owner's own identity
+  signed them** (`g`, over the terms; an admin can sign the manifest but not name where payments go) and they name the
+  CirclePass this build knows (`OwnChain.circlePass`) on its chain. Terms that are neither leave the circle paid with
+  no way to pay: only those who read it free do, until the owner sets them again. Only the owner's device offers
+  Circle settings › Paid's prices.
 
 ### Posts that cost
 
 Where a circle bills posts, each post a member makes in one of its chat spaces carries a receipt (`pr`: `n` the total,
-`s` the signature) that the built-in wallet signs as it goes; the total goes up by the post's price each time and is
-kept across restarts (`circles_paid_spent`). Every reader checks it before showing the post: a whole number of posts,
-signed by the wallet that holds the poster's balance, within what is deposited, while they aren't leaving, and not a
-total already paying for another post. A post without a good receipt isn't shown.
+`e` the epoch, `w` the wallet, `s` the signature) that the built-in wallet signs as it goes; the total goes up by the
+post's price each time and is kept across restarts (`circles_paid_spent`). The wallet signs only while the post price
+in the manifest is the one on the chain (`termsOf`), so a price raised in the manifest alone is never signed for.
+Every reader checks a receipt before showing the post: a whole number of posts, signed by the wallet it names, in that
+account's current epoch, within what is deposited, while it isn't leaving, with `v` 27 or 28 as the contract takes it,
+and not a total already paying for another post. A post without a good receipt isn't shown.
 
 Never billed: the owner, admins, those let in free, and anything in a read-only space (announcements), replies there
 included. Where the balance doesn't hold one more post, the composer is shut and the card offers to put aside 10, 50
 or 200 posts' worth.
 
-The payee collects with the newest receipt they hold (`PassCalls.collectCall`). There is no button for that yet.
+Every device keeps the newest good receipt of each poster's account (`circles_paid_receipts`). On the owner's device
+Circle settings › Paid lists them under **Collect for posts**; each is brought to `collect` from the owner's wallet.
 
 ## Not yet, and what to know
 
-- **Deploying the contract**: `script/DeployCirclePass.s.sol`, then `OwnChain.circlePass` set to its address. It holds
-  members' post balances, so it should be reviewed by someone else first, as the token and bridge were.
+- **Deploying the contract**: `script/DeployCirclePass.s.sol`, then `OwnChain.circlePass` set to its address. Reviewed
+  once (below); before it holds real money (mainnet) it wants a human audit.
 - **Builds from before this** hand a paid circle's key to anyone who asks, as for any circle. A circle should be made
   paid once most members have a build with this.
-- **Collecting** post receipts has no screen: the owner's device would keep the newest receipt per poster and offer
-  Collect.
+- **Collecting** happens only from the owner's device, and only for receipts it saw: posts made while it was away and
+  never synced to it aren't listed. An owner who doesn't collect within a week of a member's `leave` loses those posts'
+  pay.
 - **Leaving and withdrawing** a post balance has no screen either (the contract has both).
 - **Two devices of one person posting at once** can sign the same total; readers take the first and drop the second.
 - **Someone who starts over with new keys** (COMPROMISE_RECOVERY.md) has a new id, so a new member hash: what they
   paid under the old one doesn't carry over.
 - **The fee** in the screens' words is 5%; were it changed on the chain, the words would need changing too.
 - A member's payment needs a little MON for gas, twice (allowing, then paying).
+
+## Review (2026-12-09)
+
+An adversarial review of `CirclePass` and the app's encoding before any deploy. Nothing could take tokens held by the
+contract. Fixed, each with a test (`CirclePass.t.sol`, `paid_circle_test.dart`, `paid_circle_gate_test.dart`):
+
+- **Anyone could lock a member out of paying by the post for 1 wei**, by depositing first and so binding the member to
+  their own wallet for good. Accounts are now per member and wallet.
+- **Old receipts came back** after a member withdrew and deposited again. Receipts now carry the account's epoch,
+  which every withdraw moves on.
+- **A period shortened at the same price** passed `maxCost` (a month's price for a day, or a lifetime's). `buy` now
+  takes the period the payer was shown.
+- **An admin could name where payments go**, saving the settings with their own wallet, or pointing the terms at a
+  contract of their own. Terms now need the owner's identity signature and the known CirclePass.
+- **A post price raised in the manifest** was signed for silently. The wallet now signs only at the chain's price.
+- **Receipts with `v` 0 or 1** were shown though the contract refuses them. They're no receipts now.
+- **No way to collect** left post pay to be withdrawn after a week. The owner's Collect list is the start of it.
+- **Payee the contract or the token** stranded what was collected. Refused.
+
+Left as they are, and known: the payee and the fee are read when a receipt is collected, not when it was given (it only
+moves the owner's own income; the fee can't pass 10%); no smart-contract wallets (no ERC-1271), whose deposits can still
+be withdrawn; the fee rounds down by under a unit per collect; chain reads go through a relay, which could lie (a
+second RPC or state proofs would close it).

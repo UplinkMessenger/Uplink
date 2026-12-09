@@ -11,6 +11,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/moves.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:ghost_messaging/wallet/chains.dart';
 
 /// Paid circles' gate (docs/paid_circles.md): who is handed a paid circle's key (Circles.mayHaveKey through
 /// Circles.paidMay), whose posts are billed where (Circles.billsIn), and when a new key is due for time that ran out
@@ -105,6 +106,7 @@ void main() {
     now = DateTime.now().millisecondsSinceEpoch;
     // Nothing asked of a chain here: every answer is held by hand.
     PaidAccess.instance = PaidAccess(call: (_, _, _) async => List.filled(32, 0), clock: () => now);
+    OwnChain.circlePass = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
     hub = _Hub();
     owner = KeysSigner(NetKeys.generate());
     maya = KeysSigner(NetKeys.generate());
@@ -125,6 +127,7 @@ void main() {
     }
     devices.clear();
     PaidAccess.instance = PaidAccess();
+    OwnChain.circlePass = null;
   });
 
   test('a free circle hands its key as before', () {
@@ -134,7 +137,7 @@ void main() {
   test('a paid circle hands its key only to who paid, the owner and admins, and who is let in free', () async {
     final pay = terms();
     expect(await mine.setPay(mine.bySeed(c.seed)!, pay), isTrue);
-    expect(mine.bySeed(c.seed)!.manifest.pay, pay);
+    expect(mine.bySeed(c.seed)!.manifest.pay?.tag, pay.tag, reason: 'the owner\'s own terms, signed');
     expect(mine.keys!.current(c.seed)!.epoch, 1, reason: 'made paid: a new key');
     expect(mine.mayHaveKey(c.seed, maya.id), isFalse, reason: 'nothing held of her yet: no until it is');
     PaidAccess.instance.hold(pay, maya.id, until: now ~/ 1000 + 3600);
@@ -153,9 +156,22 @@ void main() {
     expect(mine.mayHaveKey(c.seed, maya.id), isTrue, reason: 'free again');
   });
 
-  test('only the owner or an admin makes a circle paid', () async {
+  // Review M-3: an admin may sign the manifest, but not name where payments go.
+  test('only the owner makes a circle paid, not an admin', () async {
     await _until(() => hers.bySeed(c.seed)?.manifest.isSigned ?? false);
     expect(await hers.setPay(hers.bySeed(c.seed)!, terms()), isFalse);
+    expect(await mine.grantAdmin(mine.bySeed(c.seed)!, maya.id), isTrue);
+    await _until(() => hers.bySeed(c.seed)!.manifest.canSign(maya.id));
+    expect(await hers.setPay(hers.bySeed(c.seed)!, terms()), isFalse, reason: 'an admin');
+  });
+
+  test('terms the owner didn\'t sign leave the circle with no way to pay, not free', () async {
+    final have = mine.bySeed(c.seed)!;
+    final forged = have.manifest.next(extra: have.manifest.withPay(terms()));
+    expect(forged.payBroken, isTrue);
+    expect(forged.pay, isNull);
+    expect(mine.paidMay(forged, maya.id), isFalse, reason: 'nobody can pay, so nobody reads but who reads free');
+    expect(mine.paidMay(forged, owner.id), isTrue);
   });
 
   test('a circle that bills posts only, reads free', () async {
@@ -171,7 +187,7 @@ void main() {
     final news = (await mine.addSpace(mine.bySeed(c.seed)!, 'calls', kind: SpaceKind.text))!;
     expect(await mine.setReadOnly(mine.bySeed(c.seed)!, news.seed, true), isTrue);
     final have = mine.bySeed(c.seed)!;
-    expect(mine.billsIn(have.channelOf(have.space(chat.seed)!), maya.id), pay);
+    expect(mine.billsIn(have.channelOf(have.space(chat.seed)!), maya.id)?.tag, pay.tag);
     expect(mine.billsIn(have.channelOf(have.space(news.seed)!), maya.id), isNull, reason: 'replies in announcements are free');
     expect(mine.billsIn(have.channelOf(have.space(chat.seed)!), owner.id), isNull);
   });

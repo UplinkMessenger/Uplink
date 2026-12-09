@@ -552,7 +552,18 @@ class CircleManifest {
   /// free. Signed with the rest of the manifest, so nobody but the owner or an admin can name where payments go. A
   /// build from before reads none and hands its key on as for any circle: that build's members can't be told apart, so
   /// a paid circle should be made once builds with this are about.
-  CirclePay? get pay => CirclePay.fromJson(extra['pay']);
+  CirclePay? get pay {
+    final p = payClaimed;
+    return p != null && p.here && p.signedBy(owner) ? p : null;
+  }
+
+  /// The terms as written, whoever signed them: [pay] only where they are the owner's own and on the CirclePass this
+  /// build pays through (review M-3). Terms written but not those ([payBroken]: an admin's, or the owner's from before
+  /// they moved to new keys) leave the circle paid with no way to pay: only those who read it free do, until the owner
+  /// sets them again.
+  CirclePay? get payClaimed => CirclePay.fromJson(extra['pay']);
+
+  bool get payBroken => extra['pay'] != null && pay == null;
 
   /// Who the owner lets read a paid circle without paying (`pc`, ids). The owner and admins always may.
   Set<String> get comped => {for (final x in (extra['pc'] is List ? extra['pc'] as List : const [])) if (x is String) x};

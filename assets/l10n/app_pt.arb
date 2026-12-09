@@ -3028,5 +3028,11 @@
   "we7b88302": "Definir o preço de {name} na rede?",
   "wf01b10e9": "Postar aqui custa {n} de poeira estelar por post, e seu saldo para posts acabou.",
   "wff3e5591": "Permitir pagar {amount} por {name}?",
-  "wff7d81b0": "Círculos pagos abrem assim que o contrato deles estiver em {network}."
+  "wff7d81b0": "Círculos pagos abrem assim que o contrato deles estiver em {network}.",
+  "w22b17371": "Até {n} de poeira estelar no total",
+  "w518dfba5": "Cobrar pelos posts",
+  "w747804f7": "Cobrado. Chega à sua carteira em alguns segundos.",
+  "wa8fbeca6": "O recibo mais recente de cada membro, conforme os posts dele chegaram aqui. Cobre antes que saiam: uma semana depois de pedirem o resto de volta, ele volta a ser deles.",
+  "wacdc5a67": "Ainda não há nada para cobrar.",
+  "wb9acc6d0": "Só o dono do círculo define os preços dele."
 }

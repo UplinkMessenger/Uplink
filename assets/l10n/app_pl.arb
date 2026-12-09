@@ -3028,5 +3028,11 @@
   "we7b88302": "Ustawić cenę {name} w sieci?",
   "wf01b10e9": "Pisanie tutaj kosztuje {n} gwiezdnego pyłu za post, a twoje saldo na posty się skończyło.",
   "wff3e5591": "Zezwolić na zapłatę {amount} za {name}?",
-  "wff7d81b0": "Płatne kręgi otworzą się, gdy ich kontrakt będzie w {network}."
+  "wff7d81b0": "Płatne kręgi otworzą się, gdy ich kontrakt będzie w {network}.",
+  "w22b17371": "Łącznie do {n} gwiezdnego pyłu",
+  "w518dfba5": "Pobierz za posty",
+  "w747804f7": "Pobrano. Trafi do portfela w kilka sekund.",
+  "wa8fbeca6": "Najnowsze pokwitowanie każdego członka, tak jak dotarły tu jego posty. Pobierz, zanim odejdą: tydzień po tym, jak poproszą o zwrot reszty, znów należy do nich.",
+  "wacdc5a67": "Na razie nie ma czego pobrać.",
+  "wb9acc6d0": "Tylko właściciel kręgu ustala jego ceny."
 }

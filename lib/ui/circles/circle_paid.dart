@@ -144,13 +144,44 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
     }
   }
 
+  String _nameOf(Circle c, String id) => circlePeople(c).where((p) => p.id == id).firstOrNull?.name ?? '${id.substring(0, 8)}…';
+
+  /// Brings [r], [id]'s newest receipt, to the CirclePass: its payee (this wallet) is paid what it adds.
+  Future<void> _collect(CirclePay pay, String id, SpendReceipt r) async {
+    final wallet = Wallet.instance;
+    if (wallet.own == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _said = null;
+    });
+    try {
+      await wallet.callOwn(
+        asset: WalletAsset.stardust!,
+        contract: pay.contract,
+        data: PassCalls.collectCall(pay, id, r),
+        to: pay.contract,
+        value: BigInt.zero,
+        call: 'terms',
+        approve: (q) => approveOwnSend(context, q, name: widget.circle.name),
+      );
+      PaidPosts.instance.collected(pay, id, r.wallet);
+      if (mounted) setState(() => _said = 'Collected. It reaches your wallet in a few seconds.'.t);
+    } on WalletError catch (e) {
+      if (mounted) setState(() => _said = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = Circles.instance.bySeed(widget.circle.seed) ?? widget.circle;
     final gap = SizedBox(height: t.space(6));
-    final edit = Circles.instance.can(c, CirclePerm.circle);
+    // The owner alone: they name where payments go, and sign the terms (review M-3).
+    final edit = Circles.instance.signer?.id == c.manifest.ownerId;
     final pay = c.manifest.pay;
+    final collect = pay == null || !pay.billsPosts ? const <({String id, SpendReceipt r})>[] : PaidPosts.instance.toCollect(pay);
     if (!paidCirclesHere) {
       return SettingsCallout(child: Text(PlatformInfo.isIOS ? 'Make a circle paid from Uplink on Android or a computer.'.t : 'Paid circles open once their contract is on {network}.'.tf({'network': OwnChain.chain.name})));
     }
@@ -218,6 +249,26 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
             ),
         ],
       ),
+      if (!edit) ...[gap, SettingsCallout(child: const Tr('Only the circle\'s owner sets its prices.'))],
+      if (pay != null && pay.billsPosts && edit) ...[
+        gap,
+        PaneSection(
+          title: 'Collect for posts',
+          description: const Tr('Each member\'s newest receipt, as their posts came here. Collect before they leave: a week after they ask for the rest back, it is theirs again.'),
+          children: [
+            if (collect.isEmpty) const SettingRowBox(child: Tr('Nothing to collect yet.')),
+            for (final x in collect)
+              SettingRow(
+                key: ValueKey('circle-paid-collect-${x.id}-${x.r.wallet}'),
+                icon: AppIcon(Lucide.arrowDownToLine, size: 18),
+                label: _nameOf(c, x.id),
+                hint: Text('Up to {n} Stardust in all'.tf({'n': stardustWords(x.r.total)})),
+                disabled: _busy,
+                onPress: _busy ? null : () => unawaited(_collect(pay, x.id, x.r)),
+              ),
+          ],
+        ),
+      ],
       if (pay != null && pay.sellsAccess) ...[
         gap,
         PaneSection(
@@ -286,7 +337,7 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
       for (var i = 0; i < 10; i++) {
         await Future<void>.delayed(const Duration(seconds: 2));
         final until = await PaidAccess.instance.until(pay, me, fresh: true).catchError((_) => 0);
-        final account = pay.billsPosts ? await PaidAccess.instance.account(pay, me, fresh: true).catchError((_) => PassAccount.none) : null;
+        final account = pay.billsPosts ? await PaidAccess.instance.account(pay, me, own.address, fresh: true).catchError((_) => PassAccount.none) : null;
         if (until == -1 || until * 1000 > DateTime.now().millisecondsSinceEpoch || (account?.deposited ?? BigInt.zero) > BigInt.zero) break;
       }
       Circles.instance.askKeyAgain(widget.circle);

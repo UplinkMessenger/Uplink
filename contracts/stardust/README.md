@@ -3,7 +3,7 @@
 The token and the bridge that let free Stardust leave the Uplink app as tokens and come back. The design, and why it
 is built this way, is in [docs/stardust_token.md](../../docs/stardust_token.md).
 
-> **Compiled, tested and on Monad's testnet; reviewed in-house, not audited.** `forge test` passes (61 tests, 18 of them CirclePass's, Foundry
+> **Compiled, tested and on Monad's testnet; reviewed in-house, not audited.** `forge test` passes (66 tests, 23 of them CirclePass's, Foundry
 > 1.10.1, solc 0.8.24, OpenZeppelin 5.1.0). Have them audited by someone else before mainnet. The testnet addresses are
 > in `lib/stardust/stardust_chain.dart`; a relay uses them only with its `GHOST_STARDUST_*` settings.
 
