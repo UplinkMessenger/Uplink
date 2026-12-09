@@ -30,6 +30,7 @@ import 'inbox/curl_sync.dart';
 import 'kept_lists.dart';
 import 'looks.dart';
 import 'packs/resource_pack.dart';
+import 'ui/claude_settings.dart';
 import 'ui/launch_gate.dart';
 import 'ui/text_scale.dart';
 import 'backgrounds.dart';
@@ -511,6 +512,8 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       DiscordServers.instance.start(app);
       // Telegram's and Bluesky's chats (lib/inbox), each started where it was signed in before, and their Settings.
       addInboxSettings();
+      // Settings › Claude, while the Claude plugin is on (lib/ui/claude_settings.dart).
+      addClaudeSettings();
       // Once the networks are up, the account's sign-ins brought into step at once (lib/inbox/curl_sync.dart): at the
       // relay's hello the helpers were still starting, and what this phone holds would wait for the timer.
       unawaited(Inbox.instance.start(app).then((_) => CurlSync.instance.pull()));
