@@ -2992,5 +2992,15 @@
   "w66fce0fc": "Możesz go wpisać na stronie Zaproś znajomych w pierwszym tygodniu.",
   "we4a8037c": "Wczytywanie członków…",
   "w6336568d": "Nie udało się odczytać, kto jest w tej grupie.",
-  "w3d7eea61": "Wyświetlono {shown} z {total} członków"
+  "w3d7eea61": "Wyświetlono {shown} z {total} członków",
+  "w060832a2": "Zobacz gwiezdny pył w {explorer}",
+  "w0b6ae9aa": "Kontrakt tokena gwiezdnego pyłu",
+  "w3200c566": "Każdy otwiera {explorer} w twojej przeglądarce.",
+  "w4163b1bc": "Zobacz tę transakcję",
+  "w4dbc643f": "Tworzy gwiezdny pył na podstawie bonów, które Uplink podpisuje, gdy wypłacasz.",
+  "w88d7427f": "Zobacz moje transakcje gwiezdnego pyłu",
+  "wb1ce4457": "Twoje transakcje gwiezdnego pyłu",
+  "wcc9891f4": "Kontrakt mostu gwiezdnego pyłu",
+  "wd2ec612a": "Gwiezdny pył w {network}",
+  "wd70ae92e": "Każdy przelew gwiezdnego pyłu do twojego portfela Uplink i z niego."
 }

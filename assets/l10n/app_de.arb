@@ -2992,5 +2992,15 @@
   "w66fce0fc": "Du kannst ihn in deiner ersten Woche auf der Seite „Freunde einladen“ eingeben.",
   "we4a8037c": "Mitglieder werden geladen…",
   "w6336568d": "Es konnte nicht gelesen werden, wer in dieser Gruppe ist.",
-  "w3d7eea61": "{shown} von {total} Mitgliedern"
+  "w3d7eea61": "{shown} von {total} Mitgliedern",
+  "w060832a2": "Sternenstaub auf {explorer} ansehen",
+  "w0b6ae9aa": "Sternenstaub-Token-Vertrag",
+  "w3200c566": "Jeder Eintrag öffnet {explorer} in deinem Browser.",
+  "w4163b1bc": "Diese Transaktion ansehen",
+  "w4dbc643f": "Prägt Sternenstaub gegen die Gutscheine, die Uplink beim Auszahlen signiert.",
+  "w88d7427f": "Meine Sternenstaub-Transaktionen ansehen",
+  "wb1ce4457": "Deine Sternenstaub-Transaktionen",
+  "wcc9891f4": "Sternenstaub-Bridge-Vertrag",
+  "wd2ec612a": "Sternenstaub auf {network}",
+  "wd70ae92e": "Jede Sternenstaub-Überweisung von und zu deiner Uplink-Wallet."
 }

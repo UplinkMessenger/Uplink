@@ -2992,5 +2992,15 @@
   "w66fce0fc": "Je kunt hem in je eerste week invoeren op de pagina Vrienden uitnodigen.",
   "we4a8037c": "Leden laden…",
   "w6336568d": "Kon niet lezen wie er in deze groep zit.",
-  "w3d7eea61": "{shown} van {total} leden getoond"
+  "w3d7eea61": "{shown} van {total} leden getoond",
+  "w060832a2": "Bekijk Sterrenstof op {explorer}",
+  "w0b6ae9aa": "Sterrenstof-tokencontract",
+  "w3200c566": "Elk item opent {explorer} in je browser.",
+  "w4163b1bc": "Bekijk deze transactie",
+  "w4dbc643f": "Maakt Sterrenstof aan op basis van de bonnen die Uplink ondertekent als je opneemt.",
+  "w88d7427f": "Bekijk mijn Sterrenstof-transacties",
+  "wb1ce4457": "Je Sterrenstof-transacties",
+  "wcc9891f4": "Sterrenstof-bridgecontract",
+  "wd2ec612a": "Sterrenstof op {network}",
+  "wd70ae92e": "Elke Sterrenstof-overdracht van en naar je Uplink-wallet."
 }

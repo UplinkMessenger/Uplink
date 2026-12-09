@@ -24,13 +24,16 @@ import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/me.dart';
 import '../platform_info.dart';
+import '../sms.dart' show Sms;
 import '../stardust/stardust_bridge_api.dart';
+import '../stardust/stardust_chain.dart';
 import '../store_build.dart';
 import '../wallet/wallet.dart';
 import 'common.dart';
 import 'network.dart' show dayWords;
 import 'referral_page.dart';
 import 'souls.dart' show stardustGold;
+import 'wallet/stardust_links.dart' show OpenUrl;
 import 'wallet/stardust_move.dart';
 import 'wallet/wallet_screen.dart';
 
@@ -69,7 +72,7 @@ Future<void> showStardustGuide(BuildContext context, {bool wallet = false, Walle
 }
 
 class StardustGuide extends StatefulWidget {
-  const StardustGuide({super.key, this.startOnWallet = false, this.wallet, this.api, required this.open, this.withWallet});
+  const StardustGuide({super.key, this.startOnWallet = false, this.wallet, this.api, required this.open, this.withWallet, this.openUrl});
   final bool startOnWallet;
 
   /// For a test; the app's own otherwise.
@@ -78,6 +81,9 @@ class StardustGuide extends StatefulWidget {
 
   /// Whether the wallet tab is there; [stardustGuideHasWallet] unless a test says.
   final bool? withWallet;
+
+  /// Opens a page of the chain's explorer; the browser unless a test says.
+  final OpenUrl? openUrl;
 
   /// Closes the guide and opens [page] (Invite friends, the wallet, withdrawing).
   final void Function(Widget page) open;
@@ -211,6 +217,8 @@ class _StardustGuideState extends State<StardustGuide> {
     ];
   }
 
+  void _openUrl(String url) => unawaited((widget.openUrl ?? Sms.instance.openLink)(url));
+
   List<Widget> _walletTab(Tokens t) {
     final address = _address;
     final short = address == null ? '' : '${address.substring(0, 6)}…${address.substring(address.length - 4)}';
@@ -239,6 +247,15 @@ class _StardustGuideState extends State<StardustGuide> {
         key: const ValueKey('guide-open-wallet'),
         strong: address == null || _linked,
       ),
+      // Stardust on the chain, for anyone to look at: the token's page, and this wallet's own Stardust transfers.
+      if (StardustChain.monadTestnet.tokenPage case final page?) ...[
+        SizedBox(height: t.space(2)),
+        _button(t, 'View Stardust on {explorer}'.tf({'explorer': StardustChain.monadTestnet.explorerName}), Lucide.externalLink, () => _openUrl(page), key: const ValueKey('guide-view-token'), strong: false),
+      ],
+      if (address != null && StardustChain.monadTestnet.holdingsPage(address) != null) ...[
+        SizedBox(height: t.space(2)),
+        _button(t, 'View my Stardust transactions'.t, Lucide.externalLink, () => _openUrl(StardustChain.monadTestnet.holdingsPage(address)!), key: const ValueKey('guide-view-mine'), strong: false),
+      ],
     ];
   }
 

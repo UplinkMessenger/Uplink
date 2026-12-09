@@ -2992,5 +2992,15 @@
   "w66fce0fc": "Puoi inserirlo nella pagina Invita amici durante la tua prima settimana.",
   "we4a8037c": "Caricamento dei membri…",
   "w6336568d": "Impossibile leggere chi fa parte di questo gruppo.",
-  "w3d7eea61": "{shown} membri mostrati su {total}"
+  "w3d7eea61": "{shown} membri mostrati su {total}",
+  "w060832a2": "Vedi Polvere di stelle su {explorer}",
+  "w0b6ae9aa": "Contratto del token Polvere di stelle",
+  "w3200c566": "Ognuno si apre su {explorer} nel tuo browser.",
+  "w4163b1bc": "Vedi questa transazione",
+  "w4dbc643f": "Conia Polvere di stelle a fronte dei voucher che Uplink firma quando ritiri.",
+  "w88d7427f": "Vedi le mie transazioni di Polvere di stelle",
+  "wb1ce4457": "Le tue transazioni di Polvere di stelle",
+  "wcc9891f4": "Contratto bridge di Polvere di stelle",
+  "wd2ec612a": "Polvere di stelle su {network}",
+  "wd70ae92e": "Ogni trasferimento di Polvere di stelle da e verso il tuo wallet Uplink."
 }

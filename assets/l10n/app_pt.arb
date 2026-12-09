@@ -2992,5 +2992,15 @@
   "w66fce0fc": "Você pode inseri-lo na página Convidar amigos na sua primeira semana.",
   "we4a8037c": "Carregando membros…",
   "w6336568d": "Não foi possível ler quem está neste grupo.",
-  "w3d7eea61": "Mostrando {shown} de {total} membros"
+  "w3d7eea61": "Mostrando {shown} de {total} membros",
+  "w060832a2": "Ver poeira estelar em {explorer}",
+  "w0b6ae9aa": "Contrato do token de poeira estelar",
+  "w3200c566": "Cada um abre {explorer} no seu navegador.",
+  "w4163b1bc": "Ver esta transação",
+  "w4dbc643f": "Cria poeira estelar a partir dos vouchers que o Uplink assina quando você retira.",
+  "w88d7427f": "Ver minhas transações de poeira estelar",
+  "wb1ce4457": "Suas transações de poeira estelar",
+  "wcc9891f4": "Contrato da ponte de poeira estelar",
+  "wd2ec612a": "Poeira estelar em {network}",
+  "wd70ae92e": "Toda transferência de poeira estelar de e para a sua carteira Uplink."
 }

@@ -2992,5 +2992,15 @@
   "w66fce0fc": "Vous pouvez le saisir sur la page Inviter des amis pendant votre première semaine.",
   "we4a8037c": "Chargement des membres…",
   "w6336568d": "Impossible de savoir qui fait partie de ce groupe.",
-  "w3d7eea61": "{shown} membres affichés sur {total}"
+  "w3d7eea61": "{shown} membres affichés sur {total}",
+  "w060832a2": "Voir la poussière d'étoiles sur {explorer}",
+  "w0b6ae9aa": "Contrat du jeton de poussière d'étoiles",
+  "w3200c566": "Chacun ouvre {explorer} dans ton navigateur.",
+  "w4163b1bc": "Voir cette transaction",
+  "w4dbc643f": "Crée de la poussière d'étoiles en échange des bons qu'Uplink signe quand tu retires.",
+  "w88d7427f": "Voir mes transactions de poussière d'étoiles",
+  "wb1ce4457": "Tes transactions de poussière d'étoiles",
+  "wcc9891f4": "Contrat du pont de poussière d'étoiles",
+  "wd2ec612a": "Poussière d'étoiles sur {network}",
+  "wd70ae92e": "Chaque transfert de poussière d'étoiles depuis et vers ton portefeuille Uplink."
 }
