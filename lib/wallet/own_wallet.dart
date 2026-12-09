@@ -93,10 +93,14 @@ class OwnWallet {
 
   /// An EIP-712 [digest] signed as it is, with no personal-sign prefix: "0x" and 65 bytes, r, the low s, v 27 or 28.
   /// Only for a Stardust v2 Spend or Transfer the app has checked first (lib/stardust/stardust_typed.dart).
-  String signDigest(List<int> digest) {
+  String signDigestHex(List<int> digest) {
     if (digest.length != 32) throw ArgumentError.value(digest.length, 'digest', 'not 32 bytes');
     return hexOf(AccountCrypto.signHash(_live, digest));
   }
+
+  /// A 32-byte [digest] already made (an EIP-712 one: a paid circle's post receipt, lib/circles/paid_circle.dart)
+  /// signed as it is: r, the low s, v of 27 or 28. Signs only what this app hashed itself; never a digest from outside.
+  Uint8List signDigest(Uint8List digest) => AccountCrypto.signHash(_live, digest);
 
   /// Works out sending [value] of [asset] to [to] on Monad: the nonce, the fee, the gas, and whether the wallet holds
   /// enough. Throws a [WalletError] where it can't go, an [RpcError] where Monad couldn't be asked.

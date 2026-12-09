@@ -37,6 +37,7 @@ import '../common.dart';
 import 'coin_icon.dart';
 import 'stardust_links.dart';
 import 'stardust_move.dart';
+import '../circles/circle_paid.dart' show PostBalancesSection;
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../souls.dart' show stardustGold;
 
@@ -205,6 +206,8 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
             SettingRow(key: const ValueKey('wallet-own-stardust'), icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)), label: 'Stardust', hint: Text('Not on {network} yet. Your Stardust is kept by Uplink until it is.'.tf({'network': chain.name})), value: Text('—', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
         ],
       ),
+      // Stardust put aside for posts in paid circles, and taking it back (lib/ui/circles/circle_paid.dart).
+      const PostBalancesSection(),
       // The token, the bridge and this wallet's Stardust on the explorer: off an iPhone, as moving Stardust is.
       if ((stardust != null || v2 != null) && !PlatformInfo.isIOS) ...[SizedBox(height: t.space(5)), StardustChainLinks(chain: StardustV2.instance.onChain, address: address)],
       SizedBox(height: t.space(5)),

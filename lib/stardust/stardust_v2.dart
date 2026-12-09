@@ -251,7 +251,7 @@ class StardustV2 extends ChangeNotifier {
       }
       final String sig;
       try {
-        sig = o.signDigest(ask.typed.digest);
+        sig = o.signDigestHex(ask.typed.digest);
       } on WalletError catch (e) {
         throw StardustSpendError('no_own_wallet', e.message);
       }

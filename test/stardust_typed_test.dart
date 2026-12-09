@@ -66,7 +66,7 @@ void main() {
   test('the built-in wallet signs a digest as it is: 65 bytes, low s, v 27 or 28, no personal prefix', () {
     final own = OwnWallet.fromSeed(AccountCrypto.seedOf('test test test test test test test test test test test junk'.split(' ')));
     final s = StardustTyped.fromJson(_spend(from: own.address))!;
-    final sig = own.signDigest(s.digest);
+    final sig = own.signDigestHex(s.digest);
     expect(sig, matches(RegExp(r'^0x[0-9a-f]{130}$')));
     final bytes = NetCrypto.unhex(sig.substring(2));
     expect(bytes[64], anyOf(27, 28));
