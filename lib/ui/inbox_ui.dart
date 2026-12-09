@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'blocking.dart';
+import '../composer_handoff.dart';
 import '../analytics/analytics.dart';
 import '../app_seen.dart';
 import 'dart:io';
@@ -2007,6 +2008,14 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _text.addListener(_typed);
     _shortcodes = EmojiShortcodeSuggester(_text, app: () => mounted ? AppState.maybeOf(context) : null);
     WidgetsBinding.instance.addObserver(this);
+    // A reply pressed on a TL;DR card (lib/composer_handoff.dart): written in, to send or change.
+    final handed = widget.thread == null ? ComposerHandoff.take('net:${widget.network.id}:${widget.chatId}') : null;
+    if (handed != null) {
+      _text.value = TextEditingValue(text: handed, selection: TextSelection.collapsed(offset: handed.length));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
+    }
     if (widget.write) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focus.requestFocus();

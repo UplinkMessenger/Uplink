@@ -2972,5 +2972,16 @@
   "w9931e3e8": "Gửi qua",
   "wa4a5c248": "Các cuộc trò chuyện của họ đã tách lại",
   "wbc881cef": "Gửi qua {place}",
-  "we3aeecd8": "Cùng một người với…"
+  "we3aeecd8": "Cùng một người với…",
+  "w1bb507af": "Mô hình tải xuống bị lỗi",
+  "w232c300b": "Không tải xuống được mô hình",
+  "w2d93ddda": "Tóm tắt và trả lời trên thiết bị này · {name}, {size}",
+  "w3e2e42c5": "Đang tóm tắt trên thiết bị này · {done}/{of}",
+  "w3fc80a5e": "Trả lời: {words}",
+  "w44cf7ad4": "Mô hình trên thiết bị",
+  "w4eb08664": "{name} · {where}",
+  "w710e801c": "Đang tải xuống mô hình trên thiết bị · {got}/{all}",
+  "wb898b14b": "{got}/{all}",
+  "wcf85abc5": "Nhiều tin nhắn chưa đọc liên tiếp, hoặc một tin dài, được tóm tắt thành một dòng trong danh sách, đánh dấu bằng một tia lấp lánh, và TL;DR gợi ý câu trả lời. Chúng được tạo trên thiết bị này bởi Qwen, mô hình trên thiết bị bên dưới; không có gì được gửi đi.",
+  "wd3336837": "Đang khởi động mô hình trên thiết bị…"
 }

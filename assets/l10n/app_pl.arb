@@ -2972,5 +2972,16 @@
   "w9931e3e8": "Wyślij przez",
   "wa4a5c248": "Czaty znów są osobno",
   "wbc881cef": "Wyślij przez {place}",
-  "we3aeecd8": "Ta sama osoba co…"
+  "we3aeecd8": "Ta sama osoba co…",
+  "w1bb507af": "Model pobrał się nieprawidłowo",
+  "w232c300b": "Nie udało się pobrać modelu",
+  "w2d93ddda": "Podsumowania i odpowiedzi na tym urządzeniu · {name}, {size}",
+  "w3e2e42c5": "Podsumowywanie na tym urządzeniu · {done} z {of}",
+  "w3fc80a5e": "Odpowiedź: {words}",
+  "w44cf7ad4": "Model na urządzeniu",
+  "w4eb08664": "{name} · {where}",
+  "w710e801c": "Pobieranie modelu na urządzenie · {got} z {all}",
+  "wb898b14b": "{got} z {all}",
+  "wcf85abc5": "Kilka nieprzeczytanych wiadomości z rzędu albo jedna długa są podsumowywane jednym wierszem na liście, oznaczonym iskrą, a TL;DR podpowiada odpowiedzi. Tworzy je na tym urządzeniu Qwen, model na urządzeniu poniżej; nic nie jest nigdzie wysyłane.",
+  "wd3336837": "Uruchamianie modelu na urządzeniu…"
 }
