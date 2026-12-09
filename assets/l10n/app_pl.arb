@@ -2989,5 +2989,8 @@
   "wcc660a30": "Dodawanie kodu znajomego…",
   "w3ed2ef20": "Kod znajomego został dodany.",
   "w2df36bf0": "Nie udało się teraz wysłać kodu znajomego.",
-  "w66fce0fc": "Możesz go wpisać na stronie Zaproś znajomych w pierwszym tygodniu."
+  "w66fce0fc": "Możesz go wpisać na stronie Zaproś znajomych w pierwszym tygodniu.",
+  "we4a8037c": "Wczytywanie członków…",
+  "w6336568d": "Nie udało się odczytać, kto jest w tej grupie.",
+  "w3d7eea61": "Wyświetlono {shown} z {total} członków"
 }
