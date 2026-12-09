@@ -290,7 +290,7 @@ class PaidAccess extends ChangeNotifier {
   static const keepFor = Duration(minutes: 5);
 
   /// `accessUntil`'s answer meaning forever.
-  static final forever = (BigInt.one << 64) - BigInt.one;
+  static final forever = BigInt.two.pow(64) - BigInt.one;
 
   final Map<String, ({Object value, int at})> _held = {};
   final Map<String, Future<Object>> _asking = {};
