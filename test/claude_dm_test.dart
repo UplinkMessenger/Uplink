@@ -194,6 +194,79 @@ void main() {
     expect(phone.threadOf(task).map((m) => m.by), [ClaudeBy.claude, ClaudeBy.me, ClaudeBy.claude]);
   });
 
+  test('progress in the thread: what Claude says with its steps is posted as it goes, the answer last, only it unread', () async {
+    runner.start();
+    final task = phone.write('Fix the crash on the TL;DR page');
+    await _settle();
+    expect(((api.last['system'] as List).single as Map)['text'], contains('posted in that thread at once, as progress'));
+    api.reply(['Looking at the TL;DR page first.', ('bash', {'command': 'flutter test test/tldr_dashboard_test.dart'})]);
+    await _settle();
+    // A step without words posts nothing.
+    api.reply([('bash', {'command': 'git diff'})]);
+    await _settle();
+    api.reply(['Found it: a null summary. Fixed; tests pass.', ('bash', {'command': 'git commit -am fix'})]);
+    await _settle();
+    for (final dm in [phone, desk]) {
+      expect(dm.threadOf(task).map((m) => (m.text, m.progress)), [('Looking at the TL;DR page first.', true), ('Found it: a null summary. Fixed; tests pass.', true)]);
+      expect(dm.stateOf(task).status, ClaudeTaskStatus.running);
+    }
+    api.reply(['Committed on claude/fix-tldr.']);
+    await _settle();
+    expect(phone.threadOf(task).map((m) => (m.text, m.progress)).last, ('Committed on claude/fix-tldr.', false));
+    expect(phone.stateOf(task).status, ClaudeTaskStatus.done);
+    final kept = ClaudeMessage.fromJson(jsonDecode(jsonEncode(phone.threadOf(task).first.toJson())))!;
+    expect(kept.progress, isTrue, reason: 'carried and kept as progress');
+  });
+
+  test('the last step with words and an answer without: "Done." closes it, the words not said twice', () async {
+    runner.start();
+    final task = phone.write('tidy');
+    await _settle();
+    api.reply(['Tidying the imports.', ('bash', {'command': 'dart fix --apply'})]);
+    await _settle();
+    api.reply(const []);
+    await _settle();
+    expect(phone.threadOf(task).map((m) => m.text), ['Tidying the imports.', 'Done.']);
+  });
+
+  test('what the person writes in the thread while it works reaches Claude at its next step, once', () async {
+    runner.start();
+    final task = phone.write('Release Uplink');
+    await _settle();
+    api.reply(['Running the suite.', ('bash', {'command': 'flutter test'})]);
+    phone.write('Skip the Android build this time', root: task);
+    await _settle();
+    expect(api.lastMessages.last['content'], [
+      {'type': 'tool_result', 'tool_use_id': 'toolu_1_1', 'content': 'All tests passed!'},
+      {'type': 'text', 'text': 'The person wrote in the thread while you worked:\n\nSkip the Android build this time'},
+    ]);
+    api.reply([('bash', {'command': 'node tool/release-mac.mjs'})]);
+    await _settle();
+    expect(api.lastMessages.last['content'], [
+      {'type': 'tool_result', 'tool_use_id': 'toolu_2_0', 'content': 'ok'},
+    ], reason: 'handed once');
+    expect(phone.stateOf(task).heard, greaterThan(0));
+    api.reply(['Released for the Mac only.']);
+    await _settle();
+    expect(phone.stateOf(task).status, ClaudeTaskStatus.done);
+    expect(api.asked, hasLength(3), reason: 'nothing left unheard, so no turn more');
+  });
+
+  test('written while its last step was answered: the task carries on with it, not left done', () async {
+    runner.start();
+    final task = phone.write('Make the icon bigger');
+    await _settle();
+    phone.write('and blue', root: task);
+    await _settle();
+    api.reply(['Made it bigger.']);
+    await _settle();
+    expect(api.asked, hasLength(2), reason: 'taken up again for what was written meanwhile');
+    expect(api.lastMessages.last['content'], [
+      {'type': 'text', 'text': 'and blue'},
+    ]);
+    expect(phone.stateOf(task).status, ClaudeTaskStatus.running);
+  });
+
   test('several tasks at once, as many as Settings › Claude allows; the rest wait their turn', () async {
     setup = const ClaudeDeskSetup(folder: '/code', most: 2);
     runner.start();

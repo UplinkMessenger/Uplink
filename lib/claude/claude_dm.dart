@@ -17,6 +17,11 @@
 ///
 /// **Asking back.** Claude ends a turn with a question where it needs a decision ("Push to main, or open a PR?"); the
 /// task is then [ClaudeTaskState.asking] until the person answers in its thread.
+///
+/// **Progress in the thread** (Matt, 2026-12-10: "Each claude session should reply to my message in a thread and post
+/// progress as messages in that thread"). What Claude says while it works, between its steps, is put in the task's
+/// thread as it goes ([ClaudeMessage.progress]); its last words for a turn are the answer. What the person writes in
+/// the thread meanwhile reaches Claude at its next step ([ClaudeTaskState.heard]).
 library;
 
 import 'dart:async';
@@ -31,7 +36,7 @@ enum ClaudeBy { me, claude }
 /// One message in the chat: a task (no [root]), or a message in a task's thread ([root] the task's id).
 @immutable
 class ClaudeMessage {
-  const ClaudeMessage({required this.id, required this.by, required this.text, required this.at, this.root});
+  const ClaudeMessage({required this.id, required this.by, required this.text, required this.at, this.root, this.progress = false});
 
   final String id;
   final ClaudeBy by;
@@ -41,15 +46,18 @@ class ClaudeMessage {
   /// The task this is in the thread of; null for a task itself.
   final String? root;
 
+  /// Claude's word on how a task is going, said while it works: not its answer, so not counted as unread.
+  final bool progress;
+
   bool get isTask => root == null;
 
-  Map<String, Object?> toJson() => {'i': id, 'b': by.name, 't': text, 'at': at, if (root != null) 'r': root};
+  Map<String, Object?> toJson() => {'i': id, 'b': by.name, 't': text, 'at': at, if (root != null) 'r': root, if (progress) 'p': 1};
 
   static ClaudeMessage? fromJson(Object? j) {
     if (j is! Map) return null;
     final id = j['i'], t = j['t'], at = j['at'];
     if (id is! String || t is! String || at is! int) return null;
-    return ClaudeMessage(id: id, by: j['b'] == 'claude' ? ClaudeBy.claude : ClaudeBy.me, text: t, at: at, root: j['r'] is String ? j['r'] as String : null);
+    return ClaudeMessage(id: id, by: j['b'] == 'claude' ? ClaudeBy.claude : ClaudeBy.me, text: t, at: at, root: j['r'] is String ? j['r'] as String : null, progress: j['p'] == 1);
   }
 }
 
@@ -73,7 +81,7 @@ enum ClaudeTaskStatus {
 /// What is known of one task: its status, the computer working on it, Claude Code's session for it, what it has cost.
 @immutable
 class ClaudeTaskState {
-  const ClaudeTaskState({required this.task, required this.status, required this.at, this.runner = '', this.session = '', this.cost = 0, this.doing = ''});
+  const ClaudeTaskState({required this.task, required this.status, required this.at, this.runner = '', this.session = '', this.cost = 0, this.doing = '', this.heard = 0});
 
   /// The task's id: its message's.
   final String task;
@@ -94,17 +102,29 @@ class ClaudeTaskState {
   /// What it is doing now, in a few words ("Running flutter test"), while [ClaudeTaskStatus.running].
   final String doing;
 
-  ClaudeTaskState copyWith({ClaudeTaskStatus? status, int? at, String? runner, String? session, double? cost, String? doing}) =>
-      ClaudeTaskState(task: task, status: status ?? this.status, at: at ?? this.at, runner: runner ?? this.runner, session: session ?? this.session, cost: cost ?? this.cost, doing: doing ?? this.doing);
+  /// When the newest of the person's messages Claude has been handed was written ([ClaudeMessage.at]): those after it
+  /// are what it hasn't heard yet. 0 where none was counted (a task from before this was kept).
+  final int heard;
 
-  Map<String, Object?> toJson() => {'k': task, 's': status.name, 'at': at, if (runner.isNotEmpty) 'w': runner, if (session.isNotEmpty) 'x': session, if (cost > 0) 'c': cost, if (doing.isNotEmpty) 'd': doing};
+  ClaudeTaskState copyWith({ClaudeTaskStatus? status, int? at, String? runner, String? session, double? cost, String? doing, int? heard}) => ClaudeTaskState(
+        task: task,
+        status: status ?? this.status,
+        at: at ?? this.at,
+        runner: runner ?? this.runner,
+        session: session ?? this.session,
+        cost: cost ?? this.cost,
+        doing: doing ?? this.doing,
+        heard: heard ?? this.heard,
+      );
+
+  Map<String, Object?> toJson() => {'k': task, 's': status.name, 'at': at, if (runner.isNotEmpty) 'w': runner, if (session.isNotEmpty) 'x': session, if (cost > 0) 'c': cost, if (doing.isNotEmpty) 'd': doing, if (heard > 0) 'h': heard};
 
   static ClaudeTaskState? fromJson(Object? j) {
     if (j is! Map) return null;
     final k = j['k'], at = j['at'];
     if (k is! String || at is! int) return null;
     final s = ClaudeTaskStatus.values.where((v) => v.name == j['s']).firstOrNull ?? ClaudeTaskStatus.waiting;
-    return ClaudeTaskState(task: k, status: s, at: at, runner: j['w'] is String ? j['w'] as String : '', session: j['x'] is String ? j['x'] as String : '', cost: j['c'] is num ? (j['c'] as num).toDouble() : 0, doing: j['d'] is String ? j['d'] as String : '');
+    return ClaudeTaskState(task: k, status: s, at: at, runner: j['w'] is String ? j['w'] as String : '', session: j['x'] is String ? j['x'] as String : '', cost: j['c'] is num ? (j['c'] as num).toDouble() : 0, doing: j['d'] is String ? j['d'] as String : '', heard: j['h'] is int ? j['h'] as int : 0);
   }
 }
 
@@ -166,10 +186,11 @@ class ClaudeDm extends ChangeNotifier {
   final _rng = math.Random();
   String _newId() => '${_port.now().toRadixString(36)}${List.generate(6, (_) => _rng.nextInt(36).toRadixString(36)).join()}';
 
-  /// Writes a new task, or (with [root]) a message in a task's thread. Its id.
-  String write(String text, {String? root, ClaudeBy by = ClaudeBy.me}) {
+  /// Writes a new task, or (with [root]) a message in a task's thread; with [progress], Claude's word on how it is going.
+  /// Its id.
+  String write(String text, {String? root, ClaudeBy by = ClaudeBy.me, bool progress = false}) {
     final words = text.length > mostText ? '${text.substring(0, mostText - 1)}…' : text;
-    final m = ClaudeMessage(id: _newId(), by: by, text: words, at: _port.now(), root: root);
+    final m = ClaudeMessage(id: _newId(), by: by, text: words, at: _port.now(), root: root, progress: progress);
     _take(m);
     _save();
     unawaited(_port.send({'m': m.toJson()}, keep: true));

@@ -95,7 +95,19 @@ class ClaudeAgent {
   /// Works on [messages] (the task's conversation, its newest a message from the person) until Claude is done, the
   /// budget is spent or [stopped] says so. [messages] grows as it goes: every answer and every tool's result, in order;
   /// [saved] is told after each round, so the conversation is kept as it grows. [doing] hears what it is doing now.
-  Future<ClaudeOutcome> work(List<Map<String, Object?>> messages, {required String system, required bool Function() stopped, void Function(String doing)? doing, void Function()? saved}) async {
+  ///
+  /// [said] hears what Claude says on the way, with its steps (its word on how it is going, for the thread); the
+  /// outcome is then only its last words, not said again. [heard] is asked after each step for what the person has
+  /// written since, which goes to Claude with the step's results.
+  Future<ClaudeOutcome> work(
+    List<Map<String, Object?>> messages, {
+    required String system,
+    required bool Function() stopped,
+    void Function(String doing)? doing,
+    void Function()? saved,
+    void Function(String text)? said,
+    List<String> Function()? heard,
+  }) async {
     final model = modelOf(setup.model);
     final fallback = model != 'claude-haiku-5-5';
     final headers = {
@@ -106,6 +118,7 @@ class ClaudeAgent {
       'anthropic-beta': ['compact-2026-01-12', if (fallback) 'server-side-fallback-2026-07-01'].join(','),
     };
     var cost = 0.0;
+    // Its newest words not yet in the thread: kept for the end, where it ends without any.
     var lastText = '';
     for (var round = 0; round < maxRounds; round++) {
       if (stopped()) return ClaudeOutcome(text: '', cost: cost);
@@ -173,6 +186,11 @@ class ClaudeAgent {
         return ClaudeOutcome(text: 'Anthropic declined to carry on with this task.', cost: cost, refused: true);
       }
       final uses = [for (final b in content) if (b['type'] == 'tool_use') b];
+      // Words with its steps: said in the thread now, as how it is going.
+      if (uses.isNotEmpty && text.isNotEmpty && said != null) {
+        said(text);
+        lastText = '';
+      }
       if (uses.isEmpty) {
         if (stop == 'max_tokens') {
           messages.add({'role': 'user', 'content': 'Your last reply was cut off at the length limit. Carry on from where it stopped.'});
@@ -188,7 +206,15 @@ class ClaudeAgent {
         final res = stopped() ? (out: 'Stopped by the person.', error: true) : await _use('${u['name']}', input);
         results.add({'type': 'tool_result', 'tool_use_id': u['id'], 'content': res.out, if (res.error) 'is_error': true});
       }
-      messages.add({'role': 'user', 'content': results});
+      // What the person wrote meanwhile, with the results: Claude reads it before its next step.
+      final more = stopped() ? const <String>[] : heard?.call() ?? const <String>[];
+      messages.add({
+        'role': 'user',
+        'content': [
+          ...results,
+          if (more.isNotEmpty) {'type': 'text', 'text': 'The person wrote in the thread while you worked:\n\n${more.join('\n\n')}'},
+        ],
+      });
       saved?.call();
     }
     return ClaudeOutcome(text: '${lastText.isEmpty ? '' : '$lastText\n\n'}I stopped after $maxRounds steps. Carry on?', cost: cost, overBudget: true);

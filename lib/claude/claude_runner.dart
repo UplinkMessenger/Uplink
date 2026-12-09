@@ -303,24 +303,33 @@ class ClaudeRunner extends ChangeNotifier {
     if (_on) _look();
   }
 
-  /// What the person has said since Claude last spoke in [task]: the task's own words where it hasn't yet.
-  String _ask(String task) {
-    final t = dm.message(task)!;
+  /// What the person has written in [task] that Claude hasn't been handed yet, oldest first: the task itself and its
+  /// thread at first. Counted by [ClaudeTaskState.heard]; for a task from before that was kept, what came after Claude's
+  /// last answer.
+  List<ClaudeMessage> _unheard(String task) {
+    final t = dm.message(task);
+    if (t == null) return const [];
     final thread = dm.threadOf(task);
-    final lastClaude = thread.lastIndexWhere((m) => m.by == ClaudeBy.claude);
-    if (lastClaude < 0) {
-      final more = thread.where((m) => m.by == ClaudeBy.me).map((m) => m.text);
-      return [t.text, ...more].join('\n\n');
-    }
-    return thread.sublist(lastClaude + 1).where((m) => m.by == ClaudeBy.me).map((m) => m.text).join('\n\n');
+    final heard = dm.stateOf(task).heard;
+    if (heard > 0) return [if (t.at > heard) t, ...thread.where((m) => m.by == ClaudeBy.me && m.at > heard)];
+    final lastClaude = thread.lastIndexWhere((m) => m.by == ClaudeBy.claude && !m.progress);
+    if (lastClaude < 0) return [t, ...thread.where((m) => m.by == ClaudeBy.me)];
+    return thread.sublist(lastClaude + 1).where((m) => m.by == ClaudeBy.me).toList();
+  }
+
+  /// [words] counted as handed to Claude, so they aren't again: said with where the task stands.
+  void _hand(String task, List<ClaudeMessage> words) {
+    if (words.isEmpty) return;
+    final s = dm.stateOf(task);
+    final at = words.map((m) => m.at).reduce(math.max);
+    if (at > s.heard) dm.say(s.copyWith(heard: at));
   }
 
   /// The thread so far in words, for a computer that takes up a task another one began (its conversation is there).
   String _story(String task) {
     final t = dm.message(task)!;
-    final thread = dm.threadOf(task);
-    final lastClaude = thread.lastIndexWhere((m) => m.by == ClaudeBy.claude);
-    final before = thread.sublist(0, lastClaude + 1);
+    final fresh = {for (final m in _unheard(task)) m.id};
+    final before = dm.threadOf(task).where((m) => !fresh.contains(m.id));
     return [
       'This task was begun on another of the person\'s computers; its work there may be in a branch or worktree you can find. The thread so far:',
       'The person: ${t.text}',
@@ -371,7 +380,9 @@ class ClaudeRunner extends ChangeNotifier {
       return;
     }
     final messages = await _log.read(task) ?? <Map<String, Object?>>[];
-    final ask = _ask(task);
+    final words = _unheard(task);
+    final ask = words.map((m) => m.text).join('\n\n');
+    _hand(task, words);
     final began = dm.threadOf(task).any((m) => m.by == ClaudeBy.claude);
     addWords(messages, messages.isEmpty && began ? '${_story(task)}\n\n$ask' : ask);
     final shell = _shellFor(dir);
@@ -405,6 +416,15 @@ class ClaudeRunner extends ChangeNotifier {
           if (st.status == ClaudeTaskStatus.running) dm.say(st.copyWith(doing: doing), live: true);
         },
         saved: () => unawaited(_log.write(task, messages)),
+        // Its word on how it is going, in the task's thread as it goes.
+        said: (text) {
+          if (!work.stopped) dm.write(text, root: task, by: ClaudeBy.claude, progress: true);
+        },
+        heard: () {
+          final more = _unheard(task);
+          _hand(task, more);
+          return [for (final m in more) m.text];
+        },
       );
     } catch (e) {
       out = ClaudeOutcome(text: 'Something went wrong on this computer: {error}. Reply to try again.'.tf({'error': '$e'}), cost: 0, error: true);
@@ -427,14 +447,17 @@ class ClaudeRunner extends ChangeNotifier {
       dm.say(now.copyWith(status: ClaudeTaskStatus.stopped, cost: cost, doing: ''));
       return;
     }
-    final words = out.text.trim();
-    dm.write(words.isEmpty ? 'Done.'.t : words, root: task, by: ClaudeBy.claude);
+    final answer = out.text.trim();
+    dm.write(answer.isEmpty ? 'Done.'.t : answer, root: task, by: ClaudeBy.claude);
     final status = out.error || out.refused
         ? ClaudeTaskStatus.failed
-        : out.overBudget || asks(words)
-            ? ClaudeTaskStatus.asking
-            : ClaudeTaskStatus.done;
-    dm.say(now.copyWith(status: status, cost: cost, doing: ''));
+        : _unheard(task).isNotEmpty
+            // The person wrote after Claude's last step: it carries on with that.
+            ? ClaudeTaskStatus.waiting
+            : out.overBudget || asks(answer)
+                ? ClaudeTaskStatus.asking
+                : ClaudeTaskStatus.done;
+    dm.say(dm.stateOf(task).copyWith(status: status, cost: cost, doing: ''));
   }
 
   /// Whether a turn ended asking the person something: its last line is a question.
@@ -521,14 +544,15 @@ class ClaudeRunner extends ChangeNotifier {
       if (!s.release) 'release',
     ];
     return [
-      'You are Claude, working for the person through the Claude chat in their Uplink app, often from their phone. You work on their computer with two tools: a bash shell (kept between commands, started in their code folder, with their own PATH, git and gh signed in as they are) and a file editor. They cannot see your tool calls or this computer\'s screen: only what you write as your final reply reaches them.',
+      'You are Claude, working for the person through the Claude chat in their Uplink app, often from their phone. You work on their computer with two tools: a bash shell (kept between commands, started in their code folder, with their own PATH, git and gh signed in as they are) and a file editor. They cannot see your tool calls or this computer\'s screen, only what you write: each task is a thread in the chat, under their message.',
+      'What you write alongside your tool calls is posted in that thread at once, as progress. Start with one short line of what you are going to do. After that, write a line only at real milestones (the cause found, a fix made, tests passing, a commit, a pull request opened or merged, a release under way), each saying in a sentence or two where things stand; never narrate routine steps. What the person writes in the thread meanwhile is handed to you with your tools\' results: heed it.',
       'Their code folder is $dir, where their repositories are; the editor reaches only files inside it. Clone a repository into it (git clone or gh repo clone) when one asked for is not there.',
       'Commands get no keyboard: use flags that never wait for input (--yes, -y, --no-edit, GIT_EDITOR=true), and run long builds or test suites with their own output kept short (tail, grep) so the result fits.',
       'Several tasks may run at once. Before changing a repository, make a git worktree of your own for this task (branch claude/${task.substring(0, math.min(8, task.length))}-<short name>, under the repository\'s .claude/worktrees/) and work there, never in the shared checkout\'s files; when the work is meant for the main branch, land it as that repository\'s own instructions say.',
       'Follow each repository\'s own instructions (CLAUDE.md, AGENTS.md, its docs on releasing): read them before you change anything there.',
       'You may ${may.join(', ')}.${mayNot.isEmpty ? '' : ' You may not ${mayNot.join(', ')}: the person turned that off in Settings › Claude, and such commands are refused; say what is ready and how they can do it.'}',
       'When you need a decision or information only the person has, stop and ask one clear question as the last line of your reply; they answer in this thread and you carry on from there. Ask before anything hard to undo that they did not clearly ask for.',
-      'End every reply with a short plain summary: what you did, the branches, commits and pull requests (with their links), and what is left. Keep it brief; it is read on a phone.',
+      'Your last reply of a turn, with no tool calls, is your answer. End it with a short plain summary: what you did, the branches, commits and pull requests (with their links), and what is left. Keep it brief; it is read on a phone.',
     ].join('\n');
   }
 }
