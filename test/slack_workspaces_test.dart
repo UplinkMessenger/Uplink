@@ -15,7 +15,9 @@ import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show Workspac
 import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;
+import 'support/list_harness.dart' show ListPhone, loadSheet, pumpScreen;
 import 'support/space_call_harness.dart';
+import 'package:ghost_messaging/ui/conversations.dart';
 
 /// Slack's workspaces (lib/inbox/workspaces.dart; Matt, 2026-12-08: "make it so slack workspaces show on the navigation
 /// rail and replicate a slack workspace as a circle layout"), tried against a stand-in for the Slack helper speaking
@@ -311,5 +313,35 @@ void main() {
       expect(find.byKey(const ValueKey('workspace-join')), findsOneWidget);
       n.dispose();
     }
+  });
+
+  testWidgets('a workspace\'s chats are under its face on the rail, not among the conversations, but a search finds them', (tester) async {
+    final helper = FakeHelper()..linked = true;
+    helper.answer = (r) => switch (r['op']) {
+          'workspaces' => [acme],
+          'chats' => [
+              {'id': 'T1-C1', 'title': '#general', 'group': true, 'team': 'T1', 'kind': 'channel', 'name': 'general', 'member': true, 'unread': 4, 'last': 1763200000000},
+              {'id': 'T1-D1', 'title': 'Jo Bloggs', 'group': false, 'team': 'T1', 'kind': 'dm', 'unread': 1, 'last': 1763200000000},
+            ],
+          _ => null,
+        };
+    final n = AccountHelper(slackService, link: () async => helper, folder: '${dir.path}/list');
+    await tester.runAsync(() async {
+      await n.start(AppState());
+      await settle();
+    });
+    final was = Inbox.instance;
+    Inbox.instance = Inbox.of([n]);
+    addTearDown(() => Inbox.instance = was);
+    expect(inAWorkspace(n.chats.firstWhere((c) => c.id == 'T1-C1')), isTrue);
+    ListPhone(const [])..install();
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
+    expect(find.text('#general'), findsNothing);
+    expect(find.text('Jo Bloggs'), findsNothing);
+    await tester.enterText(find.byType(EditableText).first, 'gen');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('#general'), findsOneWidget, reason: 'a search still finds a workspace\'s chats');
+    n.dispose();
   });
 }
