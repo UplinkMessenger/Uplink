@@ -2983,5 +2983,15 @@
   "w710e801c": "Model voor het apparaat downloaden · {got} van {all}",
   "wb898b14b": "{got} van {all}",
   "wcf85abc5": "Meerdere ongelezen berichten achter elkaar, of één lang bericht, worden in de lijst in één regel samengevat, gemarkeerd met een sprankel, en TL;DR stelt antwoorden voor. Ze worden op dit apparaat gemaakt door Qwen, het model op het apparaat hieronder; er wordt niets verstuurd.",
-  "wd3336837": "Model op het apparaat starten…"
+  "wd3336837": "Model op het apparaat starten…",
+  "w060832a2": "Bekijk Sterrenstof op {explorer}",
+  "w0b6ae9aa": "Sterrenstof-tokencontract",
+  "w3200c566": "Elk item opent {explorer} in je browser.",
+  "w4163b1bc": "Bekijk deze transactie",
+  "w4dbc643f": "Maakt Sterrenstof aan op basis van de bonnen die Uplink ondertekent als je opneemt.",
+  "w88d7427f": "Bekijk mijn Sterrenstof-transacties",
+  "wb1ce4457": "Je Sterrenstof-transacties",
+  "wcc9891f4": "Sterrenstof-bridgecontract",
+  "wd2ec612a": "Sterrenstof op {network}",
+  "wd70ae92e": "Elke Sterrenstof-overdracht van en naar je Uplink-wallet."
 }

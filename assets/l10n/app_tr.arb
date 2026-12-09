@@ -2983,5 +2983,15 @@
   "w710e801c": "Cihazdaki model indiriliyor · {got}/{all}",
   "wb898b14b": "{got}/{all}",
   "wcf85abc5": "Art arda gelen birkaç okunmamış mesaj ya da tek bir uzun mesaj, listede bir pırıltıyla işaretlenmiş tek satırda özetlenir ve TL;DR yanıt önerir. Bunları bu cihazda, aşağıdaki cihazdaki model Qwen hazırlar; hiçbir yere bir şey gönderilmez.",
-  "wd3336837": "Cihazdaki model başlatılıyor…"
+  "wd3336837": "Cihazdaki model başlatılıyor…",
+  "w060832a2": "Yıldız tozunu {explorer} üzerinde görüntüle",
+  "w0b6ae9aa": "Yıldız tozu token sözleşmesi",
+  "w3200c566": "Her biri {explorer} sitesini tarayıcınızda açar.",
+  "w4163b1bc": "Bu işlemi görüntüle",
+  "w4dbc643f": "Çektiğinde Uplink'in imzaladığı kuponlara karşılık Yıldız tozu basar.",
+  "w88d7427f": "Yıldız tozu işlemlerimi görüntüle",
+  "wb1ce4457": "Yıldız tozu işlemlerin",
+  "wcc9891f4": "Yıldız tozu köprü sözleşmesi",
+  "wd2ec612a": "{network} üzerinde Yıldız tozu",
+  "wd70ae92e": "Uplink cüzdanına gelen ve cüzdanından giden her Yıldız tozu transferi."
 }

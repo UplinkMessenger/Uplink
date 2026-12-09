@@ -2983,5 +2983,15 @@
   "w710e801c": "Descargando el modelo para el dispositivo · {got} de {all}",
   "wb898b14b": "{got} de {all}",
   "wcf85abc5": "Varios mensajes sin leer seguidos, o uno largo, se resumen en una línea de la lista, marcada con un destello, y TL;DR sugiere respuestas. Los hace en este dispositivo Qwen, el modelo en el dispositivo de abajo; no se envía nada a ningún sitio.",
-  "wd3336837": "Iniciando el modelo en el dispositivo…"
+  "wd3336837": "Iniciando el modelo en el dispositivo…",
+  "w060832a2": "Ver polvo de estrellas en {explorer}",
+  "w0b6ae9aa": "Contrato del token de polvo de estrellas",
+  "w3200c566": "Cada uno abre {explorer} en tu navegador.",
+  "w4163b1bc": "Ver esta transacción",
+  "w4dbc643f": "Acuña polvo de estrellas a cambio de los vales que Uplink firma cuando retiras.",
+  "w88d7427f": "Ver mis transacciones de polvo de estrellas",
+  "wb1ce4457": "Tus transacciones de polvo de estrellas",
+  "wcc9891f4": "Contrato del puente de polvo de estrellas",
+  "wd2ec612a": "Polvo de estrellas en {network}",
+  "wd70ae92e": "Cada transferencia de polvo de estrellas desde y hacia tu cartera de Uplink."
 }

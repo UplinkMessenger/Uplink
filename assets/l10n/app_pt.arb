@@ -2983,5 +2983,15 @@
   "w710e801c": "Baixando o modelo no dispositivo · {got} de {all}",
   "wb898b14b": "{got} de {all}",
   "wcf85abc5": "Várias mensagens não lidas seguidas, ou uma longa, são resumidas em uma linha na lista, marcada com um brilho, e o TL;DR sugere respostas. Elas são feitas neste dispositivo pelo Qwen, o modelo no dispositivo abaixo; nada é enviado a lugar nenhum.",
-  "wd3336837": "Iniciando o modelo no dispositivo…"
+  "wd3336837": "Iniciando o modelo no dispositivo…",
+  "w060832a2": "Ver poeira estelar em {explorer}",
+  "w0b6ae9aa": "Contrato do token de poeira estelar",
+  "w3200c566": "Cada um abre {explorer} no seu navegador.",
+  "w4163b1bc": "Ver esta transação",
+  "w4dbc643f": "Cria poeira estelar a partir dos vouchers que o Uplink assina quando você retira.",
+  "w88d7427f": "Ver minhas transações de poeira estelar",
+  "wb1ce4457": "Suas transações de poeira estelar",
+  "wcc9891f4": "Contrato da ponte de poeira estelar",
+  "wd2ec612a": "Poeira estelar em {network}",
+  "wd70ae92e": "Toda transferência de poeira estelar de e para a sua carteira Uplink."
 }

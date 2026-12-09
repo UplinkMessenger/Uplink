@@ -2983,5 +2983,15 @@
   "w710e801c": "Đang tải xuống mô hình trên thiết bị · {got}/{all}",
   "wb898b14b": "{got}/{all}",
   "wcf85abc5": "Nhiều tin nhắn chưa đọc liên tiếp, hoặc một tin dài, được tóm tắt thành một dòng trong danh sách, đánh dấu bằng một tia lấp lánh, và TL;DR gợi ý câu trả lời. Chúng được tạo trên thiết bị này bởi Qwen, mô hình trên thiết bị bên dưới; không có gì được gửi đi.",
-  "wd3336837": "Đang khởi động mô hình trên thiết bị…"
+  "wd3336837": "Đang khởi động mô hình trên thiết bị…",
+  "w060832a2": "Xem Bụi sao trên {explorer}",
+  "w0b6ae9aa": "Hợp đồng token Bụi sao",
+  "w3200c566": "Mỗi mục mở {explorer} trong trình duyệt của bạn.",
+  "w4163b1bc": "Xem giao dịch này",
+  "w4dbc643f": "Đúc Bụi sao dựa trên các phiếu mà Uplink ký khi bạn rút.",
+  "w88d7427f": "Xem các giao dịch Bụi sao của tôi",
+  "wb1ce4457": "Các giao dịch Bụi sao của bạn",
+  "wcc9891f4": "Hợp đồng cầu nối Bụi sao",
+  "wd2ec612a": "Bụi sao trên {network}",
+  "wd70ae92e": "Mọi lần chuyển Bụi sao đến và đi từ ví Uplink của bạn."
 }

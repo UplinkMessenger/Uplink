@@ -2983,5 +2983,15 @@
   "w710e801c": "Mengunduh model di perangkat · {got} dari {all}",
   "wb898b14b": "{got} dari {all}",
   "wcf85abc5": "Beberapa pesan belum dibaca berturut-turut, atau satu pesan panjang, diringkas dalam satu baris di daftar, ditandai kilau, dan TL;DR menyarankan balasan. Semuanya dibuat di perangkat ini oleh Qwen, model di perangkat di bawah; tidak ada yang dikirim ke mana pun.",
-  "wd3336837": "Memulai model di perangkat…"
+  "wd3336837": "Memulai model di perangkat…",
+  "w060832a2": "Lihat Debu bintang di {explorer}",
+  "w0b6ae9aa": "Kontrak token Debu bintang",
+  "w3200c566": "Masing-masing dibuka di {explorer} di browser Anda.",
+  "w4163b1bc": "Lihat transaksi ini",
+  "w4dbc643f": "Mencetak Debu bintang sesuai voucher yang ditandatangani Uplink saat Anda menarik.",
+  "w88d7427f": "Lihat transaksi Debu bintang saya",
+  "wb1ce4457": "Transaksi Debu bintang Anda",
+  "wcc9891f4": "Kontrak bridge Debu bintang",
+  "wd2ec612a": "Debu bintang di {network}",
+  "wd70ae92e": "Setiap transfer Debu bintang ke dan dari dompet Uplink Anda."
 }

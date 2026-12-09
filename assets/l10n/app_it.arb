@@ -2983,5 +2983,15 @@
   "w710e801c": "Download del modello sul dispositivo · {got} di {all}",
   "wb898b14b": "{got} di {all}",
   "wcf85abc5": "Più messaggi non letti di fila, o uno lungo, vengono riassunti in una riga nell'elenco, segnata da una scintilla, e TL;DR suggerisce risposte. Sono fatti su questo dispositivo da Qwen, il modello sul dispositivo qui sotto; non viene inviato nulla.",
-  "wd3336837": "Avvio del modello sul dispositivo…"
+  "wd3336837": "Avvio del modello sul dispositivo…",
+  "w060832a2": "Vedi Polvere di stelle su {explorer}",
+  "w0b6ae9aa": "Contratto del token Polvere di stelle",
+  "w3200c566": "Ognuno si apre su {explorer} nel tuo browser.",
+  "w4163b1bc": "Vedi questa transazione",
+  "w4dbc643f": "Conia Polvere di stelle a fronte dei voucher che Uplink firma quando ritiri.",
+  "w88d7427f": "Vedi le mie transazioni di Polvere di stelle",
+  "wb1ce4457": "Le tue transazioni di Polvere di stelle",
+  "wcc9891f4": "Contratto bridge di Polvere di stelle",
+  "wd2ec612a": "Polvere di stelle su {network}",
+  "wd70ae92e": "Ogni trasferimento di Polvere di stelle da e verso il tuo wallet Uplink."
 }

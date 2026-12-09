@@ -2983,5 +2983,15 @@
   "w710e801c": "Pobieranie modelu na urządzenie · {got} z {all}",
   "wb898b14b": "{got} z {all}",
   "wcf85abc5": "Kilka nieprzeczytanych wiadomości z rzędu albo jedna długa są podsumowywane jednym wierszem na liście, oznaczonym iskrą, a TL;DR podpowiada odpowiedzi. Tworzy je na tym urządzeniu Qwen, model na urządzeniu poniżej; nic nie jest nigdzie wysyłane.",
-  "wd3336837": "Uruchamianie modelu na urządzeniu…"
+  "wd3336837": "Uruchamianie modelu na urządzeniu…",
+  "w060832a2": "Zobacz gwiezdny pył w {explorer}",
+  "w0b6ae9aa": "Kontrakt tokena gwiezdnego pyłu",
+  "w3200c566": "Każdy otwiera {explorer} w twojej przeglądarce.",
+  "w4163b1bc": "Zobacz tę transakcję",
+  "w4dbc643f": "Tworzy gwiezdny pył na podstawie bonów, które Uplink podpisuje, gdy wypłacasz.",
+  "w88d7427f": "Zobacz moje transakcje gwiezdnego pyłu",
+  "wb1ce4457": "Twoje transakcje gwiezdnego pyłu",
+  "wcc9891f4": "Kontrakt mostu gwiezdnego pyłu",
+  "wd2ec612a": "Gwiezdny pył w {network}",
+  "wd70ae92e": "Każdy przelew gwiezdnego pyłu do twojego portfela Uplink i z niego."
 }

@@ -2983,5 +2983,15 @@
   "w710e801c": "Téléchargement du modèle sur l'appareil · {got} sur {all}",
   "wb898b14b": "{got} sur {all}",
   "wcf85abc5": "Plusieurs messages non lus à la suite, ou un seul long, sont résumés en une ligne dans la liste, marquée d'une étincelle, et TL;DR suggère des réponses. Ils sont faits sur cet appareil par Qwen, le modèle sur l'appareil ci-dessous ; rien n'est envoyé nulle part.",
-  "wd3336837": "Démarrage du modèle sur l'appareil…"
+  "wd3336837": "Démarrage du modèle sur l'appareil…",
+  "w060832a2": "Voir la poussière d'étoiles sur {explorer}",
+  "w0b6ae9aa": "Contrat du jeton de poussière d'étoiles",
+  "w3200c566": "Chacun ouvre {explorer} dans ton navigateur.",
+  "w4163b1bc": "Voir cette transaction",
+  "w4dbc643f": "Crée de la poussière d'étoiles en échange des bons qu'Uplink signe quand tu retires.",
+  "w88d7427f": "Voir mes transactions de poussière d'étoiles",
+  "wb1ce4457": "Tes transactions de poussière d'étoiles",
+  "wcc9891f4": "Contrat du pont de poussière d'étoiles",
+  "wd2ec612a": "Poussière d'étoiles sur {network}",
+  "wd70ae92e": "Chaque transfert de poussière d'étoiles depuis et vers ton portefeuille Uplink."
 }
