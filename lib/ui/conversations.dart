@@ -55,8 +55,11 @@ import 'shell.dart';
 import 'skeleton.dart';
 import 'swipe_actions.dart';
 import 'inbox_ui.dart';
+import 'merged_chat_ui.dart';
 import 'list_order.dart';
 import '../inbox/inbox.dart';
+import '../inbox/chat_links.dart';
+import '../inbox/merged_chats.dart';
 import '../inbox/workspaces.dart' show inAWorkspace;
 import '../friends/groups.dart';
 import 'notes_screen.dart';
@@ -373,7 +376,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     _readsHere = Sms.instance.reads.stream.listen(_feed.refresh);
   }
 
-  final Listenable _inbox = Inbox.instance.changes;
+  // The links between one person's chats too (lib/inbox/chat_links.dart): a chat linked or let go is drawn again.
+  final Listenable _inbox = Listenable.merge([Inbox.instance.changes, ChatLinks.instance]);
 
   /// The archive's number as the archive's page last counted it (AppShellState.archived), for the Archived row.
   void _archivedHeard() {
@@ -514,11 +518,18 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // In the archive, the networks' archived chats among the archived texts. A workspace's chats (Slack's) are under its
     // face on the rail, not here (lib/inbox/workspaces.dart inAWorkspace), but for the network's own tab and a search.
     final workspaceChatsHere = widget.archived || q.isNotEmpty || inboxOfTab(_section) != null;
+    // One person's chats on several networks, linked as theirs, are one row in Messages and the Archive (lib/inbox/
+    // merged_chats.dart; Matt, 2026-12-09: "mark all of those as the same person, so they show as one DM in the chat
+    // list"); each chat is still in its own network's tab and a filter's section.
+    final merged = MergedChats.instance;
+    final folding = _section == null;
+    if (folding) merged.noteTexts([...?_all, ...shown]);
     final chats = [
-      for (final n in Inbox.instance.ready)
+      for (final n in [...Inbox.instance.ready, if (folding) merged])
         for (final c in widget.archived ? n.archivedChats : n.shownChats)
           if ((workspaceChatsHere || !inAWorkspace(c)) &&
-              (q.isEmpty || c.title.toLowerCase().contains(q) || c.snippet.toLowerCase().contains(q)) &&
+              !(folding && merged.folds(c)) &&
+              (q.isEmpty || c.title.toLowerCase().contains(q) || c.snippet.toLowerCase().contains(q) || (c.network == MergedChats.networkId && merged.answers(c.id, q))) &&
               switch (_section) {
                 CodesPlugin.section => (codes && inboxCode(c) != null) || sorted(c),
                 SpamPlugin.section => spamOf(c) != null || sorted(c),
@@ -546,7 +557,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // could not be marked read (a paired computer whose phone is away) stood at the top looking read.
     final open = _hold.watching ? _shell?.thread : null;
     final entries = <ListEntry>[
-      for (final c in shown) listEntry(c, pinned: main && c.pinned, unread: c.id == open ? false : null),
+      for (final c in shown)
+        if (!(folding && merged.foldsText(c))) listEntry(c, pinned: main && c.pinned, unread: c.id == open ? false : null),
       for (final e in [for (final c in chats) listEntry(c, pinned: pinnedChat(c)), for (final v in spaces) listEntry(v.$2, at: v.$1)])
         if (here(e)) e,
     ];
@@ -991,7 +1003,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   /// The texts of a tab that are unread: none in a network's own tab, which holds that network's chats alone.
-  List<Conversation> _unreadTexts(String? section) => inboxOfTab(section) != null || section == circlesTab ? const [] : _of(section).where((c) => c.unread).toList();
+  List<Conversation> _unreadTexts(String? section) =>
+      inboxOfTab(section) != null || section == circlesTab ? const [] : _of(section).where((c) => c.unread && !(section == null && MergedChats.instance.foldsText(c))).toList();
 
   /// Marks every unread conversation of a tab as read, texts and chats alike: from the button at the title row's
   /// end, or a tab's own menu.
@@ -1048,16 +1061,19 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   /// The other networks' chats with unread messages that [section] holds; the archived ones on the Archived page.
   List<InboxChat> _unreadChats(String? section) {
-    if (widget.archived) return [for (final n in Inbox.instance.ready) for (final c in n.archivedChats) if (c.unread > 0) c];
+    // One person's linked chats count once in Messages and the Archive, as their one row (lib/inbox/merged_chats.dart).
+    final merged = MergedChats.instance;
+    if (widget.archived) return [for (final n in [...Inbox.instance.ready, merged]) for (final c in n.archivedChats) if (c.unread > 0 && !merged.folds(c)) c];
     if (section == circlesTab) return const [];
     final net = inboxOfTab(section);
     if (net != null) return net.state == InboxState.ready ? [for (final c in net.shownChats) if (c.unread > 0) c] : const [];
     return [
-      for (final n in Inbox.instance.ready)
+      for (final n in [...Inbox.instance.ready, if (section == null) merged])
         for (final c in n.shownChats)
           // A workspace's are counted on its face on the rail.
           if (c.unread > 0 &&
               !inAWorkspace(c) &&
+              !(section == null && merged.folds(c)) &&
               switch (section) {
                 null => true,
                 CodesPlugin.section => inboxCode(c) != null || _plugins.sectionOfChat('${c.network}:${c.id}')?.id == section,
@@ -1154,6 +1170,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         if (mounted) toast(context, c.muted ? 'Notifications on' : 'Muted. Messages still arrive, quietly.');
       }),
       Choice(c.archived ? 'Unarchive' : 'Archive', c.archived ? Lucide.archiveRestore : Lucide.archive, () => _archive(c)),
+      // A conversation with one person linked to their chats elsewhere (lib/ui/merged_chat_ui.dart).
+      if (c.people.length == 1 && c.groupId == null) combineChoice(context, ChatLinks.text(c.people.first.address), c.title),
       // On a computer, blocking and deleting are offered when the phone it is paired with does them for one.
       if (!c.group && c.people.isNotEmpty && Sms.can('setBlocked'))
         blockChoice(context, BlockTarget.number(c.people.first.address, c.title, thread: c.id), blocked: c.blocked, done: _load),
@@ -1615,6 +1633,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                         Choice(pinned ? 'Unpin' : 'Pin', pinned ? Lucide.pinOff : Lucide.pin, () => network.pin(chat.id, !pinned)),
                         Choice(widget.archived ? 'Unarchive' : 'Archive', widget.archived ? Lucide.archiveRestore : Lucide.archive, () => network.archive(chat.id, !widget.archived)),
                         if (chat.group) Choice('Group details', Lucide.users, () => showGroupDrawer(context, network, chat.id)),
+                        // One person's chats as one (lib/ui/merged_chat_ui.dart): linked from here, or let go.
+                        if (network is MergedChats) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, chat.id, title: chat.title)),
+                        if (linkable(chat)) combineChoice(context, chatAddressOf(network, chat), chat.title),
                         if (!chat.group && !chat.service && network.canBlock) Choice('Block', Lucide.ban, () => showPersonBlock(context, BlockTarget.network(network, chat.id, chat.title)), danger: true),
                         Choice('Delete', Lucide.trash2, () => confirmInboxDelete(context, network, chat), danger: true),
                       ]),
