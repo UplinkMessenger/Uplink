@@ -5,6 +5,7 @@ import 'package:ghost_messaging/account/account_crypto.dart';
 import 'package:ghost_messaging/circles/paid_circle.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/stardust/stardust_chain.dart';
+import 'package:ghost_messaging/ui/circles/circle_paid.dart' show payWords;
 
 /// Paid circles (docs/paid_circles.md): terms as the manifest carries them, the CirclePass's call data, post receipts
 /// held to the vector the contract's tests are (contracts/stardust/test/CirclePass.t.sol), and the checks every reader
@@ -149,5 +150,11 @@ void main() {
       await other.pays(p, 'alice', 'm', SpendReceipt.sign(p, 'alice', one ~/ BigInt.from(5), signA), me: 'alice');
       expect(other.spent(p), one ~/ BigInt.from(5));
     });
+  });
+
+  test('what a circle costs, in words', () {
+    expect(payWords(pay(price: one * BigInt.from(10))), '10 Stardust, for life');
+    expect(payWords(pay(price: one * BigInt.from(10), days: 30)), '10 Stardust every 30 days');
+    expect(payWords(pay(price: one, days: 1, post: one ~/ BigInt.from(4))), '1 Stardust a day · 0.25 Stardust a post');
   });
 }

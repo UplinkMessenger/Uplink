@@ -3,7 +3,7 @@
 The token and the bridge that let free Stardust leave the Uplink app as tokens and come back. The design, and why it
 is built this way, is in [docs/stardust_token.md](../../docs/stardust_token.md).
 
-> **Compiled, tested and on Monad's testnet; reviewed in-house, not audited.** `forge test` passes (43 tests, Foundry
+> **Compiled, tested and on Monad's testnet; reviewed in-house, not audited.** `forge test` passes (61 tests, 18 of them CirclePass's, Foundry
 > 1.10.1, solc 0.8.24, OpenZeppelin 5.1.0). Have them audited by someone else before mainnet. The testnet addresses are
 > in `lib/stardust/stardust_chain.dart`; a relay uses them only with its `GHOST_STARDUST_*` settings.
 
@@ -11,9 +11,11 @@ is built this way, is in [docs/stardust_token.md](../../docs/stardust_token.md).
 | --- | --- |
 | `src/Stardust.sol` | The token: ERC-20, 18 decimals, capped, no permits, minted only by its one `minter` (the bridge); a new minter waits a week. `sendToApp(code, amount)` burns whole tokens for the app to credit. |
 | `src/StardustBridge.sol` | Mints against the relay's EIP-712 vouchers: one claim per voucher id, before its deadline, within a per-claim limit and a mint budget that refills at the daily cap. Pausable. `statusOf(id)` says open, claimed or cancelled. |
-| `test/Stardust.t.sol`, `test/StardustBridge.t.sol` | Foundry tests. |
+| `src/CirclePass.sol` | Paid circles (docs/paid_circles.md): a circle owner's terms; access bought for a number of days or for life, paid straight to the owner less Uplink's fee (5%, at most 10%); a balance for posts, paid out only against the member's own signed receipts and given back after a week's notice. **Not deployed yet.** |
+| `test/Stardust.t.sol`, `test/StardustBridge.t.sol`, `test/CirclePass.t.sol` | Foundry tests. |
 | `test/Vm.sol` | The few Foundry cheatcodes the tests use, and their asserts (forge-std is not vendored). |
 | `script/Deploy.s.sol` | Deploys both, names the bridge the token's minter, and checks them. |
+| `script/DeployCirclePass.s.sol` | Deploys the CirclePass on the token already deployed, and checks it. |
 | `deployments/` | What was deployed where: addresses, block, transactions, roles. |
 
 ## Running the tests

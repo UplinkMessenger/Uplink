@@ -336,6 +336,8 @@ class Circles extends ChangeNotifier {
     if (_app != null) return;
     _app = app;
     _load(app);
+    // Who paid for a paid circle, as the chain answers: the screens drawn again (a card to pay, or not).
+    PaidAccess.instance.addListener(notifyListeners);
     try {
       // Off as a whole where CircleKeys.enabled is: circles are then sealed with their seeds' keys, as before.
       if (CircleKeys.enabled) {
