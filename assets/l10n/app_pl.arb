@@ -3034,5 +3034,19 @@
   "w747804f7": "Pobrano. Trafi do portfela w kilka sekund.",
   "wa8fbeca6": "Najnowsze pokwitowanie każdego członka, tak jak dotarły tu jego posty. Pobierz, zanim odejdą: tydzień po tym, jak poproszą o zwrot reszty, znów należy do nich.",
   "wacdc5a67": "Na razie nie ma czego pobrać.",
-  "wb9acc6d0": "Tylko właściciel kręgu ustala jego ceny."
+  "wb9acc6d0": "Tylko właściciel kręgu ustala jego ceny.",
+  "w0650c681": "Odbierz",
+  "w1718a43f": "Odbierz",
+  "w1f89529a": "Zostało {n} gwiezdnego pyłu na posty",
+  "w3fc8e6d9": "Odebrać twoje saldo w {name}?",
+  "w55bcfa4a": "Pobrać za posty w {name}?",
+  "w76bc67cd": "Wysłano prośbę. Resztę odbierzesz za tydzień.",
+  "w7c7192f0": "Poprosić o zwrot twojego salda w {name}?",
+  "wb83ec0a6": "Odłożone na posty",
+  "wba79b18c": "Odebrano. Trafi do portfela w kilka sekund.",
+  "wc79a71eb": "Gwiezdny pył odłożony w płatnych kręgach na twoje posty w nich. Odebranie go wstrzymuje twoje pisanie tam; właściciel ma tydzień, by pobrać opłatę za już napisane posty.",
+  "weeed284a": "{n} gwiezdnego pyłu czeka na zwrot",
+  "wf6f77ee1": "Pisanie tam kończy się teraz. Za tydzień reszta wróci do tego portfela, pomniejszona o to, co właściciel pobierze za twoje wcześniejsze posty.",
+  "w95243fc5": "Do {n} gwiezdnego pyłu wróci jutro. Odłożenie tam więcej to anuluje.",
+  "wca4f023d": "Do {n} gwiezdnego pyłu wróci za {days} dni. Odłożenie tam więcej to anuluje."
 }

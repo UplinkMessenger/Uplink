@@ -16,8 +16,8 @@ His choices, the same day:
 - **Not on iOS for now** ("skip iOS features for now"): the App Store wants content bought in an app paid through
   Apple. A member who paid elsewhere still reads on an iPhone.
 
-**Where it stands:** built on branch `paid-circles`, with tests. The contract is not deployed, so `OwnChain.circlePass`
-is null and the screens say paid circles aren't open yet. Nothing is released.
+**Where it stands:** reviewed (below) and deployed on Monad's testnet on 2026-12-09 at `0xA42dd249d9744c80C6354B27045BBae2b0662Cb5` (block 86751123, Sourcify
+exact match; admin and treasury the Stardust owner wallet, fee 5%), which `OwnChain.circlePass` names. Testnet only.
 
 ## How it works
 
@@ -109,16 +109,19 @@ or 200 posts' worth.
 Every device keeps the newest good receipt of each poster's account (`circles_paid_receipts`). On the owner's device
 Circle settings › Paid lists them under **Collect for posts**; each is brought to `collect` from the owner's wallet.
 
+A member takes back what is left on Settings › Wallet, under **Put aside for posts** (`PostBalancesSection`): Take back
+asks (`leave`, and their posting there stops at once), the row then says how many days are left, and after the week Take
+it withdraws. Putting more aside in the meantime calls it off, as the contract does.
+
 ## Not yet, and what to know
 
-- **Deploying the contract**: `script/DeployCirclePass.s.sol`, then `OwnChain.circlePass` set to its address. Reviewed
-  once (below); before it holds real money (mainnet) it wants a human audit.
+- **Mainnet**: the contract is reviewed once (below) and on the testnet only; before it holds real money it wants a
+  human audit, and its admin should be a Safe, as for the token.
 - **Builds from before this** hand a paid circle's key to anyone who asks, as for any circle. A circle should be made
   paid once most members have a build with this.
 - **Collecting** happens only from the owner's device, and only for receipts it saw: posts made while it was away and
   never synced to it aren't listed. An owner who doesn't collect within a week of a member's `leave` loses those posts'
   pay.
-- **Leaving and withdrawing** a post balance has no screen either (the contract has both).
 - **Two devices of one person posting at once** can sign the same total; readers take the first and drop the second.
 - **Someone who starts over with new keys** (COMPROMISE_RECOVERY.md) has a new id, so a new member hash: what they
   paid under the old one doesn't carry over.

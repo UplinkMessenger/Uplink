@@ -216,6 +216,20 @@ void main() {
     });
   });
 
+  test('taking a post balance back: open, a week\'s notice, then ready; nothing where nothing is left', () {
+    final t = 1767225600;
+    PassAccount a(int dep, int col, int leaving) => PassAccount(deposited: BigInt.from(dep), collected: BigInt.from(col), leavingAt: leaving, epoch: 0);
+    expect(takeBackOf(a(5, 5, 0), t), isNull);
+    expect(takeBackOf(a(0, 0, 0), t), isNull);
+    final open = takeBackOf(a(5, 2, 0), t)!;
+    expect((open.open, open.rest), (true, BigInt.from(3)));
+    final waiting = takeBackOf(a(5, 2, t + 6 * 86400 + 5), t)!;
+    expect((waiting.waiting, waiting.days), (true, 7));
+    expect(takeBackOf(a(5, 2, t + 3600), t)!.days, 1);
+    final ready = takeBackOf(a(5, 2, t), t)!;
+    expect((ready.ready, ready.rest), (true, BigInt.from(3)));
+  });
+
   test('what a circle costs, in words', () {
     expect(payWords(pay(price: one * BigInt.from(10))), '10 Stardust, for life');
     expect(payWords(pay(price: one * BigInt.from(10), days: 30)), '10 Stardust every 30 days');

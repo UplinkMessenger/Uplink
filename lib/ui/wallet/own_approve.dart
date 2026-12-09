@@ -26,12 +26,16 @@ Future<bool> approveOwnSend(BuildContext context, OwnSendQuote q, {String? name}
       'allow' => 'Allow paying {amount} for {name}?'.tf({'amount': amount, 'name': name ?? ''}),
       'pay' => 'Pay {amount} for {name}?'.tf({'amount': amount, 'name': name ?? ''}),
       'terms' => 'Set {name}\'s price on the network?'.tf({'name': name ?? ''}),
+      'collect' => 'Collect for posts in {name}?'.tf({'name': name ?? ''}),
+      'leave' => 'Ask for your balance in {name} back?'.tf({'name': name ?? ''}),
+      'takeback' => 'Take your balance in {name} back?'.tf({'name': name ?? ''}),
       _ => name == null ? 'Send {amount}?'.tf({'amount': amount}) : 'Send {amount} to {name}?'.tf({'amount': amount, 'name': name}),
     },
     header: OwnSendSummary(quote: q, name: name),
     choices: [
       Choice(q.call == null ? 'Approve and send'.t : 'Approve'.t, Lucide.send, () => yes = true, hint: switch (q.call) {
-          'withdraw' || 'terms' => 'Your Uplink wallet pays the network\'s fee.'.t,
+          'withdraw' || 'terms' || 'collect' || 'takeback' => 'Your Uplink wallet pays the network\'s fee.'.t,
+          'leave' => 'Posting there stops now. In a week the rest comes back to this wallet, less what the owner collects for posts you already made.'.t,
           'allow' => 'Nothing moves yet: this lets the circle\'s pass take it when you pay.'.t,
           _ => 'From your Uplink wallet. A transfer can\'t be taken back.'.t,
         }),

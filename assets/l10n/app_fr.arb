@@ -3034,5 +3034,19 @@
   "w747804f7": "Encaissé. Ça arrive dans ton portefeuille en quelques secondes.",
   "wa8fbeca6": "Le reçu le plus récent de chaque membre, tel que ses messages sont arrivés ici. Encaisse avant qu'ils partent : une semaine après qu'ils ont redemandé le reste, il leur revient.",
   "wacdc5a67": "Rien à encaisser pour l'instant.",
-  "wb9acc6d0": "Seul le propriétaire du cercle fixe ses prix."
+  "wb9acc6d0": "Seul le propriétaire du cercle fixe ses prix.",
+  "w0650c681": "Reprendre",
+  "w1718a43f": "Le reprendre",
+  "w1f89529a": "{n} poussière d'étoiles restante pour les messages",
+  "w3fc8e6d9": "Reprendre ton solde dans {name} ?",
+  "w55bcfa4a": "Encaisser pour les messages dans {name} ?",
+  "w76bc67cd": "Demandé. Le reste sera à toi dans une semaine.",
+  "w7c7192f0": "Redemander ton solde dans {name} ?",
+  "wb83ec0a6": "Mis de côté pour les messages",
+  "wba79b18c": "Repris. Ça arrive dans ton portefeuille en quelques secondes.",
+  "wc79a71eb": "La poussière d'étoiles que tu as mise de côté dans des cercles payants, pour tes messages là-bas. La reprendre arrête tes messages là-bas ; le propriétaire a une semaine pour encaisser les messages déjà publiés.",
+  "weeed284a": "{n} poussière d'étoiles prête à revenir",
+  "wf6f77ee1": "Tes messages là-bas s'arrêtent maintenant. Dans une semaine, le reste revient dans ce portefeuille, moins ce que le propriétaire encaisse pour tes messages déjà publiés.",
+  "w95243fc5": "Jusqu'à {n} poussière d'étoiles revient demain. En remettre de côté là-bas l'annule.",
+  "wca4f023d": "Jusqu'à {n} poussière d'étoiles revient dans {days} jours. En remettre de côté là-bas l'annule."
 }

@@ -3034,5 +3034,19 @@
   "w747804f7": "Eingezogen. Es ist in wenigen Sekunden in deiner Wallet.",
   "wa8fbeca6": "Die neueste Quittung jedes Mitglieds, wie ihre Beiträge hier ankamen. Zieh ein, bevor sie gehen: eine Woche, nachdem sie den Rest zurückverlangen, gehört er wieder ihnen.",
   "wacdc5a67": "Noch nichts einzuziehen.",
-  "wb9acc6d0": "Nur der Besitzer des Kreises legt seine Preise fest."
+  "wb9acc6d0": "Nur der Besitzer des Kreises legt seine Preise fest.",
+  "w0650c681": "Zurückholen",
+  "w1718a43f": "Holen",
+  "w1f89529a": "{n} Sternenstaub übrig für Beiträge",
+  "w3fc8e6d9": "Dein Guthaben in {name} zurückholen?",
+  "w55bcfa4a": "Für Beiträge in {name} einziehen?",
+  "w76bc67cd": "Angefragt. Den Rest kannst du in einer Woche zurückholen.",
+  "w7c7192f0": "Dein Guthaben in {name} zurückverlangen?",
+  "wb83ec0a6": "Für Beiträge beiseitegelegt",
+  "wba79b18c": "Zurückgeholt. Es ist in wenigen Sekunden in deiner Wallet.",
+  "wc79a71eb": "Sternenstaub, den du in bezahlten Kreisen für deine Beiträge dort beiseitegelegt hast. Holst du ihn zurück, kannst du dort nicht mehr posten; der Besitzer hat eine Woche, um für frühere Beiträge einzuziehen.",
+  "weeed284a": "{n} Sternenstaub kann zurück",
+  "wf6f77ee1": "Posten dort endet jetzt. In einer Woche kommt der Rest in diese Wallet zurück, abzüglich dessen, was der Besitzer für deine bisherigen Beiträge einzieht.",
+  "w95243fc5": "Bis zu {n} Sternenstaub kommt morgen zurück. Legst du dort mehr beiseite, wird das abgebrochen.",
+  "wca4f023d": "Bis zu {n} Sternenstaub kommt in {days} Tagen zurück. Legst du dort mehr beiseite, wird das abgebrochen."
 }

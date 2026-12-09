@@ -3034,5 +3034,19 @@
   "w747804f7": "Cobrado. Llega a tu billetera en unos segundos.",
   "wa8fbeca6": "El recibo más reciente de cada miembro, tal como llegaron aquí sus publicaciones. Cobra antes de que se vayan: una semana después de pedir lo que queda, vuelve a ser suyo.",
   "wacdc5a67": "Aún no hay nada que cobrar.",
-  "wb9acc6d0": "Solo el propietario del círculo fija sus precios."
+  "wb9acc6d0": "Solo el propietario del círculo fija sus precios.",
+  "w0650c681": "Recuperar",
+  "w1718a43f": "Recuperarlo",
+  "w1f89529a": "Quedan {n} de polvo de estrellas para publicaciones",
+  "w3fc8e6d9": "¿Recuperar tu saldo en {name}?",
+  "w55bcfa4a": "¿Cobrar por publicaciones en {name}?",
+  "w76bc67cd": "Pedido. Podrás recuperar el resto en una semana.",
+  "w7c7192f0": "¿Pedir que te devuelvan tu saldo en {name}?",
+  "wb83ec0a6": "Reservado para publicaciones",
+  "wba79b18c": "Recuperado. Llega a tu billetera en unos segundos.",
+  "wc79a71eb": "Polvo de estrellas que reservaste en círculos de pago para tus publicaciones allí. Recuperarlo detiene tus publicaciones allí; el propietario tiene una semana para cobrar las ya hechas.",
+  "weeed284a": "{n} de polvo de estrellas listo para volver",
+  "wf6f77ee1": "Las publicaciones allí se detienen ahora. En una semana el resto vuelve a esta billetera, menos lo que el propietario cobre por tus publicaciones anteriores.",
+  "w95243fc5": "Hasta {n} de polvo de estrellas vuelve mañana. Reservar más allí lo cancela.",
+  "wca4f023d": "Hasta {n} de polvo de estrellas vuelve en {days} días. Reservar más allí lo cancela."
 }

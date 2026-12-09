@@ -14,7 +14,7 @@ interface PassScriptVm {
 }
 
 /// @notice Deploys the CirclePass that paid circles are paid through (docs/paid_circles.md), on the token already
-/// deployed. Not yet run anywhere: Matt says when.
+/// deployed. Run on Monad's testnet 2026-12-09 (deployments/monad-testnet.json, circlePass).
 ///
 ///   CIRCLE_PASS_TOKEN=0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB CIRCLE_PASS_ADMIN=0x… CIRCLE_PASS_TREASURY=0x… \
 ///   forge script script/DeployCirclePass.s.sol --rpc-url https://testnet-rpc.monad.xyz \

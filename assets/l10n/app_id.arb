@@ -3034,5 +3034,19 @@
   "w747804f7": "Tertagih. Masuk ke dompet Anda dalam beberapa detik.",
   "wa8fbeca6": "Tanda terima terbaru tiap anggota, sebagaimana postingan mereka tiba di sini. Tagih sebelum mereka pergi: seminggu setelah mereka meminta sisanya kembali, itu milik mereka lagi.",
   "wacdc5a67": "Belum ada yang bisa ditagih.",
-  "wb9acc6d0": "Hanya pemilik lingkaran yang menetapkan harganya."
+  "wb9acc6d0": "Hanya pemilik lingkaran yang menetapkan harganya.",
+  "w0650c681": "Ambil kembali",
+  "w1718a43f": "Ambil",
+  "w1f89529a": "Sisa {n} Debu bintang untuk postingan",
+  "w3fc8e6d9": "Ambil kembali saldo Anda di {name}?",
+  "w55bcfa4a": "Tagih untuk postingan di {name}?",
+  "w76bc67cd": "Sudah diminta. Sisanya bisa Anda ambil kembali dalam seminggu.",
+  "w7c7192f0": "Minta kembali saldo Anda di {name}?",
+  "wb83ec0a6": "Disisihkan untuk postingan",
+  "wba79b18c": "Sudah diambil kembali. Masuk ke dompet Anda dalam beberapa detik.",
+  "wc79a71eb": "Debu bintang yang Anda sisihkan di lingkaran berbayar, untuk postingan Anda di sana. Mengambilnya kembali menghentikan postingan Anda di sana; pemilik punya seminggu untuk menagih postingan yang sudah dibuat.",
+  "weeed284a": "{n} Debu bintang siap kembali",
+  "wf6f77ee1": "Memposting di sana berhenti sekarang. Dalam seminggu sisanya kembali ke dompet ini, dikurangi yang ditagih pemilik untuk postingan Anda sebelumnya.",
+  "w95243fc5": "Hingga {n} Debu bintang kembali besok. Menyisihkan lagi di sana membatalkannya.",
+  "wca4f023d": "Hingga {n} Debu bintang kembali dalam {days} hari. Menyisihkan lagi di sana membatalkannya."
 }

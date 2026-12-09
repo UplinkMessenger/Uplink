@@ -161,7 +161,7 @@ class _CirclePaidSectionState extends State<CirclePaidSection> {
         data: PassCalls.collectCall(pay, id, r),
         to: pay.contract,
         value: BigInt.zero,
-        call: 'terms',
+        call: 'collect',
         approve: (q) => approveOwnSend(context, q, name: widget.circle.name),
       );
       PaidPosts.instance.collected(pay, id, r.wallet);
@@ -395,6 +395,122 @@ class _PaidCircleCardState extends State<PaidCircleCard> {
           Wrap(spacing: t.space(2), runSpacing: t.space(2), children: choices),
           if (_said != null) ...[SizedBox(height: t.space(2)), Text(_said!, key: const ValueKey('paid-circle-said'), style: style)],
         ]),
+      ),
+    );
+  }
+}
+
+/// The Stardust this wallet has put aside for posts in paid circles, on the Uplink wallet's page, and the way to take
+/// back what is left: ask (`leave`, which stops posting there at once), wait the week's notice, then take it
+/// (`withdraw`). Nothing where there is none.
+class PostBalancesSection extends StatefulWidget {
+  const PostBalancesSection({super.key});
+
+  @override
+  State<PostBalancesSection> createState() => _PostBalancesSectionState();
+}
+
+class _PostBalancesSectionState extends State<PostBalancesSection> {
+  bool _busy = false;
+  String? _said;
+
+  @override
+  void initState() {
+    super.initState();
+    PaidAccess.instance.addListener(_changed);
+    Circles.instance.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    PaidAccess.instance.removeListener(_changed);
+    Circles.instance.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _run(Circle c, CirclePay pay, String data, String call, String done) async {
+    final wallet = Wallet.instance, own = wallet.own, me = Circles.instance.signer?.id;
+    if (own == null || me == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _said = null;
+    });
+    try {
+      await wallet.callOwn(asset: WalletAsset.stardust!, contract: pay.contract, data: data, to: pay.contract, value: BigInt.zero, call: call, approve: (q) => approveOwnSend(context, q, name: c.name));
+      if (mounted) setState(() => _said = done);
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        final was = PaidAccess.instance.heldAccount(pay, me, own.address);
+        final now = await PaidAccess.instance.account(pay, me, own.address, fresh: true).catchError((_) => PassAccount.none);
+        if (was == null || was.leavingAt != now.leavingAt || was.epoch != now.epoch) break;
+      }
+    } on WalletError catch (e) {
+      if (mounted) setState(() => _said = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final own = Wallet.instance.own, me = Circles.instance.signer?.id;
+    if (!paidCirclesHere || own == null || me == null) return const SizedBox.shrink();
+    final now = PaidAccess.instance.clock() ~/ 1000;
+    final rows = <Widget>[];
+    for (final c in Circles.instance.all) {
+      final pay = c.manifest.pay;
+      if (pay == null || !pay.billsPosts) continue;
+      final a = PaidAccess.instance.heldAccount(pay, me, own.address);
+      final b = a == null ? null : takeBackOf(a, now);
+      if (b == null) continue;
+      final rest = b.rest;
+      final key = 'wallet-post-balance-${c.seed.substring(0, 8)}';
+      if (b.open) {
+        final left = PaidPosts.instance.left(pay, me, own.address) ?? rest;
+        rows.add(SettingRow(
+          key: ValueKey(key),
+          icon: AppIcon(Lucide.ticket, size: 18),
+          label: c.name,
+          hint: Text('{n} Stardust left for posts'.tf({'n': stardustWords(left)})),
+          value: const Tr('Take back'),
+          disabled: _busy,
+          onPress: _busy ? null : () => unawaited(_run(c, pay, PassCalls.leaveCall(pay, me), 'leave', 'Asked. The rest is yours to take back in a week.'.t)),
+        ));
+      } else if (b.waiting) {
+        final days = b.days;
+        rows.add(SettingRow(
+          key: ValueKey(key),
+          icon: AppIcon(Lucide.clock, size: 18),
+          label: c.name,
+          hint: Text(days == 1
+              ? 'Up to {n} Stardust comes back tomorrow. Putting more aside there calls it off.'.tf({'n': stardustWords(rest)})
+              : 'Up to {n} Stardust comes back in {days} days. Putting more aside there calls it off.'.tf({'n': stardustWords(rest), 'days': '$days'})),
+        ));
+      } else {
+        rows.add(SettingRow(
+          key: ValueKey(key),
+          icon: AppIcon(Lucide.arrowDownToLine, size: 18),
+          label: c.name,
+          hint: Text('{n} Stardust is ready to come back'.tf({'n': stardustWords(rest)})),
+          value: const Tr('Take it'),
+          disabled: _busy,
+          onPress: _busy ? null : () => unawaited(_run(c, pay, PassCalls.withdrawCall(pay, me), 'takeback', 'Taken back. It reaches your wallet in a few seconds.'.t)),
+        ));
+      }
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(top: context.tokens.space(5)),
+      child: PaneSection(
+        key: const ValueKey('wallet-post-balances'),
+        title: 'Put aside for posts',
+        description: const Tr('Stardust you put aside in paid circles, for the posts you make there. Taking it back stops your posting there; the owner has a week to collect for posts already made.'),
+        footer: _said == null ? null : Text(_said!, key: const ValueKey('wallet-post-balances-said')),
+        children: rows,
       ),
     );
   }

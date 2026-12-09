@@ -214,6 +214,19 @@ class PassAccount {
   }
 }
 
+/// Where a post balance stands for taking it back: [rest] is what would come back now (less what the payee may still
+/// collect in the notice); [days] the days of notice left, while [waiting].
+typedef TakeBack = ({bool open, bool waiting, bool ready, BigInt rest, int days});
+
+/// [a] at [now] (s); null where nothing is left in it.
+TakeBack? takeBackOf(PassAccount a, int now) {
+  if (a.deposited <= a.collected) return null;
+  final rest = a.deposited - a.collected;
+  if (a.leavingAt == 0) return (open: true, waiting: false, ready: false, rest: rest, days: 0);
+  if (a.leavingAt > now) return (open: false, waiting: true, ready: false, rest: rest, days: ((a.leavingAt - now) / 86400).ceil());
+  return (open: false, waiting: false, ready: true, rest: rest, days: 0);
+}
+
 /// A post's receipt: [wallet] signing `Spend(circleOwner, tag, member, epoch, total)`, EIP-712 under the domain
 /// ("Uplink Circle Pass", "1", chain, contract). Travels in the post as `pr`:
 /// `{"n": "<total>", "e": <epoch>, "w": "0x…wallet", "s": "0x…130 hex"}`.

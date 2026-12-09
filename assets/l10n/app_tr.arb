@@ -3034,5 +3034,19 @@
   "w747804f7": "Tahsil edildi. Birkaç saniye içinde cüzdanına ulaşır.",
   "wa8fbeca6": "Her üyenin en yeni makbuzu, gönderileri buraya geldiği haliyle. Ayrılmadan önce tahsil et: kalanı geri istedikten bir hafta sonra yine onların olur.",
   "wacdc5a67": "Henüz tahsil edilecek bir şey yok.",
-  "wb9acc6d0": "Çevrenin fiyatlarını yalnızca sahibi belirler."
+  "wb9acc6d0": "Çevrenin fiyatlarını yalnızca sahibi belirler.",
+  "w0650c681": "Geri al",
+  "w1718a43f": "Al",
+  "w1f89529a": "Gönderiler için {n} Yıldız tozu kaldı",
+  "w3fc8e6d9": "{name} içindeki bakiyeni geri alsın mı?",
+  "w55bcfa4a": "{name} içindeki gönderiler için tahsil edilsin mi?",
+  "w76bc67cd": "İstendi. Kalanı bir hafta sonra geri alabilirsin.",
+  "w7c7192f0": "{name} içindeki bakiyeni geri istensin mi?",
+  "wb83ec0a6": "Gönderiler için ayrıldı",
+  "wba79b18c": "Geri alındı. Birkaç saniye içinde cüzdanına ulaşır.",
+  "wc79a71eb": "Ücretli çevrelerde oradaki gönderilerin için ayırdığın Yıldız tozu. Geri almak oradaki paylaşımını durdurur; sahibinin önceki gönderiler için tahsil etmek üzere bir haftası olur.",
+  "weeed284a": "{n} Yıldız tozu geri dönmeye hazır",
+  "wf6f77ee1": "Orada paylaşım şimdi durur. Bir hafta sonra kalanı, sahibinin önceki gönderilerin için tahsil ettiği düşülerek bu cüzdana döner.",
+  "w95243fc5": "{n} Yıldız tozuna kadarı yarın döner. Oraya daha fazla ayırmak bunu iptal eder.",
+  "wca4f023d": "{n} Yıldız tozuna kadarı {days} gün içinde döner. Oraya daha fazla ayırmak bunu iptal eder."
 }

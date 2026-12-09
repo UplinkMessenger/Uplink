@@ -75,6 +75,8 @@ Future<void> _until(bool Function() ok, {int seconds = 5}) async {
   }
 }
 
+final _pass = OwnChain.circlePass;
+
 Circle _copy(Circle c) => Circle.fromJson(jsonDecode(jsonEncode(c.toJson())))!;
 
 void main() {
@@ -127,7 +129,7 @@ void main() {
     }
     devices.clear();
     PaidAccess.instance = PaidAccess();
-    OwnChain.circlePass = null;
+    OwnChain.circlePass = _pass;
   });
 
   test('a free circle hands its key as before', () {

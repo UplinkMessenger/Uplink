@@ -3034,5 +3034,19 @@
   "w747804f7": "Cobrado. Chega à sua carteira em alguns segundos.",
   "wa8fbeca6": "O recibo mais recente de cada membro, conforme os posts dele chegaram aqui. Cobre antes que saiam: uma semana depois de pedirem o resto de volta, ele volta a ser deles.",
   "wacdc5a67": "Ainda não há nada para cobrar.",
-  "wb9acc6d0": "Só o dono do círculo define os preços dele."
+  "wb9acc6d0": "Só o dono do círculo define os preços dele.",
+  "w0650c681": "Recuperar",
+  "w1718a43f": "Pegar",
+  "w1f89529a": "Restam {n} de poeira estelar para posts",
+  "w3fc8e6d9": "Recuperar seu saldo em {name}?",
+  "w55bcfa4a": "Cobrar pelos posts em {name}?",
+  "w76bc67cd": "Pedido feito. O resto poderá ser recuperado em uma semana.",
+  "w7c7192f0": "Pedir seu saldo em {name} de volta?",
+  "wb83ec0a6": "Reservado para posts",
+  "wba79b18c": "Recuperado. Chega à sua carteira em alguns segundos.",
+  "wc79a71eb": "Poeira estelar que você reservou em círculos pagos, para os seus posts lá. Recuperá-la encerra seus posts lá; o dono tem uma semana para cobrar pelos posts já feitos.",
+  "weeed284a": "{n} de poeira estelar pronta para voltar",
+  "wf6f77ee1": "Os posts lá param agora. Em uma semana o resto volta para esta carteira, menos o que o dono cobrar pelos posts que você já fez.",
+  "w95243fc5": "Até {n} de poeira estelar volta amanhã. Reservar mais lá cancela isso.",
+  "wca4f023d": "Até {n} de poeira estelar volta em {days} dias. Reservar mais lá cancela isso."
 }
