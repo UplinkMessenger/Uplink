@@ -170,6 +170,7 @@ const reader = `<!doctype html>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,600;0,700;1,700;1,800;1,900&amp;display=swap">
+<script src="/stats.js" defer></script>
 <script>try{var t=localStorage.getItem('uplink-book-theme');if(t)document.documentElement.dataset.theme=t;var z=localStorage.getItem('uplink-book-size');if(z)document.documentElement.style.setProperty('--read-size',z+'px')}catch(e){}</script>
 <style>${css('packages/glacier/assets/css/tokens.css')}</style>
 <style>${css('docs-src/docs.css')}</style>
