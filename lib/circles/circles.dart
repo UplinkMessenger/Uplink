@@ -37,10 +37,12 @@ import '../sms.dart';
 import '../voice/channels.dart';
 import '../voice/hangout.dart' show HangoutRoom;
 import '../voice/voice.dart';
+import '../wallet/wallet.dart' show Wallet;
 import 'blend.dart';
 import 'circle.dart';
 import 'circle_keys.dart';
 import 'invite_word.dart';
+import 'paid_circle.dart';
 import 'slow_mode.dart';
 import 'welcome.dart';
 import '../invites/link_relay.dart';
@@ -293,7 +295,7 @@ class Circles extends ChangeNotifier {
       final signers = {s.id, ...room.present}.where(c.manifest.canSign).toList()..sort();
       final mine = int.tryParse(k.device.substring(0, 4), radix: 16) ?? 0;
       final wait = renewTurn * signers.indexOf(s.id) + Duration(minutes: mine % 30);
-      if (!k.renewDue(c.seed, devices: room.inboxes.length, wait: wait)) continue;
+      if (!k.renewDue(c.seed, devices: room.inboxes.length, wait: wait) && !paidLapsed(c)) continue;
       _renewing.add(c.seed);
       begun++;
       unawaited(rotateKey(c).whenComplete(() => _renewing.remove(c.seed)));
@@ -365,6 +367,9 @@ class Circles extends ChangeNotifier {
     try {
       all = [for (final j in jsonDecode(app.choice('circles', '[]')) as List) ?Circle.fromJson(j)];
       _gone.addAll((jsonDecode(app.choice('circles_gone', '[]')) as List).whereType<String>());
+      // The totals this identity signed for posts in paid circles, so the next is higher (lib/circles/paid_circle.dart).
+      PaidPosts.instance.load((jsonDecode(app.choice('circles_paid_spent', '{}')) as Map).map((k, v) => MapEntry('$k', '$v')));
+      PaidPosts.instance.onSpent = (spent) => app.set('circles_paid_spent', jsonEncode(spent));
       final seen = jsonDecode(app.choice('circles_seen', '{}')) as Map;
       for (final e in seen.entries) {
         _seen['${e.key}'] = {for (final p in ((e.value as Map?) ?? const {}).entries) '${p.key}': '${p.value}'};
@@ -723,6 +728,49 @@ class Circles extends ChangeNotifier {
     // A blend is never read-only: whose admins would it be bound to? (lib/circles/blend.dart)
     if (c == null || s == null || space.blend || !readOnlyOf(s)) return true;
     return c.manifest.writesReadOnly(id) || c.manifest.writesReadOnly(sameAs(id));
+  }
+
+  /// The terms [space]'s posts are billed on, for [id], and the circle; null where [id]'s posts there cost nothing: a
+  /// circle that bills no posts, a blend, a read-only (announcement) space, where replies aren't billed either (Matt,
+  /// 2026-12-09: "for announcement based channels don't bill people for replies"), and its owner, admins and whoever
+  /// it lets in free.
+  CirclePay? billsIn(VoiceChannel space, String id) {
+    final c = circleOf(space);
+    final s = c?.space(space.seed);
+    final pay = c?.manifest.pay;
+    if (c == null || s == null || pay == null || !pay.billsPosts || space.blend || readOnlyOf(s)) return null;
+    final m = c.manifest, who = sameAs(id);
+    if (m.canSign(id) || m.canSign(who) || m.comped.contains(id) || m.comped.contains(who)) return null;
+    return pay;
+  }
+
+  /// Bills posts in [room]'s space where its circle says so ([billsIn]): this device's posts carry a receipt its
+  /// built-in wallet signs, only while its balance holds one more, and others' are shown only where theirs pays.
+  void wirePaidPosts(HangoutRoom room) {
+    String? mine() => signer?.id;
+    bool walletHolds(CirclePay pay, String me) {
+      final own = Wallet.instance.own, a = PaidAccess.instance.heldAccount(pay, me);
+      return own != null && a != null && a.wallet.toLowerCase() == own.address.toLowerCase();
+    }
+    room.mayPay = () {
+      final me = mine();
+      final pay = me == null ? null : billsIn(room.channel, me);
+      if (pay == null) return true;
+      return PaidPosts.instance.mayPost(pay, me!) && walletHolds(pay, me);
+    };
+    room.stamp = (m) {
+      final pay = billsIn(room.channel, m.from);
+      if (pay == null) return m;
+      final own = Wallet.instance.own;
+      if (own == null || !walletHolds(pay, m.from)) return null;
+      final r = PaidPosts.instance.next(pay, m.from, own.signDigest);
+      return r == null ? null : m.withPaid(r.toJson());
+    };
+    room.pays = (m) async {
+      final pay = billsIn(room.channel, m.from);
+      if (pay == null) return true;
+      return PaidPosts.instance.pays(pay, m.from, m.id, m.paid == null ? null : SpendReceipt.fromJson(m.paid), me: mine());
+    };
   }
 
   /// [space]'s room on the relay where it is read-only (lib/circles/welcome.dart readOnlyRoomOf); null where it isn't.
@@ -1703,11 +1751,79 @@ class Circles extends ChangeNotifier {
     if (m.removed.contains(id) || m.removed.contains(who)) return false;
     final seen = id == signer?.id || m.canSign(id) || m.canSign(who) || [id, who].any((x) => (_seen[seed]?.containsKey(x) ?? false) || (_joins[seed]?.containsKey(x) ?? false) || (_lastJoin[seed]?.containsKey(x) ?? false));
     if (!seen) return false;
+    // A paid circle: only who may read it (paidMay).
+    if (!paidMay(m, id)) return false;
     final kicked = m.kicked[id] ?? m.kicked[who];
     if (kicked == null) return true;
     final came = _lastJoin[seed]?[who] ?? _lastJoin[seed]?[id] ?? 0;
     return came > kicked;
   }
+
+  /// Whether [id] may read the paid circle [m] is the manifest of (lib/circles/paid_circle.dart): any circle that sells
+  /// no access; its owner and admins; anyone the owner let in free ([CircleManifest.comped]); and anyone whose time
+  /// bought on the chain covers now, as [PaidAccess] holds it (where it holds nothing yet it asks, and the answer is
+  /// no until it comes: the asker asks again).
+  bool paidMay(CircleManifest m, String id) {
+    final pay = m.pay;
+    if (pay == null || !pay.sellsAccess) return true;
+    final who = sameAs(id);
+    if (m.canSign(id) || m.canSign(who) || m.comped.contains(id) || m.comped.contains(who)) return true;
+    return PaidAccess.instance.reads(pay, id) == true || (who != id && PaidAccess.instance.reads(pay, who) == true);
+  }
+
+  /// How long a paid circle's newest key must be before a new one is made for time that ran out under it: at most one
+  /// a [paidLapseEvery], however many members' time runs out.
+  static const paidLapseEvery = Duration(hours: 1);
+
+  /// Whether [c] is paid, this device may give it a new key, and someone whose devices are in its room had time that
+  /// ran out after its newest key was made: they hold that key, so a new one is due that they are not given. Asks the
+  /// chain of anyone not held, for the next look.
+  bool paidLapsed(Circle c) {
+    final k = keys, s = signer, room = _rooms[c.seed];
+    final m = (bySeed(c.seed) ?? c).manifest, pay = m.pay;
+    if (k == null || s == null || room == null || pay == null || !pay.sellsAccess || !m.canSign(s.id)) return false;
+    final newest = k.newest(c.seed);
+    final made = newest?.at ?? 0;
+    final now = PaidAccess.instance.clock();
+    if (now - made < paidLapseEvery.inMilliseconds) return false;
+    var lapsed = false;
+    for (final id in {for (final i in room.inboxes.values) i.id}) {
+      if (m.canSign(id) || m.comped.contains(id) || m.comped.contains(sameAs(id))) continue;
+      // Asks where nothing is held, or it is old.
+      PaidAccess.instance.reads(pay, id);
+      final until = PaidAccess.instance.heldUntil(pay, id);
+      if (until == null || until == -1) continue;
+      if (until * 1000 <= now && until * 1000 > made) lapsed = true;
+    }
+    return lapsed;
+  }
+
+  /// Makes [c] paid on [pay]'s terms, changes them, or makes it free again (null), as its owner or an admin: said in
+  /// its manifest, then a new key, handed only to who may read it ([paidMay]). The terms on the chain are set apart,
+  /// by the owner's wallet (the screens do it first).
+  Future<bool> setPay(Circle c, CirclePay? pay) async {
+    final s = signer;
+    final have = bySeed(c.seed) ?? c;
+    if (s == null || !have.manifest.canSign(s.id)) return false;
+    final was = have.manifest.pay;
+    final ok = await _publish(have, (m) => m.next(extra: m.withPay(pay)));
+    // Newly sold (or sold again): whoever holds the key now, paid or not, is given no new one unless they may.
+    if (ok && pay != null && pay.sellsAccess && (was == null || !was.sellsAccess)) await rotateKey(bySeed(c.seed) ?? have);
+    return ok;
+  }
+
+  /// Lets [id] read the paid circle [c] free, or no longer ([off]); no longer, a new key they are not given.
+  Future<bool> setComped(Circle c, String id, {bool off = false}) async {
+    final s = signer;
+    final have = bySeed(c.seed) ?? c;
+    if (s == null || !have.manifest.canSign(s.id)) return false;
+    final ok = await _publish(have, (m) => m.next(extra: m.withComped(id, off: off)));
+    if (ok && off) await rotateKey(bySeed(c.seed) ?? have);
+    return ok;
+  }
+
+  /// Asks [c]'s room again for its newest key, at once: after this device paid for it.
+  void askKeyAgain(Circle c) => _rooms[c.seed]?.askKeyNow();
 
   /// For someone kicked who came back: when they came (ms), so they are handed only keys made after; 0 for anyone else.
   int _epochsAfter(String seed, String id) {
@@ -2331,6 +2447,12 @@ class CircleRoom {
   final Map<String, ({CircleInbox inbox, int since, int after})> _askedOf = {};
 
   /// Asks for the circle's newest key, with this device's inbox; at most every half a minute.
+  /// Asks for the newest key now, whenever it was last asked: this device just paid for the circle.
+  void askKeyNow() {
+    _askedKey = null;
+    unawaited(_askKey());
+  }
+
   Future<void> _askKey() async {
     final k = keys, s = signer;
     if (k == null || s == null || s.id != me) return;
