@@ -23,7 +23,7 @@ const HERE = join(ROOT, 'docs-src/book'); // the chapters, the reader's CSS and 
 const OUT = join(ROOT, 'site/docs/the_book'); // served at /docs/the_book/ (tool/build-docs.mjs leaves it be)
 const EPUB_NAME = 'Uplink-The-Complete-Guide.epub';
 const AUTHOR = 'Matt Wisniewski';
-const COVER = join(HERE, 'cover.jpg'); // 1:1.6, a Kindle's own shape (Matt's, 2026-12-08)
+const COVER = join(HERE, 'cover.jpg'); // 1264x1680, a Kindle Colorsoft's screen (3:4); Matt's picture, 2026-12-08
 mkdirSync(OUT, { recursive: true });
 const TITLE = 'Uplink: The Complete Guide';
 const SUB = 'Every part of the app, from your first message to the relays that carry it';
@@ -198,7 +198,7 @@ ${sprite}
 <div class="scrim" id="scrim" hidden></div>
 <main id="book" class="page">
 <section class="chapter cover" id="cover" data-title="${esc(TITLE)}">
-  <img class="cover-art" src="cover.jpg" alt="Uplink: The Complete Guide, by ${esc(AUTHOR)}" width="1250" height="2000">
+  <img class="cover-art" src="cover.jpg" alt="Uplink: The Complete Guide, by ${esc(AUTHOR)}" width="1264" height="1680">
   <h1 class="sr">Uplink: The Complete Guide</h1>
   <p class="byline">By ${esc(AUTHOR)}</p>
   <p class="lede">${esc(SUB)}.</p>
