@@ -18,9 +18,9 @@ void main() {
 
   test('the explorer\'s pages: a transaction, an address, the token and one wallet\'s Stardust', () {
     expect(chain.txPage(_tx), 'https://testnet.monadscan.com/tx/$_tx');
-    expect(chain.addressPage(chain.bridge!), 'https://testnet.monadscan.com/address/0x930E25719b31b4FF3f3F6169518409bfd3Fe2693');
-    expect(chain.tokenPage, 'https://testnet.monadscan.com/token/0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB');
-    expect(chain.holdingsPage(_wallet), 'https://testnet.monadscan.com/token/0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB?a=$_wallet');
+    expect(chain.addressPage(chain.bridge!), 'https://testnet.monadscan.com/address/0x792F43eF83F90c3577ee06D5C96921568E7e948D');
+    expect(chain.tokenPage, 'https://testnet.monadscan.com/token/0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab');
+    expect(chain.holdingsPage(_wallet), 'https://testnet.monadscan.com/token/0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab?a=$_wallet');
     // Not deployed on Monad's main network yet: no token page to offer.
     expect(StardustChain.monad.tokenPage, isNull);
     expect(StardustChain.monad.explorer, 'https://monadscan.com');

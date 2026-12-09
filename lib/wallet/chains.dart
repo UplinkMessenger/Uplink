@@ -297,7 +297,7 @@ abstract final class OwnChain {
   /// `StardustChain.monadTestnet.token`, written out again because a constant can't read another's field
   /// (test/own_wallet_test.dart holds the two the same). Null where there is none on [chain].
   // ignore: unnecessary_nullable_for_final_variable_declarations
-  static const String? stardustToken = '0x8df96Ad3F991B50A23D94b5ab51ed87a266b5adB';
+  static const String? stardustToken = '0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab';
 }
 
 /// An ERC-20 token's `Transfer(from, to, value)` event, as its first topic: what a token transfer leaves in its receipt.
