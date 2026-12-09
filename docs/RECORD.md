@@ -33,6 +33,13 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.44** (2026-12-08). Matt: "I'd also like the VPN page to show the wallet connect QR code with a brief
+  explanation of why the wallet needs to be enabled to use the VPN explain that it's using testnet funds not real funds"
+  (the built-in wallet's code first, he chose), then "Release it". Carries 550b5b23 (Settings › VPN: why it needs a
+  wallet, the testnet note, the built-in wallet's QR code or a WalletConnect pairing code where the device has no
+  wallet), bad96446 (the VPN's footnote and the Wallet plugin's words put right) and the docs audit with the book
+  (7e350dc4, 380a948c) on the site. Relay f2cec12 (the next 1,000 accounts to link a wallet skip the week's wait) was
+  deployed to uplink-main before it.
 - **Uplink 0.13.43** (2026-12-08). Matt: "publish the new version of the app with the VPN toggle available as a VPN
   icon in the titlebar like the shield …", then "is it possible to have the VPN only tunnel traffic in the app", "we need
   a way to generate a wallet from our account", and "merge the deposit withdraw flow work as well, wrap up everything
