@@ -2983,5 +2983,11 @@
   "w710e801c": "Pobieranie modelu na urządzenie · {got} z {all}",
   "wb898b14b": "{got} z {all}",
   "wcf85abc5": "Kilka nieprzeczytanych wiadomości z rzędu albo jedna długa są podsumowywane jednym wierszem na liście, oznaczonym iskrą, a TL;DR podpowiada odpowiedzi. Tworzy je na tym urządzeniu Qwen, model na urządzeniu poniżej; nic nie jest nigdzie wysyłane.",
-  "wd3336837": "Uruchamianie modelu na urządzeniu…"
+  "wd3336837": "Uruchamianie modelu na urządzeniu…",
+  "w58ed3035": "Kod zaproszenia od znajomego",
+  "we6810f65": "Opcjonalnie. Jeśli znajomy cię zaprosił, jego kod podziękuje mu Gwiezdnym pyłem.",
+  "wcc660a30": "Dodawanie kodu znajomego…",
+  "w3ed2ef20": "Kod znajomego został dodany.",
+  "w2df36bf0": "Nie udało się teraz wysłać kodu znajomego.",
+  "w66fce0fc": "Możesz go wpisać na stronie Zaproś znajomych w pierwszym tygodniu."
 }

@@ -2983,5 +2983,11 @@
   "w710e801c": "Mengunduh model di perangkat · {got} dari {all}",
   "wb898b14b": "{got} dari {all}",
   "wcf85abc5": "Beberapa pesan belum dibaca berturut-turut, atau satu pesan panjang, diringkas dalam satu baris di daftar, ditandai kilau, dan TL;DR menyarankan balasan. Semuanya dibuat di perangkat ini oleh Qwen, model di perangkat di bawah; tidak ada yang dikirim ke mana pun.",
-  "wd3336837": "Memulai model di perangkat…"
+  "wd3336837": "Memulai model di perangkat…",
+  "w58ed3035": "Kode undangan teman",
+  "we6810f65": "Opsional. Jika seorang teman mengundang Anda, kodenya akan berterima kasih kepadanya dengan Debu bintang.",
+  "wcc660a30": "Menambahkan kode teman Anda…",
+  "w3ed2ef20": "Kode teman Anda sudah masuk.",
+  "w2df36bf0": "Kode teman Anda tidak dapat dikirim saat ini.",
+  "w66fce0fc": "Anda bisa memasukkannya di halaman Undang teman pada minggu pertama Anda."
 }

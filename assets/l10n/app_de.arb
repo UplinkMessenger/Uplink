@@ -2983,5 +2983,11 @@
   "w710e801c": "Modell für das Gerät wird heruntergeladen · {got} von {all}",
   "wb898b14b": "{got} von {all}",
   "wcf85abc5": "Mehrere ungelesene Nachrichten hintereinander oder eine lange werden in der Liste in einer Zeile zusammengefasst, mit einem Funkeln markiert, und TL;DR schlägt Antworten vor. Sie entstehen auf diesem Gerät durch Qwen, das Modell auf dem Gerät unten; es wird nichts gesendet.",
-  "wd3336837": "Modell auf dem Gerät wird gestartet…"
+  "wd3336837": "Modell auf dem Gerät wird gestartet…",
+  "w58ed3035": "Einladungscode eines Freundes",
+  "we6810f65": "Optional. Wenn dich ein Freund eingeladen hat, bedankst du dich mit seinem Code bei ihm mit Sternenstaub.",
+  "wcc660a30": "Code deines Freundes wird hinzugefügt…",
+  "w3ed2ef20": "Der Code deines Freundes ist angekommen.",
+  "w2df36bf0": "Der Code deines Freundes konnte gerade nicht gesendet werden.",
+  "w66fce0fc": "Du kannst ihn in deiner ersten Woche auf der Seite „Freunde einladen“ eingeben."
 }

@@ -2983,5 +2983,11 @@
   "w710e801c": "Download del modello sul dispositivo · {got} di {all}",
   "wb898b14b": "{got} di {all}",
   "wcf85abc5": "Più messaggi non letti di fila, o uno lungo, vengono riassunti in una riga nell'elenco, segnata da una scintilla, e TL;DR suggerisce risposte. Sono fatti su questo dispositivo da Qwen, il modello sul dispositivo qui sotto; non viene inviato nulla.",
-  "wd3336837": "Avvio del modello sul dispositivo…"
+  "wd3336837": "Avvio del modello sul dispositivo…",
+  "w58ed3035": "Codice invito dell'amico",
+  "we6810f65": "Facoltativo. Se un amico ti ha invitato, il suo codice lo ringrazia con la Polvere di stelle.",
+  "wcc660a30": "Aggiunta del codice del tuo amico…",
+  "w3ed2ef20": "Il codice del tuo amico è stato inserito.",
+  "w2df36bf0": "Non è stato possibile inviare il codice del tuo amico in questo momento.",
+  "w66fce0fc": "Puoi inserirlo nella pagina Invita amici durante la tua prima settimana."
 }

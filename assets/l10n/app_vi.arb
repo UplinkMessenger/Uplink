@@ -2983,5 +2983,11 @@
   "w710e801c": "Đang tải xuống mô hình trên thiết bị · {got}/{all}",
   "wb898b14b": "{got}/{all}",
   "wcf85abc5": "Nhiều tin nhắn chưa đọc liên tiếp, hoặc một tin dài, được tóm tắt thành một dòng trong danh sách, đánh dấu bằng một tia lấp lánh, và TL;DR gợi ý câu trả lời. Chúng được tạo trên thiết bị này bởi Qwen, mô hình trên thiết bị bên dưới; không có gì được gửi đi.",
-  "wd3336837": "Đang khởi động mô hình trên thiết bị…"
+  "wd3336837": "Đang khởi động mô hình trên thiết bị…",
+  "w58ed3035": "Mã mời của bạn bè",
+  "we6810f65": "Không bắt buộc. Nếu có bạn bè đã mời bạn, mã của họ sẽ gửi lời cảm ơn đến họ bằng Bụi sao.",
+  "wcc660a30": "Đang thêm mã của bạn bè bạn…",
+  "w3ed2ef20": "Đã nhận mã của bạn bè bạn.",
+  "w2df36bf0": "Hiện chưa gửi được mã của bạn bè bạn.",
+  "w66fce0fc": "Bạn có thể nhập mã ở trang Mời bạn bè trong tuần đầu tiên."
 }
