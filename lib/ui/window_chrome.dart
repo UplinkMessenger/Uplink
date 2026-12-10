@@ -18,6 +18,12 @@ class MacChrome {
   /// (Matt, 2026-11-25: "fullscreen videos still incorrectly show the titlebar of the app").
   static final ValueNotifier<bool> covered = ValueNotifier<bool>(false);
 
+  /// How many pages of signing up are open over the app (the recovery words just after the username, lib/ui/
+  /// account_screens.dart): the app is there under them, but the title strip holds none of its buttons until they
+  /// close, as over the rest of signing up (lib/desktop/ui/desk_title_bar.dart, DeskTitleBar.setup; Matt, 2026-12-10:
+  /// "Don't show titlebar stardust and share feedback button on the onboarding flow").
+  static final ValueNotifier<int> onboarding = ValueNotifier<int>(0);
+
   MacChrome._();
 
   static const _channel = MethodChannel('ghost_desktop/window');
