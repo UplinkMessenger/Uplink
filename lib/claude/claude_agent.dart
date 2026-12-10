@@ -107,6 +107,7 @@ class ClaudeAgent {
     void Function()? saved,
     void Function(String text)? said,
     List<String> Function()? heard,
+    Future<void> Function()? poked,
   }) async {
     final model = modelOf(setup.model);
     final fallback = model != 'claude-haiku-5-5';
@@ -148,9 +149,28 @@ class ClaudeAgent {
         'cache_control': {'type': 'ephemeral'},
         if (fallback) 'fallbacks': 'default',
       };
+      // Between its steps it thinks, Anthropic answering: said, so the line isn't left on a step that is over.
+      doing?.call('Thinking');
       ({int status, String body}) r;
       try {
-        r = await send('POST', Uri.parse('$api/v1/messages'), headers, jsonEncode(body));
+        final call = send('POST', Uri.parse('$api/v1/messages'), headers, jsonEncode(body));
+        final poke = poked?.call();
+        final got = poke == null
+            ? await call
+            // The person writing in the thread, or Stop, ends the wait (Matt, 2026-12-10: "have the ability to stop or
+            // send messages in a thread to interrupt"): the answer, when it comes, is let go.
+            : await Future.any<({int status, String body})?>([call, poke.then((_) => null)]);
+        if (got == null) {
+          unawaited(call.then((_) {}, onError: (_) {}));
+          if (stopped()) return ClaudeOutcome(text: '', cost: cost);
+          final more = heard?.call() ?? const <String>[];
+          if (more.isNotEmpty) {
+            _addToLast(messages, 'The person wrote in the thread, and your step was cut short so you read it now:\n\n${more.join('\n\n')}');
+            saved?.call();
+          }
+          continue;
+        }
+        r = got;
       } catch (_) {
         return ClaudeOutcome(text: 'I couldn\'t reach Anthropic from this computer. Reply to try again.', cost: cost, error: true);
       }
@@ -200,10 +220,31 @@ class ClaudeAgent {
         return ClaudeOutcome(text: lastText, cost: cost);
       }
       final results = <Map<String, Object?>>[];
+      var cut = false;
       for (final u in uses) {
         final input = u['input'] is Map ? (u['input'] as Map).cast<String, Object?>() : const <String, Object?>{};
         doing?.call(doingOf('${u['name']}', input, root));
-        final res = stopped() ? (out: 'Stopped by the person.', error: true) : await _use('${u['name']}', input);
+        ({String out, bool error}) res;
+        if (stopped()) {
+          res = (out: 'Stopped by the person.', error: true);
+        } else if (cut) {
+          res = (out: 'Not run: the person wrote in the thread first.', error: true);
+        } else {
+          // The person writing meanwhile stops the command (and what it started), so their words come to you now, not
+          // after a long build or test run.
+          var over = false, hit = false;
+          unawaited(poked?.call().then((_) {
+            if (over) return;
+            hit = true;
+            unawaited(shell.interrupt());
+          }));
+          res = await _use('${u['name']}', input);
+          over = true;
+          if (hit && !stopped()) {
+            cut = true;
+            res = (out: '${res.out}\n(Interrupted: the person wrote in the thread.)', error: true);
+          }
+        }
         results.add({'type': 'tool_result', 'tool_use_id': u['id'], 'content': res.out, if (res.error) 'is_error': true});
       }
       // What the person wrote meanwhile, with the results: Claude reads it before its next step.
@@ -250,6 +291,21 @@ class ClaudeAgent {
     final r = await shell.run(command);
     final out = cut(r.out.isEmpty ? '(no output)' : r.out);
     return (out: r.code == 0 ? out : '$out\n(exit code ${r.code})', error: false);
+  }
+
+  /// [text] added to the person's last message (tool results, or their words), so turns still alternate.
+  static void _addToLast(List<Map<String, Object?>> messages, String text) {
+    final block = {'type': 'text', 'text': text};
+    final last = messages.lastOrNull;
+    if (last == null || last['role'] != 'user') {
+      messages.add({'role': 'user', 'content': [block]});
+      return;
+    }
+    final c = last['content'];
+    last['content'] = [
+      if (c is String) {'type': 'text', 'text': c} else if (c is List) ...c,
+      block,
+    ];
   }
 
   /// Output too long for the conversation: its start and its end, the middle said to be left out.
@@ -413,6 +469,9 @@ class ClaudeShell {
   final _out = StringBuffer();
   Completer<void>? _wake;
 
+  /// Counted up each time the shell is ended ([restart]): a command waiting on one that was ended stops waiting.
+  int _ended = 0;
+
   Future<void> _start() async {
     final sh = PlatformInfo.isWindows ? 'bash' : (PlatformInfo.environment['SHELL'] ?? '/bin/zsh');
     final p = await Process.start(sh, ['-l'], workingDirectory: dir, environment: {'TERM': 'dumb', 'GIT_TERMINAL_PROMPT': '0', 'GIT_PAGER': 'cat', 'PAGER': 'cat'});
@@ -429,8 +488,20 @@ class ClaudeShell {
 
   /// Runs [command]; its output and exit code. A command that runs past [timeout] is stopped with the shell.
   Future<({int code, String out})> run(String command) async {
+    _inRun = true;
+    try {
+      return await _run(command);
+    } finally {
+      _inRun = false;
+    }
+  }
+
+  bool _inRun = false;
+
+  Future<({int code, String out})> _run(String command) async {
     if (_p == null) await _start();
     final mark = '__uplink_${DateTime.now().microsecondsSinceEpoch}_${math.Random().nextInt(1 << 30)}__';
+    final ended = _ended;
     _out.clear();
     // stdin from nowhere, so nothing waits for a keyboard; the end marked with the exit code.
     _p!.stdin.writeln('{\n$command\n} < /dev/null 2>&1; echo "$mark \$?"');
@@ -442,6 +513,10 @@ class ClaudeShell {
         final code = int.tryParse(s.substring(at + mark.length).trim().split(RegExp(r'\s')).first) ?? 0;
         return (code: code, out: s.substring(0, at).trimRight());
       }
+      // The shell was ended meanwhile (the task stopped, or an interrupt that its command outlived): over now, not at
+      // the timeout, so the task gives back its place at once (Matt, 2026-12-10: "it also feels like claude drops off
+      // after multiple sessions are started").
+      if (_ended != ended) return (code: 130, out: '${_out.toString().trimRight()}\n(stopped)'.trimLeft());
       final left = until.difference(DateTime.now());
       if (left.isNegative) {
         final had = _out.toString();
@@ -457,12 +532,59 @@ class ClaudeShell {
   Future<void> restart() async {
     final p = _p;
     _p = null;
+    _ended++;
+    _wake?.complete();
+    _wake = null;
     if (p == null) return;
     try {
-      // What the shell started too (a test run, a build), then the shell.
-      if (!PlatformInfo.isWindows) await Process.run('pkill', ['-KILL', '-P', '${p.pid}']);
+      // Everything the shell started, however deep (a test run's own testers, a build's compilers), then the shell:
+      // its children alone left the rest running on after a task was stopped.
+      await killTree(p.pid);
       p.kill(ProcessSignal.sigkill);
     } catch (_) {}
+  }
+
+  /// Stops the command running now, and all it started, keeping the shell (where it is, what it was told): the
+  /// person wrote in the thread meanwhile. Where the command is the shell's own loop and goes on, the shell is ended.
+  Future<void> interrupt() async {
+    final p = _p;
+    if (p == null) return;
+    try {
+      await killTree(p.pid, self: false);
+    } catch (_) {}
+    final ended = _ended;
+    await Future<void>.delayed(const Duration(seconds: 3));
+    if (_ended == ended && identical(_p, p) && _busy) await restart();
+  }
+
+  /// Whether a command is running ([run] waits on it).
+  bool get _busy => _inRun;
+
+  /// Kills every process under [pid], deepest first, and [pid] too where [self]. Read from one listing of every
+  /// process and its parent (`ps`), on macOS and Linux; Windows' processes are left to the shell's own end.
+  static Future<void> killTree(int pid, {bool self = true}) async {
+    if (PlatformInfo.isWindows) return;
+    final r = await Process.run('ps', ['-A', '-o', 'pid=,ppid=']);
+    final kids = <int, List<int>>{};
+    for (final line in '${r.stdout}'.split('\n')) {
+      final f = line.trim().split(RegExp(r'\s+'));
+      if (f.length < 2) continue;
+      final c = int.tryParse(f[0]), parent = int.tryParse(f[1]);
+      if (c != null && parent != null) (kids[parent] ??= []).add(c);
+    }
+    final order = <int>[];
+    void walk(int p) {
+      for (final c in kids[p] ?? const <int>[]) {
+        walk(c);
+        order.add(c);
+      }
+    }
+
+    walk(pid);
+    if (self) order.add(pid);
+    for (final p in order) {
+      Process.killPid(p, ProcessSignal.sigkill);
+    }
   }
 
   /// The shell and what it runs, ended (a task stopped).
@@ -483,4 +605,7 @@ class FakeClaudeShell extends ClaudeShell {
 
   @override
   Future<void> restart() async {}
+
+  @override
+  Future<void> interrupt() async {}
 }

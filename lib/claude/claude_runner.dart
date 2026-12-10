@@ -174,9 +174,34 @@ class _Work {
   _Work(this.shell);
   final ClaudeShell shell;
   bool stopped = false;
+
+  /// Its beat, and the word of what it is doing that waits its turn.
+  Timer? beating, later;
+
+  void quiet() {
+    beating?.cancel();
+    later?.cancel();
+    beating = later = null;
+  }
+
   void kill() {
     stopped = true;
+    quiet();
     unawaited(shell.close());
+    poke();
+  }
+
+  /// Told when the person writes in the task's thread, or stops it: the step under way is cut short.
+  Completer<void> _poke = Completer<void>();
+  void poke() {
+    if (!_poke.isCompleted) _poke.complete();
+  }
+
+  /// The next poke ([poke]), already come where [now].
+  Future<void> next({required bool now}) {
+    if (now || stopped) return Future.value();
+    if (_poke.isCompleted) _poke = Completer<void>();
+    return _poke.future;
   }
 }
 
@@ -193,6 +218,9 @@ class ClaudeRunner extends ChangeNotifier {
     Future<String> Function(String dir)? notes,
     String? home,
     this.claimWait = const Duration(milliseconds: 1500),
+    this.beat = const Duration(seconds: 20),
+    this.doingEvery = const Duration(milliseconds: 2500),
+    this.readyEvery = ClaudeDm.readyEvery,
   })  : _send = send ?? ClaudeAgent.http,
         _log = log ?? ClaudeTaskFiles(),
         _shellFor = shellFor ?? ClaudeShell.new,
@@ -219,6 +247,17 @@ class ClaudeRunner extends ChangeNotifier {
   /// How long a computer waits before it takes a task, at most (a random part of it), so two of them don't both.
   final Duration claimWait;
 
+  /// How often a task at work here says so again, with what it is doing, so the account's other devices see it is
+  /// (ClaudeDm.quietFor): well within [ClaudeDm.quietAfter].
+  final Duration beat;
+
+  /// The least time between two words of what a task is doing now, to the devices that are there.
+  final Duration doingEvery;
+
+  /// How often it says it is ready for tasks ([sayReady]); null for only at its start and stop (a test's screens,
+  /// which may leave no timer behind).
+  final Duration? readyEvery;
+
   final Map<String, _Work> _running = {};
   final Set<String> _claiming = {};
 
@@ -240,12 +279,37 @@ class ClaudeRunner extends ChangeNotifier {
   void start() {
     if (_on) return;
     _on = true;
+    // What this computer had running when it last closed (quit mid-task, or ended without saying so) waits for a
+    // computer again, its conversation kept here, so it carries on: left running, nothing would ever take it up.
+    for (final t in dm.tasks) {
+      final s = dm.stateOf(t.id);
+      if (s.status == ClaudeTaskStatus.running && s.runner == device && !_busy.contains(t.id)) dm.say(s.copyWith(status: ClaudeTaskStatus.waiting, doing: ''));
+    }
     dm.addListener(_look);
     _look();
+    unawaited(sayReady());
+    final every = readyEvery;
+    if (every != null) _readyBeat = Timer.periodic(every, (_) => unawaited(sayReady()));
+  }
+
+  Timer? _readyBeat;
+
+  /// Says to the account's other devices that this computer is ready for tasks, where it is (on, with an Anthropic
+  /// API key), or that it no longer is: Claude shows online on them meanwhile (lib/claude/claude_dm.dart).
+  Future<void> sayReady() async {
+    String? k;
+    try {
+      k = await key();
+    } catch (_) {}
+    if (!_on) return;
+    dm.here(k != null && k.trim().isNotEmpty && setup().runHere ? device : null);
   }
 
   Future<void> stop() async {
     _on = false;
+    _readyBeat?.cancel();
+    _readyBeat = null;
+    dm.here(null);
     dm.removeListener(_look);
     for (final w in _running.values) {
       w.kill();
@@ -273,6 +337,10 @@ class ClaudeRunner extends ChangeNotifier {
     for (final t in dm.tasks) {
       final s = dm.stateOf(t.id);
       if (_running.containsKey(t.id) && s.status == ClaudeTaskStatus.stopped) _running[t.id]?.kill();
+    }
+    // Words written in a running task's thread cut its step short, so Claude reads them now.
+    for (final e in _running.entries) {
+      if (_unheard(e.key).isNotEmpty) e.value.poke();
     }
     for (final t in dm.tasks) {
       if (_busy.length + _claiming.length >= setup().most) return;
@@ -400,7 +468,19 @@ class ClaudeRunner extends ChangeNotifier {
       system = '${systemFor(s, dir, task)}${notes.isEmpty ? '' : '\n\n$notes'}';
       await _log.writeSystem(task, system);
     }
+    // What it is doing now, to the devices that are there: at most every [doingEvery], the newest said once that is
+    // up, so the line never stays on a step that is over; and again every [beat], so they see it still works.
     var lastSaid = 0;
+    var latest = '';
+    void tell() {
+      work.later?.cancel();
+      work.later = null;
+      lastSaid = DateTime.now().millisecondsSinceEpoch;
+      final st = dm.stateOf(task);
+      if (st.status == ClaudeTaskStatus.running && !work.stopped) dm.say(latest.isEmpty ? st : st.copyWith(doing: latest), live: true);
+    }
+
+    if (!work.stopped && _on) work.beating = Timer.periodic(beat, (_) => tell());
     ClaudeOutcome out;
     try {
       out = await agent.work(
@@ -408,12 +488,14 @@ class ClaudeRunner extends ChangeNotifier {
         system: system,
         stopped: () => work.stopped || !_on,
         doing: (doing) {
-          // What it is doing now, to the devices that are there: at most every few seconds.
-          final now = DateTime.now().millisecondsSinceEpoch;
-          if (now - lastSaid < 2500) return;
-          lastSaid = now;
-          final st = dm.stateOf(task);
-          if (st.status == ClaudeTaskStatus.running) dm.say(st.copyWith(doing: doing), live: true);
+          if (work.stopped || !_on) return;
+          latest = doing;
+          final wait = doingEvery.inMilliseconds - (DateTime.now().millisecondsSinceEpoch - lastSaid);
+          if (wait <= 0) {
+            tell();
+          } else {
+            work.later ??= Timer(Duration(milliseconds: wait), tell);
+          }
         },
         saved: () => unawaited(_log.write(task, messages)),
         // Its word on how it is going, in the task's thread as it goes.
@@ -425,10 +507,12 @@ class ClaudeRunner extends ChangeNotifier {
           _hand(task, more);
           return [for (final m in more) m.text];
         },
+        poked: () => work.next(now: _unheard(task).isNotEmpty || !_on),
       );
     } catch (e) {
       out = ClaudeOutcome(text: 'Something went wrong on this computer: {error}. Reply to try again.'.tf({'error': '$e'}), cost: 0, error: true);
     }
+    work.quiet();
     await shell.close();
     await _log.write(task, messages);
     _running.remove(task);
