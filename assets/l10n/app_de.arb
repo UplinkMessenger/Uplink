@@ -3208,5 +3208,10 @@
   "wd56430cf": "Aufwand",
   "web883ee1": "Wartet auf dich",
   "w48015320": "Wiederherstellen",
-  "w827bdf10": "Hier ist nichts"
+  "w827bdf10": "Hier ist nichts",
+  "w0f539ae1": "Auf Monad bestätigt",
+  "w1845d4a9": "Transaktion auf {explorer} ansehen",
+  "w5719fbdf": "Auf {explorer} ansehen",
+  "w9dab87f6": "{name} gehört auf Monad diesem Konto. Transaktion auf {explorer} öffnen.",
+  "wa7fcd4f6": "{name} gehört auf Monad diesem Konto. Auf {explorer} öffnen."
 }

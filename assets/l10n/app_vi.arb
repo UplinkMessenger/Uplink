@@ -3208,5 +3208,10 @@
   "wd56430cf": "Nỗ lực",
   "web883ee1": "Cần bạn",
   "w48015320": "Bỏ lưu trữ",
-  "w827bdf10": "Không có gì ở đây"
+  "w827bdf10": "Không có gì ở đây",
+  "w0f539ae1": "Đã xác minh trên Monad",
+  "w1845d4a9": "Xem giao dịch trên {explorer}",
+  "w5719fbdf": "Xem trên {explorer}",
+  "w9dab87f6": "{name} thuộc về tài khoản này trên Monad. Mở giao dịch trên {explorer}.",
+  "wa7fcd4f6": "{name} thuộc về tài khoản này trên Monad. Mở trên {explorer}."
 }

@@ -3208,5 +3208,10 @@
   "wd56430cf": "Efor",
   "web883ee1": "Seni bekliyor",
   "w48015320": "Arşivden çıkar",
-  "w827bdf10": "Burada bir şey yok"
+  "w827bdf10": "Burada bir şey yok",
+  "w0f539ae1": "Monad'de doğrulandı",
+  "w1845d4a9": "İşlemi {explorer} üzerinde gör",
+  "w5719fbdf": "{explorer} üzerinde gör",
+  "w9dab87f6": "{name}, Monad'de bu hesaba ait. İşlemi {explorer} üzerinde aç.",
+  "wa7fcd4f6": "{name}, Monad'de bu hesaba ait. {explorer} üzerinde aç."
 }

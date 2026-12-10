@@ -3208,5 +3208,10 @@
   "wd56430cf": "Upaya",
   "web883ee1": "Menunggumu",
   "w48015320": "Batalkan arsip",
-  "w827bdf10": "Tidak ada apa-apa di sini"
+  "w827bdf10": "Tidak ada apa-apa di sini",
+  "w0f539ae1": "Terverifikasi di Monad",
+  "w1845d4a9": "Lihat transaksinya di {explorer}",
+  "w5719fbdf": "Lihat di {explorer}",
+  "w9dab87f6": "{name} dimiliki akun ini di Monad. Buka transaksinya di {explorer}.",
+  "wa7fcd4f6": "{name} dimiliki akun ini di Monad. Buka di {explorer}."
 }

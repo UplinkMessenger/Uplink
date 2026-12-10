@@ -3208,5 +3208,10 @@
   "wd56430cf": "Juhudi",
   "web883ee1": "Inakuhitaji",
   "w48015320": "Ondoa kwenye kumbukumbu",
-  "w827bdf10": "Hakuna kitu hapa"
+  "w827bdf10": "Hakuna kitu hapa",
+  "w0f539ae1": "Imethibitishwa kwenye Monad",
+  "w1845d4a9": "Tazama muamala kwenye {explorer}",
+  "w5719fbdf": "Tazama kwenye {explorer}",
+  "w9dab87f6": "{name} ni ya akaunti hii kwenye Monad. Fungua muamala kwenye {explorer}.",
+  "wa7fcd4f6": "{name} ni ya akaunti hii kwenye Monad. Fungua kwenye {explorer}."
 }

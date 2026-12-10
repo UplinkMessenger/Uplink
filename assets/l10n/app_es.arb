@@ -3208,5 +3208,10 @@
   "wd56430cf": "Esfuerzo",
   "web883ee1": "Te necesita",
   "w48015320": "Desarchivar",
-  "w827bdf10": "No hay nada aquí"
+  "w827bdf10": "No hay nada aquí",
+  "w0f539ae1": "Verificado en Monad",
+  "w1845d4a9": "Ver la transacción en {explorer}",
+  "w5719fbdf": "Verlo en {explorer}",
+  "w9dab87f6": "{name} pertenece a esta cuenta en Monad. Abre la transacción en {explorer}.",
+  "wa7fcd4f6": "{name} pertenece a esta cuenta en Monad. Ábrelo en {explorer}."
 }

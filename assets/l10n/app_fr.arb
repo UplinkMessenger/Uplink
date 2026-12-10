@@ -3208,5 +3208,10 @@
   "wd56430cf": "Effort",
   "web883ee1": "Vous attend",
   "w48015320": "Désarchiver",
-  "w827bdf10": "Rien ici"
+  "w827bdf10": "Rien ici",
+  "w0f539ae1": "Vérifié sur Monad",
+  "w1845d4a9": "Voir la transaction sur {explorer}",
+  "w5719fbdf": "Le voir sur {explorer}",
+  "w9dab87f6": "{name} appartient à ce compte sur Monad. Ouvrir la transaction sur {explorer}.",
+  "wa7fcd4f6": "{name} appartient à ce compte sur Monad. L'ouvrir sur {explorer}."
 }

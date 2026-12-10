@@ -3208,5 +3208,10 @@
   "wd56430cf": "Wysiłek",
   "web883ee1": "Czeka na ciebie",
   "w48015320": "Przywróć z archiwum",
-  "w827bdf10": "Nic tu nie ma"
+  "w827bdf10": "Nic tu nie ma",
+  "w0f539ae1": "Zweryfikowano w Monad",
+  "w1845d4a9": "Zobacz transakcję w {explorer}",
+  "w5719fbdf": "Zobacz w {explorer}",
+  "w9dab87f6": "{name} należy w Monad do tego konta. Otwórz transakcję w {explorer}.",
+  "wa7fcd4f6": "{name} należy w Monad do tego konta. Otwórz w {explorer}."
 }

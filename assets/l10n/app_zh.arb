@@ -3208,5 +3208,10 @@
   "wd56430cf": "投入程度",
   "web883ee1": "需要你",
   "w48015320": "取消归档",
-  "w827bdf10": "这里什么都没有"
+  "w827bdf10": "这里什么都没有",
+  "w0f539ae1": "已在 Monad 上验证",
+  "w1845d4a9": "在 {explorer} 上查看交易",
+  "w5719fbdf": "在 {explorer} 上查看",
+  "w9dab87f6": "在 Monad 上，{name} 属于这个账户。在 {explorer} 上打开交易。",
+  "wa7fcd4f6": "在 Monad 上，{name} 属于这个账户。在 {explorer} 上打开。"
 }

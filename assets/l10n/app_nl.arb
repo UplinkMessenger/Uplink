@@ -3208,5 +3208,10 @@
   "wd56430cf": "Inzet",
   "web883ee1": "Wacht op jou",
   "w48015320": "Dearchiveren",
-  "w827bdf10": "Niets hier"
+  "w827bdf10": "Niets hier",
+  "w0f539ae1": "Geverifieerd op Monad",
+  "w1845d4a9": "Bekijk de transactie op {explorer}",
+  "w5719fbdf": "Bekijk het op {explorer}",
+  "w9dab87f6": "{name} is op Monad van dit account. Open de transactie op {explorer}.",
+  "wa7fcd4f6": "{name} is op Monad van dit account. Open het op {explorer}."
 }
