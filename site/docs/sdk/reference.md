@@ -50,6 +50,10 @@ In Rust, `?` marks a call that answers a `Result`. In Go, those calls answer an 
 | Change it | `chat.rename(name)` | `chat.rename(name)` | `chat.Rename(name)` | `chat.rename(name)` |
 | Send | `await chat.send(text)` | `chat.send(text).await?` | `chat.Send(text)` | `await chat.send(text)` |
 | Reply, thread | `chat.send(text, { replyTo, thread })` | `chat.send_with(text, reply_to, thread)` | `chat.SendWith(text, uplink.SendOptions{ReplyTo, Thread})` | `chat.send(text, replyTo:, thread:)` |
+| With cards | `chat.send(text, { embeds: [{ kind, title, … }] })` | `chat.send_embeds(text, &[Embed::new(kind).title(…)]).await?` | `chat.SendWith(text, uplink.SendOptions{Embeds: []uplink.Embed{…}})` | `await chat.send(text, embeds: [Embed(kind, title: …)])` |
+| Cards, any of the above | `chat.send(text, { embeds, replyTo, thread })` | `chat.send_full(text, &embeds, reply_to, thread).await?` | `chat.SendWith(text, uplink.SendOptions{Embeds, ReplyTo, Thread})` | `chat.send(text, embeds:, replyTo:, thread:)` |
+| A message's cards | `message.embeds` | `m.embeds` | `m.Embeds` | `message.embeds` |
+| Check a card | `checkEmbed(card)` | `card.check()?` | `card.Check()` | `card.check()` |
 | Edit | `chat.edit(id, text)` | `chat.edit(id, text)?` | `chat.Edit(id, text)` | `chat.edit(id, text)` |
 | Delete | `chat.delete(id)` | `chat.delete(id)?` | `chat.Delete(id)` | `chat.delete(id)` |
 | Typing | `chat.typing(true)` | `chat.typing(true)?` | `chat.Typing(true)` | `chat.typing(true)` |

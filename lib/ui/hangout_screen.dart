@@ -35,6 +35,7 @@ import 'common.dart';
 import 'connecting_banner.dart';
 import 'emoji_picker.dart';
 import 'emoji_suggestions.dart';
+import 'message_card_view.dart';
 import 'plugin_note_card.dart';
 import 'profile_card.dart';
 import 'report_sheet.dart' show reportSpaceMessage;
@@ -1152,6 +1153,8 @@ class _HangoutChatState extends State<HangoutChat> {
                   if (m.poll != null) PollCard(room: room, message: m, maxWidth: 320),
                   if (m.sticker != null) SpaceSticker(name: m.sticker!, side: 120),
                   if (m.files.isNotEmpty) SpaceChatFiles(channel: room.channel, message: m, maxWidth: 280, ground: c.paper, ink: c.ink, rim: Border.all(color: c.shadow)),
+                  // An app's cards (lib/ui/message_card_view.dart).
+                  ...messageCardsUnder(context, m, maxWidth: 320, ground: c.paper, ink: c.ink),
                 ],
                 status: lastOfRun || m.edited != null ? [if (lastOfRun) messageWhen(DateTime.fromMillisecondsSinceEpoch(m.at)), if (m.edited != null) 'edited'].join(' · ') : null,
                 onLongPress: (_) => _menu(m),
@@ -1867,7 +1870,12 @@ class _Message extends StatelessWidget {
       // Notion links, opened out under the bubble where the circle has Notion (lib/ui/notion_card.dart).
       // And every other link's card, a GIF's or a picture's link as the picture (lib/ui/link_cards.dart).
       final notion = [...notionCardsUnder(context, room.channel, m.text, maxWidth: maxWidth), ...linkCardsUnder(context, m.text, skip: (url) => NotionLink.of(url) != null)];
-      body = notion.isEmpty ? words : Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [words, ...notion]);
+      // And an app's cards, under its words or in their place (lib/ui/message_card_view.dart).
+      final cards = messageCardsUnder(context, m, maxWidth: math.min(maxWidth, t.lenOf('26rem')));
+      final said = m.text.isNotEmpty || m.reply != null;
+      body = notion.isEmpty && cards.isEmpty
+          ? words
+          : Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [if (said) words, ...notion, ...cards]);
     }
     // As pills under the bubble, as Discord and Slack show them (Matt, 2026-12-03: "emoji reactions when not in DMs to
     // be back in pill shape"; lib/ui/reaction_stickers.dart's ReactionChips).
@@ -2040,6 +2048,8 @@ extension on _Message {
       ...notionCardsUnder(context, room.channel, m.text, maxWidth: math.min(maxWidth, t.lenOf('30rem'))),
       // Every other link's card, and a GIF's or a picture's link as the picture (lib/ui/link_cards.dart).
       ...linkCardsUnder(context, m.text, skip: (url) => NotionLink.of(url) != null),
+      // An app's cards (lib/ui/message_card_view.dart).
+      ...messageCardsUnder(context, m, maxWidth: math.min(maxWidth, t.lenOf('30rem'))),
     ]);
   }
 }

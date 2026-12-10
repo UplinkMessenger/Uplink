@@ -22,6 +22,7 @@ import 'roles.dart';
 import 'voice.dart';
 import '../me/me.dart' show Me;
 import '../me/pictures.dart';
+import 'message_card.dart';
 import 'plugin_note.dart';
 import 'space_reactions.dart';
 import 'space_history.dart';
@@ -1907,7 +1908,7 @@ class HangoutPerson {
 /// (lib/files/files_store.dart, [ChatUploads]), but never written in its list: only the message knows of them.
 @immutable
 class HangoutMessage {
-  const HangoutMessage({required this.id, required this.from, required this.name, required this.text, required this.at, this.files = const [], this.sticker, this.voice = false, this.mentions = const [], this.poll, this.note, this.edited, this.reply, this.thread, this.circle, this.paid});
+  const HangoutMessage({required this.id, required this.from, required this.name, required this.text, required this.at, this.files = const [], this.sticker, this.voice = false, this.mentions = const [], this.poll, this.note, this.edited, this.reply, this.thread, this.circle, this.paid, this.cards = const []});
   final String id;
 
   /// In a blend, the circle its writer wrote from (`cb`, lib/circles/blend.dart): drawn as a tag beside their name. A
@@ -1961,6 +1962,10 @@ class HangoutMessage {
   /// it came, and shows the post.
   final Map<String, Object?>? paid;
 
+  /// Cards under its words, put there by an app built on Uplink with the SDK (`em`, lib/voice/message_card.dart): a
+  /// trade, an order. Never with files, a sticker or a poll. A build from before shows a line for each, from `x`.
+  final List<MessageCard> cards;
+
   /// Whether it may be edited at all: words, or files with words; not a poll, a sticker or a plugin's note.
   bool get editable => poll == null && sticker == null && note == null && !voice;
 
@@ -1976,21 +1981,22 @@ class HangoutMessage {
   static final stickerPattern = RegExp(r'^[a-z]{1,24}-[0-9a-z_]{1,24}$');
 
   /// Something besides words.
-  bool get extras => files.isNotEmpty || sticker != null || poll != null;
+  bool get extras => files.isNotEmpty || sticker != null || poll != null || cards.isNotEmpty;
 
   /// What came, in a line: what a build from before shows, and a preview where there are no words.
   String get what {
     if (sticker != null) return 'Sticker';
     if (poll != null) return '📊 Poll';
     if (voice) return '🎤 Voice message';
-    if (files.isEmpty) return '';
+    if (files.isEmpty) return cards.isEmpty ? '' : cards.first.head;
     final names = [for (final f in files) f.name];
     if (names.length <= 3) return '📎 ${names.join(', ')}';
     return '📎 ${names.take(2).join(', ')} and ${names.length - 2} more';
   }
 
   /// `x` for a build from before attachments: what came, and the words under it.
-  String get fallback => !extras ? text : (text.isEmpty ? what : '$what\n$text');
+  /// With cards, a line for each and then the words, as the SDK writes it (MessageCard.fallback).
+  String get fallback => !extras ? text : (cards.isNotEmpty ? MessageCard.fallback(text, cards) : (text.isEmpty ? what : '$what\n$text'));
 
   /// The message in a line, for a list's preview: its words, or what came.
   /// Record call's line without its emoji (GMFB-43): the chat draws an icon there, and a preview is words alone.
@@ -2014,6 +2020,7 @@ class HangoutMessage {
         thread: thread,
         circle: circle,
         paid: paid,
+        cards: cards,
       );
 
   /// The same message with its receipt ([paid]).
@@ -2034,6 +2041,7 @@ class HangoutMessage {
         thread: thread,
         circle: circle,
         paid: receipt,
+        cards: cards,
       );
 
   /// As said in the room (the class comment has the fields). Who wrote it is not in it: the hub says who sent it.
@@ -2055,6 +2063,7 @@ class HangoutMessage {
         'th': ?thread,
         if (circle != null) 'cb': circle!.toJson(),
         if (paid != null) 'pr': {for (final e in paid!.entries) if (e.value != null) e.key: e.value!},
+        if (cards.isNotEmpty) 'em': [for (final c in cards) c.toJson()],
       };
 
   /// From what [from] said: its id, words and time; null where it is not a message. A message whose files and sticker
@@ -2072,11 +2081,13 @@ class HangoutMessage {
     final sticker = st is String && stickerPattern.hasMatch(st) ? st : null;
     // A poll is its question and answers alone: no files or sticker with it.
     final poll = sticker == null && files.isEmpty ? PollSpec.fromJson(j['pl']) : null;
-    final extras = files.isNotEmpty || sticker != null || poll != null;
+    // An app's cards (lib/voice/message_card.dart) go with words alone: a message may be cards and no words.
+    final cards = sticker == null && files.isEmpty && poll == null ? MessageCard.listFromJson(j['em']) : const <MessageCard>[];
+    final extras = files.isNotEmpty || sticker != null || poll != null || cards.isNotEmpty;
     final raw = extras ? (j['w'] is String ? j['w'] as String : '') : j['x'] as String;
     final text = raw.trim();
     if (text.isEmpty && (!extras || poll != null)) return null;
-    final most = poll != null ? PollSpec.questionMost : (extras ? mostWordsWith : 4000);
+    final most = poll != null ? PollSpec.questionMost : (extras && cards.isEmpty ? mostWordsWith : 4000);
     final kept = text.length > most ? text.substring(0, most) : text;
     // Counted in the words as they came, then in the words as kept: trimmed and cut short, a mention past the cut goes.
     final lead = raw.length - raw.trimLeft().length;
@@ -2099,6 +2110,7 @@ class HangoutMessage {
       thread: j['th'] is String && (j['th'] as String).isNotEmpty && (j['th'] as String).length <= 64 && j['th'] != j['id'] ? j['th'] as String : null,
       circle: BlendTag.fromJson(j['cb']),
       paid: j['pr'] is Map && (j['pr'] as Map).length <= 4 ? (j['pr'] as Map).map((k, v) => MapEntry('$k', v)) : null,
+      cards: cards,
     );
   }
 

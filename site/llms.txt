@@ -178,6 +178,7 @@ The facts in brief follow; [Uplink at a glance](https://uplinkmessenger.com/abou
 - [Spaces and links](https://uplinkmessenger.com/docs/sdk/spaces.md): Make a space, the kinds there are, and the link that lets people in.
 - [Connecting](https://uplinkmessenger.com/docs/sdk/hub.md): Sign in to a relay's hub, on Uplink's relays or your own, and stay connected.
 - [Chat](https://uplinkmessenger.com/docs/sdk/chat.md): Open a space's chat: its history, what happens in it, sending, replying, threads, editing and typing.
+- [Cards in messages](https://uplinkmessenger.com/docs/sdk/embeds.md): Put a card under a message, a trade or an order with its facts and buttons, that opens the thing in your app when tapped.
 - [Roles and moderation](https://uplinkmessenger.com/docs/sdk/moderation.md): The signed roster: roles, permissions, banning, removing, muting, and read-only newcomers.
 - [Names in each language](https://uplinkmessenger.com/docs/sdk/reference.md): Every call and event, side by side in TypeScript, Rust, Go and Dart.
 

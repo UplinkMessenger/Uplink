@@ -56,9 +56,28 @@ chat.reconnect();
 | --- | --- |
 | `uplink-ready` | The chat is open. `{ id, space }`: the visitor's id and the space's name. |
 | `uplink-message` | A new message from someone else (`send` hands back the visitor's own). `{ message }`, a [Message](https://uplinkmessenger.com/docs/sdk/chat/#message). |
+| `uplink-embed` | A card in a message, or one of its buttons, was clicked. `{ message, embed, index, action, link }`: the message, the card, which of its cards, the button (or `null`) and the link it would open. Cancelable: `preventDefault()` keeps the link shut ([Cards](https://uplinkmessenger.com/docs/sdk/web/#cards)). |
 | `uplink-error` | The chat could not open, or the connection was lost. `{ error }`, words to show or log. |
 
 `chat.chat` is the [SpaceChat](https://uplinkmessenger.com/docs/sdk/chat/) the element opened, once it is open, for a page that wants more than the element shows: the roster, threads, who is typing.
+
+## Cards
+
+Messages with [cards](https://uplinkmessenger.com/docs/sdk/embeds/) show them under their words: title, facts, buttons and footer, with the card's colour down its edge. A click fires `uplink-embed`; where the page doesn't call `preventDefault()`, the card's or button's link opens in a new tab. An app with the chat inside it takes the click and opens the trade itself:
+
+```
+chat.addEventListener('uplink-embed', (e) => {
+  if (e.detail.embed.kind !== 'trade') return;
+  e.preventDefault();
+  openTrade(e.detail.embed.data.trade, e.detail.action?.id);
+});
+
+// The visitor can send one too:
+await chat.send('New position', { embeds: [{ kind: 'trade', title: 'Long BTC-PERP', data: { trade: 42 } }] });
+
+// Your own drawing: a node in the card's place, or null to leave it to the chat. Clicks in it are yours.
+chat.renderEmbed = (embed, message, index) => (embed.kind === 'trade' ? tradeCard(embed.data) : null);
+```
 
 ## Your own accounts
 
