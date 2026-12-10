@@ -22,8 +22,12 @@ relay server (`relay/`) that carries messages between your own devices and betwe
 (`native/voicefx`) and the Google Messages helper (`sidecar/gmessages`, also at
 github.com/InfamousVague/ghost-gmessages-sidecar).
 
-- **Licence:** the GNU Affero General Public License v3 (`LICENSE`). Anyone who runs a changed copy, the relay
-  included, for others to use owes those people its source.
+- **Licence:** the MIT License (`LICENSE`), since 2026-12-10 (Matt: "change them across the board on all repos to MIT
+  or whatever is the most open"), where it was the GNU Affero General Public License v3; every part repository went to
+  MIT the same day, but for the network helpers built on mautrix's AGPL-3.0 libraries (`sidecar/`, uplink-bridges:
+  all but matrix/ and whatsapp/, which went to MIT), which stay under the AGPL-3.0, as separate programs the app starts. One file, `linux/runner/my_application.cc`,
+  has a change by another contributor (iltumio, d9eee7eb), given under the AGPL: it is MIT once he agrees, or once
+  that change is rewritten.
 - **What is not here:** the keys releases are signed with (Android's and Apple's), and the server's own credentials
   (Twilio and the like, read from its environment). Builds made from this source are not signed as the releases are,
   so they install as a separate app.

@@ -118,6 +118,10 @@ Deployed 8 December 2026 by `script/Deploy.s.sol`, both verified on Sourcify (ex
 limits and the two earlier deployments it replaced (both bridges paused) are in
 [deployments/monad-testnet.json](deployments/monad-testnet.json).
 
+These testnet contracts were compiled when the files' SPDX line said `AGPL-3.0-only`; the files say `MIT` since
+2026-12-10, so a build from this source matches them on Sourcify partially (the same code; only the metadata hash at
+the end differs). Sourcify keeps the exact sources they were deployed from.
+
 The keys are on the deploying Mac, in `~/.config/uplink/stardust/` (mode 700):
 
 - `mnemonic.txt`, a 24-word phrase also kept on paper: index 0 owns the token and the bridge, and index 3 is the check

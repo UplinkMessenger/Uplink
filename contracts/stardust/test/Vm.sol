@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
 /// @notice The few Foundry cheatcodes these tests use, declared here instead of vendoring forge-std. Their selectors
