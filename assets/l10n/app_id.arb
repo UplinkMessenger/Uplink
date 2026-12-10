@@ -3148,5 +3148,7 @@
   "wea94c40c": "Mengantre di belakang {n} tugas lain",
   "w183aa9c3": "Tak ada kabar dari {computer} selama {n} mnt · balas untuk melanjutkan",
   "wbe493d77": "Pindahkan keluar dari folder",
-  "wfc50e373": "Hapus folder"
+  "wfc50e373": "Hapus folder",
+  "wcd0cf113": "Server",
+  "waf473702": "Pilih server mana saja yang ada di Uplink. Server yang dimatikan ditinggalkan: tidak ada di bilah navigasi, dan tidak ada yang dimuat, dihitung, atau diberitahukan darinya. Server yang Anda ikuti nanti akan aktif."
 }

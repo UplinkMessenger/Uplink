@@ -3148,5 +3148,7 @@
   "wea94c40c": "Đang xếp hàng sau {n} tác vụ khác",
   "w183aa9c3": "Không có tin từ {computer} trong {n} phút · trả lời để tiếp tục",
   "wbe493d77": "Chuyển ra khỏi thư mục",
-  "wfc50e373": "Gỡ thư mục"
+  "wfc50e373": "Gỡ thư mục",
+  "wcd0cf113": "Máy chủ",
+  "waf473702": "Chọn những máy chủ nào của bạn có trong Uplink. Máy chủ bị tắt sẽ bị bỏ ra: không có trên thanh điều hướng, và không có gì từ nó được tải, đếm hay thông báo. Các máy chủ bạn tham gia sau này sẽ được bật."
 }

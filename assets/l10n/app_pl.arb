@@ -3148,5 +3148,7 @@
   "wea94c40c": "W kolejce za innymi zadaniami: {n}",
   "w183aa9c3": "Brak wieści z {computer} od {n} min · odpowiedz, by kontynuować",
   "wbe493d77": "Przenieś poza folder",
-  "wfc50e373": "Usuń folder"
+  "wfc50e373": "Usuń folder",
+  "wcd0cf113": "Serwery",
+  "waf473702": "Wybierz, które z twoich serwerów są w Uplink. Wyłączony serwer zostaje pominięty: nie ma go na pasku nawigacji i nic z niego nie jest wczytywane, liczone ani powiadamiane. Serwery, do których dołączysz później, są włączone."
 }

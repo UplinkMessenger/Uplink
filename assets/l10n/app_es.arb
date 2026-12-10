@@ -3148,5 +3148,7 @@
   "wea94c40c": "En cola detrás de {n} tareas más",
   "w183aa9c3": "Sin noticias de {computer} desde hace {n} min · responde para continuar",
   "wbe493d77": "Sacar de la carpeta",
-  "wfc50e373": "Quitar carpeta"
+  "wfc50e373": "Quitar carpeta",
+  "wcd0cf113": "Servidores",
+  "waf473702": "Elige cuáles de tus servidores están en Uplink. Uno desactivado queda fuera: no aparece en la barra de navegación y no se carga, cuenta ni notifica nada de él. Los servidores a los que te unas después estarán activados."
 }

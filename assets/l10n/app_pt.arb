@@ -3148,5 +3148,7 @@
   "wea94c40c": "Na fila atrás de {n} outras tarefas",
   "w183aa9c3": "Sem notícias de {computer} há {n} min · responda para continuar",
   "wbe493d77": "Tirar da pasta",
-  "wfc50e373": "Remover pasta"
+  "wfc50e373": "Remover pasta",
+  "wcd0cf113": "Servidores",
+  "waf473702": "Escolha quais dos seus servidores ficam no Uplink. Um servidor desligado fica de fora: não aparece na barra de navegação e nada dele é carregado, contado ou notificado. Servidores em que você entrar depois ficam ligados."
 }

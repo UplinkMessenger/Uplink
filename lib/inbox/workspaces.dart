@@ -235,6 +235,12 @@ enum WorkspaceFeature {
   /// Each workspace signed in to on its own, so another can be added and one signed out of alone (Slack's). Discord's
   /// one sign-in is every server.
   signInEach,
+
+  /// Choosing which workspaces are in Uplink, each switched on or off on the network's settings page (Discord's, whose
+  /// one sign-in is every server; Matt, 2026-12-10: "allow picking and choosing which discord servers to sync in
+  /// uplink from the plugin settings page"). One switched off is left out: not on the rail, nothing of it loaded,
+  /// counted or notified. A new one is on.
+  chooseSynced,
 }
 
 /// Someone in a workspace.
@@ -297,8 +303,15 @@ abstract interface class InboxWorkspaces implements Listenable {
   /// Whether this network's workspaces offer [f].
   bool offers(WorkspaceFeature f);
 
-  /// The workspaces signed in, in the order they were.
+  /// The workspaces signed in, in the order they were: those switched on ([WorkspaceFeature.chooseSynced]).
   List<InboxWorkspace> get workspaces;
+
+  /// Every workspace signed in, those switched off too, to be switched on again.
+  List<InboxWorkspace> get everyWorkspace;
+
+  /// Whether [workspace] is in Uplink (on unless switched off), and switching it on or off.
+  bool synced(String workspace);
+  void setSynced(String workspace, bool on);
 
   /// The workspace [chatId] is of; null for a chat of none.
   InboxWorkspace? workspaceOf(String chatId);

@@ -3148,5 +3148,7 @@
   "wea94c40c": "In der Warteschlange hinter {n} anderen Aufgaben",
   "w183aa9c3": "Seit {n} Min. nichts von {computer} · antworte, um weiterzumachen",
   "wbe493d77": "Aus dem Ordner nehmen",
-  "wfc50e373": "Ordner entfernen"
+  "wfc50e373": "Ordner entfernen",
+  "wcd0cf113": "Server",
+  "waf473702": "Wähle, welche deiner Server in Uplink sind. Ein ausgeschalteter Server bleibt außen vor: nicht in der Navigationsleiste, und nichts daraus wird geladen, gezählt oder gemeldet. Server, denen du später beitrittst, sind an."
 }

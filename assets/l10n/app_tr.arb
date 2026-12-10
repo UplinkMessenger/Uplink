@@ -3148,5 +3148,7 @@
   "wea94c40c": "{n} başka görevin ardından sırada",
   "w183aa9c3": "{n} dakikadır {computer} cihazından ses yok · sürdürmek için yanıtla",
   "wbe493d77": "Klasörden çıkar",
-  "wfc50e373": "Klasörü kaldır"
+  "wfc50e373": "Klasörü kaldır",
+  "wcd0cf113": "Sunucular",
+  "waf473702": "Sunucularından hangilerinin Uplink'te olacağını seç. Kapatılan bir sunucu dışarıda kalır: gezinme çubuğunda olmaz ve ondan hiçbir şey yüklenmez, sayılmaz ya da bildirilmez. Sonradan katıldığın sunucular açık olur."
 }

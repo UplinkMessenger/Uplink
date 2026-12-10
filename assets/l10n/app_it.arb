@@ -3148,5 +3148,7 @@
   "wea94c40c": "In coda dietro altre {n} attività",
   "w183aa9c3": "Nessuna notizia da {computer} da {n} min · rispondi per riprendere",
   "wbe493d77": "Sposta fuori dalla cartella",
-  "wfc50e373": "Rimuovi cartella"
+  "wfc50e373": "Rimuovi cartella",
+  "wcd0cf113": "Server",
+  "waf473702": "Scegli quali dei tuoi server sono in Uplink. Uno disattivato resta fuori: non è nella barra di navigazione e nulla viene caricato, contato o notificato da esso. I server a cui ti unisci in seguito sono attivi."
 }
