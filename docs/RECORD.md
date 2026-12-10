@@ -37,6 +37,12 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.58** (2026-12-10). Matt: "carry it over and merge and deploy claude/onchain-usernames-82620d" and "make
+  sure all the other work recently commited to main also goes in this release". Carries usernames as records on Monad
+  (docs/onchain_usernames.md: UplinkNames 0x012a…5407 on Monad testnet, the relay side live on uplink-main since
+  20:34 UTC), the Wallet on Monad alone (2871acc3) and the docs and book saying so (a605586d), the wallet page without
+  its top bar (680c86f1), Settings › Admin gone (a24533a1), the MIT licence (37508411, afc565a9), and on the site the
+  Built on Monad section (9508e866). Relay main b12d80b (deployed before the release); docs-src 4c44a08.
 - **Uplink 0.13.57** (2026-12-10). Matt, in the Claude chat: "start a release". Carries the wallet page from a ring on
   the rail (44b29950; Matt: "add a wallet icon in the sidebar to open the wallet … make it a full screen experience with
   a sidebar and main content area") and withdrawing from it to any address (64a6a156, Matt: "carry on"), the held chats
