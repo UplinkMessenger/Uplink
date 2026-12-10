@@ -264,6 +264,9 @@ class ProfilePanel extends StatelessWidget {
   /// The gap round the panel: from the window's foot, and above it to what scrolls clear of it.
   static double gapOf(Tokens t) => t.space(2);
 
+  /// How far above the panel's room what scrolls behind it begins to fade (lib/ui/shell.dart's fade under the panel).
+  static double fadeOf(Tokens t) => t.lenOf('1.5rem');
+
   /// How much of their foot the rail and the lists leave clear for it: the frame, the face standing out of it above
   /// and below, and the gaps under and over that.
   static double roomOf(Tokens t) => heightOf(t) + standOf(t) * 2 + gapOf(t) * 2;

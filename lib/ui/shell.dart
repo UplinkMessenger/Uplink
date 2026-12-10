@@ -219,7 +219,8 @@ class AppShell extends StatefulWidget {
     // Dial-Up's taskbar stands under the list rather than floating over it: the list's own well ends above it. With
     // the rail there is no taskbar, and the well runs to the window's foot as the pane beside it does.
     // Beside the rail with your profile panel laid over the list's foot (ProfilePanel), its room, under every look.
-    if (scope?.panel ?? false) return ProfilePanel.roomOf(t);
+    // And the fade over it: at their end what is last stands clear of the fade, and only what scrolls on fades.
+    if (scope?.panel ?? false) return ProfilePanel.roomOf(t) + (isBevelChrome(t) ? 0 : ProfilePanel.fadeOf(t));
     if (isBevelChrome(t)) return (scope?.rail ?? false) ? 0 : NavPill.taskbarHeight;
     if (scope?.rail ?? false) return t.space(4);
     // Stood up in the list's corner: the list's last rows scroll clear of the whole column, as Ghost.md's pages
@@ -1958,7 +1959,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   top: 0,
                   bottom: 0,
                   width: railW,
-                  child: _sideTone(rail: true, Offstage(offstage: covered, child: TickerMode(enabled: !covered, child: _rail(panel: panel, footRoom: panelRoom + edges.bottom)))),
+                  child: _sideTone(rail: true, Offstage(offstage: covered, child: TickerMode(enabled: !covered, child: _rail(panel: panel, footRoom: panelRoom + (dialup ? 0 : ProfilePanel.fadeOf(t)) + edges.bottom)))),
                 ),
               if (railed) PositionedDirectional(key: const ValueKey('shell-rail-rule'), start: railW, top: 0, bottom: 0, width: 1, child: Offstage(offstage: covered, child: _sideTone(rail: true, Builder(builder: (context) => ColoredBox(color: context.tokens.color('app-rail-rule')))))),
               PositionedDirectional(
@@ -2001,6 +2002,22 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                             ),
                           ),
                         ),
+                        // Under the panel, the list's own tone rising out of nothing: what scrolls down to it fades out
+                        // and is gone behind it, not drawn at full brightness round the panel (Matt, 2026-12-10: "Add a
+                        // gradient overlay beneath the profile banner at the bottom of the sidebar so that content
+                        // behind it is faded behind it instead of the content being full brightness and blending in to
+                        // the profile"). Over the list, under the call banner that stands above the panel; the rail's
+                        // in its own tone below. Not under the bevelled chrome, whose eras drew no fades and whose list
+                        // wears a raised frame.
+                        if (panel && !dialup)
+                          PositionedDirectional(
+                            key: const ValueKey('shell-profile-fade-side'),
+                            start: 0,
+                            end: 0,
+                            bottom: 0,
+                            height: edges.bottom + panelRoom + ProfilePanel.fadeOf(t),
+                            child: IgnorePointer(child: _ProfileFade(solid: edges.bottom + panelRoom - ProfilePanel.gapOf(t))),
+                          ),
                         // In a space's call beside the pane the list stays as it is: the call is the top of the space's
                         // page in the pane, its chat under it (SpaceSplit; Matt, 2026-11-23: "leaving the sidebar
                         // unchanged so you can still quickly navigate the circle").
@@ -2083,6 +2100,17 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   ),
                 )),
               ),
+              // Under the panel the rail's tone too (the list's is in its own stack, under the call banner): what scrolls
+              // down to the panel fades out behind it ([_ProfileFade]).
+              if (panel && !dialup)
+                PositionedDirectional(
+                  key: const ValueKey('shell-profile-fade-rail'),
+                  start: 0,
+                  width: railW,
+                  bottom: 0,
+                  height: edges.bottom + panelRoom + ProfilePanel.fadeOf(t),
+                  child: Offstage(offstage: covered, child: IgnorePointer(child: _sideTone(rail: true, _ProfileFade(solid: edges.bottom + panelRoom - ProfilePanel.gapOf(t))))),
+                ),
               // Your profile and Settings over the foot of the rail and the list together, its face out past its start;
               // under a page that slides over the list, and gone with it.
               if (panel)
@@ -2452,5 +2480,34 @@ class _StatusStrip extends StatelessWidget {
       ),
       child: ColoredBox(key: const ValueKey('shell-status-strip'), color: color),
     );
+  }
+}
+
+/// Under your profile panel: the side's tone, clear at its top and eased to the whole of it where the panel's face
+/// begins, then [solid] of it down to the window's foot, so what scrolls behind the panel fades out on its way there.
+class _ProfileFade extends StatelessWidget {
+  const _ProfileFade({required this.solid});
+  final double solid;
+
+  @override
+  Widget build(BuildContext context) {
+    final ground = context.tokens.color('glacier-bg');
+    return Column(children: [
+      Expanded(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              // Eased, not straight: no hard line where the fade starts.
+              colors: [for (final a in const [0.0, 0.18, 0.5, 0.82, 1.0]) ground.withValues(alpha: ground.a * a)],
+              stops: const [0.0, 0.3, 0.6, 0.85, 1.0],
+            ),
+          ),
+          child: const SizedBox.expand(),
+        ),
+      ),
+      SizedBox(height: math.max(0.0, solid), child: ColoredBox(color: ground, child: const SizedBox.expand())),
+    ]);
   }
 }

@@ -206,6 +206,34 @@ void main() {
     expect(AppShell.pillRoom(scope), greaterThanOrEqualTo(tester.getSize(_key('profile-panel')).height));
   });
 
+  // What scrolls behind the panel fades out under it, in the rail's tone and the list's (Matt, 2026-12-10: "Add a
+  // gradient overlay beneath the profile banner at the bottom of the sidebar so that content behind it is faded behind
+  // it instead of the content being full brightness and blending in to the profile").
+  testWidgets('under the panel the rail and the list fade out, each in its own tone', (tester) async {
+    await frame(tester);
+    final panel = tester.getRect(_key('profile-panel')), face = tester.getRect(_key('profile-bubble-face'));
+    final rail = tester.getRect(_key('shell-rail')), side = tester.getRect(_key('shell-side'));
+    final railFade = tester.getRect(_key('shell-profile-fade-rail')), sideFade = tester.getRect(_key('shell-profile-fade-side'));
+    expect(railFade.left, rail.left);
+    expect(railFade.right, rail.right);
+    expect(sideFade.left, side.left, reason: 'the line between the rail and the list left showing');
+    expect(sideFade.right, side.right);
+    for (final fade in [railFade, sideFade]) {
+      expect(fade.bottom, side.bottom, reason: 'down to the window\'s foot');
+      expect(fade.top, lessThan(face.top - 16), reason: 'beginning above the panel, so what nears it fades');
+    }
+    expect(panel.right, lessThan(sideFade.right));
+    // Laid under the panel, and no press is taken from what is behind it.
+    for (final fade in ['shell-profile-fade-rail', 'shell-profile-fade-side']) {
+      expect(find.descendant(of: _key(fade), matching: find.byType(IgnorePointer)), findsWidgets);
+    }
+    // At the list's end what is last stands clear of the fade: only what scrolls on fades.
+    expect(side.bottom - AppShell.pillRoom(tester.element(find.byType(ConversationsScreen).first)), lessThanOrEqualTo(sideFade.top + 0.5));
+    final order = tester.allElements.map((e) => e.widget.key).whereType<ValueKey<String>>().map((k) => k.value).toList();
+    expect(order.indexOf('shell-profile-fade-side'), lessThan(order.indexOf('shell-profile-panel')));
+    expect(tester.takeException(), isNull);
+  });
+
   // Right to left (ar, fa, he, ur): the face hangs out past the panel's right edge, Settings at its left end.
   testWidgets('right to left: the face out past the right edge, Settings at the left end', (tester) async {
     await frame(tester, direction: TextDirection.rtl);
@@ -216,6 +244,22 @@ void main() {
     expect(settings.left, closeTo(panel.left + 15, 4));
     expect(settings.right, lessThan(tester.getRect(_key('profile-panel-name')).left));
     expect(tester.takeException(), isNull);
+  });
+
+  // A picture of a list and a rail full to the panel: what is behind it fades out under it.
+  testWidgets('pictures: the panel over a full list (dark)', (tester) async {
+    // Each dated in a year gone, drawn the same whatever today is.
+    ListPhone([
+      for (var i = 1; i <= 14; i++) {...ListPhone.conversation(i, '+1555123${'$i'.padLeft(4, '0')}', 'Message $i', name: 'Person $i'), 'date': DateTime(2020, 1, 20 - i).millisecondsSinceEpoch},
+    ]).install();
+    NameTag.debugTime = 0;
+    addTearDown(() => NameTag.debugTime = null);
+    await frame(tester, size: const Size(760, 520), dark: true, circles: 10);
+    // Partway down, rows and circles under the panel.
+    await tester.drag(find.descendant(of: _key('shell-side'), matching: find.byType(Scrollable)).first, const Offset(0, -90));
+    await tester.drag(circlesList, const Offset(0, -90));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-panel-dark-full.png'));
   });
 
   // Pictures of the window's bottom left with the panel: light, dark, a nameplate worn, and right to left.
