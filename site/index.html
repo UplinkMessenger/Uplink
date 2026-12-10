@@ -397,6 +397,7 @@
     <div class="u-wrap">
       <a href="/docs/the_book/"><svg class="u-i"><use href="#i-book"/></svg><b>The book</b><small>Uplink: The Complete Guide</small></a>
       <a href="/docs/host-relay/#download"><svg class="u-i"><use href="#i-cloud"/></svg><b>Uplink Relay</b><small>Host one for your circles, on a Mac or a server</small></a>
+      <a href="/docs/sdk/"><svg class="u-i"><use href="#i-code"/></svg><b>SDK</b></a>
       <a href="/uplink-keys.zip" download><svg class="u-i"><use href="#i-puzzle"/></svg><b>Chrome extension</b><small>Link your chat networks once</small></a>
     </div>
   </nav>
@@ -414,7 +415,7 @@
   /* The row under the bar: the book, Uplink Relay (which was the bar's own Get the relay, Matt, 2026-12-06) and the
      Chrome extension, each with a line of what it is; on a phone the names alone, side by side. */
   .u-extras { border-top: 1px solid var(--u-rule); }
-  .u-bar .u-extras .u-wrap { height: 2.5rem; gap: 2rem; justify-content: center; }
+  .u-bar .u-extras .u-wrap { height: 2.5rem; gap: 1.5rem; justify-content: center; }
   .u-extras a { display: inline-flex; align-items: center; gap: .45rem; text-decoration: none; color: var(--u-ink-2); font-size: .86rem; white-space: nowrap; min-width: 0; }
   .u-extras a b { font-weight: 650; color: var(--u-ink); }
   .u-extras a small { color: var(--u-ink-3, var(--u-ink-2)); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; }
@@ -422,7 +423,8 @@
   .u-extras a:hover b { text-decoration: underline; text-underline-offset: 3px; }
   .u-extras .u-i { width: 1rem; height: 1rem; flex: none; }
   @media (max-width: 1080px) { .u-extras a small { display: none; } }
-  @media (max-width: 480px) { .u-bar .u-extras .u-wrap { gap: 1.1rem; justify-content: space-between; } .u-extras a { font-size: .8rem; gap: .35rem; } .u-extras .u-i { width: .9rem; height: .9rem; } }
+  /* Four on a phone (the SDK added 2026-12-10): their names alone, so the row fits a 360 px screen. */
+  @media (max-width: 480px) { .u-bar .u-extras .u-wrap { gap: .8rem; justify-content: space-between; } .u-extras a { font-size: .8rem; } .u-extras .u-i { display: none; } }
   /* The bar is taller by the row: a section jumped to lands below both. */
   html { scroll-padding-top: 7rem; }
   @media (max-width: 400px) { .u-bar .u-btn--sm { padding: .45rem .75rem; font-size: .88rem; } .u-brand img { height: 2.3rem; } }
