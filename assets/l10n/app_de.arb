@@ -3146,5 +3146,7 @@
   "w77e08e52": "Claude arbeitet · {doing}",
   "w49017e56": "In der Warteschlange hinter 1 anderen Aufgabe",
   "wea94c40c": "In der Warteschlange hinter {n} anderen Aufgaben",
-  "w183aa9c3": "Seit {n} Min. nichts von {computer} · antworte, um weiterzumachen"
+  "w183aa9c3": "Seit {n} Min. nichts von {computer} · antworte, um weiterzumachen",
+  "wbe493d77": "Aus dem Ordner nehmen",
+  "wfc50e373": "Ordner entfernen"
 }

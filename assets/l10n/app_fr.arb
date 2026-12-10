@@ -3146,5 +3146,7 @@
   "w77e08e52": "Claude travaille · {doing}",
   "w49017e56": "En file derrière 1 autre tâche",
   "wea94c40c": "En file derrière {n} autres tâches",
-  "w183aa9c3": "Aucune nouvelle de {computer} depuis {n} min · répondez pour reprendre"
+  "w183aa9c3": "Aucune nouvelle de {computer} depuis {n} min · répondez pour reprendre",
+  "wbe493d77": "Sortir du dossier",
+  "wfc50e373": "Retirer le dossier"
 }

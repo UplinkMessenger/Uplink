@@ -3146,5 +3146,7 @@
   "w77e08e52": "Claude pracuje · {doing}",
   "w49017e56": "W kolejce za 1 innym zadaniem",
   "wea94c40c": "W kolejce za innymi zadaniami: {n}",
-  "w183aa9c3": "Brak wieści z {computer} od {n} min · odpowiedz, by kontynuować"
+  "w183aa9c3": "Brak wieści z {computer} od {n} min · odpowiedz, by kontynuować",
+  "wbe493d77": "Przenieś poza folder",
+  "wfc50e373": "Usuń folder"
 }

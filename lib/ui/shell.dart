@@ -1674,6 +1674,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               openWorkspace: _workspace != null ? _workspaceKey : null,
               onWorkspace: _railWorkspace,
               onWorkspaceMenu: (w) => showWorkspaceMenu(context, w.network, w.workspace),
+              // In the person's own order, in folders as they made them (Matt, 2026-12-10: "I'd like to be able to tap
+              // hold and drag (or click and drag) servers and circles to re organize them in the navigation rail").
+              order: RailOrder.of(AppState.of(context)),
               // Share feedback above Settings: on a phone, where it was beside the search (lib/ui/conversations.dart).
               // Share feedback is a row under the search now (lib/ui/conversations.dart, QuickRow; Matt, 2026-11-20).
               onFeedback: null,

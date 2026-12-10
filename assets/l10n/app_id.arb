@@ -3146,5 +3146,7 @@
   "w77e08e52": "Claude sedang bekerja · {doing}",
   "w49017e56": "Mengantre di belakang 1 tugas lain",
   "wea94c40c": "Mengantre di belakang {n} tugas lain",
-  "w183aa9c3": "Tak ada kabar dari {computer} selama {n} mnt · balas untuk melanjutkan"
+  "w183aa9c3": "Tak ada kabar dari {computer} selama {n} mnt · balas untuk melanjutkan",
+  "wbe493d77": "Pindahkan keluar dari folder",
+  "wfc50e373": "Hapus folder"
 }

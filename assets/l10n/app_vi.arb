@@ -3146,5 +3146,7 @@
   "w77e08e52": "Claude đang làm · {doing}",
   "w49017e56": "Đang xếp hàng sau 1 tác vụ khác",
   "wea94c40c": "Đang xếp hàng sau {n} tác vụ khác",
-  "w183aa9c3": "Không có tin từ {computer} trong {n} phút · trả lời để tiếp tục"
+  "w183aa9c3": "Không có tin từ {computer} trong {n} phút · trả lời để tiếp tục",
+  "wbe493d77": "Chuyển ra khỏi thư mục",
+  "wfc50e373": "Gỡ thư mục"
 }
