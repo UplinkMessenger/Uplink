@@ -2089,7 +2089,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                 PositionedDirectional(
                   start: edges.left + ProfilePanel.gapOf(t) - ProfilePanel.overhangOf(t),
                   width: railW + side - ProfilePanel.gapOf(t) * 2 - edges.left + ProfilePanel.overhangOf(t),
-                  bottom: edges.bottom + ProfilePanel.gapOf(t),
+                  bottom: edges.bottom + ProfilePanel.gapOf(t) + ProfilePanel.standOf(t),
                   child: Offstage(offstage: covered, child: TickerMode(enabled: !covered, child: _sideTone(_profilePanel()))),
                 ),
               // Under a phone's or a tablet's status bar the bar is one colour across (Matt, 2026-12-03: "The navbar and

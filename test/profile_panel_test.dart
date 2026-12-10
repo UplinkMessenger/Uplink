@@ -103,9 +103,16 @@ void main() {
     expect(panel.right, greaterThan(rail.right + side.width / 2), reason: 'and over the list beside it');
     expect(panel.right, lessThan(side.right));
     expect(panel.bottom, lessThan(side.bottom));
-    // Its face hangs out past its start.
+    // Its face, larger than the frame (Matt, 2026-12-10: "I want the circle for the avatar to be a bit larger than the
+    // rest of the frame"), hangs out past its start, top and foot; the name starts clear of it; and the lists' room
+    // covers what stands out above.
     final face = tester.getRect(_key('profile-bubble-face'));
     expect(face.left, lessThan(panel.left));
+    expect(face.top, lessThan(panel.top - 4));
+    expect(face.bottom, greaterThan(panel.bottom + 4));
+    expect(face.height, greaterThan(panel.height + 16));
+    expect(tester.getRect(_key('profile-panel-name')).left, greaterThan(face.right));
+    expect(side.bottom - AppShell.pillRoom(tester.element(find.byType(ConversationsScreen).first)), lessThanOrEqualTo(face.top));
     expect(_key('profile-bubble-mode-online'), findsOneWidget);
     expect(find.descendant(of: _key('profile-panel-name'), matching: find.textContaining('Matt Wilson')), findsWidgets);
     expect(tester.getRect(_key('profile-panel-name')).right, lessThan(tester.getRect(_key('rail-settings')).left), reason: 'a long name is cut short before Settings');

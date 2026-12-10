@@ -79,11 +79,16 @@ class _ProfileBubbleState extends State<ProfileBubble> {
 
   /// Your face, with how you are shown at its shoulder; ringed while its card or the profile is open.
   Widget _face(Tokens t, PressState state, Me me, String mode) {
-    final ring = t.len('app-rail-ring');
+    // In the panel larger than the panel itself (ProfilePanel.faceOf), standing out past it above, below and at its
+    // start (Matt, 2026-12-10: "I want the circle for the avatar to be a bit larger than the rest of the frame").
+    final big = widget.panel && !isBevelChrome(t);
+    final ring = widget.panel ? ProfilePanel.faceOf(t) : t.len('app-rail-ring');
     // How you are shown, at the rail's own share of your face (Avatar.dotInRailOn), well under anyone's face in a list
     // (Matt, 2026-12-04: "The online offline etc indicator is too large on the navigation rail"; then, at 0.58 of it,
-    // 2026-12-06: "the activity indicator is humungous on profiles and in the navigation rail").
-    final mark = Avatar.dotInRailOn(ring);
+    // 2026-12-06: "the activity indicator is humungous on profiles and in the navigation rail"). On the panel's large
+    // face, a profile's share of it at its corner, as the card's face has (Avatar.dotOnProfile).
+    final mark = big ? Avatar.dotOnProfile(ring) : Avatar.dotInRailOn(ring);
+    final markAt = big ? Avatar.dotAt(ring, mark) + mark / 2 : 5.0;
     final lit = _open || widget.shown || profileEditorOpen.value;
     return SizedBox(
       width: ring,
@@ -91,9 +96,9 @@ class _ProfileBubbleState extends State<ProfileBubble> {
       child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
         // In the panel, a ring of the list's own tone round the face, so it reads as set into the panel's edge it
         // hangs out past, as Discord's face is.
-        if (widget.panel && !isBevelChrome(t))
+        if (big)
           IgnorePointer(
-            child: Container(width: ring + 6, height: ring + 6, decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('glacier-bg'))),
+            child: Container(width: ring + 8, height: ring + 8, decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('glacier-bg'))),
           ),
         GlacierFocusRing(
           visible: state.focused,
@@ -115,12 +120,13 @@ class _ProfileBubbleState extends State<ProfileBubble> {
                       shape: BoxShape.circle,
                       border: Border.all(color: t.color(lit ? 'app-ink' : 'glacier-border-strong'), width: lit ? 2 : t.len('app-line')),
                     ),
-              child: ProfileFace(key: const ValueKey('profile-bubble-face'), name: me.shownName, picture: me.pictureOwn, size: ring),
+              // Its letter, where there is no picture, on a disc a step off the panel's own tone, so it reads.
+              child: ProfileFace(key: const ValueKey('profile-bubble-face'), name: me.shownName, picture: me.pictureOwn, size: ring, ground: big ? t.color('app-paper-3') : null),
             ),
           ),
         ),
-        // Its middle where it has always been, 5 in from the face's corner.
-        PositionedDirectional(end: 5 - mark / 2, bottom: 5 - mark / 2, child: ModeMark(key: ValueKey('profile-bubble-mode-$mode'), mode: mode, size: mark)),
+        // Its middle where it has always been, 5 in from the face's corner; on the panel's face, at its corner.
+        PositionedDirectional(end: markAt - mark / 2, bottom: markAt - mark / 2, child: ModeMark(key: ValueKey('profile-bubble-mode-$mode'), mode: mode, size: mark)),
       ]),
     );
   }
@@ -137,7 +143,11 @@ class _ProfileBubbleState extends State<ProfileBubble> {
         borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('md')),
       ),
       child: Row(children: [
-        _face(t, state, me, mode),
+        // Laid out as wide as it is, drawn taller than the row: it stands out above and below the panel.
+        SizedBox(
+          width: ProfilePanel.faceOf(t),
+          child: OverflowBox(minHeight: 0, maxHeight: double.infinity, child: _face(t, state, me, mode)),
+        ),
         SizedBox(width: t.space(2)),
         Expanded(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -231,8 +241,16 @@ class ProfilePanel extends StatelessWidget {
   final bool settingsShown;
   final VoidCallback onSettings;
 
-  /// How tall the panel is: the rail's face and a step round it.
-  static double heightOf(Tokens t) => t.len('app-rail-ring') + t.space(2) * 2;
+  /// How tall the panel's frame is: slim, the face standing out past it (Matt, 2026-12-10: "also make the frame part a
+  /// bit smaller"). Under the bevelled chrome, the rail's face and a step round it, the face inside.
+  static double heightOf(Tokens t) => isBevelChrome(t) ? t.len('app-rail-ring') + t.space(2) * 2 : t.lenOf('3.375rem');
+
+  /// How large the face is: larger than the frame, as Discord's is (Matt, 2026-12-10: "I want the circle for the avatar
+  /// to be a bit larger than the rest of the frame"); the rail's own under the bevelled chrome.
+  static double faceOf(Tokens t) => isBevelChrome(t) ? t.len('app-rail-ring') : t.lenOf('4.75rem');
+
+  /// How far the face stands out above and below the frame.
+  static double standOf(Tokens t) => math.max(0.0, (faceOf(t) - heightOf(t)) / 2);
 
   /// How far the face hangs out past the panel's start: none under the bevelled chrome, whose panel is square.
   static double overhangOf(Tokens t) => isBevelChrome(t) ? 0 : t.space(1);
@@ -240,8 +258,9 @@ class ProfilePanel extends StatelessWidget {
   /// The gap round the panel: from the window's foot, and above it to what scrolls clear of it.
   static double gapOf(Tokens t) => t.space(2);
 
-  /// How much of their foot the rail and the lists leave clear for it: the panel and the gaps under and over it.
-  static double roomOf(Tokens t) => heightOf(t) + gapOf(t) * 2;
+  /// How much of their foot the rail and the lists leave clear for it: the frame, the face standing out of it above
+  /// and below, and the gaps under and over that.
+  static double roomOf(Tokens t) => heightOf(t) + standOf(t) * 2 + gapOf(t) * 2;
 
   @override
   Widget build(BuildContext context) {
@@ -271,13 +290,13 @@ class ProfilePanel extends StatelessWidget {
           explicitChildNodes: true,
           child: SizedBox(
             height: heightOf(t),
-            child: Stack(children: [
+            child: Stack(clipBehavior: Clip.none, children: [
               PositionedDirectional(start: over, end: 0, top: 0, bottom: 0, child: ground),
               Positioned.fill(
                 child: Padding(
-                  // The face out past the panel's start by [overhangOf] (inside it under the bevel), a step in from
-                  // its top and foot.
-                  padding: EdgeInsetsDirectional.only(start: bevel ? t.space(2) : 0, top: t.space(2), bottom: t.space(2)),
+                  // The face out past the panel's start by [overhangOf] (inside it under the bevel); under the bevel a
+                  // step in from its top and foot, else the face standing out past both.
+                  padding: EdgeInsetsDirectional.only(start: bevel ? t.space(2) : 0, top: bevel ? t.space(2) : 0, bottom: bevel ? t.space(2) : 0),
                   child: Row(children: [
                     Expanded(child: ProfileBubble(key: const ValueKey('rail-profile'), onOpenProfile: onOpenProfile, panel: true)),
                     Padding(

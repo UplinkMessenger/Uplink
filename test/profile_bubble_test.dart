@@ -82,17 +82,19 @@ void main() {
 
   // The mark was over half the rail's face twice (Matt, 2026-12-04: "The online offline etc indicator is too large on
   // the navigation rail"; 2026-12-06: "the activity indicator is humungous on profiles and in the navigation rail"):
-  // it is the rail's own share of the face, under anyone's, its middle 5 in from the face's corner, as it always was.
+  // In the profile panel the face is larger than the panel (Matt, 2026-12-10: "I want the circle for the avatar to be a
+  // bit larger than the rest of the frame"), so its mark is a profile's share of it, at its corner as the card's is.
   for (final platform in ['mobile', 'desktop']) {
-    testWidgets('its mark is the rail\'s share of the face ($platform)', (tester) async {
+    testWidgets('its mark is a profile\'s share of the panel\'s large face ($platform)', (tester) async {
       await frame(tester, platform: platform);
-      final ring = tester.element(_key('rail-profile')).tokens.len('app-rail-ring');
+      final ring = tester.element(_key('rail-profile')).tokens.lenOf('4.75rem');
       final face = tester.getRect(_key('profile-bubble-face')), mark = tester.getRect(_key('profile-bubble-mode-online'));
       expect(face.width, closeTo(ring, 0.01));
-      expect(mark.width, closeTo(Avatar.dotInRailOn(ring), 0.01));
-      expect(mark.width, lessThan(face.width * 0.4), reason: 'not humungous: well under the share a list\'s faces wear');
-      expect(face.right - mark.center.dx, closeTo(5, 0.01));
-      expect(face.bottom - mark.center.dy, closeTo(5, 0.01));
+      final dot = Avatar.dotOnProfile(ring);
+      expect(mark.width, closeTo(dot, 0.01));
+      expect(mark.width, lessThan(face.width * 0.35), reason: 'not humungous');
+      expect(face.right - mark.center.dx, closeTo(Avatar.dotAt(ring, dot) + dot / 2, 0.01));
+      expect(face.bottom - mark.center.dy, closeTo(Avatar.dotAt(ring, dot) + dot / 2, 0.01));
     });
   }
 
@@ -127,8 +129,9 @@ void main() {
       addTearDown(() => Words.instance.setForTest('en', const {}));
       await frame(tester, platform: 'desktop', direction: TextDirection.rtl);
       final face = tester.getRect(_key('profile-bubble-face')), mark = tester.getRect(_key('profile-bubble-mode-online'));
-      expect(mark.center.dx - face.left, closeTo(5, 0.01));
-      expect(face.bottom - mark.center.dy, closeTo(5, 0.01));
+      final dot = Avatar.dotOnProfile(face.width), at = Avatar.dotAt(face.width, dot) + dot / 2;
+      expect(mark.center.dx - face.left, closeTo(at, 0.01));
+      expect(face.bottom - mark.center.dy, closeTo(at, 0.01));
       await tester.tap(_key('rail-profile'));
       await settle(tester);
       final big = tester.element(_key('rail-profile')).tokens.lenOf('4.5rem');
