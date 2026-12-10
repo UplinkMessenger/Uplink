@@ -2087,8 +2087,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // under a page that slides over the list, and gone with it.
               if (panel)
                 PositionedDirectional(
-                  start: edges.left + ProfilePanel.gapOf(t) - ProfilePanel.overhangOf(t),
-                  width: railW + side - ProfilePanel.gapOf(t) * 2 - edges.left + ProfilePanel.overhangOf(t),
+                  // The face a gap in from the window's edge, as the panel's end is from the list's (Matt, 2026-12-10:
+                  // "i want the profile picture to align to the left still i just wanted a little bit of white space to
+                  // it's left"); the panel's end where it was.
+                  start: edges.left + ProfilePanel.gapOf(t),
+                  width: railW + side - ProfilePanel.gapOf(t) * 2 - edges.left,
                   bottom: edges.bottom + ProfilePanel.gapOf(t) + ProfilePanel.standOf(t),
                   child: Offstage(offstage: covered, child: TickerMode(enabled: !covered, child: _sideTone(_profilePanel()))),
                 ),

@@ -104,10 +104,11 @@ void main() {
     expect(panel.right, lessThan(side.right));
     expect(panel.bottom, lessThan(side.bottom));
     // Its face, larger than the frame (Matt, 2026-12-10: "I want the circle for the avatar to be a bit larger than the
-    // rest of the frame"), hangs out past its start, top and foot; the name starts clear of it; and the lists' room
+    // rest of the frame"), hangs out past its start, top and foot, a little in from the window's edge; the name starts clear of it; and the lists' room
     // covers what stands out above.
     final face = tester.getRect(_key('profile-bubble-face'));
     expect(face.left, lessThan(panel.left));
+    expect(face.left, greaterThanOrEqualTo(6), reason: 'a little space between the face and the window\'s edge');
     expect(face.top, lessThan(panel.top - 2));
     expect(face.bottom, greaterThan(panel.bottom + 2));
     // 30% smaller than it first was (Matt, 2026-12-10: "I want it to be 30% smaller"), 76 then.
@@ -180,6 +181,7 @@ void main() {
     final panel = tester.getRect(_key('profile-panel'));
     final face = tester.getRect(_key('profile-bubble-face')), settings = tester.getRect(_key('rail-settings'));
     expect(face.right, greaterThan(panel.right));
+    expect(face.right, lessThanOrEqualTo(tester.view.physicalSize.width / tester.view.devicePixelRatio - 6));
     expect(settings.left, closeTo(panel.left + 8, 4));
     expect(settings.right, lessThan(tester.getRect(_key('profile-panel-name')).left));
     expect(tester.takeException(), isNull);
