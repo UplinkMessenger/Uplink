@@ -507,7 +507,10 @@ class _WorkspaceRing extends StatelessWidget {
     final fast = t.duration('glacier-duration-fast');
     final ease = t.curve('glacier-ease-out');
     const gap = _CircleRing.gap, halo = _CircleRing.halo;
-    final label = '${ws.name}, ${rail.network.name}${unread > 0 ? ', $unread unread' : ''}${open ? ', open' : ''}';
+    // Muted as a whole in the service (a Discord server muted there): its face stands back, as a muted channel's name
+    // does in it (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
+    final quiet = ws.mutedNow;
+    final label = '${ws.name}, ${rail.network.name}${quiet ? ', muted' : ''}${unread > 0 ? ', $unread unread' : ''}${open ? ', open' : ''}';
     if (isBevelChrome(t)) {
       final n = mentions > 0 ? mentions : (open ? 0 : unread);
       final c = DialupColors.of(t);
@@ -520,7 +523,7 @@ class _WorkspaceRing extends StatelessWidget {
         faceHeight: ring,
         minFaceWidth: ring,
         padding: EdgeInsets.zero,
-        child: WorkspaceFace(workspace: ws, size: ring * 0.62),
+        child: Opacity(opacity: quiet && !open ? 0.5 : 1, child: WorkspaceFace(workspace: ws, size: ring * 0.62)),
       );
       return HoverTip(
         message: ws.name,
@@ -579,7 +582,7 @@ class _WorkspaceRing extends StatelessWidget {
                     scale: state.pressed ? 0.94 : (lit && !open ? 1.05 : 1),
                     duration: fast,
                     curve: ease,
-                    child: WorkspaceFace(workspace: ws, size: ring),
+                    child: Opacity(key: ValueKey('rail-workspace-face-${ws.key}'), opacity: quiet && !lit ? 0.5 : 1, child: WorkspaceFace(workspace: ws, size: ring)),
                   ),
                 ),
                 if (mentions > 0 || (unread > 0 && !open))

@@ -140,6 +140,110 @@ void main() {
     expect(s.workspaceOf('D1')?.name, 'Acme');
   });
 
+  // What is muted in Discord is muted here (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink"):
+  // nothing counted on the rail, no notification (InboxChat.muted, lib/inbox/alerts.dart), the server's own mark.
+  group('muted in Discord', () {
+    Map<String, Object?> general({bool muted = false, int until = 0, int unread = 1, int mentions = 2}) => {
+          'ev': 'chat', 'id': 'guild:100:1', 'title': 'Book Club › #general', 'group': true, 'team': '100', 'kind': 'channel', 'name': 'general', //
+          'category_position': -1, 'position': 1, 'muted': muted, 'muted_until': until, 'mentions': mentions, 'unread': unread,
+        };
+    const sciFi = {'ev': 'chat', 'id': 'guild:100:4', 'title': 'Book Club › #sci-fi', 'group': true, 'team': '100', 'kind': 'channel', 'name': 'sci-fi', 'muted': false, 'unread': 1, 'mentions': 0};
+    InboxChat chat(AccountHelper n, String id) => n.chats.firstWhere((c) => c.id == id);
+    InboxWorkspace bookClub(AccountHelper n) => n.workspaces.firstWhere((w) => w.id == '100');
+
+    test('a server muted there counts no unread, shows muted, and its chats make no notification', () async {
+      final (n, helper) = await started(answer: (r) => null);
+      helper.event(general());
+      await settle();
+      expect(workspaceCounts(n, bookClub(n)), (unread: 1, mentions: 2));
+      expect(bookClub(n).mutedNow, isFalse);
+      // Muted in Discord: the helper says the server muted and its chats again, muted; then `muted`.
+      helper.answer = (r) => switch (r['op']) {
+            'workspaces' => [chess, {...club, 'muted': true}],
+            'channels' => [for (final c in channels) {...c, 'muted': true}],
+            _ => null,
+          };
+      helper.event(general(muted: true));
+      helper.event({'ev': 'muted', 'team': '100'});
+      await settle();
+      expect(bookClub(n).mutedNow, isTrue);
+      expect(workspaceCounts(n, bookClub(n)), (unread: 0, mentions: 0));
+      expect(chat(n, 'guild:100:1').muted, isTrue, reason: 'no notification from Uplink for a muted chat');
+      expect(n.channelOf('guild:100:1')!.muted, isTrue);
+      // A chat of the server said before the helper says it muted is muted with its server.
+      helper.event({...sciFi, 'muted': null});
+      await settle();
+      expect(chat(n, 'guild:100:4').muted, isTrue);
+      // The Chess server is not muted, nor a direct message.
+      expect(n.workspaces.firstWhere((w) => w.id == '200').mutedNow, isFalse);
+      expect(chat(n, '77').muted, isFalse);
+      // Unmuted in Discord: counted again.
+      helper.answer = (r) => switch (r['op']) {
+            'workspaces' => [chess, club],
+            'channels' => channels,
+            _ => null,
+          };
+      helper.event(general());
+      helper.event(sciFi);
+      helper.event({'ev': 'muted', 'team': '100'});
+      await settle();
+      expect(bookClub(n).mutedNow, isFalse);
+      expect(workspaceCounts(n, bookClub(n)), (unread: 2, mentions: 2));
+    });
+
+    test('a channel muted there counts nothing, and the rest of the server still does', () async {
+      final (n, helper) = await started();
+      helper.event(general(muted: true));
+      helper.event(sciFi);
+      await settle();
+      expect(chat(n, 'guild:100:1').muted, isTrue);
+      expect(chat(n, 'guild:100:4').muted, isFalse);
+      expect(workspaceCounts(n, bookClub(n)), (unread: 1, mentions: 0));
+      // A listed channel not yet a chat, muted by its category.
+      await n.channels('100');
+      expect(n.channelOf('guild:100:3')!.muted, isTrue);
+    });
+
+    test('the channels listed are listed again when what is muted changes', () async {
+      final (n, helper) = await started();
+      await n.channels('100');
+      expect(n.channelOf('guild:100:4')!.muted, isFalse);
+      helper.answer = (r) => switch (r['op']) {
+            'workspaces' => [chess, club],
+            'channels' => [for (final c in channels) {...c, 'muted': c['id'] == 'guild:100:4'}],
+            _ => null,
+          };
+      final asked = helper.asked.where((r) => r['op'] == 'channels').length;
+      helper.event({'ev': 'muted', 'team': '100'});
+      await settle();
+      expect(helper.asked.where((r) => r['op'] == 'channels').length, asked + 1);
+      expect(n.channelOf('guild:100:4')!.muted, isTrue);
+      expect(n.channelOf('guild:100:3')!.muted, isFalse);
+    });
+
+    test('a mute for a while ends when it runs out', () async {
+      final (n, helper) = await started(answer: (r) => null);
+      final soon = DateTime.now().add(const Duration(milliseconds: 300));
+      helper.event(general(muted: true, until: soon.millisecondsSinceEpoch));
+      await settle();
+      expect(chat(n, 'guild:100:1').muted, isTrue);
+      expect(workspaceCounts(n, bookClub(n)).unread, 0);
+      await Future<void>.delayed(soon.difference(DateTime.now()) + const Duration(milliseconds: 50));
+      // Run out, though the helper has not said so yet.
+      expect(chat(n, 'guild:100:1').muted, isFalse);
+      expect(n.channelOf('guild:100:1')!.muted, isFalse);
+      // The helper says it again as the mute ends (sidecar/discord, armMutes): counted again.
+      helper.event(general());
+      await settle();
+      expect(workspaceCounts(n, bookClub(n)), (unread: 1, mentions: 2));
+      // A server muted until a time gone is not muted; one muted for a while yet is.
+      expect(InboxWorkspace(network: 'discord', id: '1', name: 'x', muted: true, mutedUntil: DateTime.now().subtract(const Duration(minutes: 1))).mutedNow, isFalse);
+      expect(InboxWorkspace(network: 'discord', id: '1', name: 'x', muted: true, mutedUntil: DateTime.now().add(const Duration(hours: 1))).mutedNow, isTrue);
+      expect(WorkspaceChannel.of({'id': 'guild:100:1', 'name': 'general', 'muted': true, 'muted_until': DateTime.now().subtract(const Duration(seconds: 1)).millisecondsSinceEpoch}).muted, isFalse);
+      expect(WorkspaceChannel.of({'id': 'guild:100:1', 'name': 'general', 'muted': true, 'muted_until': 0}).muted, isTrue);
+    });
+  });
+
   test('a slowmode in words', () {
     expect(slowmodeWords(1), '1 second');
     expect(slowmodeWords(10), '10 seconds');
