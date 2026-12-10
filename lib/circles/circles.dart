@@ -514,6 +514,23 @@ class Circles extends ChangeNotifier {
     if (changed) _app?.keep('circles_seen', jsonEncode(_seen));
   }
 
+  /// Takes [ids] out of who has been seen in [c]: people of another circle, seen only in a blend [c] is or was in, whom
+  /// earlier builds kept as its members once the blend had ended. Not its owner, an admin, anyone given a role,
+  /// or anyone heard come into [c]'s own room, who are its own whatever circle they spoke from in the blend.
+  void forgetSeen(Circle c, Iterable<String> ids) {
+    final have = _seen[c.seed];
+    if (have == null || have.isEmpty) return;
+    final m = (bySeed(c.seed) ?? c).manifest;
+    var changed = false;
+    for (final id in ids) {
+      for (final x in {id, sameAs(id)}) {
+        if (x.isEmpty || m.canSign(x) || m.roleAssignments.containsKey(x) || (_joins[c.seed]?.containsKey(x) ?? false) || (_lastJoin[c.seed]?.containsKey(x) ?? false)) continue;
+        if (have.remove(x) != null) changed = true;
+      }
+    }
+    if (changed) _app?.keep('circles_seen', jsonEncode(_seen));
+  }
+
   /// How many are in [c]'s room now, this device among them; 0 before it is joined.
   int onlineIn(Circle c) {
     final r = _rooms[c.seed];
