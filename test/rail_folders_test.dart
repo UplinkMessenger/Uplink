@@ -205,9 +205,9 @@ void main() {
     expect(f.items, [_k(_alpha), _k(_owls), _k(_book)], reason: 'just under the open head: first in it');
 
     // Out again, one at a time, onto the plus at the end.
-    await drag(tester, tester.getCenter(_entry(_alpha)), tester.getCenter(_key('rail-add-circle')));
+    await drag(tester, tester.getCenter(_entry(_alpha)), tester.getCenter(_key('rail-new')));
     expect(f.items, [_k(_owls), _k(_book)]);
-    await drag(tester, tester.getCenter(_entry(_owls)), tester.getCenter(_key('rail-add-circle')));
+    await drag(tester, tester.getCenter(_entry(_owls)), tester.getCenter(_key('rail-new')));
     expect(order.folders, isEmpty, reason: 'one left: no folder');
     expect(_key('rail-folder-${f.id}'), findsNothing);
     expect(_drawn(tester), ['Book Club', 'Alpha Testers', 'Night Owls']);

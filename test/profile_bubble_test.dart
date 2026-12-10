@@ -66,12 +66,15 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('it stands just above Settings and wears how you are shown', (tester) async {
+  testWidgets('it is in the panel over the foot, Settings at its end, and wears how you are shown', (tester) async {
     await frame(tester);
-    // Under Contacts, now that the Marketplace's ring is Settings › Plugins (Matt, 2026-12-04).
+    // In the profile panel over the foot of the rail and the list, Settings at its end (Matt, 2026-12-10: "make the
+    // profile render over the bottom of the sidebar like discord does"; test/profile_panel_test.dart); Contacts under
+    // the circles, above it.
     final bubble = tester.getRect(_key('rail-profile')), settings = tester.getRect(_key('rail-settings')), contacts = tester.getRect(_key('rail-contacts'));
     expect(bubble.top, greaterThan(contacts.bottom - 1));
-    expect(bubble.bottom, lessThan(settings.top + 1));
+    expect(bubble.right, lessThan(settings.left + 1));
+    expect(settings.center.dy, closeTo(bubble.center.dy, 1));
     expect(_key('profile-bubble-mode-online'), findsOneWidget);
     // No card until it is pressed.
     expect(_key('profile-peek-name'), findsNothing);
@@ -144,10 +147,10 @@ void main() {
     await settle(tester);
     expect(find.descendant(of: _key('profile-peek-name'), matching: find.text('Matt')), findsOneWidget);
     expect(find.text('@matt'), findsOneWidget);
-    // Beside the rail, inside the window, its foot no lower than the window's.
+    // Above the panel it hangs from, inside the window.
     final card = tester.getRect(_key('profile-peek-all'));
-    expect(card.left, greaterThan(tester.getRect(_key('rail-profile')).right));
-    expect(card.bottom, lessThan(_wide.height));
+    expect(card.bottom, lessThan(tester.getRect(_key('rail-profile')).top));
+    expect(card.top, greaterThan(0));
     // The ways of being shown open out under the one chosen.
     expect(_key('profile-peek-mode-busy'), findsNothing);
     await tester.tap(_key('profile-peek-mode'));
@@ -270,12 +273,13 @@ void main() {
     expect(_key('profile-peek-badge'), findsNothing);
   });
 
-  testWidgets('on a phone the card fits beside the rail', (tester) async {
+  testWidgets('on a phone the card fits above the panel', (tester) async {
     await frame(tester, size: _phone);
     await tester.tap(_key('rail-profile'));
     await settle(tester);
     final all = tester.getRect(_key('profile-peek-all'));
-    expect(all.left, greaterThan(tester.getRect(_key('rail-profile')).right));
+    expect(all.bottom, lessThan(tester.getRect(_key('rail-profile')).top));
+    expect(all.left, greaterThan(0));
     expect(all.right, lessThan(_phone.width));
     expect(tester.takeException(), isNull);
   });

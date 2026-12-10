@@ -8,6 +8,13 @@
 ///
 /// The circles and workspaces are in the order the person put them, some in folders, as Discord's servers are (Matt,
 /// 2026-12-10; lib/ui/rail_order.dart, and lib/ui/rail_folders.dart for the moving and the folders).
+///
+/// New and Contacts are under them, scrolling with them, and your face and Settings are a panel laid over the foot of
+/// the rail and the list together, as Discord's are (Matt, 2026-12-10: "also justify the +, friends buttons under the
+/// circles in the same sliding part of the navigation rail, make the profile render over the bottom of the sidebar
+/// like discord does ... but replace the notification bell with the settings button"; lib/ui/profile_bubble.dart's
+/// ProfilePanel, laid there by lib/ui/shell.dart). Where the panel is not there (the list put away), the face and
+/// Settings stand at the rail's foot as they did.
 library;
 
 import 'dart:async';
@@ -60,7 +67,21 @@ class NavRail extends StatelessWidget {
     this.onWorkspace,
     this.onWorkspaceMenu,
     this.order,
+    this.foot = true,
+    this.footRoom = 0,
   });
+
+  /// Whether your face and Settings stand at the rail's foot; not where the shell lays the profile panel over it
+  /// (lib/ui/profile_bubble.dart's ProfilePanel), which holds the two.
+  final bool foot;
+
+  /// How much of the rail's foot is left clear for what the shell lays over it (the profile panel): the circles scroll
+  /// under it, and the last of them, and New and Contacts, scroll clear of it.
+  final double footRoom;
+
+  /// The places that scroll with the circles, under them: New and Contacts (Matt, 2026-12-10: "justify the +, friends
+  /// buttons under the circles in the same sliding part of the navigation rail").
+  static const scrolled = {'new', 'contacts'};
 
   /// The order the person put the circles and workspaces in, and their folders (lib/ui/rail_order.dart): each is taken
   /// and moved by a held finger or the mouse, and dropped onto another to make a folder of the two. Where it is null,
@@ -86,7 +107,8 @@ class NavRail extends StatelessWidget {
   /// The ring at its head: Home, the conversations.
   final NavItem home;
 
-  /// The rings at its foot.
+  /// The app's own rings: New and Contacts under the circles ([scrolled]), the rest at its foot (unless [foot] is
+  /// false).
   final List<NavItem> items;
 
   /// The ring shown now ('messages' for Home); none while a circle is open.
@@ -243,7 +265,8 @@ class NavRail extends StatelessWidget {
           ));
       }
     }
-    // The plus last; something dropped on it goes to the rail's end.
+    // The plus last; something dropped on it goes to the rail's end. Then Contacts, under it.
+    final places = _places(context);
     out.add(_RailEntry(
       key: const ValueKey('rail-entry-end'),
       id: '',
@@ -252,9 +275,25 @@ class NavRail extends StatelessWidget {
       onDrop: (d, _) => order.place(present, d.id),
       onMove: (_) {},
       onMenu: () {},
-      child: Center(child: NavRing(key: const ValueKey('rail-add-circle'), item: _addCircle, shown: false, onPressed: onAddCircle)),
+      child: places.first,
     ));
-    return out;
+    return [...out, ...places.skip(1)];
+  }
+
+  /// What scrolls under the circles: the plus, then Contacts ([scrolled]), each a little apart. New's plus is the one
+  /// plus there: it starts a chat, a group, a space, a circle or joins one by its link, so the circle's own plus (New or
+  /// join a circle), which had stood just above it, would only have said part of that again. Where New is not among the
+  /// rings (a rail made with none), the circle's plus.
+  List<Widget> _places(BuildContext context) {
+    final t = context.tokens;
+    final mine = [for (final item in items) if (scrolled.contains(item.id)) item];
+    Widget ring(NavItem item) => NavRing(key: ValueKey('rail-${item.id}'), item: item, shown: item.id == active, onPressed: () => onSelect(item.id));
+    final plus = mine.where((i) => i.id == 'new').firstOrNull;
+    return [
+      Center(child: plus != null ? ring(plus) : NavRing(key: const ValueKey('rail-add-circle'), item: _addCircle, shown: false, onPressed: onAddCircle)),
+      for (final item in mine)
+        if (item.id != 'new') Padding(padding: EdgeInsets.only(top: t.space(2)), child: Center(child: ring(item))),
+    ];
   }
 
   @override
@@ -265,6 +304,8 @@ class NavRail extends StatelessWidget {
     // No word under a ring (Matt, 2026-12-04: "remove the labels under navigation rail items, instead show tooltips when
     // hovered"; they had been there since GMFB-131): each ring's name is its tip, beside it (NavRing's HoverTip, as a
     // circle's face and the profile bubble have theirs).
+    // What stands at the foot: the rest of the places, unless the profile panel over the foot holds them ([foot]).
+    final footed = [for (final item in items) if (foot && !scrolled.contains(item.id)) item];
     final rule = Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: gap), color: t.color('app-rule'));
     // Painted on its own: a face dragged along it repaints the rail, not the page beside it.
     return RepaintBoundary(
@@ -276,7 +317,8 @@ class NavRail extends StatelessWidget {
         // The window's own face under the bevelled chrome, as every strip of buttons stands on there.
         color: isBevelChrome(t) ? DialupColors.of(t).chrome : t.color('glacier-bg'),
         child: Padding(
-          padding: EdgeInsetsDirectional.only(start: pad.left, top: pad.top + t.space(3), bottom: pad.bottom + t.space(3)),
+          // With nothing at its foot, the circles run down under the panel laid there, and keep clear of it ([footRoom]).
+          padding: EdgeInsetsDirectional.only(start: pad.left, top: pad.top + t.space(3), bottom: footed.isEmpty && footRoom > 0 ? 0 : pad.bottom + t.space(3)),
           child: Column(children: [
             NavRing(key: const ValueKey('rail-home'), item: home, shown: active == home.id, onPressed: () => onSelect(home.id)),
             rule,
@@ -284,7 +326,7 @@ class NavRail extends StatelessWidget {
               child: order == null
                   ? ListView(
                       key: const PageStorageKey('rail-circles'),
-                      padding: EdgeInsets.zero,
+                      padding: EdgeInsets.only(bottom: footRoom),
                       children: [
                         for (final c in circles)
                           Padding(
@@ -303,25 +345,25 @@ class NavRail extends StatelessWidget {
                               onMenu: () => onWorkspaceMenu?.call(w),
                             ),
                           ),
-                        Center(
-                          child: NavRing(key: const ValueKey('rail-add-circle'), item: _addCircle, shown: false, onPressed: onAddCircle),
-                        ),
+                        ..._places(context),
                       ],
                     )
                   // In the person's own order, with their folders.
                   : ListenableBuilder(
                       listenable: order!,
-                      builder: (context, _) => ListView(key: const PageStorageKey('rail-circles'), padding: EdgeInsets.zero, children: _arranged(context, order!)),
+                      builder: (context, _) => ListView(key: const PageStorageKey('rail-circles'), padding: EdgeInsets.only(bottom: footRoom), children: _arranged(context, order!)),
                     ),
             ),
-            rule,
-            Column(mainAxisSize: MainAxisSize.min, spacing: gap, children: [
-              for (final item in items) ...[
-                if (item.id == 'settings' && onFeedback != null) NavRing(key: const ValueKey('share-feedback'), item: _feedback, shown: false, onPressed: onFeedback!),
-                if (item.id == 'settings' && onProfile != null) ProfileBubble(key: const ValueKey('rail-profile'), onOpenProfile: onProfile!),
-                NavRing(key: ValueKey('rail-${item.id}'), item: item, shown: item.id == active, onPressed: () => onSelect(item.id)),
-              ],
-            ]),
+            if (footed.isNotEmpty) ...[
+              rule,
+              Column(mainAxisSize: MainAxisSize.min, spacing: gap, children: [
+                for (final item in footed) ...[
+                  if (item.id == 'settings' && onFeedback != null) NavRing(key: const ValueKey('share-feedback'), item: _feedback, shown: false, onPressed: onFeedback!),
+                  if (item.id == 'settings' && onProfile != null) ProfileBubble(key: const ValueKey('rail-profile'), onOpenProfile: onProfile!),
+                  NavRing(key: ValueKey('rail-${item.id}'), item: item, shown: item.id == active, onPressed: () => onSelect(item.id)),
+                ],
+              ]),
+            ],
           ]),
         ),
       ),

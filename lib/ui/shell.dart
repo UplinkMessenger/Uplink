@@ -72,6 +72,7 @@ import 'launch_gate.dart' show PhoneSplash;
 import 'nav_bar.dart';
 import 'nav_rail.dart';
 import 'profile.dart' show openProfileEditor;
+import 'profile_bubble.dart' show ProfilePanel;
 import 'nav_style.dart';
 import 'settings.dart';
 import 'settings_shortcuts.dart' show KeyRecorder;
@@ -217,6 +218,8 @@ class AppShell extends StatefulWidget {
     final t = context.tokens;
     // Dial-Up's taskbar stands under the list rather than floating over it: the list's own well ends above it. With
     // the rail there is no taskbar, and the well runs to the window's foot as the pane beside it does.
+    // Beside the rail with your profile panel laid over the list's foot (ProfilePanel), its room, under every look.
+    if (scope?.panel ?? false) return ProfilePanel.roomOf(t);
     if (isBevelChrome(t)) return (scope?.rail ?? false) ? 0 : NavPill.taskbarHeight;
     if (scope?.rail ?? false) return t.space(4);
     // Stood up in the list's corner: the list's last rows scroll clear of the whole column, as Ghost.md's pages
@@ -1643,8 +1646,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// nothing.
   static Widget _sideTone(Widget child, {bool rail = false, bool on = true}) => !on ? child : GlacierScope(classes: rail ? const {'app-side', 'app-rail'} : const {'app-side'}, child: child);
 
-  /// The rail (NavStyle.rail): Home, the circles, the app's places at its foot, all but Archive.
-  Widget _rail() => ValueListenableBuilder<int>(
+  /// The rail (NavStyle.rail): Home, the circles, New and Contacts under them, and at its foot your face and Settings,
+  /// unless the profile panel is laid over its foot ([panel]), the room it leaves for that [footRoom].
+  Widget _rail({bool panel = false, double footRoom = 0}) => ValueListenableBuilder<int>(
         valueListenable: archivedUnread,
         builder: (context, _, _) => ListenableBuilder(
           listenable: Listenable.merge([Me.instance, Voice.instance, Buddies.instance, Circles.instance, MarketState.instance, InstalledPlugins.instance, Inbox.instance.changes, messagesUnread]),
@@ -1682,8 +1686,26 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               onFeedback: null,
               // The whole profile, from the bubble's card: in a window of its own over the app (openProfileEditor).
               onProfile: Sms.followsPhone ? null : () => unawaited(openProfileEditor(context)),
+              // Your face and Settings in the panel over the foot of the rail and the list (Matt, 2026-12-10: "make
+              // the profile render over the bottom of the sidebar like discord does").
+              foot: !panel,
+              footRoom: footRoom,
             );
           },
+        ),
+      );
+
+  /// Your profile and Settings as a panel over the foot of the rail and the list together, as Discord's (Matt,
+  /// 2026-12-10: "make the profile render over the bottom of the sidebar like discord does in this screenshot but
+  /// replace the notification bell with the settings button"; lib/ui/profile_bubble.dart).
+  Widget _profilePanel() => ListenableBuilder(
+        listenable: Listenable.merge([Me.instance, MarketState.instance]),
+        builder: (context, _) => ProfilePanel(
+          key: const ValueKey('shell-profile-panel'),
+          onOpenProfile: () => unawaited(openProfileEditor(context)),
+          settings: _appRings(_archiveBadge).firstWhere((r) => r.id == 'settings'),
+          settingsShown: _activeRing == 'settings',
+          onSettings: () => _dockGo('settings'),
         ),
       );
 
@@ -1889,10 +1911,16 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       final docked = !railed && !dialup && !wide && !Sms.computer && box.maxHeight - edges.vertical >= NavPill.railHeight(t, _rings) + t.lenOf('8rem');
       // A page that has finished sliding over the list covers all of it.
       final covered = !wide && _open != null && _open!.animation?.status == AnimationStatus.completed;
+      // Your profile and Settings in a panel over the foot of the rail and the list, as Discord's (ProfilePanel): beside
+      // the rail with the list there, and a profile to show (not a computer that only follows its phone). With the list
+      // put away the rail keeps them at its own foot.
+      final panel = railed && !hidden && !Sms.followsPhone;
+      final panelRoom = panel ? ProfilePanel.roomOf(t) : 0.0;
       return _ShellScope(
         shell: this,
         wide: wide,
         rail: rail,
+        panel: panel,
         docked: docked,
         thread: _open == null ? null : _thread,
         showing: _open == null ? null : _showing,
@@ -1930,7 +1958,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   top: 0,
                   bottom: 0,
                   width: railW,
-                  child: _sideTone(rail: true, Offstage(offstage: covered, child: TickerMode(enabled: !covered, child: _rail()))),
+                  child: _sideTone(rail: true, Offstage(offstage: covered, child: TickerMode(enabled: !covered, child: _rail(panel: panel, footRoom: panelRoom + edges.bottom)))),
                 ),
               if (railed) PositionedDirectional(key: const ValueKey('shell-rail-rule'), start: railW, top: 0, bottom: 0, width: 1, child: Offstage(offstage: covered, child: _sideTone(rail: true, Builder(builder: (context) => ColoredBox(color: context.tokens.color('app-rail-rule')))))),
               PositionedDirectional(
@@ -2047,7 +2075,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                           PositionedDirectional(
                             start: t.space(3),
                             end: docked ? edges.right + NavPill.railWidth(t) : t.space(3),
-                            bottom: edges.bottom + (railed ? t.space(3) : dialup ? NavPill.taskbarHeight + t.space(2) : docked ? NavPill.inset(t) : (NavPill.clearance(t) - NavPill.inset(t)) * (Sms.computer ? pillScrolledScale : 1) + t.space(2)),
+                            bottom: edges.bottom + (panel ? panelRoom - ProfilePanel.gapOf(t) : railed ? t.space(3) : dialup ? NavPill.taskbarHeight + t.space(2) : docked ? NavPill.inset(t) : (NavPill.clearance(t) - NavPill.inset(t)) * (Sms.computer ? pillScrolledScale : 1) + t.space(2)),
                             child: CallBanner(onOpen: openCall),
                           ),
                       ])))),
@@ -2055,6 +2083,15 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   ),
                 )),
               ),
+              // Your profile and Settings over the foot of the rail and the list together, its face out past its start;
+              // under a page that slides over the list, and gone with it.
+              if (panel)
+                PositionedDirectional(
+                  start: edges.left + ProfilePanel.gapOf(t) - ProfilePanel.overhangOf(t),
+                  width: railW + side - ProfilePanel.gapOf(t) * 2 - edges.left + ProfilePanel.overhangOf(t),
+                  bottom: edges.bottom + ProfilePanel.gapOf(t),
+                  child: Offstage(offstage: covered, child: TickerMode(enabled: !covered, child: _sideTone(_profilePanel()))),
+                ),
               // Under a phone's or a tablet's status bar the bar is one colour across (Matt, 2026-12-03: "The navbar and
               // sidebar color split bleeds into the top bar on android where the time and everything is"): beside an
               // open page the page's, over the rail and the list, whose tones begin under it; on a folded phone the
@@ -2251,7 +2288,7 @@ class ShellAside {
 /// What the frame tells the pages under it, and tells again only when one of these changes: found by [AppShell]'s
 /// static lookups.
 class _ShellScope extends InheritedWidget {
-  const _ShellScope({required this.shell, required this.wide, required this.rail, required this.docked, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
+  const _ShellScope({required this.shell, required this.wide, required this.rail, this.panel = false, required this.docked, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
 
   /// What is in the aside at the window's end, by its [ShellAside.id]; null with nothing there (the members are not
   /// said here).
@@ -2266,11 +2303,14 @@ class _ShellScope extends InheritedWidget {
   final AppShellState shell;
   final bool wide;
   final bool rail;
+
+  /// Your profile panel is laid over the list's foot (ProfilePanel): a list leaves its room ([AppShell.pillRoom]).
+  final bool panel;
   final bool docked;
   final int? thread;
 
   @override
-  bool updateShouldNotify(_ShellScope old) => old.wide != wide || old.rail != rail || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
+  bool updateShouldNotify(_ShellScope old) => old.wide != wide || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
 }
 
 /// A page open in the pane: it draws its way back only while the list is not beside it.
