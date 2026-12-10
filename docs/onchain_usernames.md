@@ -196,8 +196,11 @@ name. Otherwise the relay would hand out a name the chain still gives to someone
 
 ### Left to do
 
-- The relay: merge `onchain-usernames` into relay main, set `GHOST_NAMES_CHAIN_CONTRACT=0x012a2b1770c26b3134190013f3326D9935745407`
-  and deploy (each needs Matt's word), then check the receipt of the first real claim (a name held 7 days). The gas limits (400k claim, 250k release, 500k
+- The relay side is live (Matt, 2026-12-10: "Yes, merge and deploy"): relay main fast-forwarded to b12d80b, the line
+  `GHOST_NAMES_CHAIN_CONTRACT=0x012a…5407` appended to uplink-main's env (backup env.before-names-20261210; binary
+  ghost-relay.before-names), deployed 20:34 UTC; the log says "usernames on the chain", VPN 20 nodes, 19/19 links,
+  live_relays_test 380/380. The edge relays need nothing: every `dir` goes to uplink-main. Left: no released app
+  signs yet (this branch isn't in a release), so the first real claim and its receipt, and the real gas, wait for one. The gas limits (400k claim, 250k release, 500k
   move) are guesses until a testnet run measures them.
 - The owner taking a name back is done by hand (`cast send … announceRevoke`, then `revoke` 7 days later), together
   with the relay's admin release. The relay doesn't watch for it yet.
