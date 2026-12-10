@@ -3187,5 +3187,10 @@
   "w3d0a63c0": "Hanya koin yang dikirim di jaringan bernama Monad yang sampai ke sini. USDC yang dikirim di jaringan lain tetap di sana dan tidak pernah muncul sebagai USDC di Monad. Minta siapa pun yang mengirim kepada Anda untuk memilih Monad saat mengirim.",
   "w7ffee423": "MON atau USDC di Monad, dari dompet Anda sendiri",
   "w8bb99e11": "Dari bursa atau dompet lain, di jaringan bernama Monad. Koin yang dikirim di jaringan lain tidak akan sampai ke sini. Sedikit MON sudah cukup untuk banyak transfer.",
-  "we22a69df": "Hubungkan dompet dengan akun di Monad untuk menyalakan VPN."
+  "we22a69df": "Hubungkan dompet dengan akun di Monad untuk menyalakan VPN.",
+  "w46e8e38d": "Nama pengguna Anda ada di Monad, tempat siapa pun bisa memeriksa bahwa itu milik Anda.",
+  "w91a67b52": "Nama pengguna Anda masuk ke Monad setelah Anda memegangnya selama seminggu.",
+  "w9d1b60d5": "Memasukkan nama pengguna Anda ke Monad…",
+  "w4e42cac9": "Nama pengguna Anda tidak bisa dimasukkan ke Monad. Uplink akan mencoba lagi saat tersambung berikutnya.",
+  "wa919e636": "Relay Uplink dan Monad tidak sepakat soal siapa @{name}. Uplink memakai kunci yang ada di Monad."
 }

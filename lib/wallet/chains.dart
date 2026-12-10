@@ -233,6 +233,11 @@ abstract final class OwnChain {
   /// (lib/circles/paid_circle.dart), paid in Stardust v2: deployed 2026-12-09 (contracts/stardust/deployments/monad-testnet.json). Null
   /// would mean none: no circle can be made paid, and the screens say so. A test sets its own.
   static String? circlePass = '0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05';
+
+  /// UplinkNames (contracts/stardust/src/UplinkNames.sol) on [chain]: usernames as records anyone can read
+  /// (lib/me/name_chain.dart, docs/onchain_usernames.md). Null until it is deployed: nothing is signed or read, and
+  /// the relay's word stands alone, as before. A test sets its own.
+  static String? names;
 }
 
 /// An ERC-20 token's `Transfer(from, to, value)` event, as its first topic: what a token transfer leaves in its receipt.

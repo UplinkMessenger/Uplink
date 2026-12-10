@@ -3187,5 +3187,10 @@
   "w3d0a63c0": "Aquí solo llegan las monedas enviadas en la red llamada Monad. El USDC enviado en cualquier otra red se queda allí y nunca aparece como USDC en Monad. Dile a quien te envíe que elija Monad al enviar.",
   "w7ffee423": "MON o USDC en Monad, desde tu propia cartera",
   "w8bb99e11": "Desde un exchange u otra cartera, en la red llamada Monad. Las monedas enviadas en cualquier otra red no llegan aquí. Un poco de MON basta para muchas transferencias.",
-  "we22a69df": "Conecta una cartera con una cuenta en Monad para activar la VPN."
+  "we22a69df": "Conecta una cartera con una cuenta en Monad para activar la VPN.",
+  "w46e8e38d": "Tu nombre de usuario está en Monad, donde cualquiera puede comprobar que es tuyo.",
+  "w91a67b52": "Tu nombre de usuario pasará a Monad cuando lo hayas tenido una semana.",
+  "w9d1b60d5": "Poniendo tu nombre de usuario en Monad…",
+  "w4e42cac9": "No se pudo poner tu nombre de usuario en Monad. Uplink lo volverá a intentar en la próxima conexión.",
+  "wa919e636": "El servidor de retransmisión de Uplink y Monad no coinciden en quién es @{name}. Uplink usa la clave de Monad."
 }

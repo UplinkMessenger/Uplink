@@ -173,3 +173,32 @@ name. Otherwise the relay would hand out a name the chain still gives to someone
 4. Deploy to Monad testnet with Matt's word. Record it in `deployments/monad-testnet.json` (`names`), verify on
    Sourcify, and check the receipt of the first real claim.
 5. Not merged, released or deployed to a relay without Matt's word.
+
+## What was built (2026-12-10, branch claude/onchain-usernames-82620d; relay branch onchain-usernames)
+
+- **Contract:** `contracts/stardust/src/UplinkNames.sol`, 38 Foundry tests (`test/UplinkNames.t.sol`). The moves are
+  held to the app's own `test/vectors/move_v1.json` (every good statement moves, every bad one is refused for the same
+  reason). Claims and releases are held to the new `test/vectors/name_chain_v1.json`, made with Python's cryptography
+  library. Monad testnet's P256VERIFY was checked against that vector. The contract takes either `s` of a signature,
+  since the app's signatures aren't made low-s. `script/DeployNames.s.sol` deploys it and names the registrar.
+- **Relay:** `lib/names_chain.dart`, wired in `bin/relay.dart` behind `GHOST_NAMES_CHAIN_CONTRACT` (it needs Stardust
+  v2's payer). `test/names_chain_test.dart` has 11 tests against a fake UplinkNames written from the contract, which
+  checks every signature over its own bytes and counts any reverted transaction sent (none are: each write is tried as
+  a call first). The full relay suite passes.
+- **App:** `lib/me/name_chain.dart` (bytes, reading a record, comparing it with the relay, reading Monad directly on a
+  disagreement), hooks in `lib/me/me.dart` (signing once a name is a week old, release signatures, the chain winning a
+  lookup unless its holder is known to have moved), the line in Settings › Profile, the warning on adding a friend, and
+  five phrases in all 28 languages. `OwnChain.names` is null until it is deployed, so nothing changes until then.
+  `test/name_chain_test.dart` has 9 tests.
+
+### Left to do
+
+- Deploy to Monad testnet (needs Matt's word), set `OwnChain.names` and the relay's `GHOST_NAMES_CHAIN_CONTRACT`,
+  verify on Sourcify, and check the receipt of the first real claim. The gas limits (400k claim, 250k release, 500k
+  move) are guesses until a testnet run measures them.
+- The owner taking a name back is done by hand (`cast send … announceRevoke`, then `revoke` 7 days later), together
+  with the relay's admin release. The relay doesn't watch for it yet.
+- Names can only be read by hash. A page where anyone can type a username and see its record (on the site, or in the
+  SDK) would make "anyone can look it up" true for people without Uplink.
+- The relay's own record isn't corrected from the chain. Where they differ, the app goes by the chain, but the relay
+  keeps what it has.

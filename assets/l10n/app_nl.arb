@@ -3187,5 +3187,10 @@
   "w3d0a63c0": "Alleen munten die op het netwerk Monad worden verstuurd, komen hier aan. USDC die op een ander netwerk wordt verstuurd, blijft daar en verschijnt nooit als USDC op Monad. Vraag iedereen die je iets stuurt om bij het versturen Monad te kiezen.",
   "w7ffee423": "MON of USDC op Monad, vanuit je eigen wallet",
   "w8bb99e11": "Vanaf een exchange of een andere wallet, op het netwerk dat Monad heet. Munten die op een ander netwerk worden verstuurd, komen hier niet aan. Een beetje MON is genoeg voor veel overboekingen.",
-  "we22a69df": "Koppel een wallet met een account op Monad om de VPN aan te zetten."
+  "we22a69df": "Koppel een wallet met een account op Monad om de VPN aan te zetten.",
+  "w46e8e38d": "Je gebruikersnaam staat op Monad, waar iedereen kan nagaan dat hij van jou is.",
+  "w91a67b52": "Je gebruikersnaam komt op Monad zodra je hem een week hebt.",
+  "w9d1b60d5": "Je gebruikersnaam wordt op Monad gezet…",
+  "w4e42cac9": "Je gebruikersnaam kon niet op Monad worden gezet. Uplink probeert het opnieuw bij de volgende verbinding.",
+  "wa919e636": "De relay van Uplink en Monad zijn het oneens over wie @{name} is. Uplink gebruikt de sleutel op Monad."
 }

@@ -3187,5 +3187,10 @@
   "w3d0a63c0": "Qui arrivano solo le monete inviate sulla rete chiamata Monad. Gli USDC inviati su qualsiasi altra rete restano lì e non compaiono mai come USDC su Monad. Di' a chi ti invia monete di scegliere Monad quando invia.",
   "w7ffee423": "MON o USDC su Monad, dal tuo wallet",
   "w8bb99e11": "Da un exchange o da un altro wallet, sulla rete chiamata Monad. Le monete inviate su qualsiasi altra rete non arrivano qui. Un po' di MON basta per molti trasferimenti.",
-  "we22a69df": "Collega un wallet con un account su Monad per attivare la VPN."
+  "we22a69df": "Collega un wallet con un account su Monad per attivare la VPN.",
+  "w46e8e38d": "Il tuo nome utente è su Monad, dove chiunque può verificare che è tuo.",
+  "w91a67b52": "Il tuo nome utente andrà su Monad dopo che l'avrai tenuto per una settimana.",
+  "w9d1b60d5": "Sto mettendo il tuo nome utente su Monad…",
+  "w4e42cac9": "Non è stato possibile mettere il tuo nome utente su Monad. Uplink riproverà alla prossima connessione.",
+  "wa919e636": "Il relay di Uplink e Monad non concordano su chi sia @{name}. Uplink usa la chiave su Monad."
 }

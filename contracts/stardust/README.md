@@ -158,3 +158,23 @@ steps, in this order, on Monad's testnet (chain 10143) first:
    (`GHOST_STARDUST_TOKEN`, `_BRIDGE`, `_FROM_BLOCK`, `_SIGNER_KEY_FILE`, `_GUARDIAN_KEY_FILE`).
 
 The contracts are plain ERC-20 and EIP-712 and deploy unchanged on any EVM chain (Base being the fallback).
+
+## UplinkNames: usernames as records (2026-12-10)
+
+A username's hash (`sha256("ghost-name v1|<name>")`, the relay's) mapped to the identity's P-256 key, changed only with
+that key's own signature, checked with Monad's P256VERIFY precompile (0x100) through OpenZeppelin's `P256`. The relay's
+payer key is the registrar, sending claims (a name held 7 days) and moves (the app's `ghost-move v1` statement). Anyone
+may send a holder's signed release. The owner can take a name back only 7 days after announcing it on the chain. The
+design is in [docs/onchain_usernames.md](../../docs/onchain_usernames.md).
+
+| File | What |
+| --- | --- |
+| `src/UplinkNames.sol` | `claim`, `release`, `move`, `holderOf`, `nameOf`, `nonceOf`, `retired`, `announceRevoke`/`revoke`; registrar, guardian and pause as Stardust v2's. |
+| `test/UplinkNames.t.sol` | 38 tests. Moves are held to `test/vectors/move_v1.json` (the app's); claims and releases to `test/vectors/name_chain_v1.json`. |
+| `script/DeployNames.s.sol` | Deploys it and names the registrar (`NAMES_OWNER`, `NAMES_GUARDIAN`, `NAMES_REGISTRAR`). |
+
+What a claim or release signs (SHA-256 of these bytes, P-256, either `s`):
+
+```
+"ghost-name-chain v1\n" ‖ chainId (32) ‖ contract (20) ‖ op (1: claim, 2: release) ‖ nameKey (32) ‖ key (33, compressed) ‖ nonce (8) ‖ deadline (8)
+```

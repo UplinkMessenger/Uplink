@@ -3187,5 +3187,10 @@
   "w3d0a63c0": "Seuls les coins envoyés sur le réseau nommé Monad arrivent ici. Les USDC envoyés sur un autre réseau y restent et n'apparaissent jamais comme USDC sur Monad. Dis à quiconque t'envoie des coins de choisir Monad lors de l'envoi.",
   "w7ffee423": "MON ou USDC sur Monad, depuis ton propre portefeuille",
   "w8bb99e11": "Depuis une plateforme d'échange ou un autre portefeuille, sur le réseau nommé Monad. Les coins envoyés sur un autre réseau n'arrivent pas ici. Un peu de MON suffit pour de nombreux transferts.",
-  "we22a69df": "Connectez un portefeuille avec un compte sur Monad pour activer le VPN."
+  "we22a69df": "Connectez un portefeuille avec un compte sur Monad pour activer le VPN.",
+  "w46e8e38d": "Votre nom d'utilisateur est sur Monad, où chacun peut vérifier qu'il est à vous.",
+  "w91a67b52": "Votre nom d'utilisateur ira sur Monad une fois que vous l'aurez gardé une semaine.",
+  "w9d1b60d5": "Inscription de votre nom d'utilisateur sur Monad…",
+  "w4e42cac9": "Votre nom d'utilisateur n'a pas pu être inscrit sur Monad. Uplink réessaiera à la prochaine connexion.",
+  "wa919e636": "Le relais d'Uplink et Monad ne s'accordent pas sur l'identité de @{name}. Uplink utilise la clé inscrite sur Monad."
 }

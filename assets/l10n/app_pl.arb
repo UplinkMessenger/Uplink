@@ -3187,5 +3187,10 @@
   "w3d0a63c0": "Docierają tu tylko monety wysłane w sieci o nazwie Monad. USDC wysłane w innej sieci zostaje tam i nigdy nie pojawi się jako USDC w sieci Monad. Poproś każdego, kto Ci wysyła, by przy wysyłaniu wybrał Monad.",
   "w7ffee423": "MON lub USDC w sieci Monad z Twojego portfela",
   "w8bb99e11": "Z giełdy lub innego portfela, w sieci o nazwie Monad. Monety wysłane w innej sieci nie dotrą tutaj. Odrobina MON wystarczy na wiele przelewów.",
-  "we22a69df": "Połącz portfel z kontem w sieci Monad, aby włączyć VPN."
+  "we22a69df": "Połącz portfel z kontem w sieci Monad, aby włączyć VPN.",
+  "w46e8e38d": "Twoja nazwa użytkownika jest na Monad, gdzie każdy może sprawdzić, że należy do Ciebie.",
+  "w91a67b52": "Twoja nazwa użytkownika trafi na Monad, gdy będziesz ją mieć od tygodnia.",
+  "w9d1b60d5": "Zapisywanie Twojej nazwy użytkownika na Monad…",
+  "w4e42cac9": "Nie udało się zapisać Twojej nazwy użytkownika na Monad. Uplink spróbuje ponownie przy następnym połączeniu.",
+  "wa919e636": "Przekaźnik Uplink i Monad nie zgadzają się, kim jest @{name}. Uplink używa klucza z Monad."
 }

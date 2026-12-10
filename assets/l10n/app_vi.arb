@@ -3187,5 +3187,10 @@
   "w3d0a63c0": "Chỉ tiền gửi trên mạng có tên Monad mới đến được đây. USDC gửi trên bất kỳ mạng nào khác sẽ ở lại đó và không bao giờ hiện thành USDC trên Monad. Hãy bảo người gửi cho bạn chọn Monad khi gửi.",
   "w7ffee423": "MON hoặc USDC trên Monad, từ ví của chính bạn",
   "w8bb99e11": "Từ một sàn giao dịch hoặc ví khác, trên mạng có tên Monad. Tiền gửi trên bất kỳ mạng nào khác sẽ không đến đây. Một ít MON là đủ cho nhiều giao dịch.",
-  "we22a69df": "Kết nối ví có tài khoản trên Monad để bật VPN."
+  "we22a69df": "Kết nối ví có tài khoản trên Monad để bật VPN.",
+  "w46e8e38d": "Tên người dùng của bạn đã có trên Monad, nơi bất kỳ ai cũng có thể kiểm tra rằng nó là của bạn.",
+  "w91a67b52": "Tên người dùng của bạn sẽ lên Monad sau khi bạn giữ nó một tuần.",
+  "w9d1b60d5": "Đang đưa tên người dùng của bạn lên Monad…",
+  "w4e42cac9": "Không thể đưa tên người dùng của bạn lên Monad. Uplink sẽ thử lại ở lần kết nối tới.",
+  "wa919e636": "Máy chủ chuyển tiếp của Uplink và Monad không thống nhất @{name} là ai. Uplink dùng khóa trên Monad."
 }

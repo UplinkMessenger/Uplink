@@ -3187,5 +3187,10 @@
   "w3d0a63c0": "Buraya yalnızca Monad adlı ağda gönderilen coinler ulaşır. Başka bir ağda gönderilen USDC orada kalır ve hiçbir zaman Monad üzerindeki USDC olarak görünmez. Size gönderecek kişiye, gönderirken Monad'ı seçmesini söyleyin.",
   "w7ffee423": "Monad üzerinde MON veya USDC, kendi cüzdanınızdan",
   "w8bb99e11": "Bir borsadan ya da başka bir cüzdandan, Monad adlı ağ üzerinde. Başka bir ağda gönderilen coinler buraya ulaşmaz. Az miktarda MON birçok transfere yeter.",
-  "we22a69df": "VPN'i açmak için Monad üzerinde hesabı olan bir cüzdan bağlayın."
+  "we22a69df": "VPN'i açmak için Monad üzerinde hesabı olan bir cüzdan bağlayın.",
+  "w46e8e38d": "Kullanıcı adınız Monad'de; herkes onun size ait olduğunu kontrol edebilir.",
+  "w91a67b52": "Kullanıcı adınız bir hafta sizde kaldıktan sonra Monad'e yazılır.",
+  "w9d1b60d5": "Kullanıcı adınız Monad'e yazılıyor…",
+  "w4e42cac9": "Kullanıcı adınız Monad'e yazılamadı. Uplink bir sonraki bağlantıda yeniden dener.",
+  "wa919e636": "Uplink'in aktarma sunucusu ile Monad, @{name} kişisinin kim olduğu konusunda farklı şeyler söylüyor. Uplink, Monad'deki anahtarı kullanır."
 }
