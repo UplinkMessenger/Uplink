@@ -1,6 +1,6 @@
 # Usernames as on-chain records
 
-A design, not built yet (2026-12-10). Matt: "work on Usernames as on-chain records. Anyone could look up a username's
+A design (2026-12-10), agreed the same day (see Decided). Matt: "work on Usernames as on-chain records. Anyone could look up a username's
 owner without trusting the relay." Ticket: Uplink Feedback & Bugs, https://app.notion.com/p/4322ecf7f3ac81b4aaebeb12ab60aee5.
 
 ## Where it stands
@@ -144,6 +144,24 @@ strong as where the app reads from (question 4).
    for this one check (the RPC sees your IP and the name hash you asked about)? *Recommended: straight to the RPC,
    only when there is a disagreement or the person taps "Check on Monad".*
 5. **iPhone.** Show the "On Monad" tick on iPhone? It asks nothing of a wallet or Stardust. *Recommended: yes.*
+
+## Decided (Matt, 2026-12-10)
+
+Matt picked the recommended answer to each of questions 1–4:
+
+1. **Every name goes on the chain once it has been held 7 days.** The app signs it in the background once the
+   relay says the name is old enough, so names held before this are covered by the same path.
+2. **Free.** The relay's payer key pays the gas, within daily limits.
+3. **The holder's key at any time, or the contract owner after a 7-day notice announced on the chain.**
+4. **The chain wins.** The app uses the chain's key and warns. On a disagreement, or when the person taps "Check on
+   Monad", it reads Monad's public RPC directly; routine reads go through the relay's `/chain`.
+
+Question 5 (iPhone) wasn't asked. The tick shows there, as recommended, because it involves no wallet or Stardust.
+
+What follows from 1: there is no chain signature in `claim` itself. Once the name is 7 days old, the relay says so in
+`name` (`chainReady`), and the app sends `{"dir": "name-chain", "op": "claim", sig, deadline}`. A name already on the
+chain needs the holder's release signature before the relay lets it go, whether by `release` or by claiming another
+name. Otherwise the relay would hand out a name the chain still gives to someone else.
 
 ## Plan once agreed
 
