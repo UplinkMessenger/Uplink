@@ -23,6 +23,7 @@ import 'circles/new_circle.dart';
 import 'split_handle.dart';
 import 'window_chrome.dart';
 import 'nav_history.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show kBackMouseButton, kForwardMouseButton;
 import 'dart:async';
 import 'dart:math' as math;
@@ -30,7 +31,7 @@ import '../platform_info.dart';
 
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
-import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show Brightness, SystemUiOverlayStyle, HardwareKeyboard, KeyDownEvent, KeyEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -130,6 +131,10 @@ class AppShell extends StatefulWidget {
   /// How wide a window is, in logical pixels, before the list and the pane stand side by side. A phone held
   /// upright is 360 to 430; a folding phone opened out is 700 or more.
   static const wideAt = 640.0;
+
+  /// On Android the strip under the status bar is one tone across the whole window, the rail's ([_StatusStrip]);
+  /// elsewhere it is as it was. Asked of the target platform, which a test may set, and never in a browser.
+  static bool get androidBar => !PlatformInfo.isWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// How much of a wide window the list takes: as the Mac's has it, less where the window is only just wide.
   /// At least wide enough for the list's toggle and its filter side by side (Matt, 2026-11-14: "the sidebar needs to
@@ -2052,7 +2057,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // open page the page's, over the rail and the list, whose tones begin under it; on a folded phone the
               // list's, which fills the rest of the bar. A computer's window has no status bar over it (no top padding),
               // so its rail and list run the window's height.
-              if (!dialup && edges.top > 0 && (railed || wide))
+              // On Android the bar is laid across the whole window instead, further up (AppShell.androidBar).
+              if (!dialup && edges.top > 0 && (railed || wide) && !AppShell.androidBar)
                 PositionedDirectional(key: const ValueKey('shell-status-bar'), start: 0, top: 0, height: edges.top, width: railW + (hidden ? 0 : side), child: IgnorePointer(child: _sideTone(on: !wide, Builder(builder: (context) => ColoredBox(color: context.tokens.color('glacier-bg')))))),
               // The line between the list and the pane. Not under Dial-Up, where the list's own raised border ends it
               // (_SideFrame): the strip of teal desktop that stood there is gone (Matt, 2026-11-17: "remove the teal
@@ -2167,6 +2173,20 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                       PaneWidth.keep(AppState.of(context), 'members', null);
                     },
                   ),
+                ),
+              // Under Android's status bar one solid strip from edge to edge, the rail's tone, over the list, the page and
+              // anything beside it, at every width (Matt, 2026-12-09: "make android top bar one solid color across the
+              // app (the dark color we use for the navigation rail) right now it is divided into two sections for the
+              // sidebar area and the main chat window"). Its icons follow the strip, light on a dark one. Not under a
+              // call that fills a phone's screen, whose black ground runs under the bar with its light icons.
+              if (AppShell.androidBar && !dialup && edges.top > 0 && !(!wide && _open != null && (_showing == 'voice' || _paneShowsCall)))
+                PositionedDirectional(
+                  key: const ValueKey('shell-status-bar'),
+                  start: 0,
+                  end: 0,
+                  top: 0,
+                  height: edges.top,
+                  child: IgnorePointer(child: _sideTone(rail: true, const _StatusStrip())),
                 ),
               // The call's picture while its page is not on the screen (GMFB-64, lib/ui/call_float.dart): over the list
               // and the pane, under a call ringing.
@@ -2365,6 +2385,26 @@ class _SideFrame extends StatelessWidget {
     return CustomPaint(
       painter: on ? BevelPainter(colors: DialupColors.of(context.tokens), style: BevelStyle.raised, face: DialupColors.of(context.tokens).chrome, ring: Bevel.ringOf(context)) : null,
       child: Padding(padding: EdgeInsets.all(edge), child: child),
+    );
+  }
+}
+
+/// The strip under Android's status bar (AppShell.androidBar): the tone it is drawn in, the rail's under Uplink's own
+/// look, with the bar's icons light on it where it is dark and dark where it is light, whatever is under it.
+class _StatusStrip extends StatelessWidget {
+  const _StatusStrip();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.tokens.color('glacier-bg');
+    final dark = color.computeLuminance() < 0.4;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: const Color(0x00000000),
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+      ),
+      child: ColoredBox(key: const ValueKey('shell-status-strip'), color: color),
     );
   }
 }
