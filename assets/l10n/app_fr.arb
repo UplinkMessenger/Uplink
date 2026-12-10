@@ -2,6 +2,7 @@
   "@@locale": "fr",
   "w0012dbc4": "Scellé entre les deux",
   "w0016ab68": "Standard",
+  "w813fb113": "Retenu pour une vérification humaine",
   "w98994aae": "Personne pour l'instant. Les membres dont le numéro est lié à Uplink sont ajoutés d'eux-mêmes en arrivant ; ajoutez les autres ci-dessous. Chacun reçoit un SMS expliquant le fonctionnement et comment partir.",
   "w006d6b47": "Cela fonctionne avec les personnes avec qui le chiffrement est activé : c'est l'échange de clés par SMS qui présente deux téléphones. Rien n'est envoyé tant qu'il n'y en a pas. Tout ce qui passe est scellé entre les deux téléphones.",
   "w009090ee": "Vos signalements",
