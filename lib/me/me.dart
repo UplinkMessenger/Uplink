@@ -377,8 +377,8 @@ class Me extends ChangeNotifier {
     changed();
   }
 
-  /// Says hello, with this install's own username, so the relay's admin page can name it (relay/lib/handles.dart
-  /// `_shown`: taken only where it is the one this install holds).
+  /// Says hello, with this install's own username, so the relay can name it (relay/lib/handles.dart `_shown`: taken
+  /// only where it is the one this install holds).
   void _hello() => _hub?.sayHandles({'dir': 'hello', if (username != null) 'name': username});
 
   /// Speaks to the server for the first time, where nothing has been before (the Me page as it opens).
@@ -461,10 +461,6 @@ class Me extends ChangeNotifier {
       case 'referral':
         _waiting.remove('referral:')?.complete(m);
       case 'admin':
-      case 'admin-users':
-      case 'admin-give':
-      case 'admin-badge':
-      case 'admin-log':
         _waiting.remove('${m['dir']}:')?.complete(m);
       case 'whois':
         // To the lookup of the name it names, and nobody else's ([whois]); never one asked of another relay (`at`:
@@ -1498,7 +1494,7 @@ class Me extends ChangeNotifier {
   List<String> get special => _specialHeard ?? [for (final b in (_app?.choice('me_special', '') ?? '').split(',')) if (b.isNotEmpty) b];
 
   /// The cosmetic packs this person has (lib/me/cosmetics.dart, CosmeticPack): those their special badges give, and
-  /// every pack the relay has ever said is theirs (given to everyone, or to them from the admin page), kept for good
+  /// every pack the relay has ever said is theirs (given to everyone, or to them alone), kept for good
   /// once heard, so a pack the relay stops giving stays with whoever had it.
   List<String> get packs => {...special, ..._gifted}.toList();
   List<String> get _gifted => _giftedHeard ?? [for (final p in (_app?.choice('me_packs', '') ?? '').split(',')) if (p.isNotEmpty) p];
@@ -1761,12 +1757,9 @@ class Me extends ChangeNotifier {
   @visibleForTesting
   void seedSouls(int n, [List<String> special = const []]) => _takeSouls({'n': n, 'special': special});
 
-  /// The admin page (lib/ui/admin_page.dart): [what] said to the relay, its answer. Only Matt's account signed in with
-  /// the admin password is answered (relay/lib/handles.dart).
-  Future<Map<String, dynamic>> admin(Map<String, Object?> what) {
-    final dir = '${what['dir']}';
-    return _ask(what, dir == 'admin-login' ? 'admin' : dir, wait: const Duration(seconds: 20));
-  }
+  /// The admin sign-in (lib/ui/market/admin_sign_in.dart): [what] said to the relay, its answer. Only Matt's account
+  /// with the admin password is answered (relay/lib/handles.dart); the Marketplace's review then takes it.
+  Future<Map<String, dynamic>> admin(Map<String, Object?> what) => _ask(what, 'admin', wait: const Duration(seconds: 20));
 
   /// For a test: [m] heard from the relay server.
   @visibleForTesting

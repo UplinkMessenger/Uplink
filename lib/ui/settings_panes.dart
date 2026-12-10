@@ -8,7 +8,6 @@ import 'hangout_screen.dart' show ChatFace;
 import 'whats_new.dart' show showWhatsNew;
 import '../api/remote.dart';
 import '../api/server.dart';
-import 'admin_page.dart' show adminOffered, adminPane;
 import 'setup.dart' show TextsStep;
 import 'api_pane.dart';
 import 'app_lock_ui.dart' show AppLockPane, appLockSummary;
@@ -168,7 +167,6 @@ List<SettingsSection> _ownSections() {
     settingsFolded(id: 'about-app', label: 'About', icon: _icon(Lucide.info), hue: 'graphite', group: 'app', parts: [part('about', 'about-app'), part('updates', 'about-app')]),
     own('developer'),
     own('api'),
-    own('admin'),
   ];
   // The pages Security's switches open, each by its row there (security_page.dart), so no row of their own on it;
   // still opened by their ids, and searched.
@@ -584,19 +582,6 @@ List<SettingsSection> _sectionsEach() => [
     when: (m) => m.app.flag('dev_mode', fallback: false),
     summary: (m) => [if (ApiServer.on(m.app)) 'On this phone', if (ApiRemote.on(m.app)) 'Through the relay'].join(' · ').ifEmptyThen('Off'),
     page: apiPane,
-  ),
-  // Settings › Admin: souls and special badges given out, for @matt alone in developer mode (lib/ui/admin_page.dart;
-  // Matt, 2026-11-19: "a simple admin page for me to login to ... hidden behind developer mode").
-  SettingsSection(
-    id: 'admin',
-    where: SettingsWhere.everywhere,
-    label: 'Admin',
-    icon: _icon(Lucide.shieldCheck),
-    hue: 'coral',
-    group: 'app',
-    when: adminOffered,
-    summary: (m) => 'Stardust and badges',
-    page: adminPane,
   ),
   SettingsSection(
     id: 'about',

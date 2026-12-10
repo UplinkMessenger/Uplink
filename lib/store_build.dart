@@ -46,7 +46,6 @@ abstract final class StoreBuild {
     'updates': 'The app downloading and installing new versions of itself: the App Store updates an App Store app (2.5.2, 2.4.5).',
     'developer': 'Developer mode is a hidden feature (2.3.1); never on in this build (AppState.flag).',
     'api': 'The app\'s API, served from the phone and through the relay, for scripts to drive the app: developer mode\'s (2.3.1, 2.5.2).',
-    'admin': 'Stardust and badges given out, for the admin in developer mode (2.3.1).',
     'connections': 'The other networks\' sign-ins (lib/ui/inbox_ui.dart): this build has none of them.',
     'encryption': 'Encrypted texts, which are Android\'s: everything this build sends is sealed already.',
   };
