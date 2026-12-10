@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -121,9 +122,13 @@ void main() {
     // No word for how you are shown: the mark on the face says it (Matt, 2026-12-10: "don't show the \"online\" text").
     expect(_key('profile-panel-mode'), findsNothing);
     expect(find.text('Online'), findsNothing);
-    // Settings is the square at its end, and only there: no face and no Settings left at the rail's foot.
+    // Settings is the circle at its end, a step in from it, and only there: no face and no Settings left at the rail's
+    // foot.
     final settings = tester.getRect(_key('rail-settings'));
-    expect(settings.right, closeTo(panel.right - 8, 4));
+    expect(settings.right, closeTo(panel.right - 15, 4));
+    // A little room inside the bar above and below it (Matt, 2026-12-10: "add just a bit of padding inside the bar").
+    expect(settings.top - panel.top, greaterThanOrEqualTo(4));
+    expect(panel.bottom - settings.bottom, greaterThanOrEqualTo(4));
     expect(_key('rail-settings'), findsOneWidget);
     expect(_key('rail-profile'), findsOneWidget);
     expect(find.descendant(of: _key('shell-rail'), matching: _key('rail-settings')), findsNothing);
@@ -157,6 +162,32 @@ void main() {
     expect(find.text('Search settings'), findsOneWidget);
   });
 
+  // Matt, 2026-12-10: "remove the hover effects profile and make the settings button a circle".
+  testWidgets('the pointer on your face or name changes nothing, and Settings is round', (tester) async {
+    await frame(tester);
+    BoxDecoration? ringOf() => tester
+        .widgetList<Container>(find.descendant(of: _key('rail-settings'), matching: find.byType(Container)))
+        .map((c) => c.decoration)
+        .whereType<BoxDecoration>()
+        .firstWhere((d) => d.border != null);
+    final ring = ringOf()!;
+    final size = tester.getSize(_key('rail-settings'));
+    expect((ring.borderRadius! as BorderRadius).topLeft.x, greaterThanOrEqualTo(size.width / 2), reason: 'a circle, not a square');
+    Iterable<Object?> panelPaint() => [
+          for (final c in tester.widgetList<Container>(find.descendant(of: _key('rail-profile'), matching: find.byType(Container)))) c.decoration,
+          for (final a in tester.widgetList<AnimatedScale>(find.descendant(of: _key('rail-profile'), matching: find.byType(AnimatedScale)))) a.scale,
+        ];
+    final before = panelPaint().toList();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    for (final at in ['profile-panel-name', 'profile-bubble-face']) {
+      await mouse.moveTo(tester.getCenter(_key(at)));
+      await tester.pumpAndSettle();
+      expect(panelPaint().toList(), before, reason: 'nothing lights or grows with the pointer on $at');
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a press on the face or the name hangs your card above the panel', (tester) async {
     await frame(tester);
     expect(_key('profile-peek-name'), findsNothing);
@@ -182,7 +213,7 @@ void main() {
     final face = tester.getRect(_key('profile-bubble-face')), settings = tester.getRect(_key('rail-settings'));
     expect(face.right, greaterThan(panel.right));
     expect(face.right, lessThanOrEqualTo(tester.view.physicalSize.width / tester.view.devicePixelRatio - 6));
-    expect(settings.left, closeTo(panel.left + 8, 4));
+    expect(settings.left, closeTo(panel.left + 15, 4));
     expect(settings.right, lessThan(tester.getRect(_key('profile-panel-name')).left));
     expect(tester.takeException(), isNull);
   });
