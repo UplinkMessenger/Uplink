@@ -25,9 +25,9 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 - **Licence:** the MIT License (`LICENSE`), since 2026-12-10 (Matt: "change them across the board on all repos to MIT
   or whatever is the most open"), where it was the GNU Affero General Public License v3; every part repository went to
   MIT the same day, but for the network helpers built on mautrix's AGPL-3.0 libraries (`sidecar/`, uplink-bridges:
-  all but matrix/ and whatsapp/, which went to MIT), which stay under the AGPL-3.0, as separate programs the app starts. One file, `linux/runner/my_application.cc`,
-  has a change by another contributor (iltumio, d9eee7eb), given under the AGPL: it is MIT once he agrees, or once
-  that change is rewritten.
+  all but matrix/ and whatsapp/, which went to MIT), which stay under the AGPL-3.0, as separate programs the app starts. The one change by another contributor,
+  iltumio's in `linux/runner/my_application.cc` (d9eee7eb, given under the AGPL), is MIT too: he agreed (Matt,
+  2026-12-10: "agreed to make iltumios fix MIT as well").
 - **What is not here:** the keys releases are signed with (Android's and Apple's), and the server's own credentials
   (Twilio and the like, read from its environment). Builds made from this source are not signed as the releases are,
   so they install as a separate app.
