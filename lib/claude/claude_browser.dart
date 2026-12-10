@@ -20,6 +20,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import '../platform_info.dart';
+
 /// What one member call came to: the result's content blocks (text, image, browser_state), and whether it failed.
 typedef BrowserResult = ({List<Map<String, Object?>> content, bool error});
 
@@ -100,12 +102,12 @@ class ClaudeBrowser implements ClaudeBrowsing {
   /// A Chrome, Chromium, Edge or Brave on this computer: CHROME_PATH where it is set, else the usual places; null where
   /// there is none.
   static String? find([Map<String, String>? environment]) {
-    final env = environment ?? Platform.environment;
+    final env = environment ?? PlatformInfo.environment;
     final given = env['CHROME_PATH'];
     if (given != null && given.isNotEmpty && File(given).existsSync()) return given;
     final home = env['HOME'] ?? env['USERPROFILE'] ?? '';
     final places = <String>[];
-    if (Platform.isMacOS) {
+    if (PlatformInfo.isMacOS) {
       for (final apps in ['/Applications', '$home/Applications']) {
         places.addAll([
           '$apps/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -128,7 +130,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
           }
         }
       } catch (_) {}
-    } else if (Platform.isWindows) {
+    } else if (PlatformInfo.isWindows) {
       for (final base in [env['PROGRAMFILES'], env['PROGRAMFILES(X86)'], env['LOCALAPPDATA']]) {
         if (base == null) continue;
         places.addAll([
@@ -242,7 +244,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
       '--hide-scrollbars',
       '--window-size=$width,$height',
       '--force-device-scale-factor=1',
-      if (Platform.isLinux && Platform.environment['USER'] == 'root') '--no-sandbox',
+      if (PlatformInfo.isLinux && PlatformInfo.environment['USER'] == 'root') '--no-sandbox',
       'about:blank',
     ];
     final p = _process = await Process.start(exe, args);
@@ -786,9 +788,9 @@ class ClaudeBrowser implements ClaudeBrowsing {
   Future<String?> _keep(List<int> bytes, String ext) async {
     try {
       await saveDir.create(recursive: true);
-      final f = File('${saveDir.path}${Platform.pathSeparator}screenshot-${DateTime.now().millisecondsSinceEpoch}-${++_shots}.$ext');
+      final f = File('${saveDir.path}${PlatformInfo.pathSeparator}screenshot-${DateTime.now().millisecondsSinceEpoch}-${++_shots}.$ext');
       await f.writeAsBytes(bytes);
-      final shots = saveDir.listSync().whereType<File>().where((x) => x.path.split(Platform.pathSeparator).last.startsWith('screenshot-')).toList()
+      final shots = saveDir.listSync().whereType<File>().where((x) => x.path.split(PlatformInfo.pathSeparator).last.startsWith('screenshot-')).toList()
         ..sort((a, b) => a.statSync().modified.compareTo(b.statSync().modified));
       for (final old in shots.take(math.max(0, shots.length - 40))) {
         old.deleteSync();
@@ -877,7 +879,7 @@ class ClaudeBrowser implements ClaudeBrowsing {
     // the Mac's command key is control.
     final commands = <String>[];
     if (mods & (2 | 4) != 0 && k.code.startsWith('Key')) {
-      if (Platform.isMacOS) {
+      if (PlatformInfo.isMacOS) {
         final command = switch (k.code) {
           'KeyA' => 'selectAll',
           'KeyC' => 'copy',

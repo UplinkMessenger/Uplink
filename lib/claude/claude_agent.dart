@@ -24,12 +24,12 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
+import '../aside.dart';
 import '../platform_info.dart';
 import 'claude_browser.dart' show ClaudeBrowsing;
 import 'claude_runner.dart' show ClaudeDeskSetup;
@@ -509,7 +509,7 @@ class ClaudeAgent {
         file = made;
       }
       final bytes = await File(file).readAsBytes();
-      final out = await Isolate.run(() => readyPicture(bytes));
+      final out = await runAside(() => readyPicture(bytes));
       if (out == null) return null;
       return {'type': 'image', 'source': {'type': 'base64', 'media_type': out.mime, 'data': base64Encode(out.bytes)}};
     } catch (_) {
