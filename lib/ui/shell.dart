@@ -2245,11 +2245,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                     },
                   ),
                 ),
-              // Under Android's status bar one solid strip from edge to edge, the rail's tone, over the list, the page and
-              // anything beside it, at every width (Matt, 2026-12-09: "make android top bar one solid color across the
-              // app (the dark color we use for the navigation rail) right now it is divided into two sections for the
-              // sidebar area and the main chat window"). Its icons follow the strip, light on a dark one. Not under a
-              // call that fills a phone's screen, whose black ground runs under the bar with its light icons.
+              // Under Android's status bar one solid strip from edge to edge, over the list, the page and anything beside
+              // it, at every width (Matt, 2026-12-09: "make android top bar one solid color across the app (the dark
+              // color we use for the navigation rail) right now it is divided into two sections for the sidebar area and
+              // the main chat window"). The list's tone, with the list's hairline under it, not the rail's near-black
+              // (Matt, 2026-12-10: "add a hairine border below the android titlebar and make it the middle dark color not
+              // straight black (same color as the sidebar)"). Its icons follow the strip, light on a dark one. Not under
+              // a call that fills a phone's screen, whose black ground runs under the bar with its light icons.
               if (AppShell.androidBar && !dialup && edges.top > 0 && !(!wide && _open != null && (_showing == 'voice' || _paneShowsCall)))
                 PositionedDirectional(
                   key: const ValueKey('shell-status-bar'),
@@ -2257,7 +2259,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   end: 0,
                   top: 0,
                   height: edges.top,
-                  child: IgnorePointer(child: _sideTone(rail: true, const _StatusStrip())),
+                  child: IgnorePointer(child: _sideTone(const _StatusStrip())),
                 ),
               // The call's picture while its page is not on the screen (GMFB-64, lib/ui/call_float.dart): over the list
               // and the pane, under a call ringing.
@@ -2463,8 +2465,9 @@ class _SideFrame extends StatelessWidget {
   }
 }
 
-/// The strip under Android's status bar (AppShell.androidBar): the tone it is drawn in, the rail's under Uplink's own
-/// look, with the bar's icons light on it where it is dark and dark where it is light, whatever is under it.
+/// The strip under Android's status bar (AppShell.androidBar): the tone it is drawn in, the list's under Uplink's own
+/// look, a hairline of the list's rule along its foot, and the bar's icons light on it where it is dark and dark where
+/// it is light, whatever is under it.
 class _StatusStrip extends StatelessWidget {
   const _StatusStrip();
 
@@ -2478,7 +2481,14 @@ class _StatusStrip extends StatelessWidget {
         statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
         statusBarBrightness: dark ? Brightness.dark : Brightness.light,
       ),
-      child: ColoredBox(key: const ValueKey('shell-status-strip'), color: color),
+      child: ColoredBox(
+        key: const ValueKey('shell-status-strip'),
+        color: color,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: SizedBox(key: const ValueKey('shell-status-rule'), height: 1, width: double.infinity, child: ColoredBox(color: context.tokens.color('app-rule'))),
+        ),
+      ),
     );
   }
 }
