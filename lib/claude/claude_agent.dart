@@ -110,6 +110,7 @@ class ClaudeAgent {
 
   /// The model's id, from Settings › Claude's word for it.
   static String modelOf(String word) => switch (word) {
+        'fable' => 'claude-fable-5-2',
         'sonnet' => 'claude-sonnet-5-5',
         'haiku' => 'claude-haiku-5-5',
         _ => 'claude-opus-5-5',
@@ -117,6 +118,7 @@ class ClaudeAgent {
 
   /// US dollars a million tokens: input, output, cache read, cache write (5 minutes).
   static ({double input, double output, double read, double write}) priceOf(String model) => switch (model) {
+        'claude-fable-5-2' => (input: 8.0, output: 40.0, read: 0.20, write: 10.0),
         'claude-sonnet-5-5' => (input: 2.0, output: 10.0, read: 0.10, write: 2.5),
         'claude-haiku-5-5' => (input: 0.10, output: 0.50, read: 0.01, write: 0.125),
         _ => (input: 4.0, output: 20.0, read: 0.20, write: 5.0),
@@ -190,9 +192,13 @@ class ClaudeAgent {
     Future<ClaudeHeard> Function()? heard,
     Future<void> Function()? poked,
     List<Map<String, Object?>>? tools,
+    String model = '',
+    String effort = '',
   }) async {
     var using = tools ?? ClaudeAgent.tools;
-    final model = modelOf(setup.model);
+    final chosen = model;
+    model = modelOf(ClaudeDeskSetup.models.contains(chosen) ? chosen : setup.model);
+    final depth = ClaudeDeskSetup.efforts.contains(effort) ? effort : setup.effort;
     final fallback = model != 'claude-haiku-5-5';
     final headers = {
       'x-api-key': key,
@@ -228,7 +234,7 @@ class ClaudeAgent {
         'tools': using,
         'messages': messages,
         'thinking': {'type': 'adaptive'},
-        'output_config': {'effort': 'high'},
+        'output_config': {'effort': depth},
         'context_management': {
           'edits': [
             {'type': 'compact_20260112'},

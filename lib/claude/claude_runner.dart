@@ -38,7 +38,7 @@ import 'claude_dm.dart';
 /// What this computer is set to do for the Claude chat: kept here alone (Settings › Claude).
 @immutable
 class ClaudeDeskSetup {
-  const ClaudeDeskSetup({this.runHere = true, this.folder = '', this.model = 'opus', this.budget = 20, this.most = 3, this.push = true, this.prs = true, this.merge = true, this.release = true});
+  const ClaudeDeskSetup({this.runHere = true, this.folder = '', this.model = 'opus', this.effort = 'high', this.budget = 20, this.most = 3, this.push = true, this.prs = true, this.merge = true, this.release = true});
 
   /// Whether tasks are taken up here.
   final bool runHere;
@@ -47,9 +47,13 @@ class ClaudeDeskSetup {
   /// folder, where none is chosen ([folderOr]).
   final String folder;
 
-  /// The model: opus, sonnet or haiku (Claude Opus 5.5, Sonnet 5.5, Haiku 5.5: [ClaudeAgent.modelOf]).
+  /// The model: fable, opus, sonnet or haiku (Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5: [ClaudeAgent.modelOf]).
   final String model;
-  static const models = ['opus', 'sonnet', 'haiku'];
+  static const models = ['fable', 'opus', 'sonnet', 'haiku'];
+
+  /// How hard it thinks: the API's effort, low to max (each of the four models takes all five).
+  final String effort;
+  static const efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 
   /// The most one turn of a task may spend, in US dollars, counted from Anthropic's usage ([ClaudeAgent.costOf]).
   final double budget;
@@ -68,10 +72,11 @@ class ClaudeDeskSetup {
     return Directory(dev).existsSync() ? dev : home;
   }
 
-  ClaudeDeskSetup copyWith({bool? runHere, String? folder, String? model, double? budget, int? most, bool? push, bool? prs, bool? merge, bool? release}) => ClaudeDeskSetup(
+  ClaudeDeskSetup copyWith({bool? runHere, String? folder, String? model, String? effort, double? budget, int? most, bool? push, bool? prs, bool? merge, bool? release}) => ClaudeDeskSetup(
         runHere: runHere ?? this.runHere,
         folder: folder ?? this.folder,
         model: model ?? this.model,
+        effort: effort ?? this.effort,
         budget: budget ?? this.budget,
         most: most ?? this.most,
         push: push ?? this.push,
@@ -80,7 +85,7 @@ class ClaudeDeskSetup {
         release: release ?? this.release,
       );
 
-  Map<String, Object> toJson() => {'run': runHere, 'folder': folder, 'model': model, 'budget': budget, 'most': most, 'push': push, 'prs': prs, 'merge': merge, 'release': release};
+  Map<String, Object> toJson() => {'run': runHere, 'folder': folder, 'model': model, 'effort': effort, 'budget': budget, 'most': most, 'push': push, 'prs': prs, 'merge': merge, 'release': release};
 
   static ClaudeDeskSetup fromJson(Object? j) {
     if (j is! Map) return const ClaudeDeskSetup();
@@ -88,6 +93,7 @@ class ClaudeDeskSetup {
       runHere: j['run'] != false,
       folder: j['folder'] is String ? j['folder'] as String : '',
       model: models.contains(j['model']) ? j['model'] as String : 'opus',
+      effort: efforts.contains(j['effort']) ? j['effort'] as String : 'high',
       budget: j['budget'] is num ? (j['budget'] as num).toDouble() : 20,
       most: j['most'] is int ? (j['most'] as int).clamp(1, 8) : 3,
       push: j['push'] != false,
@@ -770,6 +776,9 @@ class ClaudeRunner extends ChangeNotifier {
         },
         poked: () => work.next(now: _unheard(task).isNotEmpty || !_on),
         tools: tools,
+        // The model and effort chosen over the box, where the person chose one; this computer's own otherwise.
+        model: dm.picksOf(task).model,
+        effort: dm.picksOf(task).effort,
       );
     } catch (e) {
       out = ClaudeOutcome(text: 'Something went wrong on this computer: {error}. Reply to try again.'.tf({'error': '$e'}), cost: 0, error: true);
@@ -809,13 +818,19 @@ class ClaudeRunner extends ChangeNotifier {
     dm.say(dm.stateOf(task).copyWith(status: status, cost: cost, doing: ''));
   }
 
-  /// Whether a turn ended asking the person something: its last line is a question.
+  /// Whether a turn ended asking the person something: its last line is marked as a question ([questionMark]), as
+  /// Claude is told to mark one. A reply whose summary only ends in "?" ("Want me to release it?") is not a question:
+  /// every finished task read as "Waiting for your answer" (Matt, 2026-12-10: "when claude responds it always says he
+  /// has a question even if some are just status updates").
   static bool asks(String words) {
     final lines = words.trim().split('\n').where((l) => l.trim().isNotEmpty).toList();
     if (lines.isEmpty) return false;
-    final last = lines.last.trim().replaceAll(RegExp(r'[*_`]+$'), '');
-    return last.endsWith('?');
+    final last = lines.last.trim().replaceAll(RegExp(r'^[*_`>#\s]+'), '').toLowerCase();
+    return last.startsWith(questionMark.toLowerCase());
   }
+
+  /// What the last line of a reply that needs the person's answer starts with.
+  static const questionMark = 'Question:';
 
   /// The person's standing notes for their work (Matt, 2026-12-09, asked whether Claude should have "your Uplink
   /// rules and release notes": "Yes, add them"): the global ~/.claude/CLAUDE.md, and the memory index Claude Code keeps
@@ -907,7 +922,7 @@ class ClaudeRunner extends ChangeNotifier {
       'Several tasks may run at once. Before changing a repository, make a git worktree of your own for this task (branch claude/${task.substring(0, math.min(8, task.length))}-<short name>, under the repository\'s .claude/worktrees/) and work there, never in the shared checkout\'s files; when the work is meant for the main branch, land it as that repository\'s own instructions say.',
       'Follow each repository\'s own instructions (CLAUDE.md, AGENTS.md, its docs on releasing): read them before you change anything there.',
       'You may ${may.join(', ')}.${mayNot.isEmpty ? '' : ' You may not ${mayNot.join(', ')}: the person turned that off in Settings › Claude, and such commands are refused; say what is ready and how they can do it.'}',
-      'When you need a decision or information only the person has, stop and ask one clear question as the last line of your reply; they answer in this thread and you carry on from there. Ask before anything hard to undo that they did not clearly ask for.',
+      'When you need a decision or information only the person has, stop and ask one clear question as the last line of your reply, starting with "$questionMark" (for example "$questionMark push to main, or open a pull request?"); they answer in this thread and you carry on from there. That line, and only that line, marks the task as waiting for their answer: never start a line with it otherwise, and never end a reply with a question you don\'t need answered (say what you could do next as a plain statement instead). Ask before anything hard to undo that they did not clearly ask for.',
       'Your last reply of a turn, with no tool calls, is your answer. End it with a short plain summary: what you did, the branches, commits and pull requests (with their links), and what is left. Keep it brief; it is read on a phone.',
     ].join('\n');
   }

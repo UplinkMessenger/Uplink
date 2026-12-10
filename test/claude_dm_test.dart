@@ -270,7 +270,7 @@ void main() {
     runner.start();
     final task = phone.write('Release Uplink');
     await _settle();
-    api.reply(['The suite has two failures in profile_bubble_test.\nRelease anyway?']);
+    api.reply(['The suite has two failures in profile_bubble_test.\nQuestion: release anyway?']);
     await _settle();
     expect(phone.stateOf(task).status, ClaudeTaskStatus.asking);
 
@@ -940,13 +940,53 @@ void main() {
     expect(again.tasks.single.id, task);
   });
 
+  test('the model and effort chosen over the box go with the task, and a reply can change them', () async {
+    runner.start();
+    final task = phone.write('Look into the crash', model: 'sonnet', effort: 'low');
+    await _settle();
+    expect(api.last['model'], 'claude-sonnet-5-5');
+    expect((api.last['output_config'] as Map)['effort'], 'low');
+    api.reply(['Found it.\nQuestion: fix it now?']);
+    await _settle();
+    phone.write('Yes', root: task, model: 'fable', effort: 'max');
+    await _settle();
+    expect(api.last['model'], 'claude-fable-5-2');
+    expect((api.last['output_config'] as Map)['effort'], 'max');
+    expect(desk.picksOf(task), (model: 'fable', effort: 'max'), reason: 'the newest the person chose, on every device');
+  });
+
+  test('a task with nothing chosen works with this computer\'s model and effort', () async {
+    setup = const ClaudeDeskSetup(folder: '/code', model: 'haiku', effort: 'medium');
+    runner.start();
+    phone.write('Tidy the readme');
+    await _settle();
+    expect(api.last['model'], 'claude-haiku-5-5');
+    expect((api.last['output_config'] as Map)['effort'], 'medium');
+  });
+
+  test('a task put away is put away on the account\'s other devices, and kept so', () async {
+    final task = phone.write('Old job');
+    await _settle();
+    phone.archive(task);
+    await _settle();
+    expect(desk.archived(task), isTrue);
+    desk.archive(task, on: false);
+    await _settle();
+    expect(phone.archived(task), isFalse);
+    phone.archive(task);
+    final again = ClaudeDm(phonePort);
+    expect(again.archived(task), isTrue);
+  });
+
   test('what a tool\'s use is called, whether a reply asks, and what it costs', () {
     expect(ClaudeAgent.doingOf('str_replace_based_edit_tool', {'command': 'str_replace', 'path': '/Users/m/Uplink/lib/ui/tldr.dart'}), 'Editing ui/tldr.dart');
     expect(ClaudeAgent.doingOf('str_replace_based_edit_tool', {'command': 'view', 'path': 'lib/main.dart'}), 'Reading lib/main.dart');
     expect(ClaudeAgent.doingOf('bash', {'command': 'git status\ngit log'}), 'Running git status');
-    expect(ClaudeRunner.asks('Done.\n\nShould I merge it?'), isTrue);
-    expect(ClaudeRunner.asks('Merged. **Anything else?**'), isTrue);
+    expect(ClaudeRunner.asks('Done.\n\nQuestion: should I merge it?'), isTrue);
+    expect(ClaudeRunner.asks('Merged.\n**Question:** anything else?'), isTrue);
     expect(ClaudeRunner.asks('Merged and pushed.'), isFalse);
+    // A summary that only ends in a question mark is a status, not a question.
+    expect(ClaudeRunner.asks('Fixed and tested on branch claude/x.\nWant me to release it?'), isFalse);
     expect(ClaudeAgent.costOf('claude-sonnet-5-5', {'input_tokens': 1000000, 'output_tokens': 100000, 'cache_read_input_tokens': 1000000}), closeTo(3.1, 1e-9));
     expect(ClaudeAgent.modelOf('haiku'), 'claude-haiku-5-5');
   });

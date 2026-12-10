@@ -48,7 +48,7 @@ enum ClaudeBy { me, claude }
 /// One message in the chat: a task (no [root]), or a message in a task's thread ([root] the task's id).
 @immutable
 class ClaudeMessage {
-  const ClaudeMessage({required this.id, required this.by, required this.text, required this.at, this.root, this.progress = false, this.files});
+  const ClaudeMessage({required this.id, required this.by, required this.text, required this.at, this.root, this.progress = false, this.files, this.model = '', this.effort = ''});
 
   final String id;
   final ClaudeBy by;
@@ -66,9 +66,14 @@ class ClaudeMessage {
   /// sealed as a friend's are; null where it has none.
   final Map<String, Object?>? files;
 
+  /// The model and effort the person chose over the box as they wrote it (Matt, 2026-12-10: "I want to have ability to
+  /// change the model and effort from the chatbar"): words of ClaudeDeskSetup.models and .efforts; '' for the
+  /// computer's own choice in Settings › Claude. The newest a task has, of the person's, is the one it works with.
+  final String model, effort;
+
   bool get isTask => root == null;
 
-  Map<String, Object?> toJson() => {'i': id, 'b': by.name, 't': text, 'at': at, if (root != null) 'r': root, if (progress) 'p': 1, 'f': ?files};
+  Map<String, Object?> toJson() => {'i': id, 'b': by.name, 't': text, 'at': at, if (root != null) 'r': root, if (progress) 'p': 1, 'f': ?files, if (model.isNotEmpty) 'mo': model, if (effort.isNotEmpty) 'ef': effort};
 
   static ClaudeMessage? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -83,6 +88,8 @@ class ClaudeMessage {
       root: j['r'] is String ? j['r'] as String : null,
       progress: j['p'] == 1,
       files: f is Map ? f.cast<String, Object?>() : null,
+      model: j['mo'] is String ? j['mo'] as String : '',
+      effort: j['ef'] is String ? j['ef'] as String : '',
     );
   }
 }
@@ -192,6 +199,23 @@ class ClaudeDm extends ChangeNotifier {
   final Map<String, ClaudeMessage> _messages = {};
   final Map<String, ClaudeTaskState> _states = {};
 
+  /// Tasks put away (Matt, 2026-12-10: "the ability to archive messages"), and when that was said: the newest saying
+  /// wins, on each of the account's devices.
+  final Map<String, ({bool on, int at})> _archived = {};
+
+  /// Whether [task] is put away.
+  bool archived(String task) => _archived[task]?.on ?? false;
+
+  /// Puts [task] away, with its thread, or (with [on] false) back; here and on the account's other devices.
+  void archive(String task, {bool on = true}) {
+    if (!_messages.containsKey(task) || archived(task) == on) return;
+    final a = (on: on, at: math.max(_port.now(), (_archived[task]?.at ?? 0) + 1));
+    _archived[task] = a;
+    _save();
+    unawaited(_port.send({'a': {'k': task, 'on': on ? 1 : 0, 'at': a.at}}, keep: true));
+    notifyListeners();
+  }
+
   /// When (this device's clock) each task's state was last said here or heard from another device.
   final Map<String, int> _seenAt = {};
 
@@ -266,6 +290,18 @@ class ClaudeDm extends ChangeNotifier {
 
   ClaudeMessage? message(String id) => _messages[id];
 
+  /// The model and effort [task] works with: the newest the person chose, in the task or its thread ('' for the
+  /// computer's own).
+  ({String model, String effort}) picksOf(String task) {
+    var model = '', effort = '';
+    for (final m in [?_messages[task], ...threadOf(task)]) {
+      if (m.by != ClaudeBy.me) continue;
+      if (m.model.isNotEmpty) model = m.model;
+      if (m.effort.isNotEmpty) effort = m.effort;
+    }
+    return (model: model, effort: effort);
+  }
+
   /// Where [task] stands: waiting where nothing has been said of it.
   ClaudeTaskState stateOf(String task) => _states[task] ?? ClaudeTaskState(task: task, status: ClaudeTaskStatus.waiting, at: _messages[task]?.at ?? 0);
 
@@ -280,10 +316,10 @@ class ClaudeDm extends ChangeNotifier {
 
   /// Writes a new task, or (with [root]) a message in a task's thread; with [progress], Claude's word on how it is going;
   /// with [files], pictures and files (a card of them). Its id.
-  String write(String text, {String? root, ClaudeBy by = ClaudeBy.me, bool progress = false, Map<String, Object?>? files}) {
+  String write(String text, {String? root, ClaudeBy by = ClaudeBy.me, bool progress = false, Map<String, Object?>? files, String model = '', String effort = ''}) {
     final most = files == null ? mostText : mostTextWithFiles;
     final words = text.length > most ? '${text.substring(0, most - 1)}…' : text;
-    final m = ClaudeMessage(id: _newId(), by: by, text: words, at: _port.now(), root: root, progress: progress, files: files);
+    final m = ClaudeMessage(id: _newId(), by: by, text: words, at: _port.now(), root: root, progress: progress, files: files, model: model, effort: effort);
     _take(m);
     _save();
     _send({'m': m.toJson()}, owe: 'm:${m.id}');
@@ -392,6 +428,12 @@ class ClaudeDm extends ChangeNotifier {
       _armReady();
       if (ready != before) notifyListeners();
     }
+    if (body['a'] case {'k': final String k, 'at': final int at} && final Map<Object?, Object?> a) {
+      if (at > (_archived[k]?.at ?? 0)) {
+        _archived[k] = (on: a['on'] == 1, at: at);
+        changed = true;
+      }
+    }
     if (body['ask'] == 1) unawaited(_handOver());
     if (changed) {
       _save();
@@ -432,6 +474,9 @@ class ClaudeDm extends ChangeNotifier {
     for (final s in _states.values) {
       await _port.send({'s': s.toJson()}, keep: false);
     }
+    for (final e in _archived.entries) {
+      await _port.send({'a': {'k': e.key, 'on': e.value.on ? 1 : 0, 'at': e.value.at}}, keep: false);
+    }
   }
 
   void _take(ClaudeMessage m) {
@@ -441,6 +486,7 @@ class ClaudeDm extends ChangeNotifier {
       final old = tasks.take((_messages.length - mostMessages) ~/ 4 + 1).map((t) => t.id).toSet();
       _messages.removeWhere((_, x) => old.contains(x.id) || old.contains(x.root));
       _states.removeWhere((k, _) => old.contains(k));
+      _archived.removeWhere((k, _) => old.contains(k));
     }
   }
 
@@ -454,15 +500,23 @@ class ClaudeDm extends ChangeNotifier {
       for (final x in (j['s'] as List? ?? const [])) {
         if (ClaudeTaskState.fromJson(x) case final s?) _states[s.task] = s;
       }
+      for (final x in (j['a'] as List? ?? const [])) {
+        if (x case {'k': final String k, 'at': final int at}) _archived[k] = (on: x['on'] == 1, at: at);
+      }
     } catch (_) {}
   }
 
-  void _save() => _port.write(jsonEncode({'m': [for (final m in messages) m.toJson()], 's': [for (final s in _states.values) s.toJson()]}));
+  void _save() => _port.write(jsonEncode({
+        'm': [for (final m in messages) m.toJson()],
+        's': [for (final s in _states.values) s.toJson()],
+        'a': [for (final e in _archived.entries) {'k': e.key, 'on': e.value.on ? 1 : 0, 'at': e.value.at}],
+      }));
 
   /// Forgets everything (Settings › Claude › Clear the chat), here only.
   void clear() {
     _messages.clear();
     _states.clear();
+    _archived.clear();
     _save();
     notifyListeners();
   }
