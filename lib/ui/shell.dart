@@ -600,8 +600,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// read, and Mark all read, which is Messages' own, could not clear them (Matt, 2026-12-07: "all is marked as read
   /// but i still see two notifications"). An archived conversation is put away: it makes no notification and no sound
   /// either (lib/desktop/remote.dart, lib/inbox/alerts.dart), and its row still says how many of them are unread.
+  ///
+  /// And the friend requests that wait for an answer, which the Contacts ring wears ([Buddies.waiting]; Matt,
+  /// 2026-12-10: "New friend requests don't update notification badge on the dock icon or on the contacts / friends
+  /// page button").
   @visibleForTesting
-  int get dockCount => messagesUnread.value + (_archiveRing ? _archiveBadge : 0) + Circles.instance.all.fold<int>(0, (n, c) => n + Circles.instance.unread(c));
+  int get dockCount =>
+      messagesUnread.value + (_archiveRing ? _archiveBadge : 0) + Circles.instance.all.fold<int>(0, (n, c) => n + Circles.instance.unread(c)) + Buddies.instance.waiting;
 
   /// The Mac's dock icon badge ([dockCount]). Sent only when the number changes: what it listens to (calls among
   /// them) tells of far more than unread counts.
@@ -720,7 +725,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     _names = NameWatch.notices.listen(_nameNotice);
     // The Mac's dock icon badge: kept up with the same things the navigation's counts listen to.
     if (PlatformInfo.isMacOS) {
-      _badgeListenable = Listenable.merge([Voice.instance, Circles.instance, Inbox.instance.changes, messagesUnread, archivedUnread]);
+      _badgeListenable = Listenable.merge([Voice.instance, Circles.instance, Buddies.instance, Inbox.instance.changes, messagesUnread, archivedUnread]);
       _badgeListenable!.addListener(_updateBadge);
       _updateBadge();
     }
@@ -1614,8 +1619,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         // Home, in Uplink's own mark (Matt, 2026-12-08: "Set the chat bubble icon to the uplink icon and convert it to be
         // a global \"home\" button"): from anywhere, back to the conversations with nothing open over them ([_dockGo]).
         NavItem(id: 'messages', icon: uplinkLogoIcon, label: 'Home', count: messagesUnread.value, logo: true),
-        // Contacts with how many friend requests wait for an answer there (lib/ui/username_friends.dart).
-        NavItem(id: 'contacts', icon: Lucide.users, label: 'Contacts', count: Sms.paired ? 0 : Buddies.instance.requests.length),
+        // Contacts with how many friend requests wait for an answer there (lib/ui/username_friends.dart). On a computer
+        // paired with a phone too, whose Contacts show the same requests: it was left at nothing there, so a request
+        // came with no number anywhere (Matt, 2026-12-10: "New friend requests don't update notification badge").
+        NavItem(id: 'contacts', icon: Lucide.users, label: 'Contacts', count: Buddies.instance.waiting),
         NavItem(id: 'archive', icon: Lucide.archive, label: 'Archive', count: archivedCount, menu: _archiveRows),
         // No Marketplace ring (Matt, 2026-12-04: "remove shop and rename it to plugins and place it under settings"): the
         // plugins are Settings › Plugins, so Settings counts the updates waiting there, as the ring did, beside who has
