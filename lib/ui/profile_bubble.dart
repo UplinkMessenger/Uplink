@@ -98,7 +98,7 @@ class _ProfileBubbleState extends State<ProfileBubble> {
         // hangs out past, as Discord's face is.
         if (big)
           IgnorePointer(
-            child: Container(width: ring + 8, height: ring + 8, decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('glacier-bg'))),
+            child: Container(width: ring + 6, height: ring + 6, decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('glacier-bg'))),
           ),
         GlacierFocusRing(
           visible: state.focused,
@@ -131,8 +131,9 @@ class _ProfileBubbleState extends State<ProfileBubble> {
     );
   }
 
-  /// The panel's part to press: the face, then your name with its badges and how you are shown under it, as Discord's
-  /// panel has them.
+  /// The panel's part to press: the face, then your name on the nameplate you wear, just after the face, and its
+  /// badges. No word for how you are shown: the mark on the face says it (Matt, 2026-12-10: "don't show the \"online\"
+  /// text instead show the name inside the nametag frame and adjust the frame to be more to the left").
   Widget _panel(Tokens t, PressState state, Me me, String mode) {
     final name = me.shownName;
     final ink = t.color('app-ink');
@@ -150,21 +151,24 @@ class _ProfileBubbleState extends State<ProfileBubble> {
         ),
         SizedBox(width: t.space(2)),
         Expanded(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Flexible(
-                child: NameEffectText(name.isEmpty ? 'You'.t : name, key: const ValueKey('profile-panel-name'), id: me.cosmetics.name, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: ink, height: 1.25)),
-              ),
-              // The marks the app shows beside your name (the verified number, the badge you chose to show).
-              if (me.username != null) Padding(padding: EdgeInsetsDirectional.only(start: t.space(1)), child: VerifiedBadge(key: const ValueKey('profile-panel-badges'), id: '', username: me.username!, me: true, size: 14)),
-            ]),
-            Text(
-              profileModeLabel(mode).t,
-              key: const ValueKey('profile-panel-mode'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.3),
+          child: Row(children: [
+            Flexible(
+              child: nameplateStyle(me.cosmetics.nameplate) != null
+                  // On the plate itself, as a name sits on it in a chat (lib/ui/name_tags.dart), drawn crisp on the
+                  // panel's own tone; made smaller to fit the panel, never cut.
+                  ? SizedBox(
+                      key: const ValueKey('profile-panel-name'),
+                      height: ProfilePanel.heightOf(t),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: NameTag(name.isEmpty ? 'You'.t : name, key: ValueKey('profile-panel-plate-${me.cosmetics.nameplate}'), id: me.cosmetics.nameplate, style: pageText(t, t.fontSize('sm'), weight: 'bold')),
+                      ),
+                    )
+                  : NameEffectText(name.isEmpty ? 'You'.t : name, key: const ValueKey('profile-panel-name'), id: me.cosmetics.name, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: ink, height: 1.25)),
             ),
+            // The marks the app shows beside your name (the verified number, the badge you chose to show).
+            if (me.username != null) Padding(padding: EdgeInsetsDirectional.only(start: t.space(1)), child: VerifiedBadge(key: const ValueKey('profile-panel-badges'), id: '', username: me.username!, me: true, size: 14)),
           ]),
         ),
       ]),
@@ -227,9 +231,9 @@ class _ProfileBubbleState extends State<ProfileBubble> {
 
 /// Your profile as a panel laid over the foot of the rail and the list together, as Discord's is (Matt, 2026-12-10:
 /// "make the profile render over the bottom of the sidebar like discord does in this screenshot but replace the
-/// notification bell with the settings button"): rounded, your face overhanging its start, your name, its badges and
-/// how you are shown, the nameplate you wear laid behind it as Discord lays its decoration, and Settings, a square
-/// button at its end. A press on the face or the name hangs your card above it, as the rail's face did; Settings is
+/// notification bell with the settings button"): rounded, your face standing out past its start, top and foot with how
+/// you are shown on it, your name on the nameplate you wear (plain where you wear none) and its badges, and Settings, a
+/// square button at its end. A press on the face or the name hangs your card above it, as the rail's face did; Settings is
 /// the rail's Settings ring as it was, its count and its menu with it. lib/ui/shell.dart lays it there, and the rail
 /// and the lists leave its room at their foot ([roomOf]).
 class ProfilePanel extends StatelessWidget {
@@ -242,12 +246,14 @@ class ProfilePanel extends StatelessWidget {
   final VoidCallback onSettings;
 
   /// How tall the panel's frame is: slim, the face standing out past it (Matt, 2026-12-10: "also make the frame part a
-  /// bit smaller"). Under the bevelled chrome, the rail's face and a step round it, the face inside.
-  static double heightOf(Tokens t) => isBevelChrome(t) ? t.len('app-rail-ring') + t.space(2) * 2 : t.lenOf('3.375rem');
+  /// bit smaller", then, with the face 30% smaller, "decrease the size of the rest to fit"). Under the bevelled chrome,
+  /// the rail's face and a step round it, the face inside.
+  static double heightOf(Tokens t) => isBevelChrome(t) ? t.len('app-rail-ring') + t.space(2) * 2 : t.lenOf('2.625rem');
 
   /// How large the face is: larger than the frame, as Discord's is (Matt, 2026-12-10: "I want the circle for the avatar
-  /// to be a bit larger than the rest of the frame"); the rail's own under the bevelled chrome.
-  static double faceOf(Tokens t) => isBevelChrome(t) ? t.len('app-rail-ring') : t.lenOf('4.75rem');
+  /// to be a bit larger than the rest of the frame"), then 30% smaller than it first was ("The profile picture bubble is
+  /// a little too large now I want it to be 30% smaller"); the rail's own under the bevelled chrome.
+  static double faceOf(Tokens t) => isBevelChrome(t) ? t.len('app-rail-ring') : t.lenOf('3.325rem');
 
   /// How far the face stands out above and below the frame.
   static double standOf(Tokens t) => math.max(0.0, (faceOf(t) - heightOf(t)) / 2);
@@ -270,8 +276,6 @@ class ProfilePanel extends StatelessWidget {
     return ListenableBuilder(
       listenable: Me.instance,
       builder: (context, _) {
-        final plate = Me.instance.cosmetics.nameplate;
-        final worn = nameplateStyle(plate) == null ? null : plate;
         final ground = bevel
             ? const Bevel(key: ValueKey('profile-panel'), style: BevelStyle.raised)
             : Container(
@@ -283,7 +287,7 @@ class ProfilePanel extends StatelessWidget {
                   border: Border.all(color: t.color('app-rule'), width: t.len('app-line')),
                   boxShadow: [BoxShadow(color: const Color(0xFF000000).withValues(alpha: 0.12), blurRadius: 12, offset: const Offset(0, 2))],
                 ),
-                child: worn == null ? null : _PlateBehind(id: worn),
+
               );
         return Semantics(
           container: true,
@@ -310,45 +314,6 @@ class ProfilePanel extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-/// The nameplate worn, laid along the panel's end behind the name and Settings, as Discord lays a nameplate's picture
-/// behind its panel: the plate itself (lib/ui/name_tags.dart) with no name on it, fading in from the panel's middle.
-class _PlateBehind extends StatelessWidget {
-  const _PlateBehind({required this.id});
-  final String id;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    return IgnorePointer(
-      child: ExcludeSemantics(
-        child: ShaderMask(
-          key: ValueKey('profile-panel-plate-$id'),
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (r) => LinearGradient(
-            begin: rtl ? Alignment.centerRight : Alignment.centerLeft,
-            end: rtl ? Alignment.centerLeft : Alignment.centerRight,
-            colors: const [Color(0x00000000), Color(0x00000000), Color(0x8C000000), Color(0xD9000000)],
-            stops: const [0, 0.3, 0.62, 1],
-          ).createShader(r),
-          child: Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: FractionallySizedBox(
-              widthFactor: 0.72,
-              child: FittedBox(
-                fit: BoxFit.contain,
-                alignment: AlignmentDirectional.centerEnd,
-                // A plate as long as a name of eight wide spaces, with nothing written on it.
-                child: NameTag(' ' * 8, id: id, style: pageText(t, t.fontSize('md'), weight: 'bold')),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

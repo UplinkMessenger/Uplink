@@ -87,7 +87,7 @@ void main() {
   for (final platform in ['mobile', 'desktop']) {
     testWidgets('its mark is a profile\'s share of the panel\'s large face ($platform)', (tester) async {
       await frame(tester, platform: platform);
-      final ring = tester.element(_key('rail-profile')).tokens.lenOf('4.75rem');
+      final ring = tester.element(_key('rail-profile')).tokens.lenOf('3.325rem');
       final face = tester.getRect(_key('profile-bubble-face')), mark = tester.getRect(_key('profile-bubble-mode-online'));
       expect(face.width, closeTo(ring, 0.01));
       final dot = Avatar.dotOnProfile(ring);

@@ -108,30 +108,42 @@ void main() {
     // covers what stands out above.
     final face = tester.getRect(_key('profile-bubble-face'));
     expect(face.left, lessThan(panel.left));
-    expect(face.top, lessThan(panel.top - 4));
-    expect(face.bottom, greaterThan(panel.bottom + 4));
-    expect(face.height, greaterThan(panel.height + 16));
+    expect(face.top, lessThan(panel.top - 2));
+    expect(face.bottom, greaterThan(panel.bottom + 2));
+    // 30% smaller than it first was (Matt, 2026-12-10: "I want it to be 30% smaller"), 76 then.
+    expect(face.width, closeTo(76 * 0.7, 1));
     expect(tester.getRect(_key('profile-panel-name')).left, greaterThan(face.right));
     expect(side.bottom - AppShell.pillRoom(tester.element(find.byType(ConversationsScreen).first)), lessThanOrEqualTo(face.top));
     expect(_key('profile-bubble-mode-online'), findsOneWidget);
     expect(find.descendant(of: _key('profile-panel-name'), matching: find.textContaining('Matt Wilson')), findsWidgets);
     expect(tester.getRect(_key('profile-panel-name')).right, lessThan(tester.getRect(_key('rail-settings')).left), reason: 'a long name is cut short before Settings');
-    expect(tester.widget<Text>(_key('profile-panel-mode')).data, 'Online');
+    // No word for how you are shown: the mark on the face says it (Matt, 2026-12-10: "don't show the \"online\" text").
+    expect(_key('profile-panel-mode'), findsNothing);
+    expect(find.text('Online'), findsNothing);
     // Settings is the square at its end, and only there: no face and no Settings left at the rail's foot.
     final settings = tester.getRect(_key('rail-settings'));
     expect(settings.right, closeTo(panel.right - 8, 4));
     expect(_key('rail-settings'), findsOneWidget);
     expect(_key('rail-profile'), findsOneWidget);
     expect(find.descendant(of: _key('shell-rail'), matching: _key('rail-settings')), findsNothing);
-    // No nameplate worn: the panel's own tone.
+    // No nameplate worn: the name in plain words.
     expect(find.byWidgetPredicate((w) => w.key is ValueKey && '${(w.key! as ValueKey).value}'.startsWith('profile-panel-plate')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the nameplate you wear is laid behind the panel', (tester) async {
+  // The name on the nameplate itself, just after the face, crisp on the panel's tone (Matt, 2026-12-10: "show the name
+  // inside the nametag frame and adjust the frame to be more to the left, it's also showing behind a gradient which I
+  // don't like").
+  testWidgets('your name is on the nameplate you wear, just after the face, with no fade', (tester) async {
     await frame(tester, wearing: const Cosmetics(nameplate: 'galaxy-5-prismatic-uplink'));
-    expect(_key('profile-panel-plate-galaxy-5-prismatic-uplink'), findsOneWidget);
-    expect(find.descendant(of: _key('profile-panel'), matching: _key('profile-panel-plate-galaxy-5-prismatic-uplink')), findsOneWidget);
+    final plate = _key('profile-panel-plate-galaxy-5-prismatic-uplink');
+    expect(plate, findsOneWidget);
+    expect(tester.widget<NameTag>(plate).name, 'Matt');
+    expect(find.descendant(of: _key('profile-panel-name'), matching: plate), findsOneWidget);
+    final face = tester.getRect(_key('profile-bubble-face')), at = tester.getRect(plate);
+    expect(at.left, greaterThan(face.right - 1));
+    expect(at.left, lessThan(face.right + 24), reason: 'right after the face, not pushed to the end');
+    expect(find.descendant(of: _key('shell-profile-panel'), matching: find.byType(ShaderMask)), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
