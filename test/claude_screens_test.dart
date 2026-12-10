@@ -227,7 +227,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('a task whose computer went quiet says so, without dots, and how to carry it on', () {
+  test('a task whose computer went quiet says so, without the quill, and how to carry it on', () {
     var now = 1000000;
     final dm = ClaudeDm(_ClockPort(() => now));
     final n = ClaudeNetwork.over(dm);
