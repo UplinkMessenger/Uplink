@@ -248,9 +248,9 @@ class ClaudeDm extends ChangeNotifier {
     final was = _readyHere;
     _readyHere = device;
     if (device != null) {
-      unawaited(_port.send({'here': {'w': device}}, keep: false));
+      _send({'here': {'w': device}});
     } else if (was != null) {
-      unawaited(_port.send({'here': {'w': was, 'off': 1}}, keep: false));
+      _send({'here': {'w': was, 'off': 1}});
     }
     if (was != device) notifyListeners();
   }
@@ -286,7 +286,7 @@ class ClaudeDm extends ChangeNotifier {
     final m = ClaudeMessage(id: _newId(), by: by, text: words, at: _port.now(), root: root, progress: progress, files: files);
     _take(m);
     _save();
-    unawaited(_port.send({'m': m.toJson()}, keep: true));
+    _send({'m': m.toJson()}, owe: 'm:${m.id}');
     // A person's answer to a question, or more words for a task that ended, has it waiting for a computer again.
     // So does one in a task whose computer went quiet: it was closed mid-task, and nothing would carry it on.
     if (by == ClaudeBy.me && root != null) {
@@ -303,8 +303,66 @@ class ClaudeDm extends ChangeNotifier {
     _states[s.task] = next;
     _seenAt[s.task] = _port.now();
     if (!live) _save();
-    unawaited(_port.send({'s': next.toJson()}, keep: !live));
+    _send({'s': next.toJson()}, owe: live ? null : 's:${s.task}');
     notifyListeners();
+  }
+
+  /// What was to be kept for the account's other devices and could not be sent (the connection down, this computer
+  /// asleep): the newest of each message and each task's state, by what it is (`m:<id>`, `s:<task>`), oldest first. Sent
+  /// again by [retryOwed]: lost, a task done on the computer was left running on the phone for ever, its answer unsaid
+  /// (Matt, 2026-12-10: "Claude sometimes times out connections to the macbook running it and doesn't attempt to
+  /// reconnect").
+  final Map<String, Map<String, Object?>> _owed = {};
+
+  /// The most kept to send again; the oldest go first.
+  static const mostOwed = 400;
+
+  /// How many wait to be sent again ([_owed]).
+  @visibleForTesting
+  int get owed => _owed.length;
+
+  /// Sends [body]: kept for the devices away where it is what [owe] names, and kept here to send again where it could
+  /// not be sent; something sent is a sign the connection is back, so what waits is sent then too.
+  void _send(Map<String, Object?> body, {String? owe}) {
+    unawaited(() async {
+      var ok = false;
+      try {
+        ok = await _port.send(body, keep: owe != null);
+      } catch (_) {}
+      if (owe != null) {
+        if (ok) {
+          if (identical(_owed[owe], body)) _owed.remove(owe);
+        } else {
+          _owed.remove(owe);
+          _owed[owe] = body;
+          while (_owed.length > mostOwed) {
+            _owed.remove(_owed.keys.first);
+          }
+        }
+      }
+      if (ok && _owed.isNotEmpty) await retryOwed();
+    }());
+  }
+
+  bool _retrying = false;
+
+  /// Sends again what could not be sent ([_owed]), oldest first, until one still can't be: run where the connection may
+  /// be back (anything heard from the account's devices, something sent, a computer's beat).
+  Future<void> retryOwed() async {
+    if (_retrying || _owed.isEmpty) return;
+    _retrying = true;
+    try {
+      for (final e in _owed.entries.toList()) {
+        var ok = false;
+        try {
+          ok = await _port.send(e.value, keep: true);
+        } catch (_) {}
+        if (!ok) break;
+        if (identical(_owed[e.key], e.value)) _owed.remove(e.key);
+      }
+    } finally {
+      _retrying = false;
+    }
   }
 
   /// What another device said: a message or a task's state.

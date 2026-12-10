@@ -63,7 +63,18 @@ typedef ClaudeHeard = ({List<String> words, List<Map<String, Object?>> blocks});
 
 /// Asks Anthropic and runs Claude's tools, until Claude has nothing more to do.
 class ClaudeAgent {
-  ClaudeAgent({required this.send, required this.key, required this.setup, required this.root, required this.shell, this.browser, this.share, this.maxRounds = 250});
+  ClaudeAgent({
+    required this.send,
+    required this.key,
+    required this.setup,
+    required this.root,
+    required this.shell,
+    this.browser,
+    this.share,
+    this.maxRounds = 250,
+    this.reachTries = 8,
+    this.reachWait = reachWaitOf,
+  });
 
   static const api = 'https://api.anthropic.com';
   static const version = '2026-10-21';
@@ -86,6 +97,16 @@ class ClaudeAgent {
 
   /// The most rounds of asking in one turn, whatever the budget.
   final int maxRounds;
+
+  /// How many times in a row Anthropic may not be reached (no network, a connection dropped or timed out, the
+  /// computer asleep) before the task gives up; and how long it waits before the [n]th next try. Asked again, a dropped
+  /// connection is made anew (Matt, 2026-12-10: "Claude sometimes times out connections to the macbook running it and
+  /// doesn't attempt to reconnect so some processes hang forever"): two tasks had failed at once on one blip.
+  final int reachTries;
+  final Duration Function(int n) reachWait;
+
+  /// 5, 10, 20 and 40 seconds, then a minute each time: about four minutes in all over [reachTries] of 8.
+  static Duration reachWaitOf(int n) => Duration(seconds: math.min(60, 5 << math.min(n, 4)));
 
   /// The model's id, from Settings › Claude's word for it.
   static String modelOf(String word) => switch (word) {
@@ -183,6 +204,8 @@ class ClaudeAgent {
     var cost = 0.0;
     // Its newest words not yet in the thread: kept for the end, where it ends without any.
     var lastText = '';
+    // How many times in a row Anthropic could not be reached.
+    var unreached = 0;
     for (var round = 0; round < maxRounds; round++) {
       if (stopped()) return ClaudeOutcome(text: '', cost: cost);
       if (cost >= setup.budget) {
@@ -194,6 +217,8 @@ class ClaudeAgent {
       }
       // A long task's pictures: the oldest left out, so what is sent stays small.
       if (trimPictures(messages)) saved?.call();
+      // An empty text block, which Anthropic refuses every time after (a task taken up again with no new words).
+      if (dropEmptyText(messages)) saved?.call();
       final body = <String, Object?>{
         'model': model,
         'max_tokens': 16000,
@@ -236,8 +261,24 @@ class ClaudeAgent {
         }
         r = got;
       } catch (_) {
-        return ClaudeOutcome(text: 'I couldn\'t reach Anthropic from this computer. Reply to try again.', cost: cost, error: true);
+        // Not reached, or the connection dropped or timed out on the way: asked again on a new one after a while, the
+        // person writing or Stop cutting the wait short.
+        if (++unreached >= reachTries) {
+          return ClaudeOutcome(text: 'I couldn\'t reach Anthropic from this computer, after trying for a few minutes. Reply to try again.', cost: cost, error: true);
+        }
+        doing?.call('Reconnecting to Anthropic');
+        final wait = Future<void>.delayed(reachWait(unreached - 1));
+        final poke = poked?.call();
+        await (poke == null ? wait : Future.any<void>([wait, poke]));
+        if (stopped()) return ClaudeOutcome(text: '', cost: cost);
+        final more = await heard?.call();
+        if (more != null && (more.words.isNotEmpty || more.blocks.isNotEmpty)) {
+          _addToLast(messages, 'The person wrote in the thread:\n\n${more.words.join('\n\n')}', more.blocks);
+          saved?.call();
+        }
+        continue;
       }
+      unreached = 0;
       if (r.status == 401 || r.status == 403) {
         return ClaudeOutcome(text: 'Anthropic refused the API key on this computer. Give it a new one in Settings › Claude, then reply here to try again.', cost: cost, error: true);
       }
@@ -428,6 +469,32 @@ class ClaudeAgent {
       if (c is String) {'type': 'text', 'text': c} else if (c is List) ...c,
       ...added,
     ];
+  }
+
+  /// What stands in a message of the person's that held only empty words.
+  static const carryOn = 'Carry on where you left off.';
+
+  /// Takes empty text blocks out of the person's messages (Anthropic answers 400, "text content blocks must be
+  /// non-empty", to every request after one is there), a message left with nothing given [carryOn]; whether it did.
+  static bool dropEmptyText(List<Map<String, Object?>> messages) {
+    var changed = false;
+    for (final m in messages) {
+      if (m['role'] != 'user') continue;
+      final c = m['content'];
+      if (c is String) {
+        if (c.trim().isEmpty) {
+          m['content'] = carryOn;
+          changed = true;
+        }
+        continue;
+      }
+      if (c is! List) continue;
+      final kept = [for (final b in c) if (!(b is Map && b['type'] == 'text' && '${b['text'] ?? ''}'.trim().isEmpty)) b];
+      if (kept.length == c.length) continue;
+      m['content'] = kept.isEmpty ? [{'type': 'text', 'text': carryOn}] : kept;
+      changed = true;
+    }
+    return changed;
   }
 
   /// The most pictures (and PDFs) a conversation sends, and their weight; past either, the oldest are left out until
@@ -763,23 +830,49 @@ class ClaudeAgent {
     return 'Using $tool';
   }
 
-  /// Anthropic asked over HTTP, waiting as long as a long answer takes.
+  /// Anthropic asked over HTTP, waiting as long as a long answer takes. Where this computer slept meanwhile (a laptop's
+  /// lid closed), the connection is let go of as it wakes, so the question is asked again ([work]) rather than waited on
+  /// for the ten minutes a connection that died in its sleep would hold.
   static Future<({int status, String body})> http(String method, Uri url, Map<String, String> headers, String? body) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    final woke = Completer<({int status, String body})>();
+    final sleep = sleepWatch(() {
+      client.close(force: true);
+      if (!woke.isCompleted) woke.completeError(const SocketException('this computer slept; the connection was let go of'));
+    });
     try {
-      final req = await client.openUrl(method, url);
-      headers.forEach(req.headers.set);
-      if (body != null) {
-        final bytes = utf8.encode(body);
-        req.contentLength = bytes.length;
-        req.add(bytes);
-      }
-      final res = await req.close().timeout(const Duration(minutes: 10));
-      final text = await res.transform(utf8.decoder).join().timeout(const Duration(minutes: 10));
-      return (status: res.statusCode, body: text);
+      return await Future.any([_ask(client, method, url, headers, body), woke.future]);
     } finally {
+      sleep.cancel();
       client.close(force: true);
     }
+  }
+
+  /// How often [sleepWatch] looks, and how far behind a look may come before the computer is taken to have slept.
+  static const sleepTick = Duration(seconds: 5), sleptAfter = Duration(seconds: 90);
+
+  /// Calls [slept] where a look every [sleepTick] comes more than [sleptAfter] late: the computer slept (no timer
+  /// fires while it does) and has woken.
+  static Timer sleepWatch(void Function() slept, {DateTime Function() now = DateTime.now}) {
+    var last = now();
+    return Timer.periodic(sleepTick, (_) {
+      final now_ = now();
+      if (now_.difference(last) > sleptAfter + sleepTick) slept();
+      last = now_;
+    });
+  }
+
+  static Future<({int status, String body})> _ask(HttpClient client, String method, Uri url, Map<String, String> headers, String? body) async {
+    final req = await client.openUrl(method, url);
+    headers.forEach(req.headers.set);
+    if (body != null) {
+      final bytes = utf8.encode(body);
+      req.contentLength = bytes.length;
+      req.add(bytes);
+    }
+    final res = await req.close().timeout(const Duration(minutes: 10));
+    final text = await res.transform(utf8.decoder).join().timeout(const Duration(minutes: 10));
+    return (status: res.statusCode, body: text);
   }
 }
 
@@ -799,7 +892,16 @@ class ClaudeShell {
 
   Future<void> _start() async {
     final sh = PlatformInfo.isWindows ? 'bash' : (PlatformInfo.environment['SHELL'] ?? '/bin/zsh');
-    final p = await Process.start(sh, ['-l'], workingDirectory: dir, environment: {'TERM': 'dumb', 'GIT_TERMINAL_PROMPT': '0', 'GIT_PAGER': 'cat', 'PAGER': 'cat'});
+    final p = await Process.start(sh, ['-l'], workingDirectory: dir, environment: {
+      'TERM': 'dumb',
+      'GIT_TERMINAL_PROMPT': '0',
+      'GIT_PAGER': 'cat',
+      'PAGER': 'cat',
+      // A push or fetch whose connection died (the network gone, the computer asleep) given up on after two minutes
+      // with next to nothing moving, not left to the shell's twenty.
+      'GIT_HTTP_LOW_SPEED_LIMIT': '1000',
+      'GIT_HTTP_LOW_SPEED_TIME': '120',
+    });
     void heard(String s) {
       _out.write(s);
       _wake?.complete();

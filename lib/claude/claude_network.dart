@@ -74,6 +74,8 @@ class AppClaudeDmPort implements ClaudeDmPort {
       if (!r.sealed || !Sms.ownNetwork) return;
       final me = Buddies.instance.me?.id;
       if (me == null || r.peer.id != me) return;
+      // Heard from the account's own devices: the connection is up, so what could not be sent goes now.
+      unawaited(dm.retryOwed());
       if (r.envelope.kind == ClaudeDm.kind || r.envelope.kind == ClaudeDm.liveKind) {
         dm.heard(r.envelope.body);
       } else if (r.envelope.kind == OwnRoom.helloKind) {

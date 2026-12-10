@@ -183,12 +183,28 @@ class ClaudeTaskFiles implements ClaudeTaskLog {
     await _systemFile(task).writeAsString(system);
   }
 
+  /// Each task's writes, one after another: two at once (a round's, unawaited, and the run's last) wrote one temporary
+  /// file, and the second's rename then failed, which ended the run before its answer was said: the task was left
+  /// running on every device, its answer only in this file (0.13.57's release, 2026-12-10).
+  final Map<String, Future<void>> _writing = {};
+  int _writes = 0;
+
   @override
-  Future<void> write(String task, List<Map<String, Object?>> messages) async {
+  Future<void> write(String task, List<Map<String, Object?>> messages) {
+    final json = jsonEncode(messages);
+    final next = (_writing[task] ?? Future<void>.value()).then((_) => _write(task, json));
+    final held = _writing[task] = next.catchError((Object _) {});
+    unawaited(held.whenComplete(() {
+      if (identical(_writing[task], held)) _writing.remove(task);
+    }));
+    return next;
+  }
+
+  Future<void> _write(String task, String json) async {
     await dir.create(recursive: true);
     final f = _file(task);
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(jsonEncode(messages));
+    final tmp = File('${f.path}.$pid-${++_writes}.tmp');
+    await tmp.writeAsString(json);
     await tmp.rename(f.path);
   }
 }
@@ -229,6 +245,12 @@ class _Work {
 
   /// Its beat, and the word of what it is doing that waits its turn.
   Timer? beating, later;
+
+  /// Says again that it runs here: the task put back to wait by another device while it still works on it.
+  void Function()? reclaim;
+
+  /// Let go of because another computer took it up meanwhile: it ends without a word.
+  bool yielded = false;
 
   void quiet() {
     beating?.cancel();
@@ -277,6 +299,7 @@ class ClaudeRunner extends ChangeNotifier {
     this.beat = const Duration(seconds: 20),
     this.doingEvery = const Duration(milliseconds: 2500),
     this.readyEvery = ClaudeDm.readyEvery,
+    this.reachWait = ClaudeAgent.reachWaitOf,
   })  : _send = send ?? ClaudeAgent.http,
         _log = log ?? ClaudeTaskFiles(),
         _shellFor = shellFor ?? ClaudeShell.new,
@@ -285,6 +308,9 @@ class ClaudeRunner extends ChangeNotifier {
         _home = home ?? PlatformInfo.environment['HOME'] ?? '/';
 
   final ClaudeDm dm;
+
+  /// How long a task waits before asking Anthropic again where it could not be reached (ClaudeAgent.reachWait).
+  final Duration Function(int n) reachWait;
 
   /// This device's name among the account's (HubCarrier.device), said as the task's runner.
   final String device;
@@ -375,6 +401,9 @@ class ClaudeRunner extends ChangeNotifier {
     } catch (_) {}
     if (!_on) return;
     dm.here(k != null && k.trim().isNotEmpty && setup().runHere ? device : null);
+    // What did not reach the account's other devices while the connection was down (an answer, where a task stands):
+    // sent again, so a task done here isn't left looking at work there for ever.
+    unawaited(dm.retryOwed());
   }
 
   Future<void> stop() async {
@@ -409,6 +438,20 @@ class ClaudeRunner extends ChangeNotifier {
     for (final t in dm.tasks) {
       final s = dm.stateOf(t.id);
       if (_running.containsKey(t.id) && s.status == ClaudeTaskStatus.stopped) _running[t.id]?.kill();
+    }
+    for (final e in _running.entries.toList()) {
+      final s = dm.stateOf(e.key);
+      if (e.value.stopped) continue;
+      if (s.status == ClaudeTaskStatus.waiting) {
+        // Put back to wait by another device while it runs here (it had heard nothing of it for a while: this
+        // computer's connection down, or asleep): said at once that it still does, before another computer takes it.
+        e.value.reclaim?.call();
+      } else if (s.status == ClaudeTaskStatus.running && s.runner.isNotEmpty && s.runner != device) {
+        // Taken up by another computer all the same: let go of here, without a word, so it isn't done twice.
+        e.value
+          ..yielded = true
+          ..kill();
+      }
     }
     // Words written in a running task's thread cut its step short, so Claude reads them now.
     for (final e in _running.entries) {
@@ -449,10 +492,32 @@ class ClaudeRunner extends ChangeNotifier {
     dm.say(now.copyWith(status: ClaudeTaskStatus.running, runner: device, doing: 'Starting'));
     try {
       await _run(task);
+    } catch (e) {
+      // Whatever went wrong on the way, said in the thread: never left running with nothing at work on it.
+      _running.remove(task)?.kill();
+      notifyListeners();
+      final now = dm.stateOf(task);
+      if (_on && now.status == ClaudeTaskStatus.running && now.runner == device) {
+        dm.write('Something went wrong on this computer: {error}. Reply to try again.'.tf({'error': '$e'}), root: task, by: ClaudeBy.claude);
+        dm.say(now.copyWith(status: ClaudeTaskStatus.failed, doing: ''));
+      }
     } finally {
       _busy.remove(task);
     }
     if (_on) _look();
+  }
+
+  /// The longest a file is brought to this computer, or put up from it, before it is given up on.
+  static const fileWait = Duration(minutes: 5);
+
+  /// The longest each thing done as a run ends (its shell, browser, conversation kept) is waited on: none of them may
+  /// keep the answer from the thread.
+  static const endWait = Duration(seconds: 30);
+
+  static Future<void> _quietly(Future<void>? f) async {
+    try {
+      await f?.timeout(endWait);
+    } catch (_) {}
   }
 
   /// What the person has written in [task] that Claude hasn't been handed yet, oldest first: the task itself and its
@@ -515,7 +580,7 @@ class ClaudeRunner extends ChangeNotifier {
         String? path;
         try {
           final fetch = fetchFile;
-          if (fetch != null) path = await _keep(await fetch(m.files!, i), dir, f.name);
+          if (fetch != null) path = await _keep(await fetch(m.files!, i).timeout(fileWait), dir, f.name);
         } catch (_) {}
         if (path == null) {
           said.add('${f.name} (it could not be brought to this computer)');
@@ -553,10 +618,12 @@ class ClaudeRunner extends ChangeNotifier {
   /// [words] added to [messages] as the person's newest, [blocks] (pictures they sent) after them: with an answer for
   /// every tool call left without one (a task stopped mid-way), and into the last message where it is already theirs,
   /// so turns still alternate.
+  /// Empty [words] add no text block (Anthropic refuses one), or, with no [blocks] either, [ClaudeAgent.carryOn].
   static void addWords(List<Map<String, Object?>> messages, String words, [List<Map<String, Object?>> blocks = const []]) {
-    final text = {'type': 'text', 'text': words};
+    final said = words.trim().isNotEmpty ? words : blocks.isEmpty ? ClaudeAgent.carryOn : null;
+    final text = <Map<String, Object?>>[if (said != null) {'type': 'text', 'text': said}];
     if (messages.isEmpty) {
-      messages.add({'role': 'user', 'content': [text, ...blocks]});
+      messages.add({'role': 'user', 'content': [...text, ...blocks]});
       return;
     }
     final last = messages.last;
@@ -568,7 +635,7 @@ class ClaudeRunner extends ChangeNotifier {
           for (final b in content)
             if (b is Map && b['type'] == 'tool_use')
               {'type': 'tool_result', 'tool_use_id': b['id'], if (b['toolset_name'] != null) 'toolset_name': b['toolset_name'], 'content': 'Stopped before it ran.', 'is_error': true},
-          text,
+          ...text,
           ...blocks,
         ],
       });
@@ -577,7 +644,7 @@ class ClaudeRunner extends ChangeNotifier {
     final c = last['content'];
     last['content'] = [
       if (c is String) {'type': 'text', 'text': c} else if (c is List) ...c,
-      text,
+      ...text,
       ...blocks,
     ];
   }
@@ -626,10 +693,11 @@ class ClaudeRunner extends ChangeNotifier {
       root: dir,
       shell: shell,
       browser: work.browser,
+      reachWait: reachWait,
       share: putFiles == null
           ? null
           : (paths, caption) async {
-              final card = await putFiles!(paths);
+              final card = await putFiles!(paths).timeout(fileWait);
               if (work.stopped) return 'The task was stopped; the files were not sent.';
               dm.write(caption, root: task, by: ClaudeBy.claude, progress: true, files: card);
               return paths.length == 1 ? 'Sent ${paths.single.split('/').last} to the thread.' : 'Sent ${paths.length} files to the thread.';
@@ -649,12 +717,27 @@ class ClaudeRunner extends ChangeNotifier {
     // up, so the line never stays on a step that is over; and again every [beat], so they see it still works.
     var lastSaid = 0;
     var latest = '';
+    // Put back to wait by another device, which had heard nothing of it for a while, while it still works here: said
+    // again that it does, so it isn't left waiting for a computer that never takes it (this one won't while it runs it)
+    // or started again on another.
+    void reclaim() {
+      final st = dm.stateOf(task);
+      if (work.stopped || !_on || st.status != ClaudeTaskStatus.waiting) return;
+      dm.say(st.copyWith(status: ClaudeTaskStatus.running, runner: device, doing: latest.isEmpty ? 'Working' : latest));
+    }
+
+    work.reclaim = reclaim;
     void tell() {
       work.later?.cancel();
       work.later = null;
       lastSaid = DateTime.now().millisecondsSinceEpoch;
       final st = dm.stateOf(task);
-      if (st.status == ClaudeTaskStatus.running && !work.stopped) dm.say(latest.isEmpty ? st : st.copyWith(doing: latest), live: true);
+      if (work.stopped) return;
+      if (st.status == ClaudeTaskStatus.running && (st.runner.isEmpty || st.runner == device)) {
+        dm.say(latest.isEmpty ? st : st.copyWith(doing: latest), live: true);
+      } else {
+        reclaim();
+      }
     }
 
     if (!work.stopped && _on) work.beating = Timer.periodic(beat, (_) => tell());
@@ -674,7 +757,8 @@ class ClaudeRunner extends ChangeNotifier {
             work.later ??= Timer(Duration(milliseconds: wait), tell);
           }
         },
-        saved: () => unawaited(_log.write(task, messages)),
+        // Kept as it goes; one that fails is kept again next round, and at the end.
+        saved: () => unawaited(_log.write(task, messages).catchError((Object _) {})),
         // Its word on how it is going, in the task's thread as it goes.
         said: (text) {
           if (!work.stopped) dm.write(text, root: task, by: ClaudeBy.claude, progress: true);
@@ -691,13 +775,13 @@ class ClaudeRunner extends ChangeNotifier {
       out = ClaudeOutcome(text: 'Something went wrong on this computer: {error}. Reply to try again.'.tf({'error': '$e'}), cost: 0, error: true);
     }
     work.quiet();
-    await shell.close();
-    try {
-      await work.browser?.close();
-    } catch (_) {}
-    await _log.write(task, messages);
+    await _quietly(shell.close());
+    await _quietly(work.browser?.close());
+    await _quietly(_log.write(task, messages));
     _running.remove(task);
     notifyListeners();
+    // Another computer has it now: its answer is that one's to give.
+    if (work.yielded) return;
 
     final now = dm.stateOf(task);
     final cost = now.cost + out.cost;
