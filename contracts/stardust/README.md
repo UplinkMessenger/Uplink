@@ -70,7 +70,7 @@ Shared vectors (chain 10143, token `0x5FbDB2315678afecb367f032d93F642f64180aa3`,
 - bridge v2 voucher (as v1's vector, at bridge `0x5FbD…0aa3`): digest `0x53f1c9f7abc760d57bcfdf1650baf8eb284092b8ce0c26ae38b4395c4038e7ca`
 
 Gas (`forge test --gas-report`): `spendWithSig` 54k typically, 72k at most; `transferWithSig` 57k–89k; a claim as v1's.
-The deploy is about 4.4M gas (an Anvil run of the script). Not deployed to Monad testnet yet.
+The deploy is about 4.4M gas (an Anvil run of the script). Deployed to Monad testnet 2026-12-10 at `0x012a2b1770c26b3134190013f3326D9935745407` (3,296,482 gas; Sourcify exact match; `deployments/monad-testnet.json`, `names`).
 
 ## What the 2026-12-08 review changed
 

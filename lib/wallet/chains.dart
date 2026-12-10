@@ -235,9 +235,9 @@ abstract final class OwnChain {
   static String? circlePass = '0x0756914Af1A02F5bfaC391eAEDeCE4d1C57EFF05';
 
   /// UplinkNames (contracts/stardust/src/UplinkNames.sol) on [chain]: usernames as records anyone can read
-  /// (lib/me/name_chain.dart, docs/onchain_usernames.md). Null until it is deployed: nothing is signed or read, and
-  /// the relay's word stands alone, as before. A test sets its own.
-  static String? names;
+  /// (lib/me/name_chain.dart, docs/onchain_usernames.md): deployed 2026-12-10 (contracts/stardust/deployments/monad-testnet.json).
+  /// Null would mean none: nothing is signed or read, and the relay's word stands alone. A test sets its own.
+  static String? names = '0x012a2b1770c26b3134190013f3326D9935745407';
 }
 
 /// An ERC-20 token's `Transfer(from, to, value)` event, as its first topic: what a token transfer leaves in its receipt.

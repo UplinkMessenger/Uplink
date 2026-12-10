@@ -1300,7 +1300,7 @@ class Me extends ChangeNotifier {
   Future<void> _toChain() async {
     final c = NameChain.contract, hub = _nameSigner;
     if (c == null || hub == null) return;
-    final got = await _ask({'dir': 'name'}, 'name');
+    final got = await _askName();
     final chain = got['chain'], k = got['k'];
     if (chain is! Map || k is! String || k.length != 64) return;
     if (chain['contract'] != c.toLowerCase() || chain['chainId'] != NameChain.chain.id) return;
@@ -1321,7 +1321,7 @@ class Me extends ChangeNotifier {
   Future<Map<String, Object?>?> _chainRelease() async {
     final c = NameChain.contract, hub = _nameSigner;
     if (c == null || hub == null) return null;
-    final got = await _ask({'dir': 'name'}, 'name');
+    final got = await _askName();
     final chain = got['chain'], k = got['k'];
     if (chain is! Map || chain['on'] != true || k is! String || k.length != 64 || chain['nonce'] is! int) return null;
     final deadline = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600;
@@ -1336,16 +1336,22 @@ class Me extends ChangeNotifier {
 
   /// The same, with the name's letters where the relay has them (one from before it said them has none). Asked once
   /// for all who ask at the same moment: an answer fills one waiting slot, and a second asking took the first's.
-  Future<({String k, String? n})?> _held() => _heldAsking ??= () async {
+  Future<({String k, String? n})?> _held() async {
+    final got = await _askName();
+    final k = got['k'], n = got['n'];
+    return k is String && k.isNotEmpty ? (k: k, n: n is String && goodUsername(n) && nameKeyOf(n) == k ? tidyHandle(n) : null) : null;
+  }
+
+  /// The relay's answer to `name`, asked once for all who ask at the same moment ([_held], and the chain's [_toChain]
+  /// and [_chainRelease]): the answers share one waiting slot, and a second asking would take the first's.
+  Future<Map<String, dynamic>> _askName() => _nameAsking ??= () async {
         try {
-          final got = await _ask({'dir': 'name'}, 'name');
-          final k = got['k'], n = got['n'];
-          return k is String && k.isNotEmpty ? (k: k, n: n is String && goodUsername(n) && nameKeyOf(n) == k ? tidyHandle(n) : null) : null;
+          return await _ask({'dir': 'name'}, 'name');
         } finally {
-          _heldAsking = null;
+          _nameAsking = null;
         }
       }();
-  Future<({String k, String? n})?>? _heldAsking;
+  Future<Map<String, dynamic>>? _nameAsking;
 
   // --- a username on each relay (GMFB-25: "The app works fully against a self-hosted hub") ---------------------------
   //

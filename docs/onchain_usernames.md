@@ -188,13 +188,16 @@ name. Otherwise the relay would hand out a name the chain still gives to someone
 - **App:** `lib/me/name_chain.dart` (bytes, reading a record, comparing it with the relay, reading Monad directly on a
   disagreement), hooks in `lib/me/me.dart` (signing once a name is a week old, release signatures, the chain winning a
   lookup unless its holder is known to have moved), the line in Settings › Profile, the warning on adding a friend, and
-  five phrases in all 28 languages. `OwnChain.names` is null until it is deployed, so nothing changes until then.
-  `test/name_chain_test.dart` has 9 tests.
+  five phrases in all 28 languages. `test/name_chain_test.dart` has 9 tests.
+- **Deployed** to Monad testnet 2026-12-10 (Matt: "Yes, deploy"): `0x012a2b1770c26b3134190013f3326D9935745407`, block
+  87036086, 3,296,482 gas, registrar the relay's payer `0xb53c…6528`, verified on Sourcify (exact match); recorded in
+  `contracts/stardust/deployments/monad-testnet.json` (`names`). `OwnChain.names` names it. Turning it on showed that
+  the app's hello asked the relay `name` twice at once and the second took the first's answer; the asks now share one.
 
 ### Left to do
 
-- Deploy to Monad testnet (needs Matt's word), set `OwnChain.names` and the relay's `GHOST_NAMES_CHAIN_CONTRACT`,
-  verify on Sourcify, and check the receipt of the first real claim. The gas limits (400k claim, 250k release, 500k
+- The relay: merge `onchain-usernames` into relay main, set `GHOST_NAMES_CHAIN_CONTRACT=0x012a2b1770c26b3134190013f3326D9935745407`
+  and deploy (each needs Matt's word), then check the receipt of the first real claim (a name held 7 days). The gas limits (400k claim, 250k release, 500k
   move) are guesses until a testnet run measures them.
 - The owner taking a name back is done by hand (`cast send … announceRevoke`, then `revoke` 7 days later), together
   with the relay's admin release. The relay doesn't watch for it yet.

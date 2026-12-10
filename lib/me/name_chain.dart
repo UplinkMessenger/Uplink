@@ -80,11 +80,14 @@ abstract final class NameChain {
   /// How the relay's answer to `whois` ([relayId], [relayKey], and a move it came with, [move]) compares with the
   /// chain's record for [nameKey]. Read through the relay first; where that disagrees, read again from Monad's own
   /// server ([straight], [direct] unless a test gives its own), and that answer is the one taken.
+  /// How long a lookup waits on each read of the chain before going on with the relay's word alone ([NameChainVerdict.unknown]).
+  static const wait = Duration(seconds: 6);
+
   static Future<NameOnChain> compare(String nameKey, {required String relayId, required String relayKey, Object? move, ChainRpc? via, ChainRpc? straight}) async {
     if (contract == null) return const NameOnChain(NameChainVerdict.off);
     ({String key, String id})? said;
     try {
-      said = await holder(nameKey, via: via);
+      said = await holder(nameKey, via: via).timeout(wait);
     } catch (_) {
       return const NameOnChain(NameChainVerdict.unknown);
     }
@@ -103,7 +106,7 @@ abstract final class NameChain {
     final first = judge(said, direct: false);
     if (first.verdict == NameChainVerdict.same || first.verdict == NameChainVerdict.notOnChain || first.verdict == NameChainVerdict.moving) return first;
     try {
-      return judge(await holder(nameKey, via: straight ?? direct()), direct: true);
+      return judge(await holder(nameKey, via: straight ?? direct()).timeout(wait), direct: true);
     } catch (_) {
       return first;
     }

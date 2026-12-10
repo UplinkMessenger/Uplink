@@ -18,7 +18,7 @@ interface NamesScriptVm {
 ///     --mnemonics ~/.config/uplink/stardust/mnemonic.txt --mnemonic-indexes 0 --sender <NAMES_OWNER> --broadcast
 ///
 /// Refuses a registrar that is the owner or the guardian. Then put the address in deployments/monad-testnet.json
-/// (`names`), the relay's GHOST_NAMES_CONTRACT and the app's OwnChain.names.
+/// (`names`), the relay's GHOST_NAMES_CHAIN_CONTRACT and the app's OwnChain.names.
 contract DeployNames {
     NamesScriptVm internal constant vm = NamesScriptVm(0x7109709ECfa91a80626fF3989D68f67F5b1DD12D);
 
