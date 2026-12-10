@@ -719,8 +719,9 @@ List<CirclePerson> circlePeople(Circle c) {
     if (e.value.isNotEmpty) names.putIfAbsent(same(e.key), () => e.value);
   }
   if (me != null && me.isNotEmpty) folded.add(me);
-  // Put out by its owner or an admin: no longer among its members (Circles.removeMember).
-  folded.removeAll(m.removed);
+  // Put out by its owner or an admin, banned (Circles.removeMember) or kicked and not back (Circles.kickMember): no
+  // longer among its members.
+  folded.removeWhere((id) => id != me && circles.isOut(c, id));
   final ownerNow = m.ownerId;
   String nameOf(String id) {
     if (id == me) return 'You';

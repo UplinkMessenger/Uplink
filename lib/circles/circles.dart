@@ -1831,6 +1831,22 @@ class Circles extends ChangeNotifier {
   /// Asks [c]'s room again for its newest key, at once: after this device paid for it.
   void askKeyAgain(Circle c) => _rooms[c.seed]?.askKeyNow();
 
+  /// Whether [id] is out of [c] for its members list: banned, or kicked and not come back since, by a join heard after
+  /// the kick or by being in its room now (Matt, 2026-12-10: "I can't kick members out of the alpha tester circle they
+  /// say removed but are never removed"). A kick had left them listed, since everyone once seen stays, and someone who
+  /// isn't running to leave (the relay check's users) never went.
+  bool isOut(Circle c, String id) {
+    final m = (bySeed(c.seed) ?? c).manifest;
+    final who = sameAs(id);
+    if (m.removed.contains(id) || m.removed.contains(who)) return true;
+    final kicked = m.kicked[id] ?? m.kicked[who];
+    if (kicked == null) return false;
+    final came = _lastJoin[c.seed]?[who] ?? _lastJoin[c.seed]?[id] ?? 0;
+    if (came > kicked) return false;
+    final here = presentIn(c);
+    return !here.contains(id) && !here.contains(who);
+  }
+
   /// For someone kicked who came back: when they came (ms), so they are handed only keys made after; 0 for anyone else.
   int _epochsAfter(String seed, String id) {
     final m = bySeed(seed)?.manifest;
