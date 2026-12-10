@@ -625,12 +625,12 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final bottom = MediaQuery.paddingOf(context).bottom;
     return GhostPage(
       title: 'Wallet',
-      rule: true,
-      // The way out beside the rail too, where the list is put away while the page is open (lib/ui/shell.dart).
-      onBack: () => unawaited(Navigator.of(context).maybePop()),
-      actions: [
-        if (wallet.ready) IconTap(key: const ValueKey('wallet-home-refresh'), icon: Lucide.refreshCw, label: 'Read the balances again', size: 18, onPressed: _readAgain),
-      ],
+      // No top bar, no back arrow and no refresh: the page is left by the rail, as the rail's other places are (Matt,
+      // 2026-12-10: "remove the refresh and back arrow header top bar from the wallet page, we can just leave the page
+      // via the navigation rail").
+      noBar: true,
+      noBarStep: false,
+      back: false,
       body: SettingsPaneScope(
         finder: SettingsFinder(),
         child: LayoutBuilder(builder: (context, box) {
