@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -84,10 +85,16 @@ void main() {
       expect(find.byKey(ValueKey(key)), findsNothing, reason: '$key is not over the recovery words at sign-up');
     }
     expect(find.text('Uplink'), findsOneWidget);
+    // The app's popups after signing up (the Stardust guide among them) wait for the words to close.
+    var popups = false;
+    unawaited(MacChrome.afterOnboarding().then((_) => popups = true));
+    await tester.pump(const Duration(seconds: 2));
+    expect(popups, isFalse, reason: 'nothing pops up over the recovery words');
     nav.currentState!.pop();
     await tester.pumpAndSettle();
     await tester.pump();
     expect(MacChrome.onboarding.value, 0);
+    expect(popups, isTrue, reason: 'the popups come once the words close');
     for (final key in ['share-feedback', 'souls', 'strip-extra', 'desk-back']) {
       expect(find.byKey(ValueKey(key)), findsOneWidget, reason: '$key back once the words close');
     }

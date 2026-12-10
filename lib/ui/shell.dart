@@ -712,6 +712,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     // alpha testers), and again whenever the badges that give one arrive later from the relay.
     Future<void>.delayed(const Duration(milliseconds: 600), () async {
       if (!mounted) return;
+      // Not over the recovery words just after signing up, which the app opens under: once they close.
+      await MacChrome.afterOnboarding();
+      if (!mounted) return;
       await showWhatsNewIfUpdated(context);
       // Then how Stardust is earned, once (lib/ui/stardust_guide.dart; Matt, 2026-12-08: "Add a popup for users to walk
       // them through the referral program").

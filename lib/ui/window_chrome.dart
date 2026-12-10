@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../platform_info.dart';
 
 import 'package:flutter/gestures.dart';
@@ -22,7 +24,23 @@ class MacChrome {
   /// account_screens.dart): the app is there under them, but the title strip holds none of its buttons until they
   /// close, as over the rest of signing up (lib/desktop/ui/desk_title_bar.dart, DeskTitleBar.setup; Matt, 2026-12-10:
   /// "Don't show titlebar stardust and share feedback button on the onboarding flow").
+  /// The app's own popups after signing up (What's new, the Stardust guide, a pack given: lib/ui/shell.dart) wait for
+  /// them too (Matt, 2026-12-10, of the Stardust guide opening over the words: "yes", hold it until they close).
   static final ValueNotifier<int> onboarding = ValueNotifier<int>(0);
+
+  /// Once no page of signing up is open over the app ([onboarding]): at once where none is.
+  static Future<void> afterOnboarding() {
+    if (onboarding.value <= 0) return Future<void>.value();
+    final done = Completer<void>();
+    void check() {
+      if (onboarding.value > 0 || done.isCompleted) return;
+      onboarding.removeListener(check);
+      done.complete();
+    }
+
+    onboarding.addListener(check);
+    return done.future;
+  }
 
   MacChrome._();
 
