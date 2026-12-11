@@ -40,12 +40,23 @@ const html = `<!doctype html><meta charset="utf-8">
   @font-face { font-family: Inter; src: url(${f('site/fonts/InterVariable-latin.ttf')}); font-weight: 100 900; }
   * { box-sizing: border-box; margin: 0; }
   body { width: 1600px; height: 900px; overflow: hidden; background: #040406; color: #fff; font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-  #card { position: relative; width: 1600px; height: 900px; overflow: hidden; background: #040406 url(${f('site/art/space/hero.webp')}) 62% 50% / cover no-repeat; }
+  #card { position: relative; width: 1600px; height: 900px; overflow: hidden; background-color: #040406;
+    background-image:
+      radial-gradient(1.6px 1.6px at 23px 41px, #fff 45%, transparent 55%),
+      radial-gradient(1.2px 1.2px at 140px 120px, rgba(255,255,255,.8) 45%, transparent 55%),
+      radial-gradient(1.4px 1.4px at 230px 60px, rgba(255,255,255,.6) 45%, transparent 55%),
+      radial-gradient(1.2px 1.2px at 80px 250px, rgba(255,255,255,.5) 45%, transparent 55%),
+      radial-gradient(1.8px 1.8px at 301px 203px, #fff 45%, transparent 55%),
+      radial-gradient(1.2px 1.2px at 190px 290px, rgba(255,255,255,.45) 45%, transparent 55%),
+      radial-gradient(1.2px 1.2px at 265px 140px, rgba(255,255,255,.6) 45%, transparent 55%);
+    background-size: 320px 320px; }
   #card::before { content: ""; position: absolute; inset: 0;
-    background:
-      linear-gradient(90deg, rgba(4,4,8,.92) 0%, rgba(4,4,8,.80) 34%, rgba(4,4,8,.30) 58%, rgba(4,4,8,0) 72%),
-      linear-gradient(0deg, rgba(4,4,8,.85) 0%, rgba(4,4,8,0) 32%); }
-  #card > * { position: absolute; z-index: 1; }
+    background: radial-gradient(48% 60% at 88% 18%, rgba(110,84,255,.30), transparent 70%), radial-gradient(60% 50% at 10% 100%, rgba(110,84,255,.14), transparent 70%); }
+  /* A planet's edge rising at the right, lit along its rim. */
+  #card::after { content: ""; position: absolute; width: 1500px; height: 1500px; border-radius: 50%; left: 980px; top: 520px;
+    background: radial-gradient(closest-side, #07060d 96%, transparent 100%);
+    box-shadow: 0 0 0 1.5px rgba(170,150,255,.55), 0 -10px 60px rgba(110,84,255,.45), inset 0 18px 50px rgba(110,84,255,.28); }
+  #card > * { position: absolute; z-index: 2; }
 
   .brand { left: 84px; top: 70px; display: flex; align-items: center; gap: 28px; }
   .brand img { height: 74px; display: block; }
@@ -61,7 +72,7 @@ const html = `<!doctype html><meta charset="utf-8">
   .eyebrow i { width: 10px; height: 10px; border-radius: 50%; background: #9d8bff; box-shadow: 0 0 12px 3px rgba(157,139,255,.8); }
 
   h1 { left: 80px; top: 300px; font-family: Saira; font-style: italic; font-weight: 900; font-size: 104px; line-height: .98; letter-spacing: -.01em; }
-  h1 span { background: linear-gradient(90deg, #ffd38a, #ff9b4a); -webkit-background-clip: text; color: transparent; padding-right: .08em; }
+  h1 span { background: linear-gradient(90deg, #d9d0ff, #8f7bff); -webkit-background-clip: text; color: transparent; padding-right: .08em; }
   .sub { left: 84px; top: 528px; width: 760px; font-size: 25px; line-height: 1.45; color: rgba(255,255,255,.8); }
 
   .pills { left: 84px; top: 650px; width: 820px; display: flex; flex-wrap: wrap; gap: 12px; }
