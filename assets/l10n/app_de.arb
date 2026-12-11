@@ -3284,5 +3284,16 @@
   "w0dbb2a37": "Zurückgehaltene Wörter",
   "w6c139ed0": "Nur für diesen Raum: Eine Nachricht mit einem davon wartet auf einen Moderator.",
   "w6c5fa63e": "Blockierte Wörter",
-  "wbf60d16e": "Nur für diesen Raum: Eine Nachricht mit einem davon wird nicht gesendet."
+  "wbf60d16e": "Nur für diesen Raum: Eine Nachricht mit einem davon wird nicht gesendet.",
+  "w1a411fbd": "@{name} auch auf diesem Computer nutzen",
+  "w1bd31dce": "Optional. Alles andere funktioniert auf diesem Computer schon von allein. Verknüpfe Uplink auf deinem Android-Handy, um seine SMS auch hier zu lesen und zu senden; mit demselben Uplink-Konto auf beiden sind deine Chats, Freunde und Kreise überall gleich.",
+  "w374999ec": "Wird angezeigt, sobald dein Handy verbunden ist und Uplink darauf geöffnet ist.",
+  "w3d0bdffa": "Uplink wird ohne seine SMS neu geöffnet…",
+  "w565ff7b3": "Dein Handy ist @{phone} und dieser Computer ist @{mine}: SMS kommen so oder so an, aber Chats, Freunde und Kreise bleiben getrennt. Wenn du dich hier anmeldest, wird dieser Computer zu @{phone}; bewahre deine Wiederherstellungswörter für @{mine} auf, um dorthin zurückzukehren.",
+  "w5b18d1f6": "@{name} auf beiden",
+  "w7c42bbe4": "Dein Handy ist nicht verknüpft",
+  "wcba5de41": "Melde dich auf deinem Handy unter Einstellungen › Ich bei @{name} an, damit deine Chats, Freunde und Kreise auf beiden gleich sind. SMS kommen so oder so an.",
+  "w8a1d26ef": "Dasselbe Konto auf diesem Computer und deinem Handy: Deine Chats, Freunde und Kreise sind auf beiden gleich.",
+  "wb6193e47": "Das Konto deines Handys",
+  "wdc054da8": "Dein Handy ist nicht angemeldet"
 }

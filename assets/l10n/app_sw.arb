@@ -3284,5 +3284,16 @@
   "w0dbb2a37": "Maneno yanayozuiliwa",
   "w6c139ed0": "Ya chumba hiki pekee: ujumbe wenye mojawapo humsubiri mratibu.",
   "w6c5fa63e": "Maneno yanayozuiwa",
-  "wbf60d16e": "Ya chumba hiki pekee: ujumbe wenye mojawapo hautumwi."
+  "wbf60d16e": "Ya chumba hiki pekee: ujumbe wenye mojawapo hautumwi.",
+  "w1a411fbd": "Tumia @{name} kwenye kompyuta hii pia",
+  "w1bd31dce": "Si lazima. Kila kitu kingine tayari kinafanya kazi chenyewe kwenye kompyuta hii. Unganisha Uplink kwenye simu yako ya Android ili kusoma na kutuma SMS zake hapa pia; ukiwa na akaunti ileile ya Uplink kwenye zote mbili, gumzo, marafiki na maduara yako ni yaleyale kwenye kila moja.",
+  "w374999ec": "Huonyeshwa simu yako ikishaunganishwa, ikiwa Uplink imefunguliwa ndani yake.",
+  "w3d0bdffa": "Inafungua Uplink tena bila SMS zake…",
+  "w565ff7b3": "Simu yako ni @{phone} na kompyuta hii ni @{mine}: SMS zinafika kwa njia yoyote, lakini gumzo, marafiki na maduara hubaki tofauti. Kuingia hapa kunaifanya kompyuta hii kuwa @{phone}; hifadhi maneno ya urejeshaji ya @{mine} ili kurudi kwake.",
+  "w5b18d1f6": "@{name} kwenye zote mbili",
+  "w7c42bbe4": "Simu yako imetenganishwa",
+  "wcba5de41": "Ingia kwenye @{name} kwenye simu yako, katika Mipangilio › Mimi, ili gumzo, marafiki na maduara yako yawe yaleyale kwenye kila moja. SMS zinafika kwa njia yoyote.",
+  "w8a1d26ef": "Akaunti ileile kwenye kompyuta hii na simu yako: gumzo, marafiki na maduara yako ni yaleyale kwenye kila moja.",
+  "wb6193e47": "Akaunti ya simu yako",
+  "wdc054da8": "Simu yako haijaingia"
 }

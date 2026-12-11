@@ -3284,5 +3284,16 @@
   "w0dbb2a37": "Mots retenus",
   "w6c139ed0": "Propres à cet espace : un message qui en contient un attend un modérateur.",
   "w6c5fa63e": "Mots bloqués",
-  "wbf60d16e": "Propres à cet espace : un message qui en contient un n'est pas envoyé."
+  "wbf60d16e": "Propres à cet espace : un message qui en contient un n'est pas envoyé.",
+  "w1a411fbd": "Utiliser @{name} sur cet ordinateur aussi",
+  "w1bd31dce": "Facultatif. Tout le reste fonctionne déjà seul sur cet ordinateur. Reliez Uplink sur votre téléphone Android pour lire et envoyer ses SMS ici aussi ; avec le même compte Uplink sur les deux, vos discussions, amis et cercles sont les mêmes de chaque côté.",
+  "w374999ec": "Indiqué une fois votre téléphone connecté, avec Uplink ouvert dessus.",
+  "w3d0bdffa": "Réouverture d'Uplink sans ses SMS…",
+  "w565ff7b3": "Votre téléphone est @{phone} et cet ordinateur est @{mine} : les SMS arrivent dans tous les cas, mais les discussions, amis et cercles restent séparés. Vous connecter ici fait de cet ordinateur @{phone} ; gardez vos mots de récupération de @{mine} pour y revenir.",
+  "w5b18d1f6": "@{name} sur les deux",
+  "w7c42bbe4": "Votre téléphone n'est pas relié",
+  "wcba5de41": "Connectez-vous à @{name} sur votre téléphone, dans Réglages › Moi, pour que vos discussions, amis et cercles soient les mêmes de chaque côté. Les SMS arrivent dans tous les cas.",
+  "w8a1d26ef": "Le même compte sur cet ordinateur et votre téléphone : vos discussions, amis et cercles sont les mêmes de chaque côté.",
+  "wb6193e47": "Le compte de votre téléphone",
+  "wdc054da8": "Votre téléphone n'est pas connecté"
 }

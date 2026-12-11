@@ -3284,5 +3284,16 @@
   "w0dbb2a37": "Bekletilen kelimeler",
   "w6c139ed0": "Bu alana özel: bunlardan birini içeren mesaj bir moderatörü bekler.",
   "w6c5fa63e": "Engellenen kelimeler",
-  "wbf60d16e": "Bu alana özel: bunlardan birini içeren mesaj gönderilmez."
+  "wbf60d16e": "Bu alana özel: bunlardan birini içeren mesaj gönderilmez.",
+  "w1a411fbd": "@{name} hesabını bu bilgisayarda da kullan",
+  "w1bd31dce": "İsteğe bağlı. Geri kalan her şey bu bilgisayarda zaten kendi başına çalışıyor. SMS'lerini burada da okuyup göndermek için Android telefonunuzdaki Uplink'i bağlayın; ikisinde de aynı Uplink hesabıyla sohbetleriniz, arkadaşlarınız ve çevreleriniz her birinde aynı olur.",
+  "w374999ec": "Telefonunuz bağlandığında, üzerinde Uplink açıkken gösterilir.",
+  "w3d0bdffa": "Uplink SMS'ler olmadan yeniden açılıyor…",
+  "w565ff7b3": "Telefonunuz @{phone}, bu bilgisayar ise @{mine}: SMS'ler her iki durumda da gelir, ama sohbetler, arkadaşlar ve çevreler ayrı kalır. Burada oturum açmak bu bilgisayarı @{phone} yapar; @{mine} hesabına geri dönmek için onun kurtarma sözcüklerini saklayın.",
+  "w5b18d1f6": "İkisinde de @{name}",
+  "w7c42bbe4": "Telefonunuzun bağlantısı kaldırıldı",
+  "wcba5de41": "Sohbetleriniz, arkadaşlarınız ve çevreleriniz her birinde aynı olsun diye telefonunuzda Ayarlar › Ben bölümünden @{name} hesabında oturum açın. SMS'ler her iki durumda da gelir.",
+  "w8a1d26ef": "Bu bilgisayarda ve telefonunuzda aynı hesap: sohbetleriniz, arkadaşlarınız ve çevreleriniz her birinde aynı.",
+  "wb6193e47": "Telefonunuzun hesabı",
+  "wdc054da8": "Telefonunuzda oturum açılmamış"
 }

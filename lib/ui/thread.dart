@@ -2213,9 +2213,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           // laid out, so the keyboard stays up as it changes.
           Builder(builder: (context) {
             final typing = _text.text.isNotEmpty || editing;
-            // An iPhone or a computer of its own sends no texts: a conversation not (or no longer) sealed there is a
+            // An iPhone or a computer of its own sends no texts (unless a phone is linked for them, Sms.texts): a conversation not (or no longer) sealed there is a
             // plain "Message", never "Text message".
-            final hint = _isGhost || (Sms.standalone && !sealed) ? 'Message' : isMms ? 'Picture message' : (sealed ? 'Encrypted message' : 'Text message');
+            final hint = _isGhost || (!Sms.texts && !sealed) ? 'Message' : isMms ? 'Picture message' : (sealed ? 'Encrypted message' : 'Text message');
             final field = Listener(
                       behavior: HitTestBehavior.translucent,
                       onPointerDown: (e) => _fieldDown = e.position,

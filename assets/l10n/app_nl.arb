@@ -3284,5 +3284,16 @@
   "w0dbb2a37": "Vastgehouden woorden",
   "w6c139ed0": "Eigen aan deze ruimte: een bericht met een ervan wacht op een moderator.",
   "w6c5fa63e": "Geblokkeerde woorden",
-  "wbf60d16e": "Eigen aan deze ruimte: een bericht met een ervan wordt niet verstuurd."
+  "wbf60d16e": "Eigen aan deze ruimte: een bericht met een ervan wordt niet verstuurd.",
+  "w1a411fbd": "Gebruik @{name} ook op deze computer",
+  "w1bd31dce": "Optioneel. Al het andere werkt op deze computer al vanzelf. Koppel Uplink op je Android-telefoon om ook hier de sms'jes ervan te lezen en te versturen; met hetzelfde Uplink-account op allebei zijn je chats, vrienden en kringen op elk hetzelfde.",
+  "w374999ec": "Wordt gemeld zodra je telefoon verbonden is, met Uplink erop geopend.",
+  "w3d0bdffa": "Uplink opnieuw openen zonder de sms'jes…",
+  "w565ff7b3": "Je telefoon is @{phone} en deze computer is @{mine}: sms'jes komen hoe dan ook binnen, maar chats, vrienden en kringen blijven gescheiden. Als je hier inlogt, wordt deze computer @{phone}; bewaar je herstelwoorden voor @{mine} om ernaar terug te keren.",
+  "w5b18d1f6": "@{name} op allebei",
+  "w7c42bbe4": "Je telefoon is ontkoppeld",
+  "wcba5de41": "Log op je telefoon in bij @{name}, in Instellingen › Ik, zodat je chats, vrienden en kringen op elk hetzelfde zijn. Sms'jes komen hoe dan ook binnen.",
+  "w8a1d26ef": "Hetzelfde account op deze computer en je telefoon: je chats, vrienden en kringen zijn op elk hetzelfde.",
+  "wb6193e47": "Het account van je telefoon",
+  "wdc054da8": "Je telefoon is niet ingelogd"
 }

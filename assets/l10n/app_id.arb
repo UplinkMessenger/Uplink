@@ -3284,5 +3284,16 @@
   "w0dbb2a37": "Kata yang ditahan",
   "w6c139ed0": "Milik ruang ini: pesan yang memuat salah satunya menunggu moderator.",
   "w6c5fa63e": "Kata yang diblokir",
-  "wbf60d16e": "Milik ruang ini: pesan yang memuat salah satunya tidak terkirim."
+  "wbf60d16e": "Milik ruang ini: pesan yang memuat salah satunya tidak terkirim.",
+  "w1a411fbd": "Gunakan @{name} di komputer ini juga",
+  "w1bd31dce": "Opsional. Semua hal lain sudah berfungsi sendiri di komputer ini. Tautkan Uplink di ponsel Android Anda untuk membaca dan mengirim SMS-nya di sini juga; dengan akun Uplink yang sama di keduanya, obrolan, teman, dan lingkaran Anda sama di masing-masing.",
+  "w374999ec": "Ditampilkan setelah ponsel Anda terhubung, dengan Uplink terbuka di sana.",
+  "w3d0bdffa": "Membuka ulang Uplink tanpa SMS-nya…",
+  "w565ff7b3": "Ponsel Anda adalah @{phone} dan komputer ini adalah @{mine}: SMS tetap masuk, tetapi obrolan, teman, dan lingkaran tetap terpisah. Masuk di sini menjadikan komputer ini @{phone}; simpan kata pemulihan untuk @{mine} agar bisa kembali ke sana.",
+  "w5b18d1f6": "@{name} di keduanya",
+  "w7c42bbe4": "Tautan ponsel Anda terputus",
+  "wcba5de41": "Masuk ke @{name} di ponsel Anda, di Setelan › Saya, agar obrolan, teman, dan lingkaran Anda sama di masing-masing. SMS tetap masuk.",
+  "w8a1d26ef": "Akun yang sama di komputer ini dan ponsel Anda: obrolan, teman, dan lingkaran Anda sama di masing-masing.",
+  "wb6193e47": "Akun ponsel Anda",
+  "wdc054da8": "Ponsel Anda belum masuk"
 }

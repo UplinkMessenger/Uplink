@@ -3284,5 +3284,16 @@
   "w0dbb2a37": "Palabras retenidas",
   "w6c139ed0": "Propias de este espacio: un mensaje con una de ellas espera a un moderador.",
   "w6c5fa63e": "Palabras bloqueadas",
-  "wbf60d16e": "Propias de este espacio: un mensaje con una de ellas no se envía."
+  "wbf60d16e": "Propias de este espacio: un mensaje con una de ellas no se envía.",
+  "w1a411fbd": "Usar @{name} también en este ordenador",
+  "w1bd31dce": "Opcional. Todo lo demás ya funciona por sí solo en este ordenador. Vincula Uplink en tu teléfono Android para leer y enviar sus SMS también aquí; con la misma cuenta de Uplink en ambos, tus chats, amigos y círculos son los mismos en cada uno.",
+  "w374999ec": "Se indica cuando tu teléfono está conectado, con Uplink abierto en él.",
+  "w3d0bdffa": "Volviendo a abrir Uplink sin sus SMS…",
+  "w565ff7b3": "Tu teléfono es @{phone} y este ordenador es @{mine}: los SMS llegan de todos modos, pero los chats, amigos y círculos quedan separados. Iniciar sesión aquí convierte este ordenador en @{phone}; guarda tus palabras de recuperación de @{mine} para volver a ella.",
+  "w5b18d1f6": "@{name} en ambos",
+  "w7c42bbe4": "Tu teléfono está desvinculado",
+  "wcba5de41": "Inicia sesión en @{name} en tu teléfono, en Ajustes › Yo, para que tus chats, amigos y círculos sean los mismos en cada uno. Los SMS llegan de todos modos.",
+  "w8a1d26ef": "La misma cuenta en este ordenador y en tu teléfono: tus chats, amigos y círculos son los mismos en cada uno.",
+  "wb6193e47": "La cuenta de tu teléfono",
+  "wdc054da8": "Tu teléfono no ha iniciado sesión"
 }

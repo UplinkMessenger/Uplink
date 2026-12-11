@@ -3284,5 +3284,16 @@
   "w0dbb2a37": "Palavras retidas",
   "w6c139ed0": "Próprias deste espaço: uma mensagem com uma delas espera um moderador.",
   "w6c5fa63e": "Palavras bloqueadas",
-  "wbf60d16e": "Próprias deste espaço: uma mensagem com uma delas não é enviada."
+  "wbf60d16e": "Próprias deste espaço: uma mensagem com uma delas não é enviada.",
+  "w1a411fbd": "Usar @{name} também neste computador",
+  "w1bd31dce": "Opcional. Todo o resto já funciona sozinho neste computador. Vincule o Uplink no seu celular Android para ler e enviar os SMS dele aqui também; com a mesma conta Uplink nos dois, suas conversas, amigos e círculos são os mesmos em cada um.",
+  "w374999ec": "Informado assim que seu celular estiver conectado, com o Uplink aberto nele.",
+  "w3d0bdffa": "Reabrindo o Uplink sem os SMS…",
+  "w565ff7b3": "Seu celular é @{phone} e este computador é @{mine}: os SMS chegam de qualquer forma, mas conversas, amigos e círculos ficam separados. Entrar aqui faz deste computador @{phone}; guarde suas palavras de recuperação de @{mine} para voltar a ela.",
+  "w5b18d1f6": "@{name} nos dois",
+  "w7c42bbe4": "Seu celular está desvinculado",
+  "wcba5de41": "Entre em @{name} no seu celular, em Configurações › Eu, para que suas conversas, amigos e círculos sejam os mesmos em cada um. Os SMS chegam de qualquer forma.",
+  "w8a1d26ef": "A mesma conta neste computador e no seu celular: suas conversas, amigos e círculos são os mesmos em cada um.",
+  "wb6193e47": "A conta do seu celular",
+  "wdc054da8": "Seu celular não está conectado a uma conta"
 }

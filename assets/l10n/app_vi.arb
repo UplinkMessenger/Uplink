@@ -3284,5 +3284,16 @@
   "w0dbb2a37": "Từ bị giữ",
   "w6c139ed0": "Riêng của không gian này: tin nhắn có một trong các từ này sẽ chờ điều hành viên.",
   "w6c5fa63e": "Từ bị chặn",
-  "wbf60d16e": "Riêng của không gian này: tin nhắn có một trong các từ này sẽ không được gửi."
+  "wbf60d16e": "Riêng của không gian này: tin nhắn có một trong các từ này sẽ không được gửi.",
+  "w1a411fbd": "Dùng @{name} trên cả máy tính này",
+  "w1bd31dce": "Không bắt buộc. Mọi thứ khác đã tự hoạt động trên máy tính này. Liên kết Uplink trên điện thoại Android của bạn để đọc và gửi tin nhắn của nó ở đây nữa; với cùng một tài khoản Uplink trên cả hai, chat, bạn bè và vòng kết nối của bạn sẽ giống nhau trên mỗi máy.",
+  "w374999ec": "Hiển thị khi điện thoại của bạn đã kết nối và đang mở Uplink.",
+  "w3d0bdffa": "Đang mở lại Uplink mà không có tin nhắn…",
+  "w565ff7b3": "Điện thoại của bạn là @{phone} còn máy tính này là @{mine}: tin nhắn vẫn đến dù thế nào, nhưng chat, bạn bè và vòng kết nối vẫn tách riêng. Đăng nhập ở đây sẽ biến máy tính này thành @{phone}; hãy giữ từ khôi phục của @{mine} để quay lại tài khoản đó.",
+  "w5b18d1f6": "@{name} trên cả hai",
+  "w7c42bbe4": "Điện thoại của bạn đã hủy liên kết",
+  "wcba5de41": "Đăng nhập @{name} trên điện thoại của bạn, trong Cài đặt › Tôi, để chat, bạn bè và vòng kết nối của bạn giống nhau trên mỗi máy. Tin nhắn vẫn đến dù thế nào.",
+  "w8a1d26ef": "Cùng một tài khoản trên máy tính này và điện thoại của bạn: chat, bạn bè và vòng kết nối của bạn giống nhau trên mỗi máy.",
+  "wb6193e47": "Tài khoản trên điện thoại của bạn",
+  "wdc054da8": "Điện thoại của bạn chưa đăng nhập"
 }
