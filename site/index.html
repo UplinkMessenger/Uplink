@@ -2000,11 +2000,18 @@ ssh-keygen -Y verify -f signers -I InfamousVague -n file -s statement.txt.sig &l
       for (const other of getits) if (other !== g) { other.querySelector('.getit-menu').hidden = true; other.querySelector('.getit-more').setAttribute('aria-expanded', 'false'); }
       menu.hidden = !open;
       more.setAttribute('aria-expanded', String(open));
-      // Up, where the hero would cut it off below (it hides what spills out of it).
+      // Up, where the hero would cut it off below (it hides what spills out of it): the room measured inside the hero,
+      // not the window, so a page scrolled down far enough that the button is near the top still opens it upward (Matt,
+      // 2026-12-11: "the download dropdown gets cut off by the newsletter"); then scrolled into view where it isn't.
       if (open) {
         g.classList.remove('up');
         const box = g.closest('.hero');
-        if (box && menu.offsetHeight + 16 > box.getBoundingClientRect().bottom - g.getBoundingClientRect().bottom && g.getBoundingClientRect().top > menu.offsetHeight + 16) g.classList.add('up');
+        if (box) {
+          const hero = box.getBoundingClientRect(), at = g.getBoundingClientRect(), need = menu.offsetHeight + 16;
+          if (need > hero.bottom - at.bottom && at.top - hero.top > need) g.classList.add('up');
+          const m = menu.getBoundingClientRect(), bar = document.querySelector('.u-bar')?.getBoundingClientRect().bottom || 0;
+          if (m.top < bar + 8) window.scrollBy({ top: m.top - bar - 16, behavior: 'smooth' });
+        }
       }
       if (open) menu.querySelector('.getit-item:not([hidden]):not(.picked)')?.focus();
     });
