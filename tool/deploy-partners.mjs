@@ -6,8 +6,9 @@
  *   node tool/deploy-partners.mjs           installs the service on the box, starts it, and asks Notion for the board
  *   node tool/deploy-partners.mjs --print   the script the box would run, and nothing sent
  *
- * The page (site/partners, site/pages.js) posts the form as JSON to /partners/send, which the site's Caddy block
- * (tool/deploy-site.mjs --caddy) passes to a small service on the box, 127.0.0.1:PORT. The service checks the
+ * The page (site/partners, site/pages.js) posts the form as JSON to /partners/send, which the site's Caddy blocks
+ * pass to a small service on the box, 127.0.0.1:PORT: this script adds that one route to the blocks there, and
+ * tool/deploy-site.mjs --caddy writes it with the rest. The service checks the
  * request, counts it against its limits (PER_ADDRESS an hour from one address, A_DAY in all), and makes a row on
  * "Uplink Partnership Requests" (BOARD) through Notion's API. Nothing is kept on the box but the journal's line of
  * "filed" or "refused", with no words of the request.
@@ -22,6 +23,8 @@ import { join } from 'node:path';
 
 const BOARD = '4332ecf7f3ac8188b4b7ed8ec48ba8ec'; // "Uplink Partnership Requests"
 const PORT = 18796; // tool/deploy-site.mjs's @partners block passes to it: the two must agree
+// The names whose pages hold the form: each one's block on the box's Caddyfile gets the route.
+const SITES = ['satellite.im', 'uplinkmessenger.com'];
 const PER_ADDRESS = 5;
 const A_DAY = 300;
 const RELAY_ENV = '/etc/ghost-relay/env';
@@ -171,6 +174,45 @@ sleep 2
 echo "ok the service: $($SUDO systemctl is-active uplink-partners.service), on 127.0.0.1:${PORT}"
 # An empty request, refused by the service itself: it is up and reads what it is sent.
 echo "ok an empty request is answered $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:${PORT}/partners/send)"
+# The address, in the site's blocks on the shared Caddyfile: only this one route is added, before the block's @relay
+# line, where the block lacks it (tool/deploy-site.mjs --caddy writes the same route with the whole block; the blocks
+# there now hold routes that script's template doesn't, so they are not rewritten here). Backed up, checked, and put
+# back if Caddy refuses it or the site stops answering.
+CF=/etc/caddy/Caddyfile
+if [ "$($SUDO grep -c '@partners path /partners/send' "$CF")" -ge ${SITES.length} ]; then
+  echo "ok the Caddyfile already passes /partners/send on"
+else
+  BACKUP="$CF.bak-$(date +%Y%m%d-%H%M%S)"
+  $SUDO cp -a "$CF" "$BACKUP"
+  $SUDO awk -v start='^(${SITES.map((n) => n.replace(/\./g, '[.]')).join('|')}) [{]' '
+    $0 ~ start { inb = 1; has = 0 }
+    inb && /@partners path/ { has = 1 }
+    inb && /^\t@relay path / && !has {
+      print "\t# Partnership requests from the Partners page (tool/deploy-partners.mjs): passed to its service on this box."
+      print "\t@partners path /partners/send"
+      print "\thandle @partners {"
+      print "\t\trequest_body {"
+      print "\t\t\tmax_size 32KB"
+      print "\t\t}"
+      print "\t\treverse_proxy 127.0.0.1:${PORT}"
+      print "\t}"
+      has = 1
+    }
+    /^}/ { inb = 0 }
+    { print }' "$CF" | $SUDO tee "$CF.next" >/dev/null
+  restore() { echo "x $1: putting $BACKUP back"; $SUDO cp -a "$BACKUP" "$CF"; $SUDO systemctl reload caddy || true; exit 1; }
+  [ "$($SUDO grep -c '@partners path /partners/send' "$CF.next")" = ${SITES.length} ] || { $SUDO rm -f "$CF.next"; echo "x the site's blocks were not found as expected: the Caddyfile is untouched"; exit 1; }
+  [ "$(( $($SUDO grep -c '' "$CF.next") - $($SUDO grep -c '' "$CF") ))" = ${SITES.length * 8} ] || { $SUDO rm -f "$CF.next"; echo "x the change is not the size it should be: the Caddyfile is untouched"; exit 1; }
+  $SUDO cp "$CF.next" "$CF"; $SUDO rm -f "$CF.next"
+  $SUDO caddy validate --config "$CF" --adapter caddyfile >/dev/null 2>&1 || restore "caddy validate refused it"
+  $SUDO systemctl reload caddy || restore "caddy would not reload"
+  sleep 3
+  for h in ${SITES.join(' ')}; do
+    [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$h:443:127.0.0.1" "https://$h/")" = 200 ] || restore "$h no longer answers"
+    [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$h:443:127.0.0.1" -X POST -H 'Content-Type: application/json' -d '{}' "https://$h/partners/send")" = 400 ] || restore "$h does not pass /partners/send on"
+  done
+  echo "ok the Caddyfile passes /partners/send on for ${SITES.join(' and ')} (backup $BACKUP)"
+fi
 # Whether the integration may see the board.
 SEEN=$($SUDO sh -c 'set -a; . ${ETC}/env; exec ${BIN} --check' 2>/dev/null || true)
 [ -n "$SEEN" ] || SEEN=nothing
