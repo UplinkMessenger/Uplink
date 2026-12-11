@@ -155,6 +155,10 @@ class FilePlatform {
     'app', 'command', 'terminal', 'tool', 'webloc', 'fileloc', 'inetloc', 'jar', 'pkg', 'mpkg', 'workflow', 'scpt', 'scptd', 'applescript', 'action', 'dmg', 'kext', 'prefpane', 'mobileconfig',
     // Windows
     'exe', 'com', 'bat', 'cmd', 'lnk', 'url', 'hta', 'js', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'ps1', 'psm1', 'scr', 'cpl', 'msi', 'msp', 'msc', 'reg', 'pif', 'appref-ms', 'gadget', 'chm', 'iso', 'img', 'vhd', 'vhdx',
+    // Windows' app packages, and the files that have App Installer or ClickOnce fetch and install one: each installs
+    // and runs a program as an .msi does, and malware has been sent as them (Microsoft turned the ms-appinstaller link
+    // off for that, 2023-12).
+    'msix', 'msixbundle', 'appx', 'appxbundle', 'appinstaller', 'application',
     // Linux, and anything with a script's ending
     'sh', 'bash', 'zsh', 'csh', 'ksh', 'desktop', 'run', 'bin', 'appimage', 'deb', 'rpm', 'py', 'pl', 'rb',
     // Android
