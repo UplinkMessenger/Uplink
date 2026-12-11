@@ -3,7 +3,6 @@ import 'package:ghost_messaging/accent.dart' show AccentSheets;
 import 'package:ghost_messaging/account/account.dart' show Account;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/l10n/words.dart';
-import 'package:ghost_messaging/looks.dart' show ghostAttrs;
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/ui/text_scale.dart' show AppTextScale;
@@ -11,9 +10,10 @@ import 'package:glacier/glacier.dart';
 
 import 'admin_home.dart';
 import 'admin_welcome.dart';
+import 'blueprint.dart';
 
-/// Uplink Admin's window: Uplink's look (its stylesheets, the person's light or dark and accent, its fonts), and
-/// either signing in or the admin home.
+/// Uplink Admin's window: Uplink's stylesheets with the admin's blueprint over them (blueprint.dart), always dark, in
+/// Uplink's fonts; and either signing in or the admin home.
 class AdminApp extends StatelessWidget {
   const AdminApp({super.key, required this.state, required this.accents});
   final AppState state;
@@ -26,14 +26,14 @@ class AdminApp extends StatelessWidget {
           listenable: state,
           builder: (context, _) => WidgetsApp(
             title: 'Uplink Admin',
-            color: const Color(0xFF4F5BD5),
+            color: Ink.accent,
             debugShowCheckedModeBanner: false,
             pageRouteBuilder: <T>(RouteSettings settings, WidgetBuilder builder) => PageRouteBuilder<T>(settings: settings, pageBuilder: (context, _, _) => builder(context)),
             builder: (context, child) => Directionality(
               textDirection: Words.instance.direction,
               child: GlacierTheme(
-                sheet: accents.of(state),
-                attrs: ghostAttrs(state, 'desktop'),
+                sheet: installAdminLook(accents.of(state)),
+                attrs: adminAttrs(state),
                 typography: ghostTypography(state.emoji),
                 child: AppTextScale(child: InkOverrides(child: GlacierToastProvider(child: child!))),
               ),

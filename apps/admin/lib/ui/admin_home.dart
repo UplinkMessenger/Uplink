@@ -4,15 +4,19 @@ import 'package:ghost_messaging/kit/settings_type.dart' show pageText;
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/carrier.dart' show CarrierState;
 import 'package:ghost_messaging/net/net.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
+import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/ui/account_screens.dart' show askSignOut;
+import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/circles/circle_face.dart' show CircleFace, spaceKindIcon;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import 'package:glacier/glacier.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
 
 import '../admin_model.dart';
 import '../sdk_spaces.dart';
 import 'admin_kit.dart';
+import 'blueprint.dart';
 import 'circle_pane.dart';
 import 'overview_pane.dart';
 import 'people_pane.dart';
@@ -60,11 +64,10 @@ class AdminHomeState extends State<AdminHome> {
             (p.kind == AdminKind.sdk && SdkSpaces.instance.byId(p.id) == null)) {
           p = overviewPlace;
         }
-        return ColoredBox(
-          color: t.color('glacier-bg'),
+        return BlueprintGround(
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            SizedBox(width: 272, child: _Sidebar(place: p, circles: circles, spaces: spaces, onChoose: choose)),
-            Container(width: t.len('glacier-hairline'), color: t.color('app-rule')),
+            SizedBox(width: 236, child: _Sidebar(place: p, circles: circles, spaces: spaces, onChoose: choose)),
+            Container(width: t.len('glacier-hairline'), color: t.color('glacier-border')),
             Expanded(child: KeyedSubtree(key: ValueKey('admin-${p.kind.name}-${p.id}'), child: _pane(p, circles, spaces))),
           ]),
         );
@@ -97,14 +100,14 @@ class _Sidebar extends StatelessWidget {
           final sdk = SdkSpaces.instance.all;
           return ColoredBox(
             key: const ValueKey('admin-side'),
-            color: t.color('glacier-bg'),
+            color: t.color('glacier-surface-sunken'),
             child: ListView(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(4), t.space(3), t.space(4)),
+              padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(3), t.space(2), t.space(4)),
               children: [
                 const _AccountCard(),
-                SizedBox(height: t.space(4)),
-                _row(context, overviewPlace, label: 'Overview', lead: const AdminDisc(Lucide.layoutGrid, AdminHues.overview, size: 30, iconSize: 16), hue: AdminHues.overview),
-                _row(context, (kind: AdminKind.people, id: ''), label: 'People', lead: const AdminDisc(Lucide.users, AdminHues.people, size: 30, iconSize: 16), hue: AdminHues.people),
+                SizedBox(height: t.space(2)),
+                _row(context, overviewPlace, label: 'Overview', lead: const AdminDisc(Lucide.layoutGrid, AdminHues.overview, size: 22, iconSize: 13), hue: AdminHues.overview),
+                _row(context, (kind: AdminKind.people, id: ''), label: 'People', lead: const AdminDisc(Lucide.users, AdminHues.people, size: 22, iconSize: 13), hue: AdminHues.people),
                 _heading(t, 'Circles'),
                 if (circles.isEmpty) _empty(t, 'No circle you own or help run.'),
                 for (final c in circles)
@@ -112,16 +115,14 @@ class _Sidebar extends StatelessWidget {
                     context,
                     (kind: AdminKind.circle, id: c.seed),
                     label: c.name,
-                    lead: CircleFace.of(c, size: 30, ringed: false),
+                    lead: CircleFace.of(c, size: 22, ringed: false),
                     hue: AdminHues.circle,
                     count: Circles.instance.onlineIn(c),
                   ),
                 _heading(t, 'Spaces'),
-                for (final s in spaces) _row(context, (kind: AdminKind.space, id: s.seed), label: s.name, lead: AdminDisc(spaceKindIcon(s.kind), AdminHues.space, size: 30, iconSize: 16), hue: AdminHues.space),
-                for (final e in sdk) _row(context, (kind: AdminKind.sdk, id: e.id), label: e.space.name, lead: const AdminDisc(Lucide.code, AdminHues.sdk, size: 30, iconSize: 16), hue: AdminHues.sdk, tag: 'SDK'),
-                _row(context, (kind: AdminKind.addSdk, id: ''), label: 'Add a space by its link', lead: AdminDisc(Lucide.plus, t.color('app-ink-3'), size: 30, iconSize: 16), hue: AdminHues.sdk),
-                SizedBox(height: t.space(5)),
-                const AdminNote('Every change is signed with your account\'s keys, and reaches everyone in the circle or space.', icon: Lucide.shieldCheck, hue: AdminHues.people),
+                for (final s in spaces) _row(context, (kind: AdminKind.space, id: s.seed), label: s.name, lead: AdminDisc(spaceKindIcon(s.kind), AdminHues.space, size: 22, iconSize: 13), hue: AdminHues.space),
+                for (final e in sdk) _row(context, (kind: AdminKind.sdk, id: e.id), label: e.space.name, lead: const AdminDisc(Lucide.code, AdminHues.sdk, size: 22, iconSize: 13), hue: AdminHues.sdk, tag: 'SDK'),
+                _row(context, (kind: AdminKind.addSdk, id: ''), label: 'Add a space by its link', lead: BlueprintDashed(child: SizedBox(width: 22, height: 22, child: Center(child: AppIcon(Lucide.plus, size: 12, color: t.color('app-ink-3'))))), hue: AdminHues.sdk),
               ],
             ),
           );
@@ -129,8 +130,8 @@ class _Sidebar extends StatelessWidget {
       );
 
   Widget _heading(Tokens t, String words) => Padding(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(5), t.space(2), t.space(1)),
-        child: Text(words.toUpperCase(), style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'), tracking: 0.8)),
+        padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(4), t.space(2), t.space(1)),
+        child: Text(words.toUpperCase(), style: adminCaption(t)),
       );
 
   Widget _empty(Tokens t, String words) => Padding(
@@ -142,28 +143,28 @@ class _Sidebar extends StatelessWidget {
     final t = context.tokens;
     final shown = p == place;
     return Padding(
-      padding: EdgeInsets.only(top: t.space(1)),
+      padding: const EdgeInsets.only(top: 1),
       child: GlacierPressable(
         key: ValueKey('admin-place-${p.kind.name}${p.id.isEmpty ? '' : '-${p.id}'}'),
         onPressed: () => onChoose(p),
         semanticLabel: label,
         builder: (context, state) => GlacierFocusRing(
           visible: state.focused,
-          radius: adminRadius(t, 'md'),
+          radius: 0,
           child: Container(
-            padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2) - 1),
+            padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(1) + 1, t.space(2), t.space(1) + 1),
             decoration: BoxDecoration(
-              color: shown ? hue.withValues(alpha: 0.14) : (state.pressed ? t.color('app-paper-3') : (state.hovered ? t.color('app-paper-2') : null)),
-              borderRadius: BorderRadius.circular(adminRadius(t, 'md')),
+              color: shown ? Ink.accent.withValues(alpha: 0.1) : (state.pressed ? t.color('glacier-active') : (state.hovered ? t.color('glacier-hover') : null)),
+              border: BorderDirectional(start: BorderSide(color: shown ? Ink.accent : const Color(0x00000000), width: 2)),
             ),
             child: Row(children: [
               lead,
-              SizedBox(width: t.space(2) + 2),
+              SizedBox(width: t.space(2)),
               Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: shown ? 'semibold' : 'medium', color: t.color(shown ? 'app-ink' : 'app-ink-2')))),
               if (tag != null) AdminChip(tag, hue: AdminHues.sdk),
               if (count != null && count > 0)
                 Row(mainAxisSize: MainAxisSize.min, children: [
-                  Container(width: 7, height: 7, decoration: const BoxDecoration(color: AdminHues.online, shape: BoxShape.circle)),
+                  Container(width: 6, height: 6, color: AdminHues.online),
                   SizedBox(width: t.space(1)),
                   Directionality(textDirection: TextDirection.ltr, child: Text('$count', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3')))),
                 ]),
@@ -188,21 +189,24 @@ class _AccountCard extends StatelessWidget {
       builder: (context, state, _) {
         final up = state == CarrierState.up;
         return AdminCard(
-          hue: AdminHues.circle,
-          padding: EdgeInsets.all(t.space(3)),
+          padding: EdgeInsets.all(t.space(2) + 2),
           child: Row(children: [
-            const AdminDisc(Lucide.shieldCheck, AdminHues.circle, size: 40),
-            SizedBox(width: t.space(3)),
+            const AdminDisc(Lucide.shieldCheck, Ink.accent, size: 30),
+            SizedBox(width: t.space(2) + 2),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Uplink Admin', style: pageText(t, t.fontSize('md'), weight: 'bold')),
-                Text('@${Me.instance.username ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                Text('@${Me.instance.username ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'bold')),
+                Text('UPLINK ADMIN', maxLines: 1, overflow: TextOverflow.ellipsis, style: adminCaption(t)),
               ]),
             ),
             Tooltipish(
-              words: up ? 'Connected to ${Net.instance.relayHost ?? 'the relay'}' : 'Not connected',
-              child: Container(width: 9, height: 9, decoration: BoxDecoration(color: up ? AdminHues.online : t.color('app-ink-3'), shape: BoxShape.circle)),
+              words: up ? 'Connected to the relay' : 'Not connected',
+              child: Container(width: 7, height: 7, color: up ? AdminHues.online : t.color('app-ink-3')),
             ),
+            SizedBox(width: t.space(1)),
+            // Signing out as Uplink does (account_screens.dart askSignOut): in a browser, everything of the account
+            // kept there deleted.
+            IconTap(key: const ValueKey('admin-sign-out'), icon: Lucide.logOut, label: 'Sign out', onPressed: () => askSignOut(context)),
           ]),
         );
       },

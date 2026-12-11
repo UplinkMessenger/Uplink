@@ -66,6 +66,7 @@ The facts in brief follow; [Uplink at a glance](https://uplinkmessenger.com/abou
 - [Share files as a link](https://uplinkmessenger.com/docs/share-links.md): Give anyone a link to a file or folder, with a time limit, a watermark, and a list of who opened it.
 - [Blends](https://uplinkmessenger.com/docs/blends.md): One space shared by up to eight circles: one chat, one call, each person tagged with their circle.
 - [Claude in a circle](https://uplinkmessenger.com/docs/claude.md): Ask Claude in any space with @Claude, with your circle's own API key.
+- [Uplink Admin](https://uplinkmessenger.com/docs/uplink-admin.md): An app for looking after your circles and spaces: people, roles, kicks and bans, invites, the automod and the chat. Downloads for a Mac, Windows and Linux, or in a browser.
 
 ## Plugins
 
