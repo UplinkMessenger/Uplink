@@ -6,17 +6,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
-import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/ui/account_screens.dart' show SignInScreen;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 import 'package:uplink_admin/admin_model.dart';
+import 'package:uplink_admin/sdk_keep_io.dart';
 import 'package:uplink_admin/sdk_spaces.dart';
 import 'package:uplink_admin/ui/admin_home.dart';
+import 'package:uplink_admin/ui/blueprint.dart' show BlueprintGround, adminAttrs, installAdminLook;
 import 'package:uplink_admin/ui/pane_frame.dart' show embedSnippet;
 import 'package:uplink_admin/ui/sdk_pane.dart';
+import 'package:uplink_admin/ui/admin_welcome.dart' show AdminFramedPage;
 
 /// Uplink Admin over made-up circles: which circles it looks after, the overview's counts, finding people, kicking,
 /// banning in one circle and in every one, unbanning, a circle's own settings drawn inside it, and adding a space
@@ -91,7 +94,7 @@ void main() {
 
   /// The cast's circles joined here, this install signing as the cast's account.
   Future<Map<String, Circle>> join(WidgetTester tester, _Cast cast) async {
-    sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
+    sheet = installAdminLook((await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!);
     installSettingsStyles(sheet);
     final circles = <String, Circle>{
       'book': (await tester.runAsync(() => cast.circle('Book Club', owner: cast.me, removed: {cast.jo})))!,
@@ -128,7 +131,7 @@ void main() {
         pageRouteBuilder: <T>(RouteSettings s, WidgetBuilder b) => PageRouteBuilder<T>(settings: s, pageBuilder: (c, _, _) => b(c)),
         builder: (context, child) => GlacierTheme(
           sheet: sheet,
-          attrs: ghostAttrs(state, 'desktop'),
+          attrs: adminAttrs(state),
           typography: ghostTypography('noto'),
           child: InkOverrides(child: GlacierToastProvider(child: child!)),
         ),
@@ -157,12 +160,15 @@ void main() {
     }
     expect(find.byKey(ValueKey('admin-place-circle-${c['run']!.seed}')), findsNothing);
     // The overview's counts: three circles, five spaces, the people seen in them, the one banned.
-    Text stat(String key) => tester.widget<Text>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Text)).first);
+    // (A stat's caption comes first, its figure second.)
+    Text stat(String key) => tester.widget<Text>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Text)).at(1));
     expect(stat('admin-stat-circles').data, '3');
     expect(stat('admin-stat-spaces').data, '5');
     expect(stat('admin-stat-banned').data, '1');
     expect(stat('admin-stat-people').data, '6', reason: 'Maya, Theo, Sam, Riley, Jo (banned) and Film Night\'s owner, each once');
-    for (final dark in [false, true]) {
+    // Who is banned is listed beside the tables, with where from.
+    expect(find.descendant(of: find.byKey(const ValueKey('admin-banned-list')), matching: find.text('Book Club')), findsOneWidget);
+    for (final dark in [true]) {
       await pump(tester, const AdminHome(), dark: dark);
       await expectLater(find.byType(AdminHome), matchesGoldenFile('shots/admin-overview-${dark ? 'dark' : 'light'}.png'));
     }
@@ -183,7 +189,7 @@ void main() {
     // Sam is in all three: banned from them all at once.
     await tap(tester, find.byKey(ValueKey('admin-person-row-${cast.sam}')));
     expect(find.byKey(const ValueKey('admin-ban-everywhere')), findsOneWidget);
-    for (final dark in [false, true]) {
+    for (final dark in [true]) {
       if (dark) await pump(tester, const AdminHome(), dark: true);
       if (dark) {
         await tap(tester, find.byKey(const ValueKey('admin-place-people')));
@@ -244,7 +250,7 @@ void main() {
     expect(find.byKey(const ValueKey('circle-settings-sidebar')), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-settings-close')), findsNothing);
     expect(find.byKey(const ValueKey('admin-pane-tabs')), findsOneWidget);
-    for (final dark in [false, true]) {
+    for (final dark in [true]) {
       if (dark) {
         await pump(tester, const AdminHome(), dark: true);
         home(tester).choose((kind: AdminKind.circle, id: c['book']!.seed));
@@ -252,6 +258,26 @@ void main() {
       }
       await expectLater(find.byType(AdminHome), matchesGoldenFile('shots/admin-circle-${dark ? 'dark' : 'light'}.png'));
     }
+    expect(tester.takeException(), isNull);
+  });
+
+  // Matt, 2026-12-11: "make sure nothing uses the default styling, it should all use the admin styling so it's clear".
+  // Every screen of Uplink's the admin shows, drawn here in its look: a circle's settings section by section, its
+  // chats, signing in, and a choice asked.
+  testWidgets('Uplink\'s own screens shown here are drawn in the admin\'s look', (tester) async {
+    final cast = _Cast();
+    final c = await join(tester, cast);
+    await pump(tester, const AdminHome(), dark: true);
+    home(tester).choose((kind: AdminKind.circle, id: c['book']!.seed));
+    await settle(tester);
+    for (final section in ['roles', 'members', 'invite', 'spaces', 'automod']) {
+      await tap(tester, find.byKey(ValueKey('circle-settings-tab-$section')));
+      await expectLater(find.byType(AdminHome), matchesGoldenFile('shots/admin-tour-circle-$section.png'));
+    }
+    await tap(tester, find.descendant(of: find.byKey(const ValueKey('admin-pane-tabs')), matching: find.text('Chats')));
+    await expectLater(find.byType(AdminHome), matchesGoldenFile('shots/admin-tour-circle-chats.png'));
+    await pump(tester, const AdminFramedPage(child: SignInScreen()), dark: true);
+    await expectLater(find.byType(AdminFramedPage), matchesGoldenFile('shots/admin-tour-sign-in.png'));
     expect(tester.takeException(), isNull);
   });
 
@@ -275,12 +301,12 @@ void main() {
       expect(sdkSpaceProblem(link, NetCrypto.hex(NetKeys.generate().scalar)), contains('isn\'t this space\'s owner\'s'));
       expect(sdkSpaceProblem(link, NetCrypto.hex(owner.scalar)), isNull);
       final file = File('${dir.path}/sdk-spaces.json');
-      await SdkSpaces.instance.load(file);
+      await SdkSpaces.instance.load(FileSdkKeep(file));
       final id = await SdkSpaces.instance.add(link, NetCrypto.hex(owner.scalar), as: 'Launch team');
       expect(await SdkSpaces.instance.add(link, NetCrypto.hex(owner.scalar)), id, reason: 'the same space once');
       if (!Platform.isWindows) expect((await file.stat()).mode & 0x1FF, 0x180, reason: 'rw------- : it holds owners\' keys');
       SdkSpaces.instance.clearForTest();
-      await SdkSpaces.instance.load(file);
+      await SdkSpaces.instance.load(FileSdkKeep(file));
       final s = SdkSpaces.instance.byId(id)!;
       expect(s.as, 'Launch team');
       expect(s.space.name, 'Launch chat');
@@ -288,8 +314,20 @@ void main() {
       expect(s.hubUrl, sdkDefaultHub);
       await SdkSpaces.instance.remove(id);
       SdkSpaces.instance.clearForTest();
-      await SdkSpaces.instance.load(file);
+      await SdkSpaces.instance.load(FileSdkKeep(file));
       expect(SdkSpaces.instance.all, isEmpty);
+    });
+
+    test('a space made here: its link and its new key belong together, on the relay given', () {
+      final made = makeSdkSpace('  Launch  ');
+      expect(sdkSpaceProblem(made.link, made.keyHex), isNull);
+      expect(VoiceChannel.fromLink(made.link)!.name, 'Launch');
+      expect(VoiceChannel.fromLink(made.link)!.kind, SpaceKind.text);
+      final elsewhere = makeSdkSpace('', relay: 'wss://Relay.Example.com/hub');
+      expect(elsewhere.link, endsWith('@relay.example.com'));
+      expect(VoiceChannel.fromLink(elsewhere.link)!.name, 'Chat');
+      expect(sdkSpaceProblem(elsewhere.link, elsewhere.keyHex), isNull);
+      expect(made.keyHex, isNot(elsewhere.keyHex));
     });
 
     test('the HTML for a page is the SDK dashboard\'s', () {
@@ -299,20 +337,20 @@ void main() {
     });
 
     testWidgets('adding one: a wrong key is said, the right one adds it', (tester) async {
-      sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
+      sheet = installAdminLook((await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!);
       installSettingsStyles(sheet);
-      await tester.runAsync(() => SdkSpaces.instance.load(File('${dir.path}/sdk-spaces.json')));
+      await tester.runAsync(() => SdkSpaces.instance.load(FileSdkKeep(File('${dir.path}/sdk-spaces.json'))));
       final owner = NetKeys.fromScalar(List.filled(32, 9));
       final link = linkFor(owner);
       String? added;
-      await pump(tester, AddSdkPane(onAdded: (id) => added = id));
+      await pump(tester, BlueprintGround(child: AddSdkPane(onAdded: (id) => added = id)));
       Finder field(String key) => find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(EditableText));
       await tester.enterText(field('admin-add-link'), link);
       await tester.enterText(field('admin-add-key'), NetCrypto.hex(NetKeys.generate().scalar));
       await tap(tester, find.byKey(const ValueKey('admin-add-go')));
       await until(tester, () => find.textContaining('isn\'t this space\'s owner\'s').evaluate().isNotEmpty);
       expect(find.textContaining('isn\'t this space\'s owner\'s'), findsOneWidget);
-      for (final dark in [false]) {
+      for (final dark in [true]) {
         await expectLater(find.byType(AddSdkPane), matchesGoldenFile('shots/admin-add-sdk-${dark ? 'dark' : 'light'}.png'));
       }
       await tester.enterText(field('admin-add-key'), NetCrypto.hex(owner.scalar));

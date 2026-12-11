@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:ghost_messaging/invites/link_relay.dart' show LinkRelay;
@@ -96,26 +95,33 @@ String? sdkSpaceProblem(String link, String keyHex) {
   return null;
 }
 
-/// The SDK spaces looked after here, kept in a file of this app's folder that only this computer's person may read:
-/// it holds their owners' keys.
+/// Where the SDK spaces are kept, owners' keys and all: a file only the computer's person may read
+/// (sdk_keep_io.dart), or the browser's sealed store (sdk_keep_web.dart).
+abstract class SdkKeep {
+  Future<String?> read();
+  Future<void> write(String json);
+}
+
+/// The SDK spaces looked after here, kept by an [SdkKeep]: it holds their owners' keys.
 class SdkSpaces extends ChangeNotifier {
   SdkSpaces._();
   static final SdkSpaces instance = SdkSpaces._();
 
-  File? _file;
+  SdkKeep? _keep;
   final List<SdkSpace> _all = [];
 
   List<SdkSpace> get all => List.unmodifiable(_all);
 
   SdkSpace? byId(String id) => _all.where((s) => s.id == id).firstOrNull;
 
-  /// Reads what was kept in [file].
-  Future<void> load(File file) async {
-    _file = file;
+  /// Reads what [keep] has.
+  Future<void> load(SdkKeep keep) async {
+    _keep = keep;
     _all.clear();
     try {
-      if (await file.exists()) {
-        final j = jsonDecode(await file.readAsString());
+      final text = await keep.read();
+      if (text != null) {
+        final j = jsonDecode(text);
         if (j is List) {
           for (final e in j) {
             final s = SdkSpace.fromJson(e);
@@ -162,18 +168,22 @@ class SdkSpaces extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _save() async {
-    final f = _file;
-    if (f == null) return;
-    final tmp = File('${f.path}.tmp');
-    await tmp.writeAsString(jsonEncode([for (final s in _all) s.toJson()]), flush: true);
-    if (!Platform.isWindows) await Process.run('chmod', ['600', tmp.path]);
-    await tmp.rename(f.path);
-  }
+  Future<void> _save() async => _keep?.write(jsonEncode([for (final s in _all) s.toJson()]));
 
   @visibleForTesting
   void clearForTest() {
     _all.clear();
-    _file = null;
+    _keep = null;
   }
+}
+
+/// A new space for a website, as the SDK makes one (uplink-sdk/js/src/space.ts Space.create): a texting space named
+/// [name] whose owner is a new key, on [relay] where one is given (its host, as a link names it). Its link, and the
+/// owner's key, which is the only way to look after it: kept nowhere until it is added.
+({String link, String keyHex}) makeSdkSpace(String name, {String relay = ''}) {
+  final keys = NetKeys.generate();
+  final space = VoiceChannel(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), name: name.trim().isEmpty ? 'Chat' : name.trim(), owner: NetCrypto.hex(keys.public), kind: SpaceKind.text);
+  final host = relay.trim().replaceFirst(RegExp(r'^wss?://'), '').replaceFirst(RegExp(r'/.*$'), '').toLowerCase();
+  final bare = LinkRelay.split(space.link).link;
+  return (link: host.isEmpty ? bare : '$bare@$host', keyHex: NetCrypto.hex(keys.scalar));
 }

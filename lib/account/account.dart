@@ -835,6 +835,7 @@ class Account extends ChangeNotifier {
     // And this device's forward-secrecy prekeys and what it knew of others' (GMFB-26): nothing of the account left.
     try {
       await Net.instance.board?.fs?.wipe();
+      await Net.instance.board?.seen?.wipe();
     } catch (_) {}
     try {
       await Circles.instance.keys?.wipe();
