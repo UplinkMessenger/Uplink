@@ -19,6 +19,7 @@ build script, CMake file, Swift package and path dependency reads it where it di
 | `packages/uplink_routes` | UplinkMessenger/uplink-routes | The carrier interface and the routes that need no internet: the local network and LoRa (2026-12-10) |
 | `packages/uplink_plugin_kit` | UplinkMessenger/uplink-plugin-kit | The plugin format in plain Dart: reading and checking a file, phrases, lint, canonical bytes, the review signature (2026-12-10) |
 | `packages/uplink_voice` | UplinkMessenger/uplink-voice | The voice and video engine: WebRTC, voice settings and effects, a screen's sound, the leveller's arithmetic, recordings' mix and picture (2026-12-10) |
+| `plugins` | UplinkMessenger/uplink-plugins | The plugins that are files: packs in the `ghost-plugin/1` format. The two example packs, which were `examples/plugins` (2026-12-11; Matt: "make sure the plugins and bridges are all in their own respective monorepos", and of what it holds, "Packs only"). The plugins built into the app stay in `lib/plugins`: Dart is compiled in and cannot be loaded while the app runs |
 | `docs-src` | Satellite-im/uplink-docs | The docs' pages and the book (Matt, 2026-12-08); built by `tool/build-docs.mjs` and `tool/build-book.mjs` here |
 
 ## Working on one
