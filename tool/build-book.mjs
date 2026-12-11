@@ -357,6 +357,20 @@ for (let i = 0; i < figHtml.length; i++) {
   const png = await el.screenshot({ omitBackground: true, type: 'png' });
   images.push(png);
 }
+// The drawn diagrams (```) as pictures too: a Kindle's page holds about 40 characters of a fixed-width face and the
+// diagrams run to 60-100, so as text their lines wrap and the boxes fall apart; drawn sharp, the page scales them to
+// its width and a tap zooms in. Black on white, so a reader's dark mode doesn't lose them.
+const codeAt = new Map();
+const codePage = await browser.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 3 });
+await codePage.setContent('<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff}pre{display:inline-block;margin:0;padding:12px 14px;font:13px/1.45 Menlo,"DejaVu Sans Mono",monospace;color:#111;background:#fff;white-space:pre}</style></head><body><pre id="d"></pre></body></html>');
+for (const c of chapters) {
+  for (const m of c.html.matchAll(/<pre class="code"><code>([\s\S]*?)<\/code><\/pre>/g)) {
+    if (codeAt.has(m[0])) continue;
+    await codePage.evaluate((h) => { document.getElementById('d').innerHTML = h; }, m[1]);
+    codeAt.set(m[0], images.length);
+    images.push(await (await codePage.$('#d')).screenshot({ type: 'png' }));
+  }
+}
 await browser.close();
 // Squeezed to a palette where pngquant is installed (the site serves the .epub from git): about a third the size.
 try {
@@ -387,7 +401,8 @@ docs.push({ id: 'cover', href: 'cover.xhtml', title: 'Cover', html: xhtml(TITLE,
 const contents = [];
 chapters.forEach((c, n) => {
   const href = `c${String(n).padStart(2, '0')}.xhtml`;
-  let body = c.html.replace(/@@FIG(\d+)@@/g, (_, i) => `<div class="figure"><img src="img/fig-${i}.png" alt="${xesc(capOf(+i).replace(/<[^>]+>/g, ''))}"/>${capOf(+i) ? `<p class="caption">${capOf(+i)}</p>` : ''}</div>`);
+  let body = c.html.replace(/<pre class="code"><code>[\s\S]*?<\/code><\/pre>/g, (b) => `<div class="figure diagram"><img src="img/fig-${codeAt.get(b)}.png" alt="A diagram"/></div>`)
+    .replace(/@@FIG(\d+)@@/g, (_, i) => `<div class="figure"><img src="img/fig-${i}.png" alt="${xesc(capOf(+i).replace(/<[^>]+>/g, ''))}"/>${capOf(+i) ? `<p class="caption">${capOf(+i)}</p>` : ''}</div>`);
   body = c.isPart
     ? `<div class="part"><p class="kicker">${esc(c.title.split(':')[0])}</p><h1>${esc(c.title.replace(/^Part [A-Za-z]+:\s*/, ''))}</h1>${body}</div>`
     : `<p class="kicker">${esc(c.part ?? 'Uplink')}</p><h1>${esc(c.title)}</h1>${body}`;
