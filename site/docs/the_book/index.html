@@ -1999,6 +1999,27 @@ body { font-size: var(--read-size); }
 /* The cover's way to the Kindle file and back to the docs. */
 .cover-links { margin-top: 1.4rem; font-size: .92em; color: var(--ink-2); }
 .cover-links a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+/* A block of code, a wire format or a small diagram (the technical book, "Uplink: Under the Hood"): kept as written,
+   scrolled sideways on a narrow screen rather than wrapped. */
+.chapter pre.code { margin: 1.1rem 0; padding: .85rem 1rem; overflow-x: auto; border-radius: var(--r-md); background: var(--paper-2); border: 1px solid var(--rule); font: 500 .8em/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink); tab-size: 2; }
+.chapter pre.code code { font: inherit; background: none; padding: 0; border: 0; }
+
+/* Cards (the technical book's asides), each kind its colour: a tip green, a key idea the ink, architecture blue,
+   why it's built this way violet; a careful one amber and a not-yet dashed, as the docs have them. */
+.page .note.tip { border-left-color: #2fbf86; background: color-mix(in srgb, #2fbf86 7%, var(--paper)); }
+.page .note.key { border-left: 3px solid var(--ink); background: color-mix(in srgb, var(--ink) 5%, var(--paper)); }
+.page .note.arch { border-left-color: var(--blue); background: color-mix(in srgb, var(--blue) 7%, var(--paper)); }
+.page .note.why { border-left-color: #a78bfa; background: color-mix(in srgb, #a78bfa 7%, var(--paper)); }
+
+/* Footnotes: a small number in the text, and the notes at the chapter's end. */
+.chapter sup.fn { font-size: .68em; line-height: 0; margin-left: .08em; }
+.chapter sup.fn a { text-decoration: none; font-weight: 700; color: var(--blue); padding: 0 .1em; }
+.chapter .footnotes { margin-top: 2.6rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: .86em; color: var(--ink-2); }
+.chapter .footnotes h2 { font-size: 1rem; margin: 0 0 .6rem; }
+.chapter .footnotes ol { padding-left: 1.4rem; }
+.chapter .footnotes li { margin: .35rem 0; line-height: 1.5; }
+.chapter .footnotes .fn-back { text-decoration: none; margin-left: .2rem; }
 </style>
 </head>
 <body>
@@ -2070,7 +2091,7 @@ body { font-size: var(--read-size); }
   <p class="meta">Written for Uplink 0.13.43 · 2026-12-10 · 33 chapters · about 6.7 hours</p>
   <div class="resume" id="resume" hidden><p>You were reading <b id="resume-title"></b>.</p><button type="button" class="go" id="resume-go">Pick up where you left off</button></div>
   <button type="button" class="go ghost" id="start">Start from the beginning</button>
-  <p class="cover-links"><a href="Uplink-The-Complete-Guide.epub" download>Download for Kindle (EPUB)</a> · <a href="/docs/">Back to the docs</a> · <a href="https://github.com/Satellite-im/uplink-docs/tree/main/book">Source on GitHub</a></p>
+  <p class="cover-links"><a href="Uplink-The-Complete-Guide.epub" download>Download for Kindle (EPUB)</a> · <a href="/docs/">Back to the docs</a> · <a href="https://github.com/UplinkMessenger/uplink-docs/tree/main/book">Source on GitHub</a></p>
 </section>
 <section class="chapter" id="foreword-00" data-title="Before you begin" data-words="1418" hidden>
 <div class="crumb"><span class="needle" aria-hidden="true"></span>Uplink</div>
@@ -2441,7 +2462,7 @@ body { font-size: var(--read-size); }
 <p><strong>Settings&#8239;›&#8239;Me&#8239;›&#8239;Account</strong> has two ways to leave.</p>
 <ul><li><strong>Sign out of this device.</strong> The device becomes someone new. Your friends and circles stay with your account and come back when you sign in again. On an iPhone or a computer without a phone, your conversations, spaces and choices stay on the device. On an Android phone your texts and conversations stay.</li><li><strong>Sign out and delete everything here.</strong> As above, but also deletes everything of your account from the device, signs out of your other networks there, and deletes its call recordings.</li></ul>
 <p>In a browser there is only <strong>Sign out of this browser</strong>, and it always deletes everything.</p>
-<aside class="note"><div><p><strong>Tip.</strong> A browser may keep deleted bytes among its own files for a while after Uplink deletes them. On a shared computer, use a private window, or clear the browser's data for the app afterwards.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> A browser may keep deleted bytes among its own files for a while after Uplink deletes them. On a shared computer, use a private window, or clear the browser's data for the app afterwards.</p></div></aside>
 <h2 id="locking-the-app-18">Locking the app</h2>
 <p>Your account is safe from strangers on the internet, but not from someone who picks up your unlocked phone. <strong>Settings&#8239;›&#8239;Security&#8239;›&#8239;Lock the app</strong> adds a PIN of 4 to 8 digits, with your fingerprint or face where the device has them, and locks Uplink after a time you choose. Part Seven describes it fully. The PIN guards the screen; it does not encrypt anything.</p>
 <h2 id="if-you-lose-a-device-19">If you lose a device</h2>
@@ -2759,7 +2780,7 @@ body { font-size: var(--read-size); }
 <h3 id="which-to-choose-4">Which to choose</h3>
 <div class="table"><table><thead><tr><th></th><th>Uplink is your texting app</th><th>Beside Google Messages</th></tr></thead><tbody><tr><td>RCS chats</td><td>No: RCS lives only inside Google Messages</td><td>Yes, through Google Messages</td></tr><tr><td>Who sends your texts</td><td>Uplink</td><td>Google Messages</td></tr><tr><td>Setup</td><td>Say yes once</td><td>A checklist of five steps</td></tr><tr><td>Apps that need to keep running</td><td>Uplink</td><td>Uplink and Google Messages</td></tr></tbody></table></div>
 <p>If most of the people you text are on Android and use RCS, staying beside Google Messages keeps their chats rich. If you mostly text iPhones, or you want one app and nothing else, let Uplink be your texting app.</p>
-<aside class="note"><div><p><strong>Tip.</strong> If you choose Uplink as your texting app but leave RCS switched on in Google Messages, people who use RCS will keep sending you chats there that Uplink never sees. Turn RCS off in Google Messages so they fall back to ordinary texts.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> If you choose Uplink as your texting app but leave RCS switched on in Google Messages, people who use RCS will keep sending you chats there that Uplink never sees. Turn RCS off in Google Messages so they fall back to ordinary texts.</p></div></aside>
 <h3 id="texts-are-off-until-you-want-them-5">Texts are off until you want them</h3>
 <p>The first time you open Uplink it doesn't ask about texts at all. It asks for a username and gets you talking. Texts stay off until you turn them on in Settings, from the Messages section, or by starting the RCS setup. A phone that can't send texts, such as a tablet without a SIM, simply never sees the question.</p>
 <p>On a computer, texts come from your phone. Pairing a computer with your phone (see the chapter on computers) brings your texts, picture messages and RCS conversations to the computer's list, and replies typed there go out through the phone. An iPhone has no texts in Uplink at all: outside the EU, Apple doesn't let apps send or read texts.</p>
@@ -3029,7 +3050,7 @@ body { font-size: var(--read-size); }
 </div></div></figure>
 </div><figcaption>A request waiting at the top of Contacts.</figcaption></figure>
 <p>Friends are listed in Contacts under <strong>On Uplink</strong>. Tap one to write to them. To end a friendship, open your chat's settings or their card and remove them. Either of you can do it, and it ends for both.</p>
-<aside class="note"><div><p><strong>Tip.</strong> Before you send requests, add your name and picture in <strong>Settings&#8239;›&#8239;Me&#8239;›&#8239;Profile</strong>, so people recognise you when your request arrives. A request from a username they don't know, with no picture, is easy to decline.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> Before you send requests, add your name and picture in <strong>Settings&#8239;›&#8239;Me&#8239;›&#8239;Profile</strong>, so people recognise you when your request arrives. A request from a username they don't know, with no picture, is easy to decline.</p></div></aside>
 <h3 id="your-add-me-link-2">Your add-me link</h3>
 <p>Typing a username isn't always convenient, so every account has an <strong>add-me link</strong> and the same link as a QR code, in <strong>Settings&#8239;›&#8239;Me</strong>. Send the link to someone, or let them scan the code with their phone, and it opens Uplink on your profile with a button to add you. It's the quickest way to become friends with someone sitting next to you.</p>
 <h3 id="friends-on-other-relays-3">Friends on other relays</h3>
@@ -3402,7 +3423,7 @@ body { font-size: var(--read-size); }
 <h3 id="an-invite-word-8">An invite word</h3>
 <p>Long links are hard to say out loud. In <strong>Circle settings&#8239;›&#8239;Invites</strong>, whoever may invite people can set an <strong>invite word</strong>, so the circle can be reached as satellite.im/c/bookclub. A word is 3 to 32 characters of letters, digits and hyphens.</p>
 <p>It works like a Discord server's vanity invite, and it is just as open: anyone who knows the word can join, exactly as anyone with the link can. The relay keeps the word only as a scrambled fingerprint, beside the circle's link sealed with a key made from the word itself. So the relay can hand the sealed link to anyone who asks with the right word, but can't read a list of words or circles. The web page at /c/ does the same unsealing in the browser.</p>
-<aside class="note"><div><p><strong>Tip.</strong> Pick an invite word for a public community, and a plain link for a private one. If a word you chose starts getting passed around more than you meant, change it, and the old word stops working.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> Pick an invite word for a public community, and a plain link for a private one. If a word you chose starts getting passed around more than you meant, change it, and the old word stops working.</p></div></aside>
 <h3 id="joining-9">Joining</h3>
 <p>From the other side, joining is always one press.</p>
 <ul><li><strong>From a friend's invite</strong>, a card shows in Messages. Press <strong>Join</strong>.</li><li><strong>From a link</strong>, press it and Uplink opens on the invite. Or copy it, then use <strong>New&#8239;›&#8239;Join a circle by link</strong>, paste, and press Join.</li><li><strong>From an invite word</strong>, type the satellite.im/c/ address into a browser, or paste it into Join a circle by link.</li><li><strong>Without the app yet</strong>, the link's page gets you the app, and the app opens the circle once you have picked a username.</li></ul>
@@ -3589,7 +3610,7 @@ body { font-size: var(--read-size); }
 <p>When you open a space, you see what was said while you were away. How far back?</p>
 <ul><li><strong>The relay keeps a space's recent history</strong> for 30 days, up to 5,000 messages or 32 MB, whichever comes first. It can't read any of it: these are the same sealed pieces it passed on at the time.</li><li><strong>A device coming back</strong> asks only for what it lacks since it was last there, so catching up is quick even in a busy space.</li><li><strong>Your device keeps its own copy</strong> of each space's history in a file of its own: up to 5,000 messages, and nothing older than 30 days beyond the newest 300. In a browser, which has less room, it keeps the newest 300.</li></ul>
 <p>Anything you write while disconnected is queued and sent as soon as the space is reachable again, and gaps in what you have are filled in as you catch up.</p>
-<aside class="note"><div><p><strong>Tip.</strong> A month is a long time for a chat, and a short one for a record. If something in a space must be kept, pin it, save it as a file in a Files space, or export the conversation (Part Two).</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> A month is a long time for a chat, and a short one for a record. If something in a space must be kept, pin it, save it as a file in a Files space, or export the conversation (Part Two).</p></div></aside>
 <h2 id="unread-read-and-snoozed-17">Unread, read and snoozed</h2>
 <p>A space with something unread has a dot or a count beside it in the sidebar, and the circle's face in the rail shows it too. <strong>Mark as read</strong> in the space's menu clears it; the circle's own menu clears all its spaces at once. What you read on one device is read on all of yours.</p>
 <p><strong>Snooze</strong> in a space's menu quiets it for a while: no notifications, and it stops pulling your attention, until the time you chose. You can also snooze a single message, which comes back with a notification, pinned at the top of its chat, when its time is up.</p>
@@ -3642,7 +3663,7 @@ body { font-size: var(--read-size); }
   </div></div>
 </div></div></figure>
 </div><figcaption>A role's permissions, each a switch.</figcaption></figure>
-<aside class="note"><div><p><strong>Tip.</strong> Keep the role list short. Most circles need at most three roles: something like Moderator (a colour and Manage spaces), Regular (a colour, nothing extra) and perhaps Guest (no Write in certain spaces). Permissions that only matter in one place are better handled with that space's own permissions, below.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> Keep the role list short. Most circles need at most three roles: something like Moderator (a colour and Manage spaces), Regular (a colour, nothing extra) and perhaps Guest (no Write in certain spaces). Permissions that only matter in one place are better handled with that space's own permissions, below.</p></div></aside>
 <h2 id="a-space-s-own-permissions-6">A space's own permissions</h2>
 <p>Each space can change the rules for itself. Open the space's settings, then <strong>Permissions</strong>. For each role, and for @everyone, each permission has three settings:</p>
 <ul><li><strong>Deny</strong>: not here, whatever the circle's roles say;</li><li><strong>As the circle says</strong>: leave it to the circle's roles, which is the default;</li><li><strong>Allow</strong>: yes here, even if the circle's roles say no.</li></ul>
@@ -3772,7 +3793,7 @@ body { font-size: var(--read-size); }
 <p>An older version of the app shows an open space on its own as an ordinary call, where everyone is heard at full volume, and an open space in a circle as a plain chat. Its people stand in the middle of everyone else's floor.</p>
 <h3 id="what-it-s-good-for-9">What it's good for</h3>
 <ul><li><strong>A community's weekly hangout</strong>, where forty people turn up and split into five conversations without anyone organising it.</li><li><strong>A party</strong>, with a Movie night group watching something together (Watch together works here too) and the rest chatting near the edges.</li><li><strong>Office hours</strong>, with a host in a group and people walking up one or two at a time.</li><li><strong>Game nights</strong>, one group per game, with people wandering between tables.</li></ul>
-<aside class="note"><div><p><strong>Tip.</strong> If an open space feels too quiet, it's usually because people are standing too far apart. Make a group in the middle and ask everyone to step in.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> If an open space feels too quiet, it's usually because people are standing too far apart. Make a group in the middle and ask everyone to step in.</p></div></aside>
 <p>Today, everyone on the floor is drawn as their profile picture, with the ripple round it while they talk. A character of your own to walk around as, dressed in what you wear from the shop, is planned.</p>
 <h2 id="sms-spaces-10">SMS spaces</h2>
 <p>Every group has someone who won't install another app. Maybe it's a parent, a neighbour, or the friend with an old phone. An <strong>SMS space</strong> lets them be part of a circle's chat anyway, through ordinary text messages.</p>
@@ -3895,7 +3916,7 @@ body { font-size: var(--read-size); }
 <p>Hidden files and folders (a dot first, <code>desktop.ini</code>, <code>Thumbs.db</code>), links (never followed), files changed in the last few seconds (probably still being written), files too big for the drive or its room, and names another system can't hold. The line under the folder's path says what was left out.</p>
 <p>For safety, the sync refuses your home folder itself or anything above it, the top of a disk, and the app's own folders. It never reads or writes outside the folder you chose.</p>
 <p>The folder you chose is this computer's alone; your other computers can sync different folders, or none. <strong>Stop syncing</strong> ends it and removes nothing.</p>
-<aside class="note"><div><p><strong>Tip.</strong> A synced Files space is a good way to share a working folder with a small team: the design files, the band's stems, the family photo archive. Everyone edits in their usual apps, and Uplink moves the changes.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> A synced Files space is a good way to share a working folder with a small team: the design files, the band's stems, the family photo archive. Everyone edits in their usual apps, and Uplink moves the changes.</p></div></aside>
 <h2 id="sharing-as-a-link-19">Sharing as a link</h2>
 <p>Sometimes the person who needs a file isn't in Uplink, and you'd rather not make them install anything. <strong>Share as a link</strong> turns a file or folder from a Files space into a link anyone can open in a browser, at satellite.im/d/.</p>
 <h3 id="making-a-link-20">Making a link</h3>
@@ -3987,7 +4008,7 @@ body { font-size: var(--read-size); }
 <p>The host can also <strong>End the blend</strong>, which takes every other circle out at once: "Turning it off takes every other circle out." A guest that has been taken out sees "Your circle is no longer in this blend", with <strong>Remove it from the list</strong> to tidy its sidebar.</p>
 <h3 id="what-blends-are-for-8">What blends are for</h3>
 <ul><li><strong>Two communities meeting</strong>: a tournament between clans, a joint book club meeting, a collaboration between two open-source projects.</li><li><strong>A company and its clients</strong>: one blended space per client project, where the client's circle sees that space and nothing else of yours.</li><li><strong>A network of local groups</strong>: up to eight chapters sharing one announcements or coordination space, each running its own circle.</li></ul>
-<aside class="note"><div><p><strong>Tip.</strong> Blend a single space, not your General. A dedicated space for the shared purpose keeps each circle's own chat its own, and makes it obvious to everyone where they're talking in front of strangers.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> Blend a single space, not your General. A dedicated space for the shared purpose keeps each circle's own chat its own, and makes it obvious to everyone where they're talking in front of strangers.</p></div></aside>
 <h2 id="claude-in-a-circle-9">Claude in a circle</h2>
 <p>Claude is an AI model made by Anthropic. A circle can bring Claude in as a participant: anyone allowed writes <strong>@Claude</strong> and a question in a space, and Claude answers in the chat, with the conversation so far as its context. It's useful for the questions a group asks itself: what did we decide about the venue, summarise the last hour, how do I fix this error, what's the capital of Burkina Faso.</p>
 <h3 id="why-it-works-the-way-it-does-10">Why it works the way it does</h3>
@@ -4169,7 +4190,7 @@ body { font-size: var(--read-size); }
 <p>On a Mac, with it off, Uplink does not use Apple's voice processing at all, so other apps keep their volume. One consequence is that with it off, a microphone or speaker chosen inside the call is not honoured; the call follows your macOS Sound settings instead. On Windows, the switch only keeps Uplink's own sounds up, because Windows lowers other apps by its own rule. The row <strong>Open Windows' sound settings</strong> takes you to the Communications tab, where <em>Do nothing</em> stops it.</p>
 <h3 id="bluetooth-headsets-on-a-mac-24">Bluetooth headsets on a Mac</h3>
 <p>Bluetooth headsets have a well-known problem: when their microphone is in use, they drop into a low-quality call mode, and everything sounds like a phone line. On a Mac, Uplink notices when that has happened (the speaker is a Bluetooth device running below 44.1 kHz, the call is using the system microphone, that microphone is the headset's, and the Mac has a built-in one). It says so in a line under the call's status, and offers one press to make the Mac's own microphone the system input, which restores the headset's full quality for listening. A cross dismisses the line for that headset. Uplink also lets go of a Bluetooth headset's microphone a few seconds after you mute, so the headset can return to full quality while you only listen. Windows cannot tell an app about this, so the line is not shown there.</p>
-<aside class="note"><div><p><strong>Tip.</strong> If a call sounds thin on a Mac with AirPods, press the line that appears under the call's status. If it does not appear, choose the MacBook's microphone in System Settings&#8239;›&#8239;Sound yourself; your AirPods will go back to high-quality sound.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> If a call sounds thin on a Mac with AirPods, press the line that appears under the call's status. If it does not appear, choose the MacBook's microphone in System Settings&#8239;›&#8239;Sound yourself; your AirPods will go back to high-quality sound.</p></div></aside>
 <h2 id="plugins-that-add-to-calls-25">Plugins that add to calls</h2>
 <p>Several plugins put more into a call: <strong>Record call</strong>, <strong>Scribe</strong>, <strong>Live captions</strong>, <strong>Watch together</strong>, <strong>Soundboard</strong>, <strong>Voice changer</strong>, <strong>Auto leveler</strong> and <strong>Spotify</strong>. They show in the call's menu, and Record call, Soundboard and Spotify put a button in the space's header as well. The next chapter goes through each of them.</p>
 </section>
@@ -4301,7 +4322,7 @@ body { font-size: var(--read-size); }
 <h3 id="what-is-and-is-not-kept-21">What is and is not kept</h3>
 <p>The music is never in a recording of the call, its captions or Scribe's words, though without headphones the DJ's microphone can pick it up under their voice. Nothing of the music is stored anywhere: it goes live from the DJ's computer to each person, encrypted as the call is. What is said about the queue, songs and who added them, travels in the call, sealed. The device that adds a song asks Spotify what it is called, and each device loads the covers from Spotify.</p>
 <p>Spotify's own terms are for personal use and do not allow rebroadcasting. This is built for a few friends in a private call, and the account of whoever plays carries that risk.</p>
-<aside class="note"><div><p><strong>Tip.</strong> If everyone hears the music twice, the DJ's microphone is hearing their speakers. The fix is always the same: headphones.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> If everyone hears the music twice, the DJ's microphone is hearing their speakers. The fix is always the same: headphones.</p></div></aside>
 </section>
 <section class="chapter part" id="part-23" data-title="Part Five: Plugins" hidden><div class="part-inner"><div class="crumb"><span class="needle" aria-hidden="true"></span>Part Five</div><h1>Plugins</h1><p>Much of what Uplink does is not built into its core but added as plugins: the tab that catches your sign-in codes, the filter that keeps spam out of sight, the recorder, the soundboard, the wallet. This part explains what a plugin is, goes through every one the app ships with, and then shows how you can write one of your own and put it in the Marketplace for others.</p></div></section>
 <section class="chapter" id="plugins-24" data-title="19. Plugins" data-words="4086" hidden>
@@ -4601,7 +4622,7 @@ body { font-size: var(--read-size); }
 <p><strong>Incoming.</strong> One: <code>{"in": "receipts", "do": ["markread"], "setting": "autoread"}</code>.</p>
 <p>Load it, open Try it, and type <em>Your bill is ready. Amount due: $45.20 by 3 Dec.</em> It answers that Bills tags the text <code>bill</code> with <em>$45.20</em>, puts it in the Bills tab with <em>$45.20</em> on the row, and offers Copy the amount. It also adds, on most phones: <em>In this app, Kinds of text&#8239;›&#8239;Payment reminders takes this text first.</em> That is built-in plugins sorting first, and it is the moment most first-time plugin writers learn about it. Switch off Payment reminders in Kinds of text's settings, and a real bill text now lands in your Bills tab, its row reading <em>$45.20 · A bill</em> under the sender's own name.</p>
 <p>From here, the path is the same for any plugin: change a phrase, save, press <strong>Reload</strong>, try again, run the samples, and when the dinner plan and the sign-in code come out untouched, submit it.</p>
-<aside class="note"><div><p><strong>Tip.</strong> The complete example files, Bills and Parcels, are on the docs site at satellite.im/docs/examples, and Developer mode can load them straight from there. Parcels shows the features Bills does not: words between words, tracking codes, a choice setting, a reply to send, a link, moving a conversation back to Messages, and silencing behind a switch.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> The complete example files, Bills and Parcels, are on the docs site at satellite.im/docs/examples, and Developer mode can load them straight from there. Parcels shows the features Bills does not: words between words, tracking codes, a choice setting, a reply to send, a link, moving a conversation back to Messages, and silencing behind a switch.</p></div></aside>
 </section>
 <section class="chapter part" id="part-26" data-title="Part Six: Your look and Stardust" hidden><div class="part-inner"><div class="crumb"><span class="needle" aria-hidden="true"></span>Part Six</div><h1>Your look and Stardust</h1><p>An app you open a hundred times a day ought to look the way you want it to. This part covers both sides of that. The first chapter is the app's own appearance: its two looks, light and dark, colours, the size of the words, a font made for reading, and the ways to go further with a look of your own or a stylesheet. The second is how you look to other people: Stardust, Uplink's own points, the badges beside some names, and the shop where Stardust buys the nameplates, borders, frames and effects that follow you through every circle you are in.</p></div></section>
 <section class="chapter" id="appearance-27" data-title="21. Appearance" data-words="2622" hidden>
@@ -4728,11 +4749,11 @@ body { font-size: var(--read-size); }
 <hr>
 <p>That is the app's own appearance. The next chapter is about how you appear: the Stardust you collect, the badges you may be given, and the pieces you wear.</p>
 </section>
-<section class="chapter" id="stardust-shop-28" data-title="22. Stardust, badges and the shop" data-words="3040" hidden>
+<section class="chapter" id="stardust-shop-28" data-title="22. Stardust, badges and the shop" data-words="3103" hidden>
 <div class="crumb"><span class="needle" aria-hidden="true"></span>Your look and Stardust</div>
 <h1>22. Stardust, badges and the shop</h1>
 <p class="meta">13 minute read · 11 sections</p>
-<details class="outline"><summary>In this chapter</summary><ol><li><a href="#what-stardust-is-1">What Stardust is</a></li><li><a href="#where-stardust-comes-from-3">Where Stardust comes from</a></li><li><a href="#sending-stardust-to-a-friend-8">Sending Stardust to a friend</a></li><li><a href="#badges-9">Badges</a></li><li><a href="#the-shop-10">The shop</a></li><li><a href="#the-kinds-of-piece-11">The kinds of piece</a></li><li><a href="#wearing-what-you-own-profile-look-14">Wearing what you own: Profile&#8239;›&#8239;Look</a></li><li><a href="#where-pieces-show-15">Where pieces show</a></li><li><a href="#bound-held-and-free-16">Bound, held and free</a></li><li><a href="#what-stardust-buys-besides-looks-17">What Stardust buys besides looks</a></li><li><a href="#questions-people-ask-18">Questions people ask</a></li></ol></details>
+<details class="outline"><summary>In this chapter</summary><ol><li><a href="#what-stardust-is-1">What Stardust is</a></li><li><a href="#where-stardust-comes-from-3">Where Stardust comes from</a></li><li><a href="#sending-stardust-to-a-friend-8">Sending Stardust to a friend</a></li><li><a href="#badges-9">Badges</a></li><li><a href="#the-shop-10">The shop</a></li><li><a href="#the-kinds-of-piece-11">The kinds of piece</a></li><li><a href="#wearing-what-you-own-profile-look-14">Wearing what you own: Profile&#8239;›&#8239;Look</a></li><li><a href="#where-pieces-show-15">Where pieces show</a></li><li><a href="#yours-coming-locked-and-held-16">Yours, coming, locked and held</a></li><li><a href="#what-stardust-buys-besides-looks-17">What Stardust buys besides looks</a></li><li><a href="#questions-people-ask-18">Questions people ask</a></li></ol></details>
 <p>Uplink has a small economy of its own. Its unit is <strong>Stardust</strong>: points you are given, earn and spend inside the app. Stardust buys the pieces people wear on their profiles and beside their names (nameplates, borders, frames, effects), and from 0.13.43 it can also buy extra VPN data and be moved out of the app as a token on a blockchain test network.</p>
 <p>This chapter covers where Stardust comes from, how to send it, what the badges beside some names mean, everything the shop sells and at what price, how the pieces you buy are worn, and the rules that decide which Stardust can and can't leave the app. The token, the wallet and the VPN have their own chapter in Part Eight. Here we stay inside the app.</p>
 <aside class="note"><div><p><strong>Note.</strong> Everything in this chapter is missing from the iPhone App Store build. Apple's rules on in-app currencies and digital goods don't allow points like these to be earned, gifted and spent this way without its own payment system. So that build has no Stardust count, no shop and no gifting. Pieces other people wear are still drawn on their profiles there.</p></div></aside>
@@ -4837,17 +4858,18 @@ body { font-size: var(--read-size); }
 <ul><li><strong>Nameplates</strong> are drawn behind your name in a circle's members list, over your messages in a space's chat, and on your profile card. In the members list a plate is scaled to the size of the name and never enlarged. Winged plates like Galaxy keep the full line.</li><li><strong>Name effects</strong> play on your name in chats, member lists and your card.</li><li><strong>Picture borders</strong> ring your picture beside your messages in a space's chat (all the time by default, or only while pointed at, as the Appearance switch sets; never on a phone), in calls, and on your card.</li><li><strong>Profile frames, banners and profile effects</strong> are on your profile card, which opens when someone presses your name or picture.</li></ul>
 <p>A circle remembers what each member last wore, so your plate and frame are still drawn for you in that circle after you have left a space or moved to another.</p>
 <p>Pieces are drawn once and reused, so a busy chat full of nameplates still scrolls smoothly.</p>
-<h2 id="bound-held-and-free-16">Bound, held and free</h2>
-<p>Since Stardust can now leave the app as a token (see the chapter on the wallet and the VPN), the relay keeps track of what kind of Stardust each part of your balance is. You see one number, but underneath it is split three ways:</p>
-<div class="table"><table><thead><tr><th>Kind</th><th>Where it comes from</th><th>What it can do</th></tr></thead><tbody><tr><td>Bound</td><td>the welcome gift, the team's gifts and bounties, invite rewards</td><td>spends anywhere in the app, can be sent to friends, never leaves as a token</td></tr><tr><td>Held</td><td>relay rewards, for their first 30 days</td><td>waits, and can be taken back if the earning turns out to be faked</td></tr><tr><td>Free</td><td>held Stardust after its 30 days, and deposits from the token</td><td>everything, including withdrawing as a token</td></tr></tbody></table></div>
-<p>When you spend in the app, bound Stardust is used first, then free, then held. That way the most restricted kind is used up first, and held Stardust stays where it is in case it has to be taken back. Stardust a friend sends you arrives in the same split it left them: bound stays bound.</p>
-<p>The reason for all this is fairness rather than bookkeeping. If welcome gifts could be withdrawn, someone could make a thousand accounts and walk off with a thousand gifts. Because gifts and invite rewards are bound, farming fresh accounts only ever produces Stardust that is worth something inside the app and nothing outside it.</p>
+<h2 id="yours-coming-locked-and-held-16">Yours, coming, locked and held</h2>
+<p>Since 0.13.52, Stardust is a token on Monad's test network, and the token is the only record of it: your Stardust is what your Uplink wallet holds (see the chapter on the wallet and the VPN). Your account's own wallet links itself, so there is nothing to set up. You see one number, with the rest of your Stardust shown beside it by where it stands:</p>
+<div class="table"><table><thead><tr><th>Kind</th><th>What it is</th><th>What it can do</th></tr></thead><tbody><tr><td>Yours</td><td>in your wallet</td><td>spends anywhere in the app, and can be sent to friends</td></tr><tr><td>Coming</td><td>earned, on its way to your wallet</td><td>arrives by itself, usually within a minute</td></tr><tr><td>Locked</td><td>the welcome gift and invite rewards until their time is up, or anything kept for you until a wallet is linked</td><td>shown with the days left, and becomes yours by itself</td></tr><tr><td>Held</td><td>relay rewards, for their first 30 days</td><td>waits, and can be taken back if the earning turns out to be faked</td></tr></tbody></table></div>
+<p>The welcome 1,000 unlocks once your account and your verified phone number are both 30 days old, and invite rewards once the friend you brought has verified a phone number never used on Uplink before.</p>
+<p>The reason for all this is fairness rather than bookkeeping. If a welcome gift were yours the moment you joined, someone could make a thousand accounts and collect a thousand gifts. Because a gift waits for a month-old account and phone, and an invite pays only for a phone number never seen before, farming fresh accounts produces nothing.</p>
+<p>Uplink pays every fee on Monad, so you never need MON for Stardust. Each purchase or send is one your wallet signs, for one amount and one purpose, and it is done in about a second.</p>
 <h2 id="what-stardust-buys-besides-looks-17">What Stardust buys besides looks</h2>
 <p>Two more uses arrived in 0.13.43:</p>
-<ul><li><strong>VPN data.</strong> Uplink's VPN gives 5 GB free each month. More can be bought in packs of 1, 5 or 20 GB at 200 Stardust a GB, at most 100 GB in any 30 days. The app always asks before spending.</li><li><strong>The token.</strong> Free Stardust can be withdrawn to your Uplink wallet as a token on Monad's test network, and deposited back.</li></ul>
+<ul><li><strong>VPN data.</strong> Uplink's VPN gives 5 GB free each month. More can be bought in packs of 1, 5 or 20 GB at 200 Stardust a GB, at most 100 GB in any 30 days. The app always asks before spending.</li><li><strong>The token.</strong> Your Stardust is a token in your Uplink wallet on Monad's test network, and anyone can see its mints, spends and sends on Monad's block explorer.</li></ul>
 <p>Both are covered in full in the chapter on the wallet, Stardust as a token and the VPN, in Part Eight.</p>
 <h2 id="questions-people-ask-18">Questions people ask</h2>
-<p><strong>Can I buy Stardust with money?</strong> Not in the app. Stardust comes from gifts, the welcome, running a relay, and (once you have withdrawn some) depositing tokens back. Buying VPN data with money is also switched off for now.</p>
+<p><strong>Can I buy Stardust with money?</strong> Not in the app. Stardust comes from gifts, the welcome, bringing friends and running a relay. Buying VPN data with money is also switched off for now.</p>
 <p><strong>What happens to a piece I bought if it leaves the shop?</strong> It stays yours. The sixty nameplates retired in December are the example: everyone who bought one can still wear it, and it is still drawn for everyone who sees them.</p>
 <p><strong>Do other people need to own a piece to see it on me?</strong> No. Anyone on a build that knows the piece sees it, whether or not they own it. Someone on an older build that doesn't know it yet simply sees your name without it.</p>
 <p><strong>Can I give a piece to a friend?</strong> Not directly. You can send them up to 100 Stardust at a time, and they can buy it themselves.</p>
@@ -4988,7 +5010,7 @@ body { font-size: var(--read-size); }
 <hr>
 <p>The seal is strong. The next chapter is about everything around it: what can still be learned from the outside, and the switches that put that in your hands.</p>
 </section>
-<section class="chapter" id="privacy-31" data-title="24. Privacy and staying in control" data-words="3459" hidden>
+<section class="chapter" id="privacy-31" data-title="24. Privacy and staying in control" data-words="3445" hidden>
 <div class="crumb"><span class="needle" aria-hidden="true"></span>Security and privacy</div>
 <h1>24. Privacy and staying in control</h1>
 <p class="meta">15 minute read · 12 sections</p>
@@ -5114,11 +5136,11 @@ body { font-size: var(--read-size); }
 </div></div></figure>
 </div><figcaption>Starting over: each step ticks off as friends, circles and files move to your new keys.</figcaption></figure>
 <h3 id="what-changes-23">What changes</h3>
-<ul><li><strong>Your friends</strong> get your move as a signed statement from the old you, naming the new you. Their app merges your old conversation into the new one. Friends on very old builds get no automatic request and need to add you again.</li><li><strong>Circles you own</strong> are handed to your new keys. In circles you are a member of, your membership moves across.</li><li><strong>Paired computers</strong> are forgotten; pair them again.</li><li><strong>My files</strong> are copied to your new keys. Files spaces outside circles aren't moved yet.</li><li><strong>The old secrets</strong> are deleted from this device last, once everything else is done.</li><li><strong>Stardust</strong> stays with you, but withdrawals are frozen for 72 hours after a move, in case the move was the thief's.</li></ul>
+<ul><li><strong>Your friends</strong> get your move as a signed statement from the old you, naming the new you. Their app merges your old conversation into the new one. Friends on very old builds get no automatic request and need to add you again.</li><li><strong>Circles you own</strong> are handed to your new keys. In circles you are a member of, your membership moves across.</li><li><strong>Paired computers</strong> are forgotten; pair them again.</li><li><strong>My files</strong> are copied to your new keys. Files spaces outside circles aren't moved yet.</li><li><strong>The old secrets</strong> are deleted from this device last, once everything else is done.</li><li><strong>Stardust</strong> stays with you, in your wallet.</li></ul>
 <h3 id="if-it-wasn-t-you-24">If it wasn't you</h3>
 <p>What if the thief starts over first, to lock you out? For 24 hours after a move, your other devices on the old keys show <strong>Your account moved to new keys</strong> in Settings&#8239;›&#8239;Me, with <strong>This wasn't me</strong>. Pressing it contests the move. The first valid move the relay sees normally wins, so if you think a device was copied, don't wait.</p>
 <p>Your friends can help too. A friend who compared safety numbers with you will see the new number and can check it with you by voice.</p>
-<aside class="note"><div><p><strong>Tip.</strong> Starting over heals the future, not the past. The old keys still open what was recorded under them, which forward secrecy already limits to the last few weeks. It is the same trade Signal and WhatsApp make when you re-register.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> Starting over heals the future, not the past. The old keys still open what was recorded under them, which forward secrecy already limits to the last few weeks. It is the same trade Signal and WhatsApp make when you re-register.</p></div></aside>
 <h2 id="keeping-up-to-date-25">Keeping up to date</h2>
 <p>Some protections only work if everyone's app understands them. So Uplink occasionally sets a minimum version. When a version is too old to keep working safely with Uplink's relays, it says <strong>Update Uplink to keep going</strong> and updates before you go on, rather than silently losing messages. Computers look for updates every hour.</p>
 <p>One such line has a date: from <strong>20 December 2026</strong>, a device on a build from before 22 November 2026, on an account that also has newer devices, stops being sent new messages the old way and must update to read them. That is the end of the last messages sealed without forward secrecy.</p>
@@ -5168,7 +5190,7 @@ body { font-size: var(--read-size); }
 <p>The app picks the relay for you, and keeps picking. About eight seconds after it starts, and every fifteen minutes after that, it measures how long each official relay takes to answer, its ping. If another relay is clearly nearer than the one in use, it moves. "Clearly" means a quarter nearer, and at least 25 milliseconds nearer: small differences are ignored, so the app doesn't flit back and forth between two relays that are about the same.</p>
 <p>It never moves in the middle of a call, because a call is a room on one relay and moving would drop it. And it never moves you off a relay you chose yourself.</p>
 <p>If you pick a relay by hand, automatic choosing turns off, on the assumption that you had a reason. To turn it back on, open Settings&#8239;›&#8239;Routes&#8239;›&#8239;Relay server and switch on <strong>Use the fastest relay</strong>.</p>
-<aside class="note"><div><p><strong>Tip.</strong> Travelling is where this shows. Fly from Europe to Asia, open the app, and within a quarter of an hour it will have moved to Singapore or Tokyo without your asking.</p></div></aside>
+<aside class="note tip"><div><p><strong>Tip.</strong> Travelling is where this shows. Fly from Europe to Asia, open the app, and within a quarter of an hour it will have moved to Singapore or Tokyo without your asking.</p></div></aside>
 <h3 id="the-relay-map-6">The relay map</h3>
 <p>Settings&#8239;›&#8239;Routes&#8239;›&#8239;Relay server shows the relays on a world map: every relay at its city, the links between them, each one's ping, and the one in use ringed. Press any relay on the map to move to it.</p>
 <p>The map is a real map, drawn from OpenStreetMap tiles that Uplink's own server serves, so looking at it tells no outside map company where you are. You can drag it, pinch or scroll to zoom, double-tap, or use its Zoom in, Zoom out and Whole map buttons.</p>
@@ -5435,11 +5457,11 @@ body { font-size: var(--read-size); }
 <h2 id="in-short-22">In short</h2>
 <ul><li>A circle relay lends your drive and connection to your circles: a month of history, more Files room, carrying when Uplink's relays are down, and nobody seeing anyone's address.</li><li>Set it up in Settings&#8239;›&#8239;Host Relay, or move it to Uplink Relay in a Mac's menu bar, or run the uplink_relay server program on a home server, which needs no open ports.</li><li>Choosing a circle sends an offer. The owner or an admin accepts it, and the grant lasts ninety days and renews itself.</li><li>Running your own relay in full means a server, a domain, TLS in front, and TURN for calls. It suits a group that moves together.</li><li>A relay's keeper can claim it and earn Stardust for keeping it up.</li></ul>
 </section>
-<section class="chapter" id="wallet-vpn-35" data-title="27. Wallet, Stardust tokens and the VPN" data-words="2339" hidden>
+<section class="chapter" id="wallet-vpn-35" data-title="27. Wallet, Stardust tokens and the VPN" data-words="2335" hidden>
 <div class="crumb"><span class="needle" aria-hidden="true"></span>The network</div>
 <h1>27. Wallet, Stardust tokens and the VPN</h1>
 <p class="meta">10 minute read · 5 sections</p>
-<details class="outline"><summary>In this chapter</summary><ol><li><a href="#the-wallet-plugin-1">The Wallet plugin</a></li><li><a href="#the-uplink-wallet-5">The Uplink wallet</a></li><li><a href="#stardust-as-a-token-10">Stardust as a token</a></li><li><a href="#the-vpn-14">The VPN</a></li><li><a href="#in-short-21">In short</a></li></ol></details>
+<details class="outline"><summary>In this chapter</summary><ol><li><a href="#the-wallet-plugin-1">The Wallet plugin</a></li><li><a href="#the-uplink-wallet-5">The Uplink wallet</a></li><li><a href="#stardust-as-a-token-10">Stardust as a token</a></li><li><a href="#the-vpn-15">The VPN</a></li><li><a href="#in-short-22">In short</a></li></ol></details>
 <p>Three features in Uplink touch money, or something close to it. The <strong>Wallet</strong> lets you send and request MON and USDC on Monad in a chat with a friend. The <strong>Uplink wallet</strong> is a wallet made from your own account that you don't have to install. And the <strong>VPN</strong> sends Uplink's connections out through a relay in another city, signed for by that wallet. Stardust, Uplink's points, runs through all three: it can buy VPN data, and it can be withdrawn from the app as a token into your wallet and deposited back.</p>
 <p>Some of this is new and some is still on a test network, and this chapter says plainly which.</p>
 <aside class="note"><div><p><strong>Note.</strong> None of this is investment advice, and the Stardust token is not money. As of version 0.13.43, the Uplink wallet and the Stardust token live only on Monad's <strong>test network</strong>, where coins have no value, and the token's contracts have not been audited. There is no main-network version yet.</p></div></aside>
@@ -5486,48 +5508,44 @@ body { font-size: var(--read-size); }
     <div class="m-row"><span class="m-ico" data-hue="amber"><svg class="i" aria-hidden="true"><use href="#sparkles"/></svg></span><span class="m-txt"><b>Stardust</b></span><span class="m-end"><span class="m-value">1,000</span></span></div>
   </div><p class="m-foot">Made from your recovery words. It never leaves this device, and anyone with your words has it.</p></div>
   <div class="m-section"><div class="m-card">
-    <div class="m-row tap"><span class="m-ico" data-hue="amber"><svg class="i" aria-hidden="true"><use href="#arrow-up"/></svg></span><span class="m-txt"><b>Withdraw Stardust from Uplink</b></span><span class="m-end"><svg class="i m-chev" aria-hidden="true"><use href="#chevron-right"/></svg></span></div>
-    <div class="m-row"><span class="m-ico" data-hue="amber"><svg class="i" aria-hidden="true"><use href="#arrow-down"/></svg></span><span class="m-txt"><b>Deposit Stardust into Uplink</b></span><span class="m-end"><svg class="i m-chev" aria-hidden="true"><use href="#chevron-right"/></svg></span></div>
     <div class="m-row"><span class="m-ico" data-hue="slate"><svg class="i" aria-hidden="true"><use href="#link-2"/></svg></span><span class="m-txt"><b>Connect another wallet</b></span><span class="m-end"><svg class="i m-chev" aria-hidden="true"><use href="#chevron-right"/></svg></span></div>
   </div></div>
 </div></div></figure>
-</div><figcaption>The Uplink wallet's page: its address, what it holds on the test network, and the Stardust moves.</figcaption></figure>
+</div><figcaption>The Uplink wallet's page: its address, and what it holds on the test network, Stardust included.</figcaption></figure>
 <p>The Uplink wallet's page shows its address and QR code, how much MON and Stardust it holds, the faucet hint, and a plain statement of how it works: the key is made from your recovery words, never leaves the device, and anyone with your words has it.</p>
 <p>Under <strong>Another wallet</strong> you can <strong>Connect another wallet</strong> over WalletConnect. A connected wallet takes over until you switch back with <strong>Use your Uplink wallet instead</strong>.</p>
 <h3 id="every-transfer-approved-by-you-9">Every transfer approved by you</h3>
 <p>Nothing leaves the Uplink wallet without your say. Every send works out its fee first and then shows an approval sheet: to whom, how much, and the fee. Only when you approve does it go. Contract calls, such as claiming Stardust, are worked out the same way and worded for what they do.</p>
 <h2 id="stardust-as-a-token-10">Stardust as a token</h2>
-<p>Stardust is Uplink's points, earned and spent in the app (chapter 22). Normally it lives on Uplink's relay as a number next to your account, like air miles. Since 0.13.43 you can also <strong>withdraw</strong> Stardust from the app as a token in your Uplink wallet, and <strong>deposit</strong> tokens back to spend in the app.</p>
-<p>Both are on the Uplink wallet's page: <strong>Withdraw Stardust from Uplink</strong> and <strong>Deposit Stardust into Uplink</strong>. They are not offered on an iPhone, because the App Store's rules don't allow an in-app currency to be cashed out.</p>
-<h3 id="withdrawing-11">Withdrawing</h3>
-<ol><li><strong>Link your wallet</strong>, once, by signing a short statement the relay gives you. This proves the wallet is yours.</li><li><strong>Ask for a voucher.</strong> The relay takes the Stardust off your balance and signs a voucher: a promise that this wallet may claim this much, until a deadline.</li><li><strong>The app checks the voucher</strong> before spending anything: that it is for the bridge the app knows, signed by the bridge's real signer, paying this wallet, for the whole amount, and still in time. A voucher that fails any of these is refused with the reason, before any MON is spent on a fee.</li><li><strong>Claim it</strong> on the bridge contract, which mints the tokens into your wallet. This is a transaction, so it costs a little test MON.</li></ol>
+<p>Stardust is Uplink's points, earned and spent in the app (chapter 22). Since 0.13.52 it is a token on Monad's test network, and the token is the only record of it: your Stardust is what your Uplink wallet holds. Before that, from 0.13.43, it was a number on Uplink's relay that could be withdrawn as a token and deposited back; Uplink's relays no longer work that way.</p>
+<h3 id="linking-11">Linking</h3>
+<p>Your Uplink wallet links itself to your account, on any device with your recovery words, by signing a short statement the relay gives it. One wallet is linked at a time. Until one is, anything you earn is kept for you and shown as <strong>locked</strong>, and the moment a wallet links it is sent there, once.</p>
+<h3 id="earning-12">Earning</h3>
+<p>When you earn Stardust, the relay writes it down and signs a <strong>voucher</strong>: a promise that your wallet may receive this much, before a deadline. The relay claims the voucher on the Stardust bridge itself and pays the fee, and the bridge mints the tokens into your wallet. You see it as <strong>coming</strong> until it lands, usually within a minute.</p>
+<h3 id="spending-and-sending-13">Spending and sending</h3>
+<ol><li><strong>You choose</strong> something in the shop, VPN data, or an amount to send a friend.</li><li><strong>The relay answers</strong> with exactly what it wants your wallet to sign: this amount, for this purpose, before this deadline.</li><li><strong>The app checks it</strong> before the key is used: that it is for the real Stardust token on Monad, from your own wallet, for exactly the amount you were shown. Anything else is refused and nothing is signed.</li><li><strong>Your wallet signs it</strong>, and the relay sends it to Monad and pays the fee. It is done once Monad has made it final, in about a second.</li></ol>
+<p>Nothing ever asks your wallet for general permission to move your Stardust: every signature covers one amount, one purpose, and works once.</p>
 <figure class="fig" id="fig-140"><div class="fig-art">
 <figure class="mock"><div class="m-screen"><div class="m-head"><span class="m-title">Approve</span></div><div class="m-body">
-  <div class="m-section"><div class="m-section-title">Claim Stardust</div><div class="m-card">
-    <div class="m-row"><span class="m-ico" data-hue="amber"><svg class="i" aria-hidden="true"><use href="#sparkles"/></svg></span><span class="m-txt"><b>Amount</b></span><span class="m-end"><span class="m-value">2,000 Stardust</span></span></div>
-    <div class="m-row"><span class="m-ico" data-hue="purple"><svg class="i" aria-hidden="true"><use href="#wallet"/></svg></span><span class="m-txt"><b>To</b></span><span class="m-end"><span class="m-value">Your Uplink wallet</span></span></div>
-    <div class="m-row"><span class="m-ico" data-hue="slate"><svg class="i" aria-hidden="true"><use href="#gauge"/></svg></span><span class="m-txt"><b>Fee</b></span><span class="m-end"><span class="m-value">0.002 MON</span></span></div>
-  </div><p class="m-foot">A small fee in test MON pays the network.</p></div>
-  <span class="m-btn primary tap"><span>Approve</span></span>
+  <div class="m-section"><div class="m-section-title">Buy with Stardust</div><div class="m-card">
+    <div class="m-row"><span class="m-ico" data-hue="amber"><svg class="i" aria-hidden="true"><use href="#sparkles"/></svg></span><span class="m-txt"><b>Amount</b></span><span class="m-end"><span class="m-value">2,500 Stardust</span></span></div>
+    <div class="m-row"><span class="m-ico" data-hue="purple"><svg class="i" aria-hidden="true"><use href="#store"/></svg></span><span class="m-txt"><b>For</b></span><span class="m-end"><span class="m-value">Galaxy nameplate</span></span></div>
+  </div><p class="m-foot">Uplink pays the network's fee.</p></div>
+  <span class="m-btn primary tap"><span>Buy</span></span>
   <span class="m-btn ghost"><span>Cancel</span></span>
 </div></div></figure>
-</div><figcaption>Every transfer from the Uplink wallet waits on an approval sheet showing to whom, how much and the fee.</figcaption></figure>
-<h3 id="depositing-12">Depositing</h3>
-<p>Deposit runs the other way. The app asks the relay for a one-time code, then calls the token's deposit function with it. The tokens are taken out of circulation, and the relay adds the same amount to your in-app balance.</p>
-<h3 id="the-rules-13">The rules</h3>
-<p>Because Stardust can be earned by doing things in the app, the rules for taking it out are strict, to stop anyone farming it with fake accounts:</p>
-<div class="table"><table><thead><tr><th>Rule</th><th>Default</th></tr></thead><tbody><tr><td>Least you can withdraw at once</td><td>1,000</td></tr><tr><td>Most in a day</td><td>10,000</td></tr><tr><td>Most in 30 days</td><td>50,000</td></tr><tr><td>Your account's age</td><td>At least 30 days</td></tr><tr><td>Your phone number</td><td>Verified on the account at least 30 days ago</td></tr><tr><td>After linking a wallet</td><td>Wait 7 days (changing wallet starts the week again)</td></tr><tr><td>After starting over with new keys</td><td>72-hour freeze</td></tr><tr><td>A voucher lasts</td><td>24 hours</td></tr></tbody></table></div>
-<p>And only <strong>free</strong> Stardust can be withdrawn:</p>
-<ul><li><strong>Bound</strong> Stardust, such as gifts, the welcome 1,000 and invite rewards, can be spent in the app but not withdrawn.</li><li><strong>Held</strong> Stardust, such as what a relay earns, becomes free thirty days after it was earned.</li></ul>
-<p>When a withdrawal isn't possible yet, the page says which of these is missing, in plain words, in every language the app speaks.</p>
-<aside class="note"><div><p><strong>Note.</strong> The token and its bridge are on Monad's test network, and their contracts have not been audited. There is no main-network token. Treat withdrawing as a way to try the flow, not to move value.</p></div></aside>
-<h2 id="the-vpn-14">The VPN</h2>
+</div><figcaption>Spending Stardust: your wallet signs this one purchase, and Uplink pays the fee.</figcaption></figure>
+<h3 id="where-it-can-be-seen-14">Where it can be seen</h3>
+<p>Your wallet's Stardust, and every mint, spend and send, are public on Monad's block explorer under your wallet's address: press Stardust on the wallet's page to see them. If another wallet is linked to your account instead, Stardust can't be spent from the Uplink wallet, and its page says so, with one press to link it back.</p>
+<p>On an iPhone your Stardust shows, but buying, VPN data and sending it are left out, under the App Store's rules on in-app currency.</p>
+<aside class="note"><div><p><strong>Note.</strong> The token and its bridge are on Monad's test network, and their contracts have not had an outside audit. There is no main-network token, and Stardust is worth nothing. A relay of your own that doesn't keep Stardust on Monad still counts it in the app, with the older withdraw and deposit on the wallet's page.</p></div></aside>
+<h2 id="the-vpn-15">The VPN</h2>
 <p>A VPN, or virtual private network, sends your internet traffic through a server elsewhere, so the sites you reach see that server's address and location instead of yours. Uplink's VPN, first released in 0.13.43, does this for <strong>Uplink's own connections</strong>, leaving through one of Uplink's twenty relays.</p>
-<h3 id="what-it-covers-and-what-it-doesn-t-15">What it covers, and what it doesn't</h3>
+<h3 id="what-it-covers-and-what-it-doesn-t-16">What it covers, and what it doesn't</h3>
 <p>This is the most important thing to understand about it: <strong>it carries only Uplink's connections</strong>. That means the relays, link previews and files. It does not carry your browser, your other apps, or anything else on the device. Those go out as they always do.</p>
 <p>The reason is how it is built. On Android, Mac, Windows and Linux, the tunnel runs inside Uplink's own network core. WireGuard, a modern VPN protocol, runs behind a small proxy that only Uplink talks to. There is no system VPN, so there is no system prompt asking you to allow one, and no administrator step.</p>
 <p>While the VPN is on, Direct is switched off (a direct link would go around it), updates still download straight, and if you also have Tor on, Tor goes first.</p>
-<h3 id="settings-vpn-16">Settings&#8239;›&#8239;VPN</h3>
+<h3 id="settings-vpn-17">Settings&#8239;›&#8239;VPN</h3>
 <p>The VPN has its own page, <strong>Settings&#8239;›&#8239;VPN</strong>, beside Security. From top to bottom:</p>
 <ul><li><strong>The switch and its state</strong>: Off, Connecting…, Sign in your wallet, or On · {city}.</li><li><strong>Exit relay</strong>: the relays to leave through, each written as "Leave through {city}" with its ping. A relay with no room says <strong>Full</strong>; one that doesn't answer says <strong>Not answering</strong>.</li><li><strong>This month</strong>: a ring showing the month's data used, when it <strong>starts again</strong>, and any data you bought ("{n} bought, {left} left").</li><li><strong>Buy more</strong> (below).</li><li><strong>Signed by</strong>: the wallet that signs your connections. By default this is the Uplink wallet, which signs by itself with no prompt. A connected WalletConnect wallet asks you each time.</li><li>A footnote on <strong>what the exit relay sees</strong>: how many bytes, never where they went.</li></ul>
 <figure class="fig" id="fig-141"><div class="fig-art">
@@ -5547,7 +5565,7 @@ body { font-size: var(--read-size); }
   </div></div>
 </div></div></figure>
 </div><figcaption>Settings › VPN: the switch, where you leave through, the month's data, and the wallet that signs.</figcaption></figure>
-<h3 id="what-it-costs-17">What it costs</h3>
+<h3 id="what-it-costs-18">What it costs</h3>
 <p>Every wallet gets <strong>5 GB free each month</strong>, at up to <strong>20 Mbit/s</strong>. That is plenty for messages, pictures and the occasional file; it isn't meant for streaming video.</p>
 <p>When you need more, <strong>Buy more</strong> offers packs of 1, 5 and 20 GB at <strong>200 Stardust a GB</strong>, and asks before spending. Bought data is used after the month's free data runs out, and carries over to later months. A wallet can buy at most 100 GB in any thirty days. Buying with money isn't offered yet.</p>
 <figure class="fig" id="fig-142"><div class="fig-art">
@@ -5558,17 +5576,17 @@ body { font-size: var(--read-size); }
   <span class="m-btn ghost"><span>Not now</span></span>
 </div></div></figure>
 </div><figcaption>More VPN data costs 200 Stardust a gigabyte, asked before anything is spent.</figcaption></figure>
-<h3 id="who-can-use-it-18">Who can use it</h3>
+<h3 id="who-can-use-it-19">Who can use it</h3>
 <ul><li><strong>Your account must be a week old.</strong></li><li><strong>One wallet per account.</strong></li><li><strong>Each connection is signed by the wallet</strong>, which is why the VPN lives beside the wallet in this chapter. A signed connection gets a <strong>lease</strong> of 24 hours. Within it, a dropped tunnel or a restart of the app reconnects without signing again. Turning the VPN off ends the lease.</li></ul>
 <p>Every minute the app checks how much has been used. The VPN turns itself off when the month's data runs out, or if the same wallet connects on another device. Each refusal, such as an account too new, a full relay or no data left, has its own message in the app.</p>
 <p>On the server side, each relay takes up to 100 people at once and a terabyte a month. It counts bytes only and keeps no record of where traffic went.</p>
-<h3 id="the-globe-in-the-title-bar-19">The globe in the title bar</h3>
+<h3 id="the-globe-in-the-title-bar-20">The globe in the title bar</h3>
 <p>On a Mac or a Windows PC, the title bar has a <strong>globe</strong> beside the privacy shield. Its colour shows the VPN's state, and while it is on it shows the flag of the country you appear in. Pressed, it opens a popunder with:</p>
 <ul><li>The switch.</li><li>A world map with your exit ringed, and "You appear in {city}" while on.</li><li>Every place you can leave through, with its flag, its ping, and <strong>Full</strong> where it has no room.</li><li>This month's data.</li><li>A link to VPN settings.</li></ul>
 <p>Linux has the settings page but not the title bar.</p>
-<h3 id="where-it-isn-t-yet-20">Where it isn't yet</h3>
+<h3 id="where-it-isn-t-yet-21">Where it isn't yet</h3>
 <ul><li><strong>iPhone</strong>: the page says "The VPN is coming soon on this device." An iPhone needs Apple's signed tunnel extension, which isn't switched on yet.</li><li><strong>The browser</strong>: not offered.</li></ul>
-<h2 id="in-short-21">In short</h2>
+<h2 id="in-short-22">In short</h2>
 <ul><li>The <strong>Wallet plugin</strong> connects a wallet you already have over WalletConnect and lets you send, request and share addresses in a friend's chat, with cards that only say "sent" once the chain agrees.</li><li>The <strong>Uplink wallet</strong> is made from your recovery words, is the same on every device, and holds MON and Stardust on Monad's test network. Every transfer waits for your approval.</li><li><strong>Stardust can be withdrawn</strong> as a token and deposited back, under strict rules, and only free Stardust. It is testnet only and unaudited.</li><li>The <strong>VPN</strong> carries only Uplink's own connections through a relay in another city: 5 GB a month free, more for Stardust, signed by your wallet, on Android, Mac, Windows and Linux.</li></ul>
 </section>
 <section class="chapter part" id="part-36" data-title="Part Nine: Computers and beyond" hidden><div class="part-inner"><div class="crumb"><span class="needle" aria-hidden="true"></span>Part Nine</div><h1>Computers and beyond</h1><p>Uplink began on an Android phone, and the phone is still where texts live. But most of the app runs just as well, and sometimes better, on a Mac, a Windows PC or a Linux computer, with or without a phone beside it, and a good deal of it runs in a browser. This last part covers the app on a computer, then lifts the lid for a short, non-technical tour of how the whole thing is built. The appendices that close the book are for looking things up: every setting in order, a glossary of the words this book uses, and what is built but not out yet.</p></div></section>
@@ -6066,7 +6084,7 @@ body { font-size: var(--read-size); }
 <div class="toast" id="toast" hidden></div>
 <script>// The reader: one chapter at a time, and your place kept in this browser (localStorage) so you pick up where you were.
 (function () {
-  var KEY = 'uplink-book-progress';
+  var KEY = "uplink-book-progress";
   var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
                 set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
   var state; try { state = JSON.parse(store.get(KEY)) || {}; } catch (e) { state = {}; }

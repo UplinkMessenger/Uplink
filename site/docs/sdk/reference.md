@@ -80,6 +80,8 @@ In Rust, `?` marks a call that answers a `Result`. In Go, those calls answer an 
 | The roster | `chat.roster` | `chat.roster()` | `chat.Roster()` | `chat.roster` |
 | Someone's role | `roster.roleOf(id)` | `roster.role_of(id)` | `roster.RoleOf(id)` | `roster.roleOf(id)` |
 | May they? | `roster.can(id, 'chat')` | `roster.can(id, Perm::Chat)` | `roster.Can(id, uplink.PermChat)` | `roster.can(id, Perm.chat)` |
+| What writing takes | `permToWrite(inThread)` | `Perm::to_write(in_thread)` | `uplink.PermToWrite(inThread)` | `Perm.toWrite(inThread: …)` |
+| A role of your own | `new Role({ id, name, rank, perms })` | `Role::new(id, name, rank, perms)` | `uplink.Role{ID, Name, Rank, Perms}` | `Role(id:, name:, rank:, perms:)` |
 | Give a role | `chat.setRole(id, 'moderator')` | `chat.set_role(id, "moderator")?` | `chat.SetRole(id, uplink.RoleModerator)` | `chat.setRole(id, 'moderator')` |
 | Name an admin | `chat.grantAdmin(id)` | `chat.grant_admin(id)?` | `chat.GrantAdmin(id)` | `chat.grantAdmin(id)` |
 | Ban, unban | `chat.ban(id), chat.unban(id)` | `chat.ban(id)?, chat.unban(id)?` | `chat.Ban(id), chat.Unban(id)` | `chat.ban(id), chat.unban(id)` |
