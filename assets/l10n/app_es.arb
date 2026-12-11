@@ -3200,5 +3200,6 @@
   "w1845d4a9": "Ver la transacción en {explorer}",
   "w5719fbdf": "Verlo en {explorer}",
   "w9dab87f6": "{name} pertenece a esta cuenta en Monad. Abre la transacción en {explorer}.",
-  "wa7fcd4f6": "{name} pertenece a esta cuenta en Monad. Ábrelo en {explorer}."
+  "wa7fcd4f6": "{name} pertenece a esta cuenta en Monad. Ábrelo en {explorer}.",
+  "w5b07824f": "Aquí puedes responder en hilos, no publicar."
 }

@@ -3200,5 +3200,6 @@
   "w1845d4a9": "Transaktion auf {explorer} ansehen",
   "w5719fbdf": "Auf {explorer} ansehen",
   "w9dab87f6": "{name} gehört auf Monad diesem Konto. Transaktion auf {explorer} öffnen.",
-  "wa7fcd4f6": "{name} gehört auf Monad diesem Konto. Auf {explorer} öffnen."
+  "wa7fcd4f6": "{name} gehört auf Monad diesem Konto. Auf {explorer} öffnen.",
+  "w5b07824f": "Du kannst hier in Threads antworten, aber nicht posten."
 }

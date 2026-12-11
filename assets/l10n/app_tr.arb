@@ -3200,5 +3200,6 @@
   "w1845d4a9": "İşlemi {explorer} üzerinde gör",
   "w5719fbdf": "{explorer} üzerinde gör",
   "w9dab87f6": "{name}, Monad'de bu hesaba ait. İşlemi {explorer} üzerinde aç.",
-  "wa7fcd4f6": "{name}, Monad'de bu hesaba ait. {explorer} üzerinde aç."
+  "wa7fcd4f6": "{name}, Monad'de bu hesaba ait. {explorer} üzerinde aç.",
+  "w5b07824f": "Burada akışlarda yanıt verebilirsiniz ama yeni mesaj yazamazsınız."
 }

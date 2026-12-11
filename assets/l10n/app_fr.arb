@@ -3200,5 +3200,6 @@
   "w1845d4a9": "Voir la transaction sur {explorer}",
   "w5719fbdf": "Le voir sur {explorer}",
   "w9dab87f6": "{name} appartient à ce compte sur Monad. Ouvrir la transaction sur {explorer}.",
-  "wa7fcd4f6": "{name} appartient à ce compte sur Monad. L'ouvrir sur {explorer}."
+  "wa7fcd4f6": "{name} appartient à ce compte sur Monad. L'ouvrir sur {explorer}.",
+  "w5b07824f": "Ici, vous pouvez répondre dans les fils, pas publier."
 }

@@ -3200,5 +3200,6 @@
   "w1845d4a9": "Bekijk de transactie op {explorer}",
   "w5719fbdf": "Bekijk het op {explorer}",
   "w9dab87f6": "{name} is op Monad van dit account. Open de transactie op {explorer}.",
-  "wa7fcd4f6": "{name} is op Monad van dit account. Open het op {explorer}."
+  "wa7fcd4f6": "{name} is op Monad van dit account. Open het op {explorer}.",
+  "w5b07824f": "Je kunt hier in draden antwoorden, niet posten."
 }

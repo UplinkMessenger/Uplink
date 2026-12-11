@@ -695,7 +695,17 @@ class HangoutRoom extends ChangeNotifier {
   /// Whether this device may write here at all: the roster's Send messages, and not put out. Files and stickers are
   /// part of writing (Matt, 2026-11-18): whoever may write may send them (in a circle its roles say more:
   /// lib/ui/space_chat_files.dart spaceMayAttach).
-  bool get mayWrite => can(Perm.chat) && putOut == null && !outOfBlend && (mayPost?.call(me) ?? true) && (mayPay?.call() ?? true);
+  bool get mayWrite => can(Perm.chat) && _mayAtAll;
+
+  /// Whether this device may comment here: write in a thread, under a post, as a feed's members do where only its
+  /// leaders post (Perm.comment, which Send messages covers).
+  bool get mayComment => can(Perm.comment) && _mayAtAll;
+
+  /// Whether this device may write in [thread], or in the chat itself where it is null.
+  bool mayWriteIn(String? thread) => thread == null ? mayWrite : mayComment;
+
+  /// Not put out, still in the blend, and let post and paid up where a circle says who may.
+  bool get _mayAtAll => putOut == null && !outOfBlend && (mayPost?.call(me) ?? true) && (mayPay?.call() ?? true);
 
   /// Whether [id] may post here (the roster aside): everyone but where [mayPost] says otherwise.
   bool _posts(String id) => mayPost?.call(id) ?? true;
@@ -711,7 +721,7 @@ class HangoutRoom extends ChangeNotifier {
     var words = text.trim();
     if (sticker != null && !HangoutMessage.stickerPattern.hasMatch(sticker)) return false;
     final extra = files.isNotEmpty || sticker != null;
-    if ((words.isEmpty && !extra) || !mayWrite) return false;
+    if ((words.isEmpty && !extra) || !mayWriteIn(thread)) return false;
     final most = extra ? HangoutMessage.mostWordsWith : 4000;
     if (words.length > most) words = words.substring(0, most);
     var m = fitted(HangoutMessage(
@@ -775,7 +785,8 @@ class HangoutRoom extends ChangeNotifier {
   /// Votes for [choices] (answers' indexes) in [poll]; none takes this person's vote back. False where it can't be.
   bool vote(HangoutMessage poll, List<int> choices) {
     final spec = poll.poll;
-    if (spec == null || !mayWrite) return false;
+    // Whoever may comment, a feed's members too, as a vote is heard (_heardVote).
+    if (spec == null || !mayComment) return false;
     final chosen = PollVote.valid(spec, choices);
     final v = PollVote(chosen, DateTime.now().millisecondsSinceEpoch);
     _takeVote(poll.id, me, v);
@@ -810,8 +821,8 @@ class HangoutRoom extends ChangeNotifier {
   final reactions = SpaceReactions();
 
   /// Whether this device may react here: whoever may be in the chat, in a read-only space too (only posting is held
-  /// back there); not someone put out.
-  bool get mayReact => putOut == null && roster.can(me, Perm.chat);
+  /// back there), and a feed's commenters; not someone put out.
+  bool get mayReact => putOut == null && roster.can(me, Perm.comment);
 
   /// [m]'s reactions as drawn, this person's (on any of their devices) marked.
   List<ReactionTally> reactionsOn(HangoutMessage m) => reactions.of(m.id, me, same: samePerson);
@@ -863,7 +874,7 @@ class HangoutRoom extends ChangeNotifier {
   /// the circle).
   void _takeReaction(String from, Map<String, dynamic> m) {
     final id = m['id'], e = m['e'], at = m['at'];
-    if (id is! String || e is! String || at is! int || roster.banned.contains(from) || (shut?.call(from) ?? false) || !roster.can(from, Perm.chat)) return;
+    if (id is! String || e is! String || at is! int || roster.banned.contains(from) || (shut?.call(from) ?? false) || !roster.can(from, Perm.comment)) return;
     if (reactions.take(id, from, e, on: m['on'] == true, at: at)) {
       _keepReactions();
       notifyListeners();
@@ -884,10 +895,10 @@ class HangoutRoom extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// One vote said by [from] ('vote'), taken where they may write here.
+  /// One vote said by [from] ('vote'), taken where they may write here, under a post at least.
   void _heardVote(String from, Map<String, dynamic> m) {
     final poll = m['p'], c = m['c'], at = m['at'];
-    if (poll is! String || c is! List || at is! int || !roster.can(from, Perm.chat)) return;
+    if (poll is! String || c is! List || at is! int || !roster.can(from, Perm.comment)) return;
     if (_takeVote(poll, from, PollVote([for (final x in c.take(PollSpec.most)) if (x is int) x], at))) {
       _keepVotes();
       notifyListeners();
@@ -902,7 +913,7 @@ class HangoutRoom extends ChangeNotifier {
       if (p.key is! String || p.value is! Map) continue;
       for (final v in (p.value as Map).entries) {
         final vote = PollVote.fromJson(v.value);
-        if (v.key is String && vote != null && roster.can(v.key as String, Perm.chat)) any = _takeVote(p.key as String, v.key as String, vote) || any;
+        if (v.key is String && vote != null && roster.can(v.key as String, Perm.comment)) any = _takeVote(p.key as String, v.key as String, vote) || any;
       }
     }
     if (any) {
@@ -986,7 +997,7 @@ class HangoutRoom extends ChangeNotifier {
   /// this device may not write here or nothing could be read. [voice]: the one file is a voice message. [thread]: the
   /// message whose thread it goes in ([sendWith]).
   OutgoingMessage? sendFiles(List<({String path, bool owned})> picked, ChatUploads uploads, {String text = '', bool voice = false, List<Mention> mentions = const [], SpaceReply? reply, String? thread}) {
-    if (!mayWrite) return null;
+    if (!mayWriteIn(thread)) return null;
     final files = <OutgoingFile>[];
     for (final p in picked.take(HangoutMessage.mostFiles)) {
       int size;
@@ -1067,7 +1078,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Whether this device may edit [m]: its writer's, on any of their devices (one identity on every device), and only
   /// words, never a poll, a sticker or a plugin's note. Nobody else, whatever their role.
-  bool canEdit(HangoutMessage m) => m.editable && samePerson(m.from, me) && mayWrite;
+  bool canEdit(HangoutMessage m) => m.editable && samePerson(m.from, me) && mayWriteIn(m.thread);
 
   /// [m]'s words made [text] (with who its "@Name"s in it mean), on every device in the room and kept for whoever is
   /// away; false where this device may not, or nothing changed.
@@ -1316,7 +1327,10 @@ class HangoutRoom extends ChangeNotifier {
   Future<bool> saveRole(Role role) async {
     if (!canManage) return false;
     // Only what a space of this kind has: a voice or texting space's roles never name a Files permission (Perm.files).
-    final fixed = role.id == Role.admin ? role.copyWith(perms: Perm.of(channel.kind), rank: 30) : role.copyWith(perms: role.perms.intersection(Perm.of(channel.kind)), rank: role.rank.clamp(1, 29));
+    // Comment left out where Send messages covers it (Perm.tidy), as the roles a space starts with have it.
+    final fixed = role.id == Role.admin
+        ? role.copyWith(perms: Perm.tidy(Perm.of(channel.kind)), rank: 30)
+        : role.copyWith(perms: Perm.tidy(role.perms.intersection(Perm.of(channel.kind))), rank: role.rank.clamp(1, 29));
     final roles = [for (final r in roster.ranked) r.id == role.id ? fixed : r];
     if (!roles.any((r) => r.id == role.id)) roles.add(fixed);
     return _publish(roster.next(roles: roles));
@@ -1741,7 +1755,8 @@ class HangoutRoom extends ChangeNotifier {
         // Their words are here: they are not typing them any more.
         if (from != me) Typing.instance.heard(typingChat, from, on: false);
         final msg = HangoutMessage.fromJson(m, from);
-        if (msg != null && roster.can(from, Perm.chat) && _posts(from)) {
+        // A message in a thread takes Comment, which a feed's members have, and one in the chat Send messages.
+        if (msg != null && roster.can(from, Perm.toWrite(msg.thread)) && _posts(from)) {
           if (msg.circle != null) blendTags[from] = msg.circle!;
           final check = pays;
           if (check == null) {
@@ -1763,7 +1778,7 @@ class HangoutRoom extends ChangeNotifier {
       case 'react':
         _takeReaction(from, m);
       case 'reacts':
-        if (reactions.takeAll(m['r'], may: (id) => roster.can(id, Perm.chat) && !roster.banned.contains(id) && !(shut?.call(id) ?? false))) {
+        if (reactions.takeAll(m['r'], may: (id) => roster.can(id, Perm.comment) && !roster.banned.contains(id) && !(shut?.call(id) ?? false))) {
           _keepReactions();
           notifyListeners();
         }

@@ -3200,5 +3200,6 @@
   "w1845d4a9": "在 {explorer} 上查看交易",
   "w5719fbdf": "在 {explorer} 上查看",
   "w9dab87f6": "在 Monad 上，{name} 属于这个账户。在 {explorer} 上打开交易。",
-  "wa7fcd4f6": "在 Monad 上，{name} 属于这个账户。在 {explorer} 上打开。"
+  "wa7fcd4f6": "在 Monad 上，{name} 属于这个账户。在 {explorer} 上打开。",
+  "w5b07824f": "你可以在这里的话题中回复，但不能发帖。"
 }

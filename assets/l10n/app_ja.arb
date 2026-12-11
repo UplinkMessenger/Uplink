@@ -3200,5 +3200,6 @@
   "w1845d4a9": "{explorer}で取引を見る",
   "w5719fbdf": "{explorer}で見る",
   "w9dab87f6": "{name} は Monad 上でこのアカウントのものです。{explorer}で取引を開きます。",
-  "wa7fcd4f6": "{name} は Monad 上でこのアカウントのものです。{explorer}で開きます。"
+  "wa7fcd4f6": "{name} は Monad 上でこのアカウントのものです。{explorer}で開きます。",
+  "w5b07824f": "ここではスレッドで返信できますが、投稿はできません。"
 }

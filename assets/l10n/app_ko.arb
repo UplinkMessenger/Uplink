@@ -3200,5 +3200,6 @@
   "w1845d4a9": "{explorer}에서 거래 보기",
   "w5719fbdf": "{explorer}에서 보기",
   "w9dab87f6": "{name}은(는) Monad에서 이 계정의 것이에요. {explorer}에서 거래를 열어요.",
-  "wa7fcd4f6": "{name}은(는) Monad에서 이 계정의 것이에요. {explorer}에서 열어요."
+  "wa7fcd4f6": "{name}은(는) Monad에서 이 계정의 것이에요. {explorer}에서 열어요.",
+  "w5b07824f": "여기서는 스레드에서 답장할 수 있지만 글을 올릴 수는 없어요."
 }

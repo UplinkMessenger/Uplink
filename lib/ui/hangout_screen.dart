@@ -2579,17 +2579,29 @@ class _RoleScreenState extends State<RoleScreen> {
                 children: [
                   // A Files space's permissions only in a Files space (Perm.files).
                   for (final p in Perm.values.where(Perm.of(room.channel.kind).contains))
-                    SettingRow(
-                      label: p.label,
-                      hint: Text(p.hint),
-                      disabled: !edit,
-                      control: GlacierSwitch(
-                        checked: admin || role.perms.contains(p),
+                    // Comment is on, and fixed, where Send messages is: it covers commenting (Roster.can). In
+                    // English, as the permissions' own words are.
+                    if (p == Perm.comment && role.perms.contains(Perm.chat))
+                      SettingRow(
+                        key: const ValueKey('role-perm-comment'),
+                        label: p.label,
+                        hint: const Text('Covered by Send messages'),
+                        disabled: true,
+                        control: GlacierSwitch(checked: true, disabled: true, ariaLabel: p.label),
+                      )
+                    else
+                      SettingRow(
+                        key: ValueKey('role-perm-${p.name}'),
+                        label: p.label,
+                        hint: Text(p.hint),
                         disabled: !edit,
-                        ariaLabel: p.label,
-                        onCheckedChange: (on) => room.saveRole(role.copyWith(perms: on ? {...role.perms, p} : ({...role.perms}..remove(p)))),
+                        control: GlacierSwitch(
+                          checked: admin || role.perms.contains(p),
+                          disabled: !edit,
+                          ariaLabel: p.label,
+                          onCheckedChange: (on) => room.saveRole(role.copyWith(perms: on ? {...role.perms, p} : ({...role.perms}..remove(p)))),
+                        ),
                       ),
-                    ),
                 ],
               ),
               if (edit && !builtIn && role.id != room.roster.newcomer)
@@ -3051,7 +3063,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     });
     if (widget.write) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && spaceMayWrite(widget.room, circles: widget.circles)) _focus.requestFocus();
+        if (mounted && spaceMayWrite(widget.room, circles: widget.circles, thread: widget.thread)) _focus.requestFocus();
       });
     }
   }
@@ -3100,7 +3112,7 @@ class SpaceComposerState extends State<SpaceComposer> {
   int? _recording;
 
   ChatUploads get _uploads => widget.uploads ?? FilesStore.instance;
-  bool get _mayAttach => spaceMayAttach(widget.room, circles: widget.circles);
+  bool get _mayAttach => spaceMayAttach(widget.room, circles: widget.circles, thread: widget.thread);
 
   /// The message whose words are in the box to be changed, or null (Matt, 2026-11-20: "I'd like to be able to edit
   /// messages sent in circles from any computer or phone connected to the account that sent it").
@@ -3111,7 +3123,7 @@ class SpaceComposerState extends State<SpaceComposer> {
 
   /// Makes the next message an answer to [m], in place of any edit under way, and puts the cursor in the box.
   void _startReply(HangoutMessage m) {
-    if (!widget.room.mayWrite) return;
+    if (!widget.room.mayWriteIn(widget.thread)) return;
     setState(() {
       _replying = SpaceReply.of(m);
       _editing = null;
@@ -3400,11 +3412,16 @@ class SpaceComposerState extends State<SpaceComposer> {
         if (room.outOfBlend) return BlendOutFoot(channel: room.channel, circles: widget.circles);
         // The space's own roles, and in a circle its roles too (lib/circles: CirclePerm.write; spaceMayWrite).
         final readOnly = circles.isReadOnly(room.channel);
-        if (!spaceMayWrite(room, circles: widget.circles)) {
+        if (!spaceMayWrite(room, circles: widget.circles, thread: widget.thread)) {
           final circle = circles.circleOf(room.channel);
-          return readOnly
-              ? ReadOnlyFoot(space: room.channel, system: circle != null && circle.manifest.systemSpace == room.channel.seed)
-              : Text('Your role can\'t send messages here.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')));
+          if (readOnly) return ReadOnlyFoot(space: room.channel, system: circle != null && circle.manifest.systemSpace == room.channel.seed);
+          final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'));
+          // A feed's member: they comment, in a post's thread, and only its leaders post (Perm.comment; the SDK's
+          // <uplink-chat> says it the same way).
+          if (widget.thread == null && room.mayComment && circles.allows(room.channel, CirclePerm.write)) {
+            return Tr('You can reply in threads here, not post.', key: const ValueKey('space-comment-only'), textAlign: TextAlign.center, style: style);
+          }
+          return Text('Your role can\'t send messages here.', textAlign: TextAlign.center, style: style);
         }
         if (_recording != null) return VoiceRecorder(limit: _recording!, onDiscard: _discardVoice, onSend: _sendVoice, note: VoiceChanger.instance.note, carrier: false);
         // The same buttons in the same places as every other conversation (lib/ui/composer_box.dart): files,
