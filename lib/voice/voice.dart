@@ -73,7 +73,7 @@ enum SpaceKind {
 /// from the source, and no browser or phone engine sends uncompressed sound or picture.
 @immutable
 class VoiceChannel {
-  const VoiceChannel({required this.seed, required this.name, this.group, this.mine = false, this.owner = '', this.discord, this.kind = SpaceKind.voice, this.circle, this.blend = false, this.adminsOnlyBy});
+  const VoiceChannel({required this.seed, required this.name, this.group, this.mine = false, this.owner = '', this.kind = SpaceKind.voice, this.circle, this.blend = false, this.adminsOnlyBy});
 
   /// 32 bytes in hex: everything else comes from it.
   final String seed;
@@ -84,10 +84,6 @@ class VoiceChannel {
 
   /// Made on this phone.
   final bool mine;
-
-  /// Bridged to a Discord voice channel (lib/voice/discord.dart, messaging/discord/): `<guild>/<channel>`. The bridge
-  /// is a member of the space and carries its sound and chat to and from Discord, so it is not end-to-end encrypted.
-  final String? discord;
 
   /// The public key (33 bytes in hex) of the install that made it: the hangout's owner, who decides its roles
   /// (lib/voice/roles.dart). Empty for a group's channel and for hangouts made before roles.
@@ -157,10 +153,10 @@ class VoiceChannel {
   bool get hangout => group == null;
 
   VoiceChannel copyWith({bool? mine, String? name, SpaceKind? kind}) =>
-      VoiceChannel(seed: seed, name: name ?? this.name, group: group, mine: mine ?? this.mine, owner: owner, discord: discord, kind: kind ?? this.kind, circle: circle, blend: blend, adminsOnlyBy: adminsOnlyBy);
+      VoiceChannel(seed: seed, name: name ?? this.name, group: group, mine: mine ?? this.mine, owner: owner, kind: kind ?? this.kind, circle: circle, blend: blend, adminsOnlyBy: adminsOnlyBy);
 
-  /// As kept and shared: the seed, the name, and `m`, `o` and `k` only where they aren't the usual. The group, the
-  /// Discord bridge and the circle are not carried.
+  /// As kept and shared: the seed, the name, and `m`, `o` and `k` only where they aren't the usual. The group and the
+  /// circle are not carried.
   Map<String, Object> toJson() => {'s': seed, 'n': name, if (mine) 'm': 1, if (owner.isNotEmpty) 'o': owner, if (kind != SpaceKind.voice) 'k': kind.wire};
 
   /// A link anyone can open in a browser to hop in, as a guest or signed up (site/join; Matt, 2026-11-14: "Make the
@@ -438,20 +434,6 @@ abstract class VoiceMedia {
 /// being started, the call's own room being joined on the relay server, and in.
 enum JoinStep { room, microphone, relay, done }
 
-/// Someone in a Discord voice channel a space is bridged to, as the bridge says (voice room message 'dc').
-@immutable
-class DiscordPerson {
-  const DiscordPerson({required this.id, required this.name, this.speaking = false, this.muted = false, this.deafened = false, this.bot = false});
-  final String id;
-  final String name;
-  final bool speaking, muted, deafened, bot;
-
-  static DiscordPerson? fromJson(Object? j) {
-    if (j is! Map || j['id'] is! String || j['name'] is! String) return null;
-    return DiscordPerson(id: j['id'] as String, name: j['name'] as String, speaking: j['speaking'] == true, muted: j['muted'] == true, deafened: j['deafened'] == true, bot: j['bot'] == true);
-  }
-}
-
 /// Someone in the call, as they said they are.
 @immutable
 class VoiceMember {
@@ -463,7 +445,7 @@ class VoiceMember {
   final bool hand;
 
   /// Their app shows that a call is being recorded and asks before their voice is in it ('rs' in their 'me'). One that
-  /// doesn't (an older build, the browser page, the Discord bridge) is never recorded: it can't have agreed.
+  /// doesn't (an older build, the browser page) is never recorded: it can't have agreed.
   final bool notices;
 
   /// The recording they are making of this call, by its id; null while they make none ('r').
@@ -622,14 +604,6 @@ class VoiceSession extends ChangeNotifier {
   final String name;
 
   final Map<String, VoiceMember> members = {};
-
-  /// Where the space is bridged to Discord: everyone in the Discord voice channel, as the bridge last said ('dc'), and
-  /// the bridge's own id (a member, not shown as a person).
-  List<DiscordPerson> discordPeople = const [];
-  String? bridgeId;
-
-  /// The Discord people's talking as levels (`dc:<id>`), for their faces to ripple as everyone's do.
-  final ValueNotifier<Map<String, double>> discordLevels = ValueNotifier(const {});
 
   /// Who is not answered at all (a hangout's banned: lib/voice/hangout.dart).
   bool Function(String id)? refuse;
@@ -1432,13 +1406,6 @@ class VoiceSession extends ChangeNotifier {
   Future<void> _act(String from, Map<String, dynamic> m) async {
     if (!joined || _moving) return;
     switch (m['t']) {
-      case 'dc':
-        // The bridge to Discord saying who is in the Discord voice channel, and who is talking there.
-        bridgeId = from;
-        discordPeople = [for (final p in (m['people'] as List? ?? const [])) ?DiscordPerson.fromJson(p)];
-        // The bridge says only who is talking, not how loudly: a talker's level is a fixed half.
-        discordLevels.value = {for (final p in discordPeople) 'dc:${p.id}': p.speaking && !p.muted ? 0.5 : 0.0};
-        notifyListeners();
       case 'me':
         final had = members[from] ?? VoiceMember(from);
         // Someone else starting or stopping sharing their screen.

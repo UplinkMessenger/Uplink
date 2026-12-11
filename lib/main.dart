@@ -54,7 +54,6 @@ import 'plugins/plugin.dart' show MessageFacts;
 import 'plugins/plugin_sync.dart' show PluginSync;
 import 'voice/channels.dart';
 import 'voice/mention_alerts.dart';
-import 'voice/discord.dart';
 import 'voice/space_groups.dart';
 import 'snooze.dart';
 import 'sounds.dart';
@@ -511,9 +510,8 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       // shared in from other apps are offered to a Files space (lib/ui/files_space/share_in.dart).
       unawaited(FilesStore.instance.start());
       FilesShareIn.attach(_navigator);
-      // Spaces' groups, and Discord servers linked into Spaces (lib/voice/space_groups.dart, lib/voice/discord.dart).
+      // Spaces' groups (lib/voice/space_groups.dart).
       SpaceGroups.instance.start(app);
-      DiscordServers.instance.start(app);
       // Telegram's and Bluesky's chats (lib/inbox), each started where it was signed in before, and their Settings.
       addInboxSettings();
       // Settings › Claude, while the Claude plugin is on (lib/ui/claude_settings.dart).

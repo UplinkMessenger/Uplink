@@ -16,9 +16,6 @@
 [submodule "extension"]
 	path = extension
 	url = https://github.com/Satellite-im/uplink-keys-extension.git
-[submodule "discord"]
-	path = discord
-	url = https://github.com/Satellite-im/uplink-discord-bridge.git
 [submodule "packages/uplink_icons"]
 	path = packages/uplink_icons
 	url = https://github.com/Satellite-im/uplink-icons.git
