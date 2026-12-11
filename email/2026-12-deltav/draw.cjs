@@ -1,7 +1,8 @@
-// Draws the picture for the post that Uplink is listed on DeltaV by Monad (deltav-x.png, 1600×900, X's 16:9), in the
-// look of the Built on Monad picture (../2026-12-monad/draw.cjs): deep space, Saira italic, Uplink's logo, Monad's own
-// full logo, and the app's icon kit for what Uplink is. No generated artwork. DeltaV has no logo here, so its name is
-// set as words, not drawn as a mark.
+// Draws the picture for the post that Uplink is listed on DeltaV by Monad (deltav-x.png, 1600×900, X's 16:9). Its own
+// look, apart from the Built on Monad picture's tiles (Matt, 2026-12-11: "it's too similar to the last picture"): the
+// site's hero (site/art/space/hero.webp, the dish beaming up from the mountain) across the whole picture, the words on
+// the dark sky to the left, what Uplink is as a row of pills, and the listing's address as a button. DeltaV's logo
+// (deltav-logo.png, from Matt) is used as given, black and purple, on a white plate of its own.
 //
 // Monad's logo is the one kept beside the Monad picture (../2026-12-monad/monad-logo.svg), used as given. Run from the
 // repository's top:
@@ -24,13 +25,13 @@ const ic = (name) => {
 const monad = fs.readFileSync(path.join(__dirname, '../2026-12-monad/monad-logo.svg'), 'utf8');
 
 // What Uplink is, as the post says it (post.txt).
-const TILES = [
-  ['message-circle', 'Private text', 'Chats, groups and circles, sealed on your device.'],
-  ['video', 'Voice and video', 'Calls, screens and recordings, sealed end to end.'],
-  ['code', 'Fully open source', 'Every part public on GitHub, for anyone to read.'],
-  ['sparkles', 'Stardust', 'Our token, earned in the app, living on Monad.'],
-  ['badge-check', 'Usernames', 'Each one a record on Monad that anyone can check.'],
-  ['rocket', 'Lots landing soon', 'Follow along: more is on its way.'],
+const PILLS = [
+  ['message-circle', 'Private text'],
+  ['video', 'Voice and video'],
+  ['lock', 'Sealed end to end'],
+  ['code', 'Fully open source'],
+  ['sparkles', 'Stardust on Monad'],
+  ['badge-check', 'Usernames on Monad'],
 ];
 
 const html = `<!doctype html><meta charset="utf-8">
@@ -39,50 +40,47 @@ const html = `<!doctype html><meta charset="utf-8">
   @font-face { font-family: Inter; src: url(${f('site/fonts/InterVariable-latin.ttf')}); font-weight: 100 900; }
   * { box-sizing: border-box; margin: 0; }
   body { width: 1600px; height: 900px; overflow: hidden; background: #040406; color: #fff; font-family: Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-  #card { position: relative; width: 1600px; height: 900px; overflow: hidden; background-color: #040406;
-    background-image:
-      radial-gradient(1.6px 1.6px at 23px 41px, #fff 45%, transparent 55%),
-      radial-gradient(1.2px 1.2px at 140px 120px, rgba(255,255,255,.8) 45%, transparent 55%),
-      radial-gradient(1.4px 1.4px at 230px 60px, rgba(255,255,255,.6) 45%, transparent 55%),
-      radial-gradient(1.2px 1.2px at 80px 250px, rgba(255,255,255,.5) 45%, transparent 55%),
-      radial-gradient(1.8px 1.8px at 301px 203px, #fff 45%, transparent 55%),
-      radial-gradient(1.2px 1.2px at 190px 290px, rgba(255,255,255,.45) 45%, transparent 55%),
-      radial-gradient(1.2px 1.2px at 265px 140px, rgba(255,255,255,.6) 45%, transparent 55%);
-    background-size: 320px 320px; }
+  #card { position: relative; width: 1600px; height: 900px; overflow: hidden; background: #040406 url(${f('site/art/space/hero.webp')}) 62% 50% / cover no-repeat; }
   #card::before { content: ""; position: absolute; inset: 0;
-    background: radial-gradient(48% 60% at 88% 18%, rgba(110,84,255,.30), transparent 70%), radial-gradient(60% 50% at 10% 100%, rgba(110,84,255,.14), transparent 70%); }
+    background:
+      linear-gradient(90deg, rgba(4,4,8,.92) 0%, rgba(4,4,8,.80) 34%, rgba(4,4,8,.30) 58%, rgba(4,4,8,0) 72%),
+      linear-gradient(0deg, rgba(4,4,8,.85) 0%, rgba(4,4,8,0) 32%); }
+  #card > * { position: absolute; z-index: 1; }
 
-  .logos { position: absolute; left: 80px; top: 64px; display: flex; align-items: center; gap: 56px; }
-  .logos img { height: 92px; display: block; }
-  .logos .x { font-family: Saira; font-style: italic; font-weight: 700; font-size: 44px; color: rgba(255,255,255,.5); }
-  .logos .dv { display: flex; align-items: center; gap: 22px; }
-  .logos .dv b { font-family: Saira; font-style: italic; font-weight: 900; font-size: 64px; letter-spacing: -.01em; line-height: 1; }
-  .logos .dv span { font-family: Saira; font-style: italic; font-weight: 700; font-size: 24px; letter-spacing: .14em; text-transform: uppercase; color: rgba(255,255,255,.55); }
-  .logos .monad svg { height: 40px; width: auto; display: block; }
-  .kicker { position: absolute; right: 80px; top: 96px; display: inline-flex; align-items: center; gap: 12px; font-family: Saira; font-weight: 700; font-style: italic; font-size: 20px; letter-spacing: .18em; text-transform: uppercase; color: rgba(255,255,255,.78); }
-  .kicker i { width: 10px; height: 10px; border-radius: 50%; background: #6E54FF; box-shadow: 0 0 0 5px rgba(110,84,255,.25); }
+  .brand { left: 84px; top: 70px; display: flex; align-items: center; gap: 28px; }
+  .brand img { height: 74px; display: block; }
+  .brand .bar { width: 2px; height: 56px; background: rgba(255,255,255,.28); }
+  .brand .dv { display: flex; flex-direction: column; gap: 8px; }
+  .brand .dv .plate { display: inline-flex; padding: 10px 16px; border-radius: 12px; background: #fff; }
+  .brand .dv .plate img { height: 40px; display: block; }
+  .brand .dv span { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.6); }
+  .brand .dv svg { height: 20px; width: auto; display: block; }
 
-  h1 { position: absolute; left: 80px; top: 192px; font-family: Saira; font-style: italic; font-weight: 900; text-transform: uppercase; font-size: 116px; line-height: .96; letter-spacing: -.005em; }
-  h1 em { color: transparent; -webkit-text-stroke: 2.5px #fff; paint-order: stroke fill; }
-  .sub { position: absolute; left: 82px; top: 432px; width: 900px; font-size: 27px; line-height: 1.4; color: rgba(255,255,255,.78); }
+  .eyebrow { left: 86px; top: 232px; display: inline-flex; align-items: center; gap: 12px; padding: 10px 18px 10px 14px; border-radius: 999px;
+    background: rgba(110,84,255,.22); box-shadow: inset 0 0 0 1.5px rgba(160,140,255,.6); font-size: 19px; font-weight: 600; letter-spacing: .04em; }
+  .eyebrow i { width: 10px; height: 10px; border-radius: 50%; background: #9d8bff; box-shadow: 0 0 12px 3px rgba(157,139,255,.8); }
 
-  .tiles { position: absolute; left: 80px; right: 80px; bottom: 112px; display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; }
-  .tile { border-radius: 20px; padding: 22px 20px 22px; background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.03)); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.14); display: flex; flex-direction: column; gap: 12px; }
-  .tile .ic { width: 58px; height: 58px; border-radius: 16px; display: grid; place-items: center; color: #fff; background: rgba(110,84,255,.32); box-shadow: inset 0 0 0 1.5px rgba(160,140,255,.55); }
-  .tile .ic svg { width: 34px; height: 34px; }
-  .tile b { font-family: Saira; font-style: italic; font-weight: 800; font-size: 23px; line-height: 1.05; text-transform: uppercase; }
-  .tile p { font-size: 16.5px; line-height: 1.38; color: rgba(255,255,255,.7); }
+  h1 { left: 80px; top: 300px; font-family: Saira; font-style: italic; font-weight: 900; font-size: 104px; line-height: .98; letter-spacing: -.01em; }
+  h1 span { background: linear-gradient(90deg, #ffd38a, #ff9b4a); -webkit-background-clip: text; color: transparent; padding-right: .08em; }
+  .sub { left: 84px; top: 528px; width: 760px; font-size: 25px; line-height: 1.45; color: rgba(255,255,255,.8); }
 
-  .foot { position: absolute; left: 80px; right: 80px; bottom: 42px; display: flex; justify-content: space-between; align-items: center; font-size: 22px; color: rgba(255,255,255,.62); }
-  .foot b { color: #fff; font-weight: 600; }
+  .pills { left: 84px; top: 650px; width: 820px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .pill { display: inline-flex; align-items: center; gap: 10px; padding: 11px 18px 11px 13px; border-radius: 999px; font-size: 18.5px; font-weight: 600;
+    background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.16); backdrop-filter: blur(6px); }
+  .pill svg { width: 24px; height: 24px; color: #c8bcff; }
+
+  .go { right: 72px; bottom: 64px; display: inline-flex; align-items: center; gap: 14px; padding: 18px 26px; border-radius: 18px;
+    background: rgba(8,8,14,.72); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.2), 0 20px 60px rgba(0,0,0,.5); backdrop-filter: blur(10px); font-size: 24px; font-weight: 600; }
+  .go small { display: block; font-size: 14px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.55); margin-bottom: 4px; }
+  .go .arrow { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: #6E54FF; font-size: 24px; }
 </style>
 <div id="card">
-  <div class="logos"><img src="${f('site/art/uplink-logo.webp')}" alt=""><span class="x">×</span><span class="dv"><b>DeltaV</b><span>by</span><span class="monad">${monad}</span></span></div>
-  <span class="kicker"><i></i>Now listed on DeltaV</span>
-  <h1>Uplink is now<br>on <em>DeltaV.</em></h1>
+  <div class="brand"><img src="${f('site/art/uplink-logo.webp')}" alt=""><span class="bar"></span><span class="dv"><span class="plate"><img src="file://${__dirname}/deltav-logo.png" alt="DeltaV"></span><span>by ${monad}</span></span></div>
+  <span class="eyebrow"><i></i>Now listed on DeltaV</span>
+  <h1>Uplink has<br><span>reached DeltaV.</span></h1>
   <p class="sub">Private text, voice and video, sealed end to end and fully open source, with Stardust and usernames living on Monad.</p>
-  <div class="tiles">${TILES.map(([i, t, d]) => `<div class="tile"><span class="ic">${ic(i)}</span><b>${t}</b><p>${d}</p></div>`).join('')}</div>
-  <div class="foot"><span>Sealed end to end · Open source · Android, Mac, Windows, Linux</span><b>deltav.monad.xyz/startup/uplink</b></div>
+  <div class="pills">${PILLS.map(([i, t]) => `<span class="pill">${ic(i)}${t}</span>`).join('')}</div>
+  <div class="go"><span><small>A lot is landing soon</small>deltav.monad.xyz/startup/uplink</span><span class="arrow">→</span></div>
 </div>`;
 
 (async () => {
