@@ -58,6 +58,14 @@ String automodCategoryLabel(String c) => switch (c) {
       _ => c,
     };
 
+/// What becomes of a kind of message as a person reads it; null is the level's way.
+String automodKindWords(AutomodAction? a) => switch (a) {
+      null => 'Default'.t,
+      AutomodAction.allow => 'Allowed'.t,
+      AutomodAction.hold => 'Held'.t,
+      AutomodAction.block => 'Blocked'.t,
+    };
+
 /// Why a message wasn't sent, for the composer's toast.
 String automodRefusalWords(AutomodVerdict v) => 'Not sent: the automod blocks this here ({why}). Change it and send again.'.tf({'why': automodCategoryLabel(v.reasons.first.category)});
 
@@ -112,6 +120,33 @@ class AutomodSettings extends StatelessWidget {
             ),
         ],
       ),
+      if (r.level != AutomodLevel.off) ...[
+        gap,
+        PaneSection(
+          title: 'By kind',
+          description: const Tr('Any kind of message can be let through, held or blocked whatever the level does.'),
+          children: [
+            for (final k in automodKinds)
+              SettingRow(
+                key: ValueKey('automod-kind-$k'),
+                icon: AppIcon(switch (r.kinds[k]) {
+                  AutomodAction.allow => Lucide.circleCheck,
+                  AutomodAction.hold => Lucide.circleAlert,
+                  AutomodAction.block => Lucide.ban,
+                  null => Lucide.circle,
+                }, size: 18),
+                label: automodCategoryLabel(k),
+                value: Text(automodKindWords(r.kinds[k])),
+                onPress: set == null
+                    ? null
+                    : () => showChoices(context, title: automodCategoryLabel(k), choices: [
+                          for (final a in [null, ...AutomodAction.values])
+                            Choice(automodKindWords(a), a == r.kinds[k] ? Lucide.circleCheck : Lucide.circle, () => set(r.withKind(k, a)), hint: a == null ? 'As the level says.'.t : null),
+                        ]),
+              ),
+          ],
+        ),
+      ],
       gap,
       PaneSection(title: 'Names', children: [
         SettingRow(

@@ -3265,7 +3265,8 @@ until it is switched on, or a session of it is already on the device. What each 
 the app built for both kinds of Mac is thinned to one for Apple silicon and one for Intel, each signed, notarised and
 zipped as the whole is, and described in mac.json under `arm64` and `x64`. A copy takes its own kind's
 (`MacRelease.parse`, `own`); the top of mac.json stays the app for both, which copies from before the two update
-through. The site's download list shows the two once a release has both (`site/index.html`).
+through. The site's download lists (its pages each have one since 2026-12-11) still offer the one Mac download, the
+top of mac.json: showing the two is still to do, and wanted only once a release has made both.
 
 **The runners are to be that repository's** (Matt, asked "Move the Windows, Linux and relay builds onto
 Satellite-im/Uplink?": "Yes, move them"), and everything for it is in place but the two things that are Matt's.

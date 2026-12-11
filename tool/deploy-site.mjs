@@ -178,6 +178,15 @@ ${RENAMES}
 		header Cache-Control "no-cache"
 		file_server
 	}
+	# Partnership requests from the Partners page (site/partners, tool/deploy-partners.mjs): the form's JSON, passed to
+	# the small service on this box that files it on a Notion board. The port is tool/deploy-partners.mjs's PORT.
+	@partners path /partners/send
+	handle @partners {
+		request_body {
+			max_size 32KB
+		}
+		reverse_proxy 127.0.0.1:18796
+	}
 	# The relay (relay/, tool/deploy-relay.mjs): a phone and the computer it is paired with at /relay/<channel>, and
 	# the hub two people's apps find each other through at /hub. WebSockets, passed to the service on this box.
 	# The port is tool/deploy-relay.mjs's PORT: the two must agree. /link/* is the same service's pages for signing
@@ -412,6 +421,15 @@ ${RENAMES}
 		header Cache-Control "no-cache"
 		file_server
 	}
+	# Partnership requests from the Partners page (site/partners, tool/deploy-partners.mjs): the form's JSON, passed to
+	# the small service on this box that files it on a Notion board. The port is tool/deploy-partners.mjs's PORT.
+	@partners path /partners/send
+	handle @partners {
+		request_body {
+			max_size 32KB
+		}
+		reverse_proxy 127.0.0.1:18796
+	}
 	@vpnnode path /vpn-node/*
 	handle @vpnnode {
 		reverse_proxy 127.0.0.1:18790
@@ -530,6 +548,8 @@ $SUDO mkdir -p ${SITE}.next
 $SUDO rm -rf ${SITE}.next/*
 $SUDO cp -a "$SRC"/. ${SITE}.next/
 $SUDO chmod -R a+rX ${SITE}.next
+# The newsletter's count (tool/deploy-newsletter.mjs), kept outside the site by a timer and linked into each copy of it.
+[ -f /var/lib/uplink-newsletter/newsletter.json ] && $SUDO ln -sfn /var/lib/uplink-newsletter/newsletter.json ${SITE}.next/newsletter.json || true
 # Swapped in whole, so a visitor never gets a page of one version with scripts of another.
 if [ -d ${SITE} ]; then $SUDO rm -rf ${SITE}.old; $SUDO mv ${SITE} ${SITE}.old; fi
 $SUDO mv ${SITE}.next ${SITE}
