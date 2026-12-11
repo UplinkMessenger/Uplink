@@ -171,6 +171,15 @@ ${RENAMES}
 		header Cache-Control "no-cache"
 		file_server
 	}
+	# Partnership requests from the Partners page (site/partners, tool/deploy-partners.mjs): the form's JSON, passed to
+	# the small service on this box that files it on a Notion board. The port is tool/deploy-partners.mjs's PORT.
+	@partners path /partners/send
+	handle @partners {
+		request_body {
+			max_size 32KB
+		}
+		reverse_proxy 127.0.0.1:18796
+	}
 	# The relay (relay/, tool/deploy-relay.mjs): a phone and the computer it is paired with at /relay/<channel>, and
 	# the hub two people's apps find each other through at /hub. WebSockets, passed to the service on this box.
 	# The port is tool/deploy-relay.mjs's PORT: the two must agree. /link/* is the same service's pages for signing
@@ -404,6 +413,15 @@ ${RENAMES}
 		root * ${RELEASE}
 		header Cache-Control "no-cache"
 		file_server
+	}
+	# Partnership requests from the Partners page (site/partners, tool/deploy-partners.mjs): the form's JSON, passed to
+	# the small service on this box that files it on a Notion board. The port is tool/deploy-partners.mjs's PORT.
+	@partners path /partners/send
+	handle @partners {
+		request_body {
+			max_size 32KB
+		}
+		reverse_proxy 127.0.0.1:18796
 	}
 	@vpnnode path /vpn-node/*
 	handle @vpnnode {
