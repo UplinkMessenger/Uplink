@@ -838,6 +838,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  uplink_plugin_kit:
+    dependency: "direct main"
+    description:
+      path: "packages/uplink_plugin_kit"
+      relative: true
+    source: path
+    version: "0.13.59"
   uplink_routes:
     dependency: "direct main"
     description:

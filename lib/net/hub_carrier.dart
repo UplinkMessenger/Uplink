@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_crypto/signer.dart';
 
 import '../relay_host/address.dart';
 import 'carrier.dart';
@@ -11,28 +12,10 @@ import 'hub_pass.dart';
 import 'moves.dart';
 import 'tunnel/tunnel.dart' show Tunnel;
 
-/// Who this install is to a hub: its name, its public key, and a way to sign with the private one, which stays
-/// wherever it is kept (Android's keystore on a phone).
-abstract class NetSigner {
-  /// Its name on the hub (made from its public key), and the public key itself.
-  String get id;
-  Uint8List get publicKey;
+export 'package:uplink_crypto/signer.dart';
 
-  /// A signature over [message]: r then s, 64 bytes.
-  Future<Uint8List> sign(List<int> message);
-}
-
-/// A signer whose key pair is held in Dart: a computer, and the tests.
-class KeysSigner implements NetSigner {
-  KeysSigner(this.keys);
-  final NetKeys keys;
-  @override
-  String get id => keys.id;
-  @override
-  Uint8List get publicKey => keys.public;
-  @override
-  Future<Uint8List> sign(List<int> message) async => NetCrypto.sign(keys, message);
-}
+// NetSigner and KeysSigner are in uplink_crypto (signer.dart) since 2026-12-10, where a plugin's review signature
+// reaches them too; exported from here so the app's imports stand.
 
 /// What a relay says of itself in its hub's hello (relay/lib/federation.dart `card`; docs/OPEN_NETWORK.md, section 4):
 /// its own name and key, the address it is known by where it claims one, the relay it stays linked to where it has no

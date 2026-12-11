@@ -42,6 +42,9 @@ dependencies:
   # The carrier interface and the routes that need no internet: the local network and LoRa (UplinkMessenger/uplink-routes).
   uplink_routes:
     path: packages/uplink_routes
+  # The plugin format, reading and checking a plugin file, and the review signature (UplinkMessenger/uplink-plugin-kit).
+  uplink_plugin_kit:
+    path: packages/uplink_plugin_kit
   # The browser's own WebSocket, for the hub's route in a web page (lib/net/hub_link_web.dart): already in the lock.
   web: ^1.1.0
   # The video player on the phone (lib/ui/video_screen.dart; Matt, 2026-11-15: "id like a video player built with
