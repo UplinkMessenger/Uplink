@@ -82,12 +82,12 @@ const BELIEVE = [
   '<b style="color:#ffffff;">Say where the gaps are.</b> If something is unfinished or on a test network, we say so.',
 ];
 const STORY_FACTS = [
-  '49 releases in the first two weeks of December alone',
-  '1,750 people signed up and 682 active, with no paid marketing',
+  'Rebuilt almost alone: 228 of Uplink&rsquo;s 244 commits',
+  '700+ people signed up, with no paid marketing',
   'Live on Mac, Windows, Linux, Android and the web',
   'On Monad, where giving 10,000 people a token costs about $2',
 ];
-const STATS = [['1,750', 'Signed up'], ['682', 'Active'], ['$0', 'On marketing']];
+const STATS = [['700+', 'Signed up'], ['49', 'Releases in 2 weeks'], ['$0', 'On marketing']];
 
 const NOTES = `<!--
   Uplink's DeltaV email, December 2026 (Matt, 2026-12-11: "put together an email for email octopus styled like our recent
@@ -288,7 +288,7 @@ ${plain('Uplink is now listed on DeltaV, Monad&rsquo;s home for the startups bui
 Believe in Uplink: ${DELTAV}
 See the post on X: ${POST}
 
-1,750 signed up · 682 active · $0 on marketing
+700+ signed up · 49 releases in 2 weeks · $0 on marketing
 
 
 01 / BACK US IN A MINUTE
@@ -304,7 +304,7 @@ How Satellite.im became Uplink.
 
 When a star dies, what it throws out becomes the next generation of stars. Satellite.im raised $10.5 million in 2022, ran out of money and went quiet. I never let it go: I kept the name, the server and the code, and came back to it mostly alone. Uplink is what formed from it.
 
-${STORY_FACTS.map((f) => '- ' + f).join('\n')}
+${STORY_FACTS.map((f) => '- ' + plain(f)).join('\n')}
 
 Read Operation: Supernova on Medium: ${STORY}
 
