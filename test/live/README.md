@@ -38,9 +38,11 @@ Uplink 0.13.61, 2026-12-11, on the release's own code. Results:
 - The older checks in `tool/net`: hub, badges, souls, words, open space, number (sends nothing), market and files all passed.
 - `test/live_relays_test.dart`: 20 messages × 19 listeners, all heard; the slowest took 1.1 s.
 
-The one failure is `network_live_test.dart`, "Direct: every relay names link helpers". Nineteen relays have no
-`GHOST_LINK_HELPERS` in their environment, so someone on any relay but Seattle gets no helper for Direct through a
-router. It is a server setting, not the app's.
+The one failure was `network_live_test.dart`, "Direct: every relay names link helpers". Nineteen relays had no
+`GHOST_LINK_HELPERS` in their environment, so someone on any relay but Seattle got no helper for Direct through a
+router. Matt approved the change later that day: each of the 19 now has `GHOST_LINK_HELPERS=https://satellite.im:7843`
+in /etc/ghost-relay/env (backup `env.before-link-helpers-20261211`) and was restarted. After that the network file
+passed 16 of 16, every relay showed 19 of 19 links, and the 20-relay sweep heard everything (slowest 672 ms): 121 of 121.
 
 The first run, on 0.13.60's code, had 104 passed and 16 failed. Each of those failures was a real bug. 0.13.61 fixed
 all of them except the link helpers:
