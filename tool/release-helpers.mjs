@@ -10,6 +10,9 @@
  *   node tool/release-helpers.mjs --notarize            ...and has Apple notarise the Mac's
  *   node tool/release-helpers.mjs --notarize --publish  ...puts them on the box, checks each is served, and only then
  *                                                       pins them in lib/inbox/helper_pins.g.dart
+ *   node tool/release-helpers.mjs --publish --built     publishes the files the last run left, as they are: build and
+ *                                                       notarise, run them (flutter test test/helper_release_test.dart),
+ *                                                       and only then send the very files that were run
  *   --only signal,whatsapp        these helpers alone (gm, signal, whatsapp, matrix, messenger, instagram, discord,
  *                                 twitter, slack, tdjson)
  *   --platform mac-arm64,linux-x64  these kinds of computer alone (mac-arm64, mac-x64, linux-x64)
@@ -158,6 +161,21 @@ if (macWanted && !read('security', ['find-identity', '-v', '-p', 'codesigning'])
   fail(`No signing identity "${IDENTITY}" in this Mac's keychain: the app loads and runs only what its own team signed.`);
 }
 
+// What the last run left (--built): the same files, by the SHA-256 they were given then, and whether Apple notarised
+// them. Building again would make other files (a signature's timestamp), which nothing has run.
+const BUILT = join(OUT, 'built.json');
+const fromBuilt = has('built');
+let builtBefore = null;
+if (fromBuilt) {
+  if (!existsSync(BUILT)) fail('No build to publish in build/release-helpers: run this without --built first.');
+  builtBefore = JSON.parse(readFileSync(BUILT, 'utf8'));
+  for (const m of builtBefore.made) {
+    m.dir = join(OUT, 'helpers', m.name, m.sha256);
+    if (!existsSync(join(m.dir, m.file)) || sha256(join(m.dir, m.file)) !== m.sha256) fail(`${m.key} in build/release-helpers is not the file that was built: build again.`);
+    if (pins[m.key]?.sha256 === m.sha256) continue;
+    made.push(m);
+  }
+} else {
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 const builtOnce = new Set();
@@ -217,6 +235,7 @@ for (const { platform, folder } of taken) {
     made.push({ key, name, platform, file: fileName, version, stage: join(stage, fileName) });
   }
 }
+}
 if (made.length === 0) {
   say('ok nothing to publish: every helper asked for is pinned at its source\'s version.');
   process.exit(0);
@@ -246,8 +265,8 @@ function notaryCredentials() {
 }
 
 const macMade = made.filter((m) => m.platform.startsWith('mac-'));
-let notarised = false;
-if (has('notarize') && macMade.length) {
+let notarised = builtBefore?.notarised === true;
+if (!fromBuilt && has('notarize') && macMade.length) {
   const notary = notaryCredentials();
   if (!notary) fail('No notarisation key: set APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_KEY_PATH, or keep the shared one in ~/.config/mattssoftware/signing/asc-api.env.');
   // One zip of them all. A bare program cannot carry a stapled ticket: Apple keeps it, and a Mac asks Apple.
@@ -262,7 +281,7 @@ if (has('notarize') && macMade.length) {
 
 // --- as they are published: <name>/<sha256>/<file>, its licence and its source's address beside it ------------------
 
-for (const m of made) {
+for (const m of fromBuilt ? [] : made) {
   m.sha256 = sha256(m.stage);
   m.bytes = statSync(m.stage).size;
   m.dir = join(OUT, 'helpers', m.name, m.sha256);
@@ -274,11 +293,12 @@ for (const m of made) {
   say(`ok ${m.key}: ${m.file}, ${(m.bytes / 1048576).toFixed(1)} MB, ${m.version}, ${m.sha256.slice(0, 12)}…`);
 }
 rmSync(join(OUT, 'stage'), { recursive: true, force: true });
+if (!fromBuilt) writeFileSync(BUILT, `${JSON.stringify({ notarised, made: made.map(({ key, name, platform, file, version, sha256: sum, bytes }) => ({ key, name, platform, file, version, sha256: sum, bytes })) }, null, 2)}\n`);
 const next = { ...pins, ...Object.fromEntries(made.map((m) => [m.key, { file: m.file, version: m.version, sha256: m.sha256, bytes: m.bytes }])) };
 writeFileSync(join(OUT, 'pins.json'), `${JSON.stringify(next, null, 2)}\n`);
 
 if (!has('publish')) {
-  say(`ok ${made.length} helper file${made.length === 1 ? '' : 's'} in build/release-helpers/helpers${notarised ? ', notarised' : ''}. Nothing was sent, and ${PINS_FILE} is as it was: --publish does both.`);
+  say(`ok ${made.length} helper file${made.length === 1 ? '' : 's'} in build/release-helpers/helpers${notarised ? ', notarised' : ''}. Nothing was sent, and ${PINS_FILE} is as it was: flutter test test/helper_release_test.dart runs them, then --publish --built sends these very files.`);
   process.exit(0);
 }
 
@@ -313,7 +333,8 @@ echo "ok placed in ${RELEASE}/helpers"`);
 box.close?.();
 
 // Is each served, whole, at the address a copy of the app will ask? Only then is it pinned: a pin with no file behind
-// it is a network that cannot be switched on. satellite.im's block serves /helpers/* (tool/deploy-site.mjs --caddy).
+// it is a network that cannot be switched on. satellite.im's block serves /helpers/* (tool/deploy-release-paths.mjs
+// added it to the box's own; tool/deploy-site.mjs --caddy writes it with the whole block).
 for (const m of made) {
   const url = `${HOST_URL}/helpers/${m.name}/${m.sha256}/${m.file}`;
   let got = null;
@@ -328,7 +349,7 @@ for (const m of made) {
     }
     if (!got) await new Promise((r) => setTimeout(r, 3000));
   }
-  if (!got) fail(`${url} ${why}. The files are on the box, but ${PINS_FILE} is as it was: if the site does not serve /helpers/ yet, node tool/deploy-site.mjs --caddy, then run this again.`);
+  if (!got) fail(`${url} ${why}. The files are on the box, but ${PINS_FILE} is as it was: if the site does not serve /helpers/ yet, node tool/deploy-release-paths.mjs, then this again with --built.`);
   if (createHash('sha256').update(got).digest('hex') !== m.sha256) fail(`${url} is served changed. ${PINS_FILE} is as it was.`);
 }
 writePins(ROOT, next);

@@ -3250,7 +3250,11 @@ as the on-device model is believed): it fetches a helper when its network is fir
 folder, and removes it when the network is switched off. A helper with no pin is carried in the app as before, so
 nothing changes until helpers are first published this way; once one is pinned, `tool/release-mac.mjs` and the
 Windows workflow leave it out. `flutter test test/helper_release_test.dart` fetches and runs what the tool built,
-before `--publish`. Windows' helpers are signed only by its workflow, which keeps them as an artifact for
+and `--publish --built` then sends those very files (building again would make other files, which nothing has run).
+The box serves `/helpers/*` and the Mac's two downloads from the release's folder since 2026-12-11:
+`node tool/deploy-release-paths.mjs` added them to the end of the `@release` line in each of the five blocks there
+that serve the app's release, and to nothing else (the blocks hold routes `tool/deploy-site.mjs`'s template doesn't,
+so `--caddy` was not used). Windows' helpers are signed only by its workflow, which keeps them as an artifact for
 `--take windows-x64=<folder>`. The phone keeps its helpers in the APK (Android runs no program from an app's own
 folder), and the store builds have none. Telegram and Signal are plugins like the rest since the same day (Matt: "I'd
 like to move telegram and signal to bridge plugins as well instead of baking them in by default"): neither starts

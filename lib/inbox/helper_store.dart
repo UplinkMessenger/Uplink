@@ -21,7 +21,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
-import '../ai/qwen_files_io.dart' as files;
+import '../ai/qwen.dart' show fetchFileInto;
 import '../desktop/store.dart';
 import '../platform_info.dart';
 import '../site.dart' show backendUrl;
@@ -43,7 +43,7 @@ class HelperPin {
   final int bytes;
 }
 
-/// Fetches [url] into [path]`.part`, going on from what an earlier try left ([files.fetchInto]'s shape): a test gives
+/// Fetches [url] into [path]`.part`, going on from what an earlier try left ([fetchFileInto]'s shape): a test gives
 /// its own.
 typedef HelperFetch = Future<void> Function(String url, String path, {required void Function(int got, int? whole) got, required bool Function() stop});
 
@@ -54,7 +54,7 @@ class HelperStore extends ChangeNotifier {
         _root = root,
         _platform = platform,
         _base = base ?? '$backendUrl/helpers',
-        _fetch = fetch ?? files.fetchInto;
+        _fetch = fetch ?? fetchFileInto;
 
   static HelperStore instance = HelperStore();
 
