@@ -1,0 +1,21 @@
+Post (with iroh-x.png). Tag iroh's account where it says [iroh]; check the handle on X first.
+
+Uplink talks device to device on [iroh] 🛰️
+
+Next to the relay, your messages can go straight to a friend's phone or computer over QUIC, dialled by public key and punched through routers. No server in between, and no public lookup of where you are.
+
+Huge thanks to the iroh team for building it 🙏
+
+---
+
+Reply (how we use it):
+
+How Uplink uses iroh:
+
+- No DNS, no DHT, no local discovery. Where your device is, only your friends' devices hear, sealed
+- Link helpers for when a router won't open are run by our relays, never borrowed
+- Every stream proves it belongs to the right account before a byte moves
+- On a phone the node wakes only when it's needed, so it's easy on battery
+
+All in our open-source Rust core, beside Tor and post-quantum keys. The full design 👇
+uplinkmessenger.com/docs/under_the_hood/
