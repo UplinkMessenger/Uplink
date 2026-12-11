@@ -10,6 +10,7 @@ import '../app_state.dart';
 import '../desktop/store.dart';
 import '../sms.dart';
 import 'cookie_paste.dart';
+import 'helper_store.dart';
 import 'inbox.dart';
 import 'signal.dart' show signalReactions;
 import 'workspaces.dart';
@@ -307,7 +308,7 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
     final link = await (this.link ?? _process)();
     if (link == null) {
       _state = InboxState.unavailable;
-      _error = 'The ${service.name} helper isn\'t in this build.';
+      _error = HelperStore.instance.error(service.helper) ?? 'The ${service.name} helper isn\'t in this build.';
       notifyListeners();
       return;
     }
@@ -322,8 +323,17 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
     } catch (_) {}
   }
 
-  /// The helper: beside the app on a computer (Contents/Helpers on a Mac, the program's folder on Windows and Linux),
-  /// the phone's native libraries on Android.
+  @override
+  String? get helperName => service.helper;
+
+  @override
+  Future<bool> keptHere(AppState app) async {
+    final dir = Directory(_dir);
+    return await dir.exists() && !await dir.list().isEmpty;
+  }
+
+  /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac, the program's
+  /// folder on Windows and Linux), else fetched (lib/inbox/helper_store.dart); the phone's native libraries on Android.
   Future<HelperLink?> _process() async {
     String? binary;
     final h = service.helper;
@@ -336,16 +346,12 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
       final exe = File(PlatformInfo.resolvedExecutable).parent.path;
       final os = PlatformInfo.isWindows ? 'windows' : (PlatformInfo.isLinux ? 'linux' : 'mac');
       final file = PlatformInfo.isWindows ? '$h-sidecar.exe' : '$h-sidecar';
-      for (final c in [
+      // Beside the app where this copy carries it, else fetched and held to its pin (lib/inbox/helper_store.dart).
+      binary = await HelperStore.instance.locate(h, beside: [
         ?named,
         if (PlatformInfo.isWindows) '$exe\\$file' else if (PlatformInfo.isLinux) '$exe/$file' else '$exe/../Helpers/$file',
         '${Directory.current.path}/build/$h-sidecar/$os/$file',
-      ]) {
-        if (File(c).existsSync()) {
-          binary = c;
-          break;
-        }
-      }
+      ]);
     }
     if (binary == null || !File(binary).existsSync()) return null;
     await Directory(_dir).create(recursive: true);

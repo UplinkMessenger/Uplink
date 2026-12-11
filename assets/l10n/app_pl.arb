@@ -56,7 +56,6 @@
   "w0815aad4": "Odśwież",
   "w0819f3fe": "Twoje dane",
   "w0856770d": "Usunąć parowanie Google Messages z tym komputerem?",
-  "wf7b30046": "Poza Telegramem i Signalem Uplink może dodać inne sieci jako wtyczki. To nie są oficjalne połączenia Uplink — każda loguje się tak, jak robi to strona lub aplikacja danej sieci, a niektóre w ogóle nie pozwalają na inne aplikacje. Włącz jedną, aby ją połączyć.",
   "w08b8af81": "Co widzą znajomi",
   "w08e6a368": "Usuń przestrzeń",
   "w09094368": "Zaloguj się telefonem",
@@ -3295,5 +3294,9 @@
   "wcba5de41": "Zaloguj się do @{name} na telefonie, w Ustawienia › Ja, aby twoje czaty, znajomi i kręgi były takie same na każdym urządzeniu. SMS-y docierają tak czy inaczej.",
   "w8a1d26ef": "To samo konto na tym komputerze i telefonie: twoje czaty, znajomi i kręgi są takie same na każdym.",
   "wb6193e47": "Konto twojego telefonu",
-  "wdc054da8": "Twój telefon nie jest zalogowany"
+  "wdc054da8": "Twój telefon nie jest zalogowany",
+  "w2e39ff80": "{percent}% tego, czego {name} potrzebuje na tym komputerze",
+  "w35783247": "Spróbuj pobrać ponownie",
+  "waed5ecd1": "Pobieranie…",
+  "wcfe566ef": "Uplink może dodać inne sieci jako wtyczki. To nie są oficjalne połączenia Uplink — każda loguje się tak, jak robi to strona lub aplikacja danej sieci, a niektóre w ogóle nie pozwalają na inne aplikacje. Włącz jedną, aby ją połączyć."
 }

@@ -56,7 +56,6 @@
   "w0815aad4": "Atualizar",
   "w0819f3fe": "Seus dados",
   "w0856770d": "Desparear o Google Messages deste computador?",
-  "wf7b30046": "Além do Telegram e do Signal, o Uplink pode trazer outras redes como plugins. Não são conexões oficiais do Uplink: cada uma entra do jeito que o site ou app daquela rede faz, e algumas não permitem outros apps. Ative uma para conectá-la.",
   "w08b8af81": "O que os amigos veem",
   "w08e6a368": "Excluir espaço",
   "w09094368": "Entrar com seu celular",
@@ -3295,5 +3294,9 @@
   "wcba5de41": "Entre em @{name} no seu celular, em Configurações › Eu, para que suas conversas, amigos e círculos sejam os mesmos em cada um. Os SMS chegam de qualquer forma.",
   "w8a1d26ef": "A mesma conta neste computador e no seu celular: suas conversas, amigos e círculos são os mesmos em cada um.",
   "wb6193e47": "A conta do seu celular",
-  "wdc054da8": "Seu celular não está conectado a uma conta"
+  "wdc054da8": "Seu celular não está conectado a uma conta",
+  "w2e39ff80": "{percent}% do que {name} precisa neste computador",
+  "w35783247": "Tentar baixar de novo",
+  "waed5ecd1": "Baixando…",
+  "wcfe566ef": "O Uplink pode trazer outras redes como plugins. Não são conexões oficiais do Uplink: cada uma entra do jeito que o site ou app daquela rede faz, e algumas não permitem outros apps. Ative uma para conectá-la."
 }

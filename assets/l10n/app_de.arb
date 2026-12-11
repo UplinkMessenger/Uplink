@@ -56,7 +56,6 @@
   "w0815aad4": "Aktualisieren",
   "w0819f3fe": "Deine Daten",
   "w0856770d": "Google Messages von diesem Computer entkoppeln?",
-  "wf7b30046": "Neben Telegram und Signal kann Uplink weitere Netzwerke als Plugins einbinden. Das sind keine offiziellen Uplink-Verbindungen – jedes meldet sich so an wie die Website oder App des jeweiligen Netzwerks, und manche lassen gar keine anderen Apps zu. Schalte eins ein, um es zu verbinden.",
   "w08b8af81": "Was Freunde sehen",
   "w08e6a368": "Raum löschen",
   "w09094368": "Mit deinem Handy anmelden",
@@ -3295,5 +3294,9 @@
   "wcba5de41": "Melde dich auf deinem Handy unter Einstellungen › Ich bei @{name} an, damit deine Chats, Freunde und Kreise auf beiden gleich sind. SMS kommen so oder so an.",
   "w8a1d26ef": "Dasselbe Konto auf diesem Computer und deinem Handy: Deine Chats, Freunde und Kreise sind auf beiden gleich.",
   "wb6193e47": "Das Konto deines Handys",
-  "wdc054da8": "Dein Handy ist nicht angemeldet"
+  "wdc054da8": "Dein Handy ist nicht angemeldet",
+  "w2e39ff80": "{percent} % von dem, was {name} auf diesem Computer braucht",
+  "w35783247": "Download erneut versuchen",
+  "waed5ecd1": "Wird heruntergeladen…",
+  "wcfe566ef": "Uplink kann weitere Netzwerke als Plugins einbinden. Das sind keine offiziellen Uplink-Verbindungen – jedes meldet sich so an wie die Website oder App des jeweiligen Netzwerks, und manche lassen gar keine anderen Apps zu. Schalte eins ein, um es zu verbinden."
 }

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import '../app_state.dart';
 import '../desktop/store.dart';
 import '../sms.dart';
+import 'helper_store.dart';
 import 'inbox.dart';
 import 'kept_writer.dart';
 
@@ -29,9 +30,6 @@ abstract class SignalLink {
 /// is the way Signal Desktop and mautrix-signal go, and may need mending when Signal changes. Offered as Coming soon
 /// until it has been proven.
 class Signal extends InboxNetwork {
-  @override
-  bool get official => true;
-
   Signal({this.soon = false, this.link, this.folder});
 
   @override
@@ -93,7 +91,7 @@ class Signal extends InboxNetwork {
     final link = await (this.link ?? _process)();
     if (link == null) {
       _state = InboxState.unavailable;
-      _error = 'The Signal helper isn\'t in this build.';
+      _error = HelperStore.instance.error('signal') ?? 'The Signal helper isn\'t in this build.';
       notifyListeners();
       return;
     }
@@ -108,26 +106,31 @@ class Signal extends InboxNetwork {
     } catch (_) {}
   }
 
-  /// The helper: beside the app on a computer (Contents/Helpers on a Mac), the phone's native libraries on Android.
+  @override
+  String? get helperName => 'signal';
+
+  // The helper writes its store and its log at every start, signed in or not, so the folder alone says nothing: what
+  // only a linked device has is the chats kept here, or the faces of the people in them.
+  @override
+  Future<bool> keptHere(AppState app) async => await _file.exists() || await Directory('$_dir/avatars').exists();
+
+  /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac), else fetched
+  /// (lib/inbox/helper_store.dart); the phone's native libraries on Android.
   Future<SignalLink?> _process() async {
     String? binary;
     if (PlatformInfo.isAndroid) {
       try {
         binary = await const MethodChannel('ghost_messaging/sms').invokeMethod<String>('helperPath', {'name': 'signalsidecar'});
       } catch (_) {}
-    } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows) {
+    } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       final named = PlatformInfo.environment['GHOST_SIGNALSIDECAR'];
       final exe = File(PlatformInfo.resolvedExecutable).parent.path;
-      for (final c in [
+      // Beside the app where this copy carries it, else fetched and held to its pin (lib/inbox/helper_store.dart).
+      binary = await HelperStore.instance.locate('signal', beside: [
         ?named,
-        if (PlatformInfo.isWindows) '$exe\\signal-sidecar.exe' else '$exe/../Helpers/signal-sidecar',
-        '${Directory.current.path}/build/signal-sidecar/${PlatformInfo.isWindows ? 'windows/signal-sidecar.exe' : 'mac/signal-sidecar'}',
-      ]) {
-        if (File(c).existsSync()) {
-          binary = c;
-          break;
-        }
-      }
+        if (PlatformInfo.isWindows) '$exe\\signal-sidecar.exe' else if (PlatformInfo.isLinux) '$exe/signal-sidecar' else '$exe/../Helpers/signal-sidecar',
+        '${Directory.current.path}/build/signal-sidecar/${PlatformInfo.isWindows ? 'windows/signal-sidecar.exe' : (PlatformInfo.isLinux ? 'linux/signal-sidecar' : 'mac/signal-sidecar')}',
+      ]);
     }
     if (binary == null || !File(binary).existsSync()) return null;
     await Directory(_dir).create(recursive: true);

@@ -56,7 +56,6 @@
   "w0815aad4": "Yenile",
   "w0819f3fe": "Verileriniz",
   "w0856770d": "Google Messages ile bu bilgisayarın eşleşmesi kaldırılsın mı?",
-  "wf7b30046": "Telegram ve Signal'in ötesinde Uplink, başka ağları da eklenti olarak getirebilir. Bunlar resmî Uplink bağlantıları değildir; her biri o ağın kendi web sitesi ya da uygulaması gibi oturum açar ve bazıları başka uygulamalara hiç izin vermez. Bağlamak için birini açın.",
   "w08b8af81": "Arkadaşlarınızın gördükleri",
   "w08e6a368": "Alanı sil",
   "w09094368": "Telefonunuzla oturum açın",
@@ -3295,5 +3294,9 @@
   "wcba5de41": "Sohbetleriniz, arkadaşlarınız ve çevreleriniz her birinde aynı olsun diye telefonunuzda Ayarlar › Ben bölümünden @{name} hesabında oturum açın. SMS'ler her iki durumda da gelir.",
   "w8a1d26ef": "Bu bilgisayarda ve telefonunuzda aynı hesap: sohbetleriniz, arkadaşlarınız ve çevreleriniz her birinde aynı.",
   "wb6193e47": "Telefonunuzun hesabı",
-  "wdc054da8": "Telefonunuzda oturum açılmamış"
+  "wdc054da8": "Telefonunuzda oturum açılmamış",
+  "w2e39ff80": "Bu bilgisayarda {name} için gerekenler: %{percent}",
+  "w35783247": "İndirmeyi yeniden dene",
+  "waed5ecd1": "İndiriliyor…",
+  "wcfe566ef": "Uplink, başka ağları da eklenti olarak getirebilir. Bunlar resmî Uplink bağlantıları değildir; her biri o ağın kendi web sitesi ya da uygulaması gibi oturum açar ve bazıları başka uygulamalara hiç izin vermez. Bağlamak için birini açın."
 }

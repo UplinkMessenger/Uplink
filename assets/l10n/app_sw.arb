@@ -56,7 +56,6 @@
   "w0815aad4": "Onyesha upya",
   "w0819f3fe": "Data yako",
   "w0856770d": "Utenganishe Google Messages na kompyuta hii?",
-  "wf7b30046": "Mbali na Telegram na Signal, Uplink inaweza kuleta mitandao mingine kama programu-jalizi. Hii si miunganisho rasmi ya Uplink — kila mmoja huingia kama tovuti au programu ya mtandao huo inavyofanya, na baadhi hairuhusu programu nyingine kabisa. Washa mmoja ili uuunganishe.",
   "w08b8af81": "Kile marafiki wanaona",
   "w08e6a368": "Futa chumba",
   "w09094368": "Ingia kwa simu yako",
@@ -3295,5 +3294,9 @@
   "wcba5de41": "Ingia kwenye @{name} kwenye simu yako, katika Mipangilio › Mimi, ili gumzo, marafiki na maduara yako yawe yaleyale kwenye kila moja. SMS zinafika kwa njia yoyote.",
   "w8a1d26ef": "Akaunti ileile kwenye kompyuta hii na simu yako: gumzo, marafiki na maduara yako ni yaleyale kwenye kila moja.",
   "wb6193e47": "Akaunti ya simu yako",
-  "wdc054da8": "Simu yako haijaingia"
+  "wdc054da8": "Simu yako haijaingia",
+  "w2e39ff80": "{percent}% ya kile {name} inahitaji kwenye kompyuta hii",
+  "w35783247": "Jaribu kupakua tena",
+  "waed5ecd1": "Inapakua…",
+  "wcfe566ef": "Uplink inaweza kuleta mitandao mingine kama programu-jalizi. Hii si miunganisho rasmi ya Uplink — kila mmoja huingia kama tovuti au programu ya mtandao huo inavyofanya, na baadhi hairuhusu programu nyingine kabisa. Washa mmoja ili uuunganishe."
 }

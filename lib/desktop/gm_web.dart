@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import '../inbox/helper_store.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/foundation.dart';
@@ -36,8 +37,9 @@ class GmWeb extends ChangeNotifier {
   Timer? _restart;
   var _restarts = 0;
 
-  /// The sidecar is on this computer (built with the app); without it there is nothing to pair.
-  bool get available => _binary != null;
+  /// The sidecar is on this computer (built with the app), or this build can fetch it for this computer
+  /// (lib/inbox/helper_store.dart); without it there is nothing to pair.
+  bool get available => _binary != null || HelperStore.instance.offers('gm');
 
   /// Paired with the phone's Google Messages, and connected to it now, as the sidecar last said.
   bool paired = false;
@@ -93,7 +95,22 @@ class GmWeb extends ChangeNotifier {
   Future<void> start(Directory dir, {Map<String, String>? env}) async {
     _binary = find(env ?? PlatformInfo.environment);
     _dir = Directory('${dir.path}${PlatformInfo.pathSeparator}gmessages');
+    // Not beside the app: fetched, but only for a computer that paired before (its session is here). Anyone else's is
+    // fetched when they start pairing ([_ready]), so nothing is downloaded for someone who never does.
+    if (_binary == null && await _dir!.exists() && !await _dir!.list().isEmpty) _binary = await HelperStore.instance.locate('gm', beside: const []);
     if (_binary == null) return;
+    await _spawn();
+  }
+
+  /// The sidecar running, fetched first where this computer has none yet: asked for as pairing starts.
+  Future<void> _ready() async {
+    if (standIn != null || _process != null) return;
+    _binary ??= await HelperStore.instance.locate('gm', beside: const []);
+    if (_binary == null) {
+      problem = HelperStore.instance.error('gm') ?? problem;
+      notifyListeners();
+      return;
+    }
     await _spawn();
   }
 
@@ -277,6 +294,7 @@ class GmWeb extends ChangeNotifier {
   Future<void> pair() async {
     problem = null;
     notifyListeners();
+    await _ready();
     await ask('pair');
   }
 
@@ -287,6 +305,7 @@ class GmWeb extends ChangeNotifier {
     emoji = null;
     notifyListeners();
     try {
+      await _ready();
       await ask('pair_google', {'cookies': cookies});
       return null;
     } catch (e) {

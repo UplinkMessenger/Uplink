@@ -597,6 +597,7 @@
         <div class="getit-menu u-sticker" role="menu" hidden>
           <a class="getit-item" role="menuitem" href="/uplink.apk" data-feed="apk" data-os="android"><svg class="u-i"><use href="#i-phone"/></svg><span>Android<small  data-version="apk"></small></span></a>
           <a class="getit-item" role="menuitem" href="/uplink-mac.dmg" data-feed="mac" data-os="mac" hidden><svg class="u-i"><use href="#i-laptop"/></svg><span>Mac<small data-version="mac"></small></span></a>
+          <a class="getit-item" role="menuitem" href="/uplink-mac-intel.dmg" data-feed="mac-x64" data-os="mac-intel" hidden><svg class="u-i"><use href="#i-laptop"/></svg><span>Mac · Intel<small data-version="mac-x64"></small></span></a>
           <a class="getit-item" role="menuitem" href="/uplink-setup.exe" data-feed="windows" data-os="windows" hidden><svg class="u-i"><use href="#i-monitor"/></svg><span>Windows<small data-version="windows"></small></span></a>
           <a class="getit-item" role="menuitem" href="/uplink-linux.deb" data-feed="linux" data-os="linux" hidden><svg class="u-i"><use href="#i-monitor"/></svg><span>Linux · Ubuntu, Debian<small data-version="linux"></small></span></a>
           <span data-feed="linux" hidden><a class="getit-item" role="menuitem" href="/uplink-linux-x64.tar.gz" data-feed="linux-tar"><svg class="u-i"><use href="#i-monitor"/></svg><span>Linux · any, as .tar.gz<small>Unpack it and run ghost-messaging</small></span></a></span>
@@ -1864,6 +1865,7 @@
     <div class="getit-menu u-sticker" role="menu" hidden>
       <a class="getit-item" role="menuitem" href="/uplink.apk" data-feed="apk" data-os="android"><svg class="u-i"><use href="#i-phone"/></svg><span>Android<small  data-version="apk"></small></span></a>
       <a class="getit-item" role="menuitem" href="/uplink-mac.dmg" data-feed="mac" data-os="mac" hidden><svg class="u-i"><use href="#i-laptop"/></svg><span>Mac<small data-version="mac"></small></span></a>
+      <a class="getit-item" role="menuitem" href="/uplink-mac-intel.dmg" data-feed="mac-x64" data-os="mac-intel" hidden><svg class="u-i"><use href="#i-laptop"/></svg><span>Mac · Intel<small data-version="mac-x64"></small></span></a>
       <a class="getit-item" role="menuitem" href="/uplink-setup.exe" data-feed="windows" data-os="windows" hidden><svg class="u-i"><use href="#i-monitor"/></svg><span>Windows<small data-version="windows"></small></span></a>
       <a class="getit-item" role="menuitem" href="/uplink-linux.deb" data-feed="linux" data-os="linux" hidden><svg class="u-i"><use href="#i-monitor"/></svg><span>Linux · Ubuntu, Debian<small data-version="linux"></small></span></a>
       <span data-feed="linux" hidden><a class="getit-item" role="menuitem" href="/uplink-linux-x64.tar.gz" data-feed="linux-tar"><svg class="u-i"><use href="#i-monitor"/></svg><span>Linux · any, as .tar.gz<small>Unpack it and run ghost-messaging</small></span></a></span>
@@ -1944,6 +1946,21 @@ ssh-keygen -Y verify -f signers -I InfamousVague -n file -s statement.txt.sig &l
           a.hidden = false;
         }
         for (const s of document.querySelectorAll('[data-version="' + id + '"]')) s.textContent = 'Version ' + info.version + ' · ' + mb(file.bytes ?? info.bytes);
+        // Two downloads for the Mac where the release made them (mac.json's arm64 and x64, tool/release-mac.mjs --thin;
+        // Matt, 2026-12-11: "Two downloads"): the Mac's entry becomes Apple silicon's, and Intel's shows under it.
+        // Until a release has both, the one Mac download above is the app for both.
+        if (id === 'mac' && info.arm64 && info.x64) {
+          const of = (r) => (r.dmg && /^[A-Za-z0-9._-]+$/.test(r.dmg.url) ? r.dmg : r);
+          // By Uplink's name where the site gives the file one (tool/deploy-site.mjs, RENAMED).
+          const at = (url) => ({ 'ghost-messaging-mac-arm64.dmg': '/uplink-mac-apple-silicon.dmg', 'ghost-messaging-mac-x64.dmg': '/uplink-mac-intel.dmg' })[url] || '/' + url;
+          const arm = of(info.arm64), intel = of(info.x64);
+          if (/^[A-Za-z0-9._-]+$/.test(arm.url) && /^[A-Za-z0-9._-]+$/.test(intel.url)) {
+            for (const a of document.querySelectorAll('[data-feed="mac"]')) { a.href = at(arm.url); a.querySelector('span').firstChild.textContent = 'Mac · Apple silicon'; }
+            for (const s of document.querySelectorAll('[data-version="mac"]')) s.textContent = 'Version ' + info.arm64.version + ' · ' + mb(arm.bytes);
+            for (const a of document.querySelectorAll('[data-feed="mac-x64"]')) { a.href = at(intel.url); a.hidden = false; }
+            for (const s of document.querySelectorAll('[data-version="mac-x64"]')) s.textContent = 'Version ' + info.x64.version + ' · ' + mb(intel.bytes);
+          }
+        }
         // Linux's other download, the .tar.gz for any distribution (linux.json's tar).
         if (id === 'linux' && info.tar && /^[A-Za-z0-9._-]+$/.test(info.tar.url)) {
           for (const a of document.querySelectorAll('[data-feed="linux-tar"]')) a.href = '/' + info.tar.url;
@@ -1968,12 +1985,25 @@ ssh-keygen -Y verify -f signers -I InfamousVague -n file -s statement.txt.sig &l
     if (/linux|x11|cros/i.test(p + ' ' + ua)) return /cros/i.test(ua) ? 'web' : 'linux';
     return 'web';
   })();
-  const named = { android: 'Download for Android', mac: 'Download for Mac', windows: 'Download for Windows', linux: 'Download for Linux', web: 'Open Uplink in your browser' };
+  // An Intel Mac, where the browser lets on: its graphics chip is Intel's, AMD's or Nvidia's rather than Apple's, or
+  // (Chrome, Edge) it says x86 when asked. A browser names every Mac "Intel" in its user agent, and Safari names
+  // every chip "Apple GPU", so where nothing says otherwise the Mac is taken for Apple silicon, as nearly all are;
+  // the other download is one row down in the list.
+  let intelMac = false;
+  if (os === 'mac') {
+    try {
+      const gl = document.createElement('canvas').getContext('webgl'), ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      const chip = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+      intelMac = /intel|amd|radeon|nvidia|geforce/i.test(chip) && !/apple (m\d|gpu)/i.test(chip);
+    } catch (_) {}
+    try { navigator.userAgentData?.getHighEntropyValues?.(['architecture']).then((v) => { if (v.architecture === 'x86' || v.architecture === 'arm') { intelMac = v.architecture === 'x86'; pick(); } }).catch(() => {}); } catch (_) {}
+  }
+  const named = { android: 'Download for Android', mac: 'Download for Mac', 'mac-intel': 'Download for Mac', windows: 'Download for Windows', linux: 'Download for Linux', web: 'Open Uplink in your browser' };
   const getits = [...document.querySelectorAll('[data-getit]')];
   const pick = () => {
     for (const g of getits) {
       const items = [...g.querySelectorAll('.getit-item[data-os]')];
-      const want = items.find((a) => a.dataset.os === os && !a.hidden) || items.find((a) => a.dataset.os === 'web');
+      const want = (intelMac && items.find((a) => a.dataset.os === 'mac-intel' && !a.hidden)) || items.find((a) => a.dataset.os === os && !a.hidden) || items.find((a) => a.dataset.os === 'web');
       const main = g.querySelector('.getit-main');
       main.href = want.href;
       for (const at of ['target', 'rel']) { if (want.hasAttribute(at)) main.setAttribute(at, want.getAttribute(at)); else main.removeAttribute(at); }

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import '../app_state.dart';
 import '../desktop/store.dart';
 import '../sms.dart';
+import 'helper_store.dart';
 import 'inbox.dart';
 import 'kept_writer.dart';
 
@@ -96,7 +97,7 @@ class Matrix extends InboxNetwork {
     final link = await (this.link ?? _process)();
     if (link == null) {
       _state = InboxState.unavailable;
-      _error = 'The Matrix helper isn\'t in this build.';
+      _error = HelperStore.instance.error('matrix') ?? 'The Matrix helper isn\'t in this build.';
       notifyListeners();
       return;
     }
@@ -119,26 +120,32 @@ class Matrix extends InboxNetwork {
     } catch (_) {}
   }
 
-  /// The helper: beside the app on a computer (Contents/Helpers on a Mac), the phone's native libraries on Android.
+  @override
+  String? get helperName => 'matrix';
+
+  @override
+  Future<bool> keptHere(AppState app) async {
+    final dir = Directory(_dir);
+    return await dir.exists() && !await dir.list().isEmpty;
+  }
+
+  /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac), else fetched
+  /// (lib/inbox/helper_store.dart); the phone's native libraries on Android.
   Future<MatrixLink?> _process() async {
     String? binary;
     if (PlatformInfo.isAndroid) {
       try {
         binary = await const MethodChannel('ghost_messaging/sms').invokeMethod<String>('helperPath', {'name': 'matrixsidecar'});
       } catch (_) {}
-    } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows) {
+    } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       final named = PlatformInfo.environment['GHOST_MATRIXSIDECAR'];
       final exe = File(PlatformInfo.resolvedExecutable).parent.path;
-      for (final c in [
+      // Beside the app where this copy carries it, else fetched and held to its pin (lib/inbox/helper_store.dart).
+      binary = await HelperStore.instance.locate('matrix', beside: [
         ?named,
-        if (PlatformInfo.isWindows) '$exe\\matrix-sidecar.exe' else '$exe/../Helpers/matrix-sidecar',
-        '${Directory.current.path}/build/matrix-sidecar/${PlatformInfo.isWindows ? 'windows/matrix-sidecar.exe' : 'mac/matrix-sidecar'}',
-      ]) {
-        if (File(c).existsSync()) {
-          binary = c;
-          break;
-        }
-      }
+        if (PlatformInfo.isWindows) '$exe\\matrix-sidecar.exe' else if (PlatformInfo.isLinux) '$exe/matrix-sidecar' else '$exe/../Helpers/matrix-sidecar',
+        '${Directory.current.path}/build/matrix-sidecar/${PlatformInfo.isWindows ? 'windows/matrix-sidecar.exe' : (PlatformInfo.isLinux ? 'linux/matrix-sidecar' : 'mac/matrix-sidecar')}',
+      ]);
     }
     if (binary == null || !File(binary).existsSync()) return null;
     await Directory(_dir).create(recursive: true);

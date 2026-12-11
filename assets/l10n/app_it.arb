@@ -56,7 +56,6 @@
   "w0815aad4": "Aggiorna",
   "w0819f3fe": "I tuoi dati",
   "w0856770d": "Scollegare Google Messages da questo computer?",
-  "wf7b30046": "Oltre a Telegram e Signal, Uplink può aggiungere altre reti come plugin. Non sono connessioni ufficiali di Uplink: ognuna accede come fa il sito o l'app di quella rete, e alcune non permettono affatto altre app. Attivane una per collegarla.",
   "w08b8af81": "Cosa vedono gli amici",
   "w08e6a368": "Elimina spazio",
   "w09094368": "Accedi con il telefono",
@@ -3295,5 +3294,9 @@
   "wcba5de41": "Accedi a @{name} sul tuo telefono, in Impostazioni › Io, perché chat, amici e cerchie siano gli stessi su ciascuno. Gli SMS arrivano comunque.",
   "w8a1d26ef": "Lo stesso account su questo computer e sul tuo telefono: chat, amici e cerchie sono gli stessi su ciascuno.",
   "wb6193e47": "L'account del tuo telefono",
-  "wdc054da8": "Il tuo telefono non ha effettuato l'accesso"
+  "wdc054da8": "Il tuo telefono non ha effettuato l'accesso",
+  "w2e39ff80": "{percent}% di ciò che serve a {name} su questo computer",
+  "w35783247": "Riprova a scaricare",
+  "waed5ecd1": "Download in corso…",
+  "wcfe566ef": "Uplink può aggiungere altre reti come plugin. Non sono connessioni ufficiali di Uplink: ognuna accede come fa il sito o l'app di quella rete, e alcune non permettono affatto altre app. Attivane una per collegarla."
 }

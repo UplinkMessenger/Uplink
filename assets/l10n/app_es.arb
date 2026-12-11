@@ -56,7 +56,6 @@
   "w0815aad4": "Actualizar",
   "w0819f3fe": "Tus datos",
   "w0856770d": "¿Desvincular Google Messages de este ordenador?",
-  "wf7b30046": "Además de Telegram y Signal, Uplink puede traer otras redes como plugins. No son conexiones oficiales de Uplink: cada una inicia sesión como lo hace el sitio web o la app de esa red, y algunas no permiten otras apps en absoluto. Activa una para conectarla.",
   "w08b8af81": "Lo que ven tus amigos",
   "w08e6a368": "Eliminar espacio",
   "w09094368": "Iniciar sesión con tu teléfono",
@@ -3295,5 +3294,9 @@
   "wcba5de41": "Inicia sesión en @{name} en tu teléfono, en Ajustes › Yo, para que tus chats, amigos y círculos sean los mismos en cada uno. Los SMS llegan de todos modos.",
   "w8a1d26ef": "La misma cuenta en este ordenador y en tu teléfono: tus chats, amigos y círculos son los mismos en cada uno.",
   "wb6193e47": "La cuenta de tu teléfono",
-  "wdc054da8": "Tu teléfono no ha iniciado sesión"
+  "wdc054da8": "Tu teléfono no ha iniciado sesión",
+  "w2e39ff80": "{percent}% de lo que {name} necesita en este ordenador",
+  "w35783247": "Reintentar la descarga",
+  "waed5ecd1": "Descargando…",
+  "wcfe566ef": "Uplink puede traer otras redes como plugins. No son conexiones oficiales de Uplink: cada una inicia sesión como lo hace el sitio web o la app de esa red, y algunas no permiten otras apps en absoluto. Activa una para conectarla."
 }

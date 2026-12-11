@@ -56,7 +56,6 @@
   "w0815aad4": "Muat ulang",
   "w0819f3fe": "Data Anda",
   "w0856770d": "Putuskan Google Messages dari komputer ini?",
-  "wf7b30046": "Selain Telegram dan Signal, Uplink dapat menghadirkan jaringan lain sebagai plugin. Ini bukan koneksi resmi Uplink — masing-masing masuk dengan cara situs web atau aplikasi jaringan itu sendiri, dan beberapa sama sekali tidak mengizinkan aplikasi lain. Aktifkan salah satunya untuk menghubungkannya.",
   "w08b8af81": "Yang dilihat teman",
   "w08e6a368": "Hapus ruang",
   "w09094368": "Masuk dengan ponsel Anda",
@@ -3295,5 +3294,9 @@
   "wcba5de41": "Masuk ke @{name} di ponsel Anda, di Setelan › Saya, agar obrolan, teman, dan lingkaran Anda sama di masing-masing. SMS tetap masuk.",
   "w8a1d26ef": "Akun yang sama di komputer ini dan ponsel Anda: obrolan, teman, dan lingkaran Anda sama di masing-masing.",
   "wb6193e47": "Akun ponsel Anda",
-  "wdc054da8": "Ponsel Anda belum masuk"
+  "wdc054da8": "Ponsel Anda belum masuk",
+  "w2e39ff80": "{percent}% dari yang dibutuhkan {name} di komputer ini",
+  "w35783247": "Coba unduh lagi",
+  "waed5ecd1": "Mengunduh…",
+  "wcfe566ef": "Uplink dapat menghadirkan jaringan lain sebagai plugin. Ini bukan koneksi resmi Uplink — masing-masing masuk dengan cara situs web atau aplikasi jaringan itu sendiri, dan beberapa sama sekali tidak mengizinkan aplikasi lain. Aktifkan salah satunya untuk menghubungkannya."
 }

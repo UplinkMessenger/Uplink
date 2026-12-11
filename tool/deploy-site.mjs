@@ -99,8 +99,13 @@ const RELAYS_NAME = 'deepspaceshipping.co';
 // Uplink Relay, the circle relay that runs with Uplink closed (tool/release-relay-apps.mjs --publish puts them beside the
 // release's own): the Mac's window, the server program for a Mac and Linux, and what they are.
 const RELAY_APPS = '/uplink-relay-mac.dmg /uplink-relay-server-macos-arm64.zip /uplink-relay-server-linux-x64.tar.gz /uplink-relay-server-linux-arm64.tar.gz /relay-apps.json';
+// The Mac app for one kind of processor each (tool/release-mac.mjs --thin; Matt, 2026-12-11: "Two downloads"), and the
+// helpers a computer fetches when a network is first switched on (tool/release-helpers.mjs; lib/inbox/helper_store.dart),
+// each kept under its own SHA-256 with its licence and where its source is beside it.
+const MAC_THIN = '/ghost-messaging-mac-arm64.zip /ghost-messaging-mac-arm64.dmg /ghost-messaging-mac-x64.zip /ghost-messaging-mac-x64.dmg';
+const HELPERS = '/helpers/*';
 // The release's own files, as every block that serves them names them.
-const RELEASED = `/${APK} /apk.json /${MAC_ZIP} /${MAC_DMG} /mac.json /ghost-messaging-setup.exe /windows.json /ghost-messaging-linux.deb /ghost-messaging-linux-x64.tar.gz /linux.json ${RELAY_APPS}`;
+const RELEASED = `/${APK} /apk.json /${MAC_ZIP} /${MAC_DMG} ${MAC_THIN} ${HELPERS} /mac.json /ghost-messaging-setup.exe /windows.json /ghost-messaging-linux.deb /ghost-messaging-linux-x64.tar.gz /linux.json ${RELAY_APPS}`;
 // The downloads by Uplink's name (GMFB-121, tintin: "for windows it downloads ghost-messaging-setup.exe should be renamed
 // to uplink setup"; Matt, 2026-12-03: "All downloads"): each the same file as its old name, which the release scripts
 // still write and installed copies still update from. A browser names a download after its address, so these are what
@@ -108,6 +113,8 @@ const RELEASED = `/${APK} /apk.json /${MAC_ZIP} /${MAC_DMG} /mac.json /ghost-mes
 const RENAMED = {
   '/uplink.apk': `/${APK}`,
   '/uplink-mac.dmg': `/${MAC_DMG}`,
+  '/uplink-mac-apple-silicon.dmg': '/ghost-messaging-mac-arm64.dmg',
+  '/uplink-mac-intel.dmg': '/ghost-messaging-mac-x64.dmg',
   '/uplink-mac.zip': `/${MAC_ZIP}`,
   '/uplink-setup.exe': '/ghost-messaging-setup.exe',
   '/uplink-linux.deb': '/ghost-messaging-linux.deb',

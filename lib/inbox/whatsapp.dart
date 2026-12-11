@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import '../app_state.dart';
 import '../desktop/store.dart';
 import '../sms.dart';
+import 'helper_store.dart';
 import 'inbox.dart';
 import 'kept_writer.dart';
 import 'signal.dart' show signalReactions;
@@ -105,7 +106,7 @@ class WhatsApp extends InboxNetwork {
     final link = await (this.link ?? _process)();
     if (link == null) {
       _state = InboxState.unavailable;
-      _error = 'The WhatsApp helper isn\'t in this build.';
+      _error = HelperStore.instance.error('whatsapp') ?? 'The WhatsApp helper isn\'t in this build.';
       notifyListeners();
       return;
     }
@@ -120,26 +121,32 @@ class WhatsApp extends InboxNetwork {
     } catch (_) {}
   }
 
-  /// The helper: beside the app on a computer (Contents/Helpers on a Mac), the phone's native libraries on Android.
+  @override
+  String? get helperName => 'whatsapp';
+
+  @override
+  Future<bool> keptHere(AppState app) async {
+    final dir = Directory(_dir);
+    return await dir.exists() && !await dir.list().isEmpty;
+  }
+
+  /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac), else fetched
+  /// (lib/inbox/helper_store.dart); the phone's native libraries on Android.
   Future<WhatsAppLink?> _process() async {
     String? binary;
     if (PlatformInfo.isAndroid) {
       try {
         binary = await const MethodChannel('ghost_messaging/sms').invokeMethod<String>('helperPath', {'name': 'whatsappsidecar'});
       } catch (_) {}
-    } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows) {
+    } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
       final named = PlatformInfo.environment['GHOST_WHATSAPPSIDECAR'];
       final exe = File(PlatformInfo.resolvedExecutable).parent.path;
-      for (final c in [
+      // Beside the app where this copy carries it, else fetched and held to its pin (lib/inbox/helper_store.dart).
+      binary = await HelperStore.instance.locate('whatsapp', beside: [
         ?named,
-        if (PlatformInfo.isWindows) '$exe\\whatsapp-sidecar.exe' else '$exe/../Helpers/whatsapp-sidecar',
-        '${Directory.current.path}/build/whatsapp-sidecar/${PlatformInfo.isWindows ? 'windows/whatsapp-sidecar.exe' : 'mac/whatsapp-sidecar'}',
-      ]) {
-        if (File(c).existsSync()) {
-          binary = c;
-          break;
-        }
-      }
+        if (PlatformInfo.isWindows) '$exe\\whatsapp-sidecar.exe' else if (PlatformInfo.isLinux) '$exe/whatsapp-sidecar' else '$exe/../Helpers/whatsapp-sidecar',
+        '${Directory.current.path}/build/whatsapp-sidecar/${PlatformInfo.isWindows ? 'windows/whatsapp-sidecar.exe' : (PlatformInfo.isLinux ? 'linux/whatsapp-sidecar' : 'mac/whatsapp-sidecar')}',
+      ]);
     }
     if (binary == null || !File(binary).existsSync()) return null;
     await Directory(_dir).create(recursive: true);

@@ -56,7 +56,6 @@
   "w0815aad4": "Làm mới",
   "w0819f3fe": "Dữ liệu của bạn",
   "w0856770d": "Hủy ghép nối Google Messages khỏi máy tính này?",
-  "wf7b30046": "Ngoài Telegram và Signal, Uplink có thể kết nối các mạng khác dưới dạng plugin. Đây không phải kết nối chính thức của Uplink — mỗi plugin đăng nhập theo cách trang web hoặc ứng dụng của mạng đó làm, và một số mạng hoàn toàn không cho phép ứng dụng khác. Bật một plugin để kết nối.",
   "w08b8af81": "Bạn bè thấy gì",
   "w08e6a368": "Xóa không gian",
   "w09094368": "Đăng nhập bằng điện thoại",
@@ -3295,5 +3294,9 @@
   "wcba5de41": "Đăng nhập @{name} trên điện thoại của bạn, trong Cài đặt › Tôi, để chat, bạn bè và vòng kết nối của bạn giống nhau trên mỗi máy. Tin nhắn vẫn đến dù thế nào.",
   "w8a1d26ef": "Cùng một tài khoản trên máy tính này và điện thoại của bạn: chat, bạn bè và vòng kết nối của bạn giống nhau trên mỗi máy.",
   "wb6193e47": "Tài khoản trên điện thoại của bạn",
-  "wdc054da8": "Điện thoại của bạn chưa đăng nhập"
+  "wdc054da8": "Điện thoại của bạn chưa đăng nhập",
+  "w2e39ff80": "{percent}% những gì {name} cần trên máy tính này",
+  "w35783247": "Thử tải xuống lại",
+  "waed5ecd1": "Đang tải xuống…",
+  "wcfe566ef": "Uplink có thể kết nối các mạng khác dưới dạng plugin. Đây không phải kết nối chính thức của Uplink — mỗi plugin đăng nhập theo cách trang web hoặc ứng dụng của mạng đó làm, và một số mạng hoàn toàn không cho phép ứng dụng khác. Bật một plugin để kết nối."
 }

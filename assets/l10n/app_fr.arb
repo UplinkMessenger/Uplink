@@ -56,7 +56,6 @@
   "w0815aad4": "Actualiser",
   "w0819f3fe": "Vos données",
   "w0856770d": "Dissocier Google Messages de cet ordinateur ?",
-  "wf7b30046": "En plus de Telegram et Signal, Uplink peut accueillir d'autres réseaux sous forme de plugins. Ce ne sont pas des connexions officielles d'Uplink : chacun se connecte comme le fait le site ou l'app de ce réseau, et certains n'autorisent aucune autre app. Activez-en un pour le connecter.",
   "w08b8af81": "Ce que voient vos amis",
   "w08e6a368": "Supprimer l'espace",
   "w09094368": "Se connecter avec votre téléphone",
@@ -3295,5 +3294,9 @@
   "wcba5de41": "Connectez-vous à @{name} sur votre téléphone, dans Réglages › Moi, pour que vos discussions, amis et cercles soient les mêmes de chaque côté. Les SMS arrivent dans tous les cas.",
   "w8a1d26ef": "Le même compte sur cet ordinateur et votre téléphone : vos discussions, amis et cercles sont les mêmes de chaque côté.",
   "wb6193e47": "Le compte de votre téléphone",
-  "wdc054da8": "Votre téléphone n'est pas connecté"
+  "wdc054da8": "Votre téléphone n'est pas connecté",
+  "w2e39ff80": "{percent} % de ce dont {name} a besoin sur cet ordinateur",
+  "w35783247": "Réessayer le téléchargement",
+  "waed5ecd1": "Téléchargement…",
+  "wcfe566ef": "Uplink peut accueillir d'autres réseaux sous forme de plugins. Ce ne sont pas des connexions officielles d'Uplink : chacun se connecte comme le fait le site ou l'app de ce réseau, et certains n'autorisent aucune autre app. Activez-en un pour le connecter."
 }
