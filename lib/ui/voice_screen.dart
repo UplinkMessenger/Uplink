@@ -1107,9 +1107,17 @@ class VoiceRow extends StatelessWidget {
 /// The call you're in, as a banner in the sidebar just above the dock (Matt, 2026-11-15: "switch the active call to
 /// be a banner again in the sidebar just above the navigation bar"): a beating green dot, the channel, how long and
 /// who is talking, their faces rippling, and mute and leave. Pressed, it opens the call.
+///
+/// Beside the rail, where your profile is an island at the sidebar's foot (lib/ui/profile_island.dart), the island
+/// holds the call instead ([island]; Matt, 2026-12-11: "I like the "from your face" version with the settings cog
+/// included to the right"): the same words, Mute and Leave, with no ground of their own, the call's sound as a few
+/// bars where the dot was.
 class CallBanner extends StatefulWidget {
-  const CallBanner({super.key, required this.onOpen});
+  const CallBanner({super.key, required this.onOpen, this.island = false});
   final VoidCallback onOpen;
+
+  /// Drawn for the island to hold: no bar of its own round it, and no faces (the words say who is talking).
+  final bool island;
 
   @override
   State<CallBanner> createState() => _CallBannerState();
@@ -1184,6 +1192,59 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
             // Still connecting (lib/voice/call_wait.dart): amber, and what it is waiting for where the clock goes.
             final wait = CallWaitBuilder.now();
             final green = wait == null ? t.online : ConnectingBanner.amber(t);
+            if (widget.island) {
+              final line = wait != null
+                  ? wait.line
+                  : '${_clock(DateTime.now().difference(s.since ?? DateTime.now()))} · ${talking.isEmpty ? (people == 1 ? 'just you' : '$people here') : '${talking.map((x) => x.$2).join(', ')} talking'}';
+              return Row(key: const ValueKey('call-island'), children: [
+                Expanded(
+                  child: GlacierPressable(
+                    key: const ValueKey('call-island-open'),
+                    onPressed: widget.onOpen,
+                    semanticLabel: wait != null ? '${s.channel.name}. ${wait.line}. Open the call.' : 'In ${s.channel.name}, $people connected${s.muted ? ', muted' : ''}. Open the call.',
+                    builder: (context, state) => GlacierFocusRing(
+                      visible: state.focused,
+                      child: Opacity(
+                        opacity: state.pressed ? 0.7 : 1,
+                        child: Row(children: [
+                          // Painted by itself: the bars' beat does not have the island painted again.
+                          RepaintBoundary(child: _CallBars(beat: _beat, color: green)),
+                          SizedBox(width: t.space(2)),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                              Text(s.channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
+                              Text(
+                                line,
+                                key: wait != null ? const ValueKey('call-banner-connecting') : null,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: pageText(t, t.fontSize('xs'), color: wait != null ? green : (talking.isEmpty ? t.color('app-ink-3') : green)),
+                              ),
+                            ]),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+                // The picture closed for this call: brought back over the app from here (GMFB-64).
+                if (CallFloat.instance.canPopOut) IconTap(key: const ValueKey('call-banner-pop-out'), icon: LucideMore.pictureInPicture, label: FloatWords.popOut, size: 18, box: 34, onPressed: CallFloat.instance.reopen),
+                IconTap(key: const ValueKey('call-island-mute'), icon: s.muted ? LucideMore.micOff : Lucide.mic, label: s.muted ? 'Unmute' : 'Mute', size: 18, box: 34, color: s.muted ? red : null, onPressed: () => s.locked ? sayMicLocked(context, s) : s.setMuted(!s.muted)),
+                SizedBox(width: t.space(1)),
+                GlacierPressable(
+                  key: const ValueKey('call-island-leave'),
+                  onPressed: () => v.leave(),
+                  semanticLabel: 'Leave the call',
+                  builder: (context, state) => Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: red.withValues(alpha: state.pressed ? 0.8 : 1)),
+                    alignment: Alignment.center,
+                    child: const AppIcon(LucideMore.phoneOff, size: 15, wash: false, color: Color(0xFFFFFFFF)),
+                  ),
+                ),
+              ]);
+            }
             return GlacierPressable(
               onPressed: widget.onOpen,
               semanticLabel: wait != null ? '${s.channel.name}. ${wait.line}. Open the call.' : 'In ${s.channel.name}, $people connected${s.muted ? ', muted' : ''}. Open the call.',
@@ -1252,6 +1313,29 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
       },
     );
   }
+}
+
+/// The call's sound in the island: a few bars that rise and fall with the banner's beat, in the call's colour (amber
+/// while it is still connecting).
+class _CallBars extends StatelessWidget {
+  const _CallBars({required this.beat, required this.color});
+  final Animation<double> beat;
+  final Color color;
+
+  static const _tall = [8.0, 14.0, 18.0, 11.0];
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: beat,
+        builder: (context, _) => SizedBox(
+          width: 21,
+          height: 20,
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            for (final (i, h) in _tall.indexed)
+              Container(width: 3, height: h * (0.5 + 0.5 * (i.isEven ? beat.value : 1 - beat.value)), decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(1.5))),
+          ]),
+        ),
+      );
 }
 
 /// Someone in a call on [channel] as a face that rings out while they talk: their picture as the space's own room keeps

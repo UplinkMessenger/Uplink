@@ -1718,11 +1718,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// Your profile and Settings as a panel over the foot of the rail and the list together, as Discord's (Matt,
   /// 2026-12-10: "make the profile render over the bottom of the sidebar like discord does in this screenshot but
-  /// replace the notification bell with the settings button"; lib/ui/profile_bubble.dart).
-  Widget _profilePanel() => ListenableBuilder(
+  /// replace the notification bell with the settings button"; lib/ui/profile_bubble.dart). [call] is the call you
+  /// are in, for the island that panel now is to hold (lib/ui/profile_island.dart), while its bar would be shown.
+  Widget _profilePanel({Widget? call}) => ListenableBuilder(
         listenable: Listenable.merge([Me.instance, MarketState.instance]),
         builder: (context, _) => ProfilePanel(
           key: const ValueKey('shell-profile-panel'),
+          call: call,
           onOpenProfile: () => unawaited(openProfileEditor(context)),
           settings: _appRings(_archiveBadge).firstWhere((r) => r.id == 'settings'),
           settingsShown: _activeRing == 'settings',
@@ -2110,7 +2112,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                         // itself is open, nor under a page on a phone. Beside a dock stood up, it keeps clear of it.
                         // Beside the call's own space in the pane (SpaceSplit) the call is there to see: the banner is for
                         // looking at another space.
-                        if (_showing != 'voice' && !(!wide && (settingsOpen || _open != null)) && !(wide && (_paneShowsCall || OpenSpaces.isCall(Voice.instance.session))))
+                        // Not where your profile is an island at the sidebar's foot, which holds the call itself (below;
+                        // Matt, 2026-12-11: "I like the "from your face" version with the settings cog included to the
+                        // right"): only the bevelled chrome's square panel keeps the bar above it.
+                        if (!(panel && !dialup) && _showing != 'voice' && !(!wide && (settingsOpen || _open != null)) && !(wide && (_paneShowsCall || OpenSpaces.isCall(Voice.instance.session))))
                           PositionedDirectional(
                             start: t.space(3),
                             end: docked ? edges.right + NavPill.railWidth(t) : t.space(3),
@@ -2143,7 +2148,19 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   start: edges.left + ProfilePanel.gapOf(t),
                   width: railW + side - ProfilePanel.gapOf(t) * 2 - edges.left,
                   bottom: edges.bottom + ProfilePanel.gapOf(t) + ProfilePanel.standOf(t),
-                  child: Offstage(offstage: covered, child: TickerMode(enabled: !covered, child: _sideTone(_profilePanel()))),
+                  // The island holds the call you are in while its bar would be shown: not with the call itself open,
+                  // nor under a page on a phone.
+                  child: Offstage(
+                    offstage: covered,
+                    child: TickerMode(
+                      enabled: !covered,
+                      child: _sideTone(_profilePanel(
+                        call: !dialup && _showing != 'voice' && !(!wide && (settingsOpen || _open != null)) && !(wide && (_paneShowsCall || OpenSpaces.isCall(Voice.instance.session)))
+                            ? CallBanner(onOpen: openCall, island: true)
+                            : null,
+                      )),
+                    ),
+                  ),
                 ),
               // Under a phone's or a tablet's status bar the bar is one colour across (Matt, 2026-12-03: "The navbar and
               // sidebar color split bleeds into the top bar on android where the time and everything is"): beside an
