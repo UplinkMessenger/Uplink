@@ -438,6 +438,16 @@ void main() {
 
   group('plugins in development', () {
     final billsBytes = File('test/fixtures/packs/bills.uplinkplugin').readAsBytesSync();
+    // A computer's file is loaded again only on a Mac or Windows (DevSource.reloadable). Elsewhere, Linux in CI
+    // (tool/ci/messaging-tests.yml), it is refused as a pasted copy is, and that is what the tests of a reload from a
+    // file see there; the rest of each is a Mac's and a PC's.
+    final filesReload = Platform.isMacOS || Platform.isWindows;
+    Future<bool> refusedHere(String id) async {
+      if (filesReload) return false;
+      expect(installed.devOf(id)!.source.reloadable, isFalse);
+      expect((await installed.reloadDev(id)).code, 'not_reloadable');
+      return true;
+    }
 
     test('only in developer mode: refused without it, taken out when it goes off, back when it comes on', () async {
       final off = await installed.loadDev(billsBytes, const DevSource('paste'));
@@ -501,17 +511,19 @@ void main() {
       final file = File('${root.path}/bills.uplinkplugin')..writeAsBytesSync(billsBytes);
       expect((await installed.loadDev(billsBytes, DevSource('file', path: file.path, name: 'bills.uplinkplugin'))).ok, isTrue);
       await installed.agreeDev('bills');
-      final first = registry.plugins.firstWhere((p) => p.id == 'xbills');
-      file.writeAsStringSync(utf8.decode(billsBytes).replaceFirst('"amber"', '"teal"'));
-      final outcome = await installed.reloadDev('bills');
-      expect(outcome.code, 'invalid');
-      expect(outcome.issues.map((i) => i.code), ['bad_hue']);
-      final dev = installed.devOf('bills')!;
-      expect(dev.problem, 'new_copy_invalid');
-      expect(dev.issues.single.code, 'bad_hue');
-      expect(dev.pack, isNull);
-      expect(identical(dev.plugin, first), isTrue);
-      expect(registry.plugins.firstWhere((p) => p.id == 'xbills'), same(first), reason: 'the older copy runs on');
+      if (!await refusedHere('bills')) {
+        final first = registry.plugins.firstWhere((p) => p.id == 'xbills');
+        file.writeAsStringSync(utf8.decode(billsBytes).replaceFirst('"amber"', '"teal"'));
+        final outcome = await installed.reloadDev('bills');
+        expect(outcome.code, 'invalid');
+        expect(outcome.issues.map((i) => i.code), ['bad_hue']);
+        final dev = installed.devOf('bills')!;
+        expect(dev.problem, 'new_copy_invalid');
+        expect(dev.issues.single.code, 'bad_hue');
+        expect(dev.pack, isNull);
+        expect(identical(dev.plugin, first), isTrue);
+        expect(registry.plugins.firstWhere((p) => p.id == 'xbills'), same(first), reason: 'the older copy runs on');
+      }
       final broken = await installed.loadDev(utf8.encode('{"id": "mine", "version": "1.0"}'), const DevSource('paste'));
       expect(broken.code, 'invalid');
       expect(installed.devOf('mine')!.problem, 'invalid');
@@ -524,6 +536,7 @@ void main() {
       await installed.loadDev(billsBytes, DevSource('file', path: file.path));
       await installed.agreeDev('bills');
       expect(pref('plugin_xbills'), 'on');
+      if (await refusedHere('bills')) return;
       final same = await installed.reloadDev('bills');
       expect([same.ok, same.needsConsent, pref('plugin_xbills')], [true, false, 'on'], reason: 'nothing new to agree to');
       final json = jsonDecode(utf8.decode(billsBytes)) as Map<String, dynamic>;
@@ -545,10 +558,12 @@ void main() {
       app.set('dev_mode', 'on');
       final file = File('${root.path}/bills.uplinkplugin')..writeAsBytesSync(billsBytes);
       await installed.loadDev(billsBytes, DevSource('file', path: file.path));
-      file.writeAsStringSync(utf8.decode(billsBytes).replaceFirst('"id": "bills"', '"id": "mybills"'));
-      final changed = await installed.reloadDev('bills');
-      expect(changed.code, 'id_changed');
-      expect(changed.message, 'The copy\'s id is now mybills: load it as a new plugin.');
+      if (!await refusedHere('bills')) {
+        file.writeAsStringSync(utf8.decode(billsBytes).replaceFirst('"id": "bills"', '"id": "mybills"'));
+        final changed = await installed.reloadDev('bills');
+        expect(changed.code, 'id_changed');
+        expect(changed.message, 'The copy\'s id is now mybills: load it as a new plugin.');
+      }
       await installed.loadDev(canonicalBytes(billsAt(id: 'pasted')), const DevSource('paste'));
       expect((await installed.reloadDev('pasted')).code, 'not_reloadable');
       expect((await installed.reloadDev('nothere')).code, 'not_found');

@@ -1,0 +1,257 @@
+# Uplink's tests, run by CI so that Settings › E2E & Unit Tests keeps itself current (Matt, 2026-12-11: "wire this to a
+# CI so it keeps itself current and deploy when done"). The unit suite and the live suite (test/live) run on Ubuntu
+# runners through tool/test_status.dart, which writes what came of them, and the file is published on a branch of its
+# own, test-status, where the app reads it in developer mode:
+#   https://raw.githubusercontent.com/InfamousVague/glyph/test-status/test_status.json
+#
+# WHERE THIS RUNS. Uplink's own repository (UplinkMessenger/Uplink) can't start a job: its account's runners are locked
+# for billing (tool/lib/runners.mjs). Its Windows and Linux builds run in InfamousVague/glyph, which holds each release in
+# messaging/, and so does this: it is glyph's .github/workflows/messaging-tests.yml. This file in the app's tool/ci/ is
+# its source (glyph's other messaging-*.yml are kept in glyph alone); copy it there whole, as it is.
+#
+# WHEN.
+#   - Each release, as it is pushed to glyph's main (messaging/ changed): the unit tests, then the live suite.
+#   - Every day at 07:41 UTC, the live suite alone: the relays and the chain change between releases, the app doesn't.
+#     The small hours of the US East Coast, where releases and the other sessions' load tests happen in the day, and off
+#     the hour, when GitHub's own schedules crowd.
+#   - By hand (Run workflow, or `gh workflow run messaging-tests.yml --repo InfamousVague/glyph -f suite=unit`).
+#   - A push to a branch named ci-tests-* (a trial of this file, or of unreleased code), which publishes to
+#     test-status-<that branch>, never to test-status. Its commit's message can name what runs: [tests: unit],
+#     [tests: e2e] or [tests: none]; both, unsaid.
+#
+# HOW LONG. The unit suite runs in eight shares side by side (every eighth file each; tool/test_status.dart --shard),
+# each share's log read back as one run. The live suite runs one file at a time (-j 1), to keep the load on uplink-main
+# (one core) small, and so must never run twice at once: one run of this at a time per results branch (concurrency),
+# the next waiting for it.
+#
+# The direct network's core (messaging/native/p2p) is built once and handed to every job as GHOST_P2P_LIB, so the tests
+# that use it run as on a Mac that has it built, the live suite's Tor test among them. A core that won't build holds
+# nothing up: those tests skip, as they do wherever there is none.
+#
+# A test that fails doesn't fail the run: its result is what is published, and the run's summary names it. The run
+# fails where nothing could be published.
+name: Uplink's tests
+
+on:
+  push:
+    branches:
+      - main
+      - 'ci-tests-*'
+    paths:
+      - 'messaging/**'
+      - '.github/workflows/messaging-tests.yml'
+  schedule:
+    - cron: '41 7 * * *'
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Which tests (unit, the live suite e2e, or both)
+        type: choice
+        options:
+          - both
+          - unit
+          - e2e
+        default: both
+
+# One at a time for each results branch: two would push over each other, and two live suites would load uplink-main
+# twice. One waiting is kept; a run queued behind it takes its place.
+concurrency:
+  group: messaging-tests-${{ github.ref_name }}
+  cancel-in-progress: false
+
+# The results branch is written with the run's own GITHUB_TOKEN: no other key.
+permissions:
+  contents: write
+
+env:
+  # Where the results are published: test-status from main, test-status-<branch> from a trial, so a trial never
+  # stands in for a release's results in the app.
+  RESULTS: ${{ github.ref_name == 'main' && 'test-status' || format('test-status-{0}', github.ref_name) }}
+  # As many as the unit job's shares, below.
+  SHARES: 8
+
+defaults:
+  run:
+    working-directory: messaging
+
+jobs:
+  # What this run runs, and the app's commit it is of: glyph's commit says it ("Uplink 0.13.61 (UplinkMessenger/Uplink
+  # 99908a2a…)"), where glyph's own would mean nothing in the app.
+  plan:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      unit: ${{ steps.which.outputs.unit }}
+      e2e: ${{ steps.which.outputs.e2e }}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - id: which
+        env:
+          EVENT: ${{ github.event_name }}
+          ASKED: ${{ inputs.suite }}
+          SAID: ${{ github.event.head_commit.message }}
+        run: |
+          case "$EVENT" in
+            schedule) which=e2e ;;
+            workflow_dispatch) which="$ASKED" ;;
+            *)
+              which=both
+              case "$SAID" in
+                *'[tests: unit]'*) which=unit ;;
+                *'[tests: e2e]'*) which=e2e ;;
+                *'[tests: none]'*) which=none ;;
+              esac ;;
+          esac
+          echo "unit=$([ "$which" = unit ] || [ "$which" = both ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "e2e=$([ "$which" = e2e ] || [ "$which" = both ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "Runs: $which; results to $RESULTS" >> "$GITHUB_STEP_SUMMARY"
+
+  # The direct network's core, once for every job, as messaging-linux.yml builds it.
+  core:
+    needs: plan
+    if: needs.plan.outputs.unit == 'true' || needs.plan.outputs.e2e == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: messaging/native/p2p
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust, as rust-toolchain.toml names it
+        run: |
+          rustup toolchain install --no-self-update
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: messaging/native/p2p
+
+      - name: Build the core
+        run: cargo build --release --locked
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core
+          path: messaging/native/p2p/target/release/libghost_p2p.so
+          retention-days: 3
+
+  unit:
+    needs: [plan, core]
+    if: ${{ !cancelled() && needs.plan.outputs.unit == 'true' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs), as messaging-linux.yml has it.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.6
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: core
+          path: ${{ runner.temp }}/core
+
+      - name: The core, where it was built
+        run: |
+          if [ -f "$RUNNER_TEMP/core/libghost_p2p.so" ]; then
+            echo "GHOST_P2P_LIB=$RUNNER_TEMP/core/libghost_p2p.so" >> "$GITHUB_ENV"
+          else
+            echo "No core: the tests that need it skip." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: This share of the unit tests
+        run: dart run tool/test_status.dart unit --shard ${{ matrix.share }}/$SHARES --save "$RUNNER_TEMP/unit-${{ matrix.share }}.jsonl" --out "$RUNNER_TEMP/share.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-${{ matrix.share }}
+          path: ${{ runner.temp }}/unit-${{ matrix.share }}.jsonl
+          retention-days: 14
+
+  # The shares' logs read as one run, and published.
+  unit-results:
+    needs: [plan, unit]
+    if: ${{ !cancelled() && needs.plan.outputs.unit == 'true' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.6
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unit-*
+          path: ${{ runner.temp }}/logs
+          merge-multiple: true
+
+      - name: Publish
+        run: bash tool/ci/publish-test-status.sh unit "$RUNNER_TEMP"/logs/unit-*.jsonl
+
+  # The live suite, after the unit tests where both run, so that both are of one checkout and never beside each other.
+  e2e:
+    needs: [plan, core, unit-results]
+    if: ${{ !cancelled() && needs.plan.outputs.e2e == 'true' }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.6
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: core
+          path: ${{ runner.temp }}/core
+
+      - name: The core, where it was built
+        run: |
+          if [ -f "$RUNNER_TEMP/core/libghost_p2p.so" ]; then
+            echo "GHOST_P2P_LIB=$RUNNER_TEMP/core/libghost_p2p.so" >> "$GITHUB_ENV"
+          else
+            echo "No core: the Tor test skips." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # UPLINK_LIVE=1 and one file at a time (-j 1): the tool runs the live suite so.
+      - name: The live suite
+        run: dart run tool/test_status.dart e2e --save "$RUNNER_TEMP/e2e.jsonl" --out "$RUNNER_TEMP/e2e.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e
+          path: ${{ runner.temp }}/e2e.jsonl
+          retention-days: 14
+
+      - name: Publish
+        if: ${{ !cancelled() }}
+        run: bash tool/ci/publish-test-status.sh e2e "$RUNNER_TEMP/e2e.jsonl"
