@@ -217,7 +217,15 @@ void main() {
     final rest = tester.getRect(_key('profile-panel'));
     expect(find.byType(CallBanner), findsNothing);
     _join(_circle.channels.first);
+    // As it grows your name is drawn out before the call; once grown, the name is let go of and the call is the
+    // same thing it was, its beat not begun again.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_key('island-name'), findsOneWidget);
+    final growing = tester.state(find.byType(CallBanner));
     await settle(tester);
+    expect(_key('island-name'), findsNothing);
+    expect(tester.state(find.byType(CallBanner)), same(growing));
     expectGrown(tester, rest);
     // The call is in the island, between your face and Settings, and nowhere else.
     expect(find.byType(CallBanner), findsOneWidget);
