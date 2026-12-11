@@ -125,6 +125,7 @@ void _logErrors() {
 /// before the first frame (the stylesheets, the choices, the plugins) and draws [GhostMessagingApp]. What needs the
 /// app to be usable (its network, friends, the inbox) starts later, in [_HomeState._check].
 Future<void> main() async {
+  Analytics.launchedAt = DateTime.now();
   // A call's media (packages/uplink_voice) reads only while the app can be seen: told how to know that.
   AppSeen.lendToCalls();
   // The app itself: someone with no username may be asked to pick one (lib/ui/username_prompt.dart).
@@ -598,6 +599,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   Future<void> _open(OpenRequest req) async {
     // Somewhere to go: the loading splash, if it is still up, doesn't wait for its logo to have been seen.
     LaunchGate.hurry();
+    Analytics.instance.capture(UsageEvent.notificationOpened, {'kind': req.kind});
     // A circle's link opened before the app is set up: held, and the circle opened once it is (lib/circles/pending_link.dart).
     if (req.circle != null && (_isDefault != true || _walking || (Sms.standalone && Me.instance.username == null))) {
       if (!await PendingCircleLink.hold(req.circle!) && mounted) toast(context, 'That circle link isn\'t complete. Ask for it again.');
