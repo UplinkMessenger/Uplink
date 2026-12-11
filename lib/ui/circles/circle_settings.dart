@@ -62,6 +62,7 @@ import 'circle_welcome.dart';
 import 'new_circle.dart';
 import 'perm_toggle.dart';
 import '../../l10n/words.dart';
+import '../automod_screens.dart' show CircleAutomodSection;
 
 /// The sections of a circle's settings, in the sidebar's order, each under its heading ([group]).
 enum CircleSettingsSection {
@@ -74,6 +75,9 @@ enum CircleSettingsSection {
 
   /// What the circle costs (lib/ui/circles/circle_paid.dart): not on iOS (Matt, 2026-12-09: "skip iOS features for now").
   paid('Paid', Lucide.ticket, 'amber', 'People'),
+
+  /// What the automod holds and blocks in every space, and what waits for review (lib/ui/automod_screens.dart).
+  automod('Automod', Lucide.shield, 'red', 'People'),
   spaces('Spaces', Lucide.listTree, 'amber', 'Spaces');
 
   const CircleSettingsSection(this.label, this.icon, this.hue, this.group);
@@ -86,7 +90,7 @@ enum CircleSettingsSection {
   /// circle settings, overview, roles, plugins, ... if user doesn't have a permission to do so (shouldn't even be
   /// displayed)").
   CirclePerm get perm => switch (this) {
-        overview || plugins || welcome || paid => CirclePerm.circle,
+        overview || plugins || welcome || paid || automod => CirclePerm.circle,
         roles || members => CirclePerm.roles,
         invite => CirclePerm.invite,
         spaces => CirclePerm.spaces,
@@ -416,6 +420,7 @@ class _SectionBody extends StatelessWidget {
       CircleSettingsSection.welcome => _Scroll(hue: section.hue, children: circleWelcomeSection(context, c, onOpenSpace: (seed) => onOpen((kind: 'space', id: seed)))),
       CircleSettingsSection.spaces => _Scroll(hue: section.hue, children: _spaces(context, c)),
       CircleSettingsSection.paid => _Scroll(hue: section.hue, children: [CirclePaidSection(circle: c)]),
+      CircleSettingsSection.automod => _Scroll(hue: section.hue, children: [CircleAutomodSection(circle: c)]),
     };
   }
 

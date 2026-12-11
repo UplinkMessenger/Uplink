@@ -14,6 +14,7 @@
 /// one's own, for previews and unread counts; they are listed in their circle, not in Messages.
 library;
 
+import '../automod/automod.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:convert';
@@ -685,6 +686,35 @@ class Circles extends ChangeNotifier {
     if (c == null || s == null) return 0;
     final seconds = slowModeOf(s);
     return seconds == 0 || allows(space, CirclePerm.spaces) ? 0 : seconds;
+  }
+
+  // --- the automod (lib/automod/; Matt, 2026-12-11: "building in an Automod into our circles") ----------------------
+
+  /// [c]'s automod rules, for every one of its spaces: as its signed list says (`am`), else the default's (on, at
+  /// standard). A build from before keeps the key as it came.
+  AutomodRules automodOf(Circle c) => AutomodRules.fromJson((bySeed(c.seed) ?? c).manifest.extra['am']);
+
+  /// Sets [c]'s automod rules, for everyone in it; false where this install may not change the circle.
+  Future<bool> setAutomod(Circle c, AutomodRules rules) {
+    if (!can(c, CirclePerm.circle)) return Future.value(false);
+    return _publish(c, (m) => m.next(extra: {...m.extra, 'am': rules.toJson()}));
+  }
+
+  /// Whether [id] moderates [space]'s chat by what its circle says: the circle's owner, or one whose roles let them
+  /// change it (who set its automod). They review what the automod holds there, and are never held themselves.
+  bool moderatesIn(VoiceChannel space, String id) {
+    final c = circleOf(space);
+    if (c == null) return false;
+    final m = (bySeed(c.seed) ?? c).manifest;
+    return id == m.ownerId || m.permsOf(id).contains(CirclePerm.circle);
+  }
+
+  /// Whether this install moderates any space of [c]: shown what the automod holds there.
+  bool moderates(Circle c) {
+    final id = signer?.id;
+    if (id == null) return false;
+    final m = (bySeed(c.seed) ?? c).manifest;
+    return id == m.ownerId || m.permsOf(id).contains(CirclePerm.circle);
   }
 
   // --- welcome, read-only and system spaces (Matt, 2026-11-20; lib/circles/welcome.dart) -----------------------------

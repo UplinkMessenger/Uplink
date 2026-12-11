@@ -1,3 +1,4 @@
+import '../automod/automod.dart' show automodCheckName;
 import 'dart:async';
 import '../l10n/words.dart';
 import '../platform_info.dart';
@@ -1132,6 +1133,11 @@ class Me extends ChangeNotifier {
 
   /// Claims [name] for this install. Throws [MeError] where it is taken or the server cannot be reached.
   Future<void> claimUsername(String name) async {
+    // One with a slur or hate in it isn't asked for: the relay refuses it as the automod reads names (`unfit`).
+    if (!automodCheckName(tidyHandle(name)).ok) {
+      Analytics.instance.capture(UsageEvent.usernameRefused, {'reason': 'unfit'});
+      throw MeError('That username isn\'t allowed. Choose another.');
+    }
     final Map<String, dynamic> got;
     try {
       final chain = await _chainRelease().catchError((Object _) => null);
@@ -1142,8 +1148,12 @@ class Me extends ChangeNotifier {
       rethrow;
     }
     if (got['ok'] != true) {
-      Analytics.instance.capture(UsageEvent.usernameRefused, {'reason': got['err'] == 'taken' ? 'taken' : 'refused'});
-      throw MeError(got['err'] == 'taken' ? '@${tidyHandle(name)} is taken.' : 'That username can\'t be used.');
+      Analytics.instance.capture(UsageEvent.usernameRefused, {'reason': got['err'] == 'taken' || got['err'] == 'unfit' ? got['err'] : 'refused'});
+      throw MeError(switch (got['err']) {
+        'taken' => '@${tidyHandle(name)} is taken.',
+        'unfit' => 'That username isn\'t allowed. Choose another.',
+        _ => 'That username can\'t be used.',
+      });
     }
     _app?.set('me_username', tidyHandle(name));
     Analytics.instance.capture(UsageEvent.usernameClaimed);

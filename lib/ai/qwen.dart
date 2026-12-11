@@ -207,6 +207,10 @@ class Qwen extends ChangeNotifier {
     }
   }
 
+  /// [system]'s question of [user]'s words, answered in a line or two; null where it can't. For the automod's second
+  /// look at what it held (lib/automod/automod_ai.dart).
+  Future<String?> answer(String system, String user) => _ask(system, user);
+
   static const _repliesFormat = {
     'type': 'json_schema',
     'json_schema': {

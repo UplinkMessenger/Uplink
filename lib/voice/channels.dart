@@ -1,3 +1,5 @@
+import '../automod/automod.dart' show AutomodRules;
+import '../automod/automod_ai.dart' show AutomodAssistant;
 import 'space_history.dart';
 import '../circles/circles.dart' show Circles, CirclePerm;
 import 'dart:async';
@@ -278,6 +280,7 @@ class Voice extends ChangeNotifier {
     if (_app != null) return;
     _app = app;
     OpenSpaces.instance.app = app;
+    AutomodAssistant.instance.start(choice: app.choice, set: app.set);
     // How a call here stands, said to this account's other devices, and theirs heard (GMFB-67).
     RemoteCall.instance.watch();
     try {
@@ -998,6 +1001,18 @@ class Voice extends ChangeNotifier {
     // and its room is the one bound to the owner's key, where the relay holds everyone else to it too (Matt,
     // 2026-11-20; lib/circles/welcome.dart).
     room.mayPost = (id) => Circles.instance.mayPostIn(room.channel, id);
+    // The automod (lib/automod/): in a circle's space, the circle's rules and its moderators; outside one, the space's
+    // own signed rules. A circle's list changing may change its rules: what is held is looked at again.
+    if (c.circle != null) {
+      room.circleAutomod = () {
+        final circle = Circles.instance.circleOf(room.channel);
+        return circle == null ? AutomodRules.defaults : Circles.instance.automodOf(circle);
+      };
+      room.moderates = (id) => Circles.instance.moderatesIn(room.channel, id);
+      Circles.instance.addListener(room.automodChanged);
+    }
+    // A moderator's model, where they chose one: a second look at what is held (lib/automod/automod_ai.dart).
+    AutomodAssistant.instance.watch(room);
     // In a paid circle where posts cost: each post's receipt, signed as it goes and checked as it comes
     // (lib/circles/paid_circle.dart).
     Circles.instance.wirePaidPosts(room);
