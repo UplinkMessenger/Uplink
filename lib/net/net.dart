@@ -1633,7 +1633,10 @@ class Net extends ChangeNotifier implements PeerBook {
   /// [askFirst], where given, is asked with the tidied address before anything is dialled: a relay's link opened from
   /// elsewhere is asked about before the app connects to the address it carries (found in the second review,
   /// 2026-11-23: it dialled first). No is declined, nothing dialled.
-  Future<({String? problem, bool declined})> useRelay(String typed, {HubDial? connect, Duration timeout = const Duration(seconds: 8), Future<bool> Function(String url)? confirm, Future<({bool yes, String? pass})> Function(String url, RelayCheck check)? decide, Future<bool> Function(String url)? askFirst}) async {
+  ///
+  /// [timeout]: how long the check is given; where none is, [checkRelay]'s own (eight seconds, or as much longer as Tor
+  /// or the VPN is given).
+  Future<({String? problem, bool declined})> useRelay(String typed, {HubDial? connect, Duration? timeout, Future<bool> Function(String url)? confirm, Future<({bool yes, String? pass})> Function(String url, RelayCheck check)? decide, Future<bool> Function(String url)? askFirst}) async {
     final url = tidyRelayAddress(typed);
     if (url == null) return (problem: 'That isn\'t a relay server\'s address. It looks like relay.example.com or wss://relay.example.com/hub.', declined: false);
     if (url.isEmpty || url == defaultHub || isFormerDefaultHub(url)) {
@@ -1670,16 +1673,24 @@ class Net extends ChangeNotifier implements PeerBook {
   /// in its place: the rest of the app does not know. Settings › Routes goes through [useRelay], which checks first.
   ///
   /// Moving is signing a home record with the next count (homes.dart): it is made here, for the address the new relay
-  /// is known by ([relay], what it said of itself when it was checked, where it said anything), and given to the relay
-  /// being left while it is still connected, so that relay knows where this account lives now. The new relay is given
-  /// it as the app signs in there, and friends are told a few at a time (lib/friends/buddies.dart).
+  /// is known by ([relay], what it said of itself when it was checked, where it said anything), given to the new relay
+  /// first over a connection made for it alone (so it keeps what other relays pass it for this account from the
+  /// start: Homes.moveTo), then to the relay being left while it is still connected, so that relay knows where this
+  /// account lives now. The new relay is given it again as the app signs in there, and friends are told a few at a time
+  /// (lib/friends/buddies.dart).
   ///
   /// [pass]: the phrase the new relay asks for, where it asks one (kept for it alone).
   Future<void> setHub(String url, {HubRelay? relay, String? pass}) async {
     final next = Homes.addressOf(relay, url.trim().isEmpty ? defaultHub : url.trim());
+    // Where the new relay is dialled: [hubUrl], once it is chosen.
+    final dialled = url.trim().isEmpty || isFormerDefaultHub(url.trim()) ? homeHub : url.trim();
+    final homes = _homes;
     try {
-      // (The relay being left answers the new record, and friends on it are told, before it is left: ten seconds.)
-      if (next != null) await _homes?.moveTo(next).timeout(const Duration(seconds: 10));
+      // (The new relay is signed in at and takes the new record first, then the relay being left answers it and friends
+      // on it are told, before it is left: as long as a dial there is given, and ten seconds.)
+      if (next != null && homes != null) {
+        await homes.moveTo(next, dialled: dialled, pass: () => pass ?? _passFor(dialled)).timeout(dialGiven(dialled, homes.arriveWithin) + const Duration(seconds: 10));
+      }
     } catch (_) {}
     _app?.set('net_hub', url.trim());
     if (pass != null) await _keepJoinPass(url.trim(), pass);

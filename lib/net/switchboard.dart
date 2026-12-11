@@ -495,7 +495,13 @@ class Switchboard {
         tried.add('${c.id}: too long');
         continue;
       }
-      final wait = envelope.ack && c.traits.live ? (_waiting[envelope.id] ??= Completer<void>()) : null;
+      // Only something sealed is answered: an answer goes sealed with the key held for whoever sent it, and the other
+      // end takes nothing in the clear but a greeting, which it never answers ([_arrived]). A friend request, or a
+      // move passed on, asks an answer all the same (an envelope does unless told not to), and waited [ackWait] for
+      // one that never comes: Buddies.add took four seconds to return (found with the live suite, 2026-12-11; Matt:
+      // "start on … anything else you found"). What the route itself says of it (handed, kept, passed to another
+      // relay or refused) is what tells, and comes with the route's own answer.
+      final wait = sealed && envelope.ack && c.traits.live ? (_waiting[envelope.id] ??= Completer<void>()) : null;
       if (wait != null) waits = true;
       final Handed handed;
       try {
