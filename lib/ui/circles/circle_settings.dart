@@ -123,10 +123,14 @@ typedef _Open = ({String kind, String id});
 
 /// The settings of the circle with [seed], opened on [section]; [qr] opens Invites with the QR code showing.
 class CircleSettingsPage extends StatefulWidget implements UsagePage {
-  const CircleSettingsPage({super.key, required this.seed, this.section = CircleSettingsSection.overview, this.qr = false});
+  const CircleSettingsPage({super.key, required this.seed, this.section = CircleSettingsSection.overview, this.qr = false, this.embedded = false});
   final String seed;
   final CircleSettingsSection section;
   final bool qr;
+
+  /// Drawn inside another page rather than over the window (Uplink Admin, apps/admin): no way back or close, which
+  /// would take away the page it is in.
+  final bool embedded;
 
   /// What usage events call this page (lib/analytics).
   @override
@@ -175,6 +179,7 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
                   decoration: BoxDecoration(color: t.color('app-paper'), border: Border(right: BorderSide(color: t.color('app-rule')))),
                   child: GhostPage(
                     title: 'Circle settings',
+                    back: !widget.embedded,
                     body: _Sidebar(circle: c, chosen: section, onChoose: (s) => setState(() {
                       _section = s;
                       _open = null;
@@ -188,7 +193,7 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
                         key: ValueKey('circle-settings-open-${open.kind}-${open.id}'),
                         title: shown,
                         onBack: () => setState(() => _open = null),
-                        actions: [_close(context)],
+                        actions: [if (!widget.embedded) _close(context)],
                         body: _OpenBody(circle: c, open: open, onGone: () => setState(() => _open = null)),
                       )
                     : section == null
@@ -196,14 +201,14 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
                             key: const ValueKey('circle-settings-none'),
                             title: c.name,
                             back: false,
-                            actions: [_close(context)],
+                            actions: [if (!widget.embedded) _close(context)],
                             body: const Center(child: Tr('Your roles don\'t let you change this circle\'s settings.')),
                           )
                         : GhostPage(
                             key: ValueKey('circle-settings-${section.name}'),
                             title: section.label,
                             back: false,
-                            actions: [_close(context)],
+                            actions: [if (!widget.embedded) _close(context)],
                             body: _SectionBody(circle: c, section: section, qr: _qr, onQr: () => setState(() => _qr = !_qr), onOpen: (o) => setState(() => _open = o)),
                           ),
               ),
