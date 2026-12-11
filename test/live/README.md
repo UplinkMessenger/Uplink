@@ -25,6 +25,7 @@ A test that found a bug asserts what should happen and fails until the bug is fi
 | `circles_roles_live_test.dart` | Admins granted and taken back, custom roles, space overrides, write-denied spaces, the comment permission, announcement spaces, kicks and bans |
 | `circles_messages_live_test.dart` | Replies, threads, reactions, edits, deletes, polls, pins; a changed app's forgeries refused; presence and greetings |
 | `circles_paid_live_test.dart` | Owner-signed terms read from the real CirclePass, and who is handed the key |
+| `automod_live_test.dart` | A circle's automod across relays: swearing and care let through; slurs, hate, death threats and self-harm refused however they're written; a changed app's forgeries hidden from everyone and shown to the owner as blocked; abuse held until the owner lets it through; an unfit name shown as a stand-in; rules by kind set by the owner and taken by members on other relays |
 | `me_directory_live_test.dart` | Usernames from every relay (claim, whois, taken, rename, release, a second device, moving relays), homes, kept profile blobs, souls, badges, the number's side that sends nothing, add-me links, invite words, feedback's refusals |
 | `files_live_test.dart` | A Files space across relays: upload, download, rename, folders, permissions, resuming, chat attachments, limits, deal links, circle keys, folder sync |
 | `market_live_test.dart` | The Marketplace from every relay, its rules against the plugin kit, the catalog, a dry run and reports |

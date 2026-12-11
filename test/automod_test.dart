@@ -277,17 +277,18 @@ void main() {
       expect(a.send('see you friday'), isTrue);
       await _settle();
       final sent = a.messages.last;
-      expect(a.edit(sent, 'i will kill you'), isTrue, reason: 'held, not blocked: changed');
+      expect(a.edit(sent, 'i know where you live'), isTrue, reason: 'held, not blocked: changed');
       await _settle();
-      expect(texts(b), isNot(contains('i will kill you')));
+      expect(texts(b), isNot(contains('i know where you live')));
       expect(texts(b), isNot(contains('see you friday')), reason: 'not left as it was either');
-      expect(o.reviewable.single.message.text, 'i will kill you');
+      expect(o.reviewable.single.message.text, 'i know where you live');
       expect(a.edit(a.messages.last, 'see you saturday'), isTrue);
       await _settle();
       expect(texts(b), contains('see you saturday'));
       expect(o.reviewable, isEmpty);
-      // Changed into what is blocked: not changed at all.
+      // Changed into what is blocked (a death threat is): not changed at all.
       expect(a.edit(a.messages.last, 'kys'), isFalse);
+      expect(a.edit(a.messages.last, 'i will kill you'), isFalse);
     });
 
     test('the owner removes a held message: gone for everyone; a moderator lets through only those below them', () async {
@@ -435,7 +436,7 @@ void main() {
         expect(tester.takeException(), isNull, reason: theme);
         expect(find.text('1 HELD FOR REVIEW'), findsOneWidget);
         expect(find.text('you are a stupid bitch'), findsOneWidget);
-        expect(find.textContaining('Abuse'), findsOneWidget, reason: 'why it is held');
+        expect(find.text('Held · Abuse'), findsOneWidget, reason: 'why it is held');
       }
 
       await tester.tap(find.text('you are a stupid bitch'));
@@ -464,6 +465,26 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(o.automod.level, AutomodLevel.strict);
       expect(a.automod.level, AutomodLevel.strict, reason: 'signed, and taken by everyone in the space');
+
+      // Swearing blocked whatever the level does, chosen by kind: signed, and taken by everyone.
+      await tester.ensureVisible(find.byKey(const ValueKey('automod-kind-profanity')));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(const ValueKey('automod-kind-profanity')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      await tester.tap(find.text('Blocked').last);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+          await _settle();
+        });
+      }
+      expect(o.automod.kinds, {'profanity': AutomodAction.block});
+      expect(a.automod.kinds, {'profanity': AutomodAction.block});
+      expect(automodCheck('this is fucking great', a.automod).action, AutomodAction.block);
+      expect(a.send('this is fucking great'), isFalse, reason: 'refused on the writer\'s own device');
 
       // A member sees the rules, and can't change them.
       await page(tester, SpaceAutomodScreen(room: a));
