@@ -403,27 +403,47 @@
   .cmn-foot a { color: var(--u-ink); font-weight: 600; text-underline-offset: 3px; }
   html.light .cmn h2 em, [data-theme="light"] .cmn h2 em { -webkit-text-stroke-color: var(--u-ink); }
 
-  /* newsletter: a card under the last band (news.js sends it to EmailOctopus) */
-  .news { max-width: 48rem; margin: 0 auto 3rem; padding: 2rem clamp(1.25rem, 4vw, 2.5rem); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1.5rem 2.5rem; align-items: center; }
-  @media (max-width: 700px) { .news { grid-template-columns: 1fr; margin: 0 .5rem 2.5rem; } }
-  .news .u-kicker { margin-bottom: .6rem; }
-  .news p { margin: 0; color: var(--u-ink-2); }
-  .news-form { display: flex; gap: .6rem; }
+  /* newsletter: a small card right under the header, at the top of the hero (news.js sends it to EmailOctopus).
+     Violet for the card (the colour of the Supernova email), a colour per chip. */
+  .news-dock { position: relative; z-index: 3; width: 100%; max-width: var(--u-max); margin: 0 auto; padding: 1rem var(--u-gutter) 0; }
+  .news { --nv: 167, 139, 250; display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 26rem); gap: .5rem 1rem; align-items: center;
+    padding: .7rem .8rem .7rem .75rem; border-color: rgba(var(--nv), .45);
+    background: linear-gradient(100deg, rgba(var(--nv), .2), rgba(var(--nv), .05) 45%, var(--u-paper) 80%), var(--u-paper); }
+  .news::after { border-color: rgba(var(--nv), .7); }
+  .news-ic { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: var(--u-r); color: #fff;
+    background: linear-gradient(135deg, #a78bfa, #7c5cf5); box-shadow: 0 6px 18px -6px rgba(124, 92, 245, .8); transform: skewX(var(--u-slant)); }
+  .news-ic .u-i { width: 1.3rem; height: 1.3rem; transform: skewX(calc(var(--u-slant) * -1)); }
+  .news-copy { min-width: 0; }
+  .news h2 { margin: 0; font: italic 800 1.02rem/1.15 var(--u-display); letter-spacing: .02em; text-transform: uppercase; color: var(--u-ink); }
+  .news-chips { display: flex; flex-wrap: wrap; gap: .3rem .9rem; margin: .3rem 0 0; padding: 0; list-style: none; font-size: .8rem; color: var(--u-ink-2); }
+  .news-chips li { display: inline-flex; align-items: center; gap: .32rem; white-space: nowrap; }
+  .news-chips .u-i { width: .95rem; height: .95rem; }
+  .news-chips .c-rel .u-i { color: #a78bfa; }
+  .news-chips .c-next .u-i { color: #fbbf24; }
+  .news-chips .c-alpha .u-i { color: #34d399; }
+  .news-act { min-width: 0; }
+  .news-form { display: flex; gap: .45rem; }
   .news-form[hidden] { display: none; }
-  .news-form input[type=email] { flex: 1; min-width: 0; font: inherit; font-size: 1rem; color: var(--u-ink); background: var(--u-bg); border: 1px solid var(--u-rule); border-radius: var(--u-r); padding: .8rem .95rem; }
+  .news-form input[type=email] { flex: 1; min-width: 0; font: inherit; font-size: .92rem; color: var(--u-ink); background: var(--u-bg); border: 1px solid rgba(var(--nv), .4); border-radius: var(--u-r-sm); padding: .5rem .7rem; }
   .news-form input[type=email]::placeholder { color: var(--u-ink-3); }
-  .news-form input[type=email]:focus { outline: none; border-color: var(--u-ink); }
-  .news-form .u-btn { flex: none; }
-  .news-form .u-btn > span { display: flex; align-items: center; gap: .5rem; }
+  .news-form input[type=email]:focus { outline: none; border-color: rgb(var(--nv)); box-shadow: 0 0 0 3px rgba(var(--nv), .25); }
+  .news-form .u-btn { flex: none; padding: .5rem .9rem; font-size: .88rem; }
+  .news-form .u-btn > span { display: flex; align-items: center; gap: .4rem; }
+  .news-form .u-btn .u-i { width: 1rem; height: 1rem; }
   .news-form .u-btn[disabled] { opacity: .6; cursor: progress; }
-  @media (max-width: 420px) { .news-form { flex-direction: column; } }
   .news-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
   .news .grecaptcha-badge { display: none !important; }
-  .news-said { min-height: 1.3em; margin: .55rem 0 0 !important; font-size: .9rem; color: var(--u-ink) !important; }
+  .news-said { min-height: 1.2em; margin: .35rem 0 0 !important; font-size: .84rem !important; color: var(--u-ink) !important; }
   .news-said:empty { min-height: 0; margin: 0 !important; }
-  .news-said.is-ok { font-family: var(--u-display); font-style: italic; font-weight: 800; font-size: 1.15rem; }
-  .news-small { margin-top: .7rem !important; font-size: .74rem; color: var(--u-ink-3) !important; }
+  .news-said.is-ok { margin: 0 !important; font-family: var(--u-display); font-style: italic; font-weight: 800; font-size: 1rem !important; }
+  .news-small { margin-top: .3rem !important; font-size: .66rem !important; line-height: 1.35; color: var(--u-ink-3) !important; }
   .news-small a { color: inherit; }
+  .news.is-done .news-small { display: none; }
+  @media (max-width: 860px) { .news { grid-template-columns: auto minmax(0, 1fr); } .news-act { grid-column: 1 / -1; } }
+  @media (max-width: 420px) { .news-chips { font-size: .74rem; gap: .25rem .7rem; } .news-ic { width: 2.2rem; height: 2.2rem; } }
+  /* the hero's own top space shrinks by the card */
+  .hero .news-dock ~ .u-wrap { padding-top: 2rem; }
+  @media (max-width: 940px) { .hero .news-dock ~ .u-wrap { padding-top: 1.5rem; } }
 </style>
 </head>
 <body>
@@ -458,6 +478,10 @@
     <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+    <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></symbol>
@@ -534,6 +558,32 @@
 </style>
 
 <div class="hero u-night u-stars" id="top">
+  <!-- The newsletter, a small card right under the header (site/news.js sends it to EmailOctopus). Matt, 2026-11-30:
+       "add a spot on the website to allow users to sign up for our newsletter through email octopus"; moved up from the
+       foot of the page 2026-12-11: "Make the newsletter signup smaller and move it to a card right under the header
+       with colors and iconography". -->
+  <div class="news-dock">
+    <section class="news u-sticker" id="news" aria-labelledby="news-h">
+      <span class="news-ic" aria-hidden="true"><svg class="u-i"><use href="#i-mail"/></svg></span>
+      <div class="news-copy">
+        <h2 id="news-h">Get the newsletter</h2>
+        <ul class="news-chips">
+          <li class="c-rel"><svg class="u-i"><use href="#i-rocket"/></svg>Releases</li>
+          <li class="c-next"><svg class="u-i"><use href="#i-sparkles"/></svg>What's coming</li>
+          <li class="c-alpha"><svg class="u-i"><use href="#i-flask"/></svg>Alpha builds</li>
+        </ul>
+      </div>
+      <div class="news-act">
+        <form class="news-form" novalidate>
+          <input type="email" name="email" placeholder="you@example.com" autocomplete="email" aria-label="Email address" required>
+          <span class="news-hp" aria-hidden="true"><input type="text" name="hpc4b27b6e-eb38-11e9-be00-06b4694bee2a" tabindex="-1" autocomplete="off"></span>
+          <button class="u-btn u-btn--solid" type="submit"><span><svg class="u-i"><use href="#i-send"/></svg>Subscribe</span></button>
+        </form>
+        <p class="news-said" role="status" aria-live="polite"></p>
+        <p class="news-small">Now and then, unsubscribe any time. Sent with EmailOctopus; protected by reCAPTCHA (Google's <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacy</a> and <a href="https://policies.google.com/terms" target="_blank" rel="noopener">Terms</a> apply).</p>
+      </div>
+    </section>
+  </div>
   <div class="u-slot u-slot--bg u-night"><img class="u-slot-img" src="/art/space/hero.webp" alt="" fetchpriority="high" onerror="this.remove()"></div>
   <i class="u-needle u-needle--glow" aria-hidden="true"></i>
   <div class="u-wrap">
@@ -1825,25 +1875,6 @@
     <div class="u-sticker"><b><svg class="u-i"><use href="#i-laptop"/></svg>On a computer</b><ol><li>Download for Mac, Windows or Linux and install it.</li><li>On your phone, Settings › Computers, and pair.</li></ol></div>
   </div>
 </div>
-
-<!-- The newsletter: an email address into the EmailOctopus list (site/news.js). Matt, 2026-11-30: "add a spot on the
-     website to allow users to sign up for our newsletter through email octopus". -->
-<section class="news u-sticker" id="news" aria-labelledby="news-h">
-  <div>
-    <span class="u-kicker">Newsletter</span>
-    <h2 class="u-h3" id="news-h">Hear what's next.</h2>
-    <p>New releases, what's coming, and alpha builds to try, now and then. Unsubscribe any time.</p>
-  </div>
-  <div>
-    <form class="news-form" novalidate>
-      <input type="email" name="email" placeholder="you@example.com" autocomplete="email" aria-label="Email address" required>
-      <span class="news-hp" aria-hidden="true"><input type="text" name="hpc4b27b6e-eb38-11e9-be00-06b4694bee2a" tabindex="-1" autocomplete="off"></span>
-      <button class="u-btn u-btn--solid" type="submit"><span><svg class="u-i"><use href="#i-send"/></svg>Subscribe</span></button>
-    </form>
-    <p class="news-said" role="status" aria-live="polite"></p>
-    <p class="news-small">Sent with EmailOctopus. Protected by reCAPTCHA: Google's <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Privacy Policy</a> and <a href="https://policies.google.com/terms" target="_blank" rel="noopener">Terms</a> apply.</p>
-  </div>
-</section>
 
 <!-- Provenance (see .prov above): the same Satellite.im, the same maker, each claim with a public record beside it.
      site/proof/statement.txt is signed with Matt's SSH key from github.com/InfamousVague.keys. -->
