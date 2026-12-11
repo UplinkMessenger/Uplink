@@ -2746,7 +2746,7 @@ On a phone, share a file from another app to Uplink (from Photos, a file manager
 
 #### Room, and where it comes from
 
-Each space shows how much room it has left at the foot of its page. A single file can be very large: tens of gigabytes is fine. On a relay with standard settings a Files space holds 50 GB. Recordings from **Record call** can be saved straight into a Files space.
+Each space shows how much room it has left at the foot of its page. A single file can be large: up to 2 GB on Uplink's own relays, where a Files space holds 5 GB. On a relay of your own with standard settings a file can be 50 GB, and so can a space. Recordings from **Record call** can be saved straight into a Files space.
 
 A circle can have more. When a member hosts a **circle relay** for it (their own computer or server, offering disk space and traffic to the circles they choose), that relay's room is added to the circle's Files spaces, and it keeps their files. A relay a member hosts at home gives a circle's files everything left on its drive after 100 GB for message history and 50 GB for held messages. The chapter on hosting a relay covers how; for this chapter, the point is that a circle's storage can grow with what its members give it, rather than with what a company charges.
 
@@ -4613,9 +4613,11 @@ Unless you turn it off, the app tells PostHog, an analytics service, how it is u
 
 - which buttons you press, by the button's own name ("Send", "Mute"), and which pages you open and for how long;
 - actions such as sending a message, starting a call, joining a circle, sharing a screen or syncing a folder;
-- when the app is installed, updated, opened and put away;
+- when the app is installed, updated, opened (and how long it took to start) and put away, and every few minutes while it is in front or you are in a call, that it is still in use;
+- what didn't work: a message that didn't send, a call that couldn't be joined and why, whether notifications were allowed;
+- the first time you sent a message, made a friend, were in a call or joined a circle;
 - where something goes wrong, the kind of error and the place in the app's code, never its words;
-- with each, your device type, its system version, the app's version and its language;
+- with each, your device type, its system version, the app's version, its language, the country your device's region is set to (such as US) and its time zone's offset; never your address or where you are;
 - all of it under your username, or before you have one, an id made for your device.
 
 What never goes: what you write, your files, your contacts, phone numbers, or anyone else's name or username. A page or button named for a person or a circle is sent as its kind only ("a conversation", "a circle").
