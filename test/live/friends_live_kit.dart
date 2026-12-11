@@ -80,7 +80,7 @@ typedef Heard = ({String from, Envelope envelope, String via, String? device, Da
 
 /// One install of the app on a real relay. [mine] where it is one device of an account (the key the account's devices
 /// share, Me.mineKey): then it is in the account's own room as well.
-class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner {
+class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner, BuddiesMine {
   LiveFriend._(this.relay, this.keys, this.username, {String? device, this.mine, Map<String, String>? kept, String? list, MemoryFsStore? fsSecrets, MemoryFsStore? fsPlain})
       : device = device ?? NetCrypto.hex(NetCrypto.randomBytes(16)),
         fsSecrets = fsSecrets ?? MemoryFsStore(),
@@ -380,6 +380,17 @@ class LiveFriend implements PeerBook, BuddiesPort, BuddiesAcross, BuddiesSigner 
   }
 
   // --- what Buddies stands on (lib/friends/buddies.dart _AppBuddiesPort) ------------------------------------------
+
+  /// To the account's other devices, as the app's port does (Buddies.toOwnDevices, Net.sendMine); nothing where this
+  /// install has no other devices' key.
+  @override
+  Future<bool> sendMine(Envelope envelope, {bool keep = true}) async {
+    if (mine == null || _stopped) return false;
+    return (await sendToOwn(board, self, envelope, room: keep ? 'kept' : 'live', own: own)).sent;
+  }
+
+  @override
+  bool get handingOver => own?.handingOver ?? false;
   @override
   Future<({String id, String key})> me() async => (id: id, key: base64Encode(keys.public));
   @override

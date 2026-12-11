@@ -103,8 +103,14 @@ void main() {
     await laptop.close();
     expect(await w.ben.friends.sendText('@${w.phone.username}', 'one, from Ben'), isTrue);
     await until(() => w.phone.said(ben(w.ben)).length == 1 && w.desk.said(ben(w.ben)).length == 1, () => 'Ben\'s never on both open devices');
-    expect(await w.phone.friends.sendText(ben(w.ben), 'two, from the phone'), isTrue);
-    expect(await w.desk.friends.sendText(ben(w.ben), 'three, from the computer'), isTrue);
+    // Each device of the account signs its own home record, and the newest is the account's: a relay takes what is
+    // sent from another relay only where that names it (relay federation.dart, _speaksFor). Naming the signer's relay
+    // alone, once Ben's relay held the computer's newer record, what the phone sent from its relay was refused (found
+    // 2026-12-11, about a third of runs). Each record names the relays of the account's other devices too
+    // (lib/net/homes.dart, Homes.others).
+    String records() => '${w.phone.friends.lastRefusal}; records: phone ${w.phone.homes.mine?.n} ${w.phone.homes.mine?.h}, computer ${w.desk.homes.mine?.n} ${w.desk.homes.mine?.h}, laptop ${laptop.homes.mine?.n} ${laptop.homes.mine?.h}; Ben holds ${w.ben.buddies.byId(w.phone.id)?.home?['n']} ${w.ben.buddies.byId(w.phone.id)?.home?['h']}';
+    expect(await w.phone.friends.sendText(ben(w.ben), 'two, from the phone'), isTrue, reason: records());
+    expect(await w.desk.friends.sendText(ben(w.ben), 'three, from the computer'), isTrue, reason: '${w.desk.friends.lastRefusal}');
     await until(() => w.phone.said(ben(w.ben)).length == 3 && w.desk.said(ben(w.ben)).length == 3, () => 'phone ${w.phone.said(ben(w.ben))}, computer ${w.desk.said(ben(w.ben))}');
     final t0 = DateTime.now();
     final again = await LiveFriend.reopen(laptop, relay('fra'));
