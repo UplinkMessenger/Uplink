@@ -39,6 +39,9 @@ dependencies:
   # Uplink's message cryptography, a repository of its own (UplinkMessenger/uplink-crypto, docs/REPOS.md).
   uplink_crypto:
     path: packages/uplink_crypto
+  # The carrier interface and the routes that need no internet: the local network and LoRa (UplinkMessenger/uplink-routes).
+  uplink_routes:
+    path: packages/uplink_routes
   # The browser's own WebSocket, for the hub's route in a web page (lib/net/hub_link_web.dart): already in the lock.
   web: ^1.1.0
   # The video player on the phone (lib/ui/video_screen.dart; Matt, 2026-11-15: "id like a video player built with
@@ -71,6 +74,9 @@ dependencies:
 dependency_overrides:
   glacier:
     path: packages/glacier
+  # uplink_routes names uplink-crypto by its repository; the app's own submodule is the one used.
+  uplink_crypto:
+    path: packages/uplink_crypto
 
 dev_dependencies:
   flutter_test:

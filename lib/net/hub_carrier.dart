@@ -185,7 +185,7 @@ class HubCarrier implements Carrier, QuietSender {
   String get about => 'Through a server on the internet. Works between any two networks; the server sees who talks to whom, never what is said.';
   /// The longest packet the hub's route carries in one piece (the hub itself takes 64 KiB, with its own header). The
   /// direct route holds to the same (p2p/p2p_carrier.dart), so a packet made for one fits the other.
-  static const maxPacket = 60 * 1024;
+  static const maxPacket = packetMost;
 
   @override
   CarrierTraits get traits => const CarrierTraits(maxPacket: maxPacket);

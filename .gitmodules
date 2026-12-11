@@ -28,3 +28,6 @@
 [submodule "packages/uplink_crypto"]
 	path = packages/uplink_crypto
 	url = https://github.com/UplinkMessenger/uplink-crypto.git
+[submodule "packages/uplink_routes"]
+	path = packages/uplink_routes
+	url = https://github.com/UplinkMessenger/uplink-routes.git
