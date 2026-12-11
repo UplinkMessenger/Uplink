@@ -2,7 +2,7 @@
 // look, apart from the Built on Monad picture's tiles (Matt, 2026-12-11: "it's too similar to the last picture"): the
 // site's hero (site/art/space/hero.webp, the dish beaming up from the mountain) across the whole picture, the words on
 // the dark sky to the left, what Uplink is as a row of pills, and the listing's address as a button. DeltaV's logo
-// (deltav-logo.png, from Matt) is used as given, black and purple, on a white plate of its own.
+// (deltav-logo.png, from Matt) is used as given, white and purple, straight on the sky.
 //
 // Monad's logo is the one kept beside the Monad picture (../2026-12-monad/monad-logo.svg), used as given. Run from the
 // repository's top:
@@ -51,8 +51,8 @@ const html = `<!doctype html><meta charset="utf-8">
   .brand img { height: 74px; display: block; }
   .brand .bar { width: 2px; height: 56px; background: rgba(255,255,255,.28); }
   .brand .dv { display: flex; flex-direction: column; gap: 8px; }
-  .brand .dv .plate { display: inline-flex; padding: 10px 16px; border-radius: 12px; background: #fff; }
-  .brand .dv .plate img { height: 40px; display: block; }
+  .brand .dv .plate { display: inline-flex; }
+  .brand .dv .plate img { height: 48px; display: block; }
   .brand .dv span { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.6); }
   .brand .dv svg { height: 20px; width: auto; display: block; }
 
