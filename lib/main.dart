@@ -25,6 +25,7 @@ import 'me/me.dart';
 import 'accent.dart';
 import 'app_lock/app_lock.dart';
 import 'summaries.dart';
+import 'app_seen.dart';
 import 'app_state.dart';
 import 'inbox/curl_sync.dart';
 import 'kept_lists.dart';
@@ -124,6 +125,8 @@ void _logErrors() {
 /// before the first frame (the stylesheets, the choices, the plugins) and draws [GhostMessagingApp]. What needs the
 /// app to be usable (its network, friends, the inbox) starts later, in [_HomeState._check].
 Future<void> main() async {
+  // A call's media (packages/uplink_voice) reads only while the app can be seen: told how to know that.
+  AppSeen.lendToCalls();
   // The app itself: someone with no username may be asked to pick one (lib/ui/username_prompt.dart).
   usernamePromptLive = true;
   // Every connection the app makes asks the tunnel first (lib/net/tunnel/tunnel.dart): through Tor or another relay

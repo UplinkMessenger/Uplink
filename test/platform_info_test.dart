@@ -62,6 +62,7 @@ void main() {
       'packages/uplink_crypto/lib/ml_kem_native_io.dart': 'where Uplink\'s Rust core is, for native ML-KEM',
       'packages/uplink_routes/lib/lan/lan_ground_io.dart': 'the local network\'s sockets',
       'packages/uplink_routes/lib/lora/mesh_link_io.dart': 'a LoRa radio\'s serial port',
+      'packages/uplink_voice/lib/src/platform_info_io.dart': 'the voice engine\'s own small PlatformInfo, for calls and recordings',
     };
     // `Platform.` as a name of its own, with or without a prefix (`io.Platform.`): not FilePlatform. or
     // TargetPlatform., which are other things.
