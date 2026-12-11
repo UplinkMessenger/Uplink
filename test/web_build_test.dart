@@ -249,8 +249,9 @@ void main() {
     expect(stats, contains("nav.doNotTrack === '1'"));
     expect(stats, contains('nav.globalPrivacyControl === true'));
     expect(stats, contains(r'$process_person_profile: false'));
-    // The pages: every one under site/ that isn't a redirect, and the docs' template.
-    final pages = Directory('site').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.html'));
+    // The pages: every one under site/ that isn't a redirect or an email, and the docs' template. An email's HTML
+    // (site/email/, hosted beside its pictures for EmailOctopus) is sent to inboxes, where no script runs.
+    final pages = Directory('site').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.html') && !f.path.startsWith('site/email/'));
     for (final page in pages) {
       final html = page.readAsStringSync();
       if (html.contains('http-equiv="refresh"')) continue;
