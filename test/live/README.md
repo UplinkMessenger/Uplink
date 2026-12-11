@@ -31,6 +31,31 @@ A test that found a bug asserts what should happen and fails until the bug is fi
 | `notes_live_test.dart` | One note on two devices: edits, merges, the same line, offline and back |
 | `chain_live_test.dart` | ChainRpc direct and through `/chain` on all 20; Stardust v2, its bridge and their EIP-712 domains; usernames on Monad and the claim's proof; CirclePass; the built-in wallet's signatures; the VPN's leases. Writes are simulated with `eth_call` as the payer, so nothing is spent |
 
+## Last run
+
+Uplink 0.13.61, 2026-12-11, on the release's own code. Results:
+- `test/live`: 120 passed, 1 failed, in 13½ minutes.
+- The older checks in `tool/net`: hub, badges, souls, words, open space, number (sends nothing), market and files all passed.
+- `test/live_relays_test.dart`: 20 messages × 19 listeners, all heard; the slowest took 1.1 s.
+
+The one failure was `network_live_test.dart`, "Direct: every relay names link helpers". Nineteen relays had no
+`GHOST_LINK_HELPERS` in their environment, so someone on any relay but Seattle got no helper for Direct through a
+router. Matt approved the change later that day: each of the 19 now has `GHOST_LINK_HELPERS=https://satellite.im:7843`
+in /etc/ghost-relay/env (backup `env.before-link-helpers-20261211`) and was restarted. After that the network file
+passed 16 of 16, every relay showed 19 of 19 links, and the 20-relay sweep heard everything (slowest 672 ms): 121 of 121.
+
+The first run, on 0.13.60's code, had 104 passed and 16 failed. Each of those failures was a real bug. 0.13.61 fixed
+all of them except the link helpers:
+- friends: a decline lost; two people who added each other at once both left waiting; a phone and a computer on two
+  relays;
+- usernames: a given-up name claimed back; name@satellite.im off the box;
+- circles: an invitee's key; a link opened while nobody is online; write-denied spaces; someone let back after a ban;
+  the maker not told of joins; forged history;
+- Files in the browser;
+- Tor's onion cut off at 10 s;
+- Stardust v2 vouchers' domain;
+- the 50 GB in the docs.
+
 ## What it leaves on the network
 
 Fresh identities only. Each test username (`e2e…`) is released at the end, but each claim adds a locked welcome entry

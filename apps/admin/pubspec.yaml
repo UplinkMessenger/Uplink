@@ -1,0 +1,47 @@
+name: uplink_admin
+description: "Uplink Admin: look after your circles and spaces, with Uplink's own screens."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # The app itself: its account, circles and spaces, and the screens that change them (circle settings, roles, members
+  # and bans, the chat), the same code rather than a copy, as Uplink Relay does (apps/relay/README.md).
+  ghost_messaging:
+    path: ../..
+  glacier:
+    path: ../../packages/glacier
+  window_manager: ^0.6.0
+
+# As the app's own pubspec: uplink_icons names Glacier by its repository, and the app's submodule is the one used.
+dependency_overrides:
+  glacier:
+    path: ../../packages/glacier
+  uplink_crypto:
+    path: ../../packages/uplink_crypto
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: false
+  # The app's own files, by the names its code asks for them (assets/… with no package before it): `assets` here is a
+  # link to the app's folder, and only what these screens use is taken into the build.
+  assets:
+    - assets/css/ink.css
+    - assets/css/app.css
+    - assets/l10n/
+    - assets/art/
+  fonts:
+    - family: Inter Variable
+      fonts:
+        - asset: assets/fonts/InterVariable-latin.ttf
+    - family: JetBrains Mono Variable
+      fonts:
+        - asset: assets/fonts/JetBrainsMonoVariable-latin.ttf
