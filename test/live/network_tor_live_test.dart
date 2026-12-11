@@ -21,6 +21,7 @@ import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/hub_link.dart';
+import 'package:ghost_messaging/net/hub_link_io.dart' as io;
 import 'package:ghost_messaging/net/tunnel/tor_core.dart';
 import 'package:ghost_messaging/net/tunnel/tunnel.dart';
 import 'package:ghost_messaging/site.dart';
@@ -90,10 +91,11 @@ void main() {
     print('signed in at the onion in ${DateTime.now().difference(t).inMilliseconds} ms: dials $dials');
     final atOnion = _connections.lastWhere((c) => c.host == backendHost);
     expect(atOnion.onion, onion, reason: 'the second sign-in did not go to the onion: $atOnion');
-    // The app gives every dial of the hub ten seconds (lib/net/hub_link_io.dart), through Tor too, where socksConnect
-    // itself waits up to 120 (lib/net/tunnel/socks.dart) and a cold onion often needs more than ten: each dial cut
-    // short is "The relay server could not be reached" and a wait of 3, 6, 12 s before the next (HubCarrier._lost).
-    expect(dials.where((d) => d != 'up'), isEmpty, reason: 'a dial at the onion ran out of the app\'s ten seconds: the app said "could not be reached" and waited before trying again');
+    // A cold onion often takes more than ten seconds. The app gives a dial through Tor as long as Tor itself is given
+    // (Tunnel.dialWithin); cut at ten, as every dial once was, it came to "The relay server could not be reached" and
+    // a wait of 3, 6, 12 s before the next (HubCarrier._lost), in four runs of seven on 2026-12-11.
+    expect(Tunnel.instance.dialWithin(backendHost), greaterThan(const Duration(seconds: 60)));
+    expect(dials.where((d) => d != 'up'), isEmpty, reason: 'a dial at the onion ran out of the app\'s allowance: the app said "could not be reached" and waited before trying again');
 
     // A packet to it from an install not using Tor.
     final clear = HubCarrier(url: box.hub, signer: KeysSigner(NetKeys.generate()), dial: _direct);
@@ -111,18 +113,16 @@ void main() {
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 8)));
 }
 
-/// The hub dialled as the app dials it through the tunnel (hub_link_io.dart: its WebSocket, ten seconds to connect,
-/// pinged every 25), on an HttpClient made under the HttpOverrides now in force. In the app that is what dart:io's
-/// WebSocket uses anyway: its one HttpClient is made at the first WebSocket, after main has put TunnelHttpOverrides in
-/// (lib/main.dart, lib/desktop/main.dart). Under `flutter test` the test runner's own WebSocket made it first, with
-/// nothing in between, so the hub went straight out whatever the tunnel said; given its own here. Each dial's outcome
-/// is noted ([_dials]).
+/// The hub dialled as the app dials it (hub_link_io.dart: given as long as the way there takes, Tunnel.dialWithin),
+/// over an HttpClient made under the HttpOverrides now in force. In the app that is what dart:io's WebSocket uses
+/// anyway: its one HttpClient is made at the first WebSocket, after main has put TunnelHttpOverrides in (lib/main.dart,
+/// lib/desktop/main.dart). Under `flutter test` the test runner's own WebSocket made it first, with nothing in between,
+/// so the hub went straight out whatever the tunnel said; given its own here. Each dial's outcome is noted ([_dials]).
 Future<HubLink> _tunnelDial(String url) async {
   try {
-    final ws = await WebSocket.connect(url, customClient: HttpClient(), compression: CompressionOptions.compressionOff).timeout(const Duration(seconds: 10));
-    ws.pingInterval = const Duration(seconds: 25);
+    final link = await io.dialHub(url, client: HttpClient());
     _dials.add('up');
-    return _Ws(ws);
+    return link;
   } catch (e) {
     _dials.add(e is TimeoutException ? 'timed out' : '$e');
     rethrow;

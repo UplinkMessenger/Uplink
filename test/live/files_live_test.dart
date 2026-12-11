@@ -185,7 +185,8 @@ void main() {
 
   // The app in a browser at satellite.im/app/ (lib/web/app.dart): its hub is the page's own address's (hubFor, no
   // GHOST_WEB_HUB in that build: wss://satellite.im/hub), and a page may speak only to what its policy's connect-src
-  // names, and read only answers a relay lets its origin read. Its Files store asks FilesApi.baseFor(sharedHubFor(hub)).
+  // names, and read only answers a relay lets its origin read. Its Files store asks FilesStore.baseOn(its route), as a
+  // page (sharedHubAsPage: PlatformInfo.isWeb is the build's, false here).
   test('the app in a browser at satellite.im/app/ may reach the Files its store asks', () async {
     final page = Uri.parse('https://satellite.im/app/');
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
@@ -198,8 +199,15 @@ void main() {
     expect(connect, isNotEmpty, reason: 'the page says what it may connect to');
     // lib/web/app.dart hubFor(address) with no hub built in: the page's own host, /hub.
     final hub = 'wss://${page.host}/hub';
-    final files = FilesApi.baseFor(sharedHubFor(hub));
+    sharedHubAsPage = true;
+    addTearDown(() => sharedHubAsPage = null);
+    final files = FilesStore.baseOn(HubVoiceRoute(HubCarrier(url: hub, signer: KeysSigner(NetKeys.generate()))))!;
     print('the page\'s hub $hub; its Files at $files; connect-src $connect');
+    // Where that is the box by the page's name, it is the box's one store, which every app's Files are in.
+    if (files.host != box.host) {
+      final there = await plain('GET', files), boxs = await plain('GET', Uri.parse('https://${box.host}/files'));
+      expect([there.status, there.json], [boxs.status, boxs.json], reason: '$files is another store than the box\'s');
+    }
     final origin = '${files.scheme}://${files.authority}';
     final allowed = origin == '${page.scheme}://${page.authority}' && connect.contains("'self'") || connect.any((c) => c.endsWith('/') ? '$files/'.startsWith(c) : '$files' == c || '$files/'.startsWith('$c/'));
     // And where it is another origin, the relay there must let the page read its answers (a preflight for a signed PUT).

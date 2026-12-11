@@ -73,10 +73,10 @@ String get owner => _s(_d, 'v2.roles.owner');
 String get guardian => _s(_d, 'v2.roles.guardian');
 String get bridgeSigner => _s(_d, 'v2.roles.signer');
 
-/// The first username on the chain (Matt's, 2026-12-10).
+/// The first username on the chain (Matt's, 2026-12-10), and its claim as the record has it (names.firstClaim).
 const firstName = 'matt';
-const firstClaimTx = '0x54dede6d';
-const firstClaimBlock = 87044401;
+String get firstClaimTx => _s(_d, 'names.firstClaim.tx');
+int get firstClaimBlock => _at(_d, 'names.firstClaim')['block']! as int;
 
 // --- ABI, as little as these reads need -------------------------------------------------------------------------------
 
@@ -440,10 +440,16 @@ void main() {
       expect(left <= day, isTrue);
       expect(await readW(v2Bridge, 'VOUCHER_TYPEHASH()'), '0x${NetCrypto.hex(StardustVoucher.typeHash)}');
       expect(await readW(v2Bridge, 'domainSeparator()'), _s(_d, 'v2.bridge.domainSeparator'));
-      // v1's bridge is paused, its domain still the one the app's voucher code hashes under.
       expect(await readN(v1Bridge, 'paused()'), BigInt.one, reason: 'v1\'s bridge was paused when v2 went live');
-      final v1 = await readW(v1Bridge, 'domainSeparator()');
-      expect(v1, '0x${NetCrypto.hex(Eip712.domainSeparator(name: StardustVoucher.domainName, version: StardustVoucher.domainVersion, chainId: Testnet.chainId, verifyingContract: v1Bridge))}');
+      expect(await readW(v1Bridge, 'domainSeparator()'), _s(_d, 'bridge.domainSeparator'));
+      // Every bridge the app knows, v2's and the paused v1 ones: the domain it has on the chain is the one the app
+      // hashes a voucher naming it under, so an old v1 voucher still checks against v1's bridge.
+      expect(StardustChain.monadTestnet.bridges.map((b) => b.address), containsAll([v2Bridge, v1Bridge]));
+      for (final b in StardustChain.monadTestnet.bridges) {
+        final there = StardustVoucher(to: payer, amount: StardustUnits.one, id: '0x${'01' * 32}', deadline: 1767225600, chain: Testnet.chainId, bridge: b.address);
+        expect(await readW(b.address, 'domainSeparator()'), '0x${NetCrypto.hex(there.domainSeparator!)}', reason: '$b');
+        expect(await readN(b.address, 'paused()'), EthAddress.same(b.address, v2Bridge) ? BigInt.zero : BigInt.one, reason: '$b');
+      }
     }, skip: unlessLive);
 
     test('a voucher for the bridge the app names is hashed under that bridge\'s own domain', () async {
@@ -465,10 +471,12 @@ void main() {
       final r = await simulate(bridge, signed.claimCall(), from: holder.wallet.address);
       expect(r, startsWith(errWrongSigner1));
       expect(addressAt(bytesOf(r!.substring(10)), 0), holder.wallet.address, reason: 'the app\'s claim call data is what the bridge reads');
-      // What the app hashes: StardustVoucher.domainVersion is v1's "1".
-      print('app voucher domain ${NetCrypto.hex(v.domainSeparator)}, bridge ${chainDomain.substring(2)} (app version "${StardustVoucher.domainVersion}")');
-      expect('0x${NetCrypto.hex(v.domainSeparator)}', chainDomain, reason: 'StardustVoucher hashes under ("Stardust Bridge", "${StardustVoucher.domainVersion}"); the v2 bridge it names is ("Stardust Bridge", "2")');
-      expect('0x${NetCrypto.hex(v.digest)}', chainDigest);
+      // What the app hashes: the domain of the bridge the voucher names, v2's ("Stardust Bridge", "2"). Until
+      // 2026-12-11 it hashed every voucher under v1's "1", so a good v2 voucher read as signed by nobody.
+      expect(v.domainVersion, StardustBridgeAt.v2);
+      expect('0x${NetCrypto.hex(v.domainSeparator!)}', chainDomain, reason: 'StardustVoucher hashes under ("Stardust Bridge", "${v.domainVersion}"); the v2 bridge it names is ("Stardust Bridge", "2")');
+      expect('0x${NetCrypto.hex(v.digest!)}', chainDigest);
+      expect(signed.signer(), holder.wallet.address, reason: 'the app reads the signer the bridge reads');
     }, skip: unlessLive);
 
     test('GET /stardust agrees with the chain, read with the app\'s own StardustBridgeApi', () async {
@@ -560,7 +568,8 @@ void main() {
       expect(proof!.id, relayHolder.id);
       expect(proof.since, since);
       expect(proof.searched, isTrue);
-      expect(proof.tx, startsWith(firstClaimTx));
+      expect(proof.tx, firstClaimTx);
+      expect(proof.id, _s(_d, 'names.firstClaim.id'));
       expect(proof.page, NameChain.txPage(proof.tx!));
       expect(counted.methods, isNot(contains('eth_getLogs')));
       expect(counted.methods.length, lessThanOrEqualTo(30), reason: 'about eleven reads, far under the search\'s 48 + 16');
@@ -711,6 +720,7 @@ void main() {
         print('Monad on a signed transfer from an empty wallet: ${e.message}');
         expect(e.message.toLowerCase(), isNot(anyOf(contains('signature'), contains('chain id'), contains('chainid'), contains('rlp'), contains('decode'))), reason: 'refused for its balance, not its encoding');
         expect(e.message.toLowerCase(), anyOf(contains('balance'), contains('fund')));
+        expect(e.message, startsWith('${OwnChain.chain.name} refused it ('), reason: 'Monad answered: what it said, not that it couldn\'t be reached');
       }
       expect(await rpc.transaction(txHashOf(raw)), isNull, reason: 'nothing was sent');
     }, skip: unlessLive);
