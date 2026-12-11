@@ -71,7 +71,7 @@ import 'conversations.dart';
 import 'launch_gate.dart' show PhoneSplash;
 import 'nav_bar.dart';
 import 'nav_rail.dart';
-import 'files_space/my_files.dart' show MyFilesScreen;
+import 'files_space/my_files.dart' show MyFilesScreen, myFilesHere;
 import 'wallet/wallet_home.dart' show WalletHome;
 import '../account/account.dart' show Account;
 import '../files/drive.dart' show Drive;
@@ -1693,9 +1693,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         ),
       );
 
-  /// My files' ring on the rail (lib/ui/files_space/my_files.dart), or null where there is no drive to show: no account
-  /// signed in to (the drive is made from its key), or a browser whose build has no Files.
-  NavItem? get _railFiles => Sms.filesHere && Account.instance.signedIn ? const NavItem(id: 'files', icon: Lucide.folder, label: Drive.name) : null;
+  /// My files' ring on the rail (lib/ui/files_space/my_files.dart), or null where there is no drive to show (myFilesHere):
+  /// no account here or on the phone this computer is paired with (the drive is made from its key), or a browser whose
+  /// build has no Files.
+  NavItem? get _railFiles => myFilesHere() ? const NavItem(id: 'files', icon: Lucide.folder, label: Drive.name) : null;
 
   /// My files from the rail: in the pane, as its row under the list's search opened it (openMyFiles), with a circle open
   /// in the list's place put away first, as the rail's other places do ([_dockGo]).
