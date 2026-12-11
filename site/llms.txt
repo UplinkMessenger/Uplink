@@ -121,8 +121,8 @@ The facts in brief follow; [Uplink at a glance](https://uplinkmessenger.com/abou
 
 ## Computers
 
-- [Mac, Windows and Linux apps](https://uplinkmessenger.com/docs/computers.md): Uplink on a computer, with or without your phone.
-- [Pair a computer with your phone](https://uplinkmessenger.com/docs/pairing.md): Your texts on your computer: scan, match the six digits, and keep it connected.
+- [Mac, Windows and Linux apps](https://uplinkmessenger.com/docs/computers.md): Uplink on a computer, a device of its own; your phone's texts too, if you like.
+- [Link your phone for texts](https://uplinkmessenger.com/docs/pairing.md): Optional: your phone's texts on your computer too. Scan, match the six digits, and keep it connected.
 - [The browser extension](https://uplinkmessenger.com/docs/browser-extension.md): Sign in to your chat networks once, in your browser, and every device of yours is signed in too.
 
 ## Stardust, wallet and VPN

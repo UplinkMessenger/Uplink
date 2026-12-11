@@ -501,16 +501,18 @@ Uplink's main server keeps your username and a backup of your key, sealed with y
 | Your sealed backup (only your password opens it) | Your password |
 | Your verified number, if you verify one, to text you codes | What you write, to anyone |
 
-## A computer paired with your phone
+## A computer and your phone
 
-A Mac or PC paired with your phone used to be someone of its own. Now it can be the same you: in **Settings › Me › Account** on the computer, tap **Become the same you as your phone**, or sign in to the account your phone is in.
+A Mac or PC is a device of its own, with its own account, whether or not your phone is linked to it for texts. To be the same you on both, sign both in to one account. With a phone linked, **Settings › Your phone** on the computer says whether they are, and offers **Use @name on this computer too** when the phone is on another account. See [One account on both](https://uplinkmessenger.com/docs/pairing/#account).
 
-*Picture of the app: On a paired computer.*
+*Picture of the app: On a computer with a phone linked.*
+
+A computer linked before version 0.13.62 may have taken on its phone's identity; it keeps it as its own account.
 
 ## If you lose a device
 
 1. Sign in on another device, with your username and password or your words.
-2. In **Settings › Me › Account › Signed in on these devices**, remove the lost one. It's signed out the next time it connects: a lost iPhone, computer without a phone or browser then deletes everything of your account from itself, and a lost Android phone forgets your recovery words and its keys.
+2. In **Settings › Me › Account › Signed in on these devices**, remove the lost one. It's signed out the next time it connects: a lost iPhone, computer or browser then deletes everything of your account from itself, and a lost Android phone forgets your recovery words and its keys.
 3. If you think someone has your words, or a device of yours was copied, [start over with new keys](https://uplinkmessenger.com/docs/start-over/): you get new words and keys, and your friends, circles and files come with you.
 
 ---
@@ -3416,7 +3418,7 @@ When your plugin works, send it to the Marketplace from **Settings › Plugins �
 ## What you need first
 
 - **A username**, claimed in **Settings › Me** a week ago or more: your plugin is listed under it ("A username can submit plugins a week after it's claimed.").
-- **Your Uplink identity on the device you send from.** A computer that follows its phone doesn't have one of its own: on it, use **Settings › Me › Become the same you as your phone**, or send from the phone.
+- **Your Uplink identity on the device you send from.** A computer linked to its phone before version 0.13.62 that never signed in doesn't have one of its own: on it, use **Settings › Me › Become the same you as your phone**, or send from the phone. Any other computer has its own.
 - **The app on Uplink's own server.** Plugins are reviewed there; if **Settings › Routes** has the app on another, **Send for review** says so and waits until you switch back.
 - **Not an iPhone**: plugins from other developers aren't on iPhone, so neither is Submit a plugin.
 
@@ -4081,9 +4083,9 @@ In the conversation's **Encryption**, tap **Turn off encryption**. If their text
 
 Source: https://uplinkmessenger.com/docs/computers/
 
-> Uplink on a computer, with or without your phone.
+> Uplink on a computer, a device of its own; your phone's texts too, if you like.
 
-Uplink runs on a Mac, on Windows and on Linux as well as your phone, and in a browser at [satellite.im/app](https://satellite.im/app). On its own, a computer has your friends, circles, calls, files and your Telegram and Signal chats. Paired with your Android phone, it has your texts too.
+Uplink runs on a Mac, on Windows and on Linux as well as your phone, and in a browser at [satellite.im/app](https://satellite.im/app). A computer stands on its own: your friends, circles, calls, files and your Telegram and Signal chats, with no phone needed. Linking your Android phone is an optional extra that adds your texts.
 
 ## Install
 
@@ -4095,15 +4097,17 @@ All three update themselves, checking every hour. See [Install the app](https://
 
 ## The first time
 
-- **Sign in to your Uplink account** to be the same you as on your phone: same friends, same circles. See [Your account](https://uplinkmessenger.com/docs/account/).
-- **Link an Android phone** to see and send your texts: see [Pair a computer with your phone](https://uplinkmessenger.com/docs/pairing/). It's optional.
+- **Choose a username**, or **sign in to your Uplink account** to be the same you as on your phone: same friends, same circles, kept in step over the network. See [Your account](https://uplinkmessenger.com/docs/account/). Then the app opens: nothing else is needed.
+- **Your texts too, if you like.** Whenever you want them, **Settings › Your phone › Link an Android phone** brings your phone's texts onto the computer, beside everything else. See [Link your phone for texts](https://uplinkmessenger.com/docs/pairing/).
+
+*Picture of the app: Settings › Your phone: linking is an optional extra.*
 
 ## What works where
 
 | Feature | Mac | Windows |
 | --- | --- | --- |
 | Friends, circles, calls, files | Yes | Yes |
-| Your texts | When paired with your phone | When paired with your phone |
+| Your texts | With your phone linked | With your phone linked |
 | Telegram, Matrix | Yes | Yes |
 | Signal, WhatsApp | Yes | (Coming soon) |
 | Google Messages (RCS) on the computer | Yes | Yes |
@@ -4114,7 +4118,7 @@ All three update themselves, checking every hour. See [Install the app](https://
 | Notifications for friends' messages | Yes | (Coming soon) |
 | Mini window for a call | Yes | Yes |
 
-On Linux, friends, circles, calls, files and voice messages work, recording included, and pairing with your phone brings your texts. Linux has no title bar of Uplink's own: the VPN and the privacy choices are in Settings.
+On Linux, friends, circles, calls, files and voice messages work, recording included, and linking your phone brings your texts. Linux has no title bar of Uplink's own: the VPN and the privacy choices are in Settings.
 
 ## Voice messages
 
@@ -4151,19 +4155,19 @@ In a call, `Cmd`+`Shift`+`O`, or the button in the call's dock, puts the call in
 
 ---
 
-# Pair a computer with your phone
+# Link your phone for texts
 
 Source: https://uplinkmessenger.com/docs/pairing/
 
-> Your texts on your computer: scan, match the six digits, and keep it connected.
+> Optional: your phone's texts on your computer too. Scan, match the six digits, and keep it connected.
 
-Pairing puts your phone's texts on your Mac or PC: read them, reply, send pictures. Everything between the two is sealed with a key only they share. Your phone does the texting, so it needs to be on, with Uplink able to run.
+Uplink on a computer works on its own. Linking (pairing) your Android phone is an optional extra that puts the phone's texts on your Mac or PC too: read them, reply, send pictures. Nothing else changes: the computer keeps its own account, friends and circles. Everything between the two is sealed with a key only they share. Your phone does the texting, so it needs to be on, with Uplink able to run.
 
 ## Pair them
 
 1. **On the computer: Link an Android phone**
 
-   Open Uplink on the computer and choose **Link an Android phone** (or, later, **Settings › Your phone**). Choose how they'll talk, then a QR code shows.
+   On the computer, open **Settings › Your phone** and choose **Link an Android phone**. Choose how they'll talk, then a QR code shows.
 2. **On the phone: scan it**
 
    Point the phone's camera at the code, or open **Settings › Computers › Pair a computer** and tap **Scan the code**. No camera? **Paste the code instead**.
@@ -4172,7 +4176,17 @@ Pairing puts your phone's texts on your Mac or PC: read them, reply, send pictur
    Both screens show six digits. If they're the same, tap **They match** on the phone, then say so on the computer. If not, tap **They don't match**: someone may be in between.
 4. **Done**
 
-   **Paired with MacBook Air.** Your conversations arrive on the computer. It keeps what it has read, sealed, so it opens quickly next time.
+   **Paired with MacBook Air.** Uplink opens again on the computer once, and your texts are in its list beside its own conversations. It keeps what it has read, sealed, so it opens quickly next time.
+
+## One account on both
+
+Linking brings texts only. Your chats, friends and circles are the same on the computer and the phone when both are signed in to the same Uplink account. Once linked, **Settings › Your phone** on the computer says which account the phone is on:
+
+- **@name on both**: the same account, nothing to do.
+- **Your phone isn't signed in**: sign in on the phone, in **Settings › Me**, to the computer's account.
+- **Use @name on this computer too**: the phone is on another account. Press it to sign the computer in to the phone's account. Keep the computer's recovery words if you might want its own account back.
+
+Texts come through whichever it is.
 
 ## Keep your phone reachable
 
@@ -4182,7 +4196,7 @@ While paired, a quiet **Paired with…** notification stays on the phone: that's
 
 ## Unpair
 
-On the phone, **Settings › Computers**, tap the computer, then **Unpair**. It stops showing your texts, and its key is deleted. On the computer, **Settings › Your phone** has the same, and **Clear what is kept** removes what it stored.
+On the phone, **Settings › Computers**, tap the computer, then **Unpair**. It stops showing your texts, and its key is deleted. The computer opens again without them and keeps everything else. On the computer, **Settings › Your phone** has the same, and **Clear what is kept** removes what it stored.
 
 ## If it won't connect
 
