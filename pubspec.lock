@@ -817,6 +817,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.0"
+  uplink_crypto:
+    dependency: "direct main"
+    description:
+      path: "packages/uplink_crypto"
+      relative: true
+    source: path
+    version: "0.13.59"
   uplink_icons:
     dependency: "direct main"
     description:

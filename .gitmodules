@@ -25,3 +25,6 @@
 [submodule "docs-src"]
 	path = docs-src
 	url = https://github.com/Satellite-im/uplink-docs.git
+[submodule "packages/uplink_crypto"]
+	path = packages/uplink_crypto
+	url = https://github.com/UplinkMessenger/uplink-crypto.git
