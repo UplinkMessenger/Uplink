@@ -3303,5 +3303,7 @@
   "waed5ecd1": "Download in corso…",
   "wcfe566ef": "Uplink può aggiungere altre reti come plugin. Non sono connessioni ufficiali di Uplink: ognuna accede come fa il sito o l'app di quella rete, e alcune non permettono affatto altre app. Attivane una per collegarla.",
   "w348157eb": "Il relay ha indicato un wallet diverso da quello che l'app del tuo contatto dice essere suo. Non è stato inviato nulla.",
-  "w96f4cfdb": "L'app di {name} non ha ancora confermato qual è il suo wallet, quindi su dove va questo invio Uplink ha solo la parola del relay."
+  "w96f4cfdb": "L'app di {name} non ha ancora confermato qual è il suo wallet, quindi su dove va questo invio Uplink ha solo la parola del relay.",
+  "w11922669": "Questo server non è crittografato",
+  "w6eb00671": "La tua password e i tuoi messaggi andrebbero a {server}, dove chiunque lungo il percorso può leggerli."
 }

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import '../inbox/account_helper.dart' show AccountHelper;
+import '../inbox/helper_start.dart';
 import '../inbox/helper_store.dart';
 import '../platform_info.dart';
 
@@ -76,19 +78,10 @@ class GmWeb extends ChangeNotifier {
   /// Told the thread that changed (-1 for the list): the desktop's own Sms.changes is fed from it.
   final changed = StreamController<int>.broadcast();
 
-  /// Finds the sidecar: `GHOST_GMSIDECAR`, then beside the app (Contents/Helpers on a Mac, the app's folder on
-  /// Windows), then a build in the working folder (a developer's run).
+  /// Finds the sidecar: beside the app (Contents/Helpers on a Mac, the app's folder on Windows); in a build of one's
+  /// own, also where `GHOST_GMSIDECAR` says and in the checkout's build folder (lib/inbox/helper_start.dart).
   static String? find(Map<String, String> env) {
-    final named = env['GHOST_GMSIDECAR'];
-    if (named != null && named.isNotEmpty && File(named).existsSync()) return named;
-    final exe = File(PlatformInfo.resolvedExecutable).parent.path;
-    final candidates = PlatformInfo.isWindows
-        ? ['$exe\\gmsidecar.exe', '${Directory.current.path}\\build\\gmsidecar\\windows\\gmsidecar.exe']
-        : ['$exe/../Helpers/gmsidecar', '${Directory.current.path}/build/gmsidecar/mac/gmsidecar'];
-    for (final c in candidates) {
-      if (File(c).existsSync()) return c;
-    }
-    return null;
+    return helperPlace('gmsidecar', env: 'GHOST_GMSIDECAR', environment: env);
   }
 
   /// Starts the sidecar with its session kept in [dir]; nothing where it is not on this computer.
@@ -119,7 +112,7 @@ class GmWeb extends ChangeNotifier {
     final binary = _binary, dir = _dir;
     if (binary == null || dir == null) return;
     try {
-      final p = await Process.start(binary, ['--dir', dir.path]);
+      final p = await HelperSeal.start(binary, dir.path, key: await HelperSeal.keyFor('gmessages', dir.path));
       _process = p;
       p.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(_heard);
       p.stderr.transform(utf8.decoder).listen((_) {});
@@ -314,6 +307,8 @@ class GmWeb extends ChangeNotifier {
   }
 
   Future<void> unpair() async {
+    // The Google cookies the account keeps for its devices go with it (lib/inbox/curl_sync.dart).
+    AccountHelper.onUnshare?.call('gmessages');
     await ask('unpair');
     paired = false;
     conversations.clear();

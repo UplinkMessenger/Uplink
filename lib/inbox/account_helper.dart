@@ -10,6 +10,7 @@ import '../app_state.dart';
 import '../desktop/store.dart';
 import '../sms.dart';
 import 'cookie_paste.dart';
+import 'helper_start.dart';
 import 'helper_store.dart';
 import 'inbox.dart';
 import 'signal.dart' show signalReactions;
@@ -348,6 +349,9 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
     return await dir.exists() && !await dir.list().isEmpty;
   }
 
+  /// The key the helper's session file is sealed with (lib/inbox/helper_start.dart), once it has been started.
+  Uint8List? _sealKey;
+
   /// The helper: beside the app on a computer where this copy carries it (Contents/Helpers on a Mac, the program's
   /// folder on Windows and Linux), else fetched (lib/inbox/helper_store.dart); the phone's native libraries on Android.
   Future<HelperLink?> _process() async {
@@ -358,21 +362,15 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
         binary = await const MethodChannel('ghost_messaging/sms').invokeMethod<String>('helperPath', {'name': '${h}sidecar'});
       } catch (_) {}
     } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
-      final named = PlatformInfo.environment['GHOST_${h.toUpperCase()}SIDECAR'];
-      final exe = File(PlatformInfo.resolvedExecutable).parent.path;
-      final os = PlatformInfo.isWindows ? 'windows' : (PlatformInfo.isLinux ? 'linux' : 'mac');
-      final file = PlatformInfo.isWindows ? '$h-sidecar.exe' : '$h-sidecar';
-      // Beside the app where this copy carries it, else fetched and held to its pin (lib/inbox/helper_store.dart).
-      binary = await HelperStore.instance.locate(h, beside: [
-        ?named,
-        if (PlatformInfo.isWindows) '$exe\\$file' else if (PlatformInfo.isLinux) '$exe/$file' else '$exe/../Helpers/$file',
-        '${Directory.current.path}/build/$h-sidecar/$os/$file',
-      ]);
+      // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
+      // and held to its pin (lib/inbox/helper_store.dart).
+      binary = await HelperStore.instance.locate(h, beside: [?helperPlace('$h-sidecar', env: 'GHOST_${h.toUpperCase()}SIDECAR')]);
     }
     if (binary == null || !File(binary).existsSync()) return null;
     await Directory(_dir).create(recursive: true);
     try {
-      return _ProcessLink(await Process.start(binary, ['--dir', _dir]), service.id);
+      _sealKey = await HelperSeal.keyFor(service.id, _dir);
+      return _ProcessLink(await HelperSeal.start(binary, _dir, key: _sealKey), service.id);
     } catch (_) {
       return null;
     }
@@ -388,10 +386,12 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
     try {
       // A helper of several workspaces keeps a list of sign-ins, one each (Slack's sessions.json): the first is the one a
       // synced entry carries, as a service has one entry; the rest are added on each device by hand.
-      final many = File('$_dir/sessions.json');
-      final f = await many.exists() ? many : File('$_dir/session.json');
+      final name = await File('$_dir/sessions.json').exists() ? 'sessions.json' : 'session.json';
+      final f = File('$_dir/$name');
       if (!await f.exists()) return null;
-      final read = jsonDecode(await f.readAsString());
+      final text = HelperSeal.open(await f.readAsBytes(), name: name, key: _sealKey);
+      if (text == null) return null;
+      final read = jsonDecode(text);
       final first = read is List ? read.whereType<Map>().firstOrNull : read;
       if (first is! Map) return null;
       final m = first.cast<String, Object?>();
@@ -516,12 +516,20 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
     } catch (_) {}
   }
 
+  /// Told of a service signed out of here, so that the account stops keeping its sign-in (CurlSync.unshare; Matt,
+  /// 2026-12-11: signing out removes it from the relay's copy). Null in a test.
+  static void Function(String serviceId)? onUnshare;
+
+  /// [shared] false: this device is signed out of the Uplink account, not the person out of the service, so what the
+  /// account keeps for its other devices stays.
   @override
-  Future<void> signOut() async {
+  Future<void> signOut({bool shared = true}) async {
+    if (shared) onUnshare?.call(service.id);
     try {
       await _ask('unlink');
     } catch (_) {}
     _forget();
+    await forgetHelperFiles(_dir);
     _state = _link == null ? InboxState.unavailable : InboxState.signedOut;
     _error = null;
     _save();
@@ -534,6 +542,8 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
     _messages.clear();
     _names.clear();
     _avatars.clear();
+    _files.clear();
+    _pointers.clear();
     _exhausted.clear();
     _listed.clear();
     _workspaces.clear();
@@ -1593,6 +1603,9 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
     await _ask('unlink', {'team': workspace});
     _dropWorkspace(workspace);
     notifyListeners();
+    // The account keeps one sign-in of the service: one still signed in, in place of what may be the one let go.
+    final held = await heldSignIn();
+    if (held != null) onShare?.call(service.id, held);
   }
 
   /// Whether [m] is a reply in a thread, where the service keeps threads ([HelperService.threads]): it leaves its chat's

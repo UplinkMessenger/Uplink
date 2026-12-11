@@ -1391,7 +1391,8 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn {
       for (final n in networks)
         () async {
           try {
-            await n.signOut().timeout(const Duration(seconds: 12));
+            // This device stops being the person: what the account keeps for its other devices stays.
+            await (n is AccountHelper ? n.signOut(shared: false) : n.signOut()).timeout(const Duration(seconds: 12));
           } catch (_) {}
         }(),
     ]);

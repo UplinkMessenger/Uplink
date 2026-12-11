@@ -3303,5 +3303,7 @@
   "waed5ecd1": "İndiriliyor…",
   "wcfe566ef": "Uplink, başka ağları da eklenti olarak getirebilir. Bunlar resmî Uplink bağlantıları değildir; her biri o ağın kendi web sitesi ya da uygulaması gibi oturum açar ve bazıları başka uygulamalara hiç izin vermez. Bağlamak için birini açın.",
   "w348157eb": "Aktarma sunucusu, arkadaşının uygulamasının kendisine ait olduğunu söylediği cüzdandan farklı bir cüzdan bildirdi. Hiçbir şey gönderilmedi.",
-  "w96f4cfdb": "{name} kişisinin uygulaması hangi cüzdanın ona ait olduğunu henüz doğrulamadı; bunun nereye gittiği konusunda Uplink'in elinde yalnızca aktarma sunucusunun sözü var."
+  "w96f4cfdb": "{name} kişisinin uygulaması hangi cüzdanın ona ait olduğunu henüz doğrulamadı; bunun nereye gittiği konusunda Uplink'in elinde yalnızca aktarma sunucusunun sözü var.",
+  "w11922669": "Bu sunucu şifreli değil",
+  "w6eb00671": "Şifreniz ve mesajlarınız {server} adresine, yoldaki herkesin okuyabileceği şekilde giderdi."
 }

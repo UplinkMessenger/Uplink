@@ -3303,5 +3303,7 @@
   "waed5ecd1": "Mengunduh…",
   "wcfe566ef": "Uplink dapat menghadirkan jaringan lain sebagai plugin. Ini bukan koneksi resmi Uplink — masing-masing masuk dengan cara situs web atau aplikasi jaringan itu sendiri, dan beberapa sama sekali tidak mengizinkan aplikasi lain. Aktifkan salah satunya untuk menghubungkannya.",
   "w348157eb": "Relay menyebut dompet yang berbeda dari yang dikatakan aplikasi teman Anda sebagai miliknya. Tidak ada yang dikirim.",
-  "w96f4cfdb": "Aplikasi {name} belum memastikan dompet mana miliknya, jadi soal tujuan kiriman ini Uplink hanya punya keterangan relay."
+  "w96f4cfdb": "Aplikasi {name} belum memastikan dompet mana miliknya, jadi soal tujuan kiriman ini Uplink hanya punya keterangan relay.",
+  "w11922669": "Server ini tidak terenkripsi",
+  "w6eb00671": "Sandi dan pesan Anda akan dikirim ke {server}, dan siapa pun di jalurnya bisa membacanya."
 }

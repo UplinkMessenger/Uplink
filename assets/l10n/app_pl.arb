@@ -3303,5 +3303,7 @@
   "waed5ecd1": "Pobieranie…",
   "wcfe566ef": "Uplink może dodać inne sieci jako wtyczki. To nie są oficjalne połączenia Uplink — każda loguje się tak, jak robi to strona lub aplikacja danej sieci, a niektóre w ogóle nie pozwalają na inne aplikacje. Włącz jedną, aby ją połączyć.",
   "w348157eb": "Przekaźnik podał inny portfel niż ten, który aplikacja tej osoby wskazuje jako jej własny. Nic nie wysłano.",
-  "w96f4cfdb": "Aplikacja {name} nie potwierdziła jeszcze, który portfel do niej należy, więc o tym, dokąd to trafi, Uplink wie tylko od przekaźnika."
+  "w96f4cfdb": "Aplikacja {name} nie potwierdziła jeszcze, który portfel do niej należy, więc o tym, dokąd to trafi, Uplink wie tylko od przekaźnika.",
+  "w11922669": "Ten serwer nie jest szyfrowany",
+  "w6eb00671": "Twoje hasło i wiadomości trafiłyby do {server}, a po drodze każdy może je odczytać."
 }

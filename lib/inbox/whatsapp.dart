@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import '../app_state.dart';
 import '../desktop/store.dart';
 import '../sms.dart';
+import 'helper_start.dart';
 import 'helper_store.dart';
 import 'inbox.dart';
 import 'kept_writer.dart';
@@ -139,14 +140,9 @@ class WhatsApp extends InboxNetwork {
         binary = await const MethodChannel('ghost_messaging/sms').invokeMethod<String>('helperPath', {'name': 'whatsappsidecar'});
       } catch (_) {}
     } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
-      final named = PlatformInfo.environment['GHOST_WHATSAPPSIDECAR'];
-      final exe = File(PlatformInfo.resolvedExecutable).parent.path;
-      // Beside the app where this copy carries it, else fetched and held to its pin (lib/inbox/helper_store.dart).
-      binary = await HelperStore.instance.locate('whatsapp', beside: [
-        ?named,
-        if (PlatformInfo.isWindows) '$exe\\whatsapp-sidecar.exe' else if (PlatformInfo.isLinux) '$exe/whatsapp-sidecar' else '$exe/../Helpers/whatsapp-sidecar',
-        '${Directory.current.path}/build/whatsapp-sidecar/${PlatformInfo.isWindows ? 'windows/whatsapp-sidecar.exe' : (PlatformInfo.isLinux ? 'linux/whatsapp-sidecar' : 'mac/whatsapp-sidecar')}',
-      ]);
+      // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
+      // and held to its pin (lib/inbox/helper_store.dart).
+      binary = await HelperStore.instance.locate('whatsapp', beside: [?helperPlace('whatsapp-sidecar', env: 'GHOST_WHATSAPPSIDECAR')]);
     }
     if (binary == null || !File(binary).existsSync()) return null;
     await Directory(_dir).create(recursive: true);
@@ -222,6 +218,9 @@ class WhatsApp extends InboxNetwork {
     _messages.clear();
     _ids.clear();
     _contacts.clear();
+    _files.clear();
+    _pointers.clear();
+    await forgetHelperFiles(_dir);
     _account = null;
     _state = InboxState.signedOut;
     _save();

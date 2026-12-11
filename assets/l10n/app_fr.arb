@@ -3303,5 +3303,7 @@
   "waed5ecd1": "Téléchargement…",
   "wcfe566ef": "Uplink peut accueillir d'autres réseaux sous forme de plugins. Ce ne sont pas des connexions officielles d'Uplink : chacun se connecte comme le fait le site ou l'app de ce réseau, et certains n'autorisent aucune autre app. Activez-en un pour le connecter.",
   "w348157eb": "Le relais a indiqué un autre portefeuille que celui que l'app de ton contact dit être le sien. Rien n'a été envoyé.",
-  "w96f4cfdb": "L'app de {name} n'a pas encore confirmé quel portefeuille est le sien, donc Uplink n'a que la parole du relais sur la destination de cet envoi."
+  "w96f4cfdb": "L'app de {name} n'a pas encore confirmé quel portefeuille est le sien, donc Uplink n'a que la parole du relais sur la destination de cet envoi.",
+  "w11922669": "Ce serveur n'est pas chiffré",
+  "w6eb00671": "Votre mot de passe et vos messages iraient à {server}, où n'importe qui sur le trajet peut les lire."
 }

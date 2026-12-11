@@ -3303,5 +3303,7 @@
   "waed5ecd1": "Downloaden…",
   "wcfe566ef": "Uplink kan andere netwerken binnenhalen als plug-ins. Dit zijn geen officiële Uplink-verbindingen: elk logt in zoals de eigen website of app van dat netwerk dat doet, en sommige laten helemaal geen andere apps toe. Zet er een aan om hem te verbinden.",
   "w348157eb": "De relay noemde een andere wallet dan de wallet die volgens de app van je vriend van hen is. Er is niets verstuurd.",
-  "w96f4cfdb": "De app van {name} heeft nog niet bevestigd welke wallet erbij hoort, dus waar dit heen gaat weet Uplink alleen van de relay."
+  "w96f4cfdb": "De app van {name} heeft nog niet bevestigd welke wallet erbij hoort, dus waar dit heen gaat weet Uplink alleen van de relay.",
+  "w11922669": "Deze server is niet versleuteld",
+  "w6eb00671": "Je wachtwoord en berichten zouden naar {server} gaan, waar iedereen onderweg ze kan lezen."
 }

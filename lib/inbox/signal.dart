@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import '../app_state.dart';
 import '../desktop/store.dart';
 import '../sms.dart';
+import 'helper_start.dart';
 import 'helper_store.dart';
 import 'inbox.dart';
 import 'kept_writer.dart';
@@ -123,14 +124,9 @@ class Signal extends InboxNetwork {
         binary = await const MethodChannel('ghost_messaging/sms').invokeMethod<String>('helperPath', {'name': 'signalsidecar'});
       } catch (_) {}
     } else if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
-      final named = PlatformInfo.environment['GHOST_SIGNALSIDECAR'];
-      final exe = File(PlatformInfo.resolvedExecutable).parent.path;
-      // Beside the app where this copy carries it, else fetched and held to its pin (lib/inbox/helper_store.dart).
-      binary = await HelperStore.instance.locate('signal', beside: [
-        ?named,
-        if (PlatformInfo.isWindows) '$exe\\signal-sidecar.exe' else if (PlatformInfo.isLinux) '$exe/signal-sidecar' else '$exe/../Helpers/signal-sidecar',
-        '${Directory.current.path}/build/signal-sidecar/${PlatformInfo.isWindows ? 'windows/signal-sidecar.exe' : (PlatformInfo.isLinux ? 'linux/signal-sidecar' : 'mac/signal-sidecar')}',
-      ]);
+      // Beside the app where this copy carries it (and, in a build of one's own, where helperPlace says), else fetched
+      // and held to its pin (lib/inbox/helper_store.dart).
+      binary = await HelperStore.instance.locate('signal', beside: [?helperPlace('signal-sidecar', env: 'GHOST_SIGNALSIDECAR')]);
     }
     if (binary == null || !File(binary).existsSync()) return null;
     await Directory(_dir).create(recursive: true);
@@ -181,6 +177,9 @@ class Signal extends InboxNetwork {
     _chats.clear();
     _messages.clear();
     _contacts.clear();
+    _files.clear();
+    _pointers.clear();
+    await forgetHelperFiles(_dir);
     _account = null;
     _state = InboxState.signedOut;
     _save();

@@ -6,6 +6,7 @@ import '../platform_info.dart';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 
 import 'td_json.dart' show TdTransport;
 
@@ -42,7 +43,8 @@ class TdJson implements TdTransport {
       if (PlatformInfo.isMacOS) ...[
         '${File(PlatformInfo.resolvedExecutable).parent.parent.path}/Frameworks/libtdjson.dylib',
         // A build run from the checkout (flutter run, flutter test), before the release puts it in the app.
-        '${Directory.current.path}/build/tdlib/mac/libtdjson.dylib',
+        // Never looked for by a released app: whatever folder it was started in could hold anything.
+        if (!kReleaseMode) '${Directory.current.path}/build/tdlib/mac/libtdjson.dylib',
       ],
     ];
     for (final path in tries) {

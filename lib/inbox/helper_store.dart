@@ -197,8 +197,8 @@ class HelperStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Where the helper [name] is on this computer: the first of [beside] that is there (named by the environment, beside
-  /// the app, a developer's build), else the fetched one, fetched now where [fetch] allows and this build offers it.
+  /// Where the helper [name] is on this computer: the first of [beside] that is there (beside the app; in a build of
+  /// one's own also where the environment says and the checkout's: helperPlace, lib/inbox/helper_start.dart), else the fetched one, fetched now where [fetch] allows and this build offers it.
   /// Null where it is nowhere and cannot be fetched.
   Future<String?> locate(String name, {required List<String> beside, bool fetch = true}) async {
     for (final c in beside) {

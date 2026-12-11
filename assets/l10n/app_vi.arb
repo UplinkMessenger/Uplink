@@ -3303,5 +3303,7 @@
   "waed5ecd1": "Đang tải xuống…",
   "wcfe566ef": "Uplink có thể kết nối các mạng khác dưới dạng plugin. Đây không phải kết nối chính thức của Uplink — mỗi plugin đăng nhập theo cách trang web hoặc ứng dụng của mạng đó làm, và một số mạng hoàn toàn không cho phép ứng dụng khác. Bật một plugin để kết nối.",
   "w348157eb": "Máy chủ chuyển tiếp nêu một ví khác với ví mà ứng dụng của bạn bè bạn nói là của họ. Chưa gửi gì cả.",
-  "w96f4cfdb": "Ứng dụng của {name} chưa xác nhận ví nào là của họ, nên về nơi khoản này sẽ đến, Uplink chỉ có lời của máy chủ chuyển tiếp."
+  "w96f4cfdb": "Ứng dụng của {name} chưa xác nhận ví nào là của họ, nên về nơi khoản này sẽ đến, Uplink chỉ có lời của máy chủ chuyển tiếp.",
+  "w11922669": "Máy chủ này không được mã hóa",
+  "w6eb00671": "Mật khẩu và tin nhắn của bạn sẽ đi tới {server}, và bất kỳ ai trên đường truyền cũng có thể đọc được."
 }

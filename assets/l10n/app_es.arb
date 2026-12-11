@@ -3303,5 +3303,7 @@
   "waed5ecd1": "Descargando…",
   "wcfe566ef": "Uplink puede traer otras redes como plugins. No son conexiones oficiales de Uplink: cada una inicia sesión como lo hace el sitio web o la app de esa red, y algunas no permiten otras apps en absoluto. Activa una para conectarla.",
   "w348157eb": "El servidor de retransmisión indicó una cartera distinta de la que la app de tu contacto dice que es suya. No se envió nada.",
-  "w96f4cfdb": "La app de {name} aún no ha confirmado cuál es su cartera, así que Uplink solo tiene la palabra del servidor de retransmisión sobre adónde va esto."
+  "w96f4cfdb": "La app de {name} aún no ha confirmado cuál es su cartera, así que Uplink solo tiene la palabra del servidor de retransmisión sobre adónde va esto.",
+  "w11922669": "Este servidor no está cifrado",
+  "w6eb00671": "Tu contraseña y tus mensajes irían a {server}, donde cualquiera en el camino puede leerlos."
 }
