@@ -574,7 +574,7 @@ ${headTags({ title, summary: p.summary ?? '', url, md: at.md ?? `/docs/${mdOf(p)
     ${p.summary ? `<p class="lede">${esc(p.summary)}</p>` : ''}${body.includes('class="code-tabs"') ? langPick() : ''}
     ${body}
     <nav class="prevnext">${prev ? `<a class="prev" href="${hrefOf(prev)}"><small>Previous</small>${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="next" href="${hrefOf(next)}"><small>Next</small>${esc(next.title)}</a>` : ''}</nav>
-    <footer class="foot">Something wrong or missing here? Tell us in the Alpha testers circle, or change it yourself: these docs are open source at <a href="https://github.com/Satellite-im/uplink-docs">Satellite-im/uplink-docs</a> on GitHub.</footer>
+    <footer class="foot">Something wrong or missing here? Tell us in the Alpha testers circle, or change it yourself: these docs are open source at <a href="https://github.com/Satellite-im/uplink-docs">Satellite-im/uplink-docs</a> on GitHub. News: <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a>.</footer>
   </main>
   ${toc}
 </div>
