@@ -90,7 +90,7 @@ The facts in brief follow; [Uplink at a glance](https://uplinkmessenger.com/abou
 - [Quick actions](https://uplinkmessenger.com/docs/quick-actions.md): Dates, addresses, tracking numbers and phone numbers become buttons.
 - [Replies](https://uplinkmessenger.com/docs/replies.md): Suggested replies, and reminders to follow up.
 - [Cleaner](https://uplinkmessenger.com/docs/cleaner.md): Delete conversations in bulk by kind.
-- [Discord servers](https://uplinkmessenger.com/docs/discord.md): Link a Discord server, see who is in its voice channels, and talk in them from Uplink.
+- [Discord](https://uplinkmessenger.com/docs/discord.md): Your Discord direct messages, and your servers as workspaces on the rail, through the Discord plugin.
 - [Human check](https://uplinkmessenger.com/docs/human-check.md): First messages from strangers held until they answer a question.
 - [Game activity](https://uplinkmessenger.com/docs/game-activity.md): The game you're playing beside your name, on a Mac or a PC.
 - [Music activity](https://uplinkmessenger.com/docs/music-activity.md): The song you're playing beside your name, with its progress.

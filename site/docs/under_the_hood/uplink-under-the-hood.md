@@ -60,7 +60,7 @@ Security writing tends to promise too much. This book tries not to. Where Uplink
 
 ## Part One: The shape of Uplink
 
-Before sealing, relays or the chain, it helps to see the whole machine at once. Uplink is one app, written once and run on Android, iPhone, Mac, Windows, Linux and in a browser, with a handful of smaller programs around it: a network core in Rust, a voice library in C, bridges to other chat networks, a browser extension, a Discord bot, and the relay that most traffic passes through.
+Before sealing, relays or the chain, it helps to see the whole machine at once. Uplink is one app, written once and run on Android, iPhone, Mac, Windows, Linux and in a browser, with a handful of smaller programs around it: a network core in Rust, a voice library in C, bridges to other chat networks, a browser extension, and the relay that most traffic passes through.
 
 This part is the map. The first chapter names the programs and shows how the app itself is layered, including the one idea that explains most platform differences: the screens never know who answers them. The second follows the network layer, the switchboard, its routes, and the envelopes and packets they carry. The third is about who is who: the account, the identity key, the device, and why "one identity" and "one device" are not the same thing. The last says what each device keeps, where, and what never leaves it, and what each platform can and cannot do.
 
@@ -89,23 +89,22 @@ Uplink looks like one app, and for the person using it, it is one. Underneath, i
                                 |
              WebSocket hub      |   HTTPS
        <------------------------+------------------------->
- +-------------+     +----------------------+     +--------------------+
- | Browser     |     |      The relay       |     | Discord bot        |
- | extension   |---->|  hub . rooms . files |<----| voice bridge       |
- | (sign-ins)  |     |  accounts . names    |     | (Node)             |
- +-------------+     +----------------------+     +--------------------+
+ +-------------+     +----------------------+
+ | Browser     |     |      The relay       |
+ | extension   |---->|  hub . rooms . files |
+ | (sign-ins)  |     |  accounts . names    |
+ +-------------+     +----------------------+
 ```
 
 | Program | Language | What it does |
 |---|---|---|
-| The app | Dart, on Flutter | Every screen and feature, the network layer, the account, the cryptography of messages |
+| The app | Dart, on Flutter | Every screen and feature, the network layer, the account, and the cryptography of messages (a part of its own, built into the app) |
 | The relay | Dart, with nothing beyond Dart's own library | The hub devices sign in to; keeps sealed packets for devices that are away; rooms for circles and calls; account backups; usernames as hashes |
 | The network core | Rust | The Direct route (built on iroh: QUIC with hole punching), Tor (Arti), ML-KEM-768 arithmetic, the VPN's WireGuard tunnel |
 | The voice library | C | Noise suppression (RNNoise, or DeepFilterNet where built with it), gain up to 200% with a soft limiter, the voice changer's effects |
 | Platform halves | Kotlin, Swift, C++ | What only a platform can do: Android's texts and notifications, the Mac's Keychain and recorder, Windows' audio |
 | The bridges | Go | One helper program per outside chat network: Signal, WhatsApp, Matrix, Messenger, Instagram, LinkedIn, Slack, Discord, X, Google Messages |
 | The browser extension | TypeScript | Captures sign-ins to outside networks in your browser and syncs them, sealed, to your devices |
-| The Discord bot | Node | Shows a linked Discord server's voice channels as spaces and can bridge one into Uplink, sound and text both ways |
 
 > **Architecture.** Only two boundaries matter for security: the app's own process (where keys live and things are sealed) and the network (where only sealed bytes travel). Every other program is either inside the first, like the Rust core and the voice library, which are libraries loaded into the app, or outside the second, like the relay, which never holds a key that opens a message.
 
@@ -123,8 +122,6 @@ The voice library sits inside WebRTC's own capture pipeline. It is handed the mi
 
 The bridges are separate programs the app starts beside itself on a computer, one per network, each speaking JSON lines over its standard input and output. That keeps each network's protocol, and its dependencies and licence, out of the app. Most of the bridges are built on the mautrix family of bridges, which is why that repository is under the AGPL while the rest of Uplink is MIT.[^2]
 
-> **Note.** The Discord bot is not a bridge in that sense. It is a server-side program run beside a relay, holding one connection to Discord and one to the relay's hub, and it answers the app over HTTP on its own machine. Its job is voice: putting a Discord voice channel and an Uplink space in the same room.
-
 ##### The relay
 
 The relay is the one program people don't run on their own device (though they can: anyone may host one, and a computer can host one from inside the app). It is also written in Dart, deliberately with nothing beyond the language's standard library, so it is small to audit and easy to deploy. Its hub is a WebSocket that devices sign into with their key; around it sit plain HTTPS routes for files, invites, the marketplace and the rest. Part Four is about the relay in full.
@@ -135,9 +132,25 @@ The extension exists because some networks can only be reached with a browser's 
 
 #### Where the code lives
 
-Uplink is one main repository, with eight of its parts split out as public repositories of their own and included in the main one: the UI kit (Glacier), the icon sets, the relay, the Rust core, the voice library, the bridges, the extension, the Discord bridge, and the documentation with the books. Each part is developed in its own repository; the main one pins a commit of each.[^4]
+Uplink is one main repository, with thirteen of its parts split out as public repositories of their own and included in the main one. Each part is developed in its own repository; the main one pins a commit of each.[^4]
 
-> **Not yet.** Some parts are designed to be split but are still inside the app: the message cryptography, the local-network and LoRa routes, the voice and video helpers, and the plugin kit. Each has one or two ties to the rest of the app to be cut first.
+| Part | What it holds |
+|---|---|
+| The UI kit (Glacier) | The components every screen is drawn with |
+| The icon sets | Every icon the app draws |
+| Notes | The Markdown editor and the line-by-line merge behind the Notes page |
+| The message cryptography | Sealing, forward secrecy, hybrid ML-KEM-768 + P-256, AES-GCM, file sealing, packets and the account's keys, in plain Dart |
+| The offline routes | The carrier interface every route meets, and the routes that need no internet: the local network, and LoRa through Meshtastic |
+| The voice and video engine | Calls' WebRTC, the microphone's processing settings, a shared screen's sound, the leveller's arithmetic, and what a call's recording is made of |
+| The plugin kit | The plugin format, reading and checking a plugin file, its phrase language, and the review signature |
+| The relay | The server program |
+| The Rust core | Direct, Tor, ML-KEM arithmetic, the VPN tunnel |
+| The C voice library | Noise suppression, gain, the voice changer's effects |
+| The bridges | The Go helpers for outside networks |
+| The browser extension | Sign-ins carried, sealed, from the browser |
+| The documentation | These docs and both books |
+
+> **Architecture.** What the main repository keeps is the app itself: the screens and the calls object behind them, the features (friends, groups, circles and spaces, the wallet, plugins as the app runs them, the outside networks), the switchboard with the relay's hub route, Direct and SMS, identity and storage, and the platform halves. Each split part was cut free of the app before it moved, so the app depends on it and not the other way round.
 
 #### Inside the app: the layers
 
@@ -208,7 +221,7 @@ Then the network is set up, the routes start, and the screens draw.
 
 #### In short
 
-- Uplink is one Dart/Flutter app on six platforms, plus a Rust network core, a C voice library, Go bridges, a browser extension, a Discord bot and a Dart relay.
+- Uplink is one Dart/Flutter app on six platforms, plus a Rust network core, a C voice library, Go bridges, a browser extension and a Dart relay.
 - The Rust core and voice library are libraries inside the app; the bridges are helper processes beside it; the relay is a separate server that never holds a key to a message.
 - All rules live in Dart. Native code moves bytes and does arithmetic, which keeps the trusted native surface small.
 - Every screen asks one object, and which answerer stands behind it (Android, the device alone, a paired phone) is what makes the platforms differ.
@@ -217,7 +230,7 @@ Then the network is set up, the routes start, and the screens draw.
 [^1]: The core's own README lists what it never does: no address lookups, no DHT, no talking to servers the app did not name. The Direct route itself is covered in Part Three.
 [^2]: All of Uplink's repositories have been MIT-licensed since 2026-12-10, except most of the bridges repository, which is AGPL because it is built on mautrix.
 [^3]: By default the extension holds its keys only in the browser's session storage, gone when the browser closes; "Stay signed in" keeps them on disk in the extension's own area. It never keeps your password.
-[^4]: The public repositories are under github.com/UplinkMessenger (formerly Satellite-im). The split happened on 2026-12-05.
+[^4]: The public repositories are under github.com/UplinkMessenger (formerly Satellite-im). The first parts were split out on 2026-12-05; the cryptography, the offline routes, the plugin kit and the voice engine followed on 2026-12-10. The Discord voice bot, which once had a repository here too, was retired the same day.
 
 ### 2. The switchboard, routes and envelopes
 
@@ -5125,7 +5138,7 @@ A developer works in **Developer mode** (twelve taps on the app's version in Set
 
 ### 26. Bridges to other chat networks
 
-Uplink can show a person's other chats in the same list as their texts and their Uplink conversations: Signal, WhatsApp, Telegram, Matrix, Messenger, Instagram, Discord, X, Slack, Google Messages, Microsoft Teams and Google Chat. None of them goes through Uplink's relays. Each is reached from the device itself, either by a client built into the app or by a small helper program that runs beside it. This chapter describes those helpers, where their sessions and keys live, what stays end-to-end encrypted and what never was, how Slack workspaces and Discord servers become places on the rail, and the one bridge that does run on a server: Discord voice.
+Uplink can show a person's other chats in the same list as their texts and their Uplink conversations: Signal, WhatsApp, Telegram, Matrix, Messenger, Instagram, Discord, X, Slack, Google Messages, Microsoft Teams and Google Chat. None of them goes through Uplink's relays. Each is reached from the device itself, either by a client built into the app or by a small helper program that runs beside it. This chapter describes those helpers, where their sessions and keys live, what stays end-to-end encrypted and what never was, and how Slack workspaces and Discord servers become places on the rail.
 
 #### The shape
 
@@ -5291,59 +5304,11 @@ A few details:
 - **Threads stay threads.** A Slack thread's replies are kept off the channel under an "N replies" line, and a reply from Uplink goes into Slack's own thread, so people there see it where they expect it.
 - **Mutes follow the service.** A Discord server muted in Discord is muted in Uplink: its chats count nothing on the rail and make no notification.
 - **One sign-in, chosen servers.** One Discord sign-in covers every server the account is in; the person picks which ones to sync.
-- **No voice here.** A Discord server's voice channels aren't part of the workspace view. The voice bridge below is a separate thing.
+- **No voice.** A Discord server's voice channels aren't part of the workspace view, and Uplink has no other way into Discord voice.
 
 > **Not yet.** The Slack and Discord helpers, and the workspace views on top of them, were written from the client libraries' source and tested against stand-ins for Slack and Discord that answer as the libraries expect. They have not yet been run against a real Slack workspace or Discord account. The same is true of the Messenger, Instagram and X helpers. The first real sign-in on each is its test.
 
-#### The Discord voice bridge
-
-Discord voice is the one bridge that runs on a server, because it has to be a participant in two calls at once. It is a separate program from the Discord helper above: a Discord bot that shows a linked server's voice channels in Uplink as spaces, and, when an Uplink user presses one, joins both that Discord voice channel and a matching Uplink space, carrying sound and the channel's text chat both ways.
-
-```
-  Discord voice channel                 Uplink space (a room on the relay)
-  Discord people  <--DAVE-->  +----------------+  <--WebRTC-->  Uplink people
-                              |  the bot       |
-  text in voice  <--webhook-- |  decode, mix,  | --sealed-->  the space's chat
-                              |  re-encode     |
-                              +----------------+
-                       one Node program: one connection to Discord,
-                       one to a relay's hub, a small HTTP service
-```
-
-It is one Node program, running on a server of Uplink's beside a relay: one connection to Discord's gateway, one to the relay's hub, and a small HTTP service the app asks over the web.
-
-##### Linking a server
-
-1. Someone with Manage Server adds the bot and types the bot's link command in the server. The bot answers only them with a six-character code that works once, for 10 minutes.
-2. The person types the code in Uplink. The app sends it to the bot's service and gets back a token for that server.
-3. The app asks with that token for the server's voice channels and who is in each, whenever it needs them.
-4. The unlink command, also for Manage Server, revokes every token for the server.
-
-The bot keeps only each token's SHA-256, and codes only in memory; claiming is rate limited (ten tries a minute from one address) so codes can't be guessed. The token itself is kept on the person's device.
-
-##### Bridging a channel
-
-When an Uplink user presses a voice channel, the bot joins the Discord channel and an Uplink space made from a 32-byte random seed it creates for that channel the first time it's asked for. The seed is never derived from public ids, so only an app holding a link to that server can reach the space.[^5]
-
-- **In the Uplink space**, the bot is one member speaking the app's own call protocol over WebRTC, and announces, sealed in the call's room, who is in the Discord channel.
-- **Sound**: Uplink members' audio is mixed into one stream for Discord, sent only while someone is talking; each Discord speaker is mixed for each Uplink member with that member's own voice taken out. Everything is 48 kHz stereo in 20 ms frames.
-- **Chat**: Discord messages come into the space under their author's name; Uplink messages go to Discord through a webhook under the sender's name, with all mentions disabled.
-- **Leaving**: when no Uplink member has been in the call for 30 seconds, the bot leaves both.
-
-A bot can be in one voice channel per server, so one server bridges one channel at a time; an idle bridge gives way.
-
-##### What the bridge can hear
-
-> **Careful.** A bridged space is **not end-to-end encrypted on the Uplink side**. The bot holds the space's key, and hears, mixes and re-encodes everything said in it, because it must in order to carry it to Discord. Discord's side is encrypted with DAVE, Discord's end-to-end voice encryption, between Discord's clients and the bot, and the bot decrypts that too, for the same reason. The relay still sees only sealed packets.
-
-What limits the exposure:
-
-- The bot never records. Sound passes through memory 20 ms at a time.
-- It keeps the space's last 300 chat messages in memory, never on disk, so it can answer a newcomer's history request like any member.
-- Its stored state (its own key, each channel's seed, each webhook) is in a file readable only by the service's user. Anyone who could read that file could join every bridged space, which is why it is kept that way.
-- Its logs hold outcomes, ids and counts, never a token, a code, a seed, a key, a message or a name.
-
-> **Note.** Linking a server's voice channels uses Uplink's bot, which Discord allows. Bringing a person's own Discord direct messages and servers into Uplink uses their account's session, which Discord does not. They are separate features, with separate risks.
+> **Why it's built this way.** Uplink once had a separate Discord bot, run on a server beside a relay, that showed a server's voice channels as spaces and carried sound and chat between a Discord voice channel and an Uplink space. It was retired on 2026-12-10 in favour of relying on the Discord helper above for everything. So Discord is reached one way only, from the person's own device with their own sign-in, with no Uplink server in the middle and no voice.
 
 #### In short
 
@@ -5351,13 +5316,12 @@ What limits the exposure:
 - Helpers are separate processes built on the mautrix projects' client libraries, which keeps their AGPL code apart from the MIT app and a misbehaving helper contained. A Mac and an Android phone carry them all; Windows carries only Google Messages, and Linux none yet.
 - Sessions and device keys stay in the helper's folder on the device, readable only by the person's user; browser-session sign-ins can follow the account to its other devices, sealed so the relay can't read them.
 - Where a network is end-to-end encrypted, the helper is a device with its own keys, and the far end of that encryption is now the person's device; where it isn't, the network could always read it.
-- Slack workspaces and Discord servers open as circles on the rail, but those helpers haven't yet met a real account. The Discord voice bridge is a server-side bot, and a bridged space is not end-to-end encrypted on the Uplink side.
+- Slack workspaces and Discord servers open as circles on the rail, but those helpers haven't yet met a real account. There is no Discord voice: the server-side voice bot was retired.
 
 [^1]: Telegram needs Uplink's own API id from Telegram, one per developer, passed in at build time; a build without it says Telegram isn't in it. Teams and Google Chat ask for new messages on a timer, since neither offers the app a push.
 [^2]: Each helper folder carries its own licence and the address where its source is published. The app has been MIT since December 2026; most of the bridges are AGPL because the libraries they're built on are. The public repositories are under github.com/UplinkMessenger.
 [^3]: The shared protocol, and each helper's particulars and "Not yet" list, are documented beside the helpers in the bridges' repository.
 [^4]: Messenger's helper loads the site afresh with the cookies at each start, as opening messenger.com does, and again every 20 hours, then holds one live connection (and a second for encrypted chats).
-[^5]: The bot's state is kept with file mode 0600 in a 0700 folder. It reaches the apps over WebRTC with STUN and has no TURN server, so an app behind a symmetric NAT may not connect without a fixed port range opened in the server's firewall. Its limits are 400 MB of memory and one processor.
 
 ### 27. The browser extension and what it implies for trust
 
