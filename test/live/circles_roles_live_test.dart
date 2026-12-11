@@ -85,7 +85,8 @@ void main() {
     expect(await owner.circles.setOverride(owner.held(c), general, speakers.id, CirclePerm.write, PermOverride.allow), isTrue);
     await took('the roles reach Maya (sao) and Sam (bom)', () async {
       for (final p in [maya, sam]) {
-        await until(() => p.held(c).manifest.overrideOf(general, CircleManifest.everyoneId).of(CirclePerm.write) == PermOverride.deny && p.held(c).manifest.rolesOf(maya.id).isNotEmpty, () => '${p.name}\'s copy lacks the roles', within: across);
+        // The owner's newest version, the four changes each a version of their own.
+        await until(() => p.held(c).manifest.version >= owner.held(c).manifest.version, () => '${p.name}\'s copy is v${p.held(c).manifest.version}, not v${owner.held(c).manifest.version}', within: across);
       }
     });
     VoiceChannel spaceOf(Person p, String name) => p.held(c).channelOf(p.space(c, name));
@@ -118,9 +119,11 @@ void main() {
     for (final p in [maya, sam]) {
       await until(() => p.held(c).manifest.overrideOf(general, CircleManifest.everyoneId).of(CirclePerm.write) == PermOverride.deny, () => '${p.name} lacks the override', within: across);
     }
-    final o = await owner.chat(c), m = await maya.chat(c), s = await sam.chat(c);
-    expect(sam.circles.allows(s.channel, CirclePerm.write), isFalse, reason: 'his app would not offer the box');
-    // His changed app sends all the same (HangoutRoom.send asks only the space's roster).
+    final o = await owner.chat(c), m = await maya.chat(c), mine = await sam.chat(c);
+    expect(sam.circles.allows(mine.channel, CirclePerm.write), isFalse, reason: 'his app would not offer the box');
+    expect(mine.send('denied'), isFalse, reason: 'nor send');
+    // A changed app of his, holding to none of it, sends all the same.
+    final s = await sam.chat(c, wired: false);
     expect(s.send('denied, sent anyway'), isTrue);
     // The owner, who may write, says something after it: once that is heard, his would have been too.
     expect(o.send('the owner, after'), isTrue);

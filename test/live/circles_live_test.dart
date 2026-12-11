@@ -15,6 +15,7 @@ import 'package:ghost_messaging/invites/invite_relay.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
+import 'package:ghost_messaging/voice/voice.dart';
 
 import 'circles_live_kit.dart';
 import 'live_kit.dart';
@@ -103,7 +104,8 @@ void main() {
     // Joined by it: the manifest comes from the owner, the word with it.
     stranger.joinLink(link);
     await took('joined by the word', () => stranger.hasCircle(c, spaces: 2));
-    expect(stranger.held(c).inviteWord, word);
+    // The room's history hands the circle's manifests oldest first: the newest, naming the word, a moment after.
+    await until(() => stranger.held(c).inviteWord == word, () => 'the stranger holds v${stranger.held(c).manifest.version}, word ${stranger.held(c).inviteWord}', within: across);
     // A member who doesn't hold it can't let it go.
     await expectLater(theirs.drop(word), throwsA(isA<InviteRelayError>()));
 
@@ -114,24 +116,40 @@ void main() {
     await until(() => stranger.held(c).inviteWord == null, () => 'the stranger\'s copy still says ${stranger.held(c).inviteWord}', within: across);
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 4)));
 
-  // A circle is joined by its link while nobody of it is online (its owner made it, sent the link and closed the app).
-  // When the owner is back, the newcomer should have the circle: its spaces, not just its name.
-  test('a link opened while none of the circle\'s people is online: its manifest comes once the owner is back', () async {
+  // A circle is joined by its link while nobody of it is online (its owner made it, sent the link and closed the app):
+  // the newcomer has the circle, its spaces and not just its name, from what its room kept.
+  test('a link opened while none of the circle\'s people is online: its manifest comes from the room\'s history', () async {
     final [owner, lee] = await Person.all([('ams', 'Owner'), ('yto', 'Lee')]);
     final c = (await owner.circles.make(name: fresh('e2e quiet circle')))!;
+    await owner.inRoom(c);
+    await grace();
+    final link = owner.held(c).link;
+    await owner.hub.stop();
+
+    lee.joinLink(link);
+    await took('Lee (yto) has the circle with nobody of it online', () => lee.hasCircle(c, spaces: 2));
+  }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
+
+  // One whose room kept no manifest (made by a build from before the first one was kept): the newcomer holds its name
+  // alone until someone of it comes, then the circle.
+  test('a link to a circle whose room kept nothing, opened while nobody is online: its manifest comes once the owner is back', () async {
+    final [owner, lee] = await Person.all([('ams', 'Owner'), ('yto', 'Lee')]);
+    final ownerKey = NetCrypto.hex(owner.install.keys.public);
+    final m = await CircleManifest(owner: ownerKey, version: 1, name: fresh('e2e older circle'), spaces: [CircleSpace.make('General', kind: SpaceKind.text), CircleSpace.make('Lounge')])
+        .signedBy(owner.id, owner.install.keys.public, (b) async => NetCrypto.sign(owner.install.keys, b));
+    final c = owner.circles.join(Circle(seed: NetCrypto.hex(NetCrypto.randomBytes(32)), owner: ownerKey, manifest: m, mine: true));
     await owner.inRoom(c);
     final link = owner.held(c).link;
     await owner.hub.stop();
 
     lee.joinLink(link);
     await lee.inRoom(c);
-    // Nobody to hand it over: only its name.
+    // Nobody to hand it over, and nothing kept: only its name.
     await grace(const Duration(seconds: 3));
     expect(lee.held(c).manifest.isSigned, isFalse);
 
     unawaited(owner.hub.start());
     await until(() => owner.hub.state.value == CarrierState.up, () => 'the owner is not back: ${owner.hub.problem}', within: const Duration(seconds: 30));
-    await until(() => owner.circles.presentIn(owner.held(c)).contains(lee.id), () => 'the owner doesn\'t see Lee in the room', within: across);
     await took('Lee has the circle once the owner is back', () => lee.hasCircle(c, spaces: 2, within: const Duration(seconds: 60)));
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
