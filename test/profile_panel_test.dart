@@ -136,13 +136,48 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Wearing a nameplate changes nothing at rest: the island has no name on it to wear one.
-  testWidgets('a nameplate worn: the island at rest is the same', (tester) async {
+  // Matt, 2026-12-11: "the nameplate should show when there is nothing else on the card". Where you wear one, your
+  // name on it is between your face and Settings while the island holds nothing else; the island is as much wider.
+  testWidgets('a nameplate worn: at rest your name is on it, between your face and Settings', (tester) async {
+    NameTag.debugTime = 0;
+    addTearDown(() => NameTag.debugTime = null);
     await frame(tester);
     final plain = tester.getRect(_key('profile-panel'));
+    expect(_key('island-plate'), findsNothing, reason: 'none worn: your face and Settings alone');
     await frame(tester, wearing: const Cosmetics(nameplate: 'galaxy-5-prismatic-uplink'));
-    expect(tester.getRect(_key('profile-panel')), plain);
-    expect(find.descendant(of: _key('shell-profile-panel'), matching: find.byType(NameTag)), findsNothing);
+    final panel = tester.getRect(_key('profile-panel')), side = tester.getRect(_key('shell-side'));
+    final face = tester.getRect(_key('profile-bubble-face')), plate = tester.getRect(_key('island-plate')), settings = tester.getRect(_key('rail-settings'));
+    expect(find.descendant(of: _key('island-plate'), matching: find.byType(NameTag)), findsOneWidget);
+    expect(tester.widget<NameTag>(find.descendant(of: _key('island-plate'), matching: find.byType(NameTag))).id, 'galaxy-5-prismatic-uplink');
+    expect(plate.left, greaterThan(face.right));
+    expect(plate.right, lessThan(settings.left));
+    expect(plate.top, greaterThan(panel.top), reason: 'a step clear of its top and foot');
+    expect(plate.bottom, lessThan(panel.bottom));
+    expect(plate.width, greaterThan(40));
+    // The island is wider by it, and otherwise as it was: where it starts, how tall, Settings centred in its round end.
+    expect(panel.left, plain.left);
+    expect(panel.top, plain.top);
+    expect(panel.height, plain.height);
+    expect(panel.width, closeTo(plain.width + (plate.right - face.right), 0.5), reason: 'wider by the plate and the step before it');
+    expect(panel.right, lessThan(side.right));
+    expect(panel.right - settings.right, closeTo(settings.top - panel.top, 2));
+    // The plate is part of what opens your card.
+    await tester.tapAt(plate.center);
+    await settle(tester);
+    expect(_key('profile-peek-name'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  // A name too long for the foot: the plate is made smaller to fit, and the island stops at the list's edge.
+  testWidgets('a nameplate worn on a long name: made smaller to fit, the island no wider than the foot', (tester) async {
+    NameTag.debugTime = 0;
+    addTearDown(() => NameTag.debugTime = null);
+    await frame(tester, name: 'Matt Wilson the Very Long Named of the Northern Reaches', wearing: const Cosmetics(nameplate: 'galaxy-5-prismatic-uplink'));
+    final panel = tester.getRect(_key('profile-panel')), side = tester.getRect(_key('shell-side'));
+    final plate = tester.getRect(_key('island-plate')), settings = tester.getRect(_key('rail-settings'));
+    expect(panel.right, lessThan(side.right));
+    expect(plate.right, lessThan(settings.left));
+    expect(settings.right, lessThan(panel.right));
     expect(tester.takeException(), isNull);
   });
 
@@ -227,6 +262,14 @@ void main() {
 
   // Right to left (ar, fa, he, ur): the island at the window's right, your face at its right end, Settings at its left.
   testWidgets('right to left: the island at the right, Settings to the left of your face', (tester) async {
+    NameTag.debugTime = 0;
+    addTearDown(() => NameTag.debugTime = null);
+    // A nameplate worn: between the two, your face at its right.
+    await frame(tester, direction: TextDirection.rtl, wearing: const Cosmetics(nameplate: 'galaxy-5-prismatic-uplink'));
+    final plate = tester.getRect(_key('island-plate'));
+    expect(plate.right, lessThan(tester.getRect(_key('profile-bubble-face')).left));
+    expect(plate.left, greaterThan(tester.getRect(_key('rail-settings')).right));
+    expect(tester.getRect(_key('profile-panel')).right, lessThanOrEqualTo(tester.view.physicalSize.width / tester.view.devicePixelRatio - 6));
     await frame(tester, direction: TextDirection.rtl);
     final wide = tester.view.physicalSize.width / tester.view.devicePixelRatio;
     final panel = tester.getRect(_key('profile-panel'));
@@ -255,8 +298,8 @@ void main() {
     await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-panel-dark-full.png'));
   });
 
-  // Pictures of the window's bottom left with the island at rest: light, dark, a nameplate worn (which it does not
-  // show), and right to left.
+  // Pictures of the window's bottom left with the island at rest: light, dark, a nameplate worn (your name on it,
+  // between your face and Settings), and right to left.
   for (final (name, dark, rtl, plate) in [('light', false, false, false), ('dark', true, false, false), ('dark-plate', true, false, true), ('light-rtl', false, true, false)]) {
     testWidgets('pictures: the panel ($name)', (tester) async {
       // No conversation, whose time would be today's, and the plate still at one moment.
