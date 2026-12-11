@@ -30,8 +30,8 @@
  * EACH HELPER'S LICENCE and where its source is go beside the file (LICENSE.txt, SOURCE.txt), as they went beside it
  * in the app: the AGPL asks that of every copy given out.
  *
- * A helper is built once for each version of its source (the last commit to its folder in sidecar/, or TDLib's pinned
- * commit): a signature's timestamp makes every build a different file, and a different file is a new download for
+ * A helper is built once for each version of its source (the last commit to its folder in sidecar/; TDLib's is
+ * sidecar/telegram, which pins the commit of Telegram's source): a signature's timestamp makes every build a different file, and a different file is a new download for
  * everyone who has the helper.
  */
 import { spawnSync } from 'node:child_process';
@@ -103,9 +103,10 @@ const HELPERS = {
   discord: account('discord'),
   twitter: account('twitter'),
   slack: account('slack'),
-  // TDLib, Telegram's own library (Boost Software License), opened by the app itself rather than run beside it
-  // (lib/inbox/td_json_io.dart): signed by the app's own team, or a Mac's hardened runtime refuses to load it.
-  tdjson: { tdlib: true, builds: { 'mac-arm64': { file: 'libtdjson.dylib', make: ['sh', ['tool/build-tdlib.sh', 'mac']], built: 'build/tdlib/mac/libtdjson.dylib' } } },
+  // TDLib, Telegram's own library (Boost Software License, with OpenSSL linked in), opened by the app itself rather
+  // than run beside it (lib/inbox/td_json_io.dart): signed by the app's own team, or a Mac's hardened runtime refuses
+  // to load it. How it is built is with the bridges (sidecar/telegram), as Signal's helper is.
+  tdjson: { source: 'sidecar/telegram', builds: { 'mac-arm64': { file: 'libtdjson.dylib', make: ['sh', ['tool/build-tdlib.sh', 'mac']], built: 'build/tdlib/mac/libtdjson.dylib' } } },
 };
 const PLATFORMS = ['mac-arm64', 'mac-x64', 'linux-x64', 'windows-x64'];
 
@@ -121,16 +122,11 @@ const taken = args.flatMap((a, i) => (a === '--take' ? [args[i + 1] ?? ''] : [])
   return { platform, folder };
 });
 
-/** The version of a helper's source: the last commit to its folder, or TDLib's pinned commit. */
+/** The version of a helper's source: the last commit to its folder (for TDLib, the one that pinned its commit). */
 function versionOf(name) {
   const helper = HELPERS[name];
-  if (helper.tdlib) {
-    const commit = /^TD_COMMIT=([0-9a-f]{40})$/m.exec(readFileSync(join(ROOT, 'tool/build-tdlib.sh'), 'utf8'))?.[1];
-    if (!commit) fail('tool/build-tdlib.sh names no TD_COMMIT.');
-    return commit.slice(0, 12);
-  }
   const dir = join(ROOT, helper.source);
-  if (!existsSync(join(dir, 'go.mod'))) fail(`${helper.source} is not here: the sidecar submodule is not checked out.`);
+  if (!existsSync(join(dir, 'SOURCE_URL'))) fail(`${helper.source} is not here, or names no source: the sidecar submodule is not checked out.`);
   // Changes not yet committed there would be built under the last commit's name.
   if (read('git', ['-C', dir, 'status', '--porcelain', '--', '.']).trim()) fail(`${helper.source} has changes that are not committed: a helper is published from a commit.`);
   const commit = read('git', ['-C', dir, 'log', '-1', '--format=%H', '--', '.']).trim();
@@ -141,11 +137,6 @@ function versionOf(name) {
 /** The licence and where the source is, as they go beside the file. */
 function papers(name, version) {
   const helper = HELPERS[name];
-  if (helper.tdlib) {
-    const licence = join(ROOT, 'build/tdlib/src/LICENSE_1_0.txt');
-    if (!existsSync(licence)) fail('TDLib\'s licence is not at build/tdlib/src/LICENSE_1_0.txt: build it first (sh tool/build-tdlib.sh mac).');
-    return { licence: readFileSync(licence), source: `https://github.com/tdlib/td/tree/${/^TD_COMMIT=([0-9a-f]{40})$/m.exec(readFileSync(join(ROOT, 'tool/build-tdlib.sh'), 'utf8'))[1]}\n` };
-  }
   const licence = join(ROOT, helper.source, 'LICENSE');
   const source = join(ROOT, helper.source, 'SOURCE_URL');
   // As in the app: a helper goes out only once its source is public and says where.

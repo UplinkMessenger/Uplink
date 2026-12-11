@@ -3254,7 +3254,12 @@ before `--publish`. Windows' helpers are signed only by its workflow, which keep
 `--take windows-x64=<folder>`. The phone keeps its helpers in the APK (Android runs no program from an app's own
 folder), and the store builds have none. Telegram and Signal are plugins like the rest since the same day (Matt: "I'd
 like to move telegram and signal to bridge plugins as well instead of baking them in by default"): neither starts
-until it is switched on, or a session of it is already on the device.
+until it is switched on, or a session of it is already on the device. What each runs on is with the bridges
+(`sidecar/`, uplink-bridges): Signal's helper as it was, and how Telegram's library is built
+(`sidecar/telegram/build-tdlib.sh`, which `tool/build-tdlib.sh` runs). The packs have a repository of their own too
+(`plugins/`, uplink-plugins; Matt: "make sure the plugins and bridges are all in their own respective monorepos",
+"Packs only"): the two example packs that were `examples/plugins`. The plugins built into the app stay in
+`lib/plugins`, compiled in.
 
 **The Mac app is two downloads** where `tool/release-mac.mjs` is given `--thin` (Matt, 2026-12-11: "Two downloads"):
 the app built for both kinds of Mac is thinned to one for Apple silicon and one for Intel, each signed, notarised and

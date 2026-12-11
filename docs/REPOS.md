@@ -13,7 +13,7 @@ build script, CMake file, Swift package and path dependency reads it where it di
 | `relay` | Satellite-im/uplink-relay | The relay (`ghost_relay`) |
 | `native/p2p` | Satellite-im/uplink-p2p | Rust: iroh, Arti (Tor), libcrux ML-KEM |
 | `native/voicefx` | Satellite-im/uplink-voicefx | C: RNNoise / DeepFilterNet and gain |
-| `sidecar` | Satellite-im/uplink-bridges | The Go helpers for other chat networks |
+| `sidecar` | Satellite-im/uplink-bridges | The Go helpers for other chat networks, and how Telegram's library is built (`telegram/`, 2026-12-11) |
 | `extension` | Satellite-im/uplink-keys-extension | The browser extension that syncs sign-ins |
 | `packages/uplink_crypto` | UplinkMessenger/uplink-crypto | The message cryptography in plain Dart: the seal, forward secrecy, ML-KEM-768, AES-GCM, file sealing, packets, the account's keys, `NetSigner` (2026-12-10) |
 | `packages/uplink_routes` | UplinkMessenger/uplink-routes | The carrier interface and the routes that need no internet: the local network and LoRa (2026-12-10) |
