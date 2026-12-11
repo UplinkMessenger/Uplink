@@ -523,6 +523,8 @@ $SUDO mkdir -p ${SITE}.next
 $SUDO rm -rf ${SITE}.next/*
 $SUDO cp -a "$SRC"/. ${SITE}.next/
 $SUDO chmod -R a+rX ${SITE}.next
+# The newsletter's count (tool/deploy-newsletter.mjs), kept outside the site by a timer and linked into each copy of it.
+[ -f /var/lib/uplink-newsletter/newsletter.json ] && $SUDO ln -sfn /var/lib/uplink-newsletter/newsletter.json ${SITE}.next/newsletter.json || true
 # Swapped in whole, so a visitor never gets a page of one version with scripts of another.
 if [ -d ${SITE} ]; then $SUDO rm -rf ${SITE}.old; $SUDO mv ${SITE} ${SITE}.old; fi
 $SUDO mv ${SITE}.next ${SITE}

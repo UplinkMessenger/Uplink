@@ -414,6 +414,13 @@
     background: linear-gradient(135deg, #a78bfa, #7c5cf5); box-shadow: 0 6px 18px -6px rgba(124, 92, 245, .8); transform: skewX(var(--u-slant)); }
   .news-ic .u-i { width: 1.3rem; height: 1.3rem; transform: skewX(calc(var(--u-slant) * -1)); }
   .news-copy { min-width: 0; }
+  /* the list's real count (/newsletter.json, kept by tool/deploy-newsletter.mjs on the box; site/news.js) */
+  .news-top { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; }
+  .news-count { display: inline-flex; align-items: center; gap: .35rem; padding: .22rem .6rem .22rem .45rem; border-radius: 999px; font-size: .78rem; color: var(--u-ink-2);
+    background: rgba(var(--nv), .16); box-shadow: inset 0 0 0 1px rgba(var(--nv), .5); white-space: nowrap; }
+  .news-count[hidden] { display: none; }
+  .news-count b { color: var(--u-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .news-count .u-i { width: .9rem; height: .9rem; color: #a78bfa; }
   .news h2 { margin: 0; font: italic 800 1.1rem/1.15 var(--u-display); letter-spacing: .02em; text-transform: uppercase; color: var(--u-ink); }
   .news-chips { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: .45rem 0 0; padding: 0; list-style: none; font-size: .8rem; color: var(--u-ink-2); }
   .news-chips li { display: inline-flex; align-items: center; gap: .32rem; white-space: nowrap; }
@@ -835,7 +842,7 @@
   <section class="news u-sticker" id="news" aria-labelledby="news-h">
     <span class="news-ic" aria-hidden="true"><svg class="u-i"><use href="#i-mail"/></svg></span>
     <div class="news-copy">
-      <h2 id="news-h">Get the newsletter</h2>
+      <div class="news-top"><h2 id="news-h">Get the newsletter</h2><span class="news-count" hidden><svg class="u-i"><use href="#i-user"/></svg><b></b> subscribed</span></div>
       <ul class="news-chips">
         <li class="c-rel"><svg class="u-i"><use href="#i-rocket"/></svg>Releases</li>
         <li class="c-next"><svg class="u-i"><use href="#i-sparkles"/></svg>What's coming</li>
