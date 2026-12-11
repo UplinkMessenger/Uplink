@@ -23,7 +23,8 @@
  *
  * WHAT A COPY OF THE APP BELIEVES is the SHA-256 and size written into it (lib/inbox/helper_pins.g.dart), never the
  * server: lib/inbox/helper_store.dart. So a pin goes into the app's source only after its file is on the box and
- * answers at the address the app will ask (satellite.im/helpers/<name>/<sha256>/<file>), and a file once published is
+ * answers at the address the app will ask (deepspaceshipping.co/helpers/<name>/<sha256>/<file>: the backend's name,
+ * lib/site.dart's backendUrl, on the same box as the site), and a file once published is
  * never taken down or replaced: copies of the app already out ask for it by that SHA-256.
  *
  * ONCE A HELPER IS PINNED for a kind of computer, the release scripts leave it out of the app for that kind
@@ -46,7 +47,9 @@ import { fileURLToPath } from 'node:url';
 import { PINS_FILE, readPins, writePins } from './lib/helper_pins.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const HOST_URL = 'https://satellite.im';
+// Where a copy of the app asks (lib/inbox/helper_store.dart: lib/site.dart's backendUrl), read from the app's own source
+// so the two cannot differ.
+const HOST_URL = `https://${/const backendHost = '([a-z0-9.-]+)';/.exec(readFileSync(join(ROOT, 'lib/site.dart'), 'utf8'))?.[1]}`;
 const RELEASE = '/opt/ghost-sms-release';
 const TEAM = 'F6ZAL7ANAD';
 const IDENTITY = process.env.GHOST_MAC_IDENTITY ?? `Developer ID Application: Matt Wisniewski (${TEAM})`;
@@ -63,6 +66,7 @@ const fail = (why) => {
   console.error(`x ${why}`);
   process.exit(1);
 };
+if (HOST_URL.endsWith('undefined')) fail('lib/site.dart names no backendHost.');
 const run = (cmd, cmdArgs, options = {}) => {
   const result = spawnSync(cmd, cmdArgs, { stdio: 'inherit', ...options });
   if (result.error) fail(`${cmd} could not run: ${result.error.message}`);
@@ -333,7 +337,7 @@ echo "ok placed in ${RELEASE}/helpers"`);
 box.close?.();
 
 // Is each served, whole, at the address a copy of the app will ask? Only then is it pinned: a pin with no file behind
-// it is a network that cannot be switched on. satellite.im's block serves /helpers/* (tool/deploy-release-paths.mjs
+// it is a network that cannot be switched on. The backend's block serves /helpers/* (tool/deploy-release-paths.mjs
 // added it to the box's own; tool/deploy-site.mjs --caddy writes it with the whole block).
 for (const m of made) {
   const url = `${HOST_URL}/helpers/${m.name}/${m.sha256}/${m.file}`;

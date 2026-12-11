@@ -3244,7 +3244,7 @@ integrations as well and make them download into the app like you had planned, a
 plugins for now"). The nine helpers were 164 MB of a 523 MB Mac app, TDLib 28 MB more. `node tool/release-helpers.mjs
 --notarize --publish` builds each helper for the computers it runs on, signs the Mac's with the app's Developer ID,
 puts each on the box under its own SHA-256 with its licence and its source's address beside it
-(`satellite.im/helpers/<name>/<sha256>/`), checks it is served, and only then pins it in
+(`deepspaceshipping.co/helpers/<name>/<sha256>/`, the backend's name, which is where a copy asks), checks it is served, and only then pins it in
 `lib/inbox/helper_pins.g.dart`. A copy of the app believes that pin and nothing else (`lib/inbox/helper_store.dart`,
 as the on-device model is believed): it fetches a helper when its network is first switched on, keeps it in its own
 folder, and removes it when the network is switched off. A helper with no pin is carried in the app as before, so

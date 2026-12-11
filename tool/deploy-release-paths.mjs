@@ -19,8 +19,9 @@ import { join } from 'node:path';
 // As tool/deploy-site.mjs names them (HELPERS, MAC_THIN): the two must agree.
 const PATHS = ['/helpers/*', '/ghost-messaging-mac-arm64.zip', '/ghost-messaging-mac-arm64.dmg', '/ghost-messaging-mac-x64.zip', '/ghost-messaging-mac-x64.dmg'];
 const RELEASE = '/opt/ghost-sms-release';
-// Asked on the box itself after the change, by name: the site's page, a release file, and a file under /helpers/.
-const ASKED = 'satellite.im';
+// Asked on the box itself after the change, by name: the page, a release file, and a file under /helpers/. The site's
+// name, and the backend's, which is where a copy of the app asks for a helper (lib/site.dart's backendUrl).
+const ASKED = ['satellite.im', 'deepspaceshipping.co'];
 const printOnly = process.argv.includes('--print');
 const fail = (message) => {
   console.error(`x ${message}`);
@@ -59,13 +60,17 @@ else
   $SUDO caddy validate --config "$CF" --adapter caddyfile >/dev/null 2>&1 || restore "caddy validate refused it"
   $SUDO systemctl reload caddy || restore "caddy would not reload"
   sleep 3
-  ask() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "${ASKED}:443:127.0.0.1" "https://${ASKED}$1"; }
-  [ "$(ask /)" = 200 ] || restore "${ASKED} no longer answers"
-  [ "$(ask /mac.json)" = 200 ] || restore "${ASKED} no longer serves the release"
-  [ "$(ask /helpers/README.txt)" = 200 ] || restore "${ASKED} does not serve /helpers/"
+  ask() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$1:443:127.0.0.1" "https://$1$2"; }
+  for h in ${ASKED.join(' ')}; do
+    [ "$(ask $h /)" = 200 ] || restore "$h no longer answers"
+    [ "$(ask $h /mac.json)" = 200 ] || restore "$h no longer serves the release"
+    [ "$(ask $h /helpers/README.txt)" = 200 ] || restore "$h does not serve /helpers/"
+  done
   echo "ok $CHANGED of the $LINES blocks that serve the release now serve ${PATHS.join(' ')} (backup $BACKUP)"
 fi
-echo "ok ${ASKED}/helpers/README.txt answers $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "${ASKED}:443:127.0.0.1" "https://${ASKED}/helpers/README.txt")"
+for h in ${ASKED.join(' ')}; do
+  echo "ok $h/helpers/README.txt answers $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$h:443:127.0.0.1" "https://$h/helpers/README.txt")"
+done
 `;
 
 if (printOnly) {
