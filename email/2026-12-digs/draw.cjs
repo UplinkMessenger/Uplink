@@ -1,4 +1,4 @@
-// Sixty picture-only posts for X in big bold type, each with Uplink's address (Matt, 2026-12-12: "make it big bold text
+// Seventy picture-only posts for X in big bold type, each with Uplink's address (Matt, 2026-12-12: "make it big bold text
 // ... take a dig", "leave discords name out but say enough that people will know what we're talking about", "draw 40
 // images instead"). 1600×900, X's 16:9. What each leans on is in facts.md: nobody is named, and nobody is said to sell
 // data. From the repository's top (ONLY=2,11 draws those alone):
@@ -91,8 +91,20 @@ const ALL = [
   ['rent', R, 'You’re paying|rent *on a|chat app.*', FULL],
   ['finance', O, 'Nobody should|have to finance|*a screen share.*', FULL],
   ['premium', H, 'Our|premium plan:|*there isn’t one.*', FULL],
+  // 61 to 70: "do stuff too like "Imagine PAYING to be able to upload a PNG to your banner on your community server""
+  // (Matt, 2026-12-12).
+  ['imagine-png', Y, 'Imagine *paying*|to upload a PNG|to your own|server.', FULL],
+  ['seven-boosts', R, '7 boosts.|*For a JPEG.*', [80, 50, 1420, 500], at(84, 590, 'That’s what a banner for your community costs over there.<br>Ours: pick a picture.', 'font-size:44px;font-weight:700;line-height:1.3;letter-spacing:-.02em')],
+  ['chip-in', K, '', FULL, at(80, 64, bubble('guys we need 2 more boosts', 0, 68) + bubble('for what', 1, 68) + bubble('the picture at the top', 0, 68) + bubble('the picture', 1, 68), 'width:1440px;display:flex;flex-direction:column;gap:20px')],
+  ['fundraiser', W, '', FULL, at(84, 64, '<div class="fr"><h2>Help our server get a banner</h2><p>We just want to upload a PNG.</p><div class="pb"><i></i></div><footer2><b>5 of 7 boosts</b><span>every month, forever</span></footer2></div>') + at(84, 610, 'Or you could just upload it.', 'white-space:nowrap;font:italic 900 88px/1 Saira;color:#2b3bff')],
+  ['how-to-banner', B, '', FULL, at(84, 56, 'How to set a banner', 'font:italic 900 108px/1 Saira') + at(84, 215, '<div class="hw"><h3>There</h3><p>1. Get 7 boosts</p><p>2. Upload the PNG</p><p>3. Keep paying for<br>the PNG</p></div><div class="hw us2"><h3>Here</h3><p>1. Upload the PNG</p></div>', 'width:1432px;display:flex;gap:28px')],
+  ['monthly-banner', P, 'Your banner|shouldn’t have|*a monthly fee.*', FULL],
+  ['sound-better', G, 'Imagine *paying*|so your friends|sound better.', FULL],
+  ['bigger-file', O, 'Imagine *paying*|to send|a bigger file.', FULL],
+  ['blurry', N, 'Imagine *paying*|so your|screen share|isn’t *blurry.*', FULL],
+  ['blue', H, 'Imagine *paying*|to make a|chat app blue.', FULL],
 ];
-const card = ([, [bg, fg, ac], t, [l, tp, w, h], extra = '', under], i) => {
+const card = ([, [bg, fg, ac], t, [l, tp, w, h], extra = '', under = null], i) => {
   // Stars may run over a line's end: each line closes and opens its own.
   let on = false;
   const lines = t && t.split('|').map((line) => { let o = on ? '<em>' : ''; for (const c of line) { if (c === '*') { o += on ? '</em>' : '<em>'; on = !on; } else o += c; } return `<div>${o}${on ? '</em>' : ''}</div>`; }).join('');
@@ -118,8 +130,11 @@ footer { position: absolute; left: 80px; right: 80px; bottom: 44px; display: fle
 .sr { width: 1432px; display: flex; align-items: center; gap: 30px; background: #fff; border: 6px solid #0b0b0b; border-radius: 80px; padding: 34px 48px; font-size: 72px; font-weight: 600; letter-spacing: -.03em; } .sr i { width: 6px; height: 78px; background: #2b3bff; margin-left: -18px; }
 table { width: 1432px; border-collapse: collapse; font-size: 50px; font-weight: 700; letter-spacing: -.02em; } th, td { padding: 25px 28px; text-align: center; border-bottom: 5px solid #0b0b0b; } th { font: italic 900 56px/1 Saira; } td:first-child { text-align: left; padding-left: 0; } .us { background: #2b3bff; color: #fff; font-weight: 900; } tr:last-child td { font: italic 900 76px/1 Saira; border: 0; }
 .ti { display: flex; align-items: stretch; height: 152px; margin-bottom: 14px; background: #14263a; font-size: 54px; font-weight: 750; letter-spacing: -.02em; } .ti b { width: 170px; display: grid; place-items: center; color: #06121f; font: 900 100px/1 Saira; margin-right: 40px; } .ti span { align-self: center; }
+/* 69 says so itself. */ #c68 .f div:last-child em { display: inline-block; filter: blur(9px); }
 .bk { display: flex; justify-content: space-between; font-size: 58px; font-weight: 650; letter-spacing: -.025em; padding: 26px 30px; border-bottom: 4px solid rgba(0,0,0,.16); } .bk.hot { background: #e5172d; color: #fff; font-weight: 850; border: 0; }
 .pc { flex: 1; height: 520px; border-radius: 34px; background: #fff; color: #0b0b0b; padding: 44px 40px; } .pc h3 { font: italic 900 64px/1 Saira; color: #4b1fe0; } .pc strong { display: block; font: 900 190px/1 Saira; margin: 24px 0 26px; letter-spacing: -.03em; } .pc p { font-size: 44px; font-weight: 750; line-height: 1.15; letter-spacing: -.02em; }
+.fr { width: 1432px; background: #fff; border-radius: 32px; padding: 50px 56px; box-shadow: 0 24px 60px rgba(0,0,0,.14); } .fr h2 { font-size: 84px; letter-spacing: -.035em; } .fr p { font-size: 44px; color: #555; margin: 14px 0 44px; } .pb { height: 48px; border-radius: 24px; background: #e4e1d8; overflow: hidden; } .pb i { display: block; height: 100%; width: 71.4%; background: #12b85f; } footer2 { display: flex; justify-content: space-between; margin-top: 26px; font-size: 46px; } footer2 span { color: #555; }
+.hw { flex: 1; height: 520px; border-radius: 34px; background: rgba(255,255,255,.13); padding: 40px 46px; } .hw h3 { font: italic 900 76px/1 Saira; margin-bottom: 26px; } .hw p { font-size: 56px; font-weight: 750; line-height: 1.12; letter-spacing: -.025em; margin-bottom: 22px; } .us2 { background: #7dffcf; color: #06121f; }
 .wh { font-size: 40px; font-weight: 800; opacity: .55; }
 .rc { width: 470px; background: #fff; color: #0b0b0b; padding: 40px 38px 46px; font: 800 33px/1.3 'JetBrains Mono'; box-shadow: 0 30px 60px rgba(0,0,0,.35); } .rc h3 { text-align: center; font: italic 900 64px/1 Saira; border-bottom: 5px dashed #0b0b0b; padding-bottom: 22px; margin-bottom: 24px; } .rc p { display: flex; justify-content: space-between; padding: 8px 0; } .rc .tt { border-top: 5px dashed #0b0b0b; margin-top: 16px; padding-top: 22px; font-size: 46px; } .rc em { display: block; text-align: center; margin-top: 22px; font-style: normal; color: #0b0b0b; font-size: 28px; }
 </style>${ALL.map(card).join('')}`;

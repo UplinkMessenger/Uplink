@@ -1,4 +1,4 @@
-# What the sixty pictures lean on (checked 2026-12-12)
+# What the seventy pictures lean on (checked 2026-12-12)
 
 - **70,000 ID photos (02):** Discord's own figure, "approximately 70,000 users may have had government-ID photos exposed" at a
   support vendor, October 2025 (techcrunch.com/2025/10/09/discord-suffers-data-breach-impacting-at-least-70000-users). Keep "may have been".
@@ -15,3 +15,6 @@
 - **Ours:** files up to 2 GB on our relays (docs/files/), video up to 4K, looks of your own (docs/appearance/): no plan, no money. There *is*
   a shop, for Stardust that is earned, and VPN data past 5 GB a month: so never "everything is free", and no digs at their profile flair or
   at paid emoji (we have no custom emoji).
+- **7 boosts for a banner (61 to 66):** a community's banner comes with their boost level 2, which is 7 boosts; levels also raise a call's
+  sound. From several guides of 2026 that agree, not from their own page, which couldn't be opened. Ours: docs/circles/ "Its picture and
+  banner", free. Don't give a price for a boost: none was confirmed.
