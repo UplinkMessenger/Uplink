@@ -201,7 +201,8 @@ void main() {
         expect(await FilePlatform.open(made(name, windows), name), isFalse, reason: name);
         expect(await FilePlatform.open(made(name, const [0x7f, 0x45, 0x4c, 0x46, 2, 1]), name), isFalse, reason: name);
       }
-      expect(await FilePlatform.open(made('list.csv', 'MZ,Mozambique'.codeUnits), 'list.csv'), isTrue);
+      expect(await FilePlatform.open(made('report.pdf', bare), 'report.pdf'), isFalse, reason: 'a header with no zero in it');
+      expect(await FilePlatform.open(made('list.csv', 'MZ,Mozambique\r\nMA,\tMorocco\n'.codeUnits), 'list.csv'), isTrue);
       expect(await FilePlatform.open(made('how.md', '# How\n[Desktop Entry]\nExec=x'.codeUnits), 'how.md'), isTrue);
     });
     test('on Windows, a path with a comma is given in quotes, since its explorer stops at one', () {

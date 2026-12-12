@@ -118,8 +118,9 @@ bool startsAsProgram(List<int> head, {bool known = false}) {
     return true;
   }
 
-  // Windows' (and DOS's): "MZ", which is all Linux looks at; where the ending is known, with a header after it.
-  if (at(0, 'MZ'.codeUnits) && (!known || head.take(64).contains(0))) return true;
+  // Windows' (and DOS's): "MZ", which is all Linux looks at; where the ending is known, with a header after it, which
+  // has what words never do (a system that looks at the contents whatever the ending would still run it).
+  if (at(0, 'MZ'.codeUnits) && (!known || head.take(64).any((c) => c < 32 && c != 9 && c != 10 && c != 13))) return true;
   // Linux's (an AppImage too).
   if (at(0, const [0x7f, 0x45, 0x4c, 0x46])) return true;
   // A Mac's, for one processor or several; the last is Java's class too.
