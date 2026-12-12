@@ -154,6 +154,124 @@ without them and leaves those features out.
 | [`tool/`](tool) [`test/`](test) | Build and release scripts, and the tests. |
 | [`docs/`](docs) | Design notes, and [the record](docs/RECORD.md) of every feature as it was built. |
 
+## Checks
+
+Each release is checked on GitHub's runners: Uplink itself, and every repository it is built from, at the commit it uses.
+A badge is the last result of one check, and opens the page of results, where its run is. Grey is a check with no result
+yet, blue a repository that has no tests and was only built or read. A result more than two weeks old says its age.
+
+<!-- Made by tool/ci/badges.mjs table: change it there. -->
+<table>
+  <tr>
+    <th align="left">Repository</th>
+    <th align="left">Tests&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</th>
+    <th align="left">Quality&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</th>
+    <th align="left">Security&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</th>
+  </tr>
+  <tr>
+    <td rowspan="2"><a href="https://github.com/UplinkMessenger/Uplink">Uplink</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink"><img align="absmiddle" alt="Uplink: unit tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/Uplink/unit.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink"><img align="absmiddle" alt="Uplink: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/Uplink/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink"><img align="absmiddle" alt="Uplink: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/Uplink/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td colspan="3">
+      <a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink"><img align="absmiddle" alt="Uplink: end to end" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/Uplink/e2e.svg"></a>
+      <a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink"><img align="absmiddle" alt="Uplink: coverage" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/Uplink/coverage.svg"></a>
+      <a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink"><img align="absmiddle" alt="Uplink: builds" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/Uplink/builds.svg"></a>
+    </td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/glacier-flutter">glacier-flutter</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#glacier-flutter"><img align="absmiddle" alt="glacier-flutter: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/glacier-flutter/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#glacier-flutter"><img align="absmiddle" alt="glacier-flutter: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/glacier-flutter/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#glacier-flutter"><img align="absmiddle" alt="glacier-flutter: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/glacier-flutter/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-relay">uplink-relay</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-relay"><img align="absmiddle" alt="uplink-relay: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-relay/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-relay"><img align="absmiddle" alt="uplink-relay: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-relay/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-relay"><img align="absmiddle" alt="uplink-relay: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-relay/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-p2p">uplink-p2p</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-p2p"><img align="absmiddle" alt="uplink-p2p: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-p2p/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-p2p"><img align="absmiddle" alt="uplink-p2p: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-p2p/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-p2p"><img align="absmiddle" alt="uplink-p2p: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-p2p/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-voicefx">uplink-voicefx</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-voicefx"><img align="absmiddle" alt="uplink-voicefx: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-voicefx/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-voicefx"><img align="absmiddle" alt="uplink-voicefx: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-voicefx/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-voicefx"><img align="absmiddle" alt="uplink-voicefx: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-voicefx/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-bridges">uplink-bridges</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-bridges"><img align="absmiddle" alt="uplink-bridges: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-bridges/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-bridges"><img align="absmiddle" alt="uplink-bridges: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-bridges/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-bridges"><img align="absmiddle" alt="uplink-bridges: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-bridges/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-keys-extension">uplink-keys-extension</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-keys-extension"><img align="absmiddle" alt="uplink-keys-extension: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-keys-extension/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-keys-extension"><img align="absmiddle" alt="uplink-keys-extension: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-keys-extension/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-keys-extension"><img align="absmiddle" alt="uplink-keys-extension: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-keys-extension/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-icons">uplink-icons</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-icons"><img align="absmiddle" alt="uplink-icons: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-icons/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-icons"><img align="absmiddle" alt="uplink-icons: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-icons/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-icons"><img align="absmiddle" alt="uplink-icons: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-icons/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-notes">uplink-notes</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-notes"><img align="absmiddle" alt="uplink-notes: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-notes/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-notes"><img align="absmiddle" alt="uplink-notes: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-notes/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-notes"><img align="absmiddle" alt="uplink-notes: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-notes/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-docs">uplink-docs</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-docs"><img align="absmiddle" alt="uplink-docs: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-docs/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-docs"><img align="absmiddle" alt="uplink-docs: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-docs/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-docs"><img align="absmiddle" alt="uplink-docs: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-docs/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-crypto">uplink-crypto</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-crypto"><img align="absmiddle" alt="uplink-crypto: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-crypto/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-crypto"><img align="absmiddle" alt="uplink-crypto: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-crypto/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-crypto"><img align="absmiddle" alt="uplink-crypto: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-crypto/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-routes">uplink-routes</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-routes"><img align="absmiddle" alt="uplink-routes: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-routes/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-routes"><img align="absmiddle" alt="uplink-routes: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-routes/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-routes"><img align="absmiddle" alt="uplink-routes: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-routes/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-plugin-kit">uplink-plugin-kit</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-plugin-kit"><img align="absmiddle" alt="uplink-plugin-kit: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-plugin-kit/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-plugin-kit"><img align="absmiddle" alt="uplink-plugin-kit: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-plugin-kit/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-plugin-kit"><img align="absmiddle" alt="uplink-plugin-kit: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-plugin-kit/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-voice">uplink-voice</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-voice"><img align="absmiddle" alt="uplink-voice: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-voice/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-voice"><img align="absmiddle" alt="uplink-voice: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-voice/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-voice"><img align="absmiddle" alt="uplink-voice: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-voice/security.svg"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/UplinkMessenger/uplink-plugins">uplink-plugins</a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-plugins"><img align="absmiddle" alt="uplink-plugins: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-plugins/tests.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-plugins"><img align="absmiddle" alt="uplink-plugins: quality" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-plugins/quality.svg"></a></td>
+    <td><a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-plugins"><img align="absmiddle" alt="uplink-plugins: security" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-plugins/security.svg"></a></td>
+  </tr>
+</table>
+
+[uplink-sdk](https://github.com/UplinkMessenger/uplink-sdk), for building on Uplink, is not in the app and is tested with them: <a href="https://github.com/InfamousVague/glyph/blob/ci-status/README.md#uplink-sdk"><img align="absmiddle" alt="uplink-sdk: tests" src="https://raw.githubusercontent.com/InfamousVague/glyph/ci-status/badges/uplink-sdk/tests.svg"></a>
+
+The checks run in [InfamousVague/glyph](https://github.com/InfamousVague/glyph/actions), from the workflows in
+[`tool/ci/`](tool/ci), which draw the badges too.
+
 ## Run your own relay
 
 The relay is a small server that passes sealed messages between devices. It can't read them, and you don't have to
