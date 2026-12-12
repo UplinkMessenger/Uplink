@@ -51,13 +51,13 @@ class _Helper implements HelperLink, SignalLink, WhatsAppLink, MatrixLink {
   }
 
   /// Lists people; holds back what it is asked of them, until [late].
-  bool people = false, slow = false;
+  bool people = false, slow = false, resuming = false;
   final _late = <Map<String, Object?>>[];
   void late() => [for (final line in _late) _answer(line, true)];
 
   void _answer(Map<String, Object?> line, bool on) {
     final op = '${line['op']}';
-    final Object? r = op == 'status' ? {'linked': on, 'logged_in': on, 'number': '+15550100', 'name': 'Matt', 'handle': 'matt', 'user_id': '@matt:x'} : switch (op) {
+    final Object? r = op == 'status' ? {'linked': on, 'logged_in': on, 'resuming': resuming, 'number': '+15550100', 'name': 'Matt', 'handle': 'matt', 'user_id': '@matt:x'} : switch (op) {
       'contacts' when people => [{'aci': 'jo', 'jid': 'jo', 'name': 'Jo Park', 'number': '+15550123'}],
       'groups' when people => [{'id': 'g1', 'title': 'Crew'}],
       'chats' when people => [{'id': 'jo', 'title': 'Jo Park', 'group': false, 'unread': 0, 'last': 1}],
@@ -96,12 +96,15 @@ void main() {
   late bool born;
   // Whether it lists people.
   late bool people;
+  // Whether it says it is still coming back to its sign-in.
+  late bool resuming;
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     dir = Directory.systemTemp.createTempSync('helper_watch');
     made = [];
     born = false;
     people = false;
+    resuming = false;
     session = {'in'};
     waited = [];
     HelperWatch.wait = (ends) {
@@ -115,7 +118,7 @@ void main() {
   });
 
   Future<_Helper> start() async {
-    final h = _Helper(session)..deaf = born..people = people;
+    final h = _Helper(session)..deaf = born..people = people..resuming = resuming;
     made.add(h);
     return h;
   }
@@ -302,38 +305,99 @@ void main() {
         expect(File('${dir.path}/chats.json').readAsStringSync(), isNot(anyOf(contains('Jo Park'), contains('hello'))));
       });
 
-      test('what an earlier sign-out left is cleared as the app starts, switched off or not; chats still kept are not', () async {
+      group('what an earlier sign-out left', () {
         final list = name == 'Matrix' ? 'rooms' : 'chats';
-        final file = File('${dir.path}/chats.json'), brought = File('${dir.path}/files/7.pdf')..createSync(recursive: true);
-        for (final on in ['off', 'on']) {
-          // As 0.13.63 left it.
-          file.writeAsStringSync(jsonEncode({
-            if (name != 'Matrix') 'chats': const {} else ...{'me': null, 'account': null, 'verified': false, 'rooms': const {}},
+        late File file, brought;
+        // As 0.13.63 left it; [chats]: as it is with one still kept.
+        String leave({bool chats = false}) {
+          file = File('${dir.path}/chats.json');
+          brought = File('${dir.path}/files/7.pdf')..createSync(recursive: true);
+          final text = jsonEncode({
+            list: chats ? {'jo': {'id': 'jo', 'unread': 0, 'last': 1}} : const {},
             'messages': const {},
-            if (name != 'Matrix') ...{'names': {'jo': 'Jo Park'}, 'numbers': {'jo': '+15550123'}, 'groups': ['g1']},
-          }));
-          brought.createSync(recursive: true);
-          session.clear();
-          final n = make();
-          await Inbox.of([n]).start(AppState()..set('inbox_on_${n.id}', on));
-          final left = file.readAsStringSync();
-          expect(left, isNot(anyOf(contains('Jo Park'), contains('+15550123'), contains('g1'))), reason: on);
-          expect(brought.existsSync(), isFalse, reason: on);
-          n.dispose();
+            'names': {'jo': 'Jo Park'},
+            'numbers': {'jo': '+15550123'},
+            'groups': ['g1'],
+          });
+          file.writeAsStringSync(text);
+          return text;
         }
-        // Ended by the network, not by the person: its chats are still to be read, with their names.
-        final kept = jsonEncode({
-          list: {'jo': {'id': 'jo', 'unread': 0, 'last': 1}},
-          'messages': const {},
-          'names': {'jo': 'Jo Park'},
+
+        // Uplink starts with the network's switch [on]; [broken]: its helper doesn't start.
+        Future<InboxNetwork> opened(String on, {bool broken = false}) async {
+          final n = again(() async => broken ? null : await start());
+          addTearDown(n.dispose);
+          await Inbox.of([n]).start(AppState()..set('inbox_on_${n.id}', on));
+          return n;
+        }
+
+        void gone() {
+          final left = file.existsSync() ? file.readAsStringSync() : '';
+          expect(left, isNot(anyOf(contains('Jo Park'), contains('+15550123'), contains('g1'))));
+          expect(brought.existsSync(), isFalse);
+        }
+
+        void untouched(String text) {
+          expect(file.readAsStringSync(), text);
+          expect(brought.existsSync(), isTrue);
+        }
+
+        test('is cleared as the app starts, signed out', () async {
+          session.clear();
+          leave();
+          await opened('on');
+          gone();
         });
-        file.writeAsStringSync(kept);
-        brought.createSync(recursive: true);
-        final n = make();
-        addTearDown(n.dispose);
-        await Inbox.of([n]).start(AppState()..set('inbox_on_${n.id}', 'off'));
-        expect(file.readAsStringSync(), kept);
-        expect(brought.existsSync(), isTrue);
+
+        test('is cleared where it is switched off too, and nothing is started for it', () async {
+          leave();
+          await opened('off');
+          gone();
+          expect(made, isEmpty);
+        });
+
+        test('signed in, with no chats yet, is left alone', () async {
+          final text = leave();
+          final n = await opened('on');
+          expect(n.state, InboxState.ready);
+          untouched(text);
+        });
+
+        test('signed in or not can\'t be told, the helper not starting: left alone', () async {
+          final text = leave();
+          await opened('on', broken: true);
+          untouched(text);
+        });
+
+        test('a sign-in kept that can\'t be read just now is left alone, switched on or off', () async {
+          // The helper is given no key for it, and says nobody is signed in.
+          session.clear();
+          File('${dir.path}/session.json').writeAsStringSync('uplink-sealed-1\n…');
+          final text = leave();
+          await opened('on');
+          untouched(text);
+          await opened('off');
+          untouched(text);
+        });
+
+        test('ended by the network, its chats are still to be read, with their names', () async {
+          session.clear();
+          final text = leave(chats: true);
+          await opened('on');
+          untouched(text);
+          await opened('off');
+          untouched(text);
+        });
+
+        if (name == 'Matrix') {
+          test('still coming back to its sign-in, it is left alone', () async {
+            session.clear();
+            resuming = true;
+            final text = leave();
+            await opened('on');
+            untouched(text);
+          });
+        }
       });
 
       test('let go of, nothing is started', () async {

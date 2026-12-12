@@ -140,6 +140,7 @@ class Matrix extends InboxNetwork with HelperWatch {
         if (_error == keepsStopping) _error = null;
         notifyListeners();
       }
+      if (s['logged_in'] == false && s['resuming'] != true) await _clearLeft();
     } catch (_) {}
   }
 
@@ -414,7 +415,14 @@ class Matrix extends InboxNetwork with HelperWatch {
   }
 
   @override
-  Future<void> clearLeft(AppState app) => clearLeftBehind(_dir);
+  Future<void> clearLeft(AppState app) async {
+    if (app.choice('inbox_on_$id', '') == 'off') await clearLeftBehind(_dir);
+  }
+
+  /// The helper says nobody is signed in: what an earlier sign-out left here goes ([leftBehind]).
+  Future<void> _clearLeft() async {
+    if (await leftBehind(_dir) && _state == InboxState.signedOut) await _letGo();
+  }
 
   // --- what the helper says ---------------------------------------------------------------------------------------
 

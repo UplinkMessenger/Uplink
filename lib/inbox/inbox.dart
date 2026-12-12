@@ -873,8 +873,8 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// for a switch nobody set, so nothing is downloaded for a network never used here ([Inbox.start]).
   Future<bool> keptHere(AppState app) async => false;
 
-  /// Clears what an earlier sign-out left on this device, as the app starts and before the network does, switched on or
-  /// not ([Inbox.start]).
+  /// Clears what an earlier sign-out left on this device, as the app starts, where nothing is started to do it: a network
+  /// switched off, or one that needs no helper ([Inbox.start]).
   Future<void> clearLeft(AppState app) async {}
 
   /// Whether this plugin network is switched on (Settings › Connections › Plugins, kept per network). Official ones are
