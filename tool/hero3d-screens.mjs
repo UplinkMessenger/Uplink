@@ -9,7 +9,7 @@
  * behind the phone it lies over, so for the moment the phone shuts with its screen still lit (Matt, 2026-11-27: "leave
  * the screen on and fold it inside the phone") the inner page becomes a picture of itself on the phone's own display.
  * This makes that picture from the same markup and the same styles the page uses (the inner screen's last view,
- * site-src/hero3d/views/space.html, on its glass as site/index.html has it), once for each theme, at twice the
+ * site-src/hero3d/views/space.html, on its glass as site/inbox/index.html has it), once for each theme, at twice the
  * app's size. Run it again whenever that view, its styles or the kit's change: --check, which needs no browser,
  * says when (it compares what the pictures were made from, kept beside them in space.json).
  *
@@ -30,7 +30,7 @@ const VIEW = 'space';
 const fail = (m) => { console.error(m); process.exit(1); };
 
 // What the picture is of: the view's two panes, each on its screen's glass as the landing page has it.
-const page = readFileSync(join(site, 'index.html'), 'utf8');
+const page = readFileSync(join(site, 'inbox', 'index.html'), 'utf8');
 const view = readFileSync(join(root, 'site-src', 'hero3d', 'views', VIEW + '.html'), 'utf8').replace(/<!--[\s\S]*?-->\n?/g, '');
 const starts = [...view.matchAll(/^<div class="gm h3-pane"[^>]*data-screen="([^"]+)"/gm)];
 const pane = (screen) => {
@@ -40,7 +40,7 @@ const pane = (screen) => {
 };
 const glass = (screen) => {
   const m = page.match(new RegExp(`<div class="gm h3-screen" data-screen="${screen}">\\s*(<div class="h3-paper">.*)\\n<!-- H3:${screen} -->`));
-  if (!m) fail(`site/index.html has no glass for ${screen}`);
+  if (!m) fail(`site/inbox/index.html has no glass for ${screen}`);
   return m[1];
 };
 const styles = ['uplink.css', ...readdirSync(join(site, 'mock')).filter((f) => f.endsWith('.css')).sort().map((f) => 'mock/' + f)];
