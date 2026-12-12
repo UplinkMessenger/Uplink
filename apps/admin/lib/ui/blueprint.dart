@@ -202,6 +202,9 @@ class _Lines {
         t.len('glacier-hairline'),
       );
 
+  /// The sheet's own values, for what is drawn before any stylesheet is loaded (admin_notice.dart).
+  static const fixed = _Lines(Color(0xFF0A0C0F), Color(0x09A0B0C1), Color(0x12A0B0C1), 12, Color(0x99C4CFDB), 7, 1);
+
   final Color paper, minor, major, mark;
   final double step, markLength, hairline;
 
@@ -215,11 +218,14 @@ class _Lines {
 /// The sheet: its colour and the drafting grid behind [child], a heavier line every fifth step, anchored top left so
 /// it doesn't crawl as the window is resized.
 class BlueprintGround extends StatelessWidget {
-  const BlueprintGround({super.key, required this.child});
+  const BlueprintGround({super.key, required this.child, this.fixed = false});
   final Widget child;
 
+  /// Drawn with no stylesheet above it.
+  final bool fixed;
+
   @override
-  Widget build(BuildContext context) => CustomPaint(painter: _GridPainter(_Lines.of(context.tokens)), isComplex: true, child: child);
+  Widget build(BuildContext context) => CustomPaint(painter: _GridPainter(fixed ? _Lines.fixed : _Lines.of(context.tokens)), isComplex: true, child: child);
 }
 
 class _GridPainter extends CustomPainter {
@@ -258,13 +264,16 @@ class _GridPainter extends CustomPainter {
 /// Registration marks on [child]'s four corners: a heavier bracket along each edge, and the frame's lines run a little
 /// past the corner, as a draughtsman's do.
 class BlueprintCorners extends StatelessWidget {
-  const BlueprintCorners({super.key, required this.child, this.color});
+  const BlueprintCorners({super.key, required this.child, this.color, this.fixed = false});
   final Widget child;
+
+  /// Drawn with no stylesheet above it.
+  final bool fixed;
   final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final lines = _Lines.of(context.tokens);
+    final lines = fixed ? _Lines.fixed : _Lines.of(context.tokens);
     if (lines.markLength <= 0) return child;
     return CustomPaint(foregroundPainter: _CornerPainter(lines, color ?? lines.mark), child: child);
   }
