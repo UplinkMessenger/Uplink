@@ -3344,11 +3344,5 @@
   "w0306e62c": "Si personne ne refuse, elle sera acceptée le {day}.",
   "w5a0c8be1": "Aucun appareil n'est connecté à ce compte pour approuver celui-ci. Votre mot de passe permettra de se connecter ici après le {day}, sauf si l'un de vos appareils refuse avant. Ou connectez-vous maintenant avec vos mots de récupération.",
   "w63890d31": "Afficher dans le dossier",
-  "w6917f15b": "Un fichier {ending} peut lancer un programme, il n'est donc pas ouvert d'ici. Ouvrez-le vous-même seulement si vous faites confiance à la personne qui l'a envoyé.",
-  "w3013116a": "Site web",
-  "wd4666d84": "Ouvert aux sites web",
-  "wd932754f": "Tout le monde sur le web peut lire et écrire ici",
-  "wbbc64693": "Tout le monde sur le web peut lire ceci",
-  "w1fde9678": "Copier le lien pour un site web",
-  "w4f7cb592": "Toute personne ayant le lien peut lire ce qui est écrit ici dès que vous activez ceci, et répondre, sans être dans le cercle. Ce qui a été dit avant reste dans le cercle."
+  "w6917f15b": "Un fichier {ending} peut lancer un programme, il n'est donc pas ouvert d'ici. Ouvrez-le vous-même seulement si vous faites confiance à la personne qui l'a envoyé."
 }

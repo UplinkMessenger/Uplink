@@ -3576,7 +3576,7 @@ class SpaceComposerState extends State<SpaceComposer> {
               focusNode: _focus,
               enabled: attach && _editing == null && _picked.length < HangoutMessage.mostFiles,
               onImage: (path) => setState(() => _picked.add((path: path, owned: false))),
-              child: ComposerField(controller: _text, focusNode: _focus, hint: widget.thread != null ? 'Reply in thread' : room.channel.web != null ? 'Anyone on the web can read this'.t : 'Message ${room.channel.name}', onSubmitted: _send, enterSends: AppState.of(context).enterSends),
+              child: ComposerField(controller: _text, focusNode: _focus, hint: widget.thread != null ? 'Reply in thread' : 'Message ${room.channel.name}', onSubmitted: _send, enterSends: AppState.of(context).enterSends),
             ),
           ),
         ]);

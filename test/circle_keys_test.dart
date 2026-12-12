@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/automod/automod.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
@@ -1169,91 +1168,6 @@ void main() {
       for (final b in ear.heard[channel.chatRoom] ?? const <Uint8List>[]) {
         expect(_opensWithSeedsOnly(c, b), isFalse, reason: 'nothing under the seed, which Sam holds');
       }
-    });
-
-    // Matt, 2026-12-12: "a real space linked to the alpha testers circle through the SDK ... users should be able to pick
-    // a username and chat from the website". The page is a room opened from the space's link alone, as the SDK opens it.
-    test('a space opened to websites: a page with its link and the circle read each other, and nothing from before or of the members reaches it', () async {
-      final ear = await eavesdropper();
-      final ownerSpace = await space(mine, owner, 'Owner'), hersSpace = await space(hers, maya, 'Maya');
-      expect(await mine.removeMember(mine.bySeed(c.seed)!, sam.id), isTrue);
-      await _until(() => hers.keys!.current(c.seed) != null);
-      expect(ownerSpace.send('before it was opened'), isTrue);
-      await _until(() => hersSpace.messages.any((m) => m.text == 'before it was opened'));
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-
-      // Past the moments after the key changed, when the seed's key is no longer taken in the circle's other spaces.
-      for (final k in [mine.keys!, hers.keys!]) {
-        final real = k.clock;
-        k.clock = () => real() + CircleKeys.graceAfterChange.inMilliseconds + 1000;
-      }
-      final text = ownerSpace.channel.seed;
-      expect(await mine.setWeb(mine.bySeed(c.seed)!, text, true), isTrue);
-      await _until(() => hers.bySeed(c.seed)!.space(text)!.webSince != null);
-      ownerSpace.updateChannel(mine.bySeed(c.seed)!.channelOf(mine.bySeed(c.seed)!.space(text)!));
-      hersSpace.updateChannel(hers.bySeed(c.seed)!.channelOf(hers.bySeed(c.seed)!.space(text)!));
-      await ownerSpace.mirrorToWeb(removed: mine.bySeed(c.seed)!.manifest.removed, rules: const AutomodRules(level: AutomodLevel.strict));
-      await _settle();
-
-      final visitor = NetKeys.generate();
-      final link = VoiceChannel.fromLink(ownerSpace.channel.link)!;
-      expect(link.circle, isNull);
-      final page = HangoutRoom(channel: link, route: _Route(hub, visitor.id), name: 'Visitor', signer: KeysSigner(visitor))..circleKeys = null;
-      await page.open();
-      closing.add(page.close);
-      await _settle(200);
-      expect(page.messages, isEmpty, reason: 'nothing from before it was opened');
-      expect(page.present.values.where((x) => x.name.isNotEmpty), isEmpty, reason: 'members who have not written there are not named');
-
-      expect(page.send('hello from the website'), isTrue);
-      await _until(() => ownerSpace.messages.any((m) => m.text == 'hello from the website') && hersSpace.messages.any((m) => m.text == 'hello from the website'));
-      expect(ownerSpace.messages.map((m) => m.text), contains('hello from the website'));
-      expect(hersSpace.messages.map((m) => m.text), contains('hello from the website'));
-      expect(hersSpace.send('hello from the app'), isTrue);
-      await _until(() => page.messages.any((m) => m.text == 'hello from the app'));
-      expect(page.messages.map((m) => m.text), ['hello from the website', 'hello from the app']);
-      await _until(() => page.present[maya.id]?.name == 'Maya');
-      expect(page.present[maya.id]?.name, 'Maya', reason: 'named once she has written');
-      expect(page.present[owner.id]?.name ?? '', '');
-
-      // A reply to something from before carries its words: the circle's alone.
-      final old = ownerSpace.messages.firstWhere((m) => m.text == 'before it was opened');
-      expect(hersSpace.sendWith(text: 'about the old one', reply: SpaceReply.of(old)), isTrue);
-      await _until(() => ownerSpace.messages.any((m) => m.text == 'about the old one'));
-      expect(ownerSpace.messages.map((m) => m.text), contains('about the old one'));
-      await _settle(200);
-      expect(page.messages.map((m) => m.text), isNot(contains('about the old one')));
-
-      // Nothing of those in all that went through the room opens with the link.
-      final read = [for (final b in ear.heard[link.chatRoom] ?? const <Uint8List>[]) if (NetCrypto.open(link.key, b) case final clear?) utf8.decode(clear)].join();
-      expect(read, contains('hello from the app'));
-      for (final secret in ['before it was opened', 'about the old one', '"ph"', '"st":']) {
-        expect(read, isNot(contains(secret)));
-      }
-      // The circle's ban and its automod's rules are the page's as well.
-      await _until(() => page.roster.banned.contains(sam.id));
-      expect(page.roster.banned, contains(sam.id));
-      expect(page.automod.level, AutomodLevel.strict);
-
-      // Someone of the circle come new still gets all of it.
-      final phone = HangoutRoom(channel: hersSpace.channel, route: _Route(hub, maya.id), name: 'Maya', signer: KeysSigner(maya))..circleKeys = hers.keys;
-      await phone.open();
-      closing.add(phone.close);
-      await _until(() => phone.messages.any((m) => m.text == 'before it was opened'));
-      expect(phone.messages.map((m) => m.text), containsAll(['before it was opened', 'hello from the website', 'hello from the app']));
-
-      // Closed again: the page reads nothing more, and isn't heard.
-      expect(await mine.setWeb(mine.bySeed(c.seed)!, text, false), isTrue);
-      await _until(() => hers.bySeed(c.seed)!.space(text)!.webSince == null);
-      ownerSpace.updateChannel(mine.bySeed(c.seed)!.channelOf(mine.bySeed(c.seed)!.space(text)!));
-      hersSpace.updateChannel(hers.bySeed(c.seed)!.channelOf(hers.bySeed(c.seed)!.space(text)!));
-      expect(ownerSpace.send('just us again'), isTrue);
-      await _until(() => hersSpace.messages.any((m) => m.text == 'just us again'));
-      expect(hersSpace.messages.map((m) => m.text), contains('just us again'));
-      page.send('still there?');
-      await _settle(200);
-      expect(page.messages.map((m) => m.text), isNot(contains('just us again')));
-      expect(ownerSpace.messages.map((m) => m.text), isNot(contains('still there?')));
     });
 
     test('past the moments after a change, the seed\'s key is not taken in a space: someone holding it can\'t write there', () async {

@@ -3344,11 +3344,5 @@
   "w0306e62c": "Jeśli nikt nie odrzuci, zostanie ono dopuszczone {day}.",
   "w5a0c8be1": "Żadne urządzenie nie jest zalogowane na to konto, aby zatwierdzić to urządzenie. Twoje hasło zaloguje się tutaj po {day}, chyba że jedno z Twoich urządzeń wcześniej to odrzuci. Możesz też zalogować się teraz słowami odzyskiwania.",
   "w63890d31": "Pokaż w folderze",
-  "w6917f15b": "Plik {ending} może uruchomić program, dlatego nie jest otwierany stąd. Otwórz go samodzielnie tylko wtedy, gdy ufasz osobie, która go wysłała.",
-  "w3013116a": "Strona internetowa",
-  "wd4666d84": "Otwarta dla stron internetowych",
-  "wd932754f": "Każdy w sieci może tu czytać i pisać",
-  "wbbc64693": "Każdy w sieci może to przeczytać",
-  "w1fde9678": "Kopiuj link dla strony internetowej",
-  "w4f7cb592": "Każdy, kto ma link, może czytać to, co jest tu pisane od chwili włączenia, i odpowiadać, nie będąc w kręgu. To, co powiedziano wcześniej, zostaje w kręgu."
+  "w6917f15b": "Plik {ending} może uruchomić program, dlatego nie jest otwierany stąd. Otwórz go samodzielnie tylko wtedy, gdy ufasz osobie, która go wysłała."
 }

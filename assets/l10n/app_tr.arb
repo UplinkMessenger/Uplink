@@ -3344,11 +3344,5 @@
   "w0306e62c": "Kimse reddetmezse şu tarihte içeri alınır: {day}.",
   "w5a0c8be1": "Bu hesapta, bu cihazı onaylayacak oturum açmış bir cihaz yok. Cihazlarınızdan biri daha önce reddetmezse şifreniz şu tarihten sonra burada oturum açar: {day}. Ya da şimdi kurtarma sözcüklerinizle oturum açın.",
   "w63890d31": "Klasörde göster",
-  "w6917f15b": "{ending} dosyası bir program çalıştırabilir, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsan kendin aç.",
-  "w3013116a": "Web sitesi",
-  "wd4666d84": "Web sitelerine açık",
-  "wd932754f": "Web'deki herkes burada okuyup yazabilir",
-  "wbbc64693": "Web'deki herkes bunu okuyabilir",
-  "w1fde9678": "Web sitesi için bağlantıyı kopyala",
-  "w4f7cb592": "Bağlantıya sahip herkes, bunu açtığınız andan itibaren burada yazılanları çevrede olmadan okuyabilir ve yanıtlayabilir. Daha önce söylenenler çevrede kalır."
+  "w6917f15b": "{ending} dosyası bir program çalıştırabilir, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsan kendin aç."
 }

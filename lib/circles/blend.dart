@@ -228,7 +228,7 @@ extension SpaceBlend on CircleSpace {
   bool get isBlended => blendGuest != null || (blendHost?.joined.isNotEmpty ?? false);
 
   /// This space with [host] as its host's record (none, with null).
-  CircleSpace withBlendHost(BlendHost? host) => copyWith(extra: {...extra, 'bl': ?host?.toJson()}..removeWhere((k, v) => (k == 'web' && host != null) || k == 'bl' && host == null));
+  CircleSpace withBlendHost(BlendHost? host) => copyWith(extra: {...extra, 'bl': ?host?.toJson()}..removeWhere((k, v) => k == 'bl' && host == null));
 
   /// This space with [guest] as its guest's record (none, with null).
   CircleSpace withBlendGuest(BlendGuest? guest) => copyWith(extra: {...extra, 'bg': ?guest?.toJson()}..removeWhere((k, v) => k == 'bg' && guest == null));
