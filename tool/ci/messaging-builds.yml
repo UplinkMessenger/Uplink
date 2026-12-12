@@ -38,8 +38,8 @@ concurrency:
   group: messaging-builds-${{ github.ref_name }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
+# Each job says what it may do: read the repository, and the last of them write the results branch.
+permissions: {}
 
 defaults:
   run:
@@ -58,23 +58,24 @@ jobs:
     name: Android
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions: { contents: read }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
       - name: Make the runner like the Mac it is released from
         run: bash tool/ci/builds/like-the-mac.sh
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: { distribution: temurin, java-version: '17' }
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: '1.26', cache: false }
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: { flutter-version: '${{ env.FLUTTER }}', channel: stable, cache: true }
       - run: flutter pub get
 
       # The three that take longest, kept as they were last built while what they are built from is the same: each as soon
       # as it is there, so a build that fails further on doesn't lose it. Not on Mondays: that run is to find out whether
       # they still build.
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: tdlib
         if: github.event_name != 'schedule'
         with:
@@ -82,7 +83,7 @@ jobs:
             messaging/build/tdlib/android
             messaging/build/tdlib/.commit-android
           key: uplink-builds-tdlib-android-${{ hashFiles('messaging/sidecar/telegram/build-tdlib.sh') }}
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: signal
         if: github.event_name != 'schedule'
         with:
@@ -90,7 +91,7 @@ jobs:
             messaging/android/app/src/main/jniLibs/arm64-v8a/libsignalsidecar.so
             messaging/android/app/src/main/jniLibs/arm64-v8a/libc++_shared.so
           key: uplink-builds-signal-android-${{ hashFiles('messaging/sidecar/signal/**', 'messaging/tool/build-signalsidecar.sh') }}
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: p2p
         if: github.event_name != 'schedule'
         with:
@@ -100,7 +101,7 @@ jobs:
       - name: Telegram's library
         if: steps.tdlib.outputs.cache-hit != 'true'
         run: sh tool/build-tdlib.sh android
-      - uses: actions/cache/save@v6
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'schedule' && steps.tdlib.outputs.cache-hit != 'true'
         with:
           path: |
@@ -110,7 +111,7 @@ jobs:
       - name: The Signal helper
         if: steps.signal.outputs.cache-hit != 'true'
         run: sh tool/build-signalsidecar.sh android --ship
-      - uses: actions/cache/save@v6
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'schedule' && steps.signal.outputs.cache-hit != 'true'
         with:
           path: |
@@ -120,7 +121,7 @@ jobs:
       - name: The direct network's core
         if: steps.p2p.outputs.cache-hit != 'true'
         run: sh tool/build-p2p.sh android
-      - uses: actions/cache/save@v6
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'schedule' && steps.p2p.outputs.cache-hit != 'true'
         with:
           path: |
@@ -138,12 +139,12 @@ jobs:
           bash tool/ci/builds/again.sh flutter build apk --release --target-platform android-arm64
           python3 tool/ci/builds/measure.py "$RUNNER_TEMP/android.json" --download build/app/outputs/flutter-apk/app-release.apk
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: for-the-emulator, path: messaging/build/app/outputs/flutter-apk/app-release.apk, retention-days: 1, compression-level: 0 }
       - name: Say what came of it
         if: always()
         run: python3 tool/ci/builds/record.py android --built "${{ steps.built.outcome == 'success' && 'success' || 'failure' }}" --size "$RUNNER_TEMP/android.json"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: record-android, path: '${{ runner.temp }}/record-*.json', retention-days: 14 }
 
@@ -152,10 +153,11 @@ jobs:
     needs: android
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions: { contents: read }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: for-the-emulator, path: '${{ runner.temp }}/apk' }
       - name: Install it and open it
         id: open
@@ -163,7 +165,7 @@ jobs:
       - name: Say what came of it
         if: always()
         run: python3 tool/ci/builds/record.py android --opened "${{ steps.open.outcome }}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: record-android-opened
@@ -178,19 +180,20 @@ jobs:
     # macOS 27 and Xcode 27, which the Mac it is released from has.
     runs-on: xcode-27
     timeout-minutes: 90
+    permissions: { contents: read }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: '1.26', cache: false }
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: { flutter-version: '${{ env.FLUTTER }}', channel: stable }
       - run: flutter pub get
       - name: Noise suppression for calls
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           sh native/voicefx/deepfilter/build.sh
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: p2p
         if: github.event_name != 'schedule'
         with:
@@ -199,7 +202,7 @@ jobs:
       - name: The direct network's core
         if: steps.p2p.outputs.cache-hit != 'true'
         run: sh tool/build-p2p.sh mac
-      - uses: actions/cache/save@v6
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'schedule' && steps.p2p.outputs.cache-hit != 'true'
         with:
           path: |
@@ -222,7 +225,7 @@ jobs:
         run: |
           python3 tool/ci/builds/record.py mac --built "${{ steps.built.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.open.outcome }}" \
             --size "mac=$RUNNER_TEMP/mac.json" --size "mac-arm64=$RUNNER_TEMP/arm64.json" --size "mac-x64=$RUNNER_TEMP/x64.json"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: record-mac
@@ -237,12 +240,13 @@ jobs:
     name: iPhone and iPad
     runs-on: xcode-27
     timeout-minutes: 90
+    permissions: { contents: read }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: '1.26', cache: false }
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: { flutter-version: '${{ env.FLUTTER }}', channel: stable }
       - run: flutter pub get
       - name: Build the app
@@ -261,7 +265,7 @@ jobs:
       - name: Say what came of it
         if: always()
         run: python3 tool/ci/builds/record.py ios --built "${{ steps.built.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.open.outcome }}" --size "$RUNNER_TEMP/ios.json"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: record-ios
@@ -276,10 +280,11 @@ jobs:
     name: Web
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions: { contents: read }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: { flutter-version: '${{ env.FLUTTER }}', channel: stable, cache: true }
       # GTK's headers: apps/admin's own page test is run before its web build, and a test on Linux builds the packages'
       # native halves for Linux (cnativeapi's asks for these).
@@ -317,7 +322,7 @@ jobs:
         run: |
           python3 tool/ci/builds/record.py web --built "${{ steps.web.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.web-open.outcome }}" --size "$RUNNER_TEMP/web.json"
           python3 tool/ci/builds/record.py admin-web --built "${{ steps.admin.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.admin-open.outcome }}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: record-web
@@ -331,14 +336,15 @@ jobs:
     # The Ubuntu Uplink's own is built on, so the library versions it asks for are the oldest it should.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    permissions: { contents: read }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
       - name: Build tools and libraries
         run: |
           sudo apt-get update -q > /dev/null
           sudo apt-get install -yq clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf xvfb imagemagick > /dev/null
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: { flutter-version: '${{ env.FLUTTER }}', channel: stable, cache: true }
       - name: Build the app
         id: built
@@ -350,7 +356,7 @@ jobs:
       - name: Say what came of it
         if: always()
         run: python3 tool/ci/builds/record.py admin-linux --built "${{ steps.built.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.open.outcome }}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: record-admin-linux
@@ -363,10 +369,11 @@ jobs:
     name: Uplink Admin, Windows
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions: { contents: read }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: { flutter-version: '${{ env.FLUTTER }}', channel: stable, cache: true }
       - name: Build the app
         id: built
@@ -379,7 +386,7 @@ jobs:
       - name: Say what came of it
         if: always()
         run: python tool/ci/builds/record.py admin-windows --built "${{ steps.built.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.open.outcome }}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: record-admin-windows, path: '${{ runner.temp }}/record-*.json', retention-days: 14 }
 
@@ -388,10 +395,11 @@ jobs:
     name: Uplink Admin and Uplink Relay, Mac
     runs-on: xcode-27
     timeout-minutes: 60
+    permissions: { contents: read }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: { flutter-version: '${{ env.FLUTTER }}', channel: stable }
       - name: Build Uplink Admin
         id: admin
@@ -414,7 +422,7 @@ jobs:
         run: |
           python3 tool/ci/builds/record.py admin-mac --built "${{ steps.admin.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.admin-open.outcome }}"
           python3 tool/ci/builds/record.py relay-mac --built "${{ steps.relay.outcome == 'success' && 'success' || 'failure' }}" --opened "${{ steps.relay-open.outcome }}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: record-admin-relay-mac
@@ -436,13 +444,13 @@ jobs:
     timeout-minutes: 45
     permissions: { contents: read, actions: read }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
       - name: Fetch it and measure it
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tool/ci/builds/released.sh ${{ matrix.key }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: 'record-released-${{ matrix.key }}', path: '${{ runner.temp }}/record-*.json', retention-days: 14 }
 
@@ -451,17 +459,18 @@ jobs:
     name: Speed
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions: { contents: read }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: { flutter-version: '${{ env.FLUTTER }}', channel: stable, cache: true }
       - run: flutter pub get
       - name: Count it
         run: SPEED_OUT="$RUNNER_TEMP/speed-1.json" flutter test --enable-vmservice tool/ci/builds/speed_test.dart
       - name: And again
         run: SPEED_OUT="$RUNNER_TEMP/speed-2.json" flutter test --enable-vmservice tool/ci/builds/speed_test.dart
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: speed, path: '${{ runner.temp }}/speed-*.json', retention-days: 14, if-no-files-found: ignore }
 
@@ -476,18 +485,18 @@ jobs:
     env:
       CI_STATUS: ${{ github.ref_name == 'main' && 'ci-status' || 'ci-status-trial' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ env.COMMIT }}' }
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: record-*, path: '${{ runner.temp }}/records', merge-multiple: true }
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: speed, path: '${{ runner.temp }}/records', merge-multiple: true }
       - name: Put it together, and say it
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)
-          commit=$(bash tool/ci/builds/app-commit.sh)
+          # The app's own commit, or nothing: where only glyph's can be told (the release isn't out yet), none is named.
+          commit=$(bash tool/ci/app-commit.sh)
+          case "$commit" in glyph:*) commit= ;; esac
           kept="$RUNNER_TEMP/kept"
           bash tool/ci/builds/keep.sh get "$kept/builds.json"
           red=0

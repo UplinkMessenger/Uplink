@@ -5,8 +5,8 @@ much work it does, each against the release before.
     python3 report.py RECORDS/ [--speed SPEED1.json SPEED2.json] --was KEPT/ --out KEPT/ --version 0.13.62
 
 Reads what each job left (record-*.json: record.py, measure.py), and what the last run kept (KEPT/builds.json, from the
-results branch). Writes KEPT/builds.json again with this version in it, KEPT/status.tsv (check, state, words: what the
-badges are drawn from) and the run's summary. Ends with 1 where an app doesn't build or open, or the phone's app is over
+results branch). Writes KEPT/builds.json again with this version in it, KEPT/status.tsv (check, state, a few words: what
+the README's badges say, which cut at 34 letters) and the run's summary, which says it in full. Ends with 1 where an app doesn't build or open, or the phone's app is over
 the size it is to stay under: those alone turn a run red.
 
 AGAINST WHAT. The last release measured, not the last run: a second run of the same version would otherwise compare it
@@ -82,16 +82,17 @@ def builds(records):
         mark = lambda o: {'success': 'yes', 'failure': '**no**'}.get(o, 'not tried')
         rows.append(f'| {name} | {mark(built)} | {mark(opened) if built == "success" else ""} | {say} |')
     held = len(BUILDS) - len(bad) - len(unknown)
-    words = f'{held} of {len(BUILDS)} build and open'
+    short = f'{held} of {len(BUILDS)}'
+    words = f'{short} build and open'
     if bad or unknown:
         words += ': ' + ', '.join(bad + unknown)
-    return rows, ('failed' if bad else 'unknown' if unknown else 'passed'), words, bad
+    return rows, ('failed' if bad else 'unknown' if unknown else 'passed'), words, short, bad
 
 
 def sizes(now, history, version):
     """Each download's line, and what is too big."""
     before = [h for h in history if h['version'] != version and h.get('sizes')]
-    rows, grew, over = [], [], []
+    rows, grew, over, badge = [], [], [], []
     for key, name in DOWNLOADS.items():
         if key not in now or 'download' not in now[key]:
             continue
@@ -103,10 +104,13 @@ def sizes(now, history, version):
         most = GREW_WEB if key == 'web' else GREW
         if by is not None and by > most:
             grew.append(f"{name} {size(by, True)} since {last['version']}")
+            badge.append(f"{name.split(',')[0]} {size(by, True)}")
         elif long_ago and n - long_ago['sizes'][key] > CREPT:
             grew.append(f"{name} {size(n - long_ago['sizes'][key], True)} since {long_ago['version']}")
+            badge.append(f"{name.split(',')[0]} {size(n - long_ago['sizes'][key], True)}")
         if key in MOST and n > MOST[key]:
             over.append(f'{name} is {size(n)}, over the {size(MOST[key])} it is to stay under')
+            badge.insert(0, f'{name} over {size(MOST[key])}')
         parts = [f"{p['name']} {size(p['bytes'])}" for p in now[key].get('parts', []) if p['name'] != 'the rest'][:6]
         inside = now[key].get('installed')
         twice = now[key].get('copies', {}).get('bytes', 0)
@@ -114,11 +118,11 @@ def sizes(now, history, version):
             parts.append(f'**{size(twice)} is second copies of the same files**')
         rows.append(f"| {name} | {size(n)} | {size(by, True) if by else 'same' if by == 0 else 'first'} | {size(inside) if inside else ''} | {'; '.join(parts)} |")
     if not rows:
-        return rows, 'unknown', 'nothing measured', over
+        return rows, 'unknown', 'nothing measured', 'not measured', over
     if over or grew:
-        return rows, 'failed', '; '.join(over + grew), over
-    short = [f'{DOWNLOADS[k].split(",")[0]} {now[k]["download"] / MB:.0f} MB' for k in ('android', 'mac-arm64', 'windows', 'ios') if k in now]
-    return rows, 'passed', ', '.join(short), over
+        return rows, 'failed', '; '.join(over + grew), badge[0] + (f', {len(badge) - 1} more' if len(badge) > 1 else ''), over
+    sizes = [f'{DOWNLOADS[k].split(",")[0]} {now[k]["download"] / MB:.0f} MB' for k in ('android', 'mac-arm64', 'windows', 'ios') if k in now]
+    return rows, 'passed', f"nothing grew: {', '.join(sizes)}" if before else ', '.join(sizes), ', '.join(sizes[:2]), over
 
 
 def speed(runs, history, version):
@@ -126,7 +130,7 @@ def speed(runs, history, version):
     runs = [load(r, {}).get('steps') for r in runs]
     runs = [r for r in runs if r]
     if not runs:
-        return [], 'unknown', 'not counted', None
+        return [], 'unknown', 'not counted', 'not counted', None
     now, again = runs[0], runs[-1]
     before = next((h for h in reversed(history) if h['version'] != version and h.get('speed')), None)
     rows, more, unsteady = [], [], []
@@ -148,9 +152,9 @@ def speed(runs, history, version):
                 more.append(f'{step}: {what} {was} to {n}' + (f' (most of it {top})' if top else ''))
             rows.append(f"| {step} | {what} | {n}{'' if steady else ' (' + str(m) + ' the second time)'} | {'first' if by is None else 'same' if by == 0 else f'{by:+d}'} |")
     if more:
-        return rows, 'failed', '; '.join(more), now
-    steady_words = f'{len(rows) - len(unsteady)} counts' + (f', {len(unsteady)} unsteady' if unsteady else '')
-    return rows, 'passed', (f"none above {before['version']}'s: {steady_words}" if before else f'first run: {steady_words}'), now
+        return rows, 'failed', '; '.join(more), f"{len(more)} count{'s' if len(more) > 1 else ''} up", now
+    steady_words = f'{len(rows)} counts' + (f', {len(unsteady)} unsteady' if unsteady else '')
+    return rows, 'passed', (f"none above {before['version']}'s: {steady_words}" if before else f'first run: {steady_words}'), ('no more work' if before else f'{len(rows)} counts'), now
 
 
 def main():
@@ -167,12 +171,12 @@ def main():
     kept = load(os.path.join(o.was, 'builds.json'), {})
     history = kept.get('releases', [])
 
-    build_rows, build_state, build_words, bad = builds(records)
+    build_rows, build_state, build_words, build_short, bad = builds(records)
     now = {}
     for r in records:
         now.update(r.get('sizes', {}))
-    size_rows, size_state, size_words, over = sizes(now, history, o.version)
-    speed_rows, speed_state, speed_words, counted = speed(o.speed, history, o.version)
+    size_rows, size_state, size_words, size_short, over = sizes(now, history, o.version)
+    speed_rows, speed_state, speed_words, speed_short, counted = speed(o.speed, history, o.version)
 
     this = {
         'version': o.version, 'commit': o.commit, 'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
@@ -188,8 +192,8 @@ def main():
     with open(os.path.join(o.out, 'builds.json'), 'w') as f:
         json.dump({'releases': releases[-200:], 'parts': {**kept.get('parts', {}), **{k: v for k, v in now.items() if 'parts' in v}}}, f, indent=1)
     with open(os.path.join(o.out, 'status.tsv'), 'w') as f:
-        for check, state, words in (('builds', build_state, build_words), ('size', size_state, size_words), ('speed', speed_state, speed_words)):
-            f.write(f'{check}\t{state}\t{words[:300]}\n')
+        for check, state, words in (('builds', build_state, build_short), ('size', size_state, size_short), ('speed', speed_state, speed_short)):
+            f.write(f'{check}\t{state}\t{words[:34]}\n')
 
     summary = '\n'.join([
         f'## Uplink {o.version}', '',
