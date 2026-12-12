@@ -406,6 +406,7 @@ class Matrix extends InboxNetwork with HelperWatch {
     _rooms.clear();
     _messages.clear();
     _end.clear();
+    _media.clear();
     _files.clear();
     _save();
     await forgetHelperFiles(_dir);

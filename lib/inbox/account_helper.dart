@@ -576,7 +576,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// The service's own list of chats, asked for as the helper connects.
   Future<void> _listChats() async {
     try {
-      for (final c in (await _ask('chats')) as List? ?? const []) {
+      final chats = (await _ask('chats')) as List? ?? const [];
+      // One that comes after a sign-out is not taken.
+      if (_state != InboxState.ready || signOutWaits) return;
+      for (final c in chats) {
         _takeChat((c as Map).cast<String, Object?>());
       }
       _save();

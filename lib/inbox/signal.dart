@@ -258,6 +258,12 @@ class Signal extends InboxNetwork with HelperWatch {
     _chats.clear();
     _messages.clear();
     _contacts.clear();
+    _names.clear();
+    _numbers.clear();
+    _avatars.clear();
+    _groups.clear();
+    _askedWho.clear();
+    _aci = null;
     _files.clear();
     _pointers.clear();
     _save();
@@ -281,12 +287,19 @@ class Signal extends InboxNetwork with HelperWatch {
     if (m['avatar'] is String) _avatars[gid] = m['avatar'] as String;
   }
 
+  /// Whether an answer about the account's people is still to be taken: one that comes after a sign-out is not.
+  bool get _mayTake => _state == InboxState.ready && !signOutWaits;
+
   /// Names and groups, from Signal's contact sync and profiles.
   Future<void> _who() async {
     _whoAt = DateTime.now();
     try {
-      _takeContacts((await _ask('contacts')) as List? ?? const []);
-      for (final g in (await _ask('groups')) as List? ?? const []) {
+      final contacts = (await _ask('contacts')) as List? ?? const [];
+      if (!_mayTake) return;
+      _takeContacts(contacts);
+      final groups = (await _ask('groups')) as List? ?? const [];
+      if (!_mayTake) return;
+      for (final g in groups) {
         _takeGroup(g as Map);
       }
       notifyListeners();
@@ -331,6 +344,7 @@ class Signal extends InboxNetwork with HelperWatch {
       if (_groups.contains(chat) || (_names[chat]?.isNotEmpty ?? false) || !_askedWho.add(chat)) continue;
       try {
         final got = await _ask('who', {'aci': chat});
+        if (!_mayTake) return;
         if (got is Map) {
           _takeName(got);
           notifyListeners();

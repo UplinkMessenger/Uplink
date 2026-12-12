@@ -45,7 +45,23 @@ class _Helper implements HelperLink, SignalLink, WhatsAppLink, MatrixLink {
     if (deaf) return _unheard.add(line);
     if (op == 'unlink' || op == 'logout') session.clear();
     final on = session.isNotEmpty;
-    final r = op == 'status' ? {'linked': on, 'logged_in': on, 'number': '+15550100', 'name': 'Matt', 'handle': 'matt', 'user_id': '@matt:x'} : null;
+    if (slow && (op == 'contacts' || op == 'chats')) return _late.add(line);
+    _answer(line, on);
+  }
+
+  /// Lists people; holds back what it is asked of them, until [late].
+  bool people = false, slow = false;
+  final _late = <Map<String, Object?>>[];
+  void late() => [for (final line in _late) _answer(line, true)];
+
+  void _answer(Map<String, Object?> line, bool on) {
+    final op = '${line['op']}';
+    final Object? r = op == 'status' ? {'linked': on, 'logged_in': on, 'number': '+15550100', 'name': 'Matt', 'handle': 'matt', 'user_id': '@matt:x'} : switch (op) {
+      'contacts' when people => [{'aci': 'jo', 'jid': 'jo', 'name': 'Jo Park', 'number': '+15550123'}],
+      'groups' when people => [{'id': 'g1', 'title': 'Crew'}],
+      'chats' when people => [{'id': 'jo', 'title': 'Jo Park', 'group': false, 'unread': 0, 'last': 1}],
+      _ => null,
+    };
     scheduleMicrotask(() {
       if (!_out.isClosed) _out.add({'id': line['id'], 'ok': true, 'result': r});
     });
@@ -77,11 +93,14 @@ void main() {
   late List<int> waited;
   // Whether the next one made is deaf.
   late bool born;
+  // Whether it lists people.
+  late bool people;
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     dir = Directory.systemTemp.createTempSync('helper_watch');
     made = [];
     born = false;
+    people = false;
     session = {'in'};
     waited = [];
     HelperWatch.wait = (ends) {
@@ -95,7 +114,7 @@ void main() {
   });
 
   Future<_Helper> start() async {
-    final h = _Helper(session)..deaf = born;
+    final h = _Helper(session)..deaf = born..people = people;
     made.add(h);
     return h;
   }
@@ -235,6 +254,36 @@ void main() {
         await _until(() => session.isEmpty);
         await Future<void>.delayed(const Duration(milliseconds: 50));
         expect(seen, isNot(contains(InboxState.ready)));
+      });
+
+      test('signed out, nobody\'s name or number is left in what is kept here, even by an answer that comes late', () async {
+        final n = make();
+        addTearDown(n.dispose);
+        people = true;
+        final app = AppState()..set('inbox_on_${n.id}', 'on');
+        await n.start(app);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        for (final e in _said(name)) {
+          made.last.event(e);
+        }
+        await _until(() => n.chats.isNotEmpty);
+        final kept = File('${dir.path}/chats.json');
+        void flush() => switch (n) { AccountHelper a => a.flush(), Signal s => s.flush(), WhatsApp w => w.flush(), Matrix m => m.flush(), _ => null };
+        flush();
+        expect(kept.readAsStringSync(), contains('Jo Park'));
+        if (name == 'Signal' || name == 'WhatsApp') expect(kept.readAsStringSync(), contains('+15550123'));
+        // Asked again as it is signed out of, and answered after.
+        made.last.slow = true;
+        made.last.event({'ev': 'linked', 'number': '+15550100', 'name': 'Matt', 'handle': 'matt'});
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        await n.signOut();
+        made.last.late();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        flush();
+        final left = kept.readAsStringSync();
+        for (final word in ['Jo Park', '+15550123', 'hello', 'Crew', 'Matt', 'matt']) {
+          expect(left, isNot(contains(word)));
+        }
       });
 
       test('let go of, nothing is started', () async {
