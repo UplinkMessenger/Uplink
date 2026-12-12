@@ -758,8 +758,26 @@ class Me extends ChangeNotifier {
 
   int _curlSeen(List<int> key) => int.tryParse(_app?.choice(curlSeenName(key), '') ?? '') ?? 0;
 
+  /// Where this device keeps the relay it last saw a numbered copy at, for the same account: "nothing is kept" is
+  /// refused only there ([curlKept]). The blob is a relay's own, so on a relay moved to (Settings › Routes › Relay
+  /// server) nothing is kept yet, and that is true.
+  static String curlSeenAtName(List<int> key) => '${curlSeenName(key)}_at';
+
   void _curlSaw(List<int> key, int n) {
     if (n > _curlSeen(key)) _app?.set(curlSeenName(key), '$n');
+    final at = _hub?.url ?? '';
+    if (at.isNotEmpty && _app?.choice(curlSeenAtName(key), '') != at) _app?.set(curlSeenAtName(key), at);
+  }
+
+  /// The relay in use answers that nothing is kept for the account, where this device has seen a numbered copy: no
+  /// writer writes ([curlKept]), so nothing of this device's syncs. Said in Settings › Plugins (plugin_sync_row.dart),
+  /// since the writers themselves fail quietly. False again once a copy is read there.
+  final curlLost = ValueNotifier<bool>(false);
+
+  /// Whether the relay in use is the one this device has seen a numbered copy at.
+  bool _curlSeenHere(List<int> key) {
+    final at = _hub?.url ?? '';
+    return at.isNotEmpty && _curlSeen(key) > 0 && _app?.choice(curlSeenAtName(key), '') == at;
   }
 
   /// The counter [whole] carries: a whole number above nothing; null where it carries none (or something else there).
@@ -790,6 +808,10 @@ class Me extends ChangeNotifier {
   /// A copy older than one this device has seen (its `n` lower), or after [curlCounterNeededFrom] one with no `n` at
   /// all where this device has seen one, is one that can't be opened: nothing is taken from it.
   ///
+  /// "Nothing is kept", from the relay this device has seen a numbered copy at, is not believed either (the
+  /// extension's second audit, 2026-12-12, N7): taken for none, the next writer would replace the plugin list and the
+  /// profile's words with nothing.
+  ///
   /// [strict] throws (a MeError) where a blob is kept but can't be opened, rather than answering null: a reader that
   /// writes the blob back (plugin sync, which keeps its list beside the cURL entries) must not take an unreadable blob
   /// for an empty one and write over what it couldn't read.
@@ -805,7 +827,12 @@ class Me extends ChangeNotifier {
     final reading = _curlReading ??= _ask({'dir': 'curl-kept'}, 'curl-kept').whenComplete(() => _curlReading = null);
     final m = await reading;
     final blob = m['blob'];
-    if (blob is! String || blob.isEmpty) return null;
+    if (blob is! String || blob.isEmpty) {
+      curlLost.value = _curlSeenHere(key);
+      if (strict && _curlSeenHere(key)) throw MeError('The relay says nothing is kept for the account, where this device has seen a copy.');
+      return null;
+    }
+    curlLost.value = false;
     Map<String, Object?>? opened;
     try {
       final clear = NetCrypto.open(key, base64Decode(blob));

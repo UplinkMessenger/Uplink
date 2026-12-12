@@ -3344,5 +3344,9 @@
   "w0306e62c": "Se nessuno rifiuta, verrà ammesso il {day}.",
   "w5a0c8be1": "Nessun dispositivo ha effettuato l’accesso a questo account per approvare questo. La tua password accederà qui dopo il {day}, a meno che uno dei tuoi dispositivi non rifiuti prima. Oppure accedi ora con le tue parole di recupero.",
   "w63890d31": "Mostra nella cartella",
-  "w6917f15b": "Un file {ending} può eseguire un programma, quindi non viene aperto da qui. Aprilo tu solo se ti fidi di chi l'ha inviato."
+  "w6917f15b": "Un file {ending} può eseguire un programma, quindi non viene aperto da qui. Aprilo tu solo se ti fidi di chi l'ha inviato.",
+  "w9726b942": "{name} continua ad arrestarsi su questo dispositivo. Uplink continuerà a provare ad avviarlo.",
+  "w98e3699c": "Questo file è un programma, quindi non viene aperto da qui. Aprilo tu solo se ti fidi di chi l'ha inviato.",
+  "waea24e11": "Il tuo relay non ha più ciò che il tuo account ha sincronizzato",
+  "w1d9d6f63": "Risponde che non conserva nulla per il tuo account, anche se questo dispositivo lo ha visto conservato lì. Finché non torna, i plugin e gli accessi di questo dispositivo non vengono sincronizzati con gli altri tuoi dispositivi."
 }

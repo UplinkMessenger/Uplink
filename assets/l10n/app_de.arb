@@ -3344,5 +3344,9 @@
   "w0306e62c": "Wenn niemand ablehnt, wird sie am {day} zugelassen.",
   "w5a0c8be1": "Bei diesem Konto ist kein Gerät angemeldet, das dieses hier bestätigen könnte. Mit deinem Passwort wirst du hier nach dem {day} angemeldet, sofern nicht vorher eines deiner Geräte ablehnt. Oder melde dich jetzt mit deinen Wiederherstellungswörtern an.",
   "w63890d31": "Im Ordner zeigen",
-  "w6917f15b": "Eine {ending}-Datei kann ein Programm ausführen und wird deshalb von hier nicht geöffnet. Öffne sie nur selbst, wenn du der Person vertraust, die sie gesendet hat."
+  "w6917f15b": "Eine {ending}-Datei kann ein Programm ausführen und wird deshalb von hier nicht geöffnet. Öffne sie nur selbst, wenn du der Person vertraust, die sie gesendet hat.",
+  "w9726b942": "{name} wird auf diesem Gerät immer wieder beendet. Uplink versucht weiter, es zu starten.",
+  "w98e3699c": "Diese Datei ist ein Programm und wird deshalb von hier nicht geöffnet. Öffne sie nur selbst, wenn du der Person vertraust, die sie gesendet hat.",
+  "waea24e11": "Dein Relay hat nicht mehr, was dein Konto synchronisiert hat",
+  "w1d9d6f63": "Es antwortet, dass für dein Konto nichts aufbewahrt wird, obwohl dieses Gerät es dort aufbewahrt gesehen hat. Bis es zurück ist, werden Plugins und Anmeldungen auf diesem Gerät nicht mit deinen anderen Geräten synchronisiert."
 }
