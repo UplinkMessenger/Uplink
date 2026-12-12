@@ -37,6 +37,17 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.62** (2026-12-11). Matt: "organize a deploy order to get all the fixes from all of these sessions live
+  on main and deployed", then "release 0.13.62 once the tests pass". Carries what the audits of 2026-12-11 found and
+  fixed: the encryption (keys for each direction, replays; cea9f703), the Rust core (644bd4e9), the bridges (sealed
+  helper sessions, sign-out off the relay; 15c4cd52, 2007d5ce), the counter on the account's sealed blob (1221d89e) and
+  the code around Stardust's contracts (55d71f0b; the app is on the contracts it was on). With them the computer that
+  stands on its own (4ab55c10), the command palette (de7af88e), the profile island (550768fa, 58aa37fe, 2989723b), the
+  automod (14867e0b, 87cabd82, 18f071f9), the networks' helpers fetched when switched on and Telegram and Signal as
+  plugins (2db96984, 9b505c45), six helpers for Linux (db64bd33), My files beside a linked phone (eb2d0b2e) and the
+  performance audit's first three (e387a9a5). The relays have run uplink-relay 78dbc9a since the same day. Linking a
+  real phone to a computer with an account of its own was not tried before it went out (Matt: "Release, then try it").
+
 - **Uplink 0.13.61** (2026-12-11). Matt: "go through the whole E2E test suite we have so far close any gaps and report
   any real bugs ... on the real relays and monad testent", then "Fix any gaps commit and update the tests after releasing
   the fixed versions". A live suite on all 20 relays and Monad's testnet (test/live/, UPLINK_LIVE=1; 089edf73) found
