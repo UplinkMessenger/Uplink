@@ -36,29 +36,55 @@ class _CirclePaneState extends State<CirclePane> {
       builder: (context, _) {
         final c = Circles.instance.bySeed(widget.seed);
         if (c == null) return const SizedBox.shrink();
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          PaneTabs(
-            head: Row(children: [
-              CircleFace.of(c, size: 36, ringed: false),
-              SizedBox(width: t.space(3)),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold')),
-                  Text('${c.spaces.length} ${c.spaces.length == 1 ? 'space' : 'spaces'} · ${Circles.instance.onlineIn(c)} here · ${c.manifest.removed.length} banned', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                ]),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PaneTabs(
+              head: Row(
+                children: [
+                  CircleFace.of(c, size: 36, ringed: false),
+                  SizedBox(width: t.space(3)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          c.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: pageText(t, t.fontSize('lg'), weight: 'bold'),
+                        ),
+                        Text(
+                          '${c.spaces.length} ${c.spaces.length == 1 ? 'space' : 'spaces'} · ${Circles.instance.onlineIn(c)} here · ${c.manifest.removed.length} banned',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ]),
-            tabs: const [('settings', 'Settings'), ('chats', 'Chats')],
-            value: _tab,
-            onChange: (v) => setState(() => _tab = v),
-          ),
-          Expanded(
-            child: IndexedStack(index: _tab == 'chats' ? 1 : 0, children: [
-              PaneNavigator(key: ValueKey('admin-circle-settings-${c.seed}'), child: CircleSettingsPage(seed: c.seed, embedded: true)),
-              _CircleChats(key: ValueKey('admin-circle-chats-${c.seed}'), circle: c),
-            ]),
-          ),
-        ]);
+              tabs: const [('settings', 'Settings'), ('chats', 'Chats')],
+              value: _tab,
+              onChange: (v) => setState(() => _tab = v),
+            ),
+            Expanded(
+              child: PaneBody(
+                child: IndexedStack(
+                  index: _tab == 'chats' ? 1 : 0,
+                  children: [
+                    PaneNavigator(
+                      key: ValueKey('admin-circle-settings-${c.seed}'),
+                      child: CircleSettingsPage(seed: c.seed, embedded: true),
+                    ),
+                    _CircleChats(key: ValueKey('admin-circle-chats-${c.seed}'), circle: c),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
       },
     );
   }
@@ -79,40 +105,58 @@ class _CircleChatsState extends State<_CircleChats> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final spaces = [for (final ch in widget.circle.channels) if (ch.hangout) ch];
+    final spaces = [
+      for (final ch in widget.circle.channels)
+        if (ch.hangout) ch,
+    ];
     final chosen = spaces.where((s) => s.seed == _seed).firstOrNull ?? spaces.firstOrNull;
-    if (chosen == null) return Center(child: Padding(padding: EdgeInsets.all(t.space(6)), child: const AdminNote('This circle has no spaces with a chat yet.')));
-    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(
-        width: 220,
-        child: ListView(
-          padding: EdgeInsets.all(t.space(3)),
-          children: [
-            for (final s in spaces)
-              GlacierPressable(
-                key: ValueKey('admin-circle-space-${s.seed}'),
-                onPressed: () => setState(() => _seed = s.seed),
-                semanticLabel: s.name,
-                builder: (context, state) => Container(
-                  margin: EdgeInsets.only(bottom: t.space(1)),
-                  padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
-                  decoration: BoxDecoration(
-                    color: s == chosen ? AdminHues.circle.withValues(alpha: 0.14) : (state.hovered ? t.color('app-paper-2') : null),
-                    borderRadius: BorderRadius.circular(adminRadius(t, 'md')),
+    if (chosen == null) return const AdminEmpty('This circle has no spaces with a chat yet.');
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          width: 220,
+          color: t.color('glacier-surface-sunken'),
+          child: ListView(
+            padding: EdgeInsets.all(t.space(2)),
+            children: [
+              for (final s in spaces)
+                GlacierPressable(
+                  key: ValueKey('admin-circle-space-${s.seed}'),
+                  onPressed: () => setState(() => _seed = s.seed),
+                  semanticLabel: s.name,
+                  builder: (context, state) => Container(
+                    margin: EdgeInsets.only(bottom: t.space(1)),
+                    padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
+                    decoration: BoxDecoration(
+                      color: s == chosen ? AdminHues.circle.withValues(alpha: 0.12) : (state.hovered ? t.color('glacier-hover') : null),
+                      border: BorderDirectional(start: BorderSide(color: s == chosen ? AdminHues.circle : const Color(0x00000000), width: 2)),
+                    ),
+                    child: Row(
+                      children: [
+                        AppIcon(spaceKindIcon(s.kind), size: 16, color: s == chosen ? AdminHues.circle : t.color('app-ink-3')),
+                        SizedBox(width: t.space(2)),
+                        Expanded(
+                          child: Text(
+                            s.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: pageText(t, t.fontSize('sm'), weight: s == chosen ? 'semibold' : 'medium'),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Row(children: [
-                    AppIcon(spaceKindIcon(s.kind), size: 16, color: s == chosen ? AdminHues.circle : t.color('app-ink-3')),
-                    SizedBox(width: t.space(2)),
-                    Expanded(child: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: s == chosen ? 'semibold' : 'medium'))),
-                  ]),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
-      ),
-      Container(width: t.len('glacier-hairline'), color: t.color('app-rule')),
-      Expanded(child: _HeldChat(key: ValueKey('admin-held-${chosen.seed}'), channel: chosen)),
-    ]);
+        Container(width: t.len('glacier-hairline'), color: t.color('glacier-border-subtle')),
+        Expanded(
+          child: _HeldChat(key: ValueKey('admin-held-${chosen.seed}'), channel: chosen),
+        ),
+      ],
+    );
   }
 }
 
@@ -131,13 +175,15 @@ class _HeldChatState extends State<_HeldChat> {
   @override
   void initState() {
     super.initState();
-    unawaited(Voice.instance.hold(widget.channel).then((r) {
-      if (!mounted) {
-        if (r != null) unawaited(Voice.instance.release(widget.channel));
-        return;
-      }
-      setState(() => _room = r);
-    }));
+    unawaited(
+      Voice.instance.hold(widget.channel).then((r) {
+        if (!mounted) {
+          if (r != null) unawaited(Voice.instance.release(widget.channel));
+          return;
+        }
+        setState(() => _room = r);
+      }),
+    );
   }
 
   @override
@@ -149,7 +195,7 @@ class _HeldChatState extends State<_HeldChat> {
   @override
   Widget build(BuildContext context) {
     final room = _room;
-    if (room == null) return Center(child: AdminNote('Opening ${widget.channel.name}…'));
+    if (room == null) return AdminEmpty('Opening ${widget.channel.name}…');
     return PaneNavigator(child: HangoutChat(room: room));
   }
 }
