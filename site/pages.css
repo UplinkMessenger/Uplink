@@ -335,3 +335,4 @@ a.ek-card:hover { border-color: rgba(var(--ac), .85); transform: translateY(-3px
 .pv-inv li { display: flex; flex-direction: column; gap: .3rem; min-width: 0; padding: 1rem 1.1rem; box-shadow: none; }
 .pv-inv b { font-family: var(--u-display); font-style: italic; font-weight: 800; font-size: 1.02rem; text-transform: uppercase; overflow-wrap: anywhere; }
 .pv-inv span { font: 600 .72rem/1 var(--u-mono); text-transform: uppercase; letter-spacing: .06em; color: rgb(var(--ac)); }
+.pv-seed { scroll-margin-top: 8rem; }
