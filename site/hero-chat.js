@@ -15,7 +15,8 @@
   const NO_NAME = 'Please choose another username. That one isn’t allowed here.', NO_WORDS = 'That can’t be sent here. No swearing or hateful words, please.';
   const NAME = 'uplink-hero:name', circle = box.dataset.circle || '';
   const HUES = ['coral', 'magenta', 'indigo', 'mint', 'orange', 'blue', 'slate'];
-  let name = '', me = '', chat = null, open = false;
+  const says = $('hc-says'), quick = $('hc-quick'), go = $('hc-go'), OWN = 'Write my own';
+  let name = '', me = '', chat = null, open = false, waiting = '', said = false;
   try { name = (localStorage.getItem(NAME) || '').trim().slice(0, 32); } catch (_) {}
   if (name && !rules.nameFits(name)) name = '';
 
@@ -26,6 +27,7 @@
   // Until a username is chosen the chat can be read, and the card to choose one stands where the composer will.
   const ask = () => {
     join.hidden = !!name;
+    quick.hidden = !name || said;
     form.hidden = !name;
     meBtn.hidden = !name;
     meBtn.textContent = name;
@@ -34,6 +36,36 @@
     input.disabled = !open;
   };
   const here = () => { if (chat) { const n = chat.people.length + 1; sub.textContent = (circle ? circle + ' · ' : '') + n + ' here'; } };
+
+  // Ready-made messages (Matt, 2026-12-12: "say something to the world", "Hello, from <Country of IP>."): in the card,
+  // one is picked and goes as the visitor joins; for somebody who has a name already, a press sends it.
+  const place = window.heroPlace ? window.heroPlace() : null;
+  const READY = [place ? 'Hello, from ' + place + '.' : 'Hello, world.', 'First time here. Hi everyone!', 'What do you use Uplink for?'];
+  let picked = READY[0];
+  const chip = (text, press) => { const b = el('button', 'hc-say', text); b.type = 'button'; b.addEventListener('click', press); return b; };
+  const pick = (text) => {
+    picked = text;
+    for (const b of says.children) b.setAttribute('aria-pressed', String(b.textContent === text));
+    go.textContent = text === OWN ? 'Join the chat' : 'Send it live';
+  };
+  says.append(...[...READY, OWN].map((t) => chip(t, () => { pick(t); if (!nameIn.value.trim()) nameIn.focus({ preventScroll: true }); })));
+  quick.append(...READY.map((t) => chip(t, () => speak(t))));
+  pick(picked);
+
+  // Says [text], or keeps it until the chat is open.
+  async function speak(text) {
+    if (!open) { waiting = text; say('Connecting. It goes as soon as you’re in.'); return true; }
+    try {
+      say('');
+      add(await engine.send(text), true);
+      said = true; ask();
+      return true;
+    } catch (err) {
+      // The automod's refusal, or the connection's.
+      say(String((err && err.message) || err || 'That did not send.'));
+      return false;
+    }
+  }
 
   // One message, as the app's bubble: yours at the right, anyone else's at the left under their name.
   const rows = new Map();
@@ -71,6 +103,7 @@
     for (const m of chat.messages) add(m, false);
     list.scrollTop = list.scrollHeight;
     here(); ask(); empty();
+    if (waiting) { const t = waiting; waiting = ''; speak(t); }
     chat.on((ev) => {
       if (ev.type === 'message') { say(''); add(ev.message, true); }
       else if (ev.type === 'edited') { const r = rows.get(ev.id); if (r && rules.fits(ev.text || '')) r.bubble.textContent = ev.text; else if (r) { r.row.remove(); rows.delete(ev.id); } }
@@ -89,14 +122,8 @@
     if (!text || !open) return;
     if (!rules.fits(text)) { say(NO_WORDS); return; }
     input.value = ''; form.classList.remove('has-text');
-    try {
-      say('');
-      add(await engine.send(text), true);
-    } catch (err) {
-      // The automod's refusal, or the connection's: the words stay to be changed.
-      input.value = text; form.classList.add('has-text');
-      say(String((err && err.message) || err || 'That did not send.'));
-    }
+    // Not sent, the words stay to be changed.
+    if (!await speak(text)) { input.value = text; form.classList.add('has-text'); }
   });
 
   join.addEventListener('submit', (e) => {
@@ -108,7 +135,8 @@
     try { localStorage.setItem(NAME, name); } catch (_) {}
     engine.setAttribute('name', name);
     ask(); say('');
-    if (open) input.focus();
+    if (picked !== OWN && !said) speak(picked);
+    else if (open) input.focus({ preventScroll: true });
   });
   meBtn.addEventListener('click', () => { nameIn.value = name; name = ''; ask(); nameIn.focus(); nameIn.select(); });
 

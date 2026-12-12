@@ -191,11 +191,12 @@
                 <div class="gm-thread hc-list" id="hc-list" role="log" aria-live="polite" aria-label="Messages" tabindex="0"></div>
                 <p class="hc-note" id="hc-note" role="status" hidden></p>
                 <form class="hc-join" id="hc-join" autocomplete="off">
-                  <b>Choose a username</b>
-                  <span>It is the name your messages go under. You can change it later.</span>
-                  <input class="hc-join__input" id="hc-name" maxlength="32" placeholder="Your username" aria-label="Your username" autocomplete="off">
-                  <button class="hc-join__go" type="submit">Join the chat</button>
+                  <b>Say something to the world</b>
+                  <div class="hc-says" id="hc-says" role="group" aria-label="Pick a message"></div>
+                  <input class="hc-join__input" id="hc-name" maxlength="32" placeholder="Your name here" aria-label="The name your message goes under" autocomplete="off">
+                  <button class="hc-join__go" id="hc-go" type="submit">Send it live</button>
                 </form>
+                <div class="hc-says hc-says--row" id="hc-quick" role="group" aria-label="Ready-made messages" hidden></div>
                 <form class="gm-composer hc-composer" id="hc-form" autocomplete="off" hidden>
                   <input class="gm-composer__input" id="hc-input" placeholder="Message" aria-label="Message" maxlength="4000" autocomplete="off">
                   <button class="gm-composer__send" aria-label="Send"><svg class="gm-i"><use href="/mock/icons.svg#arrow-up"/></svg></button>
@@ -207,7 +208,7 @@
         </div></div>
         <svg class="h3-lines" aria-hidden="true"></svg>
       </div>
-      <p class="hero-live"><span class="u-tag"><b><i></i>Live</b><span>Alpha Testers · Website</span></span><span>A real Uplink space. Pick a name and say hello.</span></p>
+      <p class="hero-live"><span class="u-tag"><b><i></i>Live</b><span>Alpha Testers · Website</span></span><span>Your message shows up here and in the app, live.</span></p>
     </div>
   </div>
 </div>

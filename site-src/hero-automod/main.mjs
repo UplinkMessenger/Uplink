@@ -2,6 +2,7 @@
 // say anything hateful"): the SDK's automod with every kind blocked, swearing too, and the words below, whole. The
 // space's own automod is the circle's to set; this is the page's, stricter, for what it sends and what it shows.
 import { automodCheck, automodCheckName, AUTOMOD_DEFAULT, AUTOMOD_KINDS } from 'uplink-sdk-automod';
+import PLACES from './places.json';
 
 const RULES = { ...AUTOMOD_DEFAULT, level: 'strict', names: true, kinds: Object.fromEntries(AUTOMOD_KINDS.map((k) => [k, 'block'])) };
 // Words the lexicon leaves alone by themselves, as whole words only: "assets" and "Dickens" are fine.
@@ -26,4 +27,16 @@ function worded(text) {
 window.heroAutomod = {
   fits: (text) => automodCheck(text, RULES).action === 'allow' && !worded(text),
   nameFits: (name) => automodCheckName(name, RULES).ok && automodCheck(name, RULES).action === 'allow' && !worded(name.replace(/_/g, ' ')),
+};
+
+// The visitor's country, for the ready-made hello (Matt, 2026-12-12: "Hello, from <Country of IP>."): by the time zone
+// their own browser is set to, so no address is looked up and none is sent anywhere. Null where that says no country.
+const THE = new Set('AE AX BS CC CD CF CG CK DO FK FO GB GM IO KM KY MH MP MV NL PH SB SC TC TF UM US VA VG VI'.split(' '));
+const SAID = { CD: 'Democratic Republic of the Congo', CG: 'Republic of the Congo', CI: 'Ivory Coast', HK: 'Hong Kong', MM: 'Myanmar', MO: 'Macao', PS: 'Palestine', VA: 'Vatican', GS: '', AQ: 'Antarctica' };
+window.heroPlace = (zone = Intl.DateTimeFormat().resolvedOptions().timeZone) => {
+  const code = Object.keys(PLACES).find((c) => PLACES[c].includes(zone));
+  if (!code) return null;
+  let said = SAID[code];
+  try { said ??= new Intl.DisplayNames(['en'], { type: 'region' }).of(code); } catch (_) {}
+  return said ? (THE.has(code) ? 'the ' : '') + said.replace('&', 'and') : null;
 };
