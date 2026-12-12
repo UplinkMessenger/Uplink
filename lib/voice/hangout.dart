@@ -854,10 +854,15 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Whether [what], about to go, is to be signed first: one of [signedKinds], not signed yet, where this device can
   /// sign as itself.
-  bool _toSign(Map<String, Object?> what) => signedKinds.contains(what['t']) && what['sg'] == null && _sealer != null;
+  bool _toSign(Map<String, Object?> what) => signedKinds.contains(what['t']) && what['sl'] == null && _sealer != null;
+
+  /// Whether [what], sealed, goes with the SDK's signature too ([SpaceSeals.sdkPacket]): a deletion, which the SDK's
+  /// chat takes of what was written with it only where it is signed its way (a site's chat went on showing what a
+  /// moderator here had taken away: the live suite, 2026-12-12).
+  static bool _sdkToo(Map<String, Object?> what) => what['t'] == 'del' && what['sl'] != null;
 
   /// [what], about to go, signed first ([_signNext]), then said as [_say] or [_sendReaction] says it, with its seal
-  /// (`sg`), the seal kept with this device's copy ([_sealedOwn]); unsigned where the signing fails.
+  /// (`sl`), the seal kept with this device's copy ([_sealedOwn]); unsigned where the signing fails.
   void _sign(Map<String, Object?> what, {bool keep = false, bool reaction = false}) {
     // A key held in Dart (a computer's, a test's) signs at once, so what is said goes as it is said, in its order with
     // everything else, as it did before it was signed; one kept elsewhere (a phone's keystore) is waited for, and any
@@ -870,7 +875,13 @@ class HangoutRoom extends ChangeNotifier {
         if (bytes != null) seal = SpaceSeals.pack(s.publicKey, NetCrypto.sign(s.keys, bytes));
       } catch (_) {}
       if (seal != null) _sealedOwn(what, seal);
-      final out = seal == null ? what : {...what, 'sg': seal};
+      var out = seal == null ? what : {...what, 'sl': seal};
+      if (_sdkToo(out)) {
+        try {
+          final f = SpaceSeals.sdkFields(out, s.publicKey);
+          out = SpaceSeals.sdkPacket(out, f, NetCrypto.sign(s.keys, SpaceSeals.sdkBytes(channel.chatRoom, '${out['t']}', f)));
+        } catch (_) {}
+      }
       return reaction ? _sendReaction(out, signed: true) : _say(out, keep: keep, signed: true);
     }
     _signing.add((what: what, keep: keep, reaction: reaction));
@@ -891,18 +902,25 @@ class HangoutRoom extends ChangeNotifier {
           final w = _signing.first;
           final s = _sealer;
           String? seal;
+          var out = w.what;
           try {
             final bytes = s == null ? null : _bytesOf(w.what);
             // The device's key may be the system's (Android's keystore, by a platform call): one that doesn't answer
             // has what was said go unsigned, as a build from before says it, rather than not at all.
-            if (bytes != null) seal = SpaceSeals.pack(s!.publicKey, await signSeal(s, bytes).timeout(signingMost));
+            if (bytes != null) {
+              seal = SpaceSeals.pack(s!.publicKey, await signSeal(s, bytes).timeout(signingMost));
+              out = {...w.what, 'sl': seal};
+              if (_sdkToo(out)) {
+                final f = SpaceSeals.sdkFields(out, s.publicKey);
+                out = SpaceSeals.sdkPacket(out, f, await signSeal(s, SpaceSeals.sdkBytes(channel.chatRoom, '${out['t']}', f)).timeout(signingMost));
+              }
+            }
           } catch (_) {}
           // Gone from the list only now: a restart before this signs it again.
           if (_closedForPay || _signing.isEmpty || !identical(_signing.first, w)) continue;
           _signing.removeAt(0);
           _keepSigning();
           if (seal != null) _sealedOwn(w.what, seal);
-          final out = seal == null ? w.what : {...w.what, 'sg': seal};
           w.reaction ? _sendReaction(out, signed: true) : _say(out, keep: w.keep, signed: true);
         }
       } finally {
@@ -1134,7 +1152,7 @@ class HangoutRoom extends ChangeNotifier {
   /// A 'react' said by [from]: taken where it is well formed and they may be in the chat (not banned, not put out of
   /// the circle). Signed, only once its seal is found to be theirs ([_checkThen]); a seal that isn't, never.
   void _takeReaction(String from, Map<String, dynamic> m) {
-    final id = m['id'], e = m['e'], at = m['at'], seal = m['sg'];
+    final id = m['id'], e = m['e'], at = m['at'], seal = m['sl'];
     if (id is! String || e is! String || at is! int || !_mayReact(from)) return;
     final on = m['on'] == true;
     void take() {
@@ -1190,7 +1208,7 @@ class HangoutRoom extends ChangeNotifier {
   /// One vote said by [from] ('vote'), taken where they may write here, under a post at least. Signed, only once its
   /// seal is found to be theirs; a seal that isn't, never.
   void _heardVote(String from, Map<String, dynamic> m) {
-    final poll = m['p'], c = m['c'], at = m['at'], seal = m['sg'];
+    final poll = m['p'], c = m['c'], at = m['at'], seal = m['sl'];
     if (poll is! String || c is! List || at is! int || !roster.can(from, Perm.comment)) return;
     final vote = PollVote([for (final x in c.take(PollSpec.most)) if (x is int) x], at);
     void take() {
@@ -1562,7 +1580,7 @@ class HangoutRoom extends ChangeNotifier {
       _tombs.removeAt(0);
     }
     final st = store;
-    if (st is HangoutVotesStore) (st as HangoutVotesStore).keepVotes('${channel.chatRoom}:d', jsonEncode([for (final t in _tombs) {'id': t.id, 'by': t.by, 'sg': ?t.seal, 'of': ?t.of}]));
+    if (st is HangoutVotesStore) (st as HangoutVotesStore).keepVotes('${channel.chatRoom}:d', jsonEncode([for (final t in _tombs) {'id': t.id, 'by': t.by, 'sl': ?t.seal, 'of': ?t.of}]));
   }
 
   void _loadTombs() {
@@ -1572,7 +1590,7 @@ class HangoutRoom extends ChangeNotifier {
       for (final t in jsonDecode((st as HangoutVotesStore).votesOf('${channel.chatRoom}:d') ?? '[]') as List) {
         if (t is! Map || t['id'] is! String || t['by'] is! String) continue;
         final of = t['of'] is String ? t['of'] as String : null;
-        _tombs.add((id: t['id'] as String, by: t['by'] as String, seal: t['sg'] is String ? t['sg'] as String : null, of: of));
+        _tombs.add((id: t['id'] as String, by: t['by'] as String, seal: t['sl'] is String ? t['sl'] as String : null, of: of));
         if (of != null) _gone[t['id'] as String] = of;
       }
     } catch (_) {}
@@ -1651,7 +1669,7 @@ class HangoutRoom extends ChangeNotifier {
       final edited = x.edited;
       final words = edited == null ? SpaceSeals.wordsHash(x.text, x.mentions) : SpaceSeals.unpackHash(raw['sh']);
       if (words == null) return null;
-      final first = SpaceSeals.job(raw['sg'], x.from, SpaceSeals.messageBytes(channel.chatRoom, x.from, raw.cast<String, Object?>(), words));
+      final first = SpaceSeals.job(raw['sl'], x.from, SpaceSeals.messageBytes(channel.chatRoom, x.from, raw.cast<String, Object?>(), words));
       if (first == null) return null;
       if (edited == null) return [first];
       final editor = SpaceSeals.signer(raw['se']);
@@ -2569,7 +2587,7 @@ class HangoutRoom extends ChangeNotifier {
       // Held already, and not edited since as this has it: nothing to take, nor check.
       if (held != null && !((x.edited ?? 0) > (held.edited ?? 0))) continue;
       final own = samePerson(x.from, from);
-      final signed = raw['sg'] != null;
+      final signed = raw['sl'] != null;
       final jobs = signed ? _messageJobs(raw, x) : null;
       if (signed && jobs == null) continue;
       if (own && !signed) {
@@ -2650,11 +2668,11 @@ class HangoutRoom extends ChangeNotifier {
     if (all is! List) return;
     final checks = <({String id, String by, String seal, SealJob job})>[];
     for (final d in all.take(tombsKept)) {
-      if (d is! Map || d['id'] is! String || d['by'] is! String || d['sg'] is! String) continue;
+      if (d is! Map || d['id'] is! String || d['by'] is! String || d['sl'] is! String) continue;
       final id = d['id'] as String, by = d['by'] as String;
       if (roster.banned.contains(by) || (shut?.call(by) ?? false) || _tombed(id)) continue;
-      final job = _deleteJob(by, id, d['sg']);
-      if (job != null) checks.add((id: id, by: by, seal: d['sg'] as String, job: job));
+      final job = _deleteJob(by, id, d['sl']);
+      if (job != null) checks.add((id: id, by: by, seal: d['sl'] as String, job: job));
     }
     if (checks.isEmpty) return;
     unawaited(SpaceSeals.check([for (final c in checks) c.job]).then((ok) {
@@ -2818,8 +2836,8 @@ class HangoutRoom extends ChangeNotifier {
         if (msg != null && roster.can(from, Perm.toWrite(msg.thread)) && _posts(from)) {
           // Taken on the relay's word who sent it, as ever (an app from before signs nothing); signed, its seal checked
           // after, and the message taken out where it isn't its writer's. One that can't be is never taken.
-          final jobs = m['sg'] == null ? null : _messageJobs(m, msg);
-          if (m['sg'] != null && jobs == null) return;
+          final jobs = m['sl'] == null ? null : _messageJobs(m, msg);
+          if (m['sl'] != null && jobs == null) return;
           if (msg.circle != null) blendTags[from] = msg.circle!;
           void take() {
             final fresh = !_held.containsKey(msg.id) && !messages.any((x) => x.id == msg.id);
@@ -2850,7 +2868,7 @@ class HangoutRoom extends ChangeNotifier {
       case 'edit':
         // Only its writer's own word, from any of their devices: an edit from anyone else is no edit. Signed, only
         // once its seal is found to be theirs.
-        final id = '${m['id']}', text = m['x'], at = m['ed'], seal = m['sg'];
+        final id = '${m['id']}', text = m['x'], at = m['ed'], seal = m['sl'];
         if (text is! String || at is! int || !_posts(from)) return;
         final words = text.trim();
         final mentions = Mention.checked(Mention.listFromJson(m['mn'], text), words);
@@ -2862,7 +2880,7 @@ class HangoutRoom extends ChangeNotifier {
         if (job != null) _checkThen([job], () => _heardEdit(from, id, words, mentions, at, seal as String));
       case 'del':
         // Signed, only once its seal is found to be theirs, and then kept to be handed on ([_tombs]).
-        final id = '${m['id']}', seal = m['sg'];
+        final id = '${m['id']}', seal = m['sl'];
         if (seal == null) return _heardDelete(from, id, null);
         // Taken already: nothing to check.
         if (_tombed(id)) return;
@@ -2897,7 +2915,7 @@ class HangoutRoom extends ChangeNotifier {
           final have = m['have'];
           if (have is List && _tombs.isNotEmpty) {
             final marks = {for (final h in have) '$h'};
-            final dels = [for (final t in _tombs) if (t.seal case final seal? when marks.contains(syncMark(t.id))) {'id': t.id, 'by': t.by, 'sg': seal}];
+            final dels = [for (final t in _tombs) if (t.seal case final seal? when marks.contains(syncMark(t.id))) {'id': t.id, 'by': t.by, 'sl': seal}];
             for (var i = 0; i < dels.length; i += 200) {
               _say({'t': 'dels', 'to': from, 'd': dels.sublist(i, math.min(i + 200, dels.length))});
             }
@@ -3018,7 +3036,7 @@ class HangoutMessage {
   const HangoutMessage({required this.id, required this.from, required this.name, required this.text, required this.at, this.files = const [], this.sticker, this.voice = false, this.mentions = const [], this.poll, this.note, this.edited, this.reply, this.thread, this.circle, this.paid, this.cards = const [], this.seal, this.sealedWords, this.editSeal});
   final String id;
 
-  /// Its writer's seal on it (`sg`, lib/voice/space_seals.dart: their key and signature, in base64), so that any device
+  /// Its writer's seal on it (`sl`, lib/voice/space_seals.dart: their key and signature, in base64), so that any device
   /// can hand it on in a history answer and whoever gets it can tell it is theirs (Matt, 2026-12-11: "start on the
   /// per-message author signatures"). Null where it came unsigned (an app from before it), which is shown here and
   /// handed on by nobody but its writer. A build from before reads none of it.
@@ -3236,7 +3254,7 @@ class HangoutMessage {
         if (circle != null) 'cb': circle!.toJson(),
         if (paid != null) 'pr': {for (final e in paid!.entries) if (e.value != null) e.key: e.value!},
         if (cards.isNotEmpty) 'em': [for (final c in cards) c.toJson()],
-        'sg': ?seal,
+        'sl': ?seal,
         'sh': ?sealedWords,
         'se': ?editSeal,
       };
@@ -3287,7 +3305,7 @@ class HangoutMessage {
       paid: j['pr'] is Map && (j['pr'] as Map).length <= 4 ? (j['pr'] as Map).map((k, v) => MapEntry('$k', v)) : null,
       cards: cards,
       // As they came, to be checked where it matters (HangoutRoom): a seal that isn't one is not one of its writer's.
-      seal: _sealField(j['sg'], 200),
+      seal: _sealField(j['sl'], 200),
       sealedWords: _sealField(j['sh'], 64),
       editSeal: _sealField(j['se'], 200),
     );

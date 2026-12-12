@@ -174,7 +174,7 @@ void main() {
     final frame = {'id': NetCrypto.hex(NetCrypto.randomBytes(8)), 'x': unkept, 'at': DateTime.now().millisecondsSinceEpoch, 'n': 'Maya'};
     final hash = SpaceSeals.wordsHash(unkept, const []);
     final seal = SpaceSeals.pack(maya.signer.publicKey, await maya.signer.sign(SpaceSeals.messageBytes(m.channel.chatRoom, maya.id, frame, hash)));
-    maya.forge(m, {'t': 'msg', ...frame, 'sg': seal}, keep: false);
+    maya.forge(m, {'t': 'msg', ...frame, 'sl': seal}, keep: false);
     final kept = fresh('Maya, kept');
     expect(m.send(kept), isTrue);
     for (final r in [o, s]) {
@@ -199,8 +199,8 @@ void main() {
     final now = DateTime.now().millisecondsSinceEpoch;
     sam.forge(s, {'t': 'hist', 'to': lee.id, 'm': [
       HangoutMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), from: owner.id, name: 'Owner', text: forged, at: now).toStored(),
-      {...frame, 'id': NetCrypto.hex(NetCrypto.randomBytes(8)), 'x': changed, 'f': maya.id, 'sg': seal},
-      {...frame, 'x': changed, 'ed': now, 'f': maya.id, 'sg': seal, 'sh': SpaceSeals.packHash(hash), 'se': seal},
+      {...frame, 'id': NetCrypto.hex(NetCrypto.randomBytes(8)), 'x': changed, 'f': maya.id, 'sl': seal},
+      {...frame, 'x': changed, 'ed': now, 'f': maya.id, 'sl': seal, 'sh': SpaceSeals.packHash(hash), 'se': seal},
       HangoutMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), from: sam.id, name: 'Sam', text: his, at: now).toStored(),
     ]}, keep: false);
     await heard(l, his);

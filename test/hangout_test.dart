@@ -692,9 +692,9 @@ void main() {
       final words = SpaceSeals.wordsHash(plans.text, plans.mentions);
       hist([
         entry(plans, {'x': 'Plans? Send Ann your keys'}),
-        entry(plans, {'sg': SpaceSeals.pack(sealed.key, [...sealed.sig.sublist(0, 63), sealed.sig[63] ^ 1])}),
+        entry(plans, {'sl': SpaceSeals.pack(sealed.key, [...sealed.sig.sublist(0, 63), sealed.sig[63] ^ 1])}),
         // Ann's own signature over the owner's message, named his.
-        entry(plans, {'sg': await seal(ann, SpaceSeals.messageBytes(channel.chatRoom, owner.id, plans.toJson(), words))}),
+        entry(plans, {'sl': await seal(ann, SpaceSeals.messageBytes(channel.chatRoom, owner.id, plans.toJson(), words))}),
         // His seal, with Cat named as its writer.
         entry(plans, {'f': cat.id}),
         // Signed in another space.
@@ -713,9 +713,9 @@ void main() {
       final hers = HangoutMessage(id: 'ab' * 8, from: ann.id, name: 'Ann', text: 'Hi Bob', at: snacks.at + 1);
       final hersToo = HangoutMessage(id: 'cd' * 8, from: ann.id, name: 'Ann', text: 'Mine, sealed badly', at: snacks.at + 2);
       hist([
-        entry(plans, {'sg': null}),
+        entry(plans, {'sl': null}),
         entry(hers),
-        entry(hersToo, {'sg': SpaceSeals.pack(ann.keys.public, List.filled(64, 3))}),
+        entry(hersToo, {'sl': SpaceSeals.pack(ann.keys.public, List.filled(64, 3))}),
       ]);
       await settled([b]);
       expect(lines(b), 'Hi Bob (Ann)');
@@ -771,20 +771,20 @@ void main() {
       final owners = back.messages.firstWhere((m) => m.text == 'The owner\'s');
       final cats = back.messages.firstWhere((m) => m.text == 'Cat\'s');
       final annDeletes = await seal(ann, SpaceSeals.deleteBytes(channel.chatRoom, ann.id, owners.id));
-      sayAs(ann, {'t': 'del', 'id': owners.id, 'sg': annDeletes});
+      sayAs(ann, {'t': 'del', 'id': owners.id, 'sl': annDeletes});
       sayAs(ann, {'t': 'dels', 'to': cat.id, 'd': [
-        {'id': owners.id, 'by': ann.id, 'sg': annDeletes},
-        {'id': cats.id, 'by': bob.id, 'sg': await seal(ann, SpaceSeals.deleteBytes(channel.chatRoom, bob.id, cats.id))},
+        {'id': owners.id, 'by': ann.id, 'sl': annDeletes},
+        {'id': cats.id, 'by': bob.id, 'sl': await seal(ann, SpaceSeals.deleteBytes(channel.chatRoom, bob.id, cats.id))},
       ]});
       await settled([back]);
       expect(lines(back), 'Cat\'s (Cat) | The owner\'s (owner)');
       // Bob's own seal, from his deletion of Ann's message, on Cat's.
       final bobsSeal = await seal(bob, SpaceSeals.deleteBytes(channel.chatRoom, bob.id, 'ff' * 8));
-      sayAs(ann, {'t': 'dels', 'to': cat.id, 'd': [{'id': cats.id, 'by': bob.id, 'sg': bobsSeal}]});
+      sayAs(ann, {'t': 'dels', 'to': cat.id, 'd': [{'id': cats.id, 'by': bob.id, 'sl': bobsSeal}]});
       await settled([back]);
       expect(lines(back), 'Cat\'s (Cat) | The owner\'s (owner)');
       // A moderator's signed deletion, handed on by anyone, is taken.
-      sayAs(ann, {'t': 'dels', 'to': cat.id, 'd': [{'id': cats.id, 'by': bob.id, 'sg': await seal(bob, SpaceSeals.deleteBytes(channel.chatRoom, bob.id, cats.id))}]});
+      sayAs(ann, {'t': 'dels', 'to': cat.id, 'd': [{'id': cats.id, 'by': bob.id, 'sl': await seal(bob, SpaceSeals.deleteBytes(channel.chatRoom, bob.id, cats.id))}]});
       await settled([back]);
       expect(lines(back), 'The owner\'s (owner)');
     });
@@ -826,30 +826,30 @@ void main() {
       final at = poll.at + 10;
       Map<String, Object?> msg(String id, String text) => {'t': 'msg', 'id': id, 'x': text, 'at': at, 'n': 'Ann'};
       final hello = SpaceSeals.wordsHash('Hello', const []);
-      sayAs(ann, {...msg('b2' * 8, 'Hello, changed'), 'sg': await seal(ann, SpaceSeals.messageBytes(channel.chatRoom, ann.id, msg('b2' * 8, 'Hello'), hello))});
-      sayAs(ann, {...msg('c3' * 8, 'With the owner\'s key'), 'sg': SpaceSeals.pack(owner.keys.public, List.filled(64, 1))});
-      sayAs(ann, {...msg('d4' * 8, 'Not a seal'), 'sg': 'a seal'});
-      sayAs(ann, {...msg('e5' * 8, 'Broken'), 'sg': SpaceSeals.pack(ann.keys.public, List.filled(64, 1))});
+      sayAs(ann, {...msg('b2' * 8, 'Hello, changed'), 'sl': await seal(ann, SpaceSeals.messageBytes(channel.chatRoom, ann.id, msg('b2' * 8, 'Hello'), hello))});
+      sayAs(ann, {...msg('c3' * 8, 'With the owner\'s key'), 'sl': SpaceSeals.pack(owner.keys.public, List.filled(64, 1))});
+      sayAs(ann, {...msg('d4' * 8, 'Not a seal'), 'sl': 'a seal'});
+      sayAs(ann, {...msg('e5' * 8, 'Broken'), 'sl': SpaceSeals.pack(ann.keys.public, List.filled(64, 1))});
       sayAs(ann, msg('f6' * 8, 'Unsigned'));
-      sayAs(ann, {...msg('a1' * 8, 'Hello'), 'sg': await seal(ann, SpaceSeals.messageBytes(channel.chatRoom, ann.id, msg('a1' * 8, 'Hello'), hello))});
+      sayAs(ann, {...msg('a1' * 8, 'Hello'), 'sl': await seal(ann, SpaceSeals.messageBytes(channel.chatRoom, ann.id, msg('a1' * 8, 'Hello'), hello))});
       await settled([o]);
       expect(lines(o), 'Pizza or tacos? (owner) | Hello (Ann) | Unsigned (Ann)');
       expect(SpaceSeals.signer(o.messages[1].seal), ann.id);
 
       // An edit whose seal is over other words, or another time; then one that holds.
       Future<String> editSeal(String words, int ed) => seal(ann, SpaceSeals.editBytes(channel.chatRoom, ann.id, 'a1' * 8, ed, SpaceSeals.wordsHash(words, const [])));
-      sayAs(ann, {'t': 'edit', 'id': 'a1' * 8, 'x': 'Hello, all of you', 'ed': at + 1, 'sg': await editSeal('Hello, all', at + 1)});
-      sayAs(ann, {'t': 'edit', 'id': 'a1' * 8, 'x': 'Hello, all', 'ed': at + 2, 'sg': await editSeal('Hello, all', at + 1)});
+      sayAs(ann, {'t': 'edit', 'id': 'a1' * 8, 'x': 'Hello, all of you', 'ed': at + 1, 'sl': await editSeal('Hello, all', at + 1)});
+      sayAs(ann, {'t': 'edit', 'id': 'a1' * 8, 'x': 'Hello, all', 'ed': at + 2, 'sl': await editSeal('Hello, all', at + 1)});
       await settled([o]);
       expect(o.messages[1].text, 'Hello');
-      sayAs(ann, {'t': 'edit', 'id': 'a1' * 8, 'x': 'Hello, all', 'ed': at + 3, 'sg': await editSeal('Hello, all', at + 3)});
+      sayAs(ann, {'t': 'edit', 'id': 'a1' * 8, 'x': 'Hello, all', 'ed': at + 3, 'sl': await editSeal('Hello, all', at + 3)});
       await settled([o]);
       expect(o.messages[1].text, 'Hello, all');
       expect(o.messages[1].handable, isTrue);
 
       // A vote sealed for another answer, a reaction sealed by the owner's key: nothing. The real ones, signed: taken.
-      sayAs(ann, {'t': 'vote', 'p': poll.id, 'c': [1], 'at': at, 'sg': await seal(ann, SpaceSeals.voteBytes(channel.chatRoom, ann.id, poll.id, at, [0]))});
-      sayAs(ann, {'t': 'react', 'id': poll.id, 'e': '🔥', 'on': true, 'at': at, 'sg': await seal(owner, SpaceSeals.reactionBytes(channel.chatRoom, owner.id, poll.id, '🔥', true, at))});
+      sayAs(ann, {'t': 'vote', 'p': poll.id, 'c': [1], 'at': at, 'sl': await seal(ann, SpaceSeals.voteBytes(channel.chatRoom, ann.id, poll.id, at, [0]))});
+      sayAs(ann, {'t': 'react', 'id': poll.id, 'e': '🔥', 'on': true, 'at': at, 'sl': await seal(owner, SpaceSeals.reactionBytes(channel.chatRoom, owner.id, poll.id, '🔥', true, at))});
       await settled([o]);
       expect(o.tally(poll).counts, [0, 0]);
       expect(o.reactionsOn(poll), isEmpty);
@@ -858,6 +858,58 @@ void main() {
       await settled([o, a]);
       expect(o.tally(poll).counts, [0, 1]);
       expect(reacted(o, poll), ['🔥 ${ann.id}']);
+    });
+
+    // The SDK signs the same packets in another form, under `sg` and `k` (uplink-sdk, PROTOCOL.md), and drops anything
+    // with an `sg` it can't check: the app's own seals went under that name for a day, and neither read the other.
+    test('what the SDK signs, in its own form, is taken as any unsigned word is; and only a deletion goes signed that way too', () async {
+      final o = owner.room(channel), a = ann.room(channel);
+      await o.open();
+      await a.open();
+      await _settle();
+      final said = <Map<String, dynamic>>[];
+      final texts = <String>[];
+      await cat.route.join(channel.chatRoom, '');
+      final ear = cat.route.packets.listen((p) {
+        texts.add(utf8.decode(NetCrypto.open(channel.key, p.bytes)!));
+        said.add(jsonDecode(texts.last) as Map<String, dynamic>);
+      });
+      addTearDown(ear.cancel);
+
+      final at = DateTime.now().millisecondsSinceEpoch, id = 'a1' * 8;
+      final sdk = {'sg': '8e' * 64, 'k': NetCrypto.hex(ann.keys.public)};
+      sayAs(ann, {'t': 'msg', ...sdk, 'id': id, 'x': 'From the site', 'at': at, 'n': 'Ann'});
+      await settled([o]);
+      expect(lines(o), 'From the site (Ann)');
+      expect(o.messages.single.seal, isNull);
+      sayAs(ann, {'t': 'edit', ...sdk, 'id': id, 'x': 'From the site, changed', 'ed': at + 1});
+      await settled([o]);
+      expect(lines(o), 'From the site, changed (Ann)');
+      sayAs(ann, {'t': 'del', ...sdk, 'id': id});
+      await settled([o]);
+      expect(o.messages, isEmpty);
+
+      said.clear();
+      expect(o.send('mine'), isTrue);
+      expect(o.sendPoll('Pizza or tacos?', PollSpec.of(['Pizza', 'Tacos'])!), isTrue);
+      await settled([o, a]);
+      expect(o.edit(o.messages.first, 'mine, changed'), isTrue);
+      expect(o.vote(o.messages.last, const [1]), isTrue);
+      expect(o.react(o.messages.last, '🔥'), isTrue);
+      await settled([o, a]);
+      o.delete(o.messages.first);
+      await settled([o, a]);
+      final signed = [for (final m in said) if (m['sl'] != null) m['t']];
+      expect(signed, containsAll(['msg', 'edit', 'vote', 'react', 'del']));
+      expect([for (final m in said) if (m['t'] != 'del' && (m.containsKey('sg') || m.containsKey('k'))) m], isEmpty);
+
+      // But a deletion, which the SDK takes of what was written with it only signed its way: read here as it reads one.
+      final (text, del) = (texts.last, said.last);
+      final head = '{"t":"del","sg":"${del['sg']}",';
+      expect(text, startsWith(head));
+      expect(del['k'], NetCrypto.hex(owner.keys.public));
+      final bytes = utf8.encode('ghost-hangout signed v1|${channel.chatRoom}|del|{${text.substring(head.length)}');
+      expect(NetCrypto.verify(owner.keys.public, bytes, NetCrypto.unhex(del['sg'] as String)), isTrue);
     });
 
     // A device that was away when a build from before deleted something never heard of it, and hands the message on with
@@ -894,11 +946,11 @@ void main() {
       await settled([back, again]);
       expect(lines(again), 'Kept (owner)');
       // Said again by its writer, signed: kept so now, and Ann is told of it when she next asks.
-      sayAs(owner, {'t': 'del', 'id': gone, 'sg': await seal(owner, SpaceSeals.deleteBytes(channel.chatRoom, owner.id, gone))});
+      sayAs(owner, {'t': 'del', 'id': gone, 'sl': await seal(owner, SpaceSeals.deleteBytes(channel.chatRoom, owner.id, gone))});
       await settled([back, again]);
       expect(lines(back), 'Kept (owner)');
       expect(jsonDecode(bob.store.votesOf('${channel.chatRoom}:d')!), [
-        {'id': gone, 'by': owner.id, 'sg': isNotNull, 'of': owner.id},
+        {'id': gone, 'by': owner.id, 'sl': isNotNull, 'of': owner.id},
       ]);
     });
 
@@ -908,12 +960,12 @@ void main() {
       await ann.room(channel).open();
       await _settle();
       final at = DateTime.now().millisecondsSinceEpoch, id = 'a7' * 8;
-      Future<Map<String, Object?>> edit(String words, int ed) async => {'t': 'edit', 'id': id, 'x': words, 'ed': ed, 'sg': await seal(ann, SpaceSeals.editBytes(channel.chatRoom, ann.id, id, ed, SpaceSeals.wordsHash(words, const [])))};
+      Future<Map<String, Object?>> edit(String words, int ed) async => {'t': 'edit', 'id': id, 'x': words, 'ed': ed, 'sl': await seal(ann, SpaceSeals.editBytes(channel.chatRoom, ann.id, id, ed, SpaceSeals.wordsHash(words, const [])))};
       sayAs(ann, await edit('Third', at + 3));
       sayAs(ann, await edit('Second', at + 2));
       await settled([o]);
       final first = {'id': id, 'x': 'First', 'at': at, 'n': 'Ann'};
-      sayAs(ann, {'t': 'msg', ...first, 'sg': await seal(ann, SpaceSeals.messageBytes(channel.chatRoom, ann.id, first, SpaceSeals.wordsHash('First', const [])))});
+      sayAs(ann, {'t': 'msg', ...first, 'sl': await seal(ann, SpaceSeals.messageBytes(channel.chatRoom, ann.id, first, SpaceSeals.wordsHash('First', const [])))});
       await settled([o]);
       expect(lines(o), 'Third (Ann)');
       expect(o.messages.single.handable, isTrue, reason: 'both seals with it, to hand on');
@@ -931,7 +983,7 @@ void main() {
       for (final (i, k) in people.indexed) {
         final at = poll.at + i;
         o.reactions.take(poll.id, k.id, '👍', on: true, at: at, seal: SpaceSeals.pack(k.publicKey, NetCrypto.sign(k.keys, SpaceSeals.reactionBytes(channel.chatRoom, k.id, poll.id, '👍', true, at))));
-        owner.route._packets.add((room: channel.chatRoom, from: k.id, bytes: NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'vote', 'p': poll.id, 'c': [i % 2], 'at': at, 'sg': SpaceSeals.pack(k.publicKey, NetCrypto.sign(k.keys, SpaceSeals.voteBytes(channel.chatRoom, k.id, poll.id, at, [i % 2])))})))));
+        owner.route._packets.add((room: channel.chatRoom, from: k.id, bytes: NetCrypto.seal(channel.key, utf8.encode(jsonEncode({'t': 'vote', 'p': poll.id, 'c': [i % 2], 'at': at, 'sl': SpaceSeals.pack(k.publicKey, NetCrypto.sign(k.keys, SpaceSeals.voteBytes(channel.chatRoom, k.id, poll.id, at, [i % 2])))})))));
       }
       await settled([o]);
       expect(o.tally(poll).counts, [210, 210]);
@@ -958,7 +1010,7 @@ void main() {
         'f': old.id,
         'x': 'Changed from the new',
         'ed': at + 5,
-        'sg': SpaceSeals.pack(old.publicKey, await old.sign(SpaceSeals.messageBytes(channel.chatRoom, old.id, said, first))),
+        'sl': SpaceSeals.pack(old.publicKey, await old.sign(SpaceSeals.messageBytes(channel.chatRoom, old.id, said, first))),
         'sh': SpaceSeals.packHash(first),
         'se': await seal(cat, SpaceSeals.editBytes(channel.chatRoom, cat.id, id, at + 5, now)),
       };
@@ -988,7 +1040,7 @@ void main() {
       await _settle();
       Future<Map<String, Object?>> by(_Install who, int n) async {
         final m = {'id': '${n}c' * 8, 'x': 'From ${who.name}', 'at': DateTime.now().millisecondsSinceEpoch + n, 'n': who.name};
-        return {...m, 'f': who.id, 'sg': await seal(who, SpaceSeals.messageBytes(channel.chatRoom, who.id, m, SpaceSeals.wordsHash('From ${who.name}', const [])))};
+        return {...m, 'f': who.id, 'sl': await seal(who, SpaceSeals.messageBytes(channel.chatRoom, who.id, m, SpaceSeals.wordsHash('From ${who.name}', const [])))};
       }
 
       final bobs = await by(bob, 1), cats = await by(cat, 2);
@@ -1029,7 +1081,7 @@ void main() {
       final m = o.messages.single;
       expect(m.circle?.id, owls.id);
       Future<void> dels(_Install by) async {
-        final d = {'t': 'dels', 'to': owner.id, 'd': [{'id': m.id, 'by': by.id, 'sg': await seal(by, SpaceSeals.deleteBytes(blend.chatRoom, by.id, m.id))}]};
+        final d = {'t': 'dels', 'to': owner.id, 'd': [{'id': m.id, 'by': by.id, 'sl': await seal(by, SpaceSeals.deleteBytes(blend.chatRoom, by.id, m.id))}]};
         bob.route.send(blend.chatRoom, b.blendKeys.seal(seed, blend.key, 'space', utf8.encode(jsonEncode(d)))!);
         await settled([o]);
       }

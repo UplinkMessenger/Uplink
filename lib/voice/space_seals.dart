@@ -19,7 +19,7 @@ export 'seal_check.dart' show SealJob;
 /// under a circle key changed since. Signed, anyone's entry can be handed on by any member, and checked by whoever gets
 /// it: the words are their author's or they are not taken.
 ///
-/// **A seal** (`sg`) is the author's public key (33 bytes, compressed) then their signature (r then s, 64 bytes), in
+/// **A seal** (`sl`) is the author's public key (33 bytes, compressed) then their signature (r then s, 64 bytes), in
 /// base64: 132 characters. Whoever checks it holds the key to the author's id (NetCrypto.idOf), so it can't be passed
 /// off as anyone else's. What is signed starts with words naming the kind and its version and a newline, then:
 ///
@@ -34,12 +34,19 @@ export 'seal_check.dart' show SealJob;
 ///   (1 byte).
 /// - `uplink-space react v1`: the room, who, the message's id, the emoji, on or off (1 byte), the time (8 bytes).
 ///
+/// **Not `sg`.** That is the SDK's signature on the same packets (uplink-sdk, PROTOCOL.md, "Signed packets"), in another
+/// form: hex, with its key in `k`, over the packet's own text. Both were called `sg` for a day (2026-12-11), and then
+/// each took the other's for a forgery and dropped the message. The SDK's chat drops anything with an `sg` it can't
+/// check, so no seal here goes under that name; and its `sg` is passed over here, its messages taken on the relay's word
+/// as any that came unsigned. A deletion goes with the SDK's signature too ([sdkPacket]): its chat takes what was
+/// written with the SDK away for nothing less, and what a moderator here took away stayed up on a site's page.
+///
 /// A string goes as its UTF-8 length (2 bytes, big end first) and its bytes; a time as 8 bytes, big end first. The room
 /// is the space's chat room ([VoiceChannel.chatRoom]), the same on every device and under every key, so nothing signed
 /// in one space can be passed off in another, and a message's thread is in its frame, so it can't be moved into
 /// another. test/space_seals_vectors.json holds the bytes, for anything else that signs or checks them.
 ///
-/// **Older apps** read none of it: `sg`, `sh` and `se` are fields they pass over, and a vote's or a reaction's seal
+/// **Older apps** read none of it: `sl`, `sh` and `se` are fields they pass over, and a vote's or a reaction's seal
 /// goes in a map beside the votes (`vs`, `rs`) rather than in the two-element lists 0.13.61 reads.
 class SpaceSeals {
   SpaceSeals._();
@@ -107,6 +114,17 @@ class SpaceSeals {
         ..byte(on ? 1 : 0)
         ..time(at))
       .done();
+
+  /// A packet with the SDK's signature on it (uplink-sdk, PROTOCOL.md, "Signed packets"), beside its seal: [sdkFields]
+  /// are [what]'s but for `t`, with the signer's [key] in `k`; [sdkBytes] is what is signed, those as the JSON they go
+  /// as; and [sdkPacket] is what goes. The SDK reads the text to the letter (`t`, `sg`, then what was signed), and a
+  /// map's order is its text's, so it must go as it is made here.
+  static Map<String, Object?> sdkFields(Map<String, Object?> what, List<int> key) =>
+      {for (final e in what.entries) if (e.key != 't' && e.key != 'sg' && e.key != 'k') e.key: e.value, 'k': NetCrypto.hex(key)};
+
+  static Uint8List sdkBytes(String room, String kind, Map<String, Object?> fields) => utf8.encode('ghost-hangout signed v1|$room|$kind|${jsonEncode(fields)}');
+
+  static Map<String, Object?> sdkPacket(Map<String, Object?> what, Map<String, Object?> fields, List<int> signature) => {'t': what['t'], 'sg': NetCrypto.hex(signature), ...fields};
 
   /// [j] as canonical JSON: a map's keys in order (by UTF-16 code units), nothing between the parts, a string with
   /// only `"`, `\` and control characters escaped (`\u00xx`), a whole number below 2^53 in its digits, any other number

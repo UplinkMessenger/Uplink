@@ -68,7 +68,7 @@ Map<String, Object?> _build() {
       {'json': {'b': 1, 'a': [1.0, 2.5, -0.0, 9007199254740993.0], 'c': 'q"\\\n\u0001é😀', 'd': null, 'e': true}, 'is': SpaceSeals.canonical({'b': 1, 'a': [1.0, 2.5, -0.0, 9007199254740993.0], 'c': 'q"\\\n\u0001é😀', 'd': null, 'e': true})},
     ],
     'bytes': rows,
-    'seal': {'bytes': _hex(bytes), 'sg': SpaceSeals.pack(key, sig)},
+    'seal': {'bytes': _hex(bytes), 'sl': SpaceSeals.pack(key, sig)},
   };
 }
 
@@ -87,7 +87,7 @@ void main() {
       final rebuilt = SpaceSeals.messageBytes(r['room'], r['author'], (r['message'] as Map).cast<String, Object?>(), NetCrypto.unhex(r['words']));
       expect(_hex(rebuilt), r['hex']);
     }
-    final seal = SpaceSeals.unpack(v['seal']['sg'])!;
+    final seal = SpaceSeals.unpack(v['seal']['sl'])!;
     expect(_hex(seal.key), v['key']);
     expect(P256.verify(seal.key, NetCrypto.unhex(v['seal']['bytes']), seal.sig), isTrue);
     expect(NetCrypto.verify(seal.key, NetCrypto.unhex(v['seal']['bytes']), seal.sig), isTrue);
