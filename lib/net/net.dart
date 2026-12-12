@@ -737,10 +737,36 @@ class Net extends ChangeNotifier implements PeerBook {
   /// The key this account's devices seal copies to each other with (GMFB-21; Friends.copyKind), once read.
   Uint8List? _mineKey;
 
+  /// Counted up each time the key is forgotten or read again: a read that began before is not kept ([mine]).
+  int _mineReads = 0;
+
+  /// Whether this device is out of the account ([forgetMine]): the key is not read until an account is signed in to
+  /// here again (the routes set up anew, or a key handed over: [rereadMine]).
+  bool _mineGone = false;
+
   /// The account's key read again ([mine]): one the phone has just handed this computer, or taken back.
   Future<void> rereadMine() async {
+    _mineReads++;
+    _mineGone = false;
     _mineKey = null;
     await mine();
+  }
+
+  /// This device is out of the account (removed from it from another device, or signed out: Account._forgetHere): the
+  /// account's key is forgotten now, not when the app is next closed, and no read of it under way, or begun before
+  /// the words are deleted, brings it back. With it go the account's own room, the local network's links to the
+  /// account's other devices, and whatever was kept to send them again, so nothing more is received or sent as the
+  /// account (found in the audit of 2026-12-12: the key stayed in memory, and the room joined, until the app closed).
+  void forgetMine() {
+    _mineReads++;
+    _mineGone = true;
+    final me = id;
+    if (_mineKey == null && _own == null) return;
+    _mineKey = null;
+    _ownAgain();
+    if (me != null) _board?.letGoOf(me);
+    _lan?.refresh();
+    notifyListeners();
   }
 
   /// This account's own other devices, as one peer: this install's name and the account's key. Null where no Uplink
@@ -748,8 +774,15 @@ class Net extends ChangeNotifier implements PeerBook {
   Future<Peer?> mine() async {
     final me = id;
     if (me == null) return null;
+    if (_mineGone) return null;
     final had = _mineKey;
-    _mineKey ??= await Me.instance.mineKey();
+    if (had == null) {
+      final reads = _mineReads;
+      final read = await Me.instance.mineKey();
+      // Forgotten, or read again, while this read was under way: what it read is of before, and is not kept.
+      if (reads != _mineReads) return _mineKey == null ? null : Peer(id: me, key: _mineKey);
+      _mineKey ??= read;
+    }
     final key = _mineKey;
     // Read just now, the first time or again ([rereadMine]): the account's own room is this key's, or with none, gone.
     if (had == null) _ownAgain();
@@ -795,6 +828,8 @@ class Net extends ChangeNotifier implements PeerBook {
   Future<void> start(AppState app, {List<Carrier>? carriers}) async {
     if ((Sms.paired && !Sms.ownNetwork) || _board != null) return;
     _app = app;
+    // The routes set up anew: whoever is signed in to here now has its key read ([forgetMine] held it unread).
+    _mineGone = false;
     // The relay the invite links made here name, where it is not Uplink's own (lib/invites/link_relay.dart).
     LinkRelay.here = () => relayHostForLinks(hubUrl);
     // The way out changing (lib/net/tunnel/tunnel.dart) dials the relay again and has Direct follow.
@@ -1403,6 +1438,8 @@ class Net extends ChangeNotifier implements PeerBook {
     id = null;
     // The account's key goes with it: the next account signed in here reads its own.
     _mineKey = null;
+    _mineReads++;
+    _mineGone = false;
     _signer = null;
     _device = null;
     // The node goes with the routes (stopped by P2p.shutdown above), let go of in the core: the next account signed in

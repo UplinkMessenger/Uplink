@@ -3344,5 +3344,12 @@
   "w0306e62c": "Kimse reddetmezse şu tarihte içeri alınır: {day}.",
   "w5a0c8be1": "Bu hesapta, bu cihazı onaylayacak oturum açmış bir cihaz yok. Cihazlarınızdan biri daha önce reddetmezse şifreniz şu tarihten sonra burada oturum açar: {day}. Ya da şimdi kurtarma sözcüklerinizle oturum açın.",
   "w63890d31": "Klasörde göster",
-  "w6917f15b": "{ending} dosyası bir program çalıştırabilir, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsan kendin aç."
+  "w6917f15b": "{ending} dosyası bir program çalıştırabilir, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsanız kendiniz açın.",
+  "w9726b942": "{name} bu cihazda sürekli duruyor. Uplink onu başlatmayı denemeye devam edecek.",
+  "w98e3699c": "Bu dosya bir program, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsanız kendiniz açın.",
+  "waea24e11": "Aktarma sunucunuzda hesabınızın eşitlediği şeyler artık yok",
+  "w1d9d6f63": "Bu cihaz orada saklandığını görmüş olsa da, hesabınız için hiçbir şey saklanmadığını yanıtlıyor. Geri gelene kadar bu cihazdaki eklentiler ve oturumlar diğer cihazlarınızla eşitlenmez.",
+  "w09dbb8fd": "{name} hesabınızdan kaldırılsın mı? Kaybolduysa, çalındıysa ya da ona güvenmiyorsanız kaldırmak yetmez: ayrıca yeni anahtarlarla baştan başlayın.",
+  "w4e4ddb2f": "Kayıp, çalıntı ya da güvenmediğiniz bir cihaz mı? Kaldırmak yetmez: cihaz kimdeyse anahtarlarınızı kopyalamış olabilir. Ayrıca Ayarlar › Güvenlik bölümünden yeni anahtarlarla baştan başlayın.",
+  "wc214f319": "bu cihaz"
 }

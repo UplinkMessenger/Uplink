@@ -99,7 +99,7 @@ void main() {
     final unit = tool.unitPaths(Directory.current.path);
     expect(unit, contains('test/accent_test.dart'));
     expect(unit, contains('test/plugins/translate_test.dart'), reason: 'folders inside test/ too');
-    expect(unit.where((p) => p.startsWith('test/live/')), isEmpty);
+    expect(unit.where((p) => p.startsWith('test/live/') || p.startsWith('test/perf_live/')), isEmpty);
     expect(unit, isNot(anyElement(isIn(['test/live_relays_test.dart', 'test/live_alpha_test.dart']))));
     expect(unit, everyElement(endsWith('_test.dart')));
     expect(tool.e2ePaths, ['test/live', 'test/live_relays_test.dart']);
