@@ -857,6 +857,13 @@ class Switchboard {
     if (clear == null) return;
     final envelope = Envelope.decode(clear);
     if (envelope == null) return;
+    // Not before the list of envelopes seen is read: until it is, one that came before, or this device's own handed
+    // back, can't be known for it. The app starts reading it as it starts and doesn't wait (lib/net/net.dart), so what
+    // comes in that moment waits here (found in the check of the second audit's fixes, 2026-12-12).
+    final list = this.seen;
+    if (whole.sealed && list != null && !list.loaded) await list.load();
+    // Closed while it waited, for the list or for forward secrecy to open it: there is no one to hand it to.
+    if (_received.isClosed) return;
     // Under the pair's key, which reads the same from either end, and one this device sealed for them: its own, handed
     // back under their name by whoever carried it. Not theirs, so nothing of it is taken, answered or learnt from.
     if (whole.sealed && !whole.fs && !whole.directed && whole.from != me && _ownComeBack(whole.from, envelope.id)) return;

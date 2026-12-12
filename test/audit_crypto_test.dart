@@ -28,10 +28,19 @@ class Device {
   late Switchboard board;
   final got = <Received>[];
 
+  /// Where set, the list of envelopes seen is not read until this completes: the app starts reading it as it starts
+  /// and doesn't wait (lib/net/net.dart).
+  Completer<void>? listHeld;
+
   Future<Device> up() async {
     if (fs) await dev.fs.tryLoad();
-    seen = SeenEnvelopes(store: seenStore, now: clock.now);
-    await seen.load();
+    final held = listHeld;
+    seen = SeenEnvelopes(store: held == null ? seenStore : _HeldStore(seenStore, held.future), now: clock.now);
+    if (held == null) {
+      await seen.load();
+    } else {
+      unawaited(seen.load());
+    }
     board = Switchboard(me: account.id, peers: book, carriers: [hub], now: clock.now, fs: fs ? dev.fs : null, seen: seen);
     board.received.listen(got.add);
     await board.start();
@@ -52,6 +61,21 @@ class Device {
   Future<Delivery> say(Account to, String words) => board.send(book.all[to.id]!, Envelope(kind: 'text', body: {'t': words}));
 
   List<String> get words => [for (final r in got) if (r.envelope.kind == 'text') r.envelope.body['t'] as String];
+}
+
+/// A store that reads nothing until [after] completes.
+class _HeldStore implements FsStore {
+  _HeldStore(this.inner, this.after);
+  final FsStore inner;
+  final Future<void> after;
+  @override
+  Future<String?> read(String name) async {
+    await after;
+    return inner.read(name);
+  }
+
+  @override
+  Future<void> write(String name, String value) => inner.write(name, value);
 }
 
 Future<void> _until(bool Function() ok) async {
@@ -163,6 +187,30 @@ void main() {
       b.hub.take(first, from: alice.id);
       await _tick(250);
       expect(b.words.length, had);
+    });
+
+    test('nor in the moment after a start, before the list of envelopes seen is read: what comes then waits for it', () async {
+      final a = await Device(alice, bus, clock, fs: false).up(), b = await Device(bob, bus, clock, fs: false).up();
+      a.befriend(bob);
+      b.befriend(alice);
+      await a.say(bob, 'the first words');
+      await _until(() => b.words.length == 1);
+      await b.say(alice, 'hello');
+      await _until(() => a.words.length == 1);
+      final hers = bus.carried.firstWhere((p) => Packet.parse(p)!.from == alice.id);
+      final his = bus.carried.firstWhere((p) => Packet.parse(p)!.from == bob.id && NetCrypto.open(a.book.all[bob.id]!.key!, Packet.parse(p)!.payload) != null && Envelope.decode(NetCrypto.open(a.book.all[bob.id]!.key!, Packet.parse(p)!.payload)!)!.kind == 'text');
+      // She starts again, and the list is not read yet when the relay hands her own packet back, and Bob's again.
+      a.listHeld = Completer<void>();
+      await a.restart();
+      expect(a.seen.loaded, isFalse);
+      a.hub.take(renamed(hers, bob), from: bob.id);
+      a.hub.take(his, from: bob.id);
+      await _tick(250);
+      expect(a.got, isEmpty, reason: 'held until the list is read');
+      a.listHeld!.complete();
+      await _tick(250);
+      expect(a.seen.loaded, isTrue);
+      expect(a.words, isEmpty, reason: 'her own is not Bob\'s, and his came before');
     });
 
     test('an old build and a new one still talk, both ways, and neither takes its own back', () async {
