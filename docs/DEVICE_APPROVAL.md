@@ -98,7 +98,8 @@ owner's own, two prompts appear; the code tells which is the one on the screen i
   password, is kept in `accounts.json` with the account (a restart loses none), and the password must be right
   again at the end. Not taken up within a week of its end, it lapses. At most three wait on an account at once.
 - **A verified number and no device listed**: the texted code, as before. The wait is never a way round a number.
-- **Refused**: the asker hears so, and that identity is not shown to the devices again for an hour.
+- **Refused**: the asker hears so, and that identity is not shown to the devices again for an hour. On an account
+  with a number the asker hears nothing, as if nobody had answered: a refusal would say its password was right.
 
 ### Limits
 
@@ -110,7 +111,7 @@ in memory only: a restart drops them and the asker asks again (the three-day wai
 On an account with a number, an asker that waits without a code must learn nothing of its password. So there a right
 one is not taken back off the count of guesses until a device has approved (the wait that grows would show it), one
 asker is given one request's name for ten minutes whatever it tries, and one more than may wait at once is answered as
-a wrong one is. What does tell it is a person's answer: an asker that is refused, or approved, had the password right.
+a wrong one is. A refusal is not said to it either. Only an approval tells it, by letting it in.
 
 ## What this stops, and what it does not
 
