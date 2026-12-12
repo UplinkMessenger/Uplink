@@ -667,7 +667,7 @@ class Circles extends ChangeNotifier {
     if (c.space(seed) == null) return Future.value(false);
     final n = capName(name);
     return _publish(c, (m) => m.next(spaces: [
-          for (final s in m.spaces) s.seed == seed ? s.copyWith(name: n == null || n.isEmpty ? null : n, kind: kind, section: capName(section), clearSection: clearSection) : s,
+          for (final s in m.spaces) s.seed == seed ? s.copyWith(name: n == null || n.isEmpty ? null : n, kind: kind, section: capName(section), clearSection: clearSection, extra: kind == SpaceKind.files ? ({...s.extra}..remove('web')) : null) : s,
         ]));
   }
 
@@ -728,7 +728,7 @@ class Circles extends ChangeNotifier {
     final space = c.space(seed);
     if (space == null || !can(c, CirclePerm.spaces)) return Future.value(false);
     return _publish(c, (m) => m.next(
-          spaces: [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra}..remove('rdo')..addAll({if (on) 'rdo': true})) : s],
+          spaces: [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra}..remove('rdo')..addAll({if (on) 'rdo': true})..removeWhere((k, _) => on && k == 'web')) : s],
           extra: !on && m.systemSpace == seed ? m.withSystemSpace(null) : null,
         ));
   }
@@ -743,7 +743,7 @@ class Circles extends ChangeNotifier {
   Future<bool> setSystemSpace(Circle c, String? seed) {
     if (!can(c, CirclePerm.circle) || !can(c, CirclePerm.spaces) || (seed != null && c.space(seed) == null)) return Future.value(false);
     return _publish(c, (m) => m.next(
-          spaces: seed == null ? null : [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra, 'rdo': true}) : s],
+          spaces: seed == null ? null : [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra, 'rdo': true}..remove('web')) : s],
           extra: m.withSystemSpace(seed),
         ));
   }
@@ -767,6 +767,16 @@ class Circles extends ChangeNotifier {
     final space = c.space(seed);
     if (space == null || !can(c, CirclePerm.spaces)) return Future.value(false);
     return _publish(c, (m) => m.next(spaces: [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra}..remove('adm')..addAll({if (on) 'adm': true})) : s]));
+  }
+
+  /// Opens [seed]'s chat in [c] to websites from now on ([on]; CircleSpace.webSince), or closes it to the circle again.
+  /// Opened again later, it is from then: what was said between stays the circle's.
+  Future<bool> setWeb(Circle c, String seed, bool on) {
+    final space = c.space(seed);
+    if (space == null || !can(c, CirclePerm.spaces) || (on && !space.webMay)) return Future.value(false);
+    if (on == (space.webSince != null)) return Future.value(true);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return _publish(c, (m) => m.next(spaces: [for (final s in m.spaces) s.seed == seed ? s.copyWith(extra: {...s.extra}..remove('web')..addAll({if (on) 'web': now})) : s]));
   }
 
   /// What [space]'s admins-only call is joined with on the relay (VoiceSession.adminsOnly): the room's base, the owner's

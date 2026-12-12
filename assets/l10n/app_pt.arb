@@ -3344,5 +3344,11 @@
   "w0306e62c": "Se ninguém recusar, ela será liberada em {day}.",
   "w5a0c8be1": "Nenhum dispositivo entrou nesta conta para aprovar este. Sua senha vai entrar aqui depois de {day}, a menos que um dos seus dispositivos recuse antes. Ou entre agora com suas palavras de recuperação.",
   "w63890d31": "Mostrar na pasta",
-  "w6917f15b": "Um arquivo {ending} pode executar um programa, por isso não é aberto daqui. Abra você mesmo apenas se confiar em quem o enviou."
+  "w6917f15b": "Um arquivo {ending} pode executar um programa, por isso não é aberto daqui. Abra você mesmo apenas se confiar em quem o enviou.",
+  "w3013116a": "Site",
+  "wd4666d84": "Aberto a sites",
+  "wd932754f": "Qualquer pessoa na web pode ler e escrever aqui",
+  "wbbc64693": "Qualquer pessoa na web pode ler isto",
+  "w1fde9678": "Copiar o link para um site",
+  "w4f7cb592": "Qualquer pessoa com o link pode ler o que for escrito aqui a partir do momento em que você ativar isto, e responder, sem estar no círculo. O que foi dito antes fica no círculo."
 }

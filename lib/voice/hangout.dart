@@ -175,7 +175,7 @@ class HangoutRoom extends ChangeNotifier {
   /// something has been said under it (CircleKeys.noteSaid, CircleKeys.renews).
   void _noteSaid() {
     final circle = channel.circle;
-    if (circle != null && !channel.blend) circleKeys?.noteSaid(circle);
+    if (circle != null && !channel.blend && channel.web == null) circleKeys?.noteSaid(circle);
   }
 
   CircleKeys? get circleKeys => _circleKeys ?? CircleKeys.app;
@@ -185,11 +185,109 @@ class HangoutRoom extends ChangeNotifier {
   /// [clear] sealed for this space: under the circle's newest key held, for a circle's space. Null where a newer key
   /// of the circle is known than this device holds: never sealed under an older one, which someone put out may hold
   /// (GMFB-26 review, finding 3); the caller keeps it until the key comes.
-  Uint8List? _seal(List<int> clear) {
+  ///
+  /// In a space open to websites ([VoiceChannel.web]), only what is said for everyone goes under the space's own key;
+  /// [inside] is for the circle alone ([_inside]), under a key no page holds.
+  Uint8List? _seal(List<int> clear, {bool inside = false}) {
     // A blend's chat: under the blend's key alone (lib/circles/blend.dart); null until it is here.
     if (channel.blend) return blendKeys.seal(channel.seed, channel.key, 'space', clear);
     final circle = channel.circle, k = circleKeys;
+    if (circle != null && channel.web != null) {
+      if (!inside) return NetCrypto.seal(channel.key, clear);
+      return k == null ? NetCrypto.seal(_insideKey(circle), clear) : k.seal(circle, _insideKey(circle), 'space', clear);
+    }
     return circle == null || k == null ? NetCrypto.seal(channel.key, clear) : k.seal(circle, channel.key, 'space', clear);
+  }
+
+  // --- open to websites ([VoiceChannel.web]; Matt, 2026-12-12) --------------------------------------------------------
+  //
+  // A page with the SDK's chat holds the space's link: its seed, never the circle's, and no circle key. What people
+  // write there from the moment it was opened goes under the space's own key, as in a standalone space. All else is the
+  // circle's still, sealed so a page can't open it: what was written before, and who each member is (every member's
+  // device is in the room, whether they ever write there or not: names, pictures, statuses, games, typing).
+
+  /// The key [circle]'s own words go under in a space open to websites: from the circle's seed and the space's key
+  /// together, so a circle that has no key of its own yet isn't read by a page either.
+  Uint8List _insideKey(String circle) => _insideKeys['$circle|${channel.seed}'] ??= NetCrypto.hkdf(salt: NetCrypto.unhex(circle), ikm: channel.key, info: utf8.encode('ghost-circle web space v1|inside'));
+  final Map<String, Uint8List> _insideKeys = {};
+
+  /// Whether the packet [_open] last opened was the circle's own, in a space open to websites.
+  bool _wasInside = false;
+
+  /// Who has spoken here as one of the circle (a packet only a member could seal): they answer each other.
+  final Set<String> _insiders = {};
+
+  /// While a page's question is answered: what is said goes as it was asked, under the space's own key.
+  bool _answeringWeb = false;
+
+  /// What a space open to websites says to everyone.
+  static const _webWords = {'msg', 'edit', 'del', 'vote', 'react', 'roster', 'automod', 'amok', 'about', 'pin', 'kick', 'mute'};
+
+  bool _beforeWeb(Object? id) {
+    final since = channel.web;
+    if (since == null || id is! String) return false;
+    final at = (messages.where((m) => m.id == id).firstOrNull ?? _held[id]?.message)?.at;
+    return at != null && at < since;
+  }
+
+  /// Whether [what] is for the circle alone, in a space open to websites: all but what is written there since, and
+  /// what says how the space is run. A reply to something from before carries its words, so it stays inside as well.
+  bool _inside(Map<String, Object?> what) => !_answeringWeb && _circlesOwn(what);
+
+  bool _circlesOwn(Map<String, Object?> what) {
+    final since = channel.web;
+    if (since == null || channel.circle == null) return false;
+    if (!_webWords.contains(what['t'])) return true;
+    if (what['t'] == 'msg') {
+      final at = what['at'], reply = what['rp'];
+      return (at is int && at < since) || _beforeWeb(what['th']) || (reply is Map && _beforeWeb(reply['id']));
+    }
+    return _beforeWeb(what['id']);
+  }
+
+  /// Whether this device's person has written here since it was opened to websites: only then are they named to a page.
+  bool get _spokeOnWeb {
+    final since = channel.web;
+    return since != null && messages.any((m) => m.at >= since && samePerson(m.from, me));
+  }
+
+  /// Says who this is to the pages here, once their person has written: the name and username their messages carry.
+  void _hiWeb({String? to}) {
+    if (channel.web == null || !opened || !_spokeOnWeb) return;
+    _answeringWeb = true;
+    try {
+      _say({'t': 'hi', 'n': name, if (username != null) 'u': username, 'a': false}, to: to);
+    } finally {
+      _answeringWeb = false;
+    }
+  }
+
+  bool _mirroring = false;
+
+  /// What the circle says of this space, said in it as a standalone space says it, so a page holds to it too: whoever
+  /// the circle put out is banned here ([removed]), and its automod's [rules] are the space's. Done by a device whose
+  /// signature the space's roster takes (the owner's), and only where something changed.
+  Future<void> mirrorToWeb({required Set<String> removed, required AutomodRules rules}) async {
+    final s = signer;
+    if (channel.web == null || s == null || !canManage || !_in || _mirroring) return;
+    _mirroring = true;
+    try {
+      final st = store is HangoutVotesStore ? store as HangoutVotesStore : null;
+      final at = '${channel.chatRoom}:w';
+      var had = const <String>{};
+      try {
+        had = {for (final x in jsonDecode(st?.votesOf(at) ?? '[]') as List) '$x'};
+      } catch (_) {}
+      // Those banned for the circle's sake and since let back are let back here; a ban made here stays.
+      final want = {...roster.banned.difference(had.difference(removed)), ...removed.where((id) => !roster.isOwner(id))};
+      if (want.length != roster.banned.length || !want.containsAll(roster.banned)) {
+        if (!await _publish(roster.next(banned: want))) return;
+      }
+      st?.keepVotes(at, jsonEncode([...removed]));
+      if (jsonEncode((_automod?.rules ?? AutomodRules.defaults).toJson()) != jsonEncode(rules.toJson())) await _publishAutomod(rules);
+    } finally {
+      _mirroring = false;
+    }
   }
 
   /// The blend keys a blend's chat is sealed under (lib/circles/blend.dart): the app's own unless a test gives its own.
@@ -253,6 +351,7 @@ class HangoutRoom extends ChangeNotifier {
   /// lacks is kept, opened again when the key comes, and the key asked for (finding 4).
   Uint8List? _open(Uint8List bytes, String from, {bool reaction = false}) {
     _plain = false;
+    _wasInside = false;
     if (channel.blend) {
       final o = blendKeys.open(channel.seed, channel.key, 'space', bytes);
       if (o.stale) return null;
@@ -267,8 +366,25 @@ class HangoutRoom extends ChangeNotifier {
       return o.clear;
     }
     final circle = channel.circle, k = circleKeys;
+    final web = circle != null && channel.web != null;
+    if (web) {
+      final said = NetCrypto.open(channel.key, bytes);
+      if (said != null) return said;
+      final own = k == null ? NetCrypto.open(_insideKey(circle), bytes) : null;
+      if (own != null) {
+        _wasInside = true;
+        _insiders.add(from);
+        return own;
+      }
+    }
     if (circle == null || k == null) return NetCrypto.open(channel.key, bytes);
-    final o = k.open(circle, channel.key, 'space', bytes);
+    var o = k.open(circle, channel.key, 'space', bytes);
+    // The circle's own words there; what opened above is of a build from before spaces were opened to websites.
+    if (web && o.clear == null) o = k.open(circle, _insideKey(circle), 'space', bytes);
+    if (web && o.clear != null && !o.stale) {
+      _wasInside = true;
+      _insiders.add(from);
+    }
     // Under a key older than the circle's newest, past the moments after the change: it may be from someone put out,
     // who holds the seed and every key before (GMFB-26). What members said before is answered again under the newest
     // key when this device asks for what it missed.
@@ -369,7 +485,7 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// Whether what is said here waits for the circle's new key: the screen says so.
-  bool get waitingForKey => !outOfBlend && (_unsaid.isNotEmpty || (channel.blend ? !blendKeys.has(channel.seed) : (channel.circle != null && (circleKeys?.lacking(channel.circle!) ?? false))));
+  bool get waitingForKey => !outOfBlend && (_unsaid.isNotEmpty || (channel.blend ? !blendKeys.has(channel.seed) : (channel.circle != null && channel.web == null && (circleKeys?.lacking(channel.circle!) ?? false))));
 
   /// The circle's key came: what waited is said, and what couldn't be read is read.
   void _keyCame() {
@@ -708,6 +824,7 @@ class HangoutRoom extends ChangeNotifier {
     // To the newcomer alone where the relay can: said to the whole room by everyone in it, each coming in cost the
     // room's size squared in packets, which kept rooms to 64 (relay/lib/hub.dart maxRoom).
     _hi(to: id);
+    _hiWeb(to: id);
   }
 
   // --- chat --------------------------------------------------------------------------------------------------------
@@ -802,7 +919,16 @@ class HangoutRoom extends ChangeNotifier {
   /// Says [m], this device's own, to the room (kept by the hub for whoever is away), signed where this device can sign
   /// as itself (lib/voice/space_seals.dart): the seal goes with it, and is kept with this device's copy so that it can
   /// be handed on with the rest of the history.
-  void _sayMessage(HangoutMessage m) => _say({'t': 'msg', ...m.toJson()}, keep: true);
+  void _sayMessage(HangoutMessage m) {
+    _say({'t': 'msg', ...m.toJson()}, keep: true);
+    // The first since the space was opened to websites: its writer is named to the pages here ([_hiWeb]).
+    if (channel.web != null && !_namedOnWeb) {
+      _namedOnWeb = true;
+      _hiWeb();
+    }
+  }
+
+  bool _namedOnWeb = false;
 
   /// [m] as [change] makes it, where it is held, and saved.
   void _changeMessage(String id, HangoutMessage Function(HangoutMessage x) change) {
@@ -1124,7 +1250,7 @@ class HangoutRoom extends ChangeNotifier {
     if (outOfBlend) return;
     final r = route;
     if (opened && r is ReactionRoute && (r as ReactionRoute).takesReactions) {
-      final sealed = _seal(utf8.encode(jsonEncode(what)));
+      final sealed = _seal(utf8.encode(jsonEncode(what)), inside: _inside(what));
       if (sealed == null) return _wait(what, reaction: true);
       // Signed as it goes ([_sign]): what waited for the key waited as it was said.
       if (!signed && _toSign(what)) return _sign(what, reaction: true);
@@ -1995,6 +2121,12 @@ class HangoutRoom extends ChangeNotifier {
   Future<bool> setAutomod(AutomodRules rules) async {
     final s = signer;
     if (s == null || !canManage || circleAutomod != null) return false;
+    return _publishAutomod(rules);
+  }
+
+  Future<bool> _publishAutomod(AutomodRules rules) async {
+    final s = signer;
+    if (s == null) return false;
     final next = await SpaceAutomod.next(channel.chatRoom, rules, _automod ?? _automodGone, owner: roster.isOwner(me), now: DateTime.now().millisecondsSinceEpoch, by: me, publicKey: s.publicKey, sign: s.sign);
     if (next == null || !next.trustedFor(channel.chatRoom, roster)) return false;
     _takeAutomod(next);
@@ -2212,8 +2344,16 @@ class HangoutRoom extends ChangeNotifier {
   /// signed one is changed and signed here where this install may manage it (else by whoever may, as they see it).
   void updateChannel(VoiceChannel c) {
     if (c.seed != channel.seed) return;
-    final was = channel.kind;
+    final was = channel.kind, web = channel.web;
     channel = c;
+    // Opened to websites, or closed: who is here and what was missed are asked again under the key it goes by now.
+    if (c.web != web) {
+      _insiders.clear();
+      if (_in) {
+        _hi(ask: true);
+        _askSync();
+      }
+    }
     if (c.kind != was) {
       if (roster.version == 0 && roster.sig == null) {
         _take(Roster.first(c.owner, kind: c.kind));
@@ -2547,7 +2687,7 @@ class HangoutRoom extends ChangeNotifier {
       return;
     }
     try {
-      final sealed = _seal(utf8.encode(jsonEncode(what)));
+      final sealed = _seal(utf8.encode(jsonEncode(what)), inside: _inside(what));
       if (sealed == null) return _wait(what, keep: keep);
       // This device's own words signed as they go ([_sign]; Matt, 2026-12-11: "start on the per-message author
       // signatures"): what waited for the relay or the key waited as it was said, and is signed now.
@@ -2752,7 +2892,8 @@ class HangoutRoom extends ChangeNotifier {
   /// Whether this device is the one to answer [asker]: the lowest id of those here besides them.
   bool _answers(String asker) {
     // In a read-only space the relay passes what a reader asks to those who may post alone: one of them answers.
-    final ids = [me, ...present.keys.where((id) => id != asker && _posts(id))]..sort();
+    // One of the circle asking, in a space open to websites: one of the circle, who alone has all of it.
+    final ids = [me, ...present.keys.where((id) => id != asker && _posts(id) && (!_wasInside || _insiders.contains(id)))]..sort();
     return ids.first == me;
   }
 
@@ -2790,6 +2931,8 @@ class HangoutRoom extends ChangeNotifier {
       case 'hi':
         // Another device of this identity is this person, not someone else here (counted with "here" otherwise).
         if (from == me) return;
+        // What one of the circle says of themselves to pages is less than they told the circle ([_hiWeb]).
+        if (channel.web != null && !_wasInside && _insiders.contains(from)) return;
         present[from] = HangoutPerson(from,
             name: _shownName(from, bareName('${m['n'] ?? ''}')),
             username: m['u'] is String ? m['u'] as String : null,
@@ -2889,58 +3032,12 @@ class HangoutRoom extends ChangeNotifier {
       case 'dels':
         _heardDeletes(m['d']);
       case 'sync?':
-        if (_answers(from)) {
-          // What can be handed on: this device's own person's, as ever, and anyone else's that came signed whole (Matt,
-          // 2026-12-11: "start on the per-message author signatures"). Anyone else's unsigned would be passed over by
-          // whoever got it (and by 0.13.61, which takes only the answerer's own).
-          final missed = [for (final x in missedBy(messages, m)) if (samePerson(x.from, me)) (x.handable ? x : x.copyWith(unsealed: true)) else if (x.handable) x];
-          // In as many packets as it takes: one packet holds 60 KB, and a message with files carries their small
-          // pictures, so what was missed all in one could be too big to go at all.
-          // The newest it can keep, where it lacks more.
-          for (final lot in histLots(missed.length > answerMost ? missed.sublist(missed.length - answerMost) : missed)) {
-            _say({'t': 'hist', 'to': from, 'm': lot});
-          }
-          // Every vote in the polls it has, after them, with their seals beside them (`vs`): an older build has no case
-          // for `votes` and passes over it.
-          for (final lot in _lots(_votesOf(messages))) {
-            _say({'t': 'votes', 'to': from, 'v': lot, 'vs': _voteSealsOf(lot)});
-          }
-          // And the reactions on what it has, the same way (`rs`): an older build has no case for `reacts`.
-          final ids = {for (final x in messages) x.id};
-          for (final lot in _lots(reactions.toJson(ids, (person, seal) => samePerson(person, me) || seal != null))) {
-            _say({'t': 'reacts', 'to': from, 'r': lot, 'rs': reactions.sealsJson(lot)});
-          }
-          // And the signed deletions of what it says it holds, so that what was taken away while it was gone goes
-          // (an older build has no case for `dels`).
-          final have = m['have'];
-          if (have is List && _tombs.isNotEmpty) {
-            final marks = {for (final h in have) '$h'};
-            final dels = [for (final t in _tombs) if (t.seal case final seal? when marks.contains(syncMark(t.id))) {'id': t.id, 'by': t.by, 'sl': seal}];
-            for (var i = 0; i < dels.length; i += 200) {
-              _say({'t': 'dels', 'to': from, 'd': dels.sublist(i, math.min(i + 200, dels.length))});
-            }
-          }
-        }
-        // The roster comes from everyone who has a newer one, not the one answerer: it is small, and checked by its
-        // signature whoever sends it.
-        if (roster.sig != null && (m['v'] is! int || roster.version > (m['v'] as int))) _say({'t': 'roster', 'to': from, 'r': roster.toJson()});
-        // The description the same way, after the roster that trusts its writer. An older build's sync? has no `av`
-        // and gets it anyway; it has no case for `about` and passes over it (this switch has no default).
-        final a = _about;
-        if (a != null && (m['av'] is! int || a.version > (m['av'] as int))) _say({'t': 'about', 'to': from, 'a': a.toJson()});
-        // And the pin (GMFB-134): an older build has no case for `pin` and passes over it.
-        final p = _pin;
-        if (p != null && (m['pv'] is! int || p.version > (m['pv'] as int))) _say({'t': 'pin', 'to': from, 'p': p.toJson()});
-        // And the automod's: its rules where newer, and every approval held (each signed by its moderator, whoever passes
-        // it on), for the messages the relay hands a newcomer. An older build has no case for either and passes over them.
-        final am = _automod;
-        final ame = m['ame'] is int ? m['ame'] as int : 0, amv = m['amv'] is int ? m['amv'] as int : 0;
-        if (am != null && (am.epoch > ame || (am.epoch == ame && am.version > amv))) _say({'t': 'automod', 'to': from, 'a': am.toJson()});
-        if (_answers(from) && _approvals.isNotEmpty) {
-          final all = [for (final m in _approvals.values) for (final a in m.values) a.toJson()];
-          for (var i = 0; i < all.length; i += approvalsAtOnce) {
-            _say({'t': 'amoks', 'to': from, 'a': all.sublist(i, math.min(i + approvalsAtOnce, all.length))});
-          }
+        // A page asking, in a space open to websites: answered so it can read it, with nothing from before it was.
+        _answeringWeb = channel.web != null && channel.circle != null && !_wasInside;
+        try {
+          _answerSync(from, m);
+        } finally {
+          _answeringWeb = false;
         }
       case 'automod':
         _heardAutomod(m['a']);
@@ -2971,6 +3068,65 @@ class HangoutRoom extends ChangeNotifier {
         }
       case 'blend' || 'blend?' || 'blend-hi' || 'blend-bye':
         if (channel.blend) onBlend?.call(from, m);
+    }
+  }
+
+  /// Hands [from] what they lack of what is held here, by what they asked ('sync?').
+  void _answerSync(String from, Map<String, dynamic> m) {
+    final since = channel.web;
+    final told = _answeringWeb && since != null ? [for (final x in messages) if (x.at >= since && !_circlesOwn({'t': 'msg', ...x.toJson()})) x] : messages;
+    if (_answers(from)) {
+      // What can be handed on: this device's own person's, as ever, and anyone else's that came signed whole (Matt,
+      // 2026-12-11: "start on the per-message author signatures"). Anyone else's unsigned would be passed over by
+      // whoever got it (and by 0.13.61, which takes only the answerer's own).
+      final missed = [for (final x in missedBy(told, m)) if (samePerson(x.from, me)) (x.handable ? x : x.copyWith(unsealed: true)) else if (x.handable) x];
+      // In as many packets as it takes: one packet holds 60 KB, and a message with files carries their small
+      // pictures, so what was missed all in one could be too big to go at all.
+      // The newest it can keep, where it lacks more.
+      for (final lot in histLots(missed.length > answerMost ? missed.sublist(missed.length - answerMost) : missed)) {
+        _say({'t': 'hist', 'to': from, 'm': lot});
+      }
+      // Every vote in the polls it has, after them, with their seals beside them (`vs`): an older build has no case
+      // for `votes` and passes over it.
+      for (final lot in _lots(_votesOf(told))) {
+        _say({'t': 'votes', 'to': from, 'v': lot, 'vs': _voteSealsOf(lot)});
+      }
+      // And the reactions on what it has, the same way (`rs`): an older build has no case for `reacts`.
+      final ids = {for (final x in told) x.id};
+      for (final lot in _lots(reactions.toJson(ids, (person, seal) => samePerson(person, me) || seal != null))) {
+        _say({'t': 'reacts', 'to': from, 'r': lot, 'rs': reactions.sealsJson(lot)});
+      }
+      // And the signed deletions of what it says it holds, so that what was taken away while it was gone goes
+      // (an older build has no case for `dels`).
+      final have = m['have'];
+      if (have is List && _tombs.isNotEmpty) {
+        final marks = {for (final h in have) '$h'};
+        final dels = [for (final t in _tombs) if (t.seal case final seal? when marks.contains(syncMark(t.id))) {'id': t.id, 'by': t.by, 'sl': seal}];
+        for (var i = 0; i < dels.length; i += 200) {
+          _say({'t': 'dels', 'to': from, 'd': dels.sublist(i, math.min(i + 200, dels.length))});
+        }
+      }
+    }
+    // The roster comes from everyone who has a newer one, not the one answerer: it is small, and checked by its
+    // signature whoever sends it.
+    if (roster.sig != null && (m['v'] is! int || roster.version > (m['v'] as int))) _say({'t': 'roster', 'to': from, 'r': roster.toJson()});
+    // The description the same way, after the roster that trusts its writer. An older build's sync? has no `av`
+    // and gets it anyway; it has no case for `about` and passes over it (this switch has no default).
+    final a = _about;
+    if (a != null && (m['av'] is! int || a.version > (m['av'] as int))) _say({'t': 'about', 'to': from, 'a': a.toJson()});
+    // And the pin (GMFB-134): an older build has no case for `pin` and passes over it.
+    final p = _pin;
+    if (p != null && (m['pv'] is! int || p.version > (m['pv'] as int))) _say({'t': 'pin', 'to': from, 'p': p.toJson()});
+    // And the automod's: its rules where newer, and every approval held (each signed by its moderator, whoever passes
+    // it on), for the messages the relay hands a newcomer. An older build has no case for either and passes over them.
+    final am = _automod;
+    final ame = m['ame'] is int ? m['ame'] as int : 0, amv = m['amv'] is int ? m['amv'] as int : 0;
+    if (am != null && (am.epoch > ame || (am.epoch == ame && am.version > amv))) _say({'t': 'automod', 'to': from, 'a': am.toJson()});
+    if (_answers(from) && _approvals.isNotEmpty) {
+      final all = [for (final m in _approvals.values) for (final a in m.values) a.toJson()];
+      for (var i = 0; i < all.length; i += approvalsAtOnce) {
+        _say({'t': 'amoks', 'to': from, 'a': all.sublist(i, math.min(i + approvalsAtOnce, all.length))});
+      }
     }
   }
 

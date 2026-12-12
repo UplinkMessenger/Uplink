@@ -253,6 +253,18 @@ class CircleSpace {
   /// A build from before passes over the key, and lets anyone in.
   bool get adminsOnly => extra['adm'] == true && kind.hasVoice;
 
+  /// When this space was opened to websites (`extra['web']`, ms; Matt, 2026-12-12: "a real space linked to the alpha
+  /// testers circle through the SDK ... users should be able to pick a username and chat from the website"); null where
+  /// it isn't. What is said in its chat from then on can be read and answered by anyone holding its link, on a page
+  /// with the SDK's chat (lib/voice/hangout.dart); nothing from before is. Never a Files or read-only space, nor a blend.
+  int? get webSince {
+    final at = extra['web'];
+    return at is int && at > 0 && webMay ? at : null;
+  }
+
+  /// Whether this space is of a kind that may be opened to websites.
+  bool get webMay => kind != SpaceKind.files && kindWire == null && extra['rdo'] != true && blendHost == null && blendGuest == null;
+
   /// The keys this build reads; whatever else a space carries is kept in [extra].
   static const _known = {'s', 'n', 'k', 'o', 'g'};
 
@@ -984,7 +996,7 @@ class Circle {
     final blend = guest != null || space.blendHost != null;
     // An admins-only space's call is bound to the owner's key, for the relay to keep all but the admins out of it.
     final only = space.adminsOnly && !blend && RegExp(r'^0[23][0-9a-f]{64}$').hasMatch(manifest.owner);
-    return VoiceChannel(seed: space.seed, name: space.name, kind: space.kind, owner: guest?.hostOwner ?? owner, circle: seed, blend: blend, adminsOnlyBy: only ? manifest.owner : null);
+    return VoiceChannel(seed: space.seed, name: space.name, kind: space.kind, owner: guest?.hostOwner ?? owner, circle: seed, blend: blend, adminsOnlyBy: only ? manifest.owner : null, web: space.webSince);
   }
 
   /// Every space of the circle, as spaces.

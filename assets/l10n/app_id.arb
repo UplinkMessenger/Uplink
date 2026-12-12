@@ -3344,5 +3344,11 @@
   "w0306e62c": "Jika tidak ada yang menolak, proses masuk ini diizinkan pada {day}.",
   "w5a0c8be1": "Tidak ada perangkat yang masuk ke akun ini untuk menyetujui perangkat ini. Sandi Anda akan masuk di sini setelah {day}, kecuali salah satu perangkat Anda menolak lebih dulu. Atau masuk sekarang dengan kata pemulihan Anda.",
   "w63890d31": "Tampilkan di folder",
-  "w6917f15b": "File {ending} dapat menjalankan program, jadi tidak dibuka dari sini. Buka sendiri hanya jika kamu memercayai pengirimnya."
+  "w6917f15b": "File {ending} dapat menjalankan program, jadi tidak dibuka dari sini. Buka sendiri hanya jika kamu memercayai pengirimnya.",
+  "w3013116a": "Situs web",
+  "wd4666d84": "Terbuka untuk situs web",
+  "wd932754f": "Siapa pun di web bisa membaca dan menulis di sini",
+  "wbbc64693": "Siapa pun di web bisa membaca ini",
+  "w1fde9678": "Salin tautan untuk situs web",
+  "w4f7cb592": "Siapa pun yang punya tautannya bisa membaca yang ditulis di sini sejak Anda menyalakannya, dan membalas, tanpa berada di lingkaran. Yang dikatakan sebelumnya tetap di lingkaran."
 }
