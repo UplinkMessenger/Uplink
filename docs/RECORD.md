@@ -3260,9 +3260,10 @@ pins are committed: each is taken from the backend as a copy takes it, held to i
 The Mac's eleven files (ten for Apple silicon, Google Messages' for Intel too) and Windows' six (Google Messages,
 Messenger, Instagram, Discord, X, Slack) were published and pinned on 2026-12-11 (Matt: "merge it into main and publish
 the helpers", then "Yes, Windows next"). Windows' came from a check build on a branch of glyph, `helpers-windows`
-(run 48902983895, the bridges at 672537d), and its check ran there too (run 48905469651): glyph's main still needs
-both workflow changes ported with the next release (`messaging-windows.yml`'s "Set the fetched helpers aside" step,
-and `messaging-helpers-check.yml`), and until it has the first, a Windows installer carries its helpers as before.
+(run 48902983895, the bridges at 672537d), and its check ran there too (run 48905469651). Both workflow changes are
+on glyph's main since the same day (167ad03, workflows only: `messaging-windows.yml`'s "Set the fetched helpers aside"
+step, and `messaging-helpers-check.yml`; Matt, asked whether to put them there: "Yes, port it"), so the next Windows
+installer leaves the six out.
 Linux has none: its releases never carried helpers, and none has been run on Linux.
 The phone keeps its helpers in the APK (Android runs no program from an app's own
 folder), and the store builds have none. Telegram and Signal are plugins like the rest since the same day (Matt: "I'd
