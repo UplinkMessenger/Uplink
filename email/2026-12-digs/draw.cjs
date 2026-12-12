@@ -1,0 +1,113 @@
+// Forty picture-only posts for X in big bold type, each with Uplink's address (Matt, 2026-12-12: "make it big bold text
+// ... take a dig", "leave discords name out but say enough that people will know what we're talking about", "draw 40
+// images instead"). 1600×900, X's 16:9. What each leans on is in facts.md: nobody is named, and nobody is said to sell
+// data. From the repository's top (ONLY=2,11 draws those alone):
+//
+//   PW=<a node_modules folder>/playwright node email/2026-12-digs/draw.cjs
+//
+const fs = require('fs'), path = require('path');
+const { chromium } = require(process.env.PW || 'playwright');
+const ROOT = path.resolve(__dirname, '../..'), f = (p) => `file://${ROOT}/${p}`;
+const kit = ['lucide.g.dart', 'lucide_more.dart'].map((p) => fs.readFileSync(`${ROOT}/packages/uplink_icons/lib/${p}`, 'utf8')).join('\n');
+const ic = (name, size, style = '') => {
+  const m = kit.match(new RegExp(`LucideIcon\\.phosphor\\('${name}',\\s*'([^']*)',\\s*'([^']*)'\\)`));
+  if (!m) throw new Error('no icon ' + name);
+  return `<svg viewBox="0 0 256 256" width="${size}" height="${size}" style="display:block;${style}" fill="currentColor"><path d="${m[1]}" opacity=".2"/><path d="${m[2]}"/></svg>`;
+};
+let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const cipher = (n) => Array.from({ length: n }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz0123456789+/='[Math.floor(rnd() * 61)]).join('');
+
+// Grounds: [ground, ink, accent].
+const K = ['#08080b', '#fff', '#d2ff4d'], Y = ['#ffd91a', '#0b0b0b', '#e5172d'], R = ['#f0263c', '#fff', '#0b0b0b'], W = ['#f5f3ec', '#0b0b0b', '#2b3bff'],
+  P = ['#4b1fe0', '#fff', '#ffe14a'], G = ['#12e07a', '#06140c', '#fff'], O = ['#ff5b1f', '#0b0b0b', '#fff'], B = ['#1735ff', '#fff', '#7dffcf'],
+  H = ['#ff6fc0', '#1a0612', '#fff'], N = ['#06121f', '#fff', '#5cc8ff'];
+// t: the line, *starred* words in the accent. box: where it goes [left, top, width, height]. x: anything drawn with it.
+const at = (l, t, html, style = '') => `<div class="a" style="left:${l}px;top:${t}px;${style}">${html}</div>`;
+const FULL = [80, 55, 1420, 685], LEFT = [80, 70, 900, 660];
+const id = (inner, turn, l = 1010, t = 190) => at(l, t, `<div class="id"><header>IDENTITY CARD</header><div class="idf">${inner}</div><div class="idl"><i></i><i></i><i style="width:60%"></i><i style="width:80%"></i></div></div>`, `transform:rotate(${turn}deg)`);
+const bubble = (text, me, size = 62) => `<div class="b ${me ? 'me' : ''}" style="font-size:${size}px">${text}</div>`;
+
+const ALL = [
+  ['never-asked', K, 'We can’t|leak your ID.|*We never|asked for it.*', FULL],
+  ['70000', R, '70,000|*ID photos.*', [80, 60, 1440, 520], at(84, 596, 'One chat app. Not ours.', 'font-size:60px;font-weight:800;letter-spacing:-.02em') + at(84, 680, 'The number it said may have been exposed in 2025. We have zero, because we never ask.', 'font-size:29px;font-weight:600')],
+  ['passport', Y, 'Your group chat|doesn’t need|*your passport.*', FULL],
+  ['other-one', P, 'You know|the app.|*We’re the|other one.*', FULL],
+  ['if-we-tried', B, 'We couldn’t read|your chats|*if we tried.*', FULL],
+  ['what-we-see', W, '', FULL, at(84, 80, 'Your group chat, as we see it:', 'font-size:54px;font-weight:800;letter-spacing:-.02em') + at(84, 200, `<div class="red">lol <s>xxxxxxxx</s> did</div><div class="red"><s>xxxxx</s> see <s>xxxxxxx</s></div><div class="red"><s>xxxxxxxxxxxxxxx</s></div>`) + at(84, 690, '(We can’t even see the lol.)', 'font-size:40px;font-weight:700;color:#2b3bff')],
+  ['face-scan', H, 'No face scan.|*Just chat.*', [80, 70, 1440, 660]],
+  ['things-weve-read', Y, '', FULL, at(84, 66, 'Things we’ve read<br>in your chats:', 'font:italic 900 124px/.95 Saira') + at(90, 350, '<div class="ln">1.</div><div class="ln">2.</div><div class="ln">3.</div>', 'width:1400px')],
+  ['leak-this', K, '*Leak this.*', [80, 180, 1440, 420], '', () => `<div class="ci">${cipher(2600)}</div>`],
+  ['read-our-code', W, 'Read their|privacy policy.|*Then read our code.*', FULL],
+  ['their-words', N, '“…collect and store|the messages|you send…”', [80, 50, 1440, 460], at(84, 540, 'A real line from another chat app’s privacy policy.', 'font-size:38px;font-weight:600;opacity:.75') + at(84, 608, 'Ours go through scrambled. We can’t read a word.', 'font-size:50px;font-weight:800;color:#5cc8ff;letter-spacing:-.02em')],
+  ['not-you', H, 'It’s not you.|*It’s your|chat app.*', FULL],
+  ['move-it', G, 'Move the|*group chat.*', FULL],
+  ['lurker', K, 'Your group chat|has a lurker.|*It’s the app.*', FULL],
+  ['nah', O, '“ID, please.”|*Nah.*', FULL],
+  ['the-email', W, '', FULL, at(150, 80, `<div class="mail"><header><b>Your chat app</b><span>3:12 AM</span></header><h2>We’re sorry. It’s about the photo<br>of your ID.</h2><p>We take your privacy very seriously…</p></div>`, 'transform:rotate(-2deg)') + at(84, 560, 'An email we’ll never<br>have to send.', 'font:italic 900 92px/.95 Saira;color:#2b3bff')],
+  ['product', Y, 'If it’s free,|you’re the product.|*Unless the|code’s public.*', FULL],
+  ['in-peace', P, 'Talk shit|*in peace.*', FULL],
+  ['cant-see', K, 'We can’t|*see shit.*', LEFT, at(1010, 150, ic('eye-off', 500), 'color:#d2ff4d;transform:rotate(-8deg)')],
+  ['snitches', R, 'Snitches|get stitches.|*We get|gibberish.*', FULL],
+  ['paperwork', B, 'All the|voice chat.|*None of the|paperwork.*', FULL],
+  ['show-nothing', G, 'Keep it in|your wallet.', LEFT, id('<span style="font:900 150px/1 Saira">:)</span>', 8)],
+  ['stays', N, 'What happens in|the group chat|*stays in|the group chat.*', FULL],
+  ['selfie', O, 'Send selfies|to your friends.|*Not to|your chat app.*', FULL],
+  ['gamertag', K, 'Gamertag:|yes.|*Government|name: no.*', FULL],
+  ['sign-up', W, '', FULL, at(84, 76, 'Our whole sign-up form:', 'font:italic 900 104px/1 Saira') + at(84, 240, '<div class="fm off">Passport</div><div class="fm off">Selfie</div><div class="fm off">Phone number</div><div class="fm on">Pick a name</div>')],
+  ['just-kidding', P, 'Trust us.|*Just kidding.*|Check the code.', FULL],
+  ['license', Y, 'We don’t want your|*driver’s license.*|You look great|in it though.', FULL],
+  ['the-talk', K, '', FULL, at(80, 70, bubble('we need to talk', 1) + bubble('is it the ID thing') + bubble('it’s the ID thing', 1) + bubble('ok where are we going'), 'width:1440px;display:flex;flex-direction:column;gap:22px')],
+  ['poll', B, '', FULL, at(84, 76, 'Should a chat app<br>have your passport?', 'font:italic 900 124px/.95 Saira') + at(84, 370, '<div class="pl" style="--w:100%"><b>No</b></div><div class="pl" style="--w:100%"><b>Also no</b></div>', 'width:1432px')],
+  ['your-mom', H, 'Your mom doesn’t|read your DMs.|*Neither do we.*', FULL],
+  ['leave', N, '', FULL, at(250, 110, '<div class="dg"><h2>Leave the app that<br>wants your ID?</h2><p>Your friends can come too.</p><div><span>Leave</span><span class="go">Leave, but faster</span></div></div>')],
+  ['cant-leak', G, 'Can’t leak|*what we|can’t read.*', FULL],
+  ['search', W, '*We’ll wait.*', [80, 420, 1440, 310], at(84, 90, 'Go ahead, look it up:', 'font-size:58px;font-weight:800;letter-spacing:-.02em') + at(84, 210, `<div class="sr">${ic('search', 64)}<span>my chat app data breach</span><i></i></div>`)],
+  ['actual-server', O, 'Your own server.|*Like, an|actual one.*', FULL],
+  ['receipt', R, 'What we|charge *for|privacy.*', [80, 70, 800, 660], at(990, 50, '<div class="rc"><h3>UPLINK</h3><p><span>1 group chat</span><b>0.00</b></p><p><span>1 voice room</span><b>0.00</b></p><p><span>Your passport</span><b>NO</b></p><p><span>Your face</span><b>NO</b></p><p class="tt"><span>TOTAL</span><b>FREE</b></p><em>KEEP YOUR ID</em></div>', 'transform:rotate(4deg)')],
+  ['who-can-read', P, 'Who can read it:|you, your friends.|*End of list.*', FULL],
+  ['friends-dont', Y, 'Friends don’t|let friends upload|*their passport.*', FULL],
+  ['memory', K, 'The only thing|we leak|*is memory.*', FULL],
+  ['shitposting', B, 'Come for|the privacy.|*Stay for the|shitposting.*', FULL],
+];
+const card = ([, [bg, fg, ac], t, [l, tp, w, h], extra = '', under], i) => {
+  // Stars may run over a line's end: each line closes and opens its own.
+  let on = false;
+  const lines = t && t.split('|').map((line) => { let o = on ? '<em>' : ''; for (const c of line) { if (c === '*') { o += on ? '</em>' : '<em>'; on = !on; } else o += c; } return `<div>${o}${on ? '</em>' : ''}</div>`; }).join('');
+  return `<div class="card" id="c${i}" style="--bg:${bg};--fg:${fg};--ac:${ac}">${under ? under() : ''}${t ? `<div class="h" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px"><div class="f">${lines}</div></div>` : ''}${extra}
+  <footer><img src="${f('site/art/uplink-logo.webp')}" style="${fg === '#fff' ? '' : 'filter:invert(1)'}"><span>Private group chat and voice</span><b>uplinkmessenger.com</b></footer></div>`;
+};
+const html = `<!doctype html><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,900;1,900&family=JetBrains+Mono:wght@500;800&display=swap" rel="stylesheet"><style>
+@font-face { font-family: Inter; src: url(${f('site/fonts/InterVariable-latin.ttf')}); font-weight: 100 900; }
+* { box-sizing: border-box; margin: 0; } body { width: 1600px; background: #000; font-family: Inter; -webkit-font-smoothing: antialiased; }
+.card { position: relative; width: 1600px; height: 900px; overflow: hidden; background: var(--bg); color: var(--fg); }
+.h { position: absolute; display: flex; align-items: center; } .f { font: italic 900 60px/.92 Saira; letter-spacing: -.015em; text-transform: uppercase; white-space: nowrap; width: max-content; }
+em { font-style: inherit; color: var(--ac); } .a { position: absolute; }
+footer { position: absolute; left: 80px; right: 80px; bottom: 44px; display: flex; align-items: center; gap: 26px; font-size: 30px; font-weight: 600; } footer img { height: 78px; } footer b { margin-left: auto; font-size: 40px; font-weight: 800; letter-spacing: -.02em; }
+.red { font: italic 900 130px/1.14 Saira; text-transform: uppercase; white-space: nowrap; } .red s { background: #0b0b0b; color: transparent; text-decoration: none; border-radius: 6px; line-height: .8; display: inline-block; height: .8em; vertical-align: -.02em; }
+.ln { font: italic 900 92px/1 Saira; border-bottom: 7px solid #0b0b0b; padding: 6px 0 4px; margin-bottom: 18px; }
+.ci { position: absolute; inset: -20px; font: 500 34px/1.3 'JetBrains Mono'; color: rgba(210,255,77,.2); word-break: break-all; -webkit-mask: linear-gradient(#000 70%, transparent 84%); }
+.id { width: 500px; height: 330px; border-radius: 28px; background: #fff; color: #0b0b0b; padding: 26px; box-shadow: 0 30px 60px rgba(0,0,0,.3); position: relative; } .id header { font-weight: 800; font-size: 26px; letter-spacing: .08em; } .idf { position: absolute; left: 26px; top: 80px; width: 180px; height: 216px; border-radius: 14px; background: #ffd91a; display: grid; place-items: center; } .idl { position: absolute; left: 234px; top: 88px; right: 26px; } .idl i { display: block; height: 34px; border-radius: 6px; background: #0b0b0b; margin-bottom: 20px; }
+.mail { width: 1280px; background: #fff; border-radius: 26px; padding: 40px 48px; box-shadow: 0 30px 70px rgba(0,0,0,.2); } .mail header { display: flex; justify-content: space-between; font-size: 32px; color: #666; } .mail header b { color: #0b0b0b; } .mail h2 { font-size: 68px; line-height: 1.08; letter-spacing: -.03em; margin: 22px 0; } .mail p { font-size: 34px; color: #666; }
+.fm { width: 1000px; font-size: 54px; font-weight: 800; padding: 15px 34px; border-radius: 18px; border: 5px solid #0b0b0b; margin-bottom: 16px; } .fm.off { opacity: .32; text-decoration: line-through; text-decoration-thickness: 7px; } .fm.on { background: #2b3bff; border-color: #2b3bff; color: #fff; }
+.b { align-self: flex-start; background: #26262c; padding: 24px 44px; border-radius: 52px 52px 52px 14px; font-weight: 700; letter-spacing: -.02em; } .b.me { align-self: flex-end; background: #d2ff4d; color: #0b0b0b; border-radius: 52px 52px 14px 52px; }
+.pl { position: relative; border-radius: 26px; background: #7dffcf; color: #06121f; font-size: 76px; padding: 26px 44px; margin-bottom: 24px; font-weight: 900; } .pl::after { content: "100%"; position: absolute; right: 44px; }
+.dg { width: 1100px; background: #15263a; border-radius: 36px; padding: 60px 64px; box-shadow: 0 40px 90px rgba(0,0,0,.6); } .dg h2 { font-size: 92px; line-height: 1.02; letter-spacing: -.035em; } .dg p { font-size: 40px; opacity: .7; margin: 28px 0 46px; } .dg div { display: flex; gap: 24px; } .dg span { font-size: 46px; font-weight: 800; padding: 26px 48px; border-radius: 20px; background: #2a4059; } .dg .go { background: #f0263c; }
+.sr { width: 1432px; display: flex; align-items: center; gap: 30px; background: #fff; border: 6px solid #0b0b0b; border-radius: 80px; padding: 34px 48px; font-size: 72px; font-weight: 600; letter-spacing: -.03em; } .sr i { width: 6px; height: 78px; background: #2b3bff; margin-left: -18px; }
+.rc { width: 470px; background: #fff; color: #0b0b0b; padding: 40px 38px 46px; font: 800 33px/1.3 'JetBrains Mono'; box-shadow: 0 30px 60px rgba(0,0,0,.35); } .rc h3 { text-align: center; font: italic 900 64px/1 Saira; border-bottom: 5px dashed #0b0b0b; padding-bottom: 22px; margin-bottom: 24px; } .rc p { display: flex; justify-content: space-between; padding: 8px 0; } .rc .tt { border-top: 5px dashed #0b0b0b; margin-top: 16px; padding-top: 22px; font-size: 46px; } .rc em { display: block; text-align: center; margin-top: 22px; font-style: normal; color: #0b0b0b; font-size: 28px; }
+</style>${ALL.map(card).join('')}`;
+(async () => {
+  const only = process.env.ONLY?.split(',').map(Number);
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1.5 });
+  const tmp = path.join(__dirname, '.draw.html');
+  fs.writeFileSync(tmp, html);
+  await page.goto('file://' + tmp);
+  await page.evaluate(() => document.fonts.ready);
+  // Each line of text as big as its box lets it be.
+  await page.evaluate(() => { for (const h of document.querySelectorAll('.h')) { const t = h.firstElementChild, s = Math.min(h.clientWidth / t.offsetWidth, h.clientHeight / t.offsetHeight) * 60; t.style.fontSize = Math.floor(s) + 'px'; } });
+  await page.waitForTimeout(300);
+  for (let i = 0; i < ALL.length; i++) if (!only || only.includes(i + 1)) await page.locator('#c' + i).screenshot({ path: path.join(__dirname, `${String(i + 1).padStart(2, '0')}-${ALL[i][0]}.png`) });
+  fs.unlinkSync(tmp);
+  await browser.close();
+  console.log(ALL.length);
+})();
