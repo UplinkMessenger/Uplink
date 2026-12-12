@@ -3,8 +3,8 @@
 //
 //     dart run tool/ci/live_e2e.dart --out <folder> [--dry] [-- test/live/relays_live_test.dart …]
 //
-// UPLINK_LIVE_RELAYS=sea,ewr holds the tests that walk every relay to those. --dry asks nothing of any relay and runs
-// the suite without UPLINK_LIVE, so each test is skipped: for trying the workflow itself.
+// UPLINK_LIVE_RELAYS=sea,ewr holds the tests that walk every relay to those. --dry asks nothing of any relay: one
+// file ([dryPath]) is run without UPLINK_LIVE, so its tests are skipped. It is for trying the workflow itself.
 //
 // 1. Before anything is asked of the relays, it looks at where it stands: whether the runner has a network, its clock,
 //    UDP, every relay's /mesh, and Monad's server. With no network, or with uplink-main out of reach, the suite is not
@@ -30,6 +30,10 @@ import 'dart:typed_data';
 
 /// What the live suite is (tool/test_status.dart's e2ePaths).
 const suitePaths = ['test/live', 'test/live_relays_test.dart'];
+
+/// What a dry run runs: a file whose set-up opens no connection. A set-up runs even where every test after it is
+/// skipped, and those of files_live_test.dart and others sign in to a relay.
+const dryPath = 'test/live/relays_live_test.dart';
 
 /// How long the suite may take: 14 minutes on the Mac it was written on, and one retry of what failed. Past it the run
 /// is stopped, and what had not run says so.
@@ -570,7 +574,7 @@ Future<void> main(List<String> argv) async {
   if (relays.length < 2) throw StateError('no relays read from lib/net/official_relays.dart');
   // The relays the suite walks, where only some were asked for; uplink-main is in every test's way.
   final only = (Platform.environment['UPLINK_LIVE_RELAYS'] ?? '').split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toSet();
-  final files = filesIn(root, asked.isEmpty ? suitePaths : asked);
+  final files = filesIn(root, dry ? const [dryPath] : (asked.isEmpty ? suitePaths : asked));
   final t0 = DateTime.now();
 
   final before = dry ? const Seen() : await look(relays, relays.keys);

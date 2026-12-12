@@ -20,7 +20,7 @@
 #     [-f relays=sea,ewr]. A run of a part of the suite publishes nothing.
 #   - A push to a branch named ci-e2e-* (a trial of this file, or of code not out yet), at once. Lines in its commit's
 #     message say what runs, the whole suite unsaid: "Files: test/live/relays_live_test.dart", "Relays: sea,ewr",
-#     "Dry: yes" (every step, but the tests are skipped and no relay is asked anything).
+#     "Dry: yes" (every step, but with one file whose tests are skipped, and no relay asked anything).
 #
 # NEVER TWICE AT ONCE. The suite's job is one at a time over every branch (concurrency); another waits for it.
 #
