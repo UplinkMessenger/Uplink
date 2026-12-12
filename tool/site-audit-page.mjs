@@ -49,7 +49,7 @@ const STEPS = [
     'Stardust, paid circles and usernames, with the safety delays closed up. The fixed contracts are in the source and were tried as a test set nobody uses. The testnet contracts people use today stay as they are, and nothing of real value rides on them. The fixes reach people when Uplink goes to the main network.',
     ['In the source', 'For mainnet']],
   ['12 Dec', 'live', 'All 20 relays run the fixes',
-    'All twenty medium findings are fixed, most of them ways a stranger could crowd other people out. The update went to one relay, then the main one, then the rest, and the live checks pass on every one.',
+    'They carry fixes for all twenty medium findings, most of them ways a stranger could crowd other people out. The update went to one relay, then the main one, then the rest, and the live checks pass on every one.',
     ['Live']],
   [RELEASED, 'live', 'Uplink 0.13.62 is out',
     'The release that carries the encryption, core and bridge fixes to your device. Update to get them; a conversation is protected by the new keys once both people have.',
@@ -57,18 +57,21 @@ const STEPS = [
   [DEPLOYED, 'live', 'The fixed web chat and Uplink Admin 0.1.1 are live',
     'The web chat is built from the audited developer kit, so what people post through it is signed. Uplink Admin is built from Uplink 0.13.62&rsquo;s own code, and signs its automod rules and approvals in the same new form the web chat checks.',
     ['Live']],
+  ['12 Dec', 'now', 'Every fix is checked a second time',
+    'Each part is read again by a different AI reviewer from the one who fixed it, who tries to break the fixes. It has found some fixes that need more work and some new problems, high-risk ones among them. Those are being fixed now. We give the details and the new count once the fixes have reached everyone.',
+    ['Under way']],
   ['After', 'next', 'Device approval, and the kit&rsquo;s packages',
     'A new sign-in by password will need a yes from a device you already use (extension 0.2.7). The developer kit&rsquo;s fixed packages are not published yet, and have no date.',
     ['Not started']],
-  ['Then', 'next', 'Audit again, and publish the reports',
-    'Everything that was fixed is audited a second time. The full technical reports go public once the fixes have reached everyone. An outside audit by people is still planned.',
+  ['Then', 'next', 'Publish the reports',
+    'The full technical reports go public once the fixes have reached everyone. An outside audit by people is still planned.',
     ['Not started']],
 ];
 
 // Each part: name, where its fixes are, one line on what the audit found, then what was fixed (name, the change).
 const PARTS = [
   ['Encryption', 'Live: 0.13.62', '3 medium, 8 low. Nobody could read your messages.', [
-    ['Your own message could come back as your friend&rsquo;s', 'Each direction of a conversation has its own key.'],
+    ['Your own message could come back as your friend&rsquo;s', 'Fixed in part: each direction of a conversation has its own key. The rest comes in an app update.'],
     ['An old message could be delivered twice', 'The app remembers what it received for 40 days and refuses repeats.'],
     ['Recovery words sit inside your password-protected backup', 'Left as designed. The password lock has a higher floor; use a long password.'],
     ['Eight smaller things', 'Stricter reading of keys and signatures, a harder post-quantum key, automatic tests on every change.'],
@@ -92,7 +95,7 @@ const PARTS = [
   ]],
   ['Bridges', 'Live: 0.13.62', '5 medium, 11 low.', [
     ['A link in an X message was fetched with your sign-in', 'Your sign-in goes only to X&rsquo;s own addresses.'],
-    ['Sign-ins stayed on the relay after signing out', 'Signing out removes that network&rsquo;s sign-in from the sealed copy.'],
+    ['Sign-ins stayed on the relay after signing out', 'Fixed in part: signing out removes that network&rsquo;s sign-in from the sealed copy. Some cases are still being closed.'],
     ['The app could be pointed at the wrong helper', 'One place only, and each helper must match its fingerprint.'],
     ['Sign-ins were stored as plain files', 'Sealed with a key in your system&rsquo;s keychain.'],
     ['Helpers built with an out-of-date toolchain', 'Rebuilt on the current one; the scan comes back clean.'],
@@ -101,8 +104,8 @@ const PARTS = [
   ['Developer kit', 'Web chat live', '1 high, 7 medium, 12 low.', [
     ['Anyone in a space could post as anyone else', 'Every message, edit, delete and kick is signed and checked.'],
     ['The relay was trusted for who wrote each message', 'Partly fixed: a signed message can&rsquo;t be changed. Unsigned ones are refused once the app signs too.'],
-    ['An admin could freeze a space&rsquo;s member list or its moderation rules', 'The owner&rsquo;s version always wins.'],
-    ['An admin&rsquo;s permission worked in the owner&rsquo;s other spaces', 'Each permission names its space.'],
+    ['An admin could freeze a space&rsquo;s member list or its moderation rules', 'Fixed in part: an admin can no longer lock the owner out for good. More is being done.'],
+    ['An admin&rsquo;s permission worked in the owner&rsquo;s other spaces', 'Fixed in part: in spaces made with the kit, each permission names its space.'],
     ['A moderator&rsquo;s approval could be reused for other words', 'An approval covers the words themselves.'],
     ['Twelve smaller things', 'Length limits, links that can&rsquo;t hide where they go, an embed pinned to a fingerprinted file.'],
     ['Where it is', 'The web chat on the site is built from the fixed kit. Its packages for developers are not published yet.'],
@@ -121,6 +124,7 @@ const PARTS = [
 ];
 
 const OPEN = [
+  ['The second check is not finished.', 'Some fixes need more work and new problems are being fixed, so more updates are coming. Keep Uplink up to date.'],
   ['Your password guards your backup.', 'Your recovery words are inside it, by design. Use a long one.'],
   ['Spaces are not fully signed yet.', 'The app has to sign its own messages before the protection is complete.'],
   ['The developer kit&rsquo;s fixed packages are not published yet.', 'The web chat on the site already uses the fixed kit.'],
@@ -226,8 +230,8 @@ const main = `<main>
     </div>
     <ul class="au-short">
       <li><svg class="u-i"><use href="#i-check"/></svg><span><b>Nobody could read your messages.</b> No audit found a way for a relay or a stranger to read a message, a file or a backup.</span></li>
-      <li><svg class="u-i"><use href="#i-check"/></svg><span><b>The high-risk finding and 40 of the 43 medium ones are fixed.</b> Two are partly fixed and one is left as designed.</span></li>
-      <li><svg class="u-i"><use href="#i-check"/></svg><span><b>The fixes are out.</b> The relays run them, and the app&rsquo;s are in version 0.13.62: update to get them. The contract fixes wait for mainnet.</span></li>
+      <li><svg class="u-i"><use href="#i-check"/></svg><span><b>A second check is under way.</b> The first fixes are out. Checking them again has found some that need more work, and some new problems, high-risk ones among them. They are being fixed now, and the details follow once everyone has the fixes.</span></li>
+      <li><svg class="u-i"><use href="#i-check"/></svg><span><b>The first fixes are out.</b> The relays run them, and the app&rsquo;s are in version 0.13.62: update to get them. The contract fixes wait for mainnet.</span></li>
     </ul>
   </div>
 </section>
@@ -246,7 +250,7 @@ const main = `<main>
   <div class="u-wrap">
     <span class="ek-kicker">Part by part</span>
     <h2>What was found, and the fix.</h2>
-    <p class="au-lede">Open a part to see each finding in a line.</p>
+    <p class="au-lede">Open a part to see each finding of the first audit in a line. The counts are that audit&rsquo;s; what the second check finds is added when it ends.</p>
     <div>${PARTS.map(part).join('')}
     </div>
   </div>
