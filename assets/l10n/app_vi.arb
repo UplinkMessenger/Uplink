@@ -3315,5 +3315,7 @@
   "wcc43da8a": "Mở Uplink trên một thiết bị đã đăng nhập tài khoản này và duyệt lần đăng nhập này ở đó. Thiết bị đó hiện cùng một mã: {code}",
   "we1df8936": "Duyệt trên thiết bị khác",
   "wf7c5c6a9": "tiện ích mở rộng trình duyệt",
-  "wfcafc0ac": "trình duyệt"
+  "wfcafc0ac": "trình duyệt",
+  "w0306e62c": "Nếu không ai từ chối, lần đăng nhập này sẽ được chấp nhận vào {day}.",
+  "w5a0c8be1": "Không có thiết bị nào đang đăng nhập tài khoản này để duyệt thiết bị này. Mật khẩu của bạn sẽ đăng nhập tại đây sau {day}, trừ khi một thiết bị của bạn từ chối trước. Hoặc đăng nhập ngay bằng từ khôi phục."
 }

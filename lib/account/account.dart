@@ -395,6 +395,8 @@ class Account extends ChangeNotifier {
     if (m['blob'] is! String) {
       if (m['phone'] == true) throw AccountNeedsCode(approves: approves);
       final req = m['wait'] == true ? m['req'] : null;
+      // Nobody is left on the account to approve this device: the password signs in after a wait (`until`).
+      if (req is String && m['until'] is int) throw AccountMustWait(DateTime.fromMillisecondsSinceEpoch(m['until'] as int));
       if (req is String) throw AccountNeedsApproval(req, SignInAsk.codeOf(req, relay.hubId), online: m['online'] is int ? m['online'] as int : null);
       throw AccountError('That account could not be read.');
     }
@@ -418,7 +420,7 @@ class Account extends ChangeNotifier {
   /// the asker gave the right password.
   List<SignInAsk> get asks {
     final now = DateTime.now();
-    return [for (final a in _asks) if (now.difference(a.at) <= askFor) a];
+    return [for (final a in _asks) if (a.until != null ? now.isBefore(a.until!) : now.difference(a.at) <= askFor) a];
   }
 
   /// What the relay said of each request this device asked ([AccountNeedsApproval.req]): approved, or refused.
@@ -461,8 +463,10 @@ class Account extends ChangeNotifier {
     final by = m['by'], at = m['at'];
     if (by is! String || at is! int || _asks.any((a) => a.req == req)) return;
     final when = DateTime.fromMillisecondsSinceEpoch(at);
-    if (DateTime.now().difference(when).abs() > askFor) return;
-    _asks.add(SignInAsk(req: req, by: by, name: m['n'] is String ? m['n'] as String : '', platform: m['p'] is String ? m['p'] as String : '', at: when));
+    // One with nobody on the account's list to approve it waits days, and is let in at the end of them (`until`).
+    final until = m['until'] is int ? DateTime.fromMillisecondsSinceEpoch(m['until'] as int) : null;
+    if (until != null ? !DateTime.now().isBefore(until) : DateTime.now().difference(when).abs() > askFor) return;
+    _asks.add(SignInAsk(req: req, by: by, name: m['n'] is String ? m['n'] as String : '', platform: m['p'] is String ? m['p'] as String : '', at: when, until: until));
     notifyListeners();
   }
 
@@ -1190,9 +1194,21 @@ class AccountNeedsApproval extends AccountError {
   final int? online;
 }
 
+/// The password was taken, and nobody is signed in to the account to approve this device: the password alone signs in
+/// here from [until] (three days, the relay's Accounts.laterFor), unless a device of the account refuses before then.
+/// The recovery words sign in at once.
+class AccountMustWait extends AccountError {
+  AccountMustWait(this.until) : super('No device is signed in to this account to approve this one.');
+  final DateTime until;
+}
+
 /// A sign-in to this account waiting for one of its devices to answer ([Account.asks]).
 class SignInAsk {
-  const SignInAsk({required this.req, required this.by, required this.name, required this.platform, required this.at});
+  const SignInAsk({required this.req, required this.by, required this.name, required this.platform, required this.at, this.until});
+
+  /// Where the account lists no device to approve it: when its password lets it in, unless a device refuses first
+  /// (the relay's Accounts.laterFor). Null for one that waits for an answer and is gone without.
+  final DateTime? until;
 
   /// The request's name, and the hub's name for the asking connection: the answer is signed over both.
   final String req;

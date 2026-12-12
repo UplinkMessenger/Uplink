@@ -66,4 +66,18 @@ void main() {
     }
     expect(account.answers, [('cc' * 16, false), ('cc' * 16, true)]);
   });
+
+  testWidgets('one waiting out its days is shown with the day it was asked and the day it is let in', (tester) async {
+    Account.instance = _Account();
+    final ask = SignInAsk(req: 'cc' * 16, by: 'dd' * 16, name: 'Pixel 9', platform: 'android', at: DateTime(2026, 12, 11, 14, 5), until: DateTime(2026, 12, 14, 14, 5));
+    late BuildContext page;
+    await show(tester, Builder(builder: (context) {
+      page = context;
+      return const SizedBox.expand();
+    }));
+    showSignInAsk(page, ask);
+    await settle(tester);
+    expect(find.textContaining('at 2026-12-11 14:05'), findsOneWidget);
+    expect(find.textContaining('If nobody refuses, it is let in on 2026-12-14 14:05.'), findsOneWidget);
+  });
 }

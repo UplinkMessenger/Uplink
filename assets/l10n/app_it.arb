@@ -3315,5 +3315,7 @@
   "wcc43da8a": "Apri Uplink su un dispositivo che ha già effettuato l’accesso a questo account e approva lì questo accesso. Mostra lo stesso codice: {code}",
   "we1df8936": "Approva su un altro dispositivo",
   "wf7c5c6a9": "un’estensione del browser",
-  "wfcafc0ac": "un browser"
+  "wfcafc0ac": "un browser",
+  "w0306e62c": "Se nessuno rifiuta, verrà ammesso il {day}.",
+  "w5a0c8be1": "Nessun dispositivo ha effettuato l’accesso a questo account per approvare questo. La tua password accederà qui dopo il {day}, a meno che uno dei tuoi dispositivi non rifiuti prima. Oppure accedi ora con le tue parole di recupero."
 }

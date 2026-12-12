@@ -36,6 +36,7 @@ All are `dir` messages on the hub, kept on the rooms' relay with the rest of the
 | `acct-get` gains `wait: true`, `ask: {n, p}` | asking device | "I can wait for an approval", and its name and platform for the prompt |
 | `acct-get` answer `{wait: true, req, online}` | relay | the backup is held until a device approves; `req` names the request; `online` is how many of the account's connections were told just now |
 | `acct-ask {a, req, by, n, p, at}` | relay, to every connection under the account's identity | a sign-in is waiting: who (`by`, the asking identity; `n`, `p` as it described itself), when |
+| `acct-get` answer `{wait: true, req, until}` | relay | nobody is listed to approve: the password is let in from `until`; the `acct-ask` told of it carries `until` too |
 | `acct-ask {a, req, done}` | relay, same | that request is over (`approved`, `refused`, `gone`): take the prompt down |
 | `acct-answer {a, req, by, ok, at, sig}` | an account's device | Approve or Refuse, signed (below) |
 | `acct-go {req, ok}` | relay, to the asking connection | approved (ask again and the backup comes) or refused |
@@ -90,10 +91,13 @@ owner's own, two prompts appear; the code tells which is the one on the screen i
 
 - **Devices listed, none connected now**: the request waits ten minutes; the asker is told none is connected
   and to open Uplink on one. Whichever connects in that time is shown the prompt.
-- **No device listed on the account** (signed out everywhere), and no number: the password does not sign in.
-  The answer says to use the recovery words. This is the built default and is Matt's to confirm (see below):
-  it is the only choice that closes M2 for these accounts, and it locks out someone who has lost every device
-  and the words and kept only the password.
+- **No device listed on the account** (signed out everywhere), and no number: the password signs in after
+  **three days** (Matt, 2026-12-11: "Allow after a wait"). The asker is told when; the recovery words sign in at
+  once. Any connection under the account's identity is told of the wait, at the start and each time it connects,
+  and can refuse it (or let it in at once). The wait is for the identity that asked, starts only after a right
+  password, is kept in `accounts.json` with the account (a restart loses none), and the password must be right
+  again at the end. Not taken up within a week of its end, it lapses. At most three wait on an account at once.
+- **A verified number and no device listed**: the texted code, as before. The wait is never a way round a number.
 - **Refused**: the asker hears so, and that identity is not shown to the devices again for an hour.
 
 ### Limits
@@ -101,7 +105,7 @@ owner's own, two prompts appear; the code tells which is the one on the screen i
 At most three requests wait on an account at once; each lasts ten minutes. Requests are made only after a
 right password, and only within the limits `acct-get` already has (six an hour a connection, ten an hour an
 account), so the most prompts anyone with the password can cause is ten an hour. Waiting requests are kept in
-memory only: a restart drops them and the asker asks again.
+memory only: a restart drops them and the asker asks again (the three-day waits are kept on disk).
 
 ## What this stops, and what it does not
 
@@ -121,6 +125,8 @@ their password is known.
   sealed backup already and needs no approval; it is in the position of the stolen copy above.
 - **A person who approves.** The prompt says what approving gives away, and the check code helps pick the
   right request, but a person who taps Approve on a request that is not theirs has let it in.
+- **The password of an account with no number and no device left**: whoever knows it is let in after three days
+  if no device comes back to refuse. That is the price of not locking out someone who has only the password.
 - **An account with a number whose attacker also controls the number** (SIM swap): the code path is as it was.
 - **Accounts while approval is off**, and accounts on a relay of someone's own that has not turned it on.
 
@@ -147,9 +153,7 @@ their password is known.
 
 ## Left for Matt
 
-1. **No device left and no number**: words only (built), or let the password in after a wait (say three days
-   in which any device coming back can refuse), or let it in at once when no device has been seen for a
-   month. The last two reopen M2 for abandoned accounts.
+1. **The length of the wait** with no device left: three days is this session's pick (`Accounts.laterFor`).
 2. **When to turn it on** relative to how many people have updated (step 3 above).
 3. **Rough place**: the relay has no way to name a place for an address (no geo data, and a guest from another
    relay is known only by its link). The prompt shows the device's own description and the time. Naming the

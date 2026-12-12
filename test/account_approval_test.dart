@@ -197,12 +197,25 @@ void main() {
     expect(loose.account.asks, isEmpty);
   });
 
-  test('no device left on the account: the password says to use the words, and the words sign in', () async {
+  test('no device left on the account: the password is told when it will sign in, the words sign in now, and a device shown the wait can refuse it', () async {
     final phone = await made();
     final words = (await phone.account.revealWords(password));
     await phone.account.removeDevice(phone.account.device);
     final fresh = _Dev(accounts, handles);
-    await expectLater(fresh.account.signInWithPassword('maya', password), throwsA(isA<AccountError>().having((e) => e.message, 'message', Accounts.noDeviceWords)));
+    final before = DateTime.now();
+    late AccountMustWait wait;
+    try {
+      await fresh.account.signInWithPassword('maya', password);
+      fail('signed in with nobody asked and no wait');
+    } on AccountMustWait catch (e) {
+      wait = e;
+    }
+    expect(wait.until.difference(before).inHours, inInclusiveRange(71, 72));
+    // Still connected under the account's identity, the phone was told, with when the password is let in.
+    final ask = phone.account.asks.single;
+    expect([ask.by, ask.until], [fresh.connection, wait.until]);
+    await phone.account.answerAsk(ask, false);
+    await expectLater(fresh.account.signInWithPassword('maya', password), throwsA(isA<AccountError>().having((e) => e.message, 'message', Accounts.refusedWords)));
     expect((await fresh.account.signInWithWords(words)).address, phone.account.address);
   });
 

@@ -3315,5 +3315,7 @@
   "wcc43da8a": "Open Uplink op een apparaat dat al is ingelogd op dit account en keur deze inlogpoging daar goed. Het toont dezelfde code: {code}",
   "we1df8936": "Goedkeuren op een ander apparaat",
   "wf7c5c6a9": "een browserextensie",
-  "wfcafc0ac": "een browser"
+  "wfcafc0ac": "een browser",
+  "w0306e62c": "Als niemand weigert, wordt deze op {day} toegelaten.",
+  "w5a0c8be1": "Er is geen apparaat ingelogd op dit account om dit apparaat goed te keuren. Je wachtwoord logt hier in na {day}, tenzij een van je apparaten eerst weigert. Of log nu in met je herstelwoorden."
 }

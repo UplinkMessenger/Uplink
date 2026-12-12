@@ -3315,5 +3315,7 @@
   "wcc43da8a": "Öffne Uplink auf einem Gerät, das bereits bei diesem Konto angemeldet ist, und bestätige diese Anmeldung dort. Es zeigt denselben Code: {code}",
   "we1df8936": "Auf einem anderen Gerät bestätigen",
   "wf7c5c6a9": "eine Browser-Erweiterung",
-  "wfcafc0ac": "ein Browser"
+  "wfcafc0ac": "ein Browser",
+  "w0306e62c": "Wenn niemand ablehnt, wird sie am {day} zugelassen.",
+  "w5a0c8be1": "Bei diesem Konto ist kein Gerät angemeldet, das dieses hier bestätigen könnte. Mit deinem Passwort wirst du hier nach dem {day} angemeldet, sofern nicht vorher eines deiner Geräte ablehnt. Oder melde dich jetzt mit deinen Wiederherstellungswörtern an."
 }

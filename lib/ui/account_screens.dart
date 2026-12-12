@@ -808,6 +808,10 @@ class _SignInScreenState extends State<SignInScreen> {
           _approves = e.approves;
         });
       }
+    } on AccountMustWait catch (e) {
+      if (mounted) {
+        setState(() => _problem = 'No device is signed in to this account to approve this one. Your password will sign in here after {day}, unless one of your devices refuses first. Or sign in now with your recovery words.'.tf({'day': signInAskDay(e.until)}));
+      }
     } on AccountNeedsApproval catch (e) {
       if (mounted) unawaited(_waitFor(e));
     } catch (e) {

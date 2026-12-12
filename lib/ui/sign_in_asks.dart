@@ -71,6 +71,9 @@ String signInAskDevice(SignInAsk ask) {
 /// When it was asked, as a clock's time on this device (14:05): a request is at most ten minutes old.
 String signInAskTime(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
 
+/// A day and a clock's time on this device (2026-12-14 14:05): when a sign-in with nobody to approve it is let in.
+String signInAskDay(DateTime at) => '${at.year}-${at.month.toString().padLeft(2, '0')}-${at.day.toString().padLeft(2, '0')} ${signInAskTime(at)}';
+
 /// The sheet for one sign-in: who asks, when, the code to compare, and Approve or Refuse.
 Future<void> showSignInAsk(BuildContext context, SignInAsk ask) {
   Future<void> answer(bool ok) async {
@@ -85,7 +88,9 @@ Future<void> showSignInAsk(BuildContext context, SignInAsk ask) {
   return showChoices(
     context,
     title: 'Someone typed your password and is signing in to your account on a new device: {device}, at {time}. Approve only if this is you, right now, and that device shows the code {code}. Approving gives it your whole account: your messages, your friends and your wallet.'
-        .tf({'device': signInAskDevice(ask), 'time': signInAskTime(ask.at), 'code': ask.code}),
+            .tf({'device': signInAskDevice(ask), 'time': ask.until == null ? signInAskTime(ask.at) : signInAskDay(ask.at), 'code': ask.code}) +
+        // Nobody on the account's list could be asked: unanswered, the password lets it in after its days.
+        (ask.until == null ? '' : ' ${'If nobody refuses, it is let in on {day}.'.tf({'day': signInAskDay(ask.until!)})}'),
     choices: [
       Choice('Approve', Lucide.check, () => unawaited(answer(true)), hint: 'It is me, and the code matches'.t),
       Choice('Refuse', Lucide.x, () => unawaited(answer(false)), danger: true, hint: 'It isn\'t me'.t),

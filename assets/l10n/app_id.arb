@@ -3315,5 +3315,7 @@
   "wcc43da8a": "Buka Uplink di perangkat yang sudah masuk ke akun ini dan setujui proses masuk ini di sana. Perangkat itu menampilkan kode yang sama: {code}",
   "we1df8936": "Setujui di perangkat lain",
   "wf7c5c6a9": "ekstensi browser",
-  "wfcafc0ac": "browser"
+  "wfcafc0ac": "browser",
+  "w0306e62c": "Jika tidak ada yang menolak, proses masuk ini diizinkan pada {day}.",
+  "w5a0c8be1": "Tidak ada perangkat yang masuk ke akun ini untuk menyetujui perangkat ini. Sandi Anda akan masuk di sini setelah {day}, kecuali salah satu perangkat Anda menolak lebih dulu. Atau masuk sekarang dengan kata pemulihan Anda."
 }

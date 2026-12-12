@@ -3315,5 +3315,7 @@
   "wcc43da8a": "Bu hesapta zaten oturum açmış bir cihazda Uplink'i açın ve bu oturum açmayı orada onaylayın. Orada da aynı kod görünür: {code}",
   "we1df8936": "Başka bir cihazda onayla",
   "wf7c5c6a9": "tarayıcı uzantısı",
-  "wfcafc0ac": "tarayıcı"
+  "wfcafc0ac": "tarayıcı",
+  "w0306e62c": "Kimse reddetmezse şu tarihte içeri alınır: {day}.",
+  "w5a0c8be1": "Bu hesapta, bu cihazı onaylayacak oturum açmış bir cihaz yok. Cihazlarınızdan biri daha önce reddetmezse şifreniz şu tarihten sonra burada oturum açar: {day}. Ya da şimdi kurtarma sözcüklerinizle oturum açın."
 }
