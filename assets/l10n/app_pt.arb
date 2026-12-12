@@ -3328,5 +3328,7 @@
   "w63890d31": "Mostrar na pasta",
   "w6917f15b": "Um arquivo {ending} pode executar um programa, por isso não é aberto daqui. Abra por conta própria apenas se confiar em quem o enviou.",
   "w9726b942": "{name} para repetidamente neste dispositivo. O Uplink continuará tentando iniciá-lo.",
-  "w98e3699c": "Este arquivo é um programa, por isso não é aberto daqui. Abra por conta própria apenas se confiar em quem o enviou."
+  "w98e3699c": "Este arquivo é um programa, por isso não é aberto daqui. Abra por conta própria apenas se confiar em quem o enviou.",
+  "waea24e11": "Sua retransmissão não tem mais o que sua conta sincronizou",
+  "w1d9d6f63": "Ela responde que nada está guardado para sua conta, embora este dispositivo já tenha visto isso guardado lá. Até que volte, os plugins e os logins deste dispositivo não são sincronizados com seus outros dispositivos."
 }

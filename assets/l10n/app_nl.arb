@@ -3328,5 +3328,7 @@
   "w63890d31": "Toon in map",
   "w6917f15b": "Een {ending}-bestand kan een programma uitvoeren en wordt daarom niet vanaf hier geopend. Open het alleen zelf als je de afzender vertrouwt.",
   "w9726b942": "{name} stopt steeds op dit apparaat. Uplink blijft proberen het te starten.",
-  "w98e3699c": "Dit bestand is een programma en wordt daarom niet vanaf hier geopend. Open het alleen zelf als je de afzender vertrouwt."
+  "w98e3699c": "Dit bestand is een programma en wordt daarom niet vanaf hier geopend. Open het alleen zelf als je de afzender vertrouwt.",
+  "waea24e11": "Je relay heeft niet meer wat je account heeft gesynchroniseerd",
+  "w1d9d6f63": "Hij antwoordt dat er niets voor je account wordt bewaard, terwijl dit apparaat het daar bewaard heeft gezien. Tot het terug is, worden plug-ins en aanmeldingen op dit apparaat niet met je andere apparaten gesynchroniseerd."
 }

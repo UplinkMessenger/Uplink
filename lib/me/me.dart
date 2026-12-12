@@ -769,6 +769,11 @@ class Me extends ChangeNotifier {
     if (at.isNotEmpty && _app?.choice(curlSeenAtName(key), '') != at) _app?.set(curlSeenAtName(key), at);
   }
 
+  /// The relay in use answers that nothing is kept for the account, where this device has seen a numbered copy: no
+  /// writer writes ([curlKept]), so nothing of this device's syncs. Said in Settings › Plugins (plugin_sync_row.dart),
+  /// since the writers themselves fail quietly. False again once a copy is read there.
+  final curlLost = ValueNotifier<bool>(false);
+
   /// Whether the relay in use is the one this device has seen a numbered copy at.
   bool _curlSeenHere(List<int> key) {
     final at = _hub?.url ?? '';
@@ -823,9 +828,11 @@ class Me extends ChangeNotifier {
     final m = await reading;
     final blob = m['blob'];
     if (blob is! String || blob.isEmpty) {
+      curlLost.value = _curlSeenHere(key);
       if (strict && _curlSeenHere(key)) throw MeError('The relay says nothing is kept for the account, where this device has seen a copy.');
       return null;
     }
+    curlLost.value = false;
     Map<String, Object?>? opened;
     try {
       final clear = NetCrypto.open(key, base64Decode(blob));
