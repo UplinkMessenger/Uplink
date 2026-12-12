@@ -3283,6 +3283,10 @@ they run (the Mac's by `UPLINK_HELPERS_LIVE=1 flutter test test/helper_release_t
 48910852674). A second set of the Mac's, built here from the same source before 2007d5ce was seen, is on the box too
 and pinned by nothing. The first
 ones stay on the box: no released copy of the app asks for them, but a published file is never removed.
+glyph's main has the step that holds a pin to its source and the check's Linux job since the same day (9ae9325,
+workflows only, as "Yes, port it" put the first ones there), and a check build with the new pins made an installer
+with the six left out: 89 MB, where the one before it, carrying them, was 114 MB (glyph runs 48911266426 and
+48908134424, branch `helpers-windows`, not releases).
 The phone keeps its helpers in the APK (Android runs no program from an app's own
 folder), and the store builds have none. Telegram and Signal are plugins like the rest since the same day (Matt: "I'd
 like to move telegram and signal to bridge plugins as well instead of baking them in by default"): neither starts
