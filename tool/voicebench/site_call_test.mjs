@@ -4,7 +4,7 @@
 //
 // The site from this folder, and Chromium pages with a made-up microphone, through the relay the site uses (its TURN
 // server is what is tried: every connection here goes through it). Each run is a call of its own under a new code.
-// Everyone's calls share that server's 240 places, and a run takes 30: run it once, not over and over.
+// Everyone's calls share that server's 1,000 places, and a run takes 30: run it once, not over and over.
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';

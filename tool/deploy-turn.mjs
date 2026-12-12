@@ -17,7 +17,7 @@
  * What it does on the box, in one ssh session:
  *   - installs coturn from Ubuntu's own packages, where it isn't yet;
  *   - writes /etc/turnserver.conf: UDP and TCP on 3478, TLS on 5349 with satellite.im's certificate, relayed ports
- *     49160-49400 (40000-40100 are another service's), the hub's REST-style passwords only (use-auth-secret), and
+ *     49160-51799 (40000-40100 are another service's), the hub's REST-style passwords only (use-auth-secret), and
  *     never relaying to loopback or any private or Tailscale address, and no TCP relaying, so a TURN password can't
  *     be used to reach the box's own services;
  *   - copies Caddy's certificate for satellite.im where coturn can read it, and does so again each day by a timer,
@@ -37,7 +37,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // connection is held to the certificate's name. Run this, then change GHOST_TURN_URLS on the box, together.
 const DOMAIN = 'satellite.im';
 const MIN_PORT = 49160;
-const MAX_PORT = 49400;
+// 240 places and as many ports until 2026-12-12, when the home page got calls that all go through here and a few of them
+// filled it (Matt: "Yes" to more room). Kept under 51820, the VPN's.
+const MAX_PORT = 51799;
 // The relay server's public address: what coturn listens and relays on. 149.248.47.151 (the bare-metal box) until
 // 2026-12-06, then uplink-main, a Vultr cloud instance in Seattle.
 const PUBLIC_IP = '149.248.35.3';
@@ -149,7 +151,7 @@ denied-peer-ip=192.168.0.0-192.168.255.255
 denied-peer-ip=::1
 denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
-total-quota=240
+total-quota=1000
 user-quota=24
 stale-nonce=600
 syslog

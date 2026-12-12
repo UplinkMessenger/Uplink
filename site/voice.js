@@ -202,7 +202,7 @@ const unplaced = (candidate) => candidate.replace(/ raddr \S+/, ' raddr 0.0.0.0'
 
 /**
  * The relay's TURN server [turn] by its first address alone. A browser takes a place there for each address it is given,
- * whether it comes to use it or not, and there are 240 in all (tool/deploy-turn.mjs total-quota), shared with the calls
+ * whether it comes to use it or not, and there are 1,000 in all (tool/deploy-turn.mjs total-quota), shared with the calls
  * of everyone's apps: three for each end of each connection would be 90 for six people, and is 30 this way.
  */
 const oneWay = (turn) => ({ ...turn, urls: [turn.urls].flat().slice(0, 1) });
@@ -391,8 +391,8 @@ export class Hangout {
     };
     if (this.relayOnly) {
       // Tried by one of the relay's addresses: by all of them where that has come to nothing in a while; and said to be
-      // [stuck] where nothing has. The TURN server answers 486 where every place in it is taken.
-      pc.onicecandidateerror = (e) => { if (e.errorCode === 486) this.crowded = true; };
+      // [stuck] where nothing has. The TURN server answers 486 where every place in it is taken, 508 where every port is.
+      pc.onicecandidateerror = (e) => { if (e.errorCode === 486 || e.errorCode === 508) this.crowded = true; };
       if (!relayOnly) setTimeout(() => { if (pc.connectionState !== 'connected') again(); }, 7000);
       setTimeout(() => { if (this.peers.get(id) === pc && pc.connectionState !== 'connected') { this.stuck.add(id); this.change(); } }, 20000);
     }
