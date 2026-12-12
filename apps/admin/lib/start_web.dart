@@ -12,7 +12,7 @@ import 'package:ghost_messaging/plugins/registry.dart' show PluginRegistry, logP
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 import 'package:ghost_messaging/standalone/store.dart' show StoreLost;
-import 'package:ghost_messaging/web/app.dart' show WebNotice, builtHub;
+import 'package:ghost_messaging/web/app.dart' show builtHub;
 import 'package:ghost_messaging/web/browser.dart';
 import 'package:ghost_messaging/web/emoji.dart' show loadEmojiFont;
 import 'package:ghost_messaging/web/store.dart' show WebStandaloneStore;
@@ -21,6 +21,7 @@ import 'boot.dart';
 import 'sdk_keep_web.dart';
 import 'sdk_spaces.dart';
 import 'ui/admin_app.dart';
+import 'ui/admin_notice.dart';
 
 /// The relay a build that names none speaks to: Uplink's own, as the SDK's dashboard did (sdk_spaces.dart).
 const _defaultHub = 'wss://satellite.im/hub';
@@ -33,10 +34,10 @@ Future<void> adminMain() async {
   browserKeptName = 'uplink-admin';
   final b = Browser.instance;
   final unfit = b.unfit;
-  if (unfit != null) return runApp(WebNotice(words: unfit.replaceAll('Uplink', 'Uplink Admin')));
+  if (unfit != null) return runApp(AdminNotice(words: unfit.replaceAll('Uplink', 'Uplink Admin')));
   final hold = await b.holdTab(onAsked: _letGo, onTaken: _taken);
   if (hold == null) {
-    return runApp(WebNotice(
+    return runApp(AdminNotice(
       words: 'Uplink Admin is open in another tab.',
       more: 'It runs in one tab at a time, as Uplink does.',
       action: 'Use it here',
@@ -72,7 +73,7 @@ Future<void> _start(Browser b) async {
   try {
     kept = await b.openStore();
   } catch (_) {
-    return runApp(const WebNotice(
+    return runApp(const AdminNotice(
       words: 'This browser won\'t keep anything for this page.',
       more: 'Uplink Admin keeps your account\'s keys in the browser. A private window, or a browser set to keep nothing, has nowhere for them.',
     ));
@@ -93,7 +94,7 @@ Future<void> _start(Browser b) async {
     return b.reload(note: 'lost');
   } catch (_) {
     kept.close();
-    return runApp(WebNotice(
+    return runApp(AdminNotice(
       words: 'Uplink Admin couldn\'t read what this browser keeps for it just now.',
       more: 'Nothing was changed. Try again in a moment.',
       action: 'Try again',

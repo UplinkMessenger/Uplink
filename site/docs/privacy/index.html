@@ -71,6 +71,10 @@
   <li>Never: what you write, your files, your recovery words or your password.</li>
 </ul>
 
+<h2 id="names">Looking up usernames</h2>
+<p>Once you've held a username for a week, it's recorded on Monad, a public blockchain (its test network for now), so nobody has to take our server's word for whose it is. The record holds a scrambled form of the name (a hash) and the public key of the account that has it. Anyone can read it, and someone who guesses a name can check the guess against it.</p>
+<p>When you look someone up by username, open the profile of someone who has one, or open your own profile in Settings, your device reads that record straight from Monad's public server, not through our relay, so the relay can't change the answer. Monad's server sees your device's network address and the scrambled name, and could work out a name that's easy to guess. It isn't sent who is asking, your messages or your contacts. With <b>Route through Tor</b> or the <a href="/docs/vpn/">VPN</a> on, it sees their address instead of yours; <b>Route through another relay</b> doesn't cover this.</p>
+
 <h2 id="calls">In calls</h2>
 <p>What the other people in a call can learn about you, and who else is involved:</p>
 <ul>
@@ -148,7 +152,7 @@
     <nav class="prevnext"><a class="prev" href="/docs/vpn/"><small>Previous</small>VPN</a><a class="next" href="/docs/post-quantum/"><small>Next</small>Post-quantum encryption</a></nav>
     <footer class="foot">Something wrong or missing here? Tell us in the Alpha testers circle, or change it yourself: these docs are open source at <a href="https://github.com/Satellite-im/uplink-docs">Satellite-im/uplink-docs</a> on GitHub. News: <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a>.</footer>
   </main>
-  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#sealed">What's sealed end to end</a><a href="#server">What the server sees</a><a href="#calls">In calls</a><a href="#hide">Hiding your address from the relay</a><a href="#device">On your device</a><a href="#usage">Usage</a><a href="#block">Blocking and archiving</a><a href="#forward">Forward secrecy</a><a href="#reporting">Reporting</a><a href="#circles">In circles</a><a href="#leave">Leaving</a></nav>
+  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#sealed">What's sealed end to end</a><a href="#server">What the server sees</a><a href="#names">Looking up usernames</a><a href="#calls">In calls</a><a href="#hide">Hiding your address from the relay</a><a href="#device">On your device</a><a href="#usage">Usage</a><a href="#block">Blocking and archiving</a><a href="#forward">Forward secrecy</a><a href="#reporting">Reporting</a><a href="#circles">In circles</a><a href="#leave">Leaving</a></nav>
 </div>
 <script src="/docs/docs.js" defer></script>
 <script src="/stats.js" defer></script>

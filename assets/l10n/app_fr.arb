@@ -3301,5 +3301,7 @@
   "w2e39ff80": "{percent} % de ce dont {name} a besoin sur cet ordinateur",
   "w35783247": "Réessayer le téléchargement",
   "waed5ecd1": "Téléchargement…",
-  "wcfe566ef": "Uplink peut accueillir d'autres réseaux sous forme de plugins. Ce ne sont pas des connexions officielles d'Uplink : chacun se connecte comme le fait le site ou l'app de ce réseau, et certains n'autorisent aucune autre app. Activez-en un pour le connecter."
+  "wcfe566ef": "Uplink peut accueillir d'autres réseaux sous forme de plugins. Ce ne sont pas des connexions officielles d'Uplink : chacun se connecte comme le fait le site ou l'app de ce réseau, et certains n'autorisent aucune autre app. Activez-en un pour le connecter.",
+  "w348157eb": "Le relais a indiqué un autre portefeuille que celui que l'app de ton contact dit être le sien. Rien n'a été envoyé.",
+  "w96f4cfdb": "L'app de {name} n'a pas encore confirmé quel portefeuille est le sien, donc Uplink n'a que la parole du relais sur la destination de cet envoi."
 }

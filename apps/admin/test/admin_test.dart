@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import 'package:uplink_admin/admin_model.dart';
 import 'package:uplink_admin/sdk_keep_io.dart';
 import 'package:uplink_admin/sdk_spaces.dart';
 import 'package:uplink_admin/ui/admin_home.dart';
+import 'package:uplink_admin/ui/admin_notice.dart';
 import 'package:uplink_admin/ui/blueprint.dart' show BlueprintGround, adminAttrs, installAdminLook;
 import 'package:uplink_admin/ui/pane_frame.dart' show embedSnippet;
 import 'package:uplink_admin/ui/sdk_pane.dart';
@@ -259,6 +261,35 @@ void main() {
       await expectLater(find.byType(AdminHome), matchesGoldenFile('shots/admin-circle-${dark ? 'dark' : 'light'}.png'));
     }
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the page a second browser tab gets is in the admin\'s look, and its button runs once at a time', (tester) async {
+    tester.view.physicalSize = const Size(1320, 860) * 2.0;
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+    final done = Completer<void>();
+    var runs = 0;
+    await tester.pumpWidget(AdminNotice(
+      words: 'Uplink Admin is open in another tab.',
+      more: 'It runs in one tab at a time, as Uplink does.',
+      action: 'Use it here',
+      onAction: () {
+        runs++;
+        return done.future;
+      },
+    ));
+    await tester.runAsync(() => precacheImage(const AssetImage('assets/art/ghost-mark.png'), tester.element(find.byType(AdminNotice))));
+    await tester.pump();
+    await expectLater(find.byType(AdminNotice), matchesGoldenFile('shots/admin-notice.png'));
+    await tester.tap(find.byKey(const ValueKey('admin-notice-action')));
+    await tester.pump();
+    expect(find.text('Opening…'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('admin-notice-action')));
+    expect(runs, 1);
+    done.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Use it here'), findsOneWidget);
   });
 
   // Matt, 2026-12-11: "make sure nothing uses the default styling, it should all use the admin styling so it's clear".
