@@ -3348,5 +3348,8 @@
   "w9726b942": "{name} ciągle się zatrzymuje na tym urządzeniu. Uplink będzie nadal próbować go uruchomić.",
   "w98e3699c": "Ten plik jest programem, dlatego nie jest otwierany stąd. Otwórz go samodzielnie tylko wtedy, gdy ufasz osobie, która go wysłała.",
   "waea24e11": "Twój serwer przekaźnikowy nie ma już tego, co zsynchronizowało twoje konto",
-  "w1d9d6f63": "Odpowiada, że nic nie jest przechowywane dla twojego konta, choć to urządzenie widziało to tam przechowywane. Dopóki to nie wróci, wtyczki i logowania na tym urządzeniu nie są synchronizowane z twoimi innymi urządzeniami."
+  "w1d9d6f63": "Odpowiada, że nic nie jest przechowywane dla twojego konta, choć to urządzenie widziało to tam przechowywane. Dopóki to nie wróci, wtyczki i logowania na tym urządzeniu nie są synchronizowane z twoimi innymi urządzeniami.",
+  "w09dbb8fd": "Usunąć {name} z Twojego konta? Jeśli zostało zgubione lub skradzione albo mu nie ufasz, samo usunięcie nie wystarczy: zacznij też od nowa z nowymi kluczami.",
+  "w4e4ddb2f": "Zgubione lub skradzione albo urządzenie, któremu nie ufasz? Samo usunięcie nie wystarczy: kto je ma, mógł skopiować Twoje klucze. Zacznij też od nowa z nowymi kluczami, w Ustawienia › Bezpieczeństwo.",
+  "wc214f319": "to urządzenie"
 }

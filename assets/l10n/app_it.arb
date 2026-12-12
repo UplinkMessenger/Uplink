@@ -3348,5 +3348,8 @@
   "w9726b942": "{name} continua ad arrestarsi su questo dispositivo. Uplink continuerà a provare ad avviarlo.",
   "w98e3699c": "Questo file è un programma, quindi non viene aperto da qui. Aprilo tu solo se ti fidi di chi l'ha inviato.",
   "waea24e11": "Il tuo relay non ha più ciò che il tuo account ha sincronizzato",
-  "w1d9d6f63": "Risponde che non conserva nulla per il tuo account, anche se questo dispositivo lo ha visto conservato lì. Finché non torna, i plugin e gli accessi di questo dispositivo non vengono sincronizzati con gli altri tuoi dispositivi."
+  "w1d9d6f63": "Risponde che non conserva nulla per il tuo account, anche se questo dispositivo lo ha visto conservato lì. Finché non torna, i plugin e gli accessi di questo dispositivo non vengono sincronizzati con gli altri tuoi dispositivi.",
+  "w09dbb8fd": "Rimuovere {name} dal tuo account? Se è stato perso o rubato, o non ti fidi, rimuoverlo non basta: ricomincia anche con nuove chiavi.",
+  "w4e4ddb2f": "Perso o rubato, o un dispositivo di cui non ti fidi? Rimuoverlo non basta: chi lo ha potrebbe aver copiato le tue chiavi. Ricomincia anche con nuove chiavi, in Impostazioni › Sicurezza.",
+  "wc214f319": "questo dispositivo"
 }

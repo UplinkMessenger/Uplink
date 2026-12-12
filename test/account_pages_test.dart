@@ -337,6 +337,8 @@ void main() {
     expect(find.byType(EditableText), findsNothing, reason: 'this device has the words: no password asked');
     await until(tester, () => shown('This device'));
     expect(find.text('Last seen today'), findsOneWidget);
+    // And on the page, before anything is pressed.
+    expect(find.descendant(of: find.byKey(const ValueKey('devices-lost')), matching: find.textContaining('Removing it is not enough')), findsOneWidget);
     final names = [for (final r in tester.widgetList<SettingRow>(find.byType(SettingRow))) r.label];
     expect(names, hasLength(2));
     expect(names.first, phone.deviceName);
@@ -345,7 +347,8 @@ void main() {
     expect(find.textContaining('from your account?'), findsNothing, reason: 'not itself');
     await press(tester, names.last);
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Remove ${names.last} from your account?'), findsOneWidget);
+    // As it is removed, what removing does not do is said (the audit of 2026-12-12: the account's keys stay the same).
+    expect(find.text('Remove ${names.last} from your account? If it was lost or stolen, or you don\'t trust it, removing it is not enough: also start over with new keys.'), findsOneWidget);
     await press(tester, 'Remove');
     await until(tester, () => find.text('Last seen today').evaluate().isEmpty);
     expect(find.text('This device'), findsOneWidget);

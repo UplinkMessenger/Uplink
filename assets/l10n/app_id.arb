@@ -3348,5 +3348,8 @@
   "w9726b942": "{name} terus berhenti di perangkat ini. Uplink akan terus mencoba memulainya.",
   "w98e3699c": "File ini adalah program, jadi tidak dibuka dari sini. Buka sendiri hanya jika Anda memercayai pengirimnya.",
   "waea24e11": "Relay Anda tidak lagi menyimpan apa yang disinkronkan akun Anda",
-  "w1d9d6f63": "Relay menjawab bahwa tidak ada yang disimpan untuk akun Anda, padahal perangkat ini pernah melihatnya tersimpan di sana. Sampai kembali, plugin dan sesi masuk di perangkat ini tidak disinkronkan ke perangkat Anda yang lain."
+  "w1d9d6f63": "Relay menjawab bahwa tidak ada yang disimpan untuk akun Anda, padahal perangkat ini pernah melihatnya tersimpan di sana. Sampai kembali, plugin dan sesi masuk di perangkat ini tidak disinkronkan ke perangkat Anda yang lain.",
+  "w09dbb8fd": "Hapus {name} dari akun Anda? Jika hilang atau dicuri, atau Anda tidak memercayainya, menghapusnya saja tidak cukup: mulai lagi juga dengan kunci baru.",
+  "w4e4ddb2f": "Hilang atau dicuri, atau perangkat yang tidak Anda percayai? Menghapusnya saja tidak cukup: siapa pun yang memegangnya mungkin sudah menyalin kunci Anda. Mulai lagi juga dengan kunci baru, di Setelan › Keamanan.",
+  "wc214f319": "perangkat ini"
 }
