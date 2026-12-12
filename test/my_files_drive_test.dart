@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account_crypto.dart';
 import 'package:ghost_messaging/files/drive.dart';
 import 'package:ghost_messaging/files/files_store.dart';
+import 'package:ghost_messaging/files/folder_sync.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/file_seal.dart';
@@ -179,6 +180,39 @@ void main() {
         await phone.of(onPhone).refresh();
         expect(phone.of(onPhone).files.values.map((f) => f.name), isNot(contains('from the removed device.txt')));
         desk.close(onDesk);
+      });
+
+      test('left while the queue is being read as the app starts, what waited is not picked up after', () async {
+        final drive = Drive.channelOf(Me.mineKeyOf(AccountCrypto.newWords()));
+        final first = FilesStore.forTest(base: Uri.parse('http://127.0.0.1:9/files'), signer: deskKey, data: Directory('${dir.path}/starting'), name: 'starting', piece: 2);
+        stores.add(first);
+        await first.start();
+        first.upload(drive, [fileOf('tax.pdf', bytesOf(5000, 4)).path]);
+        final queue = File('${dir.path}/starting/queue.json');
+        await until(() => queue.existsSync() && queue.readAsStringSync().contains('tax.pdf'));
+        final kept = queue.readAsStringSync();
+        await first.clear();
+        Directory('${dir.path}/starting2').createSync();
+        File('${dir.path}/starting2/queue.json').writeAsStringSync(kept);
+        final desk = device(deskKey, 'starting2');
+        final starting = desk.start();
+        await desk.leaveDrives();
+        await starting;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        expect(desk.transfers, isEmpty);
+        expect(File('${dir.path}/starting2/queue.json').readAsStringSync(), isNot(contains('tax.pdf')));
+        expect(relay.files!.spaces, 0, reason: 'nothing was sent as the drive');
+      });
+
+      test('a file the folder was sending as the device left does not keep its pass waiting for good', () async {
+        final desk = device(deskKey, 'Matt');
+        final drive = Drive.channelOf(Me.mineKeyOf(words));
+        await desk.start();
+        final sync = StoreDrive(desk, drive, tick: const Duration(milliseconds: 20));
+        final sending = sync.upload(fileOf('big.bin', bytesOf(9000 * 1000, 4)).path, null, 'big.bin');
+        await until(() => desk.transfers.isNotEmpty);
+        await desk.leaveDrives();
+        await expectLater(sending.timeout(const Duration(seconds: 5)), throwsA(isA<SyncSkip>()));
       });
 
       test('what waited to go up to it is stopped and off the queue on disk, so a restart sends none of it; another space\'s uploads stay', () async {

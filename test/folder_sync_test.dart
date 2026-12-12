@@ -1,3 +1,4 @@
+import 'dart:async';
 // A folder on a computer kept in step with My files (GMFB-38: "Sync a folder on your computer with a drive"): one
 // pass's rules against a real temporary folder and a drive of the test's own. A changed file replaces the older one, a
 // removal is followed only for a file the sync had in step (a local file is moved aside, never deleted), many gone at
@@ -560,6 +561,32 @@ void main() {
       expect(local('a.txt').readAsStringSync(), 'a', reason: 'nothing is removed from the folder');
       s.stop();
       expect(ended, 1);
+    });
+
+    test('a watch being set up as the device leaves the account is not kept', () async {
+      var ended = 0, asked = 0;
+      final held = Completer<void>();
+      final s = FolderSync(
+        data: () => Directory('${tmp.path}/app/folder-sync'),
+        drive: () async => null,
+        home: () => '${tmp.path}/home',
+        own: () => ['${tmp.path}/app'],
+        quiet: Duration.zero,
+        every: const Duration(days: 1),
+        watch: (tell) async {
+          if (asked++ > 0) return null;
+          await held.future;
+          return () => ended++;
+        },
+      );
+      expect(s.choose(root), isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(asked, 1);
+      s.driveGone();
+      held.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(ended, 1, reason: 'it goes on watching the drive');
+      s.stop();
     });
 
     // GMFB-74 (@kevin, 0.12.47: "When a file is added to the server, for it to sync with the folder on my desktop I

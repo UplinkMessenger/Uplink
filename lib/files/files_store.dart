@@ -535,6 +535,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
   Future<void> start() async {
     if (_started) return;
     _started = true;
+    final leaving = _leaving;
     try {
       // A browser keeps no queue: what it was sending stopped with the tab.
       final f = browser ? null : File('${_data().path}/queue.json');
@@ -545,6 +546,9 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
         }
       }
     } catch (_) {}
+    // Out of the account while the queue was being read ([leaveDrives] found none of it here yet): what waited for its
+    // drive is not picked up.
+    if (leaving != _leaving) await leaveDrives();
     if (transfers.isNotEmpty) {
       notifyListeners();
       _pump();
@@ -1263,6 +1267,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       await api.done(t.blob!);
       final videoThumb = _videoThumbs.remove(t);
       if (videoThumb != null) t.thumb = (await videoThumb)?.png ?? t.thumb;
+      // Stopped meanwhile (a video's frame can take a while): it goes in no list.
+      if (t._cancel) return;
       final me = _signerOf(c)!.id;
       final f = SpaceFile(
         id: t.blob!,
@@ -1323,6 +1329,8 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       t._fail(e.message.isEmpty ? 'The file couldn\'t be read.' : e.message);
       await _settle(t);
     } catch (e) {
+      // Stopped, its connections closed under it ([leaveDrives]): nothing to say, and the uploads behind it go on.
+      if (t._cancel) return;
       // A browser's file that can't be read any more (moved, deleted or changed since it was picked: NotReadableError).
       if (src == null) rethrow;
       t._fail('The file couldn\'t be read. Add it again.');
