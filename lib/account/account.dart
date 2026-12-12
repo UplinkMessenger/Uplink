@@ -9,6 +9,7 @@ import 'dart:io' show Directory;
 import '../analytics/analytics.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart' show FilesStore;
+import '../files/folder_sync.dart' show FolderSync;
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
 import '../inbox/account_helper.dart' show AccountHelper;
@@ -949,6 +950,9 @@ class Account extends ChangeNotifier {
     // the synced entries are sealed with. They stayed until the app was closed, so a device removed from the account
     // went on reading and writing as it (the audit of 2026-12-12).
     _forgetKeysInMemory();
+    // And the account's drive, My files, made from the first of them: stopped before anything here waits.
+    final p = profiles;
+    final drive = p is AccountLeavesDrive ? (p as AccountLeavesDrive).leaveDrive().catchError((_) {}) : null;
     store.set('acct_address', '');
     store.set('acct_sealed', '');
     store.set('acct_mode', '');
@@ -966,6 +970,9 @@ class Account extends ChangeNotifier {
     await port.secretKeep(Me.mineSecret, '');
     // And again now that what they are read from is gone: a read begun in between made them anew.
     _forgetKeysInMemory();
+    try {
+      await drive;
+    } catch (_) {}
     // Out of the account, this install is no longer whoever it was before signing in either (Voice.carryOver).
     await port.secretKeep(Voice.wasKey, '');
     // And this device's forward-secrecy prekeys and what it knew of others' (GMFB-26): nothing of the account left.
@@ -1470,7 +1477,13 @@ abstract class AccountTakesIn {
 }
 
 /// The app's own: the profile in Settings › Me, the friends list and the circles.
-class AppAccountProfiles implements AccountProfiles, AccountTakesIn {
+/// A profile that lets go of the account's drive as this device leaves the account ([Account._forgetHere]): the app's
+/// own. Apart from [AccountProfiles], so a stand-in for that need not have it.
+abstract class AccountLeavesDrive {
+  Future<void> leaveDrive();
+}
+
+class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeavesDrive {
   /// The app's own, but for a test's [home] (in place of [appFolder]), [files] and [networks]: a test must never delete
   /// what the computer running it keeps.
   AppAccountProfiles({String? home, FilesStore? files, List<InboxNetwork>? networks}) : _home = home, _files = files, _networks = networks;
@@ -1609,6 +1622,17 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn {
   /// computer, lib/desktop/gm_web.dart), deleted with everything else of the person's on a device of its own ([wipe]),
   /// after each network has signed itself out where it has a way to (Telegram logs out, Signal unlinks).
   static const otherNetworkFolders = ['tdlib', 'signal', 'whatsapp', 'matrix', 'gmessages'];
+
+  /// My files (lib/files/drive.dart), whose seed and signing key are made from the account's copy key: what goes up
+  /// or comes down stops and leaves the queue, and neither its page nor the folder synced with it reads it again.
+  @override
+  Future<void> leaveDrive() async {
+    if (Sms.browser) return;
+    try {
+      if (_files == null && FolderSync.here) FolderSync.instance.driveGone();
+    } catch (_) {}
+    await (_files ?? FilesStore.instance).leaveDrives();
+  }
 
   @override
   Future<void> wipe() async {

@@ -1118,6 +1118,14 @@ class FolderSync extends ChangeNotifier {
     return null;
   }
 
+  /// The drive is no longer this device's to read (out of its account: Account._forgetHere): it is not watched any
+  /// more and a pass under way stops. The folder stays chosen, and nothing is removed from it; a pass finds no drive
+  /// until an account is signed in to again.
+  void driveGone() {
+    _gen++;
+    _stopWatch();
+  }
+
   /// Stops syncing. Nothing is removed from the folder or from the drive.
   void stop() {
     _gen++;

@@ -520,6 +520,48 @@ void main() {
           quiet: Duration.zero,
         );
 
+    test('out of the account the drive is no longer watched and a change brings nothing down; the folder and its files stay (the audit of 2026-12-12)', () async {
+      void Function()? changed;
+      var ended = 0;
+      SyncDrive? held = drive;
+      final s = FolderSync(
+        data: () => Directory('${tmp.path}/app/folder-sync'),
+        drive: () async => held,
+        home: () => '${tmp.path}/home',
+        own: () => ['${tmp.path}/app'],
+        quiet: Duration.zero,
+        settle: const Duration(milliseconds: 20),
+        every: const Duration(days: 1),
+        watch: (tell) async {
+          if (held == null) return null;
+          changed = tell;
+          return () => ended++;
+        },
+      );
+      Future<void> settled() async {
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        while (s.running) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      }
+
+      write('a.txt', 'a');
+      expect(s.choose(root), isNull);
+      await settled();
+      expect(drive.paths, ['a.txt']);
+      // No account any more: no drive to be had, and the one watched is let go of.
+      held = null;
+      s.driveGone();
+      expect(ended, 1, reason: 'the watch ends as the device leaves the account');
+      drive.put('after.txt', 'after');
+      changed!();
+      await settled();
+      expect(local('after.txt').existsSync(), isFalse);
+      expect(local('a.txt').readAsStringSync(), 'a', reason: 'nothing is removed from the folder');
+      s.stop();
+      expect(ended, 1);
+    });
+
     // GMFB-74 (@kevin, 0.12.47: "When a file is added to the server, for it to sync with the folder on my desktop I
     // have to open the folder in the server to nudge the app to sync it"): a pass waited for the page or the timer.
     test('a file added to the drive elsewhere comes down by itself, with no page opened and no timer; stopping ends the watch', () async {

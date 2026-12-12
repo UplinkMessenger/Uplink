@@ -10,6 +10,7 @@ import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/account/account_crypto.dart';
 import 'package:ghost_messaging/account/bip39_words.dart';
 import 'package:ghost_messaging/circles/circle_keys.dart' show CircleKeys;
+import 'package:ghost_messaging/files/drive.dart' show Drive;
 import 'package:ghost_messaging/files/files_store.dart' show FilesStore;
 import 'package:ghost_messaging/inbox/inbox.dart' show InboxNetwork;
 import 'package:ghost_messaging/me/me.dart' show Me, MemoryMeStore;
@@ -233,6 +234,14 @@ class _Stuck extends Device {
     restarts++;
     return false;
   }
+}
+
+/// A device whose Files are the app's own kind, on a store of the test's.
+class _DriveDevice extends Device implements AccountLeavesDrive {
+  _DriveDevice(super.relayAccounts, super.handles, this.files);
+  final FilesStore files;
+  @override
+  Future<void> leaveDrive() => AppAccountProfiles(files: files, networks: const []).leaveDrive();
 }
 
 class _KeptHub extends HubCarrier {
@@ -502,6 +511,27 @@ void main() {
       final id = phone.keys.id;
       await phone.account.signOut();
       await holdsNone(id, phone);
+    });
+
+    test('My files, made from the account\'s key, is let go of as the device is removed: what waited to go up is stopped and the drive refused', () async {
+      final home = Directory.systemTemp.createTempSync('ghost-drive-left');
+      addTearDown(() => home.deleteSync(recursive: true));
+      final files = FilesStore.forTest(base: Uri.parse('http://127.0.0.1:9/files'), signer: KeysSigner(NetKeys.generate()), data: Directory('${home.path}/space-files'));
+      addTearDown(files.clear);
+      final (phone, _) = await made();
+      final laptop = _DriveDevice(accounts, handles, files);
+      await laptop.account.finish(await laptop.account.signInWithPassword('maya', 'correct horse battery'));
+      final drive = Drive.channelOf(Me.mineKeyOf(AccountCrypto.newWords()));
+      await files.start();
+      files.upload(drive, [(File('${home.path}/tax.pdf')..writeAsBytesSync(List.filled(4000, 7))).path]);
+      expect([for (final t in files.transfers) t.name], ['tax.pdf']);
+      final theirs = (await phone.account.devices()).firstWhere((d) => !d.here);
+      await phone.account.removeDevice(theirs.id);
+      await laptop.account.check();
+      expect(laptop.account.removedHere, isTrue);
+      expect(files.transfers, isEmpty);
+      expect(files.left(drive), isTrue);
+      expect(await files.touch(drive), isFalse);
     });
 
     test('the built-in wallet being made as the device is removed is not kept', () async {
