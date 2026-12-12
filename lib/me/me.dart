@@ -681,6 +681,9 @@ class Me extends ChangeNotifier {
 
   Uint8List? _curlKeyCache;
 
+  /// Counted up each time the key is forgotten: a read of the words that began before makes no key ([_curlKey]).
+  int _curlKeyReads = 0;
+
   /// The key the synced cURL entries are sealed with (lib/inbox/curl_sync.dart): HKDF of the account's BIP-39 seed,
   /// so every device of the account — and the Chrome extension (messaging/extension) — arrive at the same key, and
   /// the relay at none. Keyed on the seed rather than kept_key because the seed is the same on every account device
@@ -689,10 +692,13 @@ class Me extends ChangeNotifier {
   Future<Uint8List?> _curlKey() async {
     if (_hub == null) return null;
     if (_curlKeyCache != null) return _curlKeyCache;
+    final reads = _curlKeyReads;
     final typed = await Sms.instance.secretRead('account_words');
     if (typed == null || typed.trim().isEmpty) return null;
     final words = AccountCrypto.tidyWords(typed);
     if (!AccountCrypto.validWords(words)) return null;
+    // Forgotten while the words were being read ([forgetCurlKey]): they are of before, and nothing is made of them.
+    if (reads != _curlKeyReads) return null;
     return _curlKeyCache = curlKeyOf(words);
   }
 
@@ -734,7 +740,10 @@ class Me extends ChangeNotifier {
   static const mineSecret = 'account_mine';
 
   /// Forgets the cached cURL key (on sign-out, when the account's words change).
-  void forgetCurlKey() => _curlKeyCache = null;
+  void forgetCurlKey() {
+    _curlKeyReads++;
+    _curlKeyCache = null;
+  }
 
   // --- which copy of the account's blob is the newest (the extension's audit, 2026-12-11, finding L4) -------------
   //

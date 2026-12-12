@@ -943,14 +943,24 @@ class Account extends ChangeNotifier {
   bool _checking = false;
 
   Future<void> _forgetHere() async {
+    // The account's keys this run holds in memory go first, and at once: the one its devices seal copies to each
+    // other with (and with it the account's own room and the local network's links to its other devices), and the one
+    // the synced entries are sealed with. They stayed until the app was closed, so a device removed from the account
+    // went on reading and writing as it (the audit of 2026-12-12).
+    _forgetKeysInMemory();
     store.set('acct_address', '');
     store.set('acct_sealed', '');
     store.set('acct_mode', '');
     store.set('acct_pw_auto', '');
+    // The key the lists kept on the relay are sealed with (deleted, archived: Me.keep), which the account's backup
+    // carries to its other devices. A new one is made if this install keeps a list again.
+    if (store.choice('kept_key', '').isNotEmpty) store.set('kept_key', '');
     await port.secretKeep(_words, '');
     await port.secretKeep(_pwKey, '');
     // What a browser keeps in the words' place, and a computer its phone handed it.
     await port.secretKeep(Me.mineSecret, '');
+    // And again now that what they are read from is gone: a read begun in between made them anew.
+    _forgetKeysInMemory();
     // Out of the account, this install is no longer whoever it was before signing in either (Voice.carryOver).
     await port.secretKeep(Voice.wasKey, '');
     // And this device's forward-secrecy prekeys and what it knew of others' (GMFB-26): nothing of the account left.
@@ -1006,6 +1016,15 @@ class Account extends ChangeNotifier {
       if (store.choice(name, '').isNotEmpty) store.set(name, '');
     }
     notifyListeners();
+  }
+
+  void _forgetKeysInMemory() {
+    try {
+      Net.instance.forgetMine();
+    } catch (_) {}
+    try {
+      Me.instance.forgetCurlKey();
+    } catch (_) {}
   }
 
   /// Signs this device out: taken off the account's list, the words forgotten here, and a new identity of its own in

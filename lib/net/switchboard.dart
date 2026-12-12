@@ -617,6 +617,15 @@ class Switchboard {
     _acks.add(id);
   }
 
+  /// Lets go of everything kept to send [peerId] again: they are no one to this device now (the account's own other
+  /// devices, once this one is out of the account), and what was kept holds the key it was to be sealed with.
+  void letGoOf(String peerId) {
+    for (final id in [for (final u in _unacked.values) if (u.peer.id == peerId) u.envelope.id]) {
+      _unacked.remove(id);
+      _waiting.remove(id)?.complete();
+    }
+  }
+
   /// Whether [answer] comes within [within], by [_timer].
   Future<bool> _answered(Future<void> answer, Duration within) {
     final done = Completer<bool>();
