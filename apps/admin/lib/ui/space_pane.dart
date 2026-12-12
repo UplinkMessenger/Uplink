@@ -7,6 +7,7 @@ import 'package:ghost_messaging/ui/hangout_screen.dart' show HangoutChat, RolesS
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
+import 'package:ghost_messaging/ui/automod_screens.dart' show SpaceAutomodScreen;
 import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/art/lucide.g.dart';
@@ -62,7 +63,10 @@ class _SpacePaneState extends State<SpacePane> {
       hue: AdminHues.space,
       subtitle: '${spaceKindTitle(c.kind)} · yours',
       rolesAsSettings: true,
-      posting: [WhoPostsCard(room: room), EmbedCard(link: c.link)],
+      posting: [
+        WhoPostsCard(room: room),
+        EmbedCard(link: c.link),
+      ],
     );
   }
 }
@@ -73,21 +77,22 @@ class _Waiting extends StatelessWidget {
   final String name;
 
   @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.all(t.space(6)),
-        child: AdminNote(tried ? '$name can\'t be opened until the relay is reached.' : 'Opening $name…', icon: Lucide.wifi),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => AdminEmpty(tried ? '$name can\'t be opened until the relay is reached.' : 'Opening $name…', icon: Lucide.wifi);
 }
 
 /// A space's room looked after: its people, roles and bans (Uplink's RolesScreen), who may post and anything else
 /// given in [posting], and its chat, where messages are deleted and people muted as in Uplink.
 class RoomAdmin extends StatefulWidget {
-  const RoomAdmin({super.key, required this.room, required this.icon, required this.hue, required this.subtitle, this.rolesAsSettings = false, this.posting = const [], this.end});
+  const RoomAdmin({
+    super.key,
+    required this.room,
+    required this.icon,
+    required this.hue,
+    required this.subtitle,
+    this.rolesAsSettings = false,
+    this.posting = const [],
+    this.end,
+  });
   final HangoutRoom room;
   final LucideIcon icon;
   final Color hue;
@@ -107,42 +112,75 @@ class _RoomAdminState extends State<RoomAdmin> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final room = widget.room;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      PaneTabs(
-        head: ListenableBuilder(
-          listenable: room,
-          builder: (context, _) => Row(children: [
-            AdminDisc(widget.icon, widget.hue, size: 36),
-            SizedBox(width: t.space(3)),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(room.channel.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold')),
-                Text('${widget.subtitle} · ${room.roster.banned.length} banned', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-              ]),
-            ),
-            if (widget.end != null) ...[SizedBox(width: t.space(2)), widget.end!],
-          ]),
-        ),
-        tabs: const [('roles', 'People & roles'), ('posting', 'Posting'), ('chat', 'Chat')],
-        value: _tab,
-        onChange: (v) => setState(() => _tab = v),
-      ),
-      Expanded(
-        child: IndexedStack(
-          index: switch (_tab) { 'posting' => 1, 'chat' => 2, _ => 0 },
-          children: [
-            PaneNavigator(key: const ValueKey('admin-room-roles'), child: RolesScreen(room: room, settings: widget.rolesAsSettings)),
-            ListView(
-              key: const ValueKey('admin-room-posting'),
-              padding: EdgeInsets.all(t.space(6)),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PaneTabs(
+          head: ListenableBuilder(
+            listenable: room,
+            builder: (context, _) => Row(
               children: [
-                for (final w in widget.posting) ...[w, SizedBox(height: t.space(4))],
+                AdminDisc(widget.icon, widget.hue, size: 36),
+                SizedBox(width: t.space(3)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        room.channel.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: pageText(t, t.fontSize('lg'), weight: 'bold'),
+                      ),
+                      Text(
+                        '${widget.subtitle} · ${room.roster.banned.length} banned',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.end != null) ...[SizedBox(width: t.space(2)), widget.end!],
               ],
             ),
-            PaneNavigator(key: const ValueKey('admin-room-chat'), child: HangoutChat(room: room)),
-          ],
+          ),
+          tabs: const [('roles', 'People & roles'), ('posting', 'Posting'), ('automod', 'Automod'), ('chat', 'Chat')],
+          value: _tab,
+          onChange: (v) => setState(() => _tab = v),
         ),
-      ),
-    ]);
+        Expanded(
+          child: PaneBody(
+            child: IndexedStack(
+              index: switch (_tab) {
+                'posting' => 1,
+                'automod' => 2,
+                'chat' => 3,
+                _ => 0,
+              },
+              children: [
+                PaneNavigator(
+                  key: const ValueKey('admin-room-roles'),
+                  child: RolesScreen(room: room, settings: widget.rolesAsSettings),
+                ),
+                ListView(
+                  key: const ValueKey('admin-room-posting'),
+                  padding: EdgeInsets.all(t.space(3)),
+                  children: [
+                    for (final w in widget.posting) ...[w, SizedBox(height: t.space(3))],
+                  ],
+                ),
+                // What the automod holds for review here, and its rules (Uplink's own, lib/ui/automod_screens.dart).
+                PaneNavigator(key: const ValueKey('admin-room-automod'), child: SpaceAutomodScreen(room: room)),
+                PaneNavigator(
+                  key: const ValueKey('admin-room-chat'),
+                  child: HangoutChat(room: room),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

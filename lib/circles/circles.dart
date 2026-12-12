@@ -376,6 +376,9 @@ class Circles extends ChangeNotifier {
       // The newest receipt of each poster, for an owner to collect.
       PaidPosts.instance.loadReceipts((jsonDecode(app.choice('circles_paid_receipts', '{}')) as Map).cast<String, Object?>());
       PaidPosts.instance.onReceipts = (r) => app.set('circles_paid_receipts', jsonEncode(r));
+      // Which payment paid for which post, so none pays for another after a restart.
+      PaidPosts.instance.loadSeen((jsonDecode(app.choice('circles_paid_seen', '{}')) as Map).cast<String, Object?>());
+      PaidPosts.instance.onSeen = (s) => app.set('circles_paid_seen', jsonEncode(s));
       final seen = jsonDecode(app.choice('circles_seen', '{}')) as Map;
       for (final e in seen.entries) {
         _seen['${e.key}'] = {for (final p in ((e.value as Map?) ?? const {}).entries) '${p.key}': '${p.value}'};
@@ -818,6 +821,8 @@ class Circles extends ChangeNotifier {
   /// built-in wallet signs, only while its balance holds one more, and others' are shown only where theirs pays.
   void wirePaidPosts(HangoutRoom room) {
     String? mine() => signer?.id;
+    // A post by its space as well as its id, so a receipt from one space of the circle is none in another.
+    String post(String id) => '${room.channel.chatRoom}/$id';
     room.mayPay = () {
       final me = mine(), own = Wallet.instance.own;
       final pay = me == null ? null : billsIn(room.channel, me);
@@ -829,13 +834,13 @@ class Circles extends ChangeNotifier {
       if (pay == null) return m;
       final own = Wallet.instance.own;
       if (own == null) return null;
-      final r = PaidPosts.instance.next(pay, m.from, own.address, own.signDigest);
+      final r = PaidPosts.instance.next(pay, m.from, post(m.id), own.address, own.signDigest);
       return r == null ? null : m.withPaid(r.toJson());
     };
     room.pays = (m) async {
       final pay = billsIn(room.channel, m.from);
       if (pay == null) return true;
-      return PaidPosts.instance.pays(pay, m.from, m.id, m.paid == null ? null : SpendReceipt.fromJson(m.paid), me: mine());
+      return PaidPosts.instance.pays(pay, m.from, post(m.id), m.paid == null ? null : SpendReceipt.fromJson(m.paid), me: mine());
     };
   }
 

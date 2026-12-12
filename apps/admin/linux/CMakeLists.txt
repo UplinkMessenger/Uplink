@@ -4,10 +4,10 @@ project(runner LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
-set(BINARY_NAME "uplink_admin")
+set(BINARY_NAME "uplink-admin")
 # The unique GTK application identifier for this application. See:
 # https://wiki.gnome.org/HowDoI/ChooseApplicationID
-set(APPLICATION_ID "com.infamousvague.uplink_admin")
+set(APPLICATION_ID "com.infamousvague.uplinkadmin")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -74,6 +74,14 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# libghost_mpv.so (mpv_shim/ghost_mpv.cc): libmpv for media_kit_video's plugin, whichever one the computer has.
+# Uplink's own (linux/mpv_shim), as the admin draws its chats with Uplink's video player.
+add_library(ghost_mpv SHARED "${CMAKE_CURRENT_SOURCE_DIR}/../../../linux/mpv_shim/ghost_mpv.cc")
+target_compile_options(ghost_mpv PRIVATE -Wall -Werror -O2 -fvisibility=hidden)
+target_link_libraries(ghost_mpv PRIVATE ${CMAKE_DL_LIBS})
+set_target_properties(ghost_mpv PROPERTIES OUTPUT_NAME "ghost_mpv")
+target_link_options(ghost_mpv PRIVATE "-Wl,-Bsymbolic")
+
 
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build
@@ -126,3 +134,28 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+# media_kit_video's plugin asks for the libmpv it was built against by its exact name (libmpv.so.1 on Ubuntu 22.04),
+# so the app would not start where only the other one is installed (Ubuntu 24.04 has only libmpv.so.2). The bundle's
+# copy asks for libghost_mpv.so beside it instead, which finds either one (mpv_shim/ghost_mpv.cc). Needs patchelf: the
+# release build has it (.github/workflows/linux.yml) and fails without it; a build here without it keeps the plugin as
+# built, which runs on this computer.
+install(TARGETS ghost_mpv LIBRARY DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+install(CODE "
+  set(plugin \"${INSTALL_BUNDLE_LIB_DIR}/libmedia_kit_video_plugin.so\")
+  find_program(PATCHELF patchelf)
+  if(NOT EXISTS \"\${plugin}\")
+  elseif(NOT PATCHELF)
+    message(WARNING \"No patchelf: the video plugin keeps asking for this computer's libmpv by name.\")
+  else()
+    execute_process(COMMAND \"\${PATCHELF}\" --print-needed \"\${plugin}\" OUTPUT_VARIABLE needed)
+    string(REGEX MATCH \"libmpv\\\\.so[.0-9]*\" mpv \"\${needed}\")
+    if(mpv)
+      execute_process(COMMAND \"\${PATCHELF}\" --replace-needed \"\${mpv}\" libghost_mpv.so --set-rpath \"\\$ORIGIN\" \"\${plugin}\" RESULT_VARIABLE failed)
+      if(failed)
+        message(FATAL_ERROR \"patchelf could not point the video plugin at libghost_mpv.so\")
+      endif()
+      message(STATUS \"Video plugin: \${mpv} -> libghost_mpv.so\")
+    endif()
+  endif()
+  " COMPONENT Runtime)

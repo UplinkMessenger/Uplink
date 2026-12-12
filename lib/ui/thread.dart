@@ -75,6 +75,7 @@ import '../net/moves.dart';
 import 'safety_number_ui.dart';
 import '../net/net.dart' show Net;
 import '../souls/souls_send.dart' show SoulsCard;
+import '../wallet/chains.dart' show OwnChain;
 import 'souls_send.dart';
 import '../wallet/pay_card.dart' show WalletPayment, WalletRequest, walletCardLike;
 import 'wallet/wallet_cards.dart';
@@ -1417,7 +1418,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       return;
     }
     final address = _people.first.address;
-    await push<void>(context, (_) => SendSoulsScreen(to: b.id, name: b.shown, write: (words) => Friends.instance.sendText(address, words)));
+    await push<void>(context, (_) => SendSoulsScreen(to: b.id, name: b.shown, wallet: () => Buddies.instance.walletOf(b.id, chain: OwnChain.chain.id), write: (words) => Friends.instance.sendText(address, words)));
     if (mounted) _load();
   }
 

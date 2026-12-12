@@ -2,13 +2,27 @@
 
 An Uplink account's circles and spaces, looked after from a window of their own, with Uplink's own screens: circles
 the account owns or helps run, its own spaces, and spaces websites made with the SDK (`<uplink-chat>`), by their link
-and owner's key. The desktop side of the SDK's dashboard (satellite.im/sdk/admin), and more.
+and owner's key. In a browser at satellite.im/app/admin/, in place of the SDK's dashboard (satellite.im/sdk/admin
+sends there), and as a desktop app.
 
 ```
 cd apps/admin
 flutter run -d macos
 flutter test                    # --update-goldens writes test/shots/admin-*.png
+
+node tool/build-web.mjs --admin                          # from the checkout's top: build/web-admin
+node tool/deploy-site.mjs --admin build/web-admin        # the site, and this at satellite.im/app/admin/
 ```
+
+## How it looks
+
+bluebulls' blueprint (lib/ui/blueprint.dart): a drafting sheet in the dark under a faint grid, cool grey linework, a
+steel blue used sparingly, square corners, flat hard shadows, compact controls, panels framed by hairlines with
+registration marks on their corners and headed in small mono capitals; and as much on one screen as fits (the
+overview's figures, circles and spaces as tables, who is here and who is banned beside them). It is laid over
+Uplink's stylesheets as a look of its own (`data-theme-preset='blueprint'`), always dark, so Uplink's own screens shown
+here are drawn in it too. The icon is art/app-icon.png; `python3 tool/admin_icon.py [picture]` writes the Mac's,
+Windows' and the browser's from it.
 
 ## What it does
 
@@ -56,6 +70,13 @@ links of its own.
 The app's stylesheets, words, art and fonts are reached through `assets`, a link to the app's own folder. A Windows
 checkout makes links only where Git's `core.symlinks` is on; a build there without it needs the folder copied in.
 
-Not yet: a release script (tool/release*.mjs build Uplink and Uplink Relay, not this), and a web build to put this in
-place of satellite.im/sdk/admin (the SDK spaces' file and `places.dart` are the computer's; a browser's store would
-stand in for them).
+In a browser it starts from lib/start_web.dart (lib/main.dart picks the half): its own store and tab lock
+(`browserKeptName = 'uplink-admin'`, beside Uplink's 'ghost-messaging' on the same site), the SDK spaces sealed in
+that store (lib/sdk_keep_web.dart) where the computer keeps a file (lib/sdk_keep_io.dart). It is served inside Uplink's
+web app's folder, under that block's headers and policy, so its page (web/index.html) carries Uplink's policy word for
+word, and Uplink's own password worker and loader (test/web_page_test.dart holds both). The flutter section of
+pubspec.yaml is the app's own (test/pubspec_test.dart), since its assets and fonts are the app's. One site, one
+browser store per page but one origin: signing out of Uplink in a browser clears what the site keeps there
+(`Clear-Site-Data`), Uplink Admin's sign-in with it.
+
+Not yet: a release script for the desktop app (tool/release*.mjs build Uplink and Uplink Relay, not this).

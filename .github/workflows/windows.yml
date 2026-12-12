@@ -161,6 +161,34 @@ jobs:
           description: Uplink
           description-url: https://gogho.st
 
+      # The helpers a computer fetches when a network is first switched on (lib/inbox/helper_store.dart; Matt,
+      # 2026-12-11: "make them download into the app"). Every helper, signed with the rest above, is kept as an
+      # artifact: `node tool/release-helpers.mjs --take windows-x64=<its folder> --publish` puts them on the box and
+      # pins each in lib/inbox/helper_pins.g.dart. One that is pinned for Windows is then left out of the installer:
+      # the app fetches it. With no pin, the installer carries it as before.
+      - name: Set the fetched helpers aside
+        shell: pwsh
+        run: |
+          $out = (Resolve-Path build\windows\x64\runner\Release).Path
+          New-Item -ItemType Directory -Force build\windows-helpers | Out-Null
+          # A build from before the helpers were fetched has no pins: it keeps them all in the installer.
+          $pins = if (Test-Path lib\inbox\helper_pins.g.dart) { Get-Content lib\inbox\helper_pins.g.dart -Raw } else { '' }
+          foreach ($f in Get-ChildItem $out -Filter '*sidecar.exe') {
+            Copy-Item $f.FullName build\windows-helpers\
+            $name = if ($f.BaseName -eq 'gmsidecar') { 'gm' } else { $f.BaseName -replace '-sidecar$', '' }
+            if ($pins -match "'windows-x64/$name'") {
+              Remove-Item $f.FullName
+              Remove-Item "$out\$($f.BaseName)-LICENSE.txt", "$out\$($f.BaseName)-SOURCE.txt" -ErrorAction SilentlyContinue
+              Write-Host "$($f.Name): fetched by the app, so left out of the installer"
+            }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghost-messaging-windows-helpers-${{ inputs.version }}
+          path: build/windows-helpers/*.exe
+          if-no-files-found: ignore
+
       - name: Build the installer
         shell: pwsh
         env:

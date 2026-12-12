@@ -3238,6 +3238,50 @@ Since 2026-11-27 the same snapshot also goes to github.com/Satellite-im/Uplink's
 name (Matt, asked whether every release should update it: "Yes, every release"), last of the three. That
 repository's `main` is its default branch; the Rust app it held before is on `dev` and in the 1.0.x tags.
 
+**The helpers of the other networks are published apart from the app** (Matt, 2026-12-11: "I wonder if we can make
+it so plugins get loaded from external sources so they don't bloat the app?"; "go ahead and break out plugins and
+integrations as well and make them download into the app like you had planned, app store versions will just not have
+plugins for now"). The nine helpers were 164 MB of a 523 MB Mac app, TDLib 28 MB more. `node tool/release-helpers.mjs
+--notarize --publish` builds each helper for the computers it runs on, signs the Mac's with the app's Developer ID,
+puts each on the box under its own SHA-256 with its licence and its source's address beside it
+(`deepspaceshipping.co/helpers/<name>/<sha256>/`, the backend's name, which is where a copy asks), checks it is served, and only then pins it in
+`lib/inbox/helper_pins.g.dart`. A copy of the app believes that pin and nothing else (`lib/inbox/helper_store.dart`,
+as the on-device model is believed): it fetches a helper when its network is first switched on, keeps it in its own
+folder, and removes it when the network is switched off. A helper with no pin is carried in the app as before, so
+nothing changes until helpers are first published this way; once one is pinned, `tool/release-mac.mjs` and the
+Windows workflow leave it out. `flutter test test/helper_release_test.dart` fetches and runs what the tool built,
+and `--publish --built` then sends those very files (building again would make other files, which nothing has run).
+The box serves `/helpers/*` and the Mac's two downloads from the release's folder since 2026-12-11:
+`node tool/deploy-release-paths.mjs` added them to the end of the `@release` line in each of the five blocks there
+that serve the app's release, and to nothing else (the blocks hold routes `tool/deploy-site.mjs`'s template doesn't,
+so `--caddy` was not used). Windows' helpers are signed only by its workflow, which keeps them as an artifact for
+`--take windows-x64=<folder>`; `.github/workflows/helpers-check.yml` then tries them on Windows itself before their
+pins are committed: each is taken from the backend as a copy takes it, held to its SHA-256, found signed, and started.
+The Mac's eleven files (ten for Apple silicon, Google Messages' for Intel too) and Windows' six (Google Messages,
+Messenger, Instagram, Discord, X, Slack) were published and pinned on 2026-12-11 (Matt: "merge it into main and publish
+the helpers", then "Yes, Windows next"). Windows' came from a check build on a branch of glyph, `helpers-windows`
+(run 48902983895, the bridges at 672537d), and its check ran there too (run 48905469651). Both workflow changes are
+on glyph's main since the same day (167ad03, workflows only: `messaging-windows.yml`'s "Set the fetched helpers aside"
+step, and `messaging-helpers-check.yml`; Matt, asked whether to put them there: "Yes, port it"), so the next Windows
+installer leaves the six out.
+Linux has none: its releases never carried helpers, and none has been run on Linux.
+The phone keeps its helpers in the APK (Android runs no program from an app's own
+folder), and the store builds have none. Telegram and Signal are plugins like the rest since the same day (Matt: "I'd
+like to move telegram and signal to bridge plugins as well instead of baking them in by default"): neither starts
+until it is switched on, or a session of it is already on the device. What each runs on is with the bridges
+(`sidecar/`, uplink-bridges): Signal's helper as it was, and how Telegram's library is built
+(`sidecar/telegram/build-tdlib.sh`, which `tool/build-tdlib.sh` runs). The packs have a repository of their own too
+(`plugins/`, uplink-plugins; Matt: "make sure the plugins and bridges are all in their own respective monorepos",
+"Packs only"): the two example packs that were `examples/plugins`. The plugins built into the app stay in
+`lib/plugins`, compiled in.
+
+**The Mac app is two downloads** where `tool/release-mac.mjs` is given `--thin` (Matt, 2026-12-11: "Two downloads"):
+the app built for both kinds of Mac is thinned to one for Apple silicon and one for Intel, each signed, notarised and
+zipped as the whole is, and described in mac.json under `arm64` and `x64`. A copy takes its own kind's
+(`MacRelease.parse`, `own`); the top of mac.json stays the app for both, which copies from before the two update
+through. The site's download lists (its pages each have one since 2026-12-11) still offer the one Mac download, the
+top of mac.json: showing the two is still to do, and wanted only once a release has made both.
+
 **The runners are to be that repository's** (Matt, asked "Move the Windows, Linux and relay builds onto
 Satellite-im/Uplink?": "Yes, move them"), and everything for it is in place but the two things that are Matt's.
 The build workflows are the app's own files now, `.github/workflows/windows.yml`, `linux.yml`, `relay.yml`,
