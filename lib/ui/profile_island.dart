@@ -71,7 +71,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    Voice.instance.addListener(_sync);
+    Voice.instance.shape.addListener(_sync);
     CallFloat.instance.addListener(_sync);
     IslandNotices.latest.addListener(_onSaid);
     Me.instance.addListener(_onMe);
@@ -91,7 +91,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
-    Voice.instance.removeListener(_sync);
+    Voice.instance.shape.removeListener(_sync);
     CallFloat.instance.removeListener(_sync);
     IslandNotices.latest.removeListener(_onSaid);
     Me.instance.removeListener(_onMe);

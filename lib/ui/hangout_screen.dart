@@ -931,7 +931,7 @@ class _HangoutChatState extends State<HangoutChat> {
   void initState() {
     super.initState();
     widget.room.addListener(_roomChanged);
-    Voice.instance.addListener(_voiceChanged);
+    Voice.instance.shape.addListener(_voiceChanged);
     AppSeen.follow();
     AppSeen.front.addListener(_frontChanged);
     _roomChanged(first: true);
@@ -964,7 +964,7 @@ class _HangoutChatState extends State<HangoutChat> {
     AppSeen.front.removeListener(_frontChanged);
     if (MentionAlerts.showing == widget.room.channel.seed) MentionAlerts.showing = null;
     widget.room.removeListener(_roomChanged);
-    Voice.instance.removeListener(_voiceChanged);
+    Voice.instance.shape.removeListener(_voiceChanged);
     _scroll.dispose();
     super.dispose();
   }
