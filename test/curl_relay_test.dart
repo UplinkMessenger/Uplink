@@ -108,11 +108,13 @@ void main() {
     };
     await desktop.curlKeep(blob).timeout(const Duration(seconds: 5));
     final phone = await device();
-    expect(await phone.curlKept(strict: true).timeout(const Duration(seconds: 5)), blob);
+    // As it was written, and the counter Me put in it (test/curl_counter_test.dart).
+    final counted = {...blob, 'n': 1};
+    expect(await phone.curlKept(strict: true).timeout(const Duration(seconds: 5)), counted);
     // Two readings at one moment both have the answer (GMFB-69): the second took the first's place and the first,
     // the sign-ins' sync, waited out its 25 seconds for nothing.
     final both = await Future.wait([phone.curlKept(), phone.curlKept(strict: true)]).timeout(const Duration(seconds: 5));
-    expect(both, [blob, blob]);
+    expect(both, [counted, counted]);
   });
 
   // Matt, 2026-12-03: "when switching devices I have to re apply cosmetics to the profile it should save to the relay".
