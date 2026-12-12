@@ -896,7 +896,12 @@ void main() {
       // for it before asking the account's other devices again).
       await _until(() => !own.handingOver, 'the room never finished handing over');
       Net.instance.hub!.redial('the way out changed');
-      await _until(() => own.handingOver, 'signed in again, the room was never said to be handing over');
+      // It lasts about 4 ms on a Mac with nothing else to do, under [_until]'s 5: so this looks at every turn.
+      final since = DateTime.now();
+      while (!own.handingOver && DateTime.now().difference(since).inSeconds < 4) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(own.handingOver, isTrue, reason: 'signed in again, the room was never said to be handing over');
       await _until(() => own.joined && !own.handingOver, 'the room never finished handing over again');
       // The account's computer hears it by the room alone, as one on another relay does, and says it is here.
       final desk = await computer(r.url, roomOnly: true);
