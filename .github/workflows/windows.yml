@@ -171,7 +171,8 @@ jobs:
         run: |
           $out = (Resolve-Path build\windows\x64\runner\Release).Path
           New-Item -ItemType Directory -Force build\windows-helpers | Out-Null
-          $pins = Get-Content lib\inbox\helper_pins.g.dart -Raw
+          # A build from before the helpers were fetched has no pins: it keeps them all in the installer.
+          $pins = if (Test-Path lib\inbox\helper_pins.g.dart) { Get-Content lib\inbox\helper_pins.g.dart -Raw } else { '' }
           foreach ($f in Get-ChildItem $out -Filter '*sidecar.exe') {
             Copy-Item $f.FullName build\windows-helpers\
             $name = if ($f.BaseName -eq 'gmsidecar') { 'gm' } else { $f.BaseName -replace '-sidecar$', '' }

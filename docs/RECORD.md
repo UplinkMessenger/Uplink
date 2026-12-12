@@ -3255,7 +3255,16 @@ The box serves `/helpers/*` and the Mac's two downloads from the release's folde
 `node tool/deploy-release-paths.mjs` added them to the end of the `@release` line in each of the five blocks there
 that serve the app's release, and to nothing else (the blocks hold routes `tool/deploy-site.mjs`'s template doesn't,
 so `--caddy` was not used). Windows' helpers are signed only by its workflow, which keeps them as an artifact for
-`--take windows-x64=<folder>`. The phone keeps its helpers in the APK (Android runs no program from an app's own
+`--take windows-x64=<folder>`; `.github/workflows/helpers-check.yml` then tries them on Windows itself before their
+pins are committed: each is taken from the backend as a copy takes it, held to its SHA-256, found signed, and started.
+The Mac's eleven files (ten for Apple silicon, Google Messages' for Intel too) and Windows' six (Google Messages,
+Messenger, Instagram, Discord, X, Slack) were published and pinned on 2026-12-11 (Matt: "merge it into main and publish
+the helpers", then "Yes, Windows next"). Windows' came from a check build on a branch of glyph, `helpers-windows`
+(run 48902983895, the bridges at 672537d), and its check ran there too (run 48905469651): glyph's main still needs
+both workflow changes ported with the next release (`messaging-windows.yml`'s "Set the fetched helpers aside" step,
+and `messaging-helpers-check.yml`), and until it has the first, a Windows installer carries its helpers as before.
+Linux has none: its releases never carried helpers, and none has been run on Linux.
+The phone keeps its helpers in the APK (Android runs no program from an app's own
 folder), and the store builds have none. Telegram and Signal are plugins like the rest since the same day (Matt: "I'd
 like to move telegram and signal to bridge plugins as well instead of baking them in by default"): neither starts
 until it is switched on, or a session of it is already on the device. What each runs on is with the bridges
