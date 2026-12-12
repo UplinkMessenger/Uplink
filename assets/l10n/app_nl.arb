@@ -3298,5 +3298,22 @@
   "wdc054da8": "Je telefoon is niet ingelogd",
   "w03fb0b1e": "Per soort",
   "wce0db272": "Elke soort bericht kan worden doorgelaten, vastgehouden of geblokkeerd, ongeacht het niveau.",
-  "wda5ef636": "Volgens het niveau."
+  "wda5ef636": "Volgens het niveau.",
+  "w03124be4": "Ik ben het, en de code klopt",
+  "w088279c1": "Iemand heeft je wachtwoord ingevoerd en logt in op je account op een nieuw apparaat: {device}, om {time}. Keur dit alleen goed als jij dit bent, nu op dit moment, en dat apparaat de code {code} toont. Met je goedkeuring krijgt het je hele account: je berichten, je vrienden en je wallet.",
+  "w10097ce4": "Die inlogpoging is geweigerd op je andere apparaat.",
+  "w392d74ba": "Verschijnt daar binnen een minuut niets, controleer dan je wachtwoord.",
+  "w407b794e": "Een apparaat dat geen naam opgaf",
+  "w4cc63add": "Ik ben het niet",
+  "w6d634d62": "Geen van je apparaten is nu verbonden. Open Uplink op een ervan.",
+  "w7d3ffe44": "Een nieuw apparaat vraagt om in te loggen",
+  "w8a2cdefb": "Goedgekeurd. Dat apparaat logt nu in.",
+  "w98335550": "Liever goedkeuren op een ander apparaat",
+  "w9bcada35": "Weigeren",
+  "wa2a43494": "Geen van je apparaten heeft geantwoord. Probeer het opnieuw, of log in met je herstelwoorden.",
+  "wb7e2eed2": "Geweigerd. Was jij dat niet, wijzig dan je wachtwoord.",
+  "wcc43da8a": "Open Uplink op een apparaat dat al is ingelogd op dit account en keur deze inlogpoging daar goed. Het toont dezelfde code: {code}",
+  "we1df8936": "Goedkeuren op een ander apparaat",
+  "wf7c5c6a9": "een browserextensie",
+  "wfcafc0ac": "een browser"
 }

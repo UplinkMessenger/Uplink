@@ -3298,5 +3298,22 @@
   "wdc054da8": "Tu teléfono no ha iniciado sesión",
   "w03fb0b1e": "Por tipo",
   "wce0db272": "Cualquier tipo de mensaje se puede dejar pasar, retener o bloquear, sea cual sea el nivel.",
-  "wda5ef636": "Según el nivel."
+  "wda5ef636": "Según el nivel.",
+  "w03124be4": "Soy yo, y el código coincide",
+  "w088279c1": "Alguien ha escrito tu contraseña y está iniciando sesión en tu cuenta en un dispositivo nuevo: {device}, a las {time}. Aprueba solo si eres tú, ahora mismo, y ese dispositivo muestra el código {code}. Al aprobar le das tu cuenta entera: tus mensajes, tus amigos y tu cartera.",
+  "w10097ce4": "Ese inicio de sesión se rechazó en tu otro dispositivo.",
+  "w392d74ba": "Si no aparece nada allí en un minuto, comprueba tu contraseña.",
+  "w407b794e": "Un dispositivo que no dio nombre",
+  "w4cc63add": "No soy yo",
+  "w6d634d62": "Ninguno de tus dispositivos está conectado ahora mismo. Abre Uplink en uno de ellos.",
+  "w7d3ffe44": "Un dispositivo nuevo pide iniciar sesión",
+  "w8a2cdefb": "Aprobado. Ese dispositivo está iniciando sesión.",
+  "w98335550": "Mejor aprobar en otro dispositivo",
+  "w9bcada35": "Rechazar",
+  "wa2a43494": "Ninguno de tus dispositivos respondió. Vuelve a intentarlo o inicia sesión con tus palabras de recuperación.",
+  "wb7e2eed2": "Rechazado. Si no eras tú, cambia tu contraseña.",
+  "wcc43da8a": "Abre Uplink en un dispositivo que ya tenga la sesión iniciada en esta cuenta y aprueba allí este inicio de sesión. Muestra el mismo código: {code}",
+  "we1df8936": "Aprobar en otro dispositivo",
+  "wf7c5c6a9": "una extensión del navegador",
+  "wfcafc0ac": "un navegador"
 }

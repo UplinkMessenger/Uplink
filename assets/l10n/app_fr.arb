@@ -3298,5 +3298,22 @@
   "wdc054da8": "Votre téléphone n'est pas connecté",
   "w03fb0b1e": "Par type",
   "wce0db272": "Chaque type de message peut passer, être retenu ou bloqué, quel que soit le niveau.",
-  "wda5ef636": "Selon le niveau."
+  "wda5ef636": "Selon le niveau.",
+  "w03124be4": "C'est moi, et le code correspond",
+  "w088279c1": "Quelqu'un a saisi votre mot de passe et se connecte à votre compte sur un nouvel appareil : {device}, à {time}. N'approuvez que si c'est vous, maintenant, et que cet appareil affiche le code {code}. Approuver lui donne tout votre compte : vos messages, vos amis et votre portefeuille.",
+  "w10097ce4": "Cette connexion a été refusée sur votre autre appareil.",
+  "w392d74ba": "Si rien n'y apparaît dans la minute, vérifiez votre mot de passe.",
+  "w407b794e": "Un appareil qui n'a pas donné de nom",
+  "w4cc63add": "Ce n'est pas moi",
+  "w6d634d62": "Aucun de vos appareils n'est connecté pour le moment. Ouvrez Uplink sur l'un d'eux.",
+  "w7d3ffe44": "Un nouvel appareil demande à se connecter",
+  "w8a2cdefb": "Approuvé. Cet appareil se connecte.",
+  "w98335550": "Approuver plutôt sur un autre appareil",
+  "w9bcada35": "Refuser",
+  "wa2a43494": "Aucun de vos appareils n'a répondu. Réessayez, ou connectez-vous avec vos mots de récupération.",
+  "wb7e2eed2": "Refusé. Si ce n'était pas vous, changez votre mot de passe.",
+  "wcc43da8a": "Ouvrez Uplink sur un appareil déjà connecté à ce compte et approuvez-y cette connexion. Il affiche le même code : {code}",
+  "we1df8936": "Approuver sur un autre appareil",
+  "wf7c5c6a9": "une extension de navigateur",
+  "wfcafc0ac": "un navigateur"
 }

@@ -3298,5 +3298,22 @@
   "wdc054da8": "Điện thoại của bạn chưa đăng nhập",
   "w03fb0b1e": "Theo loại",
   "wce0db272": "Loại tin nhắn nào cũng có thể được cho qua, giữ lại hoặc chặn, bất kể mức nào.",
-  "wda5ef636": "Theo mức đã chọn."
+  "wda5ef636": "Theo mức đã chọn.",
+  "w03124be4": "Là tôi, và mã khớp",
+  "w088279c1": "Ai đó đã nhập mật khẩu của bạn và đang đăng nhập vào tài khoản của bạn trên một thiết bị mới: {device}, lúc {time}. Chỉ duyệt nếu đây là bạn, ngay lúc này, và thiết bị đó hiện mã {code}. Duyệt là trao cho nó toàn bộ tài khoản của bạn: tin nhắn, bạn bè và ví của bạn.",
+  "w10097ce4": "Lần đăng nhập đó đã bị từ chối trên thiết bị khác của bạn.",
+  "w392d74ba": "Nếu trong vòng một phút không có gì hiện ở đó, hãy kiểm tra mật khẩu.",
+  "w407b794e": "Một thiết bị không cho biết tên",
+  "w4cc63add": "Không phải tôi",
+  "w6d634d62": "Hiện không thiết bị nào của bạn đang kết nối. Hãy mở Uplink trên một trong số đó.",
+  "w7d3ffe44": "Một thiết bị mới đang xin đăng nhập",
+  "w8a2cdefb": "Đã duyệt. Thiết bị đó đang đăng nhập.",
+  "w98335550": "Duyệt trên thiết bị khác thay thế",
+  "w9bcada35": "Từ chối",
+  "wa2a43494": "Không thiết bị nào của bạn trả lời. Hãy thử lại, hoặc đăng nhập bằng từ khôi phục.",
+  "wb7e2eed2": "Đã từ chối. Nếu đó không phải bạn, hãy đổi mật khẩu.",
+  "wcc43da8a": "Mở Uplink trên một thiết bị đã đăng nhập tài khoản này và duyệt lần đăng nhập này ở đó. Thiết bị đó hiện cùng một mã: {code}",
+  "we1df8936": "Duyệt trên thiết bị khác",
+  "wf7c5c6a9": "tiện ích mở rộng trình duyệt",
+  "wfcafc0ac": "trình duyệt"
 }

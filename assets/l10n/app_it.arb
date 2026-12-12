@@ -3298,5 +3298,22 @@
   "wdc054da8": "Il tuo telefono non ha effettuato l'accesso",
   "w03fb0b1e": "Per tipo",
   "wce0db272": "Ogni tipo di messaggio può essere lasciato passare, trattenuto o bloccato, qualunque sia il livello.",
-  "wda5ef636": "Secondo il livello."
+  "wda5ef636": "Secondo il livello.",
+  "w03124be4": "Sono io, e il codice corrisponde",
+  "w088279c1": "Qualcuno ha digitato la tua password e sta accedendo al tuo account su un nuovo dispositivo: {device}, alle {time}. Approva solo se sei tu, in questo momento, e se quel dispositivo mostra il codice {code}. Approvando gli dai tutto il tuo account: i tuoi messaggi, i tuoi amici e il tuo wallet.",
+  "w10097ce4": "Quell’accesso è stato rifiutato sull’altro tuo dispositivo.",
+  "w392d74ba": "Se lì non compare nulla entro un minuto, controlla la password.",
+  "w407b794e": "Un dispositivo che non ha dato un nome",
+  "w4cc63add": "Non sono io",
+  "w6d634d62": "Nessuno dei tuoi dispositivi è connesso in questo momento. Apri Uplink su uno di essi.",
+  "w7d3ffe44": "Un nuovo dispositivo chiede di accedere",
+  "w8a2cdefb": "Approvato. Quel dispositivo sta accedendo.",
+  "w98335550": "Approva invece su un altro dispositivo",
+  "w9bcada35": "Rifiuta",
+  "wa2a43494": "Nessuno dei tuoi dispositivi ha risposto. Riprova, oppure accedi con le tue parole di recupero.",
+  "wb7e2eed2": "Rifiutato. Se non eri tu, cambia la password.",
+  "wcc43da8a": "Apri Uplink su un dispositivo che ha già effettuato l’accesso a questo account e approva lì questo accesso. Mostra lo stesso codice: {code}",
+  "we1df8936": "Approva su un altro dispositivo",
+  "wf7c5c6a9": "un’estensione del browser",
+  "wfcafc0ac": "un browser"
 }

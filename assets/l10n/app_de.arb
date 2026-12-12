@@ -3298,5 +3298,22 @@
   "wdc054da8": "Dein Handy ist nicht angemeldet",
   "w03fb0b1e": "Nach Art",
   "wce0db272": "Jede Art von Nachricht lässt sich durchlassen, zurückhalten oder blockieren, egal welche Stufe gilt.",
-  "wda5ef636": "Wie die Stufe es vorgibt."
+  "wda5ef636": "Wie die Stufe es vorgibt.",
+  "w03124be4": "Ich bin es, und der Code stimmt überein",
+  "w088279c1": "Jemand hat dein Passwort eingegeben und meldet sich auf einem neuen Gerät bei deinem Konto an: {device}, um {time}. Bestätige nur, wenn du das bist, jetzt gerade, und dieses Gerät den Code {code} anzeigt. Mit der Bestätigung erhält es dein ganzes Konto: deine Nachrichten, deine Freunde und deine Wallet.",
+  "w10097ce4": "Diese Anmeldung wurde auf deinem anderen Gerät abgelehnt.",
+  "w392d74ba": "Wenn dort innerhalb einer Minute nichts erscheint, prüfe dein Passwort.",
+  "w407b794e": "Ein Gerät, das keinen Namen angegeben hat",
+  "w4cc63add": "Ich bin es nicht",
+  "w6d634d62": "Keines deiner Geräte ist gerade verbunden. Öffne Uplink auf einem davon.",
+  "w7d3ffe44": "Ein neues Gerät möchte sich anmelden",
+  "w8a2cdefb": "Bestätigt. Das Gerät meldet sich an.",
+  "w98335550": "Stattdessen auf einem anderen Gerät bestätigen",
+  "w9bcada35": "Ablehnen",
+  "wa2a43494": "Keines deiner Geräte hat geantwortet. Versuche es erneut oder melde dich mit deinen Wiederherstellungswörtern an.",
+  "wb7e2eed2": "Abgelehnt. Wenn du das nicht warst, ändere dein Passwort.",
+  "wcc43da8a": "Öffne Uplink auf einem Gerät, das bereits bei diesem Konto angemeldet ist, und bestätige diese Anmeldung dort. Es zeigt denselben Code: {code}",
+  "we1df8936": "Auf einem anderen Gerät bestätigen",
+  "wf7c5c6a9": "eine Browser-Erweiterung",
+  "wfcafc0ac": "ein Browser"
 }
