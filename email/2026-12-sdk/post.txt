@@ -1,24 +1,17 @@
 Post (with sdk-x.png):
 
-Developers: there's a live chat on our home page, and you can have the same one on yours 🛠️
+We put a phone on our website and it's actually live. Type on it and everyone on the site sees it. You can start a voice call from there too and send a friend the code. No account, nothing to install.
 
-No account needed to try it:
-💬 Type on the phone, it goes live
-📞 Start a voice call, send a friend the code
+The chat part is our SDK. If you're a dev, come build something with it.
 
-The chat runs on our open-source SDK. Go build 👇
-uplinkmessenger.com/docs/sdk
+uplinkmessenger.com
 
 ---
 
 Reply:
 
-In the SDK today:
+Docs are here: uplinkmessenger.com/docs/sdk
 
-🏷️ One tag puts sealed chat on any page
-🦀 TypeScript, Rust, Go and Dart libraries
-🛡️ Roles, moderation, a dashboard
-🔓 MIT-licensed, no server of your own
+It's two lines of HTML to put the chat on your own site, or use it from TypeScript, Rust, Go or Dart. Voice isn't in the SDK yet but it's coming.
 
-Voice calls are coming to it. What would you build first? 👇
-github.com/UplinkMessenger/uplink-sdk
+If you make something with it, send it to me, I want to see it.
