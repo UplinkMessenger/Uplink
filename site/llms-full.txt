@@ -2303,17 +2303,17 @@ The Discord plugin brings your Discord into Uplink: your direct messages and gro
 
 1. **Switch the plugin on**
 
-   Open **Settings › Connections › Plugins › Discord**, read the warning, and turn on **Use Discord**.
+   Open **Settings › Connections › Discord** and turn on **Use Discord**. On a computer, the part that connects Discord is downloaded first, which takes a moment.
 2. **Sign in with your browser**
 
-   The easy way is the [browser extension](https://uplinkmessenger.com/docs/browser-extension/): sign in to Discord in Chrome and open one of its pages once, and every device of yours is signed in. Or paste a request copied from discord.com's developer tools: any request to `discord.com/api`, the one with an authorization header.
+   Tap **Sign in**, read the warning, and tap **I understand, sign in to Discord**. The easy way from there is the [browser extension](https://uplinkmessenger.com/docs/browser-extension/): sign in to Discord in Chrome and open one of its pages once, and every device of yours is signed in. Or paste a request copied from discord.com's developer tools: any request to `discord.com/api`, the one with an authorization header.
 3. **Choose your servers**
 
-   Once you're signed in, the plugin's page and Discord's page in **Settings › Connections** list your servers under **Servers**, each with a switch. One switched off is left out: not on the rail, and nothing from it is loaded, counted or notified. Servers you join later are on.
+   Once you're signed in, Discord's page in **Settings › Connections** lists your servers under **Servers**, each with a switch. One switched off is left out: not on the rail, and nothing from it is loaded, counted or notified. Servers you join later are on.
 
 ## Servers on the rail
 
-Each server you keep is a face on the rail, below your circles. Press it and it opens as a circle does: its channels under their categories, in Discord's own order, with a thread or a forum's post listed under its channel.
+Each server you keep is a face on the rail, below your circles. Drag it to another place, or onto another face to make a folder. Press it and it opens as a circle does: its channels under their categories, in Discord's own order, with a thread or a forum's post listed under its channel.
 
 - Read and write in its channels, with replies, reactions, pictures and files. A channel you may only read says so, and a channel's slow mode is kept.
 - **People** lists who is in the server, with their profiles and whether they're on; you see who's typing.
@@ -2323,9 +2323,9 @@ Each server you keep is a face on the rail, below your circles. Press it and it 
 
 ## Where it works
 
-The plugin runs on a Mac and on Android phones. iPhones and browsers don't let an app start the helper Discord needs. One sign-in covers every server your account is in.
+On an Android phone, a Mac with Apple silicon, Windows and Linux. An Intel Mac can't yet, and iPhones and browsers don't let an app start the helper Discord needs. One sign-in covers every server your account is in.
 
-> **Not yet tried on a real account.** Discord servers on the rail arrived in 0.13.53, and following Discord's mutes and choosing servers in 0.13.54. They were built against a stand-in for Discord and have not yet been run against a real Discord account, so the first real sign-in is their test. Please send what goes wrong with **Share feedback**.
+> **Not yet tried on a real account.** Discord servers on the rail arrived in 0.13.53. They were built against a stand-in for Discord and have not yet been run against a real Discord account, so the first real sign-in is their test. Please send what goes wrong with **Share feedback**.
 
 ---
 
@@ -4009,21 +4009,34 @@ Verify your number and link your other accounts in **Settings › Me** so friend
 
 Source: https://uplinkmessenger.com/docs/networks/
 
-> Your other chats in one inbox: linking Telegram, Signal, WhatsApp and Matrix.
+> Your other chats in one inbox: linking Telegram, Signal, WhatsApp, Discord and the rest, and which work on which device.
 
-Link your other chat accounts and their conversations show in Messages beside your texts: read, reply, react, all in one place. Each is in **Settings › Connections**, one section per network. Your messages go between your device and that network directly, never through Uplink's server.
+Link your other chat accounts and their conversations show in Messages beside your texts: read, reply, react, all in one place. Each has its page in **Settings › Connections**. Your messages go between your device and that network directly, never through Uplink's server.
 
-## Official networks and plugins
+## Every network is a plugin
 
-**Telegram** and **Signal** are Uplink's official networks: they're there from the start, under **Settings › Connections**, ready to sign in to. (Your texts, through Google Messages, are separate and on by default.)
+Telegram, Signal, WhatsApp, Matrix, Messenger, Instagram, Discord, X and Slack are all **plugins**. They're off until you switch them on, and while off they don't run or show any chats. Open one under **Settings › Connections** and turn on **Use *network***, then sign in. Turn it off and it's signed out and left alone. Telegram and Signal came switched on before 0.13.62; if you were signed in to one, it stayed on when you updated.
 
-The others — WhatsApp, Matrix, Microsoft Teams, Google Chat, Messenger, Instagram, Discord, X and Slack — are **plugins**. They're off until you switch them on, and while off they don't run or show any chats. Open one under **Connections › Plugins** and turn on **Use *network*** to connect it; turn it off and it's signed out and left alone. Plugins aren't official Uplink connections: each signs in the way that network's own website or app does, and some don't allow other apps at all, so you agree to a warning first. If you'd already connected one, it stays on when you update.
+None of them is an official Uplink connection: each signs in the way that network's own website or app does. Some don't allow other apps at all, and those show a warning you agree to first.
+
+On a computer, the part that connects a network is downloaded the first time you switch it on, so it shows **Downloading…** for a moment before you can sign in. Uplink checks it's the right file each time it starts. On Android it's all in the app already.
+
+Your texts, with Google Messages and its RCS chats, are separate: see [Texts and conversations](https://uplinkmessenger.com/docs/texts/).
+
+## Which networks work where
+
+| Network | Android | Mac (Apple silicon) | Windows, Linux |
+| --- | --- | --- | --- |
+| Telegram, Signal, WhatsApp, Matrix | Yes | Yes | Not yet |
+| Messenger, Instagram, Discord, X, Slack | Yes | Yes | Yes |
+
+A Mac with an Intel processor has none of these yet. Neither does Uplink in a browser: a web page can't run the part that connects them. Where a network doesn't work, its page says **Not in this build**.
 
 ## Telegram
 
 1. **Your phone number**
 
-   Open **Settings › Connections › Telegram › Sign in to Telegram** and type the number of your Telegram account, with its country code.
+   Open **Settings › Connections › Telegram**, turn on **Use Telegram** and tap **Sign in**. Then type the number of your Telegram account, with its country code.
 2. **The code**
 
    Telegram sends a code to your Telegram app (or texts it). Type it in.
@@ -4031,16 +4044,18 @@ The others — WhatsApp, Matrix, Microsoft Teams, Google Chat, Messenger, Instag
 
    If your Telegram account has a cloud password, Uplink asks for it. Then your chats arrive.
 
-On a computer, you can tap **Sign in with your phone** instead and approve it on your phone.
+On a Mac linked to your Android phone, where Uplink is signed in to Telegram, **Approve on my phone** signs you in with no number and no code.
 
 ## Signal
 
 1. **Link Signal**
 
-   Open **Settings › Connections › Signal › Link Signal**. A QR code shows.
+   Open **Settings › Connections › Signal**, turn on **Use Signal** and tap **Sign in**. A QR code shows.
 2. **Scan it with Signal**
 
    On the phone where Signal is set up: Signal's **Settings › Linked devices › Link new device**, then scan the code. Uplink becomes one of your linked devices, like Signal's desktop app.
+
+   If Signal is on the phone you're linking from, it can't scan its own screen: **Show it on another screen** gives you a link that opens the code on a computer or tablet.
 
 Messages from before you linked don't come over; everything from then on does.
 
@@ -4050,33 +4065,37 @@ Messages from before you linked don't come over; everything from then on does.
 
 1. **Read the warning**
 
-   WhatsApp is a plugin: open **Settings › Connections › WhatsApp** and turn on **Use WhatsApp** first. It shows the warning; tap **I understand, link WhatsApp** to go on.
+   Open **Settings › Connections › WhatsApp**, turn on **Use WhatsApp** and tap **Sign in**. It shows the warning; tap **I understand, link WhatsApp** to go on.
 2. **Scan or type the code**
 
-   Scan the QR code with WhatsApp's **Linked devices › Link a device**, or tap **Link with phone number instead** and type the 8-character code into WhatsApp.
+   Scan the QR code with WhatsApp's **Linked devices › Link a device**, or tap **Link with phone number instead** and type the 8-letter code into WhatsApp. Your recent chats come over.
 
 ## Matrix
 
-Any Matrix server works. Open **Settings › Connections › Matrix**, type your server or whole user id (like `@you:matrix.org`; empty means matrix.org), and sign in in the browser. Servers that still take a password have **Or with a password**. To read older encrypted messages, use **Unlock older messages** with your recovery key.
+Any Matrix server works. Open **Settings › Connections › Matrix**, turn on **Use Matrix** and tap **Sign in**. Type your server or whole user id (like `@you:matrix.org`; empty means matrix.org), and sign in in the browser. Servers that still take a password have **Or with a password**. To read older encrypted messages, use **Unlock older messages** with your recovery key.
 
-## Microsoft Teams and Google Chat
+## Messenger, Instagram, Discord, X and Slack
 
-Both are plugins, switched on like the others under **Settings › Connections › Plugins**. **Microsoft Teams** is for work or school accounts, and your IT may need to approve it. **Google Chat** is for Google Workspace accounts.
+These sign in with your browser's own sign-in. The [browser extension](https://uplinkmessenger.com/docs/browser-extension/) does it for every device, or you can paste a request copied from the site's developer tools. **Messenger** and **Instagram** bring your chats. **Discord** brings your direct messages and group chats, and each server you choose as a workspace on the rail, with no voice: see [Discord](https://uplinkmessenger.com/docs/discord/). **X** brings your direct messages; they're end-to-end encrypted, so Uplink asks once for your 4-digit X Chat passcode (the one x.com/messages asks for) and doesn't keep it. **Slack** puts each workspace on the rail, below your circles, with its channels and direct messages; add another from a workspace's menu.
+
+None of them allows other apps, so you agree to a warning first. Discord's terms forbid automating a user account and Discord can disable an account that does; X may lock or limit an account; a Slack workspace's admins may sign the session out.
 
 ## Coming soon
 
 | Network | Status |
 | --- | --- |
+| Microsoft Teams | (Coming soon) Built, for work or school accounts. Signing in isn't set up in the app yet. |
+| Google Chat | (Coming soon) Built, for Google Workspace accounts. Signing in isn't set up in the app yet. |
 | Bluesky | (Coming soon) Built; sign-in uses an app password with direct messages allowed. |
 | Mastodon | (Coming soon) Built. |
 
 ## Threads
 
-A thread in Slack, Google Chat or Matrix stays a thread in Uplink: its replies are kept off the main chat, under an **N replies** line on the message they answer. Press it to read the thread (beside the chat on a computer, as its own page on a phone). **Reply in thread** sends into the network's own thread, so people there see it where they expect it. A reply in a Slack thread doesn't move its channel to the top of Messages.
+A thread in Slack or Matrix stays a thread in Uplink: its replies are kept off the main chat, under an **N replies** line on the message they answer. Press it to read the thread (beside the chat on a computer, as its own page on a phone). **Reply in thread** sends into the network's own thread, so people there see it where they expect it. A reply in a Slack thread doesn't move its channel to the top of Messages.
 
 ## On every device
 
-Sign in once and your other devices follow: the [browser extension](https://uplinkmessenger.com/docs/browser-extension/) or one device's sign-in reaches the rest. A device that was off, or whose first try failed, tries again after 5 minutes, 30 minutes, 3 hours and 20 hours. A network you switched off on purpose stays off, and one you signed out of isn't signed in again behind your back.
+Messenger, Instagram, Discord, X and Slack need signing in only once: the [browser extension](https://uplinkmessenger.com/docs/browser-extension/)'s sign-in, or one device's, reaches your other devices. X still asks each device for your passcode. Telegram, Signal, WhatsApp and Matrix are signed in to on each device. A device that was off, or whose first try failed, tries again after 5 minutes, 30 minutes, 3 hours and 20 hours. A network you switched off on purpose stays off, and one you signed out of isn't signed in again behind your back.
 
 ## Messages from strangers
 
@@ -4084,13 +4103,7 @@ The [Human check](https://uplinkmessenger.com/docs/human-check/) plugin can hold
 
 ## Unlinking
 
-Open the network in **Settings › Connections** and sign out or unlink. Its chats leave Uplink; nothing is deleted from the network itself.
-
-## Discord, X and Slack
-
-These three sign in with your browser's session, as Messenger and Instagram do: the [browser extension](https://uplinkmessenger.com/docs/browser-extension/) does it for every device, or paste a request copied from the site's developer tools. **Discord** brings your direct messages and group chats, and each server you choose as a workspace on the rail, with no voice: see [Discord](https://uplinkmessenger.com/docs/discord/). **X** brings your direct messages; they're end-to-end encrypted, so Uplink asks once for your 4-digit X Chat passcode (the one x.com/messages asks for) and doesn't keep it. **Slack** brings one workspace's channels and direct messages.
-
-None of them allows other apps. Discord's terms forbid automating a user account and Discord can disable an account that does; X may lock or limit an account; a Slack workspace's admins may sign the session out.
+Open the network in **Settings › Connections** and sign out or unlink. Its chats leave Uplink, with the names, numbers, pictures and files it brought to that device. If you're offline, the sign-out is finished when you're back. Nothing is deleted from the network itself.
 
 ---
 
@@ -4146,7 +4159,7 @@ Source: https://uplinkmessenger.com/docs/computers/
 
 > Uplink on a computer, a device of its own; your phone's texts too, if you like.
 
-Uplink runs on a Mac, on Windows and on Linux as well as your phone, and in a browser at [satellite.im/app](https://satellite.im/app). A computer stands on its own: your friends, circles, calls, files and your Telegram and Signal chats, with no phone needed. Linking your Android phone is an optional extra that adds your texts.
+Uplink runs on a Mac, on Windows and on Linux as well as your phone, and in a browser at [satellite.im/app](https://satellite.im/app). A computer stands on its own: your friends, circles, calls, files and your chats on other networks, with no phone needed. Linking your Android phone is an optional extra that adds your texts.
 
 ## Install
 
@@ -4165,25 +4178,25 @@ All three update themselves, checking every hour. See [Install the app](https://
 
 ## What works where
 
-| Feature | Mac | Windows |
-| --- | --- | --- |
-| Friends, circles, calls, files | Yes | Yes |
-| Your texts | With your phone linked | With your phone linked |
-| Telegram, Matrix | Yes | Yes |
-| Signal, WhatsApp | Yes | (Coming soon) |
-| Google Messages (RCS) on the computer | Yes | Yes |
-| Record call | Yes | Yes |
-| Live captions, Scribe | Yes | Yes, where Windows has speech recognition for your language (Settings › Time & language › Speech) |
-| Voice messages | Yes | Yes |
-| The title bar's buttons: Back and Forward, the shield, the VPN | Yes | Yes |
-| Notifications for friends' messages | Yes | (Coming soon) |
-| Mini window for a call | Yes | Yes |
+| Feature | Mac | Windows | Linux |
+| --- | --- | --- | --- |
+| Friends, circles, calls, files | Yes | Yes | Yes |
+| Your texts | With your phone linked | With your phone linked | With your phone linked |
+| Google Messages (RCS) on the computer | Yes | Yes | Yes |
+| Messenger, Instagram, Discord, X, Slack | Apple silicon | Yes | Yes |
+| Telegram, Signal, WhatsApp, Matrix | Apple silicon | Not yet | Not yet |
+| Voice messages | Yes | Yes | Yes |
+| Record call | Yes | Yes | No |
+| Live captions, Scribe | Yes | Yes, where Windows has speech recognition for your language (Settings › Time & language › Speech) | No |
+| Mini window for a call | Yes | Yes | No |
+| Uplink's own title bar | Yes | Yes | No: the VPN and the privacy choices are in Settings |
+| Notifications for friends' messages | Yes | (Coming soon) | (Coming soon) |
 
-On Linux, friends, circles, calls, files and voice messages work, recording included, and linking your phone brings your texts. Linux has no title bar of Uplink's own: the VPN and the privacy choices are in Settings.
+"Apple silicon" is a Mac with an M1 or later. An Intel Mac has everything else, but not those networks yet. See [Telegram, Signal and more](https://uplinkmessenger.com/docs/networks/).
 
 ## Voice messages
 
-Click the microphone beside the message box, in a text, a Telegram or other network chat, a friend's chat or a space. The box becomes the recorder: a red dot, how long it has run, a meter of how loud you are, and the most it can run. Click **Send** to send it, or the bin to throw it away. **Enter** sends and **Esc** throws it away too.
+Click the microphone beside the message box, in a text, a chat on another network, a friend's chat or a space. The box becomes the recorder: a red dot, how long it has run, a meter of how loud you are, and the most it can run. Click **Send** to send it, or the bin to throw it away. **Enter** sends and **Esc** throws it away too.
 
 - The first time, your computer asks to let Uplink use the microphone. On a Mac, if you said no, allow it in **System Settings › Privacy & Security › Microphone**. On Windows, turn on **Settings › Privacy & security › Microphone › Let desktop apps access your microphone**.
 - A text's voice message is sent by your phone, so it can be as long as your carrier allows. Anywhere else one can run for up to five minutes.
@@ -4194,22 +4207,25 @@ Click the microphone beside the message box, in a text, a Telegram or other netw
 On a Mac and on Windows, Uplink draws its own bar across the top of the window, in the look's colours. Drag it to move the window; double-click it to zoom.
 
 - **The window's buttons**: the Mac's three at the left; on Windows, Uplink's own minimise, maximise and close at the right.
-- **Back and Forward**, after them: through the places the window has shown, as a browser's are. Back first closes whatever is open over the page. `Cmd`+`[` and `]`, and a mouse's side buttons, do the same.
+- **Back and Forward**, after them: through the places the window has shown, as a browser's are. Back first closes whatever is open over the page. `Cmd`+`[` and `]`, and a mouse's side buttons, do the same; on Windows it's `Ctrl`. The button beside them shows or hides the list.
 - **The name of what's open**, in the middle: the circle you're in, or the conversation you're reading, or **Uplink** with neither. The Window menu and Mission Control call the window the same.
 - **The VPN's globe**, at the right: grey while off, and the flag of the country you appear in while on. Press it for the switch, a map of every city, and this month's data. See [VPN](https://uplinkmessenger.com/docs/vpn/).
 - **The shield**: green while your address is hidden, ringed in a warning colour when the relay can't be reached or you're on a [circle's relay](https://uplinkmessenger.com/docs/host-relay/#fallback). Its tip says which relay you're on. Press it and it grows to show the relay, its city and its ping, over **Mask my IP address** and **Route through Tor** as switches and the [relay map](https://uplinkmessenger.com/docs/relays/#map). **Show in the title bar**, under the map, hides it.
-- **Your Stardust** and **Share feedback**. See [Stardust](https://uplinkmessenger.com/docs/stardust/) and [Share feedback](https://uplinkmessenger.com/docs/feedback/).
+- **Share feedback**, for telling us what goes wrong. See [Share feedback](https://uplinkmessenger.com/docs/feedback/).
 
 ## Notifications
 
 On a Mac, a friend's message, and a text through your paired phone, shows as a Mac notification with who wrote and what, while Uplink is behind another window. It goes away once you've read it, here or on another device. A friend's message plays the new message sound. The Dock's icon counts what's unread, as far as the navigation shows it.
 
+Chats on other networks don't make a notification on a computer yet. On Windows and Linux, a friend's message plays its sound.
+
 ## Mini window
 
-In a call, `Cmd`+`Shift`+`O`, or the button in the call's dock, puts the call in a small window above every other: the faces of who is in it, with Mute, Deafen and Leave. The same keys bring it back. On a Mac and on Windows.
+In a call, `Cmd`+`Shift`+`O`, or the button in the call's dock, puts the call in a small window above every other: the faces of who is in it, with Mute, Deafen and Leave. The same keys bring it back. On a Mac and, with `Ctrl`, on Windows.
 
 ## Keyboard
 
+- `Cmd`+`K`, or `Ctrl`+`K` on Windows and Linux, finds any chat, circle or setting and runs what Uplink can do. The same with `/` lists every shortcut.
 - **Enter** sends; **Shift+Enter** starts a new line.
 - **Esc** closes a picture or menu, or throws away the voice message you're recording.
 - Drag files onto a Files space, or a conversation, to send them.
@@ -5813,6 +5829,7 @@ These are built, or partly built, but not out yet. They'll get their own pages w
 | **The VPN on iPhone** (Coming soon) | The [VPN](https://uplinkmessenger.com/docs/vpn/), as on Android and computers. |
 | **Notifications on Windows and Linux** (Coming soon) | A friend's message as a notification, as on a Mac. |
 | **Bluesky** (Coming soon) | Your Bluesky direct messages in Messages. |
+| **Microsoft Teams and Google Chat** (Coming soon) | Your work chats in Messages. |
 | **Mastodon** (Coming soon) | Your Mastodon direct messages in Messages. |
 | **Signal and WhatsApp on Windows** (Coming soon) | As on the Mac. |
 | **Uplink Relay for Windows and Linux** (Coming soon) | [Host a relay for your circles](https://uplinkmessenger.com/docs/host-relay/) with Uplink closed, as Uplink Relay does on a Mac. |
