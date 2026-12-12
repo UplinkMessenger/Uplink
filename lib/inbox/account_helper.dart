@@ -36,6 +36,7 @@ class HelperService {
     required this.cookieSite,
     required this.needed,
     this.optional = const [],
+    this.onlyNeeded = false,
     required this.copyFrom,
     this.also = '',
     this.passcode = false,
@@ -89,6 +90,16 @@ class HelperService {
   /// The cookies the helper cannot do without, and those it takes too where they are there.
   final List<String> needed;
   final List<String> optional;
+
+  /// The helper uses none of the site's cookies but the [needed] ones (Discord's, whose sign-in is its token alone:
+  /// sidecar/discord/session.go), so no other is taken though [optional] names none.
+  final bool onlyNeeded;
+
+  /// The names of the cookies taken from a sign-in, pasted or held, and so shared with the account's devices: the
+  /// needed and the optional ones; null for every cookie of the site, where the service names no optional ones and
+  /// its helper is given the whole site's (LinkedIn's). The browser extension's audit of 2026-12-11 (L5): what a
+  /// sign-in does not need is not synced.
+  Set<String>? get taken => optional.isEmpty && !onlyNeeded ? null : {...needed, ...optional};
 
   /// Which request to copy in the browser's developer tools, in words.
   final String copyFrom;
@@ -152,6 +163,8 @@ const discordService = HelperService(
   signInUrl: 'https://discord.com/channels/@me',
   cookieSite: 'discord.com',
   needed: ['token'],
+  // The helper takes the token and uses no cookie (sidecar/discord/session.go).
+  onlyNeeded: true,
   copyFrom: 'any request to discord.com/api (the one with an authorization header)',
   also: 'Discord\'s terms forbid automating a user account, and Discord can disable an account it finds doing so.',
   // Each server the account is in is a workspace on the rail, its text channels under their categories (Matt,
@@ -170,8 +183,9 @@ const xService = HelperService(
   signInUrl: 'https://x.com/messages',
   cookieSite: 'x.com',
   needed: ['auth_token', 'ct0'],
-  // The helper takes every cookie of the site it is given.
-  optional: [],
+  // What the helper names (sidecar/twitter/session.go): twid names the account, wanted but not needed. Not tried
+  // against x.com with the rest of the site's cookies left out (the extension's audit, 2026-12-11, L5).
+  optional: ['twid'],
   copyFrom: 'any request to x.com/i/api',
   passcode: true,
   also: 'X\'s messages are end-to-end encrypted (X Chat): Uplink asks for your 4-digit X Chat passcode once, to open their keys. X locks X Chat after a few wrong passcodes.',
@@ -184,7 +198,9 @@ const slackService = HelperService(
   signInUrl: 'https://app.slack.com/client',
   cookieSite: 'slack.com',
   needed: ['d', 'token'],
-  optional: [],
+  // What the helper names beside them (sidecar/slack/session.go). Not tried against slack.com with the rest of the
+  // site's cookies left out (the extension's audit, 2026-12-11, L5).
+  optional: ['d-s', 'b'],
   copyFrom: 'any request to your workspace\'s slack.com/api (one with a token in it)',
   also: 'Each workspace is signed in with its own token, and its admins may sign the session out.',
   people: true,
@@ -380,7 +396,7 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
       if (first is! Map) return null;
       final m = first.cast<String, Object?>();
       // Only the cookies the service takes, as a pasted sign-in shares ([cookiesOf]): a helper may keep more of the site's.
-      final named = service.optional.isEmpty ? null : {...service.needed, ...service.optional};
+      final named = service.taken;
       final out = <String, String>{
         for (final e in ((m['cookies'] as Map?) ?? const {}).entries)
           if ('${e.value}'.isNotEmpty && (named == null || named.contains('${e.key}'))) '${e.key}': '${e.value}',
@@ -399,7 +415,7 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
   /// The cookies in what was pasted that this service's helper takes: the needed and the optional ones, or every
   /// cookie where the service names no optional ones (LinkedIn's helper is given the whole site's).
   Map<String, String> cookiesOf(String pasted) {
-    final cookies = cookiesIn(pasted, names: service.optional.isEmpty ? const {} : {...service.needed, ...service.optional});
+    final cookies = cookiesIn(pasted, names: service.taken ?? const {});
     // Discord's and Slack's token is not a cookie: it is in the request itself (or in the synced entry, already there).
     if (service.needed.contains('token') && !cookies.containsKey('token')) {
       final token = tokenIn(pasted);
