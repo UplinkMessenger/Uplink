@@ -1,8 +1,8 @@
 Post (with sdk-x.png):
 
-We put a phone on our website and it's actually live. Type on it and everyone on the site sees it. You can start a voice call from there too and send a friend the code. No account, nothing to install.
+We put a phone on our website and it's actually live. Type on it and everyone on the site sees it. You can start a voice call there too, just send a friend the code. No account needed.
 
-The chat part is our SDK. If you're a dev, come build something with it.
+The chat part is our SDK. If you're a dev, come build with it.
 
 uplinkmessenger.com
 
