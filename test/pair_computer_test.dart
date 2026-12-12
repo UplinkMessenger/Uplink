@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show Pick;
 import 'package:ghost_messaging/sms.dart' show Computer;
 import 'package:ghost_messaging/ui/computers.dart';
+import 'package:ghost_messaging/ui/handover_screens.dart' show HandoverApproveScreen;
 
 import 'support/space_call_harness.dart';
 
@@ -185,6 +186,66 @@ void main() {
     expect(android.asked('deskBegin'), isEmpty);
     expect(android.asked('deskCancel'), isEmpty);
   });
+
+  testWidgets('a new device\'s sign-in code read by the same camera goes to its own page, and nothing is paired', (tester) async {
+    await open(tester, const PairComputerScreen(), 'pair-scan-sign-in');
+    // One that is no code after all: its page says so, and asks no relay for anything.
+    android.scan = {'text': 'GHOSTSIGNIN1:garbled'};
+    await press(tester, 'Scan the code');
+    expect(find.byType(HandoverApproveScreen), findsOneWidget);
+    expect(find.byType(PairComputerScreen), findsNothing, reason: 'in its place: back goes where pairing was opened from');
+    expect(android.asked('deskBegin'), isEmpty);
+  });
+
+  testWidgets('walked away from while the computer is looked for, or the digits are compared: the pairing is dropped', (tester) async {
+    for (final phase in ['waiting', 'code']) {
+      await open(tester, const PairComputerScreen(), 'pair-left-$phase');
+      clipboard = 'GHOSTPAIR1:abc';
+      await press(tester, 'Paste the code instead');
+      android.state = {...android.state, 'phase': phase, 'code': '482913'};
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      expect(android.asked('deskCancel'), isEmpty);
+      Navigator.of(tester.element(find.byType(PairComputerScreen))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(PairComputerScreen), findsNothing);
+      expect(android.asked('deskCancel'), hasLength(1), reason: phase);
+      expect(android.asked('deskConfirm'), isEmpty);
+    }
+  });
+
+  testWidgets('what Android says went wrong is said, and where the computer is looked for', (tester) async {
+    await open(tester, const PairComputerScreen(), 'pair-failed');
+    clipboard = 'GHOSTPAIR1:abc';
+    await press(tester, 'Paste the code instead');
+    for (final (offered, words) in [
+      ('local', 'It is being looked for on this network. Keep the phone and the computer on the same Wi-Fi.'),
+      ('relay', 'It is being reached through the relay (relay.example:7843).'),
+    ]) {
+      android.state = {...android.state, 'offered': offered};
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      expect(find.text(words), findsOneWidget);
+    }
+    // The way to connect couldn't be changed: said, and the choice stays as it was.
+    android.refuses = 'The computer isn\'t there.';
+    final relayOnly = find.byWidgetPredicate((w) => w is Pick && w.label == 'Use relay only');
+    await tester.ensureVisible(relayOnly);
+    await tester.pump();
+    await tester.tap(relayOnly);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('The computer isn\'t there.'), findsOneWidget);
+    expect(tester.widget<Pick>(relayOnly).checked, isFalse);
+
+    android.state = {...android.state, 'phase': 'failed', 'error': 'The code ran out.'};
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.text('Not paired'), findsOneWidget);
+    expect(find.text('The code ran out.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+  });
 }
 
 /// MainActivity's desk calls as the pairing page makes them: where a pairing stands, and each step of it.
@@ -192,6 +253,9 @@ class _Android {
   final calls = <MethodCall>[];
   Map<String, Object?> state = {'phase': 'none'};
   Map<String, Object?> scan = {'text': null};
+
+  /// Why the way to connect can't be changed; null where it can.
+  String? refuses;
 
   List<Map<Object?, Object?>?> asked(String method) => [for (final c in calls) if (c.method == method) c.arguments as Map?];
 
@@ -213,6 +277,7 @@ class _Android {
         state = {'phase': 'waiting', 'name': 'Studio Mac', 'mode': 'both', 'offered': 'both', 'relay': 'https://relay.example:7843/hub'};
         return state;
       case 'deskPendingMode':
+        if (refuses != null) throw PlatformException(code: 'gone', message: refuses);
         state = {...state, 'mode': args['mode']};
         return state;
       case 'deskConfirm':

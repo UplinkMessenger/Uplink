@@ -1,6 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
+import 'package:ghost_messaging/me/me.dart' show Me;
+import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/ui/account_screens.dart';
 import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
@@ -298,6 +301,193 @@ void main() {
     expect(find.text(draft.words.last), findsWidgets);
     await relaySaves(tester);
   });
+
+  /// [page] opened from another, so one that closes itself when it is done goes back to it.
+  Future<SpaceHarness> opened(WidgetTester tester, Widget page, String name) async {
+    final h = await SpaceHarness.load(tester);
+    await h.shoot(tester, _Host(page), 'account-pages-$name', dir: '../build/test-shots');
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    return h;
+  }
+
+  /// Everything from here to the test's end as a page in a browser, which keeps no words and no password key.
+  void inBrowser() {
+    Sms.browser = true;
+    Sms.standalone = true;
+    addTearDown(() {
+      Sms.browser = false;
+      Sms.standalone = false;
+    });
+  }
+
+  /// Another device signed in to Maya's account by its password.
+  Future<Device> another(WidgetTester tester) async {
+    final d = Device(accounts, handles);
+    await tester.runAsync(() async => d.account.finish(await d.account.signInWithPassword('maya', password)));
+    return d;
+  }
+
+  testWidgets('the devices: this one first with nothing to press, another removed from the account', (tester) async {
+    final (phone, draft) = await made(tester);
+    final laptop = await another(tester);
+    Account.instance = phone.account;
+    await opened(tester, const DevicesScreen(), 'devices');
+    expect(find.byType(EditableText), findsNothing, reason: 'this device has the words: no password asked');
+    await until(tester, () => shown('This device'));
+    expect(find.text('Last seen today'), findsOneWidget);
+    final names = [for (final r in tester.widgetList<SettingRow>(find.byType(SettingRow))) r.label];
+    expect(names, hasLength(2));
+    expect(names.first, phone.deviceName);
+
+    await press(tester, phone.deviceName);
+    expect(find.textContaining('from your account?'), findsNothing, reason: 'not itself');
+    await press(tester, names.last);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Remove ${names.last} from your account?'), findsOneWidget);
+    await press(tester, 'Remove');
+    await until(tester, () => find.text('Last seen today').evaluate().isEmpty);
+    expect(find.text('This device'), findsOneWidget);
+    expect((await tester.runAsync(phone.account.devices))!.single.here, isTrue);
+    await tester.runAsync(laptop.account.check);
+    expect(laptop.account.signedIn && !laptop.account.removedHere, isFalse, reason: 'and the laptop hears of it');
+    expect(phone.account.address, draft.address);
+    await relaySaves(tester);
+  });
+
+  testWidgets('the devices, the relay not answering: what it says, not an empty list', (tester) async {
+    final (phone, _) = await made(tester);
+    final deaf = _Deaf(accounts, handles, phone);
+    Account.instance = deaf.account;
+    await opened(tester, const DevicesScreen(), 'devices-deaf');
+    await until(tester, () => shown('The relay is having a rest.'));
+    expect(find.text('Asking the relay server…'), findsNothing);
+    await relaySaves(tester);
+  });
+
+  testWidgets('the devices in a browser: behind the password, which then removes one too', (tester) async {
+    final (phone, _) = await made(tester);
+    inBrowser();
+    final page = await another(tester);
+    Account.instance = page.account;
+    await opened(tester, const DevicesScreen(), 'devices-browser');
+    expect(section('Your password first'), isTrue);
+    expect(shown('This device'), isFalse);
+    await type(tester, 0, 'not the password');
+    await press(tester, 'Show my devices');
+    await until(tester, () => shown('That password isn\'t right.'));
+    expect(shown('This device'), isFalse);
+
+    await type(tester, 0, password);
+    await press(tester, 'Show my devices');
+    await until(tester, () => shown('This device'));
+    expect(find.byType(EditableText), findsNothing);
+    await press(tester, [for (final r in tester.widgetList<SettingRow>(find.byType(SettingRow))) r.label].last);
+    await tester.pump(const Duration(milliseconds: 500));
+    await press(tester, 'Remove');
+    await until(tester, () => find.byType(SettingRow).evaluate().length == 1);
+    expect(accounts.accountOf(phone.keys.id), isNotNull, reason: 'the same identity: the account still has it through the page');
+    expect(page.secrets.keys, [Me.mineSecret], reason: 'and the page still keeps nothing that opens the account');
+    await relaySaves(tester);
+  });
+
+  testWidgets('the backup brought up to date from a browser: a wrong password said, then the new friend in the backup', (tester) async {
+    await made(tester);
+    inBrowser();
+    final page = await another(tester);
+    Account.instance = page.account;
+    await opened(tester, const UpdateBackupScreen(), 'update-backup');
+    await type(tester, 0, 'not the password');
+    await press(tester, 'Update my backup');
+    await until(tester, () => shown('That password isn\'t right.'));
+    expect(find.text('Sealing…'), findsNothing);
+
+    await type(tester, 0, password);
+    await press(tester, 'Update my backup');
+    await until(tester, () => find.byType(UpdateBackupScreen).evaluate().isEmpty);
+    expect(find.text('Backup up to date'), findsOneWidget);
+    await relaySaves(tester);
+  });
+
+  testWidgets('a backup that can\'t be put together with the one kept is left as it is, and said', (tester) async {
+    await made(tester);
+    inBrowser();
+    final page = _Garbled(accounts, handles);
+    await tester.runAsync(() async => page.account.finish(await page.account.signInWithPassword('maya', password)));
+    page.garbled = true;
+    Account.instance = page.account;
+    await opened(tester, const UpdateBackupScreen(), 'update-backup-garbled');
+    await type(tester, 0, password);
+    await press(tester, 'Update my backup');
+    await until(tester, () => shown('The backup could not be sealed just now. Try again in a while.'));
+    expect(page.puts, 0, reason: 'nothing written over the backup that could not be read');
+    await relaySaves(tester);
+  });
+
+  testWidgets('an account this relay doesn\'t hold, listed here again from the device', (tester) async {
+    final (phone, _) = await made(tester);
+    // Another relay, which has never heard of the account.
+    final otherHandles = Handles(texts: FakeTexts())..load();
+    final otherAccounts = Accounts(handles: otherHandles);
+    phone
+      ..relayAccounts = otherAccounts
+      ..handles = otherHandles;
+    otherHandles.came(phone.connection, (_) {}, key: phone.keys.public);
+    await tester.runAsync(phone.account.check);
+    expect(phone.account.unknownHere, isTrue);
+    Account.instance = phone.account;
+    await opened(tester, const ListHereAgainScreen(), 'list-here');
+    expect(find.byType(EditableText), findsNothing);
+    expect(shown(shortAddress(phone.account.address!)), isTrue);
+    await press(tester, 'List this device');
+    await until(tester, () => find.byType(ListHereAgainScreen).evaluate().isEmpty);
+    expect(find.text('This device is listed under your account again'), findsOneWidget);
+    expect(phone.account.unknownHere, isFalse);
+    expect(otherAccounts.accountOf(phone.keys.id), phone.account.address!.toLowerCase());
+    await relaySaves(tester);
+  });
+
+  testWidgets('listed here again from a browser: the password first, and the relay\'s own words where it won\'t', (tester) async {
+    await made(tester);
+    inBrowser();
+    final page = await another(tester);
+    Account.instance = page.account;
+    await opened(tester, const ListHereAgainScreen(), 'list-here-browser');
+    expect(section('Your password first'), isTrue);
+    await press(tester, 'List this browser');
+    await until(tester, () => shown('That password isn\'t right.'));
+    await type(tester, 0, password);
+    await press(tester, 'List this browser');
+    await until(tester, () => find.byType(ListHereAgainScreen).evaluate().isEmpty);
+    expect(find.text('This browser is listed under your account again'), findsOneWidget);
+    await relaySaves(tester);
+  });
+}
+
+/// [of]'s account on a device whose relay won't say who is listed.
+class _Deaf extends Device {
+  _Deaf(super.relayAccounts, super.handles, Device of) : super(keys: of.keys, username: of.username) {
+    secrets.addAll(of.secrets);
+    store.kept.addAll(of.store.kept);
+    account.start(store);
+  }
+  @override
+  Future<Map<String, dynamic>> ask(Map<String, Object?> what) async => what['dir'] == 'acct-devices' ? throw AccountError('The relay is having a rest.') : super.ask(what);
+}
+
+/// A device whose relay hands it, once [garbled], a backup that its words don't open; [puts] is how often it was given
+/// another to keep since.
+class _Garbled extends Device {
+  _Garbled(super.relayAccounts, super.handles);
+  bool garbled = false;
+  int puts = 0;
+  @override
+  Future<Map<String, dynamic>> ask(Map<String, Object?> what) async {
+    if (garbled && what['dir'] == 'acct-put') puts++;
+    final m = await super.ask(what);
+    return garbled && what['dir'] == 'acct-seed' ? {...m, 'blob': 'not a backup'} : m;
+  }
 }
 
 /// A device that can't start itself again (an iPhone, a computer that can't open itself): the person is to.
