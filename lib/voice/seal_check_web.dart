@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
+import 'package:uplink_crypto/signer.dart';
 import 'package:web/web.dart' as web;
 
 import 'p256_check.dart';
@@ -65,3 +67,43 @@ Future<web.CryptoKey?> _keyOf(web.SubtleCrypto subtle, Uint8List key) {
     }
   }();
 }
+
+/// A key held in Dart takes some 190 ms a signature once compiled to JavaScript (measured in node on a Mac,
+/// 2026-12-11), with the page held still meanwhile: waited for instead, as a phone's keystore is ([signSeal]).
+const sealsAtOnce = false;
+
+/// [signer]'s signature over [bytes], by the browser's own ECDSA where its key is held in Dart (this app's is, in a
+/// browser) and the browser takes it; in Dart otherwise. The same 64 bytes either way: r, then s.
+Future<Uint8List> signSeal(NetSigner signer, Uint8List bytes) async {
+  final subtle = _subtle;
+  if (subtle != null && signer is KeysSigner) {
+    try {
+      final key = await _ownKeyOf(subtle, signer);
+      final got = await subtle.sign(_object({'name': 'ECDSA'.toJS, 'hash': 'SHA-256'.toJS}), key, bytes.toJS).toDart;
+      final sig = (got as JSArrayBuffer).toDart.asUint8List();
+      if (sig.length == 64) return sig;
+    } catch (_) {}
+  }
+  return signer.sign(bytes);
+}
+
+/// This device's own key as the browser holds it, imported once for as long as it is the same one: for signing only,
+/// and not to be read back out.
+Future<web.CryptoKey> _ownKeyOf(web.SubtleCrypto subtle, KeysSigner signer) {
+  final name = signer.id, had = _ownKey;
+  if (had != null && had.name == name) return had.key;
+  final point = P256.uncompressed(signer.publicKey)!;
+  String part(List<int> b) => base64Url.encode(b).replaceAll('=', '');
+  final jwk = _object({
+    'kty': 'EC'.toJS,
+    'crv': 'P-256'.toJS,
+    'x': part(point.sublist(1, 33)).toJS,
+    'y': part(point.sublist(33)).toJS,
+    'd': part(signer.keys.scalar).toJS,
+  });
+  final key = subtle.importKey('jwk', jwk, _object({'name': 'ECDSA'.toJS, 'namedCurve': 'P-256'.toJS}), false, ['sign'.toJS].toJS).toDart;
+  _ownKey = (name: name, key: key);
+  return key;
+}
+
+({String name, Future<web.CryptoKey> key})? _ownKey;

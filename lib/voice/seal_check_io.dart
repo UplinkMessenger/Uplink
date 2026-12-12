@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
-import '../aside.dart';
+import 'package:uplink_crypto/signer.dart';
 
+import '../aside.dart';
 import '../platform_info.dart';
 import 'p256_check.dart';
 
@@ -25,3 +26,10 @@ Future<List<bool>> checkSeals(List<SealJob> jobs) async {
 const _asideFrom = 8;
 
 final bool _inTest = PlatformInfo.environment['FLUTTER_TEST'] == 'true';
+
+/// Whether a key held in Dart signs here and now (a millisecond or two): what is said goes as it is said, signed. Not
+/// in a browser (seal_check_web.dart), where it would hold the page up.
+const sealsAtOnce = true;
+
+/// [signer]'s signature over [bytes].
+Future<Uint8List> signSeal(NetSigner signer, Uint8List bytes) => signer.sign(bytes);
