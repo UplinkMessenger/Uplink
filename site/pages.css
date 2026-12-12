@@ -428,7 +428,8 @@ a.ek-card:hover { border-color: rgba(var(--ac), .85); transform: translateY(-3px
 .cl-card.u-sticker p { margin: 0; }
 .cl-card .u-btn { justify-content: center; }
 .cl-card .u-btn > span { display: inline-flex; align-items: center; gap: .55rem; }
-.cl.is-busy .u-btn { pointer-events: none; opacity: .6; }
+.cl.is-busy .u-btn { pointer-events: none; }
+.cl.is-busy .u-btn:not(.u-btn--solid) { opacity: .5; }
 .cl-field { display: grid; gap: .35rem; }
 .cl-field span { font-size: .9rem; font-weight: 600; color: var(--u-ink-2); }
 .cl-card input { width: 100%; min-width: 0; padding: .8rem .95rem; border: 1.5px solid var(--u-rule); border-radius: var(--u-r-sm); background: var(--u-bg); color: var(--u-ink); font: inherit; font-size: 1rem; }

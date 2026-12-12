@@ -197,6 +197,9 @@ export async function connectHub(url, me) {
 
 // --- a hangout ----------------------------------------------------------------------------------------------------
 
+/** The microphone, as a hangout sends it; the browser asks the visitor first. */
+export const openMic = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false, channelCount: 2, sampleRate: 48000 }, video: false });
+
 /** [candidate], a way through the relay, without the address it was reached from, which a browser may put beside it. */
 const unplaced = (candidate) => candidate.replace(/ raddr \S+/, ' raddr 0.0.0.0').replace(/ rport \d+/, ' rport 9');
 
@@ -252,11 +255,11 @@ export class Hangout {
 
   change() { this.onChange?.(); }
 
-  async join({ name, guest, username, audio = true, video = false }) {
+  async join({ name, guest, username, audio = true, video = false, mic = null }) {
     this.name = name;
     this.guest = guest;
     this.username = username || null;
-    this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false, channelCount: 2, sampleRate: 48000 }, video: false });
+    this.mic = mic ?? await openMic();
     if (!audio) this.setMuted(true);
     if (video) await this.setVideo(true);
     this.hub.say({ join: this.room, token: this.token });

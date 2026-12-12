@@ -4,7 +4,7 @@
 // join page joins one (site/voice.js), with two things of its own: everything goes through the relay, so strangers
 // given a code are not given each other's addresses, and six is the most. Voice only. Nothing is connected or asked of
 // the visitor until a call is started, or a link with one in it is opened.
-import { identity, connectHub, Hangout } from './voice.js';
+import { identity, connectHub, Hangout, openMic } from './voice.js';
 import { newCode, readCode, seedOf, spaced } from './call-code.js';
 
 const box = document.getElementById('call');
@@ -18,7 +18,7 @@ const NAME = 'uplink-call:name';
 const MIC = '<svg viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>';
 const MIC_OFF = '<svg viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M16.95 16.95A7 7 0 0 1 5 12v-2"/><path d="M18.89 13.23A7 7 0 0 0 19 12v-2"/><path d="m2 2 20 20"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/></svg>';
 
-let hub = null, call = null, code = null, timer = 0, busy = false, turn = 0, wasStuck = false;
+let hub = null, call = null, code = null, timer = 0, busy = false, tries = 0, turn = 0, wasStuck = false;
 const levels = new Map();
 
 const say = (words, bad = false) => { const n = $('call-note'); n.textContent = words; n.hidden = !words; n.classList.toggle('is-bad', bad); };
@@ -64,20 +64,59 @@ async function look(found) {
   return true;
 }
 
+/** What the buttons that start or join say meanwhile; their own words again where nothing is given. */
+function doing(words) {
+  box.classList.toggle('is-busy', !!words);
+  for (const id of ['call-start', 'call-enter', 'call-again']) {
+    const text = $(id).firstElementChild.lastChild;
+    text.own ??= text.data;
+    text.data = words || text.own;
+  }
+}
+
+const mac = /Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
+const HOW = 'Click the icon beside the page’s address to allow it' + (mac ? ', and check your browser is on in System Settings › Privacy & Security › Microphone.' : '.');
+const REFUSED = 'Your browser isn’t letting this page use the microphone. ' + HOW + ' Then try again.';
+
+/** Why the microphone couldn't be had, in words. */
+const micTrouble = (e) => ({
+  NotAllowedError: REFUSED,
+  SecurityError: REFUSED,
+  NotFoundError: 'No microphone was found on this device. Plug one in, then try again.',
+  NotReadableError: 'Your microphone won’t start. Another app may be using it. Close that, then try again.',
+})[e.name] ?? 'Your microphone couldn’t be started here. Another browser, such as Chrome or Safari, may do better.';
+
 async function enter(found) {
   const name = myName();
   if (busy || !name) return;
   busy = true;
-  box.classList.add('is-busy');
-  say('Connecting…');
+  const mine = ++tries;
+  let mic = null, slow = 0;
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser can’t make calls. Try Chrome, Safari, Firefox or Edge.');
+    // The microphone first, and said on the button: nothing else happens until the visitor answers the browser, and a
+    // small "Connecting…" meanwhile read as a button that does nothing (Matt, 2026-12-12). Unanswered for a while, it
+    // can be pressed again.
+    doing('Allow your microphone…');
+    say('Your browser is asking to use your microphone. Choose Allow to go on.');
+    slow = setTimeout(() => {
+      if (mine !== tries || mic) return;
+      busy = false;
+      doing('');
+      say('Still waiting for your OK to use the microphone. ' + HOW + ' Then press the button again.', true);
+    }, 8000);
+    const got = await openMic().catch((e) => { throw new Error(micTrouble(e)); });
+    if (mine !== tries) { for (const t of got.getTracks()) t.stop(); return; }
+    mic = got;
+    busy = true;
+    doing('Connecting…');
+    say('');
     if (!(hub?.up && call && code?.code === found.code) && !(await look(found))) return;
-    await call.join({ name, guest: true });
+    await call.join({ name, guest: true, mic });
     // The relay answers with who is there already, or that there is no room.
-    const mine = call;
-    for (let i = 0; i < 100 && !mine.joined && !mine.full && !mine.refused && !mine.lost; i++) await new Promise((r) => setTimeout(r, 100));
-    if (mine !== call) return;
+    const now = call;
+    for (let i = 0; i < 100 && !now.joined && !now.full && !now.refused && !now.lost; i++) await new Promise((r) => setTimeout(r, 100));
+    if (now !== call) return;
     if (call.full) throw new Error(`This call is full. ${MOST} people is the most here; Uplink itself takes more.`);
     if (!call.joined) throw new Error('Calls can’t be connected right now. Please try again in a moment.');
     say('');
@@ -87,13 +126,15 @@ async function enter(found) {
     timer = setInterval(listen, 200);
     window.uplinkStats?.('site_call_joined');
   } catch (e) {
-    drop();
-    say(e.name === 'NotAllowedError' ? 'Your browser needs your OK to use the microphone. Allow it, then try again.'
-      : e.name === 'NotFoundError' ? 'No microphone was found on this device.' : e.message, true);
+    if (mine !== tries) return;
+    // An invitation stays connected where only the microphone was missing.
+    if (mic) drop();
+    say(e.message, true);
     if (box.dataset.state === 'call') show('start');
   } finally {
-    busy = false;
-    box.classList.remove('is-busy');
+    clearTimeout(slow);
+    if (mic && !call?.joined) for (const t of mic.getTracks()) t.stop();
+    if (mine === tries) { busy = false; doing(''); }
   }
 }
 
@@ -188,7 +229,7 @@ function typed(text) {
 $('call-start').addEventListener('click', () => { window.uplinkStats?.('site_call_started'); enter(readCode(newCode())); });
 $('call-join').addEventListener('submit', (e) => { e.preventDefault(); const found = typed(codeIn.value); if (found) enter(found); else codeIn.focus(); });
 $('call-enter').addEventListener('click', () => enter(code));
-$('call-not').addEventListener('click', () => { drop(); say(''); history.replaceState(null, '', location.pathname + location.search); show('start'); });
+$('call-not').addEventListener('click', () => { tries++; busy = false; doing(''); drop(); say(''); history.replaceState(null, '', location.pathname + location.search); show('start'); });
 $('call-mute').addEventListener('click', () => call?.setMuted(!call.muted));
 $('call-leave').addEventListener('click', () => over('You left the call', 'It goes on while anyone is in it, and its code lasts a day.'));
 $('call-again').addEventListener('click', () => enter(code));
@@ -218,5 +259,8 @@ async function invited() {
 show('start');
 addEventListener('hashchange', invited);
 invited();
+// Pressed while the page was still loading (its onclick notes that).
+if ($('call-start').dataset.early) $('call-start').click();
+$('call-start').onclick = null;
 // For tool/voicebench/site_call_test.mjs: the call as it stands.
 if (local) window.uplinkCall = () => call;

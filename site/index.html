@@ -239,7 +239,7 @@
       </div>
       <label class="cl-field" data-for="start invited"><span>Your name</span><input id="call-name" type="text" maxlength="24" placeholder="Guest" autocomplete="nickname"></label>
       <div class="cl-ways" data-for="start">
-        <button class="u-btn u-btn--solid" id="call-start" type="button"><span><svg class="u-i"><use href="#i-mic"/></svg>Start a call</span></button>
+        <button class="u-btn u-btn--solid" id="call-start" type="button" onclick="this.dataset.early = 1"><span><svg class="u-i"><use href="#i-mic"/></svg>Start a call</span></button>
         <p class="cl-or"><span>or join one</span></p>
         <form class="cl-join" id="call-join" autocomplete="off">
           <input id="call-code" type="text" placeholder="Code or link" aria-label="The call's code or link" autocapitalize="characters" spellcheck="false" autocomplete="off">
