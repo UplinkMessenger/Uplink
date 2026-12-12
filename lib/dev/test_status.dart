@@ -5,7 +5,7 @@
 /// Uplink's own relays and Monad's testnet), as tool/test_status.dart wrote them.
 ///
 /// Two places have them: the file the build bundled (assets/dev/test_status.json), and CI's newest, which it publishes
-/// on a branch of the glyph repository after each release and each day (tool/ci/messaging-tests.yml; Matt, 2026-12-11:
+/// on a branch of the glyph repository after each release and each day (tool/ci/messaging-tests.yml and messaging-e2e.yml; Matt, 2026-12-11:
 /// "wire this to a CI so it keeps itself current and deploy when done"). Each suite is shown from whichever ran it last,
 /// and says which.
 ///

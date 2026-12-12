@@ -172,6 +172,18 @@ void main() {
     expect(TestStatusStore.asksCi, isTrue, reason: 'a computer or a phone asks; a browser keeps the build\'s');
   });
 
+  test("CI's unit workflow publishes where the app reads, and from a release alone", () {
+    final yml = File('tool/ci/messaging-tests.yml').readAsStringSync();
+    final [_, _, branch, file] = TestStatusStore.ciUrl.pathSegments;
+    expect(file, 'test_status.json', reason: 'as tool/ci/publish-test-status.sh names it');
+    expect(yml, contains("RESULTS: \${{ github.ref_name == 'main' && '$branch' || format('$branch-{0}', github.ref_name) }}"));
+    // Every share there is gets a runner: one left out would leave its files out of the results.
+    final shares = int.parse(RegExp(r'^  SHARES: (\d+)$', multiLine: true).firstMatch(yml)!.group(1)!);
+    expect(RegExp(r'^        share: \[(.*)\]$', multiLine: true).firstMatch(yml)!.group(1), [for (var i = 0; i < shares; i++) i].join(', '));
+    // The live suite, its hours and its relays are messaging-e2e.yml's.
+    expect(yml, isNot(anyOf(contains('schedule:'), contains('test_status.dart e2e'), contains('publish-test-status.sh e2e'))));
+  });
+
   test("under a test, the store's own fetch reaches nothing", () async {
     expect(await TestStatusStore.fetchUnlessTesting(TestStatusStore.ciUrl, 10), isNull);
   });

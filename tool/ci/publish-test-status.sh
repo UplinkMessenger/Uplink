@@ -1,37 +1,54 @@
 #!/usr/bin/env bash
-# Publishes a suite's results on the results branch, for Settings › E2E & Unit Tests to fetch (tool/ci/messaging-tests.yml,
-# run in glyph's messaging/):
+# Publishes a suite's results on the results branch, for Settings › E2E & Unit Tests to fetch (tool/ci/messaging-tests.yml
+# and messaging-e2e.yml, run in glyph's messaging/):
 #
-#     bash tool/ci/publish-test-status.sh unit logs/unit-*.jsonl
+#     bash tool/ci/publish-test-status.sh unit logs/unit-*.jsonl logs/again-*.jsonl coverage.json
 #     bash tool/ci/publish-test-status.sh e2e e2e.jsonl
+#
+# The logs are read in the order given, and a file that two of them have is as the later one has it: again-*.jsonl, the
+# files that failed run a second time, come last. What failed and then passed is named on the run's page, so that a test
+# that only sometimes fails is seen. Anything that is not a log (.jsonl) is put beside the results as it is.
 #
 # The branch's test_status.json is read first and the suite written into it (tool/test_status.dart --from … --out), so
 # the other suite's last results stay as they were. The branch ($RESULTS) is made where there is none yet, and a push
 # that finds it moved on is tried again on top of it. The checkout's own credentials push it: the run's GITHUB_TOKEN.
+#
+# For the steps after it, to GITHUB_OUTPUT: passed, failed, skipped and flaky, how many of each.
 set -euo pipefail
 
 suite="$1"
 shift
-[ "$#" -gt 0 ] || { echo "No logs to publish." >&2; exit 1; }
 : "${RESULTS:?RESULTS names the results branch}"
+logs=() first=() beside=()
+for given in "$@"; do
+  case "$given" in
+    */again-*.jsonl) logs+=("$given") ;;
+    *.jsonl) logs+=("$given") first+=("$given") ;;
+    *) beside+=("$given") ;;
+  esac
+done
+[ "${#first[@]}" -gt 0 ] || { echo "No logs to publish." >&2; exit 1; }
 
-# The app's commit, as glyph's commit message gives it ("Uplink 0.13.61 (UplinkMessenger/Uplink 99908a2a…)", "Uplink
-# 0.13.60 (c29b4509)"): glyph's own commit means nothing in the app. Glyph's, marked so, where the message names none.
-said=$(git log -1 --format=%B)
-commit=$(printf '%s' "$said" | grep -oE '\b[0-9a-f]{8,40}\b' | tail -1 | cut -c1-8 || true)
-[ -n "$commit" ] || commit="glyph:$(git rev-parse --short=8 HEAD)"
+commit=$(bash "$(dirname "$0")/app-commit.sh")
 # A trial of unreleased work says so in its message, and the page says it beside the commit.
 dirty=()
-case "$said" in *'changes not committed'*) dirty=(--dirty) ;; esac
+case "$(git log -1 --format=%B)" in *'changes not committed'*) dirty=(--dirty) ;; esac
 
-from=()
-for log in "$@"; do from+=(--from "$log"); done
+# tool/test_status.dart <suite> over the logs named, its words kept: what failed is a line each.
+read_logs() {
+  local out="$1" from=()
+  shift
+  for log in "$@"; do from+=(--from "$log"); done
+  dart run tool/test_status.dart "$suite" "${from[@]}" --commit "$commit" ${dirty[@]+"${dirty[@]}"} --out "$out"
+}
+
+read_logs "$RUNNER_TEMP/first.json" "${first[@]}" | grep '^  failed: ' | sort -u > "$RUNNER_TEMP/failed-first.txt" || true
 
 out="$RUNNER_TEMP/results"
-for attempt in 1 2 3; do
+for attempt in 1 2 3 4 5; do
   rm -rf "$out"
   git worktree prune
-  if git fetch --depth 1 origin "refs/heads/$RESULTS:refs/remotes/origin/$RESULTS" 2>/dev/null; then
+  if git fetch --depth 1 origin "+refs/heads/$RESULTS:refs/remotes/origin/$RESULTS" 2>/dev/null; then
     git worktree add --detach "$out" "origin/$RESULTS"
   else
     # The first results this branch has had: a branch of their own, sharing nothing with the code's (and none of its
@@ -40,25 +57,37 @@ for attempt in 1 2 3; do
     git -C "$out" checkout -q --orphan "$RESULTS"
     git -C "$out" rm -rfq --cached --ignore-unmatch .
   fi
-  dart run tool/test_status.dart "$suite" "${from[@]}" --commit "$commit" ${dirty[@]+"${dirty[@]}"} --out "$out/test_status.json" | tee "$RUNNER_TEMP/said.txt"
+  read_logs "$out/test_status.json" "${logs[@]}" | tee "$RUNNER_TEMP/said.txt"
+  for file in ${beside[@]+"${beside[@]}"}; do
+    cp "$file" "$out/"
+    git -C "$out" add "$(basename "$file")"
+  done
   git -C "$out" add test_status.json
   git -C "$out" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
     commit -qm "$suite tests of Uplink $commit, run $GITHUB_RUN_ID"
   if git -C "$out" push origin "HEAD:refs/heads/$RESULTS"; then
+    grep '^  failed: ' "$RUNNER_TEMP/said.txt" | sort -u > "$RUNNER_TEMP/failed.txt" || true
+    comm -23 "$RUNNER_TEMP/failed-first.txt" "$RUNNER_TEMP/failed.txt" > "$RUNNER_TEMP/flaky.txt"
+    jq -r --arg s "$suite" '.[$s] | "passed=\(.passed)\nfailed=\(.failed)\nskipped=\(.skipped)"' "$out/test_status.json" >> "$GITHUB_OUTPUT"
+    echo "flaky=$(wc -l < "$RUNNER_TEMP/flaky.txt" | tr -d ' ')" >> "$GITHUB_OUTPUT"
+    list() { [ ! -s "$2" ] || { printf '\n**%s**\n\n```\n' "$1"; head -200 "$2" | sed 's/^  failed: //'; echo '```'; }; }
+    # The tests that say why they were skipped: a runner's own (a core not built), or a machine's that no runner is.
+    cat "${first[@]}" | jq -rR 'fromjson? | objects | select(.type == "testStart") | .test | select(.metadata.skip == true) | "\(.name): \(.metadata.skipReason // "no reason given")"' | sort -u > "$RUNNER_TEMP/skipped.txt"
     {
       echo "### $suite"
       echo
-      echo '```'
-      head -1 "$RUNNER_TEMP/said.txt"
-      grep '^  failed: ' "$RUNNER_TEMP/said.txt" | head -200 || true
-      echo '```'
+      head -1 "$RUNNER_TEMP/said.txt" | sed -E 's/; [^ ]+ is [0-9]+ KB//'
+      list 'Failed' "$RUNNER_TEMP/failed.txt"
+      list 'Failed, then passed when its file was run again' "$RUNNER_TEMP/flaky.txt"
+      list 'Skipped, and why' "$RUNNER_TEMP/skipped.txt"
       echo
-      echo "Published to $RESULTS: https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$RESULTS/test_status.json"
+      echo "Uplink $commit. Published to $RESULTS: https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$RESULTS/test_status.json"
+      echo
     } >> "$GITHUB_STEP_SUMMARY"
     exit 0
   fi
   echo "The results branch moved on: trying again on top of it ($attempt)." >&2
-  sleep $((attempt * 5))
+  sleep $((attempt * 3 + RANDOM % 5))
 done
 echo "Not published: the results branch kept moving." >&2
 exit 1
