@@ -245,7 +245,7 @@ jobs:
           if [ "$PUBLISHED" != success ]; then
             bash tool/ci/ci-status.sh Uplink unit unknown "${SHARES_IN:-0} of $SHARES shares finished" "$COMMIT"
           elif [ "$FAILED" -gt 0 ]; then
-            bash tool/ci/ci-status.sh Uplink unit failed "$(many "$FAILED") failed, $(many "$PASSED") passed" "$COMMIT"
+            bash tool/ci/ci-status.sh Uplink unit failed "$(many "$FAILED") of $(many "$((PASSED + FAILED))") failed" "$COMMIT"
           else
             bash tool/ci/ci-status.sh Uplink unit passed "$(many "$PASSED") passed" "$COMMIT"
           fi

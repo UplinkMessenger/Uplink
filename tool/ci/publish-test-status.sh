@@ -71,8 +71,14 @@ for attempt in 1 2 3 4 5; do
     jq -r --arg s "$suite" '.[$s] | "passed=\(.passed)\nfailed=\(.failed)\nskipped=\(.skipped)"' "$out/test_status.json" >> "$GITHUB_OUTPUT"
     echo "flaky=$(wc -l < "$RUNNER_TEMP/flaky.txt" | tr -d ' ')" >> "$GITHUB_OUTPUT"
     list() { [ ! -s "$2" ] || { printf '\n**%s**\n\n```\n' "$1"; head -200 "$2" | sed 's/^  failed: //'; echo '```'; }; }
-    # The tests that say why they were skipped: a runner's own (a core not built), or a machine's that no runner is.
-    cat "${first[@]}" | jq -rR 'fromjson? | objects | select(.type == "testStart") | .test | select(.metadata.skip == true) | "\(.name): \(.metadata.skipReason // "no reason given")"' | sort -u > "$RUNNER_TEMP/skipped.txt"
+    # Every test skipped and the reason it gave: something a runner hasn't (TDLib), or a check only run when told to.
+    for log in "${first[@]}"; do
+      jq -rRn 'reduce (inputs | fromjson? | objects) as $e ({names: {}, why: {}, out: []};
+        if $e.type == "testStart" then .names[$e.test.id | tostring] = $e.test.name
+        elif $e.type == "print" and $e.messageType == "skip" then .why[$e.testID | tostring] = ($e.message | ltrimstr("Skip: "))
+        elif $e.type == "testDone" and $e.skipped == true then .out += ["\(.names[$e.testID | tostring]): \(.why[$e.testID | tostring] // "no reason given")"]
+        else . end) | .out[]' "$log"
+    done | sort -u > "$RUNNER_TEMP/skipped.txt"
     {
       echo "### $suite"
       echo

@@ -122,10 +122,10 @@ class Report {
     return '${words.substring(0, words.length - 1)},\n"folders": [\n${folders.entries.map(row).join(',\n')}],\n"files": [\n${files.entries.map(row).join(',\n')}]}\n';
   }
 
-  /// `failed` where the total fell by more than [mostLost] since [was], and what the check says of itself.
+  /// `failed` where the total fell by more than [mostLost] since [was], and the few words its badge has.
   ({String state, String says}) status(Report? was) {
     final lost = was == null ? 0.0 : was.total.percent - total.percent;
-    return (state: lost > mostLost ? 'failed' : 'passed', says: '${_percent(total.percent)} of lines${lost > mostLost ? ', down ${lost.toStringAsFixed(1)}' : ''}');
+    return (state: lost > mostLost ? 'failed' : 'passed', says: '${_percent(total.percent)}${lost > mostLost ? ', down ${lost.toStringAsFixed(1)}' : ''}');
   }
 
   /// The page a run shows: the total, each folder, the least covered files, and what changed since [was].
@@ -284,5 +284,5 @@ void main(List<String> argv) {
   final status = report.status(was);
   if (options['--summary'] case final page?) File(page).writeAsStringSync(report.page(was), mode: FileMode.append);
   if (options['--outputs'] case final file?) File(file).writeAsStringSync('state=${status.state}\nsays=${status.says}\n', mode: FileMode.append);
-  print('Coverage: ${status.says} (${_many(report.total.run)} of ${_many(report.total.all)}), ${was == null ? 'no earlier run' : '${_change(report.total, was.total)} since ${was.commit}'}');
+  print('Coverage: ${status.says} of lines (${_many(report.total.run)} of ${_many(report.total.all)}), ${was == null ? 'no earlier run' : '${_change(report.total, was.total)} since ${was.commit}'}');
 }

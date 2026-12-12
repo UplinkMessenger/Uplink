@@ -79,9 +79,9 @@ void main() {
 
   test('the check fails only where the total fell by more than a point', () {
     final was = report({'lib/a.dart': lines(700, 1000)});
-    expect(report({'lib/a.dart': lines(690, 1000)}).status(was), (state: 'passed', says: '69.0% of lines'));
-    expect(report({'lib/a.dart': lines(689, 1000)}).status(was), (state: 'failed', says: '68.9% of lines, down 1.1'));
-    expect(report({'lib/a.dart': lines(10, 1000)}).status(null), (state: 'passed', says: '1.0% of lines'));
+    expect(report({'lib/a.dart': lines(690, 1000)}).status(was), (state: 'passed', says: '69.0%'));
+    expect(report({'lib/a.dart': lines(689, 1000)}).status(was), (state: 'failed', says: '68.9%, down 1.1'));
+    expect(report({'lib/a.dart': lines(10, 1000)}).status(null), (state: 'passed', says: '1.0%'));
   });
 
   test('every file a computer can load: not the parts, the generated, nor what reaches the browser by any road', () {
