@@ -69,6 +69,9 @@ List<int> _elsewhere(Uint8List inside, String address) {
   return go(inside, const ['trak', 'mdia', 'minf', 'dinf', 'dref']);
 }
 
+/// A film that is nothing but a choice of others, one at [address], with [before] in front of it.
+Uint8List choiceAfter(List<List<int>> before, String address) => _join([...before, mediaBox('ftyp', ['qt  '.codeUnits, _four(0), 'qt  '.codeUnits]), mediaBox('moov', [_choice(address)])]);
+
 /// Files whose whole is a way to another: what each is named, and its bytes with the address [at] gives its name.
 Map<String, Uint8List> leadingElsewhere(String Function(String name) at) {
   final film = mediaFixture('true.mp4');
@@ -101,7 +104,12 @@ Map<String, Uint8List> leadingElsewhere(String Function(String name) at) {
     'dash.mp4': _bytes('<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT10S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011">'
         '<Period><AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1" codecs="avc1"><BaseURL>${at('dash')}</BaseURL></Representation></AdaptationSet></Period></MPD>'),
     'session.mp4': _bytes('v=0\no=- 0 0 IN IP4 127.0.0.1\ns=x\nc=IN IP4 127.0.0.1\nt=0 0\nm=video 5004 RTP/AVP 96\na=rtpmap:96 H264/90000\n'),
-    'choice.mov': _join([mediaBox('ftyp', ['qt  '.codeUnits, _four(0), 'qt  '.codeUnits]), mediaBox('moov', [_choice(at('choice'))])]),
+    'choice.mov': choiceAfter(const [], at('choice')),
+    // Behind a box of any name, which Apple's player looks past: one with a song in it, and two as long as an MPEG
+    // stream's first mark reads (the bridges' session, 2026-12-12).
+    'choice-after-song.mov': choiceAfter([mediaBox('junk', [mediaFixture('bare.mp3')])], at('after-song')),
+    'choice-after-disc.mov': choiceAfter([mediaBox('junk', [Uint8List(0x1ba - 8)])], at('after-disc')),
+    'choice-after-stream.mov': choiceAfter([mediaBox('PICT', [Uint8List(0x1b3 - 8)])], at('after-stream')),
     'choice-in-film.mp4': _withHeader(film, (inside) => [..._choice(at('in-film')), ...inside]),
     'other-file.mp4': _withHeader(film, (inside) => _elsewhere(inside, at('other-file'))),
     'packed-header.mov': _join([mediaBox('ftyp', ['qt  '.codeUnits, _four(0)]), mediaBox('moov', [mediaBox('cmov', [mediaBox('dcom', ['zlib'.codeUnits])])])]),
