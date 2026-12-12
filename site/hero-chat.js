@@ -140,6 +140,13 @@
   });
   meBtn.addEventListener('click', () => { nameIn.value = name; name = ''; ask(); nameIn.focus(); nameIn.select(); });
 
+  // The phone buzzes and wears its banner until it is used (site/pages.css, .is-calling): a touch or a key ends both for
+  // this visit.
+  const stage = $('stage');
+  const answered = () => stage.classList.remove('is-calling');
+  stage.classList.add('is-calling');
+  for (const on of ['pointerdown', 'focusin']) box.addEventListener(on, answered, { once: true });
+
   if (name) engine.setAttribute('name', name);
   const space = box.dataset.space || '';
   if (/^https:\/\/[^/]+\/join\/#[0-9a-f]{64}\./.test(space)) engine.setAttribute('space', space);
