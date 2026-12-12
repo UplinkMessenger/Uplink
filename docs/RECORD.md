@@ -3264,7 +3264,25 @@ the helpers", then "Yes, Windows next"). Windows' came from a check build on a b
 on glyph's main since the same day (167ad03, workflows only: `messaging-windows.yml`'s "Set the fetched helpers aside"
 step, and `messaging-helpers-check.yml`; Matt, asked whether to put them there: "Yes, port it"), so the next Windows
 installer leaves the six out.
-Linux has none: its releases never carried helpers, and none has been run on Linux.
+Linux has six since 2026-12-11 (Matt: "do the linux helpers next"), the same six as Windows: its releases never
+carried a helper, so a network there said its helper wasn't in the build, and now fetches it. Built here (Go alone, no
+C), and run on Linux itself by the check's second job before their pins were committed (glyph run 48908745568: each
+fetched from the backend, held to its SHA-256, started; five said they were ready, Google Messages' stayed up).
+WhatsApp's, Signal's and Matrix's helpers and TDLib are not built for Linux: the first two need C built on Linux.
+**A pin is for one version of a helper's source**, and a release holds it to that: the version is what git calls the
+helper's folder (its tree, `tool/lib/helper_pins.mjs`), the same in uplink-bridges and in a copy of it, and
+`tool/release-mac.mjs` and the Windows workflow leave a pinned helper out only where the source they build from is
+that version. Otherwise the helper is carried in the app, where the app finds it first, and the release says which.
+Before this a pin named the last commit to the folder and nothing compared it: the bridges' audit of 2026-12-11
+(uplink-bridges 3e486dd, d30b0f2: sealed session files, Go 1.26.12, the guards) landed hours after the helpers were
+first published from 672537d, and the next release would have fetched those. The app's pointer is at d30b0f2 since
+(2007d5ce, where the audit's session published and pinned the Mac's ten from it; Matt: "Yes, publish them"), and the
+rest were built from it, published and pinned the same day: Linux's six, and Windows' six from a second check build on
+glyph's `helpers-windows` (run 48908134424, whose step named the same versions this Mac's tool does), all tried where
+they run (the Mac's by `UPLINK_HELPERS_LIVE=1 flutter test test/helper_release_test.dart`, the others by glyph run
+48910852674). A second set of the Mac's, built here from the same source before 2007d5ce was seen, is on the box too
+and pinned by nothing. The first
+ones stay on the box: no released copy of the app asks for them, but a published file is never removed.
 The phone keeps its helpers in the APK (Android runs no program from an app's own
 folder), and the store builds have none. Telegram and Signal are plugins like the rest since the same day (Matt: "I'd
 like to move telegram and signal to bridge plugins as well instead of baking them in by default"): neither starts
