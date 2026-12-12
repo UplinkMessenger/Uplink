@@ -79,8 +79,8 @@ tokio::spawn(<span class="t-k">async</span> <span class="t-k">move</span> {
     <span class="t-k">while</span> <span class="t-k">let</span> Ok(e) = events.recv().<span class="t-k">await</span> {
         <span class="t-k">match</span> e {
             <span class="t-t">ChatEvent</span>::Message(m) =&gt; println!(<span class="t-s">"{}: {}"</span>, m.name, m.text),
-            <span class="t-t">ChatEvent</span>::<span class="t-t">Edited</span> { id, text } =&gt; println!(<span class="t-s">"{id} now says {text}"</span>),
-            <span class="t-t">ChatEvent</span>::<span class="t-t">Deleted</span> { id } =&gt; println!(<span class="t-s">"{id} was taken away"</span>),
+            <span class="t-t">ChatEvent</span>::<span class="t-t">Edited</span> { id, text, .. } =&gt; println!(<span class="t-s">"{id} now says {text}"</span>),
+            <span class="t-t">ChatEvent</span>::<span class="t-t">Deleted</span> { id, .. } =&gt; println!(<span class="t-s">"{id} was taken away"</span>),
             <span class="t-t">ChatEvent</span>::Hello(p) =&gt; println!(<span class="t-s">"{} is here"</span>, p.name),
             <span class="t-t">ChatEvent</span>::<span class="t-t">Left</span> { id } =&gt; println!(<span class="t-s">"{id} left"</span>),
             <span class="t-t">ChatEvent</span>::<span class="t-t">Removed</span> { banned } =&gt; println!(<span class="t-s">"{}"</span>, <span class="t-k">if</span> banned { <span class="t-s">"banned"</span> } <span class="t-k">else</span> { <span class="t-s">"removed"</span> }),

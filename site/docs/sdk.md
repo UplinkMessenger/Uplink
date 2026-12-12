@@ -4,14 +4,14 @@
 
 The Uplink SDK lets your own platform, site, game or service take part in Uplink from code: make a space, read what is said in it, write, and moderate it. What is said is sealed end to end exactly as in the app. The relay carries bytes it can't read, and the people in a space can be in the Uplink app, in a browser at its link, or in your program.
 
-> **Early days.** The SDK is new and is built in the open at [github.com/UplinkMessenger/uplink-sdk](https://github.com/UplinkMessenger/uplink-sdk). It isn't on npm, crates.io or pub.dev yet, so it is installed from the repository ([Install](https://uplinkmessenger.com/docs/sdk/install/)), and names may still change before a first release.
+> **Early days.** The SDK is new and is built in the open at [github.com/UplinkMessenger/uplink-sdk](https://github.com/UplinkMessenger/uplink-sdk). The Rust, Go and Dart libraries are on crates.io, pkg.go.dev and pub.dev; the TypeScript ones aren't on npm yet, and are built from the repository ([Install](https://uplinkmessenger.com/docs/sdk/install/)). Names may still change before 1.0.
 
 ## A first program
 
 A key for your platform, a space that key owns, a connection to Uplink's relay, and a message. Choose a language above or on the example: every example in these pages follows the choice.
 
 ```ts
-import { Hub, Keys, Space, SpaceChat } from '@satellite-im/uplink-sdk';
+import { Hub, Keys, Space, SpaceChat } from '@uplinkmessenger/uplink-sdk';
 
 const keys = Keys.generate(); // your platform's key: keep keys.scalarHex somewhere safe
 const space = Space.create('Lobby', keys); // a space that key owns
@@ -120,7 +120,7 @@ Not yet: calls themselves, files, direct messages, and a circle's spaces as one.
 
 | Language | Library | Runs in |
 | --- | --- | --- |
-| TypeScript, JavaScript | `@satellite-im/uplink-sdk` | Browsers, Node 22 and later, Deno and Bun. |
+| TypeScript, JavaScript | `@uplinkmessenger/uplink-sdk` | Browsers, Node 22 and later, Deno and Bun. |
 | Rust | `uplink-core` | Anywhere Tokio runs. The reference the others are held to. |
 | Go | `github.com/UplinkMessenger/uplink-sdk/go` | Go 1.26 and later. |
 | Dart | `uplink_sdk` | Dart 3.5 and later, and Flutter on every platform, the web too. |

@@ -2,7 +2,7 @@
 
 > Add the library for your language to a project, or install the command line.
 
-Until the libraries are published, each is added from the repository, [github.com/UplinkMessenger/uplink-sdk](https://github.com/UplinkMessenger/uplink-sdk). The command line is installed with Cargo.
+The Rust library is on [crates.io](https://crates.io/crates/uplink-core), the Dart one on [pub.dev](https://pub.dev/packages/uplink_sdk), and the Go module on [pkg.go.dev](https://pkg.go.dev/github.com/UplinkMessenger/uplink-sdk/go). The TypeScript library isn't on npm yet: build it from the repository, [github.com/UplinkMessenger/uplink-sdk](https://github.com/UplinkMessenger/uplink-sdk). The command line is installed with Cargo.
 
 ## The library
 
@@ -14,29 +14,25 @@ npm install ./uplink-sdk/js
 ```
 
 ```rust
-# Cargo.toml: from the repository until it is on crates.io.
+# Cargo.toml, or: cargo add uplink-core
 [dependencies]
-uplink-core = { git = "https://github.com/UplinkMessenger/uplink-sdk" }
+uplink-core = "0.1.1"
 tokio = { version = "1", features = ["full"] }
 ```
 
 ```go
-# The module is in the repository's go/ folder.
-go get github.com/UplinkMessenger/uplink-sdk/go@main
+go get github.com/UplinkMessenger/uplink-sdk/go@latest
 ```
 
 ```dart
-# pubspec.yaml: from the repository until it is on pub.dev. Flutter apps the same.
+# pubspec.yaml, or: dart pub add uplink_sdk (flutter pub add in a Flutter app)
 dependencies:
-  uplink_sdk:
-    git:
-      url: https://github.com/UplinkMessenger/uplink-sdk
-      path: dart
+  uplink_sdk: ^0.1.0
 ```
 
 | Language | Needs | Then |
 | --- | --- | --- |
-| TypeScript | Node 22 or later (for its WebSocket), or a browser, Deno or Bun | `import { Keys, Space, Hub, SpaceChat } from '@satellite-im/uplink-sdk'`. On an older Node, pass a WebSocket in: `Hub.connect(url, keys, device, { WebSocket })` with the `ws` package's. |
+| TypeScript | Node 22 or later (for its WebSocket), or a browser, Deno or Bun | `import { Keys, Space, Hub, SpaceChat } from '@uplinkmessenger/uplink-sdk'`. On an older Node, pass a WebSocket in: `Hub.connect(url, keys, device, { WebSocket })` with the `ws` package's. |
 | Rust | A Tokio runtime | `use uplink_core::{Keys, Space, Hub, SpaceChat};` |
 | Go | Go 1.26 | `import uplink "github.com/UplinkMessenger/uplink-sdk/go"` |
 | Dart | Dart 3.5, or Flutter | `import 'package:uplink_sdk/uplink_sdk.dart';` |
@@ -44,7 +40,7 @@ dependencies:
 ## The command line
 
 ```
-cargo install --git https://github.com/UplinkMessenger/uplink-sdk uplink-cli
+cargo install uplink-cli
 ```
 
 That puts `uplink` on your path. [The command line](https://uplinkmessenger.com/docs/sdk/cli/) says what it does.

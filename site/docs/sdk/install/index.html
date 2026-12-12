@@ -47,32 +47,28 @@
     <div class="crumb"><span class="needle" aria-hidden="true"></span>Start</div>
     <h1>Install</h1>
     <p class="lede">Add the library for your language to a project, or install the command line.</p><div class="lang-pick" role="group" aria-label="The language of the examples"><span>Examples in</span><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button></div>
-    <p>Until the libraries are published, each is added from the repository, <a href="https://github.com/UplinkMessenger/uplink-sdk">github.com/UplinkMessenger/uplink-sdk</a>. The command line is installed with Cargo.</p>
+    <p>The Rust library is on <a href="https://crates.io/crates/uplink-core">crates.io</a>, the Dart one on <a href="https://pub.dev/packages/uplink_sdk">pub.dev</a>, and the Go module on <a href="https://pkg.go.dev/github.com/UplinkMessenger/uplink-sdk/go">pkg.go.dev</a>. The TypeScript library isn't on npm yet: build it from the repository, <a href="https://github.com/UplinkMessenger/uplink-sdk">github.com/UplinkMessenger/uplink-sdk</a>. The command line is installed with Cargo.</p>
 
 <h2 id="library">The library</h2>
 <div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-c"># Not on npm yet: build it from the repository, then add it to your project.</span>
 git clone https://github.com/UplinkMessenger/uplink-sdk
 cd uplink-sdk/js &amp;&amp; npm install &amp;&amp; npm run build &amp;&amp; cd -
-npm install ./uplink-sdk/js</code></pre><pre data-lang="rust" hidden><code><span class="t-c"># Cargo.toml: from the repository until it is on crates.io.</span>
+npm install ./uplink-sdk/js</code></pre><pre data-lang="rust" hidden><code><span class="t-c"># Cargo.toml, or: cargo add uplink-core</span>
 [dependencies]
-uplink-core = { git = <span class="t-s">"https://github.com/UplinkMessenger/uplink-sdk"</span> }
-tokio = { version = <span class="t-s">"1"</span>, features = [<span class="t-s">"full"</span>] }</code></pre><pre data-lang="go" hidden><code><span class="t-c"># The module is in the repository's go/ folder.</span>
-go get github.com/UplinkMessenger/uplink-sdk/go@main</code></pre><pre data-lang="dart" hidden><code><span class="t-c"># pubspec.yaml: from the repository until it is on pub.dev. Flutter apps the same.</span>
+uplink-core = <span class="t-s">"0.1.1"</span>
+tokio = { version = <span class="t-s">"1"</span>, features = [<span class="t-s">"full"</span>] }</code></pre><pre data-lang="go" hidden><code>go get github.com/UplinkMessenger/uplink-sdk/go@latest</code></pre><pre data-lang="dart" hidden><code><span class="t-c"># pubspec.yaml, or: dart pub add uplink_sdk (flutter pub add in a Flutter app)</span>
 dependencies:
-  uplink_sdk:
-    git:
-      url: https://github.com/UplinkMessenger/uplink-sdk
-      path: dart</code></pre></div>
+  uplink_sdk: ^<span class="t-n">0.1</span>.<span class="t-n">0</span></code></pre></div>
 <table>
   <tr><th>Language</th><th>Needs</th><th>Then</th></tr>
-  <tr><td>TypeScript</td><td>Node 22 or later (for its WebSocket), or a browser, Deno or Bun</td><td><code>import { Keys, Space, Hub, SpaceChat } from '@satellite-im/uplink-sdk'</code>. On an older Node, pass a WebSocket in: <code>Hub.connect(url, keys, device, { WebSocket })</code> with the <code>ws</code> package's.</td></tr>
+  <tr><td>TypeScript</td><td>Node 22 or later (for its WebSocket), or a browser, Deno or Bun</td><td><code>import { Keys, Space, Hub, SpaceChat } from '@uplinkmessenger/uplink-sdk'</code>. On an older Node, pass a WebSocket in: <code>Hub.connect(url, keys, device, { WebSocket })</code> with the <code>ws</code> package's.</td></tr>
   <tr><td>Rust</td><td>A Tokio runtime</td><td><code>use uplink_core::{Keys, Space, Hub, SpaceChat};</code></td></tr>
   <tr><td>Go</td><td>Go 1.26</td><td><code>import uplink "github.com/UplinkMessenger/uplink-sdk/go"</code></td></tr>
   <tr><td>Dart</td><td>Dart 3.5, or Flutter</td><td><code>import 'package:uplink_sdk/uplink_sdk.dart';</code></td></tr>
 </table>
 
 <h2 id="cli">The command line</h2>
-<pre><code>cargo install --git https://github.com/UplinkMessenger/uplink-sdk uplink-cli</code></pre>
+<pre><code>cargo install uplink-cli</code></pre>
 <p>That puts <code>uplink</code> on your path. <a href="/docs/sdk/cli/">The command line</a> says what it does.</p>
 
 <h2 id="relay">A relay to try it against</h2>

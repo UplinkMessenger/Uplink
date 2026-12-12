@@ -56,7 +56,7 @@ const BOOKS = {
     title: 'Uplink: Under the Hood',
     sub: 'How Uplink is built: its security, how data travels, the relays, the SDK and the chain',
     description: `The technical book of the Uplink messaging app, by ${AUTHOR}: how it is built, how its security works, how data travels, the relays, the SDK and Monad. Six parts of half an hour to an hour each; read it here a chapter at a time, or download it for a Kindle.`,
-    version: 'Uplink 0.13.59',
+    version: 'Uplink 0.13.65',
     progress: 'uplink-tech-book-progress',
     source: 'https://github.com/UplinkMessenger/uplink-docs/tree/main/book-tech',
     bookId: 'urn:uuid:3c0d7f52-8a1e-4b6f-9d2a-5e7c1b4a9f60',

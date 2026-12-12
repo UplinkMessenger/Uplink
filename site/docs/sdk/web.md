@@ -126,7 +126,7 @@ Role colours set in the space show on names, and owners, admins and moderators c
 
 ## With a bundler, or on your own server
 
-The element is `web/` in [the SDK's repository](https://github.com/UplinkMessenger/uplink-sdk). Until it is on npm, build it there: `npm install` and `npm run build` give `dist/uplink-chat.js` for a script tag, which you can serve from your own site instead of satellite.im, and `dist/uplink-chat.mjs`, where `import '@satellite-im/uplink-chat'` defines the element and hands you `UplinkChat` and `Keys`.
+The element is `web/` in [the SDK's repository](https://github.com/UplinkMessenger/uplink-sdk). Until it is on npm, build it there: `npm install` and `npm run build` give `dist/uplink-chat.js` for a script tag, which you can serve from your own site instead of satellite.im, and `dist/uplink-chat.mjs`, where `import '@uplinkmessenger/uplink-chat'` defines the element and hands you `UplinkChat` and `Keys`.
 
 ---
 
