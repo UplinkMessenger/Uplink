@@ -309,7 +309,7 @@ class MacUpdates extends ChangeNotifier {
   final String? own;
 
   /// What the Dart runtime says it was built for: Apple silicon, or Intel (an Intel copy under Rosetta stays Intel's).
-  static String get macKind => Platform.version.contains('arm64') ? 'arm64' : 'x64';
+  static String get macKind => PlatformInfo.runtimeVersion.contains('arm64') ? 'arm64' : 'x64';
 
   /// The release keys a Windows or Linux update must be signed with ([updateKeys]; a test gives its own).
   final List<String> keys;

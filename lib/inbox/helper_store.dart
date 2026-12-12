@@ -78,7 +78,7 @@ class HelperStore extends ChangeNotifier {
     final os = PlatformInfo.isMacOS ? 'mac' : (PlatformInfo.isWindows ? 'windows' : (PlatformInfo.isLinux ? 'linux' : null));
     if (os == null) return null;
     // The Dart runtime says what it was built for ('... on "macos_arm64"'): the processor this copy of the app runs as.
-    return '$os-${Platform.version.contains('arm64') ? 'arm64' : 'x64'}';
+    return '$os-${PlatformInfo.runtimeVersion.contains('arm64') ? 'arm64' : 'x64'}';
   }
 
   String? get _here => _platform ?? here;
