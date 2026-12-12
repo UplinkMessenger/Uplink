@@ -4,6 +4,7 @@
 //
 //     dart tool/ci/quality_report.dart files js            the files of ours a tool is given (js, sh, c, code), or the
 //                                                          folders (dart, and dart-code without the tests)
+//     dart tool/ci/quality_report.dart cppcheck said.xml   what cppcheck said, its memory errors as counts alone
 //     dart tool/ci/quality_report.dart report --raw raw --before latest.json --out out --summary summary.md
 //     dart tool/ci/quality_report.dart gate --report out/quality/latest.json      ends with 1 where something got worse
 //
@@ -13,6 +14,10 @@
 // WHAT A TOOL DIDN'T SAY IS NOT ZERO. A tool that failed to run leaves no file in --raw, or a file named like it with
 // `.failed` after it: what it measures is then "not measured", a repository it covers is "unknown", and what it found
 // last time is still what the next run is held to.
+//
+// MEMORY ERRORS IN THE C CODE ARE COUNTS ALONE ([isMemory]). The runs' pages, artifacts, logs and results can be read by
+// anyone, and a read or a write out of bounds may be a way in to people's apps until a release has the fix. How many a
+// repository has is said; not the file, the line, the rule or the words.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -20,7 +25,7 @@ import 'dart:math' as math;
 /// Moved on by one when a measure is counted in another way (a threshold, a list below, a parser), so that the next run
 /// starts its comparisons afresh instead of calling the difference better or worse. The pinned tools are part of it
 /// too: [recipeOf].
-const recipe = 2;
+const recipe = 3;
 
 /// A function is tangled over this many ways through it (cyclomatic complexity), and long over this many lines.
 const tangledOver = 40, longOver = 150;
@@ -336,6 +341,23 @@ List<Finding> readCppcheck(String text, Repos repos, String root) {
   return found;
 }
 
+/// What cppcheck says that has nothing to do with memory, beside all it says of speed: shown like any other warning.
+const _notMemory = {'shiftTooManyBitsSigned', 'duplInheritedMember', 'assertWithSideEffect', 'assignmentInAssert', 'identicalConditionAfterEarlyExit', 'identicalInnerCondition', 'oppositeInnerCondition', 'incorrectLogicOperator', 'moduloAlwaysTrueFalse', 'suspiciousSemicolon'};
+
+/// Whether [f] is, or could be, a memory error in C or C++: anything cppcheck says but what is known not to be one. A
+/// rule nobody has looked at yet is kept back, not shown.
+bool isMemory(Finding f) => f.tool == 'cppcheck' && f.level != 'performance' && !_notMemory.contains(f.rule);
+
+/// What cppcheck said, as it may leave the machine it ran on: the warnings that aren't of memory, whole, and how many
+/// that are each repository has.
+Map<String, dynamic> cutCppcheck(String xml, Repos repos, String root) {
+  final found = readCppcheck(xml, repos, root), memory = <String, int>{};
+  for (final f in found.where(isMemory)) {
+    memory.update(f.repo, (n) => n + 1, ifAbsent: () => 1);
+  }
+  return {'findings': [for (final f in found) if (!isMemory(f)) f.toJson()], 'memory': memory};
+}
+
 String _unescaped(String s) => s.replaceAll('&apos;', "'").replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
 
 /// `shellcheck -f json`.
@@ -535,7 +557,7 @@ int _lineAt(String text, int at) => '\n'.allMatches(text.substring(0, at)).lengt
 
 /// What a run measured.
 class Report {
-  Report({required this.at, required this.run, required this.version, required this.recipe, required this.commits, required this.numbers, required this.lines, required this.findings, required this.functions, required this.files, required this.copies, required this.notMeasured, this.bar = const {}});
+  Report({required this.at, required this.run, required this.version, required this.recipe, required this.commits, required this.numbers, required this.lines, required this.findings, required this.functions, required this.files, required this.copies, required this.notMeasured, this.memory = const {}, this.bar = const {}});
 
   final String at, run, version, recipe;
 
@@ -548,6 +570,10 @@ class Report {
   /// Lines of code of ours, tests aside.
   final Map<String, int> lines;
   final List<Finding> findings;
+
+  /// How many memory errors each repository's C code has ([isMemory]): among its warnings in [numbers], and nowhere in
+  /// [findings].
+  final Map<String, int> memory;
   final List<Fn> functions;
   final List<({String file, int lines})> files;
   final List<Copy> copies;
@@ -569,6 +595,7 @@ class Report {
         'bar': bar,
         'lines': lines,
         'notMeasured': [for (final n in notMeasured) n.what],
+        'memory': memory,
         'functions': [for (final f in functions) f.toJson()],
         'files': [for (final f in files) {'file': f.file, 'lines': f.lines}],
         'copies': [for (final c in copies) c.toJson()],
@@ -744,6 +771,11 @@ String summary(Report now, Map<String, dynamic>? before, Held held, {required bo
   final errors = [for (final f in of('warnings')) if (f.level == 'error') f];
   list('Errors (${errors.length})', errors.map(said), open: true, note: 'What an analyzer calls an error, not a warning.');
 
+  if (now.memory.isNotEmpty) {
+    final had = (before?['memory'] as Map?)?.cast<String, int>() ?? const <String, int>{};
+    b.writeln('**Memory errors in the C code: ${grouped(now.memory.values.fold(0, (a, n) => a + n))}** (${[for (final e in now.memory.entries) '${e.key} ${grouped(e.value)}${change(e.value, had[e.key] ?? 0)}'].join(', ')}). Counted among the warnings, and only counted, since anyone can read this page: docs/QUALITY.md says how to see them on your own computer.\n');
+  }
+
   final rules = <String, List<Finding>>{};
   for (final f in of('warnings')) {
     rules.putIfAbsent('${f.tool}|${f.rule}', () => []).add(f);
@@ -808,6 +840,13 @@ void main(List<String> args) {
   switch (args.firstOrNull) {
     case 'files' when args.length > 1:
       stdout.write(filesFor(args[1], _tracked(root)).map((f) => '$f\n').join());
+    case 'cppcheck' when args.length > 1:
+      // Nothing of what it read is said where it can't be read: this is printed in a log anyone can open.
+      try {
+        stdout.writeln(jsonEncode(cutCppcheck(File(args[1]).readAsStringSync(), Repos.read(File('$root/.gitmodules').readAsStringSync()), root)));
+      } on Object {
+        _fail('cppcheck did not run to the end, or said something that can\'t be read.');
+      }
     case 'report':
       _report(root, flag);
     case 'gate':
@@ -817,7 +856,7 @@ void main(List<String> args) {
       stderr.writeln('x Worse than it has been: ${worse.join('; ')}. What is new is on the run\'s page. Put it right, or, where the new number is meant, run the workflow by hand with "accept" on.');
       exitCode = 1;
     default:
-      _fail('Usage: dart tool/ci/quality_report.dart files <js|sh|c|code|dart|dart-code> | report --raw <folder> --out <folder> [--before <file>] [--summary <file>] [--run <url>] [--accept] | gate --report <file>');
+      _fail('Usage: dart tool/ci/quality_report.dart files <js|sh|c|code|dart|dart-code> | cppcheck <file> | report --raw <folder> --out <folder> [--before <file>] [--summary <file>] [--run <url>] [--accept] | gate --report <file>');
   }
 }
 
@@ -832,7 +871,7 @@ void _report(String root, String? Function(String) flag) {
   final raw = Directory(flag('raw') ?? _fail('--raw, the folder with what each tool said')), out = Directory(flag('out') ?? _fail('--out, the folder to write to'));
   final repos = Repos.read(File('$root/.gitmodules').readAsStringSync());
   final tracked = _tracked(root);
-  final findings = <Finding>[], functions = <Fn>[];
+  final findings = <Finding>[], functions = <Fn>[], memory = <String, int>{};
   var copies = <Copy>[];
   final notMeasured = <({String what, Set<String> measures, Set<String> repos})>[];
 
@@ -871,7 +910,11 @@ void _report(String root, String? Function(String) flag) {
   }
   tool('gofmt.txt', 'gofmt', {'format'}, having({'go'}), (t) => findings.addAll(readUnformatted(t, 'gofmt', repos, root)));
   tool('oxlint.json', 'oxlint', {'warnings'}, having(_jsExtensions), (t) => findings.addAll(readOxlint(t, repos, root)));
-  tool('cppcheck.xml', 'cppcheck', {'warnings'}, having(_cExtensions), (t) => findings.addAll(readCppcheck(t, repos, root)));
+  tool('cppcheck.json', 'cppcheck', {'warnings'}, having(_cExtensions), (t) {
+    final said = jsonDecode(t) as Map<String, dynamic>;
+    memory.addAll((said['memory'] as Map).cast<String, int>());
+    findings.addAll([for (final f in (said['findings'] as List).cast<Map<String, dynamic>>()) Finding.fromJson(f)]);
+  });
   tool('shellcheck.json', 'shellcheck', {'warnings'}, having({'sh'}), (t) => findings.addAll(readShellcheck(t, repos, root)));
   tool('dart-functions.json', "dart_code_linter's metrics", {'tangled', 'long'}, dart, (t) => functions.addAll(readDartFunctions(t, repos)));
   tool('lizard.csv', 'lizard', {'tangled', 'long'}, having(_codeExtensions.difference({'dart', 'sh'})), (t) => functions.addAll(readLizard(t, repos, root)));
@@ -939,7 +982,7 @@ void _report(String root, String? Function(String) flag) {
           if (!notMeasured.any((n) => n.measures.contains(m.key) && n.repos.contains(r)))
             m.key: m.key == 'copied'
                 ? copied.entries.where((e) => repos.of(e.key) == r).fold(0, (a, e) => a + e.value)
-                : findings.where((f) => f.repo == r && f.measure == m.key).fold(0, (a, f) => a + f.count),
+                : findings.where((f) => f.repo == r && f.measure == m.key).fold(m.key == 'warnings' ? memory[r] ?? 0 : 0, (a, f) => a + f.count),
       },
   };
 
@@ -969,6 +1012,7 @@ void _report(String root, String? Function(String) flag) {
     numbers: numbers,
     lines: lines,
     findings: findings,
+    memory: memory,
     functions: ({...([...functions]..sort((x, y) => y.ways.compareTo(x.ways))).take(100), ...([...functions]..sort((x, y) => y.lines.compareTo(x.lines))).take(100)}).toList(),
     files: files.take(60).toList(),
     copies: copies,

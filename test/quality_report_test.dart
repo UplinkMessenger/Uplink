@@ -20,7 +20,7 @@ const _modules = '''
 
 final _repos = Repos.read(_modules);
 
-Report _report(Map<String, Map<String, int>> numbers, {List<Finding> findings = const [], List<({String what, Set<String> measures, Set<String> repos})> notMeasured = const [], Map<String, int>? lines}) => Report(
+Report _report(Map<String, Map<String, int>> numbers, {List<Finding> findings = const [], List<({String what, Set<String> measures, Set<String> repos})> notMeasured = const [], Map<String, int>? lines, Map<String, int> memory = const {}}) => Report(
       at: '2026-12-11T00:00:00Z',
       run: 'https://example.com/1',
       version: '0.13.62',
@@ -33,6 +33,7 @@ Report _report(Map<String, Map<String, int>> numbers, {List<Finding> findings = 
       files: const [],
       copies: const [],
       notMeasured: notMeasured,
+      memory: memory,
     );
 
 void main() {
@@ -141,6 +142,27 @@ void main() {
       final found = readCppcheck(text, _repos, '/w');
       expect('${found.single.file}:${found.single.line} ${found.single.rule} ${found.single.says}', "native/a.c:5 uninitvar Uninitialized variable: 'x'");
       expect(() => readCppcheck('', _repos, '/w'), throwsFormatException);
+    });
+
+    test("cppcheck: a memory error leaves the machine as a count, with nothing of what or where", () {
+      String error(String id, String severity, String file, int line) => '<error id="$id" severity="$severity" msg="about $id" verbose="more of $id"><location file="$file" line="$line" column="1" info="$id here"/></error>\n';
+      final cut = cutCppcheck(
+        '<results version="2"><errors>\n'
+        '${error('arrayIndexOutOfBounds', 'error', 'relay/buffer.c', 1204)}'
+        '${error('negativeIndex', 'warning', 'relay/buffer.c', 1377)}'
+        // A rule nobody here has looked at.
+        '${error('brandNewRule', 'portability', 'native/new.cpp', 7)}'
+        '${error('shiftTooManyBitsSigned', 'portability', 'native/shift.c', 79)}'
+        '${error('passedByValue', 'performance', 'native/slow.cpp', 3)}'
+        '</errors></results>',
+        _repos,
+        '/w',
+      );
+      expect(cut['memory'], {'uplink-relay': 2, 'Uplink': 1});
+      expect([for (final f in cut['findings'] as List) (f as Map)['rule']], ['shiftTooManyBitsSigned', 'passedByValue']);
+      for (final word in ['buffer', 'new.cpp', 'arrayIndex', 'negativeIndex', 'brandNew', '1204', '1377', 'verbose']) {
+        expect(jsonEncode(cut), isNot(contains(word)));
+      }
     });
 
     test('unformatted files, a line each, and once', () {
@@ -317,6 +339,14 @@ void main() {
       expect(said, contains('1 🟢2'));
       expect(said, contains('New since the last run: warnings (1)'));
       expect(said, contains('Gone since the last run (1)'));
+    });
+
+    test('memory errors in C are how many, and how many more', () {
+      final now = _report({'Uplink': {'warnings': 3}}, findings: [warning], memory: {'Uplink': 2});
+      final said = page(now, before: {...before, 'memory': {'Uplink': 1}});
+      expect(said, contains('**Memory errors in the C code: 2** (Uplink 2 🔺1)'));
+      expect(now.toJson()['memory'], {'Uplink': 2});
+      expect(page(_report({'Uplink': {'warnings': 1}}, findings: [warning])), isNot(contains('Memory errors')));
     });
 
     test('a run made another way compares nothing', () {

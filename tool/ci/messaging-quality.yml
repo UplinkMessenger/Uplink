@@ -245,8 +245,13 @@ jobs:
         run: |
           said=tool/ci/quality/said.sh bin=tool/ci/quality/node_modules/.bin
           bash $said oxlint.json 1 $bin/oxlint -c tool/ci/quality/oxlintrc.json -f json $(cat "$RUNNER_TEMP/js.txt")
-          bash $said cppcheck.xml 0 cppcheck --enable=warning,performance,portability --inline-suppr --xml --output-file=/dev/stdout \
-            --suppress=missingInclude --suppress=missingIncludeSystem --quiet -j4 $(cat "$RUNNER_TEMP/c.txt")
+          # What cppcheck says of memory is counted and not shown: $RAW and this log can be read by anyone. All of it stays in
+          # a folder that nothing is taken from, and only what quality_report.dart cuts it down to goes on.
+          aside="$RUNNER_TEMP/aside" && mkdir -p "$aside"
+          RAW="$aside" bash $said cppcheck.xml 0 cppcheck --enable=warning,performance,portability --inline-suppr --xml --output-file=/dev/stdout \
+            --suppress=missingInclude --suppress=missingIncludeSystem --quiet -j4 $(cat "$RUNNER_TEMP/c.txt") 2> "$aside/cppcheck.err"
+          [ ! -e "$aside/cppcheck.xml.failed" ] || rm -f "$aside/cppcheck.xml"
+          bash $said cppcheck.json 0 dart tool/ci/quality_report.dart cppcheck "$aside/cppcheck.xml"
           bash $said shellcheck.json 1 shellcheck -f json --severity=warning $(cat "$RUNNER_TEMP/sh.txt")
 
       - name: Copied code, and how long and how tangled each function is

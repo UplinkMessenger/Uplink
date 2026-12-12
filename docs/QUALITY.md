@@ -35,6 +35,25 @@ Tests, examples and one-off artwork are read by the analyzers but are not measur
 someone else wrote (`third_party/`, `vendor/`, rnnoise, signalsmith, wireguardkit) or that a tool made is not read at all.
 The lists are at the top of `quality_report.dart`, each in one place.
 
+### Memory errors in the C code are only counted
+
+The runs, their logs and files and the results branch can be read by anyone, and a read or a write out of bounds may be a way
+in to people's apps until a release has the fix. So of what cppcheck says, the report has **how many each repository has**, and
+not the file, the line, the rule or the words. They are in Warnings like the rest, and more of them turns a run red.
+
+Everything cppcheck says is kept back so but what is known not to be about memory: what it says of speed, and the rules in
+`_notMemory` in `quality_report.dart`. A rule nobody has looked at yet is kept back. The cut is made on the machine cppcheck ran
+on, before anything is uploaded.
+
+To see them, on your own computer (`brew install cppcheck`):
+
+```
+cppcheck --quiet --enable=warning,performance,portability --inline-suppr --suppress=missingIncludeSystem --suppress=missingInclude $(dart tool/ci/quality_report.dart files c)
+```
+
+Don't write what it finds in a commit's message, an issue or a comment in the code before the release that mends it is out. A
+`cppcheck-suppress` comment is listed among the silenced warnings, with its file and line.
+
 ### What is left out, and why
 
 - **Dart formatting.** 1,870 of 2,157 files differ from `dart format`, at any line width: the Dart here is laid out by hand.
@@ -76,7 +95,7 @@ On the run's page, and on glyph's results branch, `ci-status` (a trial's on `ci-
 - `status/<repository>/quality.json`, for the badge: `{repo, check, state, says, commit, at, run}`, and
   `note`, the other three it is held to.
 - `quality/README.md`, the run's page again. A run's own page is only shown to people signed in to GitHub.
-- `quality/latest.json`, everything: each finding with its file and line, the numbers, what each repository is held to (`bar`).
+- `quality/latest.json`, everything (but for memory errors, above): each finding with its file and line, the numbers, what each repository is held to (`bar`).
   The next run is compared with it. Deleting it starts afresh.
 - `quality/history.jsonl`, each run's numbers in a line.
 
