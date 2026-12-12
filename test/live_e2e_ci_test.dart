@@ -13,8 +13,8 @@ import '../tool/test_status.dart' as tool;
 void main() {
   final relays = relaysIn(File('lib/net/official_relays.dart').readAsStringSync());
 
-  Went went(String name, String outcome, {String file = 'test/live/a_live_test.dart', String error = '', int? line, bool hidden = false}) =>
-      Went(file, name, outcome, ms: 100, line: line, error: error, hidden: hidden);
+  Went went(String name, String outcome, {String file = 'test/live/a_live_test.dart', String error = '', int? line, int? failedAt, bool hidden = false}) =>
+      Went(file, name, outcome, ms: 100, line: line, failedAt: failedAt, error: error, hidden: hidden);
 
   /// Every relay up and linked to every other, but [down] (which nobody is linked to) and [unseen] (which only the
   /// runner can't reach).
@@ -43,7 +43,7 @@ void main() {
       {'test': {'id': 1, 'name': 'loading /work/uplink/test/live/a_live_test.dart', 'suiteID': 0, 'line': null}, 'type': 'testStart', 'time': 1},
       {'testID': 1, 'result': 'success', 'skipped': false, 'hidden': true, 'type': 'testDone', 'time': 900},
       {'test': {'id': 2, 'name': 'signs in', 'suiteID': 0, 'line': 13}, 'type': 'testStart', 'time': 1000},
-      {'testID': 2, 'error': 'Expected: empty\n  Actual: [\'fra: timed out\']', 'stackTrace': '', 'isFailure': true, 'type': 'error', 'time': 1400},
+      {'testID': 2, 'error': 'Expected: empty\n  Actual: [\'fra: timed out\']', 'stackTrace': 'package:matcher  expect\ntest/live/a_live_test.dart 5:9  helper\ntest/live/a_live_test.dart 21:7  main.<fn>\ntest/live/a_live_test.dart 13:3  main\n', 'isFailure': true, 'type': 'error', 'time': 1400},
       {'testID': 2, 'result': 'failure', 'skipped': false, 'hidden': false, 'type': 'testDone', 'time': 1500},
       {'test': {'id': 3, 'name': 'cut short', 'suiteID': 0, 'line': 28}, 'type': 'testStart', 'time': 1600},
     ].map(jsonEncode);
@@ -52,6 +52,7 @@ void main() {
       ('test/live/a_live_test.dart', 'signs in', 'failed', 13, 500),
       ('test/live/a_live_test.dart', 'cut short', 'failed', 28, 0),
     ]);
+    expect([for (final w in read) w.failedAt], [21, null], reason: 'the check that failed, not the test\'s first line nor a helper\'s');
     expect(read.first.error, contains('fra: timed out'));
     expect(read.last.error, 'It had not finished when the run was stopped.');
   });
@@ -192,13 +193,13 @@ void main() {
     });
 
     test('the page names each failure, its relay and whose it is, and what needed a second go', () {
-      final all = verdicts([went('a link opens', 'failed', line: 12, error: 'fra: 502\nmore'), went('late', 'failed', error: 'timed out')], [went('a link opens', 'failed', line: 12, error: 'fra: 502\nmore'), went('late', 'passed')]);
+      final all = verdicts([went('a link opens', 'failed', line: 12, error: 'fra: 502\nmore'), went('late', 'failed', error: 'timed out')], [went('a link opens', 'failed', line: 12, failedAt: 19, error: 'fra: 502\nmore'), went('late', 'passed')]);
       final after = seen();
       final failures = [for (final v in all.where((v) => v.test.failed)) failureOf(v.test, relays: relays, before: seen(), after: after, sourceOf: (_) => '')];
       final page = summary(status: statusOf(all, failures), all: all, failures: failures, before: seen(unseen: {'syd'}), after: after, relays: relays, took: const Duration(minutes: 14));
       expect(page, startsWith('## Failed: 1 passed, 1 failed'));
       expect(page, contains('**a link opens**'));
-      expect(page, contains('Relay: fra (Frankfurt), named in the failure. In test/live/a_live_test.dart:12.'));
+      expect(page, contains('Relay: fra (Frankfurt), named in the failure. In test/live/a_live_test.dart:19.'));
       expect(page, contains('### Passed on the second go'));
       expect(page, contains('syd (Sydney) before the suite: Connection timed out; 19 of 19 other relays are linked to it.'));
       expect(page, isNot(contains('fault')));

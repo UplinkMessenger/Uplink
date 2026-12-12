@@ -46,7 +46,7 @@ const pause = Duration(seconds: 65);
 
 /// One test in one go of the suite.
 class Went {
-  Went(this.file, this.name, this.outcome, {this.ms = 0, this.line, this.error = '', this.hidden = false});
+  Went(this.file, this.name, this.outcome, {this.ms = 0, this.line, this.failedAt, this.error = '', this.hidden = false});
   final String file, name;
 
   /// passed, failed or skipped.
@@ -55,6 +55,9 @@ class Went {
 
   /// Where in [file] the test is written, from 1.
   final int? line;
+
+  /// The line of [file] that failed, where the failure says: the check that did not hold, not the test's first line.
+  final int? failedAt;
 
   /// What it failed with, all of it.
   final String error;
@@ -71,7 +74,7 @@ class Went {
 List<Went> readLog(Iterable<String> lines, {required String root}) {
   final at = root.endsWith('/') ? root : '$root/';
   String here(String s) => s.replaceAll('file://$at', '').replaceAll(at, '');
-  final suites = <int, String>{}, started = <int, ({String file, String name, int time, int? line})>{}, errors = <int, String>{};
+  final suites = <int, String>{}, started = <int, ({String file, String name, int time, int? line})>{}, errors = <int, String>{}, failedAt = <int, int>{};
   final done = <int, Went>{};
   final order = <int>[];
   var last = 0;
@@ -97,6 +100,11 @@ List<Went> readLog(Iterable<String> lines, {required String root}) {
       case 'error':
         final id = e['testID'] as int;
         errors[id] = '${errors[id] == null ? '' : '${errors[id]}\n'}${here('${e['error']}')}';
+        final t = started[id];
+        if (t == null) continue;
+        // The line in the test itself, where it failed in one of the file's helpers, which are written above it.
+        final frames = [for (final m in RegExp('(?:^|\\s)${RegExp.escape(t.file)} (\\d+):', multiLine: true).allMatches(here('${e['stackTrace'] ?? ''}'))) int.parse(m.group(1)!)];
+        if (frames.isNotEmpty) failedAt[id] ??= frames.firstWhere((l) => l >= (t.line ?? 0), orElse: () => frames.first);
       case 'testDone':
         final id = e['testID'] as int;
         final t = started[id];
@@ -107,12 +115,12 @@ List<Went> readLog(Iterable<String> lines, {required String root}) {
           order.remove(id);
           continue;
         }
-        done[id] = Went(t.file, t.name, outcome, ms: time - t.time, line: t.line, error: errors[id] ?? '', hidden: hidden);
+        done[id] = Went(t.file, t.name, outcome, ms: time - t.time, line: t.line, failedAt: failedAt[id], error: errors[id] ?? '', hidden: hidden);
     }
   }
   return [
     for (final id in order)
-      done[id] ?? Went(started[id]!.file, started[id]!.name, 'failed', ms: last - started[id]!.time, line: started[id]!.line, error: errors[id] ?? 'It had not finished when the run was stopped.'),
+      done[id] ?? Went(started[id]!.file, started[id]!.name, 'failed', ms: last - started[id]!.time, line: started[id]!.line, failedAt: failedAt[id], error: errors[id] ?? 'It had not finished when the run was stopped.'),
   ];
 }
 
@@ -449,7 +457,8 @@ String summary({required ({String state, String says}) status, required List<Ver
       if (these.isEmpty) return;
       out.writeln('### $title\n');
       for (final f in these) {
-        out.writeln('- **${f.test.name}**  \n  Relay: ${f.relays}. In ${f.test.file}${f.test.line == null ? '' : ':${f.test.line}'}.${f.why.isEmpty ? '' : ' ${f.why[0].toUpperCase()}${f.why.substring(1)}.'}\n');
+        final line = f.test.failedAt ?? f.test.line;
+        out.writeln('- **${f.test.name}**  \n  Relay: ${f.relays}. In ${f.test.file}${line == null ? '' : ':$line'}.${f.why.isEmpty ? '' : ' ${f.why[0].toUpperCase()}${f.why.substring(1)}.'}\n');
         out.writeln('  ```\n${_short(f.test.error).split('\n').map((l) => '  $l').join('\n')}\n  ```\n');
       }
     }
