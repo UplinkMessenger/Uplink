@@ -29,7 +29,11 @@ for given in "$@"; do
 done
 [ "${#first[@]}" -gt 0 ] || { echo "No logs to publish." >&2; exit 1; }
 
-commit=$(bash "$(dirname "$0")/app-commit.sh")
+# The app's commit: the one the workflow says ($APP_COMMIT, whole or short), and where it says none, as
+# tool/ci/app-commit.sh finds it.
+commit="${APP_COMMIT:-}"
+[ -n "$commit" ] || commit=$(bash "$(dirname "$0")/app-commit.sh")
+if [[ "$commit" =~ ^[0-9a-f]{8,40}$ ]]; then commit="${commit:0:8}"; fi
 # A trial of unreleased work says so in its message, and the page says it beside the commit.
 dirty=()
 case "$(git log -1 --format=%B)" in *'changes not committed'*) dirty=(--dirty) ;; esac
@@ -53,6 +57,7 @@ for attempt in 1 2 3 4 5; do
   else
     # The first results this branch has had: a branch of their own, sharing nothing with the code's (and none of its
     # files checked out to start it).
+    git branch -qD "$RESULTS" 2>/dev/null || true # a try before this one made it, and its push was refused
     git worktree add --detach --no-checkout "$out"
     git -C "$out" checkout -q --orphan "$RESULTS"
     git -C "$out" rm -rfq --cached --ignore-unmatch .
@@ -64,7 +69,7 @@ for attempt in 1 2 3 4 5; do
   done
   git -C "$out" add test_status.json
   git -C "$out" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-    commit -qm "$suite tests of Uplink $commit, run $GITHUB_RUN_ID"
+    commit --allow-empty -qm "$suite tests of Uplink $commit, run $GITHUB_RUN_ID" # empty: the same logs published again
   if git -C "$out" push origin "HEAD:refs/heads/$RESULTS"; then
     grep '^  failed: ' "$RUNNER_TEMP/said.txt" | sort -u > "$RUNNER_TEMP/failed.txt" || true
     comm -23 "$RUNNER_TEMP/failed-first.txt" "$RUNNER_TEMP/failed.txt" > "$RUNNER_TEMP/flaky.txt"
