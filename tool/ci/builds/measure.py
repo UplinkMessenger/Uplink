@@ -8,9 +8,10 @@
     python3 measure.py OUT.json --bytes N --folder DIR     a download whose size was measured elsewhere (a first visit)
 
 A part is a library or program by its own name, or one of the app's folders of assets; the ones under 1% go together
-as "the rest". Nothing is opened but zips, and those only for their list of files. Standard library alone.
+as "the rest". In a folder, files that are there more than once, byte for byte, are said too (`copies`: what the second
+ones take up). Standard library alone.
 """
-import argparse, json, os, re, sys, zipfile
+import argparse, hashlib, json, os, re, sys, zipfile
 
 LIBRARY = re.compile(r'([^/]+)\.(so|dylib|dll|exe)(\.[0-9.]+)?$', re.I)
 BUNDLE = re.compile(r'(?:^|/)([^/]+)\.(framework|appex|systemextension|bundle)/')
@@ -61,6 +62,25 @@ def files_of(folder):
                 yield os.path.relpath(full, folder).replace(os.sep, '/'), os.path.getsize(full)
 
 
+def copies_in(folder):
+    """What the second and later copies of the same file take up in all, and the names of the biggest."""
+    sizes = {}
+    for path, size in files_of(folder):
+        if size >= 64 * 1024:
+            sizes.setdefault(size, []).append(path)
+    total, names = 0, []
+    for size, paths in sorted(sizes.items(), reverse=True):
+        seen = set()
+        for p in sorted(paths) if len(paths) > 1 else []:
+            with open(os.path.join(folder, p), 'rb') as f:
+                digest = hashlib.sha256(f.read()).digest()
+            if digest in seen:
+                total += size
+                names.append(p.rsplit('/', 1)[-1])
+            seen.add(digest)
+    return total, names
+
+
 def grouped(files):
     parts, total = {}, 0
     for path, size in files:
@@ -86,6 +106,9 @@ def main():
     if o.folder:
         said['installed'], said['parts'] = grouped(files_of(o.folder))
         said['partsOf'] = 'installed'
+        total, names = copies_in(o.folder)
+        if total:
+            said['copies'] = {'bytes': total, 'files': names[:12]}
     elif o.download and zipfile.is_zipfile(o.download):
         with zipfile.ZipFile(o.download) as z:
             inside = [i for i in z.infolist() if not i.is_dir()]
@@ -98,6 +121,8 @@ def main():
         json.dump(said, f, indent=1)
     mb = lambda n: f'{n / 1048576:.1f} MB'
     print(', '.join(f'{k} {mb(said[k])}' for k in ('download', 'installed') if k in said))
+    if 'copies' in said:
+        print(f"  {mb(said['copies']['bytes'])} of it second copies of the same files: {', '.join(said['copies']['files'])}")
     for p in said.get('parts', []):
         print(f"  {mb(p['bytes']):>9}  {p['name']}")
 

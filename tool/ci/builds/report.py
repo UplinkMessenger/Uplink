@@ -109,6 +109,9 @@ def sizes(now, history, version):
             over.append(f'{name} is {size(n)}, over the {size(MOST[key])} it is to stay under')
         parts = [f"{p['name']} {size(p['bytes'])}" for p in now[key].get('parts', []) if p['name'] != 'the rest'][:6]
         inside = now[key].get('installed')
+        twice = now[key].get('copies', {}).get('bytes', 0)
+        if twice > MB:
+            parts.append(f'**{size(twice)} is second copies of the same files**')
         rows.append(f"| {name} | {size(n)} | {size(by, True) if by else 'same' if by == 0 else 'first'} | {size(inside) if inside else ''} | {'; '.join(parts)} |")
     if not rows:
         return rows, 'unknown', 'nothing measured', over

@@ -76,10 +76,23 @@ for (const [arch, name] of [['arm64', 'arm64'], ['x86_64', 'x64']]) {
   const thin = join(OUT, name, APP);
   mkdirSync(dirname(thin), { recursive: true });
   run('ditto', ['--arch', arch, app, thin]);
+  let thinned = 0;
+  const left = [];
   for (const at of walk(thin)) {
     const sides = read('lipo', ['-archs', at]).trim().split(/\s+/).filter(Boolean);
     if (sides.length && !sides.includes(arch)) rmSync(at);
-    else if (sides.length > 1) fail(`${at} still carries ${sides.join(' + ')} in the app made for ${arch}.`);
+    else if (sides.length > 1) {
+      // What ditto left whole (a runner's macOS 27.0.1 did, 2026-12-12, where 27.0 doesn't): taken apart by lipo, so there
+      // is a size to say, and said, because a release's --thin stops at the first of these.
+      left.push(at.slice(thin.length + 1));
+      run('lipo', ['-thin', arch, at, '-output', at]);
+    } else if (sides.length) thinned++;
+  }
+  if (left.length) {
+    console.log(`ditto --arch ${arch} thinned ${thinned} files and left ${left.length} with both halves:\n  ${left.join('\n  ')}`);
+    const from = join(app, left[0]);
+    console.log(read('ls', ['-lO@', from]), read('lipo', ['-detailed_info', from]), read('sw_vers', []), read('codesign', ['-dvv', from]));
+    if (arch === 'arm64') console.log(`::warning title=The Mac's thin copies::ditto --arch leaves ${left.length} files with both processors' halves on this macOS (${read('sw_vers', ['-productVersion']).trim()}). tool/release-mac.mjs --thin would stop there.`);
   }
   apps.push([`uplink-mac-${name}`, thin]);
 }
