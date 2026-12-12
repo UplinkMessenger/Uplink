@@ -11,6 +11,7 @@
 //     dart run tool/test_status.dart unit -- test/a_test.dart test/b_test.dart   only these run, put in place of their last
 //     dart run tool/test_status.dart unit --shard 2/8 --save a.jsonl   every eighth file from the third: one runner's share
 //     dart run tool/test_status.dart unit --from a.jsonl --from b.jsonl   the shares' logs read as one run
+//     dart run tool/test_status.dart unit --coverage a.info   the lines the run ran, as lcov has them (tool/coverage.dart)
 //     dart run tool/test_status.dart unit --commit 99908a2a   the commit said to be run, where git here can't say it
 //     dart run tool/test_status.dart unit --dirty              said to have been run with changes not committed
 //
@@ -20,11 +21,13 @@
 //
 // CI runs it too (tool/ci/messaging-tests.yml, in the glyph repository where Uplink's Linux builds run), and publishes
 // what it wrote for the app to fetch: the unit suite in shares across runners, each share's log read here as one run.
+// The log named last has the last word on a file, so a file that failed and was run again is what its second run found.
 //
 // tool/ has no tests of the app's (its *_test.dart files draw pictures or reach real servers when told to), so the unit
 // suite is test/ alone. test/live/ and the files in test/ that read UPLINK_LIVE (test/live_relays_test.dart,
 // test/live_alpha_test.dart) are left out of it: each is skipped there, and is the live suite's, or writes in a real
-// circle (live_alpha) and is run by hand.
+// circle (live_alpha) and is run by hand. test/perf_live/ is the live suite again, measured (PERF_PROBE), and is left
+// out as it is.
 // ignore_for_file: avoid_print
 import 'dart:async';
 import 'dart:convert';
@@ -339,12 +342,13 @@ String statusFile(Map<String, Object?>? old, String suite, Map<String, Object> r
   return out.toString();
 }
 
-/// The unit suite's files: every *_test.dart in test/, but the live suite's folder and the files that read UPLINK_LIVE.
+/// The unit suite's files: every *_test.dart in test/, but the live suite's folder, the one that measures it and the
+/// files that read UPLINK_LIVE.
 List<String> unitPaths(String root) {
   final out = <String>[];
   for (final f in Directory('$root/test').listSync(recursive: true).whereType<File>()) {
     final path = f.path.substring(root.length + 1);
-    if (!path.endsWith('_test.dart') || path.startsWith('test/live/')) continue;
+    if (!path.endsWith('_test.dart') || path.startsWith('test/live/') || path.startsWith('test/perf_live/')) continue;
     if (f.readAsStringSync().contains('UPLINK_LIVE')) continue;
     out.add(path);
   }
@@ -357,10 +361,11 @@ String _git(String root, List<String> args) {
 }
 
 /// Runs [paths] with `flutter test --machine` ([live]: the live suite, one file at a time, UPLINK_LIVE set), reading
-/// its events as they come and saying how far it has got; the machine log kept at [save] where given.
-Future<RunResult> run(String root, List<String> paths, {required bool live, String? save}) async {
+/// its events as they come and saying how far it has got; the machine log kept at [save], and the lines of lib/ that
+/// ran at [coverage] (lcov), where given.
+Future<RunResult> run(String root, List<String> paths, {required bool live, String? save, String? coverage}) async {
   final reader = MachineReader(root: root);
-  final args = ['test', '--machine', if (live) ...['-j', '1'], ...paths];
+  final args = ['test', '--machine', if (live) ...['-j', '1'], if (coverage != null) ...['--coverage', '--coverage-path=$coverage'], ...paths];
   stderr.writeln('${live ? 'UPLINK_LIVE=1 ' : ''}flutter ${args.take(live ? 4 : 2).join(' ')} (${paths.length} ${paths.length == 1 ? 'path' : 'paths'})');
   final process = await Process.start('flutter', args, workingDirectory: root, environment: live ? {'UPLINK_LIVE': '1'} : null);
   final log = save == null ? null : File(save).openWrite();
@@ -385,7 +390,7 @@ Future<RunResult> run(String root, List<String> paths, {required bool live, Stri
 
 Never _usage(String why) {
   stderr.writeln('$why\n\nUsage: dart run tool/test_status.dart unit|e2e|both [--from machine.jsonl]… [--save machine.jsonl] '
-      '[--out file.json] [--shard i/n] [--commit sha] [--dirty] [-- paths…]');
+      '[--out file.json] [--shard i/n] [--coverage file.info] [--commit sha] [--dirty] [-- paths…]');
   exit(64);
 }
 
@@ -400,7 +405,7 @@ Future<void> main(List<String> argv) async {
   for (var i = 0; i < own.length; i++) {
     if (own[i] == '--dirty') {
       saidDirty = true;
-    } else if (const ['--from', '--save', '--out', '--shard', '--commit'].contains(own[i])) {
+    } else if (const ['--from', '--save', '--out', '--shard', '--coverage', '--commit'].contains(own[i])) {
       if (i + 1 >= own.length) _usage('${own[i]} needs a value.');
       (options[own[i]] ??= []).add(own[++i]);
     } else {
@@ -413,15 +418,15 @@ Future<void> main(List<String> argv) async {
     return given?.single;
   }
 
-  final from = options['--from'] ?? const <String>[], save = once('--save'), out = once('--out') ?? defaultOut, named = once('--commit');
+  final from = options['--from'] ?? const <String>[], save = once('--save'), out = once('--out') ?? defaultOut, named = once('--commit'), coverage = once('--coverage');
   final shard = once('--shard') == null ? null : RegExp(r'^(\d+)/(\d+)$').firstMatch(once('--shard')!);
   if (once('--shard') != null && (shard == null || int.parse(shard[2]!) < 1 || int.parse(shard[1]!) >= int.parse(shard[2]!))) {
     _usage('--shard is i/n, i from 0 to n - 1.');
   }
   if (which.length != 1 || !const ['unit', 'e2e', 'both'].contains(which.single)) _usage('Which suite: unit, e2e or both.');
   final suites = which.single == 'both' ? ['unit', 'e2e'] : [which.single];
-  if (suites.length > 1 && (from.isNotEmpty || save != null || paths.isNotEmpty || shard != null)) {
-    _usage('--from, --save, --shard and paths are for one suite at a time.');
+  if (suites.length > 1 && (from.isNotEmpty || save != null || coverage != null || paths.isNotEmpty || shard != null)) {
+    _usage('--from, --save, --coverage, --shard and paths are for one suite at a time.');
   }
   if (!File('$root/pubspec.yaml').existsSync()) _usage('Run it from the repository\'s root.');
   // A run of some of the suite's files, which keeps the rest of its last results.
@@ -445,7 +450,7 @@ Future<void> main(List<String> argv) async {
       at = DateTime.now();
       final all = paths.isNotEmpty ? paths : (suite == 'e2e' ? e2ePaths : unitPaths(root));
       final mine = shard == null ? all : shareOf(all, int.parse(shard[1]!), int.parse(shard[2]!));
-      result = await run(root, mine, live: suite == 'e2e', save: save);
+      result = await run(root, mine, live: suite == 'e2e', save: save, coverage: coverage);
     }
     final file = File(out.startsWith('/') ? out : '$root/$out');
     Map<String, Object?>? old;
