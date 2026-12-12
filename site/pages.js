@@ -56,7 +56,7 @@
   });
 
   // Links from before the site had pages (uplinkmessenger.com/#calls): each section's new address.
-  const MOVED = { calls: '/calls/', inbox: '/inbox/', blends: '/inbox/#blends', desktop: '/desktop/', security: '/security/', privacy: '/security/#privacy', relays: '/relays/', press: '/company/#press', provenance: '/company/', get: '/download/' };
+  const MOVED = { calls: '/calls/', inbox: '/inbox/', blends: '/inbox/#blends', desktop: '/desktop/', security: '/security/', privacy: '/security/#privacy', relays: '/relays/', provenance: '/provenance/', get: '/download/' };
   const hash = location.hash.slice(1);
   if (location.pathname === '/' && MOVED[hash] && !document.getElementById(hash)) location.replace(MOVED[hash]);
 })();

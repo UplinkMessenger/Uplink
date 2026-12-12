@@ -37,6 +37,17 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.62** (2026-12-11). Matt: "organize a deploy order to get all the fixes from all of these sessions live
+  on main and deployed", then "release 0.13.62 once the tests pass". Carries what the audits of 2026-12-11 found and
+  fixed: the encryption (keys for each direction, replays; cea9f703), the Rust core (644bd4e9), the bridges (sealed
+  helper sessions, sign-out off the relay; 15c4cd52, 2007d5ce), the counter on the account's sealed blob (1221d89e) and
+  the code around Stardust's contracts (55d71f0b; the app is on the contracts it was on). With them the computer that
+  stands on its own (4ab55c10), the command palette (de7af88e), the profile island (550768fa, 58aa37fe, 2989723b), the
+  automod (14867e0b, 87cabd82, 18f071f9), the networks' helpers fetched when switched on and Telegram and Signal as
+  plugins (2db96984, 9b505c45), six helpers for Linux (db64bd33), My files beside a linked phone (eb2d0b2e) and the
+  performance audit's first three (e387a9a5). The relays have run uplink-relay 78dbc9a since the same day. Linking a
+  real phone to a computer with an account of its own was not tried before it went out (Matt: "Release, then try it").
+
 - **Uplink 0.13.61** (2026-12-11). Matt: "go through the whole E2E test suite we have so far close any gaps and report
   any real bugs ... on the real relays and monad testent", then "Fix any gaps commit and update the tests after releasing
   the fixed versions". A live suite on all 20 relays and Monad's testnet (test/live/, UPLINK_LIVE=1; 089edf73) found
@@ -3283,6 +3294,10 @@ they run (the Mac's by `UPLINK_HELPERS_LIVE=1 flutter test test/helper_release_t
 48910852674). A second set of the Mac's, built here from the same source before 2007d5ce was seen, is on the box too
 and pinned by nothing. The first
 ones stay on the box: no released copy of the app asks for them, but a published file is never removed.
+glyph's main has the step that holds a pin to its source and the check's Linux job since the same day (9ae9325,
+workflows only, as "Yes, port it" put the first ones there), and a check build with the new pins made an installer
+with the six left out: 89 MB, where the one before it, carrying them, was 114 MB (glyph runs 48911266426 and
+48908134424, branch `helpers-windows`, not releases).
 The phone keeps its helpers in the APK (Android runs no program from an app's own
 folder), and the store builds have none. Telegram and Signal are plugins like the rest since the same day (Matt: "I'd
 like to move telegram and signal to bridge plugins as well instead of baking them in by default"): neither starts
