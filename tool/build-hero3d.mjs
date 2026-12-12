@@ -2,7 +2,7 @@
 /**
  * Builds the hero's 3D phone for the site: site-src/hero3d/main.js and what it imports, with three.js, into the one
  * file the landing page loads, site/hero3d.js; and writes the app's views that lie on the phone's screens
- * (site-src/hero3d/views/*.html) into site/index.html, between its H3 marks.
+ * (site-src/hero3d/views/*.html) into site/inbox/index.html, between its H3 marks.
  *
  *   node tool/build-hero3d.mjs            build
  *   node tool/build-hero3d.mjs --check    fail if site/hero3d.js is not what the source builds to
@@ -59,12 +59,12 @@ for (const view of VIEWS) {
     panes[m[1]].push(text.slice(m.index, i + 1 < starts.length ? starts[i + 1].index : text.length).trimEnd());
   });
 }
-const pagePath = join(root, 'site', 'index.html');
+const pagePath = join(root, 'site', 'inbox', 'index.html');
 let page = readFileSync(pagePath, 'utf8');
 for (const [screen, list] of Object.entries(panes)) {
   const open = `<!-- H3:${screen} -->\n`, close = `<!-- /H3:${screen} -->`;
   const a = page.indexOf(open), b = page.indexOf(close);
-  if (a < 0 || b < a) throw new Error(`site/index.html has no H3:${screen} marks`);
+  if (a < 0 || b < a) throw new Error(`site/inbox/index.html has no H3:${screen} marks`);
   page = page.slice(0, a + open.length) + list.map((p) => p + '\n').join('') + page.slice(b);
 }
 
@@ -76,9 +76,9 @@ if (process.argv.includes('--check')) {
   let ok = true;
   if (!existsSync(licencePath) || readFileSync(licencePath, 'utf8') !== licence) { console.error('site/hero3d.licence.txt is not three.js\'s licence as pinned'); ok = false; }
   if (!existsSync(out) || readFileSync(out, 'utf8') !== built) { console.error('site/hero3d.js is not what site-src/hero3d builds to'); ok = false; }
-  if (readFileSync(pagePath, 'utf8') !== page) { console.error("site/index.html's H3 views are not those of site-src/hero3d/views"); ok = false; }
+  if (readFileSync(pagePath, 'utf8') !== page) { console.error("site/inbox/index.html's H3 views are not those of site-src/hero3d/views"); ok = false; }
   if (!ok) { console.error('run node tool/build-hero3d.mjs'); process.exit(1); }
-  console.log('site/hero3d.js and the views in site/index.html are current');
+  console.log('site/hero3d.js and the views in site/inbox/index.html are current');
 } else {
   writeFileSync(out, built);
   writeFileSync(licencePath, licence);

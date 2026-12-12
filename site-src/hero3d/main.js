@@ -103,6 +103,11 @@ function start(stage, phone) {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const query = new URLSearchParams(location.search);
   const held = query.get('h3');
+  // A phone that stands still (`data-pose` on the .h3, as "fold=0,tilt=9,yaw=-24,spin=-7,zoom=1"): the home page's
+  // hero, whose outer screen is a live chat to be written in, so nothing turns, folds or lifts (Matt, 2026-12-12:
+  // "for now put a skewed 3d model of the duo with a real space"). Every pane on its screens is shown.
+  const pose = host.dataset.pose ? { fold: 0, cover: 1, inner: 0, glass: 0, swap: 0, tilt: 0, spin: 0, yaw: 0, zoom: 1, panX: 0, panY: 0, ...Object.fromEntries(host.dataset.pose.split(',').map((kv) => { const [k, v] = kv.split('='); return [k.trim(), parseFloat(v)]; })) } : null;
+  const val = (name, t) => (pose ? pose[name] : at(TRACK[name], t));
 
   // --- the phone, and a camera looking at it ------------------------------------------------------------------
   const DIM = phone.dim;
@@ -198,40 +203,40 @@ function start(stage, phone) {
 
   // --- one moment ------------------------------------------------------------------------------------------------
   const look = new Vector3();
-  let dirty = true, intro = held != null || still.matches ? 1 : 0;
+  let dirty = true, intro = pose || held != null || still.matches ? 1 : 0;
   function draw(t) {
-    const fold = at(TRACK.fold, t);
+    const fold = val('fold', t);
     phone.setFold(fold);
     const k = EASE.io(intro); // the first second eases out of the page's own flat picture of the phone
-    const drift = small ? 0.6 : 1;
-    const tilt = (at(TRACK.tilt, t) + 1.6 * Math.sin((2 * Math.PI * 5 * t) / L + 1) * drift) * k;
-    const spin = at(TRACK.spin, t) * k;
-    const yaw = (at(TRACK.yaw, t) + 3.2 * Math.sin((2 * Math.PI * 4 * t) / L) * drift) * k;
+    const drift = pose ? 0 : small ? 0.6 : 1;
+    const tilt = (val('tilt', t) + 1.6 * Math.sin((2 * Math.PI * 5 * t) / L + 1) * drift) * k;
+    const spin = val('spin', t) * k;
+    const yaw = (val('yaw', t) + 3.2 * Math.sin((2 * Math.PI * 4 * t) / L) * drift) * k;
     rig.rotation.set(-tilt * RAD, yaw * RAD, spin * RAD, 'YXZ');
     let knock = 0;
-    for (const sc of Object.values(SCENES)) {
+    for (const sc of pose ? [] : Object.values(SCENES)) {
       const u = t - (sc.back + 0.7), v = t - (sc.out + 0.05);
       if (u > 0 && u < 0.7) knock += Math.exp(-7 * u) * Math.sin(20 * u);
       if (v > 0 && v < 0.6) knock -= 0.5 * Math.exp(-8 * v) * Math.sin(16 * v);
     }
     // On a narrow stage the open phone already fills the width: it comes no nearer there.
-    let near = at(TRACK.zoom, t);
+    let near = val('zoom', t);
     if (small && near > 0.94) near = 0.94;
     const zoom = lerp(fitShut, fitOpen, EASE.io(fold)) * lerp(1, near, k) * (1 - 0.022 * knock);
     phone.centre(fold, look);
     body.position.copy(look).negate();
-    rig.position.set(((small ? 0 : at(TRACK.panX, t)) * stageW * k) / zoom, (-at(TRACK.panY, t) * stageH * k) / zoom, 0); // pan is down the page, as CSS counts
+    rig.position.set(((small ? 0 : val('panX', t)) * stageW * k) / zoom, (-val('panY', t) * stageH * k) / zoom, 0); // pan is down the page, as CSS counts
     camera.position.set(0, 0, fovPx / zoom);
     // The inner page as a picture on the phone's own display, for folding: true once it is there. Before the phone
     // is drawn, since a moment held still is drawn once.
-    const glass = pictured(at(TRACK.glass, t) > 0.5);
+    const glass = pictured(val('glass', t) > 0.5);
     scene.updateMatrixWorld();
     camera.updateMatrixWorld();
     if (gl) gl.render(scene, camera);
 
     cam.style.transform = `perspective(${fovPx}px) translateZ(${fovPx}px) ${camCSS(camera.matrixWorldInverse)} translate(${W / 2}px,${H / 2}px)`;
-    const lit = { cover: at(TRACK.cover, t), inner: at(TRACK.inner, t) };
-    const swap = at(TRACK.swap, t), changing = swap > 0.004 && swap < 0.996;
+    const lit = { cover: val('cover', t), inner: val('inner', t) };
+    const swap = val('swap', t), changing = swap > 0.004 && swap < 0.996;
     for (const s of Object.values(screens)) {
       const on = s.inner ? lit.inner : lit.cover;
       // With the picture under it, the HTML only has to go: no blur, or the picture would be seen sharp through it.
@@ -254,7 +259,7 @@ function start(stage, phone) {
       // One page gives way to the next as a page changes on the phone: the one leaving falls back into a blur and
       // the one coming rises out of one, the two meeting only while both are blurred, so neither is read through
       // the other and the glass is never bare between them.
-      const show = v.name === 'thread' ? 1 : v.name === 'plugins' ? clamp01(1 - swap / 0.62) : clamp01((swap - 0.38) / 0.62);
+      const show = pose || v.name === 'thread' ? 1 : v.name === 'plugins' ? clamp01(1 - swap / 0.62) : clamp01((swap - 0.38) / 0.62);
       if (show !== v.lit) {
         v.lit = show;
         const mid = show > 0.004 && show < 0.996, away = 1 - show;
@@ -346,7 +351,7 @@ function start(stage, phone) {
   let told = -1;
   // Still where motion is asked to be reduced: the conversation, lifted apart.
   const REST = 8;
-  let clock = held != null ? parseFloat(held) || 0 : still.matches ? REST : 0, prev = 0, raf = 0, seen = true, frozen = held != null;
+  let clock = pose ? 0 : held != null ? parseFloat(held) || 0 : still.matches ? REST : 0, prev = 0, raf = 0, seen = true, frozen = !!pose || held != null;
   function tick(now) {
     raf = 0;
     const dt = prev ? Math.min(0.1, (now - prev) / 1000) : 0;
@@ -374,10 +379,10 @@ function start(stage, phone) {
   else addEventListener('resize', () => { size(); wake(); });
   if ('IntersectionObserver' in window) new IntersectionObserver((es) => { seen = es[es.length - 1].isIntersecting; if (seen) wake(); }, { rootMargin: '120px' }).observe(stage);
   document.addEventListener('visibilitychange', wake);
-  still.addEventListener?.('change', () => { if (still.matches) { clock = REST; intro = 1; } wake(); });
+  still.addEventListener?.('change', () => { if (still.matches && !pose) { clock = REST; intro = 1; } wake(); });
   // The page's dark and light: the phone is the other, white on the dark page and dark on the light one (Matt,
   // 2026-11-27: "use the white model of the phone on dark mode and the black model of the phone on light mode").
-  const finish = () => { phone.setFinish(root.dataset.theme !== 'light'); picture(); wake(); };
+  const finish = () => { phone.setFinish(root.dataset.theme !== 'light'); if (!pose) picture(); wake(); };
   new MutationObserver(finish).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   finish();
   // The pointer has no say in where the phone faces. It leaned it a little, anywhere over the hero; Matt,
@@ -385,8 +390,8 @@ function start(stage, phone) {
   // remain intractable but don't make it move their perspective around and rotate them". What is on its screens
   // is still there to be used.
   window.__h3 = {
-    seek(t) { frozen = true; clock = ((t % L) + L) % L; intro = 1; wake(); },
-    play() { frozen = false; wake(); },
+    seek(t) { if (pose) return; frozen = true; clock = ((t % L) + L) % L; intro = 1; wake(); },
+    play() { if (!pose) frozen = false; wake(); },
     get time() { return clock; },
     length: L,
   };
