@@ -123,8 +123,13 @@ Future<MediaInside> mediaInside(BytesAt read) async {
   }
   if (head.isEmpty) return MediaInside.unknown;
   if (_list(head)) return MediaInside.elsewhere;
+  // Before any other kind, and whatever the file begins with: a film's first box may have any name, and a length or
+  // an inside that reads as another kind's beginning, a song's tag among them. Apple's player looks past it to the
+  // header.
+  final film = await _filmInside(file);
+  if (film != null) return film;
+  if (!sound && _film(head)) return MediaInside.unknown;
   if (_at(head, 0, const [0x1a, 0x45, 0xdf, 0xa3])) return MediaInside.matroska;
-  if (!sound && _film(head)) return _filmInside(file);
   return _known(head) || _soundWithin(head) ? MediaInside.media : MediaInside.unknown;
 }
 
@@ -256,16 +261,18 @@ bool _film(List<int> head) {
 
 /// An MP4's or a MOV's header, read as far as where it says its pictures and sound are. QuickTime's may say they are in
 /// another file or at an address (a "reference movie"), and an iPhone's player asks for that address where the file is
-/// played as it comes down. One with no header can't be played by anything.
-Future<MediaInside> _filmInside(_Pieces file) async {
+/// played as it comes down. Null where there is none. One with more boxes than are looked at isn't played, nor one with a
+/// box whose length can't be: what is behind it isn't known.
+Future<MediaInside?> _filmInside(_Pieces file) async {
   var at = 0;
   for (var boxes = 0; boxes < 64; boxes++) {
     final box = await _Box.at(file, at, null);
-    if (box == null || box == _Box.senseless) break;
+    if (box == null) return null;
+    if (box == _Box.senseless) break;
     // Players go by the first.
     if (box.name == 'moov') return await _wrongIn(file, box, _Count(2000)) ?? MediaInside.media;
     final end = box.end;
-    if (end == null) break;
+    if (end == null) return null;
     at = end;
   }
   return MediaInside.unknown;

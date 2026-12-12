@@ -47,6 +47,15 @@ FileStream _served(Directory dir, String name, Uint8List data, {String mime = 'v
   );
 }
 
+/// What a file is inside that begins with [first] and has [then] at [at], too far on to make here.
+Future<MediaInside> _far(List<int> first, int at, List<int> then) => mediaInside((from, most) async {
+      List<int> part(List<int> of, int a, int z) => a >= of.length || z <= 0 ? const [] : of.sublist(a < 0 ? 0 : a, z > of.length ? of.length : z);
+      if (from >= at + then.length) return const [];
+      // Noughts between the two.
+      if (from + most <= at) return [...part(first, from, from + most), ...Uint8List(most - part(first, from, from + most).length)];
+      return from >= at ? part(then, from - at, from - at + most) : [...Uint8List(at - from), ...part(then, 0, from + most - at)];
+    });
+
 /// A file somebody sent is given to a player only where it is a video or a sound inside (lib/files/media_inside.dart,
 /// 2026-12-12). What the real player does with them is in media_player_test.dart.
 void main() {
@@ -96,14 +105,25 @@ void main() {
 
     test('a film too long to make here, whose length reads as words', () async {
       // Its pictures first, 630 MB of them by the length it says, then its header.
-      const length = 0x25654321;
-      final first = Uint8List.fromList([0x25, 0x65, 0x43, 0x21, ...'mdatpicture\n'.codeUnits, ...Uint8List(5000)]), header = mediaBox('moov', [mediaBox('mvhd', [Uint8List(100)])]);
-      List<int> part(Uint8List of, int from, int most) => from < 0 || from >= of.length ? const [] : of.sublist(from, (from + most).clamp(0, of.length));
-      // Pieces are asked for from their own beginning: the one with the header in it starts before it.
-      expect(
-        await mediaInside((from, most) async => from > length || from + most <= length ? part(first, from, most) : [...Uint8List(length - from), ...part(header, 0, most - (length - from))]),
-        MediaInside.media,
-      );
+      final first = [0x25, 0x65, 0x43, 0x21, ...'mdatpicture\n'.codeUnits, ...Uint8List(5000)];
+      expect(await _far(first, 0x25654321, mediaBox('moov', [mediaBox('mvhd', [Uint8List(100)])])), MediaInside.media);
+    });
+
+    test('a film that leads elsewhere is found behind anything', () async {
+      final song = mediaFixture('bare.mp3'), film = choiceAfter(const [], nowhere('far'));
+      // What begins other kinds reads as a box too, as long as its mark: 1.2 GB for a song's tag, 440 MB for an MKV.
+      for (final (name, first) in [('a tag', [...id3Tag(20), ...song]), ('an MKV', [0x1a, 0x45, 0xdf, 0xa3, ...Uint8List(40)]), ('a WAV', [...'RIFF\x24\x00\x00\x00WAVEfmt '.codeUnits, ...Uint8List(40)])]) {
+        final at = ByteData.sublistView(Uint8List.fromList(first)).getUint32(0);
+        expect(await _far(first, at, film), MediaInside.elsewhere, reason: name);
+        expect(await _far(first, at, Uint8List(50)), name == 'an MKV' ? MediaInside.matroska : MediaInside.media, reason: '$name, and no film after it');
+      }
+      // More boxes before it than are looked at, and one whose length can't be: not played.
+      for (final before in [
+        [for (var i = 0; i < 70; i++) mediaBox('junk', [if (i == 0) song])],
+        [[0, 0, 0, 4, ...'junk'.codeUnits], song],
+      ]) {
+        expect(await mediaInBytes(choiceAfter(before, nowhere('many'))), MediaInside.unknown, reason: '${before.length}');
+      }
     });
 
     test('a header with a box whose length makes no sense is not read past, so not played', () async {
