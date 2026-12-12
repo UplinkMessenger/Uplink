@@ -137,7 +137,7 @@ export function draw(root, { now = Date.now() } = {}) {
     let text = null;
     try { text = readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') text = ''; }
     const r = read(text, { repo, check, now });
-    const what = WORDS[check] ?? check;
+    const what = WORDS[check] ?? check.charAt(0).toUpperCase() + check.slice(1);
     mkdirSync(join(root, 'badges', repo), { recursive: true });
     writeFileSync(join(root, 'badges', repo, `${check}.svg`), svg({ ...r, title: `${repo}, ${what.toLowerCase()}: ${r.says}`, name: NAMED[check] }));
     // Uplink's commits reach GitHub with a release, so only the parts' are sure to be there to link.
