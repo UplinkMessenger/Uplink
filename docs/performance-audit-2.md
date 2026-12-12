@@ -39,9 +39,11 @@ minutes, every 20 seconds only while the web of relays is open (`OfficialRelays.
 is hidden. Through Tor or a hop it goes as before, by the tunnel's own client. In the app at rest: the pill
 refreshed once in a minute and no connection to a relay was left open. Finished askings no longer leave their objects
 in the heap: none more of `_HttpClient`, `_RawSecureSocket` or `_NativeSocket` alive after five minutes, where
-each round left twenty of each. The same fault is
-in every HTTPS request the app makes that times out mid-handshake (`lib/net/tunnel/tunnel.dart:334`,
-`SecureSocket.startConnect`); that file is the E2E session's and is left for it.
+each round left twenty of each. The same fault was
+in every HTTPS request the app makes that times out mid-handshake (`Tunnel.connect`, `SecureSocket.startConnect`),
+and in those through Tor, a hop or the VPN, whose cancelling did nothing at all: **fixed too** on branch `e2e-suite`
+(`lib/net/tunnel/give_up.dart`, `test/tunnel_test.dart`), where giving up closes the connection however far it has
+come. The app's own updates go by dart:io's plain client (`directClient`), a request now and then, and are as before.
 
 
 `lib/net/official_relays.dart` asks all 20 relays how they stand every 20 seconds for as long as the title bar's relay

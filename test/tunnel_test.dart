@@ -57,7 +57,9 @@ void main() {
       if (answerAfter > Duration.zero) await Future<void>.delayed(answerAfter);
       final out = await Socket.connect(InternetAddress.loopbackIPv4, to ?? echo.port);
       socksAnswer(app, 0);
-      bytes.subscription.onData(out.add);
+      bytes.subscription
+        ..onData(out.add)
+        ..onDone(out.destroy);
       out.listen(app.add, onDone: app.destroy);
     });
     return (server, asked);
@@ -524,6 +526,99 @@ void main() {
       expect(Tunnel.instance.on, isFalse);
       expect(await Tunnel.instance.choose(TunnelWay.hop, hop: 'gogho.st'), 'That\'s the relay you already use. A hop has to be another one.');
       expect(await Tunnel.instance.choose(TunnelWay.hop, hop: ''), 'Type a relay\'s address, like relay.example.com.');
+    });
+  });
+
+  // dart:io leaves the socket open for good where TLS isn't agreed in time (docs/performance-audit-2.md, 2026-12-11:
+  // 176 of them on Matt's Mac). lib/net/tunnel/give_up.dart closes it, in a way that rests on how dart:io listens to a
+  // socket: a Dart that changes it fails here.
+  group('a connection given up on is closed', () {
+    /// A server that takes connections, says [says] to each and nothing more: how many came, how many the app closed.
+    Future<({int port, List<Socket> came, Set<Socket> closed})> silent([List<int> says = const []]) async {
+      final came = <Socket>[], closed = <Socket>{};
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() async {
+        for (final s in came) {
+          s.destroy();
+        }
+        await server.close();
+      });
+      server.listen((s) {
+        came.add(s);
+        void gone() {
+          if (closed.add(s)) s.destroy();
+        }
+
+        s.listen((_) {}, onDone: gone, onError: (_) => gone());
+        if (says.isNotEmpty) s.add(says);
+      });
+      return (port: server.port, came: came, closed: closed);
+    }
+
+    Future<void> until(bool Function() done) async {
+      for (var i = 0; i < 150 && !done(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+
+    HttpClient client() => TunnelHttpOverrides().createHttpClient(null);
+
+    for (final (name, says) in [
+      ('says nothing', const <int>[]),
+      // The head of a TLS handshake record of 1024 bytes, and no more of it.
+      ('stops half way through its first answer', const [22, 3, 3, 4, 0, 2, 0, 3]),
+    ]) {
+      test('straight, where the server $name: at the time given, and where the client is closed', () async {
+        await Tunnel.instance.useForApp(AppState(), install: false);
+        final server = await silent(says);
+        final url = Uri.parse('https://127.0.0.1:${server.port}/');
+        final timed = client()..connectionTimeout = const Duration(milliseconds: 300);
+        await expectLater(timed.getUrl(url), throwsA(isA<SocketException>()));
+        await until(() => server.closed.length == 1);
+        expect((server.came.length, server.closed.length), (1, 1));
+
+        final shut = client();
+        final asked = expectLater(shut.getUrl(url), throwsA(anything));
+        await until(() => server.came.length == 2);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        shut.close(force: true);
+        await asked;
+        await until(() => server.closed.length == 2);
+        expect((server.came.length, server.closed.length), (2, 2));
+      });
+    }
+
+    test('through a proxy: where it never answers, and where the server behind it never does', () async {
+      Future<void> giveUpThrough(int proxy) async {
+        Tunnel.torStarter = () async => (port: proxy, core: null);
+        await Tunnel.instance.useForApp(AppState(), install: false);
+        await Tunnel.instance.choose(TunnelWay.tor);
+        final timed = client()..connectionTimeout = const Duration(milliseconds: 500);
+        await expectLater(timed.getUrl(Uri.parse('https://slow.example/')), throwsA(isA<SocketException>()));
+        await Tunnel.instance.resetForTest();
+      }
+
+      final mute = await silent();
+      await giveUpThrough(mute.port);
+      await until(() => mute.closed.length == 1);
+      expect((mute.came.length, mute.closed.length), (1, 1));
+
+      final server = await silent();
+      final (proxy, asked) = await standInProxy(to: server.port);
+      addTearDown(proxy.close);
+      await giveUpThrough(proxy.port);
+      expect(asked, hasLength(1));
+      await until(() => server.closed.length == 1);
+      expect((server.came.length, server.closed.length), (1, 1));
+    });
+
+    test('one that is made in time works as before, and giving up on it afterwards does nothing', () async {
+      await Tunnel.instance.useForApp(AppState(), install: false);
+      final task = await Tunnel.instance.connect(Uri.parse('http://127.0.0.1:${echo.port}/'));
+      final s = await task.socket;
+      task.cancel();
+      expect(await sayThrough(s, 'still here'), 'STILL HERE');
+      s.destroy();
     });
   });
 

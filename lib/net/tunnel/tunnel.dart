@@ -39,6 +39,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../app_state.dart';
 import '../net.dart' show Net;
+import 'give_up.dart';
 import 'hop_bridge.dart';
 import 'socks.dart';
 import 'tor_core.dart';
@@ -336,7 +337,8 @@ class Tunnel extends ChangeNotifier {
 
   /// A connection to [uri] for HttpClient ([TunnelHttpOverrides]): through the tunnel where it carries the host,
   /// TLS spoken to the host itself inside for https; else through the VPN while it is up (unless [vpn] is false: the
-  /// VPN's own asks); else as dart:io would make it. Nothing carried goes any other way.
+  /// VPN's own asks); else as dart:io would make it. Nothing carried goes any other way. Whichever way, one given up on
+  /// is closed ([givingUpCloses]).
   Future<ConnectionTask<Socket>> connect(Uri uri, {SecurityContext? context, bool vpn = true}) async {
     final secure = uri.scheme == 'https' || uri.scheme == 'wss';
     final host = uri.host, port = portOf(uri);
@@ -344,9 +346,9 @@ class Tunnel extends ChangeNotifier {
     if (!carries(host)) {
       final through = _vpnPort;
       if (vpn && through != null && !isLocal(host)) {
-        return ConnectionTask.fromSocket(socksConnect(through, host, port, secure: secure, isolation: _vpnUser, context: context, timeout: vpnWithin), () {});
+        return givingUpCloses(() async => ConnectionTask.fromSocket(socksConnect(through, host, port, secure: secure, isolation: _vpnUser, context: context, timeout: vpnWithin), () {}));
       }
-      return secure ? SecureSocket.startConnect(host, port, context: context) : Socket.startConnect(host, port);
+      return givingUpCloses(() => secure ? SecureSocket.startConnect(host, port, context: context) : Socket.startConnect(host, port));
     }
     final proxy = _port;
     if (proxy == null) {
@@ -354,8 +356,8 @@ class Tunnel extends ChangeNotifier {
     }
     if (_way == TunnelWay.hop && !secure) throw const SocketException('a hop carries only TLS to a relay');
     final onion = _way == TunnelWay.tor ? _onions[host.toLowerCase()] : null;
-    final socket = socksConnect(proxy, onion ?? host, port, secure: secure, tlsHost: host, isolation: _way == TunnelWay.tor ? host.toLowerCase() : null, context: context);
-    return ConnectionTask.fromSocket(socket, () {});
+    final isolation = _way == TunnelWay.tor ? host.toLowerCase() : null;
+    return givingUpCloses(() async => ConnectionTask.fromSocket(socksConnect(proxy, onion ?? host, port, secure: secure, tlsHost: host, isolation: isolation, context: context), () {}));
   }
 
   /// The onion address a relay's hello gave for [host] (relay/lib/hub.dart, `GHOST_ONION`): kept, and gone to through
