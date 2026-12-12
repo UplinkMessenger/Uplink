@@ -75,11 +75,10 @@ jobs:
       relays: ${{ steps.what.outputs.relays }}
       dry: ${{ steps.what.outputs.dry }}
       publish: ${{ steps.what.outputs.publish }}
-      commit: ${{ steps.what.outputs.commit }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: What runs, and the app's commit
+      - name: What runs
         id: what
         env:
           EVENT: ${{ github.event_name }}
@@ -100,20 +99,16 @@ jobs:
           # A part of the suite never stands in for the whole: only a trial's own branches are given it.
           publish=yes
           if [ "$BRANCH" = main ] && [ -n "$FILES$RELAYS" ]; then publish=no; fi
-          # The app's commit, as the push that brought this version says it ("Uplink 0.13.61 (UplinkMessenger/Uplink
-          # 99908a2a…)"), or its release's in the app's own repository. Glyph's newest commit is often about something else.
           version=$(sed -n 's/^version: *\([^ +]*\).*/\1/p' pubspec.yaml)
-          brought=$(gh api "repos/$GITHUB_REPOSITORY/commits?path=messaging/pubspec.yaml&sha=$GITHUB_SHA&per_page=1" --jq '.[0]')
-          commit=$(jq -r .commit.message <<<"$brought" | sed -n '1s/.*(\([A-Za-z/-]* \)\{0,1\}\([0-9a-f]\{8,40\}\)).*/\2/p')
-          [ -n "$commit" ] || commit=$(git ls-remote https://github.com/UplinkMessenger/Uplink "refs/tags/v$version" | cut -f1)
+          # The push that brought this version, for how long ago it was.
+          since=$(gh api "repos/$GITHUB_REPOSITORY/commits?path=messaging/pubspec.yaml&sha=$GITHUB_SHA&per_page=1" --jq '.[0].commit.committer.date')
           {
             echo "files=$FILES"
             echo "relays=$RELAYS"
             echo "dry=$dry"
             echo "publish=$publish"
             echo "version=$version"
-            echo "commit=${commit:0:8}"
-            echo "since=$(jq -r .commit.committer.date <<<"$brought")"
+            echo "since=$since"
           } | tee -a "$GITHUB_OUTPUT"
 
       - name: Wait for the release to be out
@@ -238,7 +233,6 @@ jobs:
     env:
       RESULTS: ${{ github.ref_name == 'main' && 'test-status' || format('test-status-{0}', github.ref_name) }}
       CI_STATUS: ${{ github.ref_name == 'main' && 'ci-status' || 'ci-status-trial' }}
-      APP_COMMIT: ${{ needs.ready.outputs.commit }}
       PUBLISH: ${{ needs.ready.outputs.publish }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -260,7 +254,7 @@ jobs:
           fi
           echo "state=$state" >> "$GITHUB_OUTPUT"
           echo "says=$says" >> "$GITHUB_OUTPUT"
-          if [ "$PUBLISH" = yes ]; then bash tool/ci/ci-status.sh Uplink e2e "$state" "$says" "$APP_COMMIT"; else echo "A part of the suite: nothing is published."; fi
+          if [ "$PUBLISH" = yes ]; then bash tool/ci/ci-status.sh Uplink e2e "$state" "$says" "$(bash tool/ci/app-commit.sh)"; else echo "A part of the suite: nothing is published."; fi
 
       # tool/test_status.dart writes the app's file, which needs the app's packages resolved.
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
