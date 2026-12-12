@@ -9,7 +9,6 @@ library;
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
@@ -486,7 +485,20 @@ class _PeekState extends State<_Peek> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
                 Flexible(
-                  child: NameEffectText(name.isEmpty ? 'You' : name, key: const ValueKey('profile-peek-name'), id: dress.name, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink'))),
+                  // On your nameplate where you wear one, as anyone's profile shows theirs (lib/ui/profile_card.dart),
+                  // with room above and below for what it draws past its box (Matt, 2026-12-11, asked whether to draw
+                  // it on this card: "Yes, on the card"); else in your name effect.
+                  child: nameplateStyle(dress.nameplate) != null
+                      ? Padding(
+                          key: const ValueKey('profile-peek-name'),
+                          padding: EdgeInsets.only(top: t.space(1), bottom: t.space(3)),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: NameTag(name.isEmpty ? 'You' : name, key: const ValueKey('profile-peek-plate'), id: dress.nameplate, style: pageText(t, t.fontSize('lg'), weight: 'bold')),
+                          ),
+                        )
+                      : NameEffectText(name.isEmpty ? 'You' : name, key: const ValueKey('profile-peek-name'), id: dress.name, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink'))),
                 ),
                 if (me.username != null) VerifiedBadge(id: '', username: me.username!, me: true, size: 20, special: false),
                 if (specialBadgesOf(me.special).isNotEmpty) _badgePick(t),

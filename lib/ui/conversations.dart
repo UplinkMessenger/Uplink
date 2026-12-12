@@ -67,7 +67,7 @@ import '../inbox/workspaces.dart' show inAWorkspace;
 import '../friends/groups.dart';
 import 'notes_screen.dart';
 import 'feedback_screen.dart' show FeedbackButton;
-import 'files_space/my_files.dart' show openMyFiles;
+import 'files_space/my_files.dart' show myFilesHere, openMyFiles;
 import '../account/account.dart' show Account;
 import '../files/drive.dart' show Drive;
 import '../souls/souls_send.dart' show SoulsCard;
@@ -930,13 +930,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           ),
           // My files: the account's own drive (GMFB-37, @matt: "A private file drive for each account, not tied to any
           // space"). Here, under the search, where a phone's list and a computer's sidebar both have it. Only with an
-          // account signed in to (the drive is made from its key), and not in a browser whose build has no Files. Not
-          // beside the rail, which has it as a folder under Contacts (Matt, 2026-12-10: "Move the \"your files\" to a file
-          // folder under the friends icon in the navigation rail instead of in the sidebar"; lib/ui/shell.dart).
+          // account here or on the phone this computer is paired with (the drive is made from its key; myFilesHere), and
+          // not in a browser whose build has no Files. Not beside the rail, which has it as a folder under Contacts (Matt,
+          // 2026-12-10: "Move the \"your files\" to a file folder under the friends icon in the navigation rail instead of
+          // in the sidebar"; lib/ui/shell.dart).
           if (!widget.archived && Sms.filesHere && !AppShell.railOf(context))
             ListenableBuilder(
               listenable: Account.instance,
-              builder: (context, _) => Account.instance.signedIn ? QuickRow(key: const ValueKey('my-files'), icon: Lucide.hardDrive, label: Drive.name, onPress: () => openMyFiles(context)) : const SizedBox.shrink(),
+              builder: (context, _) => myFilesHere() ? QuickRow(key: const ValueKey('my-files'), icon: Lucide.hardDrive, label: Drive.name, onPress: () => openMyFiles(context)) : const SizedBox.shrink(),
             ),
           // In a browser too, words alone (it can't choose a picture yet), sent by the page's own fetch.
           if (!MacChrome.stripEnabled)

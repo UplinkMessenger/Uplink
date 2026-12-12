@@ -37,3 +37,6 @@
 [submodule "packages/uplink_voice"]
 	path = packages/uplink_voice
 	url = https://github.com/UplinkMessenger/uplink-voice.git
+[submodule "plugins"]
+	path = plugins
+	url = https://github.com/UplinkMessenger/uplink-plugins.git

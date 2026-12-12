@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -7,9 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/island_notice.dart';
+import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/sms.dart' show Person;
+import 'package:ghost_messaging/ui/name_tags.dart' show NameTag;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart' show CallBanner;
@@ -75,9 +78,15 @@ void main() {
     await Circles.instance.clear();
   });
 
-  Future<void> frame(WidgetTester tester, {Size size = const Size(1000, 760), bool dark = false, TextDirection? direction, String status = ''}) async {
+  Future<void> frame(WidgetTester tester, {Size size = const Size(1000, 760), bool dark = false, TextDirection? direction, String status = '', Cosmetics? wearing}) async {
     final store = MemoryMeStore()..set('me_username', 'matt')..set('me_display', 'Matt');
     if (status.isNotEmpty) store.set('me_status', status);
+    if (wearing != null) {
+      store.set('me_cosmetics', jsonEncode(wearing.toJson()));
+      // The plate still at one moment, so it is drawn the same whenever this runs.
+      NameTag.debugTime = 0;
+      addTearDown(() => NameTag.debugTime = null);
+    }
     await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     Circles.instance.join(_circle);
@@ -208,7 +217,15 @@ void main() {
     final rest = tester.getRect(_key('profile-panel'));
     expect(find.byType(CallBanner), findsNothing);
     _join(_circle.channels.first);
+    // As it grows your name is drawn out before the call; once grown, the name is let go of and the call is the
+    // same thing it was, its beat not begun again.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(_key('island-name'), findsOneWidget);
+    final growing = tester.state(find.byType(CallBanner));
     await settle(tester);
+    expect(_key('island-name'), findsNothing);
+    expect(tester.state(find.byType(CallBanner)), same(growing));
     expectGrown(tester, rest);
     // The call is in the island, between your face and Settings, and nowhere else.
     expect(find.byType(CallBanner), findsOneWidget);
@@ -245,6 +262,51 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // Matt, 2026-12-11: "the nameplate should show when there is nothing else on the card". The nameplate you wear is
+  // in the island only while it holds nothing else: it is drawn out as the island grows for something, and is back
+  // once the island has drawn back. Pressed, it is on your card's name instead.
+  testWidgets('a nameplate worn gives way to what the island holds, comes back after, and is on your card', (tester) async {
+    await frame(tester, wearing: const Cosmetics(nameplate: 'galaxy-5-prismatic-uplink'));
+    final rest = tester.getRect(_key('profile-panel'));
+    final face = tester.getRect(_key('profile-bubble-face')), plate = tester.getRect(_key('island-plate'));
+    expect(plate.left, greaterThan(face.right));
+    // A message: the island grows across the foot, and the message is where the plate was, a step after your face.
+    IslandNotices.say(1, 'Maya Chen', 'See you at 7', people: _maya);
+    await settle(tester);
+    expectGrown(tester, rest);
+    expect(_key('island-plate'), findsNothing, reason: 'grown over, it is not kept drawn');
+    expect(tester.getRect(_key('island-said')).left, closeTo(plate.left, 1));
+    // Said, the island draws back to your face, the plate and Settings, as it was.
+    await tester.pump(const Duration(seconds: 7));
+    await settle(tester);
+    expect(_key('island-said'), findsNothing);
+    expect(tester.getRect(_key('island-plate')), plate);
+    expect(tester.getRect(_key('profile-panel')), rest);
+    // A call: the same.
+    _join(_circle.channels.first);
+    await settle(tester);
+    expectGrown(tester, rest);
+    expect(_key('island-plate'), findsNothing);
+    expect(tester.getRect(_key('call-island')).left, closeTo(plate.left, 1));
+    await tester.tap(_key('call-island-leave'));
+    await settle(tester);
+    expect(tester.getRect(_key('island-plate')), plate);
+    expect(tester.getRect(_key('profile-panel')), rest);
+    // Pressed: your status where the plate was, and your name on the plate in the card above.
+    await tester.tap(_key('profile-bubble-face'));
+    await settle(tester);
+    expectGrown(tester, rest);
+    expect(_key('island-plate'), findsNothing);
+    expect(tester.getRect(_key('island-status')).left, closeTo(plate.left, 1));
+    expect(tester.widget<NameTag>(_key('profile-peek-plate')).id, 'galaxy-5-prismatic-uplink');
+    expect(tester.getRect(_key('profile-peek-plate')).bottom, lessThan(rest.top));
+    await tester.tapAt(const Offset(700, 100));
+    await settle(tester);
+    expect(tester.getRect(_key('island-plate')), plate);
+    expect(tester.getRect(_key('profile-panel')), rest);
+    expect(tester.takeException(), isNull);
+  });
+
   // Pictures of the window's bottom left with the island holding each thing, dark and light.
   for (final dark in [true, false]) {
     final look = dark ? 'dark' : 'light';
@@ -271,6 +333,14 @@ void main() {
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-call-$look.png'));
     });
   }
+
+  // A nameplate worn: at rest it is in the island (test/shots/profile-panel-dark-plate.png); pressed, on the card.
+  testWidgets('pictures: pressed, a nameplate worn (dark)', (tester) async {
+    await frame(tester, size: const Size(760, 620), dark: true, status: 'Heads down until 3', wearing: const Cosmetics(nameplate: 'galaxy-5-prismatic-uplink'));
+    await tester.tap(_key('profile-bubble-face'));
+    await settle(tester);
+    await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-me-dark-plate.png'));
+  });
 
   testWidgets('pictures: pressed, right to left', (tester) async {
     await frame(tester, size: const Size(760, 620), direction: TextDirection.rtl, status: 'Heads down until 3');

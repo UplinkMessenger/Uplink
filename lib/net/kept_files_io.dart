@@ -17,7 +17,7 @@ String? keptBase;
 /// (ios/Runner/DeskChannels.swift; on a Mac, under its bundle id: macos/Runner/DeskChannels.swift).
 Future<Directory?> keptDir(String name) async {
   final own = keptBase;
-  if (own != null) return Directory('$own${Platform.pathSeparator}$name');
+  if (own != null) return Directory('$own${PlatformInfo.pathSeparator}$name');
   try {
     final os = PlatformInfo.isAndroid
         ? 'android'
