@@ -9,10 +9,15 @@
   const $ = (id) => document.getElementById(id);
   const list = $('hc-list'), form = $('hc-form'), input = $('hc-input'), sub = $('hc-sub'), note = $('hc-note');
   const join = $('hc-join'), nameIn = $('hc-name'), meBtn = $('hc-me');
+  // The page's own automod (site-src/hero-automod), stricter than the space's: no swearing, in what is sent or shown.
+  // Without it nothing can be sent, and nothing of anyone's is shown.
+  const rules = window.heroAutomod || { fits: () => false, nameFits: () => false };
+  const NO_NAME = 'Please choose another username. That one isn’t allowed here.', NO_WORDS = 'That can’t be sent here. No swearing or hateful words, please.';
   const NAME = 'uplink-hero:name', circle = box.dataset.circle || '';
   const HUES = ['coral', 'magenta', 'indigo', 'mint', 'orange', 'blue', 'slate'];
   let name = '', me = '', chat = null, open = false;
   try { name = (localStorage.getItem(NAME) || '').trim().slice(0, 32); } catch (_) {}
+  if (name && !rules.nameFits(name)) name = '';
 
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const hue = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return HUES[h % HUES.length]; };
@@ -34,16 +39,17 @@
   const rows = new Map();
   let last = null;
   function add(m, fresh) {
-    if (!m || m.thread || rows.has(m.id)) return;
+    if (!m || m.thread || rows.has(m.id) || !rules.fits(m.text || '')) return;
+    const by = m.name && rules.nameFits(m.name) ? m.name : 'Member';
     const mine = m.from === me, near = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
     const row = el('div', 'gm-msg ' + (mine ? 'gm-msg--out' : 'gm-msg--in') + (fresh ? ' is-new' : ''));
     row.dataset.g = 'solo';
     if (!mine && !(last && last.from === m.from && m.at - last.at < 5 * 60000)) {
       const who = el('span', 'hc-who');
-      const face = el('span', 'gm-av', initials(m.name || '?'));
+      const face = el('span', 'gm-av', initials(by));
       face.dataset.hue = hue(m.from);
       face.style.setProperty('--size', '20px');
-      who.append(face, el('b', '', m.name || 'Someone'));
+      who.append(face, el('b', '', by));
       row.append(who);
     }
     const bubble = el('div', 'gm-bubble', m.text);
@@ -67,7 +73,7 @@
     here(); ask(); empty();
     chat.on((ev) => {
       if (ev.type === 'message') { say(''); add(ev.message, true); }
-      else if (ev.type === 'edited') { const r = rows.get(ev.id); if (r) r.bubble.textContent = ev.text; }
+      else if (ev.type === 'edited') { const r = rows.get(ev.id); if (r && rules.fits(ev.text || '')) r.bubble.textContent = ev.text; else if (r) { r.row.remove(); rows.delete(ev.id); } }
       else if (ev.type === 'deleted') { const r = rows.get(ev.id); if (r) { r.row.remove(); rows.delete(ev.id); } }
       else if (ev.type === 'hello' || ev.type === 'left') here();
       else if (ev.type === 'removed') { open = false; ask(); say(ev.banned ? 'You were banned from this space.' : 'You were removed from this space.'); }
@@ -81,6 +87,7 @@
     e.preventDefault();
     const text = input.value.trim();
     if (!text || !open) return;
+    if (!rules.fits(text)) { say(NO_WORDS); return; }
     input.value = ''; form.classList.remove('has-text');
     try {
       say('');
@@ -96,6 +103,7 @@
     e.preventDefault();
     const chosen = nameIn.value.trim().replace(/\s+/g, ' ').slice(0, 32);
     if (!chosen) { nameIn.focus(); return; }
+    if (!rules.nameFits(chosen)) { say(NO_NAME); nameIn.focus(); nameIn.select(); return; }
     name = chosen;
     try { localStorage.setItem(NAME, name); } catch (_) {}
     engine.setAttribute('name', name);
