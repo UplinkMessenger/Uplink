@@ -1,4 +1,4 @@
-// Fifty picture-only posts for X in big bold type, each with Uplink's address (Matt, 2026-12-12: "make it big bold text
+// Sixty picture-only posts for X in big bold type, each with Uplink's address (Matt, 2026-12-12: "make it big bold text
 // ... take a dig", "leave discords name out but say enough that people will know what we're talking about", "draw 40
 // images instead"). 1600×900, X's 16:9. What each leans on is in facts.md: nobody is named, and nobody is said to sell
 // data. From the repository's top (ONLY=2,11 draws those alone):
@@ -79,6 +79,18 @@ const ALL = [
   ['tier-list', N, '', FULL, at(84, 56, [['S', '#ff6b6b', 'Sealed texts. Sealed calls. No ID.'], ['A', '#ffb04d', 'Passing notes in class'], ['B', '#ffe14a', 'Yelling across the street'], ['F', '#9aa7b4', 'Uploading your passport to say “gg”']].map(([t, c, w]) => `<div class="ti"><b style="background:${c}">${t}</b><span>${w}</span></div>`).join(''), 'width:1432px')],
   ['gg', O, 'Bro uploaded|his passport|*to say “gg”.*', FULL],
   ['privacymaxxing', H, 'Stop looksmaxxing.|*Start|privacymaxxing.*', FULL],
+  // 51 to 60: "some more shitposts ragging on [their] paid features being trash and ours being 100% free", "a bit cringe"
+  // of the ten before (Matt, 2026-12-12): drier, and no slang.
+  ['two-gigs', K, '1 GB files:|$9.99 a month.|*2 GB files:|free.*', [80, 45, 1420, 640], at(84, 708, 'Their top plan. Our only plan.', 'font-size:36px;font-weight:650;opacity:.7')],
+  ['colors', Y, 'They charge for|app colors.|*Colors.*', FULL],
+  ['hd', B, 'HD video|*is not a perk.|It’s 2026.*', FULL],
+  ['statement', W, '', FULL, at(84, 60, [['Rent', '$1,450.00'], ['Electric', '$92.17'], ['Groceries', '$310.44'], ['Sharing your screen in HD', '$9.99']].map(([a, b], i) => `<div class="bk ${i === 3 ? 'hot' : ''}"><span>${a}</span><b>${b}</b></div>`).join(''), 'width:1432px') + at(84, 640, 'One of these is optional.', 'font:italic 900 88px/1 Saira')],
+  ['pricing', P, '', FULL, at(84, 56, 'Our pricing:', 'font:italic 900 110px/1 Saira') + at(84, 210, [['Free', 'The whole app'], ['Pro', 'Also the whole app'], ['Ultra', 'Same, but you feel special']].map(([a, b]) => `<div class="pc"><h3>${a}</h3><strong>$0</strong><p>${b}</p></div>`).join(''), 'width:1432px;display:flex;gap:28px')],
+  ['lunch', G, 'Cancel it.|*Buy lunch.*', FULL],
+  ['popup', N, '', FULL, at(210, 90, '<div class="dg" style="width:1180px;padding:54px 60px;white-space:nowrap"><h2 style="font-size:78px">Unlock better video<br>for $9.99 a month!</h2><div style="margin-top:44px"><span style="padding:26px 42px">Maybe later</span><span style="padding:26px 42px">Maybe later</span><span style="padding:26px 42px">Maybe later</span></div></div>') + at(210, 590, 'We don’t have one of these.', 'white-space:nowrap;font:italic 900 84px/1 Saira;color:#5cc8ff')],
+  ['rent', R, 'You’re paying|rent *on a|chat app.*', FULL],
+  ['finance', O, 'Nobody should|have to finance|*a screen share.*', FULL],
+  ['premium', H, 'Our|premium plan:|*there isn’t one.*', FULL],
 ];
 const card = ([, [bg, fg, ac], t, [l, tp, w, h], extra = '', under], i) => {
   // Stars may run over a line's end: each line closes and opens its own.
@@ -106,6 +118,8 @@ footer { position: absolute; left: 80px; right: 80px; bottom: 44px; display: fle
 .sr { width: 1432px; display: flex; align-items: center; gap: 30px; background: #fff; border: 6px solid #0b0b0b; border-radius: 80px; padding: 34px 48px; font-size: 72px; font-weight: 600; letter-spacing: -.03em; } .sr i { width: 6px; height: 78px; background: #2b3bff; margin-left: -18px; }
 table { width: 1432px; border-collapse: collapse; font-size: 50px; font-weight: 700; letter-spacing: -.02em; } th, td { padding: 25px 28px; text-align: center; border-bottom: 5px solid #0b0b0b; } th { font: italic 900 56px/1 Saira; } td:first-child { text-align: left; padding-left: 0; } .us { background: #2b3bff; color: #fff; font-weight: 900; } tr:last-child td { font: italic 900 76px/1 Saira; border: 0; }
 .ti { display: flex; align-items: stretch; height: 152px; margin-bottom: 14px; background: #14263a; font-size: 54px; font-weight: 750; letter-spacing: -.02em; } .ti b { width: 170px; display: grid; place-items: center; color: #06121f; font: 900 100px/1 Saira; margin-right: 40px; } .ti span { align-self: center; }
+.bk { display: flex; justify-content: space-between; font-size: 58px; font-weight: 650; letter-spacing: -.025em; padding: 26px 30px; border-bottom: 4px solid rgba(0,0,0,.16); } .bk.hot { background: #e5172d; color: #fff; font-weight: 850; border: 0; }
+.pc { flex: 1; height: 520px; border-radius: 34px; background: #fff; color: #0b0b0b; padding: 44px 40px; } .pc h3 { font: italic 900 64px/1 Saira; color: #4b1fe0; } .pc strong { display: block; font: 900 190px/1 Saira; margin: 24px 0 26px; letter-spacing: -.03em; } .pc p { font-size: 44px; font-weight: 750; line-height: 1.15; letter-spacing: -.02em; }
 .wh { font-size: 40px; font-weight: 800; opacity: .55; }
 .rc { width: 470px; background: #fff; color: #0b0b0b; padding: 40px 38px 46px; font: 800 33px/1.3 'JetBrains Mono'; box-shadow: 0 30px 60px rgba(0,0,0,.35); } .rc h3 { text-align: center; font: italic 900 64px/1 Saira; border-bottom: 5px dashed #0b0b0b; padding-bottom: 22px; margin-bottom: 24px; } .rc p { display: flex; justify-content: space-between; padding: 8px 0; } .rc .tt { border-top: 5px dashed #0b0b0b; margin-top: 16px; padding-top: 22px; font-size: 46px; } .rc em { display: block; text-align: center; margin-top: 22px; font-style: normal; color: #0b0b0b; font-size: 28px; }
 </style>${ALL.map(card).join('')}`;

@@ -1,4 +1,4 @@
-# What the fifty pictures lean on (checked 2026-12-12)
+# What the sixty pictures lean on (checked 2026-12-12)
 
 - **70,000 ID photos (02):** Discord's own figure, "approximately 70,000 users may have had government-ID photos exposed" at a
   support vendor, October 2025 (techcrunch.com/2025/10/09/discord-suffers-data-breach-impacting-at-least-70000-users). Keep "may have been".
@@ -10,3 +10,8 @@
 - **The table (43):** the policy says voice and video "are designed to be end-to-end encrypted" and says no such thing of texts; it may
   "require additional information to verify your age", identity documents among it. Check both again if they announce a change.
 - **700 people (42):** 700+ have signed up.
+- **Their paid plans (51 to 60):** discord.com/nitro, read 2026-12-12: $9.99 a month (a lesser one is $2.99), with 1 GB uploads, HD video
+  streaming and app colour themes among what is paid for. Prices differ by country. Check before posting later.
+- **Ours:** files up to 2 GB on our relays (docs/files/), video up to 4K, looks of your own (docs/appearance/): no plan, no money. There *is*
+  a shop, for Stardust that is earned, and VPN data past 5 GB a month: so never "everything is free", and no digs at their profile flair or
+  at paid emoji (we have no custom emoji).
