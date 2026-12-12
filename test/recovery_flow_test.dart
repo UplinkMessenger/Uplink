@@ -9,6 +9,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, NetSigner;
 import 'package:ghost_messaging/net/move_statement.dart';
 import 'package:ghost_messaging/net/moves.dart';
+import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/voice/voice.dart' show VoiceChannel;
 import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
@@ -175,6 +176,165 @@ void main() {
     r.dispose();
   });
 
+  group('stopped between the new account and its address (the audit of 2026-12-12)', () {
+    /// @maya's phone with a start over begun and the relay out of reach as the device is listed under the new account.
+    Future<({_Phone phone, Recovery r, AccountDraft draft, String number, String address})> halfWay() async {
+      final phone = await maya();
+      final number = phone.account.device, address = phone.account.address!;
+      final r = Recovery(phone.account, world: _World());
+      final draft = phone.account.draft();
+      phone.unreached.add('acct-devices');
+      await expectLater(r.begin(draft, 'a new long password'), throwsA(anything));
+      phone.unreached.clear();
+      expect(r.progress!.switched, isFalse);
+      return (phone: phone, r: r, draft: draft, number: number, address: address);
+    }
+
+    /// As a build before this left it: the device's number already changed, and none kept for the new account.
+    String asOlderBuild(_Phone phone) {
+      phone.secrets[Recovery.secretName] = jsonEncode((jsonDecode(phone.secrets[Recovery.secretName]!) as Map)..remove('nd'));
+      final number = 'ab' * 16;
+      phone.store.set('acct_device', number);
+      return number;
+    }
+
+    void stillSignedIn(_Phone phone, String address) {
+      expect([phone.account.address, phone.account.removedHere, phone.wipes], [address, false, isEmpty]);
+      expect(phone.secrets['account_words'], isNotNull, reason: 'its words are kept');
+    }
+
+    void outOfIt(_Phone phone) {
+      expect([phone.account.signedIn, phone.account.removedHere], [false, true]);
+      for (final name in ['account_words', 'account_pwkey', Recovery.secretName]) {
+        expect(phone.secrets[name] ?? '', isEmpty, reason: '$name is gone');
+      }
+    }
+
+    /// The account's other device takes [number] off the list.
+    Future<_Phone> tabletOf(_Phone phone) async {
+      final tablet = _Phone(accounts, handles, relayMoves);
+      await tablet.account.finish(await tablet.account.signInWithWords((await phone.account.wordsForNewDevice())!));
+      return tablet;
+    }
+
+    for (final own in [false, true]) {
+      final kind = own ? 'a computer or an iPhone' : 'an Android phone';
+      test('$kind: the device stays the old account\'s, by the number it is listed by, in the same run and at the next start, and the start over finishes', () async {
+        Sms.standalone = own;
+        addTearDown(() => Sms.standalone = false);
+        final (:phone, :r, :draft, :number, :address) = await halfWay();
+        expect(phone.account.device, number, reason: 'the number changes with the address, not before');
+        expect(r.underway, isTrue, reason: 'it goes on by itself');
+        await phone.account.check();
+        stillSignedIn(phone, address);
+        // The app closed and started again: asked after first, then gone on with.
+        final next = Recovery(phone.account, world: _World());
+        await next.start();
+        await phone.account.check();
+        stillSignedIn(phone, address);
+        await next.run();
+        expect(phone.account.address, draft.address);
+        expect(phone.account.device, isNot(number));
+        await phone.account.check();
+        stillSignedIn(phone, draft.address);
+        expect((await phone.account.devices()).single.here, isTrue, reason: 'listed once under the new account');
+        await next.run();
+        expect(next.progress!.done, isTrue);
+        r.dispose();
+        next.dispose();
+      });
+
+      test('$kind left half way by a build before this: told apart from one removed, and finished', () async {
+        Sms.standalone = own;
+        addTearDown(() => Sms.standalone = false);
+        final (:phone, :r, :draft, number: _, :address) = await halfWay();
+        final given = asOlderBuild(phone);
+        await phone.account.check();
+        stillSignedIn(phone, address);
+        final next = Recovery(phone.account, world: _World());
+        await next.start();
+        await next.run();
+        expect([phone.account.address, phone.account.device], [draft.address, given], reason: 'the number it already had is the new account\'s');
+        expect((await phone.account.devices()).single.here, isTrue);
+        r.dispose();
+        next.dispose();
+      });
+
+      test('$kind really removed half way, by this build or one before: out of the account at once, nothing kept of the start over or gone on with', () async {
+        Sms.standalone = own;
+        addTearDown(() => Sms.standalone = false);
+        for (final older in [false, true]) {
+          final phone = await maya();
+          final tablet = await tabletOf(phone);
+          final number = phone.account.device;
+          final r = Recovery(phone.account, world: _World());
+          final draft = phone.account.draft();
+          phone.unreached.add('acct-devices');
+          await expectLater(r.begin(draft, 'a new long password'), throwsA(anything));
+          phone.unreached.clear();
+          if (older) asOlderBuild(phone);
+          await tablet.account.removeDevice(number);
+          await phone.account.check();
+          if (own) {
+            expect(phone.wipes, ['removed']);
+          } else {
+            outOfIt(phone);
+          }
+          await r.run();
+          expect([r.underway, r.progress], [false, null]);
+          expect(phone.account.address, isNot(draft.address));
+          expect(phone.secrets[Recovery.secretName] ?? '', isEmpty);
+          r.dispose();
+          // The next account of this test on a relay of its own.
+          handles = Handles(texts: FakeTexts())..load();
+          accounts = Accounts(handles: handles, moves: relayMoves, now: () => clock);
+        }
+      });
+    }
+
+    test('removed while the switch itself is under way: the new words are not kept either', () async {
+      final phone = await maya();
+      final tablet = await tabletOf(phone);
+      final number = phone.account.device;
+      final r = Recovery(phone.account, world: _World());
+      phone.before['acct-devices'] = () async {
+        await tablet.account.removeDevice(number);
+        await phone.account.check();
+      };
+      await expectLater(r.begin(phone.account.draft(), 'a new long password'), throwsA(isA<AccountError>()));
+      outOfIt(phone);
+      expect([r.underway, phone.restarts], [false, 0]);
+      r.dispose();
+    });
+
+    test('a build before this that had already taken itself for removed: the start over still finishes; one really removed goes on with nothing', () async {
+      final (:phone, :r, :draft, number: _, address: _) = await halfWay();
+      asOlderBuild(phone);
+      final kept = phone.secrets[Recovery.secretName]!;
+      // What that build did: the account forgotten, the start over left.
+      phone.store.set('acct_address', '');
+      phone.secrets.remove('account_words');
+      final next = Recovery(phone.account, world: _World());
+      await next.start();
+      await next.run();
+      expect(phone.account.address, draft.address);
+      r.dispose();
+      next.dispose();
+
+      // Really removed by that build: still the number the old account listed it by.
+      phone.store.set('acct_address', '');
+      phone.store.set('acct_device', (jsonDecode(kept) as Map)['od'] as String);
+      phone.secrets[Recovery.secretName] = kept;
+      final removed = Recovery(phone.account, world: _World());
+      await removed.start();
+      expect(removed.underway, isFalse);
+      expect(phone.secrets[Recovery.secretName], isNull);
+      await removed.run();
+      expect(phone.account.signedIn, isFalse);
+      removed.dispose();
+    });
+  });
+
   test('not offered where it can\'t be done: signed out, or a browser', () async {
     final phone = _Phone(accounts, handles, relayMoves);
     final r = Recovery(phone.account, world: _World());
@@ -226,6 +386,10 @@ class _Phone extends Device {
   final relay.Moves moves;
   bool importFails = false;
 
+  /// What the relay can't be reached with now, by its `dir`; and what happens just before one is sent, once.
+  final unreached = <Object?>{};
+  final before = <Object?, Future<void> Function()>{};
+
   @override
   Future<void> identityImport(List<int> scalar, List<int> public) async {
     if (importFails) throw StateError('stopped');
@@ -234,6 +398,8 @@ class _Phone extends Device {
 
   @override
   Future<Map<String, dynamic>> ask(Map<String, Object?> what) async {
+    await before.remove(what['dir'])?.call();
+    if (unreached.contains(what['dir'])) throw AccountUnanswered();
     if (what['dir'] != 'move') return super.ask(what);
     final m = MoveStatement.check(what['move']);
     if (m == null) return {'dir': 'move', 'ok': false, 'err': 'bad'};

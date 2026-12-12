@@ -44,11 +44,31 @@ class Recovery extends ChangeNotifier {
   Timer? _timer;
   bool _running = false;
 
+  /// [Account._left] as what is held was made or read.
+  int _since = 0;
+
+  /// This device left the account since (removed from another device, or signed out): what was kept of the start over
+  /// went with the account's words ([Account._forgetHere]), and none of it is gone on with or written again.
+  bool get _dropped => _since != account._left;
+
   /// Where the start over stands, for Settings › Security and the progress page; null where none was made here.
-  RecoveryProgress? get progress => _s == null ? null : RecoveryProgress._(_s!);
+  RecoveryProgress? get progress => _s == null || _dropped ? null : RecoveryProgress._(_s!);
 
   /// A start over made here and not finished.
-  bool get underway => _s != null && _s!['step'] != 'done';
+  bool get underway => _s != null && !_dropped && _s!['step'] != 'done';
+
+  /// The number the account at [address] lists this device by, where a start over made here stopped before the new
+  /// account was this install's: the one kept as it began. Null where there is none, or [address] is not the account
+  /// it is leaving.
+  static Future<String?> _numberBefore(AccountPort port, String address) async {
+    try {
+      final text = await port.secretRead(secretName);
+      final s = text == null || text.isEmpty ? null : jsonDecode(text);
+      return s is Map && s['step'] == 'made' && s['oa'] == address && s['od'] is String ? s['od'] as String : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Why this device can't start over, in words a person can be shown; null where it can.
   String? get whyNot {
@@ -61,7 +81,15 @@ class Recovery extends ChangeNotifier {
 
   /// Reads what was kept, and goes on with a start over made here.
   Future<void> start() async {
+    _since = account._left;
     _s = await _read();
+    // Out of the account it was leaving before the switch, by the number that account listed it by: really removed, or
+    // signed out, by a build that left this behind. Let go of, not gone on with. (A device that took itself for
+    // removed half way has another number by then, and goes on.)
+    if (_s?['step'] == 'made' && account.address == null && account.device == _s!['od']) {
+      _s = null;
+      await _keep();
+    }
     notifyListeners();
     if (underway) {
       // A moment for the routes, friends and circles to start: what is told goes through them.
@@ -82,6 +110,7 @@ class Recovery extends ChangeNotifier {
   }
 
   Future<void> _keep() async {
+    if (_dropped) _s = null;
     final s = _s;
     await account.port.secretKeep(secretName, s == null ? '' : jsonEncode(s));
     notifyListeners();
@@ -89,7 +118,8 @@ class Recovery extends ChangeNotifier {
 
   /// Starts over: [draft]'s words (shown and confirmed) and [password] (new, required) become this account's, and the
   /// app starts again as the new identity ([run] goes on from there). True where the app started again by itself.
-  /// Throws [AccountError] where it can't, with nothing changed.
+  /// Throws where it can't: with nothing changed, or, once it was begun ([underway]), with this device still signed in
+  /// to the account it had, and what is left tried again by itself, now and as the app starts.
   Future<bool> begin(AccountDraft draft, String password) async {
     final why = whyNot;
     if (why != null) throw AccountError(why);
@@ -103,6 +133,7 @@ class Recovery extends ChangeNotifier {
     final newIdentity = AccountCrypto.identityOf(newKeys.seed);
     final pk = await PasswordKey.make(password);
     final mv = await MoveStatement.make(KeysSigner(oldIdentity), KeysSigner(newIdentity), device: account.device);
+    _since = account._left;
     _s = {
       'v': 1,
       'step': 'made',
@@ -121,10 +152,21 @@ class Recovery extends ChangeNotifier {
       'drive': <String, Object?>{},
     };
     await _keep();
-    return _switch();
+    try {
+      return await _switch();
+    } catch (_) {
+      _timer?.cancel();
+      if (underway) _timer = Timer(_again, () => unawaited(_turn()));
+      rethrow;
+    }
   }
 
   /// Step 2: the new account on the relay, this device listed under it, and the new identity made this install's.
+  ///
+  /// Until the new account's address is written the device is the old account's, by the number that account lists it
+  /// by: the two change together. The number used to change first, so a relay out of reach, or the app closing, in
+  /// between left a device the old account didn't list, which took itself for one removed from another device and
+  /// forgot everything of the account (the audit of 2026-12-12).
   Future<bool> _switch() async {
     final s = _s!;
     final words = (s['nw'] as String).split(' ');
@@ -135,18 +177,38 @@ class Recovery extends ChangeNotifier {
     final backup = account.profiles.fill(AccountBackup(words: words, identity: NetCrypto.hex(identity.scalar), mode: 'seed'));
     final sealed = await account._put(keys, identity, backup, pk);
     // A device number of the new account's: the old account's list, which the copier may have read, is no part of it.
-    account._newDevice();
-    await account._addDevice(keys.key, keys.address);
+    // Kept before it is listed, so a turn that goes on from here lists the same one. (Where a build before this stopped
+    // half way, the number it had already given the device.)
+    if (s['nd'] is! String) {
+      s['nd'] = account.device != s['od'] ? account.device : NetCrypto.hex(NetCrypto.randomBytes(16));
+      await _keep();
+    }
+    final number = s['nd'] as String;
+    await account._addDevice(keys.key, keys.address, number: number);
+    _stillHere();
     // What this install held for the old identity and the copier holds too: made anew (forward secrecy's prekeys, the
     // circles' inbox), so nothing sealed to the new identity opens with a copied key.
     await world.wipeIdentityKeys();
+    _stillHere();
     await account._keepKeys(words, pk);
+    if (_dropped) {
+      // Left while they were written: they are not this device's to keep.
+      await account.port.secretKeep(Account._words, '');
+      await account.port.secretKeep(Account._pwKey, '');
+      _stillHere();
+    }
     account.store.set('acct_pw_auto', '');
+    account.store.set('acct_device', number);
     account._keepHere(address: keys.address, mode: 'seed', sealed: sealed);
     await account.port.identityImport(identity.scalar, identity.public);
     s['step'] = 'switched';
     await _keep();
     return account.restart();
+  }
+
+  /// Stops where this device left the account meanwhile ([_dropped]).
+  void _stillHere() {
+    if (_dropped) throw AccountError('This device is not signed in.');
   }
 
   /// One turn of everything still to do, and the next turn set where anything is left.
@@ -165,6 +227,10 @@ class Recovery extends ChangeNotifier {
     if (_running) return;
     _running = true;
     try {
+      if (_dropped) {
+        _s = null;
+        notifyListeners();
+      }
       final s = _s;
       if (s == null || s['step'] == 'done') return;
       // Cut short before the new identity was this install's: finished now.

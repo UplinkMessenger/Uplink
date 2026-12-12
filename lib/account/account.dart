@@ -135,6 +135,10 @@ class Account extends ChangeNotifier {
   /// any, for an install from before devices kept when they joined, was taken).
   void _newDevice() => store.set('acct_device', NetCrypto.hex(NetCrypto.randomBytes(16)));
 
+  /// Counted up each time this device leaves its account ([_forgetHere]): a start over kept from before is let go of
+  /// ([Recovery]), since what it keeps holds the account's words.
+  int _left = 0;
+
   /// This device's number under the account (32 hex digits), what the devices list knows it by.
   String get device {
     var d = store.choice('acct_device', '');
@@ -339,7 +343,8 @@ class Account extends ChangeNotifier {
   static String get _platform => Sms.browser ? 'web' : PlatformInfo.isAndroid ? 'android' : PlatformInfo.isIOS ? 'ios' : PlatformInfo.isMacOS ? 'macos' : PlatformInfo.isWindows ? 'windows' : 'linux';
 
   /// Lists this device under the account; the account's devices as they then are.
-  Future<List<AccountDevice>> _addDevice(Uint8List key, String address) async {
+  Future<List<AccountDevice>> _addDevice(Uint8List key, String address, {String? number}) async {
+    final device = number ?? this.device;
     final m = await relay.ask(_signed('acct-devices', 'devices', (seed: Uint8List(0), key: key, address: address), {
       // With its name on the hub (GMFB-53), which the hub vouches for in what the account sends its own name.
       'add': {'d': device, 'n': profiles.deviceName, 'p': _platform, if (HubCarrier.device.isNotEmpty) 'h': HubCarrier.device},
@@ -856,7 +861,6 @@ class Account extends ChangeNotifier {
 
   /// Whether the relay still has this device under the account; where it does not, this device forgets the account.
   Future<void> check() async {
-    final address = this.address;
     if (address == null) return;
     // Asked as the app starts, before the hub it goes through is made (Net.start reads the identity first): it used to
     // fail there every time, unsaid, so the backup was never sealed again and a device taken off was never told.
@@ -867,7 +871,25 @@ class Account extends ChangeNotifier {
     try {
       // Signed in before devices kept when they joined: from now (a removal signed before it is an old one).
       if (store.choice('acct_joined', '').isEmpty) store.set('acct_joined', '${DateTime.now().millisecondsSinceEpoch}');
-      final m = await relay.ask({'dir': 'acct-hello', 'a': address, 'd': device, if (HubCarrier.device.isNotEmpty) 'h': HubCarrier.device});
+      // The address and the number as they are now, read together: they change together ([Recovery._switch]).
+      final address = this.address;
+      if (address == null) return;
+      var device = this.device;
+      Future<Map<String, dynamic>> hello() => relay.ask({'dir': 'acct-hello', 'a': address, 'd': device, if (HubCarrier.device.isNotEmpty) 'h': HubCarrier.device});
+      var m = await hello();
+      // Not listed, and a start over made here stopped half way: a build before this gave the device its new number
+      // before the new account's address, so it asked after the old account with a number that account never had, and
+      // took itself for removed (the audit of 2026-12-12). Asked again with the number the old account does list it by,
+      // and that answer is the one gone by: where it was removed, it is not listed by that one either.
+      if (m['known'] == false && m['moved'] is! Map) {
+        final was = await Recovery._numberBefore(port, address);
+        if (was != null && was != device) {
+          device = was;
+          m = await hello();
+        }
+      }
+      // Moved to other keys while the relay was asked (a start over switched): the answer is of the account before.
+      if (this.address != address) return;
       // The account moved to new keys from another device (relay/lib/accounts.dart, stage 2 of
       // docs/COMPROMISE_RECOVERY.md): its list is gone with it, so this device isn't on it, but it is very likely the
       // person's own, with history worth keeping. Nothing is forgotten; the move is taken (lib/net/moves.dart), and
@@ -882,7 +904,7 @@ class Account extends ChangeNotifier {
       if (m['known'] == true && m['hm'] == false && keepsWords) {
         try {
           final keys = await _keys();
-          await _addDevice(keys.key, keys.address);
+          if (keys.address == address) await _addDevice(keys.key, keys.address, number: device);
         } catch (_) {}
       }
       if (m['known'] == false) {
@@ -945,6 +967,7 @@ class Account extends ChangeNotifier {
   bool _checking = false;
 
   Future<void> _forgetHere() async {
+    _left++;
     // The account's keys this run holds in memory go first, and at once: the one its devices seal copies to each
     // other with (and with it the account's own room and the local network's links to its other devices), and the one
     // the synced entries are sealed with. They stayed until the app was closed, so a device removed from the account
@@ -966,6 +989,10 @@ class Account extends ChangeNotifier {
     if (store.choice('kept_key', '').isNotEmpty) store.set('kept_key', '');
     await port.secretKeep(_words, '');
     await port.secretKeep(_pwKey, '');
+    // And what a start over made here keeps (lib/account/recovery.dart): the old words and the new.
+    try {
+      if ((await port.secretRead(Recovery.secretName) ?? '').isNotEmpty) await port.secretKeep(Recovery.secretName, '');
+    } catch (_) {}
     // What a browser keeps in the words' place, and a computer its phone handed it.
     await port.secretKeep(Me.mineSecret, '');
     // And again now that what they are read from is gone: a read begun in between made them anew.
