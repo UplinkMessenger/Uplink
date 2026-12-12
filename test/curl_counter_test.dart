@@ -255,7 +255,9 @@ void main() {
 
     // The relay's slot emptied, past Me: what a relay answering "none" looks like.
     expect(hub().sayHandles({'dir': 'curl-keep', 'blob': ''}), isTrue);
+    expect(me.curlLost.value, isFalse);
     expect(await me.curlKept().timeout(wait), isNull);
+    expect(me.curlLost.value, isTrue, reason: 'what Settings › Plugins says, since the writers fail quietly');
     await expectLater(me.curlKept(strict: true).timeout(wait), throwsA(isA<MeError>()));
 
     // None of the writers makes a blob anew in its place.
@@ -277,6 +279,7 @@ void main() {
     againStore.set(Me.curlSeenName(key), '1');
     againStore.set(Me.curlSeenAtName(key), 'wss://elsewhere.example/hub');
     expect(await again.curlKept(strict: true).timeout(wait), isNull);
+    expect(again.curlLost.value, isFalse);
     await again.curlKeep({'v': 1, 'entries': discord}).timeout(wait);
     // Written above what it saw, and this relay is now the one.
     expect((await again.curlKept(strict: true).timeout(wait))!['n'], 2);
