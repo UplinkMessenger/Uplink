@@ -1,10 +1,10 @@
 // The home page's calls (Matt, 2026-12-12: "create a thing on the website for people to test out voice chat by "Start
 // a Call" that makes a temporary voice space and they can share a code or link to their friends and put it in the
 // "join a call" section"). A call is a voice space whose seed comes from its code (site/call-code.js), joined as the
-// join page joins one (site/join/voice.js), with two things of its own: everything goes through the relay, so strangers
+// join page joins one (site/voice.js), with two things of its own: everything goes through the relay, so strangers
 // given a code are not given each other's addresses, and six is the most. Voice only. Nothing is connected or asked of
 // the visitor until a call is started, or a link with one in it is opened.
-import { identity, connectHub, Hangout } from './join/voice.js';
+import { identity, connectHub, Hangout } from './voice.js';
 import { newCode, readCode, seedOf, spaced } from './call-code.js';
 
 const box = document.getElementById('call');
