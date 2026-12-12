@@ -1,0 +1,24 @@
+Post (with sdk-x.png):
+
+Developers: there's a live chat on our home page, and you can have the same one on yours 🛠️
+
+No account needed to try it:
+💬 Type on the phone, it goes live
+📞 Start a voice call, send a friend the code
+
+The chat runs on our open-source SDK. Go build 👇
+uplinkmessenger.com/docs/sdk
+
+---
+
+Reply:
+
+In the SDK today:
+
+🏷️ One tag puts sealed chat on any page
+🦀 TypeScript, Rust, Go and Dart libraries
+🛡️ Roles, moderation, a dashboard
+🔓 MIT-licensed, no server of your own
+
+Voice calls are coming to it. What would you build first? 👇
+github.com/UplinkMessenger/uplink-sdk
