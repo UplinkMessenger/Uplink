@@ -305,3 +305,25 @@ a.ek-card:hover { border-color: rgba(var(--ac), .85); transform: translateY(-3px
 /* Matt: "there is a gap where if my mouse goes it closes the dropdown menu while going to the menu": the space between
    a menu's button and its list belongs to the list, so the pointer never leaves the group on the way down. */
 .pv-mega-p::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 1rem; }
+
+/* The Provenance pages (Matt, 2026-12-11: "move provenance to it's own tab in the nav"): Reorg, Audit reports,
+   Contracts. The footer has a column for them, and the press on the home page has room above it. */
+.pv-foot-top { grid-template-columns: 1.6fr repeat(4, 1fr); }
+@media (max-width: 760px) { .pv-foot-top { grid-template-columns: 1fr 1fr; } }
+.pg-home .press { padding-top: 4.5rem; }
+.pg-about main > .prov { padding-top: 2.5rem; border-top: 0; }
+.pv-soon { font: 600 .74rem/1 var(--u-mono); text-transform: uppercase; letter-spacing: .06em; color: rgb(var(--ac)); background: rgba(var(--ac), .12); padding: .35rem .5rem; border-radius: 999px; }
+.pv-sub { margin: 2.2rem 0 .4rem; font-family: var(--u-display); font-style: italic; font-weight: 800; font-size: 1.05rem; text-transform: uppercase; }
+.pv-after { margin: .9rem 0 0; max-width: 44rem; color: var(--u-ink-2); font-size: .92rem; }
+.pv-after a { color: var(--u-ink); font-weight: 600; text-underline-offset: 3px; }
+.pv-old { display: grid; gap: .55rem; margin: 1rem 0 0; font-size: .86rem; }
+.pv-old div { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: .2rem 1rem; padding: .6rem 0; border-top: 1px solid var(--u-rule); }
+.pv-old dt { font-weight: 600; }
+.pv-old dd { margin: 0; min-width: 0; }
+.pv-old dd a { display: block; font: 500 .76rem/1.4 var(--u-mono); color: var(--u-ink-2); overflow-wrap: anywhere; }
+.pv-old dd span { display: block; color: var(--u-ink-2); }
+@media (max-width: 560px) { .pv-old div { grid-template-columns: minmax(0, 1fr); } }
+.prov > .pv-first { display: flex; flex-direction: column; gap: .55rem; padding: 1.15rem 1.2rem 1.1rem; margin: 0 0 .75rem; box-shadow: none; }
+.prov > .pv-first b { display: flex; align-items: center; gap: .5rem; font-family: var(--u-display); font-style: italic; font-weight: 800; font-size: 1.05rem; text-transform: uppercase; }
+.prov > .pv-first b .u-i { width: 1.05rem; height: 1.05rem; flex: none; }
+.prov > .pv-first p { margin: 0; font-size: .88rem; line-height: 1.45; }
