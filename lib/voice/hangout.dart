@@ -26,6 +26,7 @@ import 'message_card.dart';
 import 'plugin_note.dart';
 import 'space_reactions.dart';
 import 'space_history.dart';
+import 'seal_check.dart' show sealsAtOnce, signSeal;
 import 'space_seals.dart';
 import 'polls.dart';
 import '../analytics/analytics.dart';
@@ -830,9 +831,10 @@ class HangoutRoom extends ChangeNotifier {
   /// (`sg`), the seal kept with this device's copy ([_sealedOwn]); unsigned where the signing fails.
   void _sign(Map<String, Object?> what, {bool keep = false, bool reaction = false}) {
     // A key held in Dart (a computer's, a test's) signs at once, so what is said goes as it is said, in its order with
-    // everything else, as it did before it was signed; only one kept elsewhere (a phone's keystore) is waited for.
+    // everything else, as it did before it was signed; one kept elsewhere (a phone's keystore) is waited for, and any
+    // in a browser, which signs apart from the page (lib/voice/seal_check_web.dart).
     final s = _sealer;
-    if (s is KeysSigner && _signing.isEmpty) {
+    if (sealsAtOnce && s is KeysSigner && _signing.isEmpty) {
       String? seal;
       try {
         final bytes = _bytesOf(what);
@@ -864,7 +866,7 @@ class HangoutRoom extends ChangeNotifier {
             final bytes = s == null ? null : _bytesOf(w.what);
             // The device's key may be the system's (Android's keystore, by a platform call): one that doesn't answer
             // has what was said go unsigned, as a build from before says it, rather than not at all.
-            if (bytes != null) seal = SpaceSeals.pack(s!.publicKey, await s.sign(bytes).timeout(signingMost));
+            if (bytes != null) seal = SpaceSeals.pack(s!.publicKey, await signSeal(s, bytes).timeout(signingMost));
           } catch (_) {}
           // Gone from the list only now: a restart before this signs it again.
           if (_closedForPay || _signing.isEmpty || !identical(_signing.first, w)) continue;
@@ -1455,8 +1457,7 @@ class HangoutRoom extends ChangeNotifier {
     final d = _pendingDeletes[m.id];
     if (d == null || !_mayDelete(d.by, m)) return false;
     _pendingDeletes.remove(m.id);
-    _taken(m);
-    if (d.seal != null) _keepTomb(m.id, d.by, d.seal!);
+    _taken(m, d.by, d.seal);
     return true;
   }
 
@@ -1464,24 +1465,26 @@ class HangoutRoom extends ChangeNotifier {
   /// their messages, a device that hadn't had the deletion yet hands the message on in its history, and the relay hands
   /// its kept copy over again at each coming (hangout_early_delete_test's message, handed over by the owner's device
   /// before Ann took it back, then come again from the relay, was shown again). The newest [goneKept]; those of the
-  /// signed deletions kept ([_tombs]) across a restart.
+  /// deletions kept ([_tombs]) across a restart.
   final Map<String, String> _gone = {};
   static const goneKept = 2000;
 
-  /// [m] taken away here: not to be taken again ([_gone]).
-  void _taken(HangoutMessage m) {
+  /// [m] taken away here by [by], with their [seal] on it where it came signed: not to be taken again ([_gone]).
+  void _taken(HangoutMessage m, String by, String? seal) {
     _gone
       ..remove(m.id)
       ..[m.id] = m.from;
     while (_gone.length > goneKept) {
       _gone.remove(_gone.keys.first);
     }
+    _keepTomb(m.id, by, seal);
   }
 
   /// Whether [by] may delete [m]: its writer, the owner, someone above its writer with Manage messages, or in a blend
   /// whoever moderates its writer's circle.
-  bool _mayDelete(String by, HangoutMessage m) =>
-      m.from == by || roster.isOwner(by) || (roster.can(by, Perm.manageMessages) && roster.outranks(by, m.from)) || (channel.blend && (mayModerate?.call(by, m.from, m.circle ?? blendTags[m.from]) ?? false));
+  bool _mayDelete(String by, HangoutMessage m) => _mayDeleteOf(by, m.from, m.circle);
+  bool _mayDeleteOf(String by, String writer, BlendTag? circle) =>
+      writer == by || roster.isOwner(by) || (roster.can(by, Perm.manageMessages) && roster.outranks(by, writer)) || (channel.blend && (mayModerate?.call(by, writer, circle ?? blendTags[writer]) ?? false));
 
   /// [id]'s words made [text] at [at], where that is newer than what it has, with [editSeal], its editor's seal over
   /// them, where it came signed. The words the message's own seal covers are kept as their hash ([sealedWords] where
@@ -1505,18 +1508,24 @@ class HangoutRoom extends ChangeNotifier {
   void delete(HangoutMessage m) {
     if (!canDelete(m)) return;
     _drop(m.id);
-    _taken(m);
+    _taken(m, me, null);
     _say({'t': 'del', 'id': m.id}, keep: true);
   }
 
-  /// Signed deletions this device has taken, the newest [tombsKept]: a device catching up is handed those of what it
-  /// says it holds (`dels`), so that a message deleted while it was away goes from it too, whoever answers (Matt,
-  /// 2026-12-11: "start on the per-message author signatures"). Kept with the votes (`:d`).
+  /// Deletions this device has made or taken, the newest [tombsKept]: a device catching up is handed the signed ones of
+  /// what it says it holds (`dels`), so that a message deleted while it was away goes from it too, whoever answers
+  /// (Matt, 2026-12-11: "start on the per-message author signatures"). Kept with the votes (`:d`). One that came
+  /// unsigned (from a build before) has no [seal] and is handed to nobody, but is kept as the rest are, so that the
+  /// message isn't taken again after a restart from a device that never heard it was gone.
   /// Each with the writer of the message it took away, where known (`of`, this device's own: not handed on).
-  final List<({String id, String by, String seal, String? of})> _tombs = [];
+  final List<({String id, String by, String? seal, String? of})> _tombs = [];
   static const tombsKept = 500;
 
-  void _keepTomb(String id, String by, String seal) {
+  /// Whether a signed deletion of [id] is held: nothing to check in one that comes again.
+  bool _tombed(String id) => _tombs.any((t) => t.id == id && t.seal != null);
+
+  void _keepTomb(String id, String by, String? seal) {
+    if (seal == null && _tombed(id)) return;
     _tombs
       ..removeWhere((t) => t.id == id)
       ..add((id: id, by: by, seal: seal, of: _gone[id]));
@@ -1524,7 +1533,7 @@ class HangoutRoom extends ChangeNotifier {
       _tombs.removeAt(0);
     }
     final st = store;
-    if (st is HangoutVotesStore) (st as HangoutVotesStore).keepVotes('${channel.chatRoom}:d', jsonEncode([for (final t in _tombs) {'id': t.id, 'by': t.by, 'sg': t.seal, 'of': ?t.of}]));
+    if (st is HangoutVotesStore) (st as HangoutVotesStore).keepVotes('${channel.chatRoom}:d', jsonEncode([for (final t in _tombs) {'id': t.id, 'by': t.by, 'sg': ?t.seal, 'of': ?t.of}]));
   }
 
   void _loadTombs() {
@@ -1532,9 +1541,9 @@ class HangoutRoom extends ChangeNotifier {
     if (st is! HangoutVotesStore) return;
     try {
       for (final t in jsonDecode((st as HangoutVotesStore).votesOf('${channel.chatRoom}:d') ?? '[]') as List) {
-        if (t is! Map || t['id'] is! String || t['by'] is! String || t['sg'] is! String) continue;
+        if (t is! Map || t['id'] is! String || t['by'] is! String) continue;
         final of = t['of'] is String ? t['of'] as String : null;
-        _tombs.add((id: t['id'] as String, by: t['by'] as String, seal: t['sg'] as String, of: of));
+        _tombs.add((id: t['id'] as String, by: t['by'] as String, seal: t['sg'] is String ? t['sg'] as String : null, of: of));
         if (of != null) _gone[t['id'] as String] = of;
       }
     } catch (_) {}
@@ -1546,14 +1555,19 @@ class HangoutRoom extends ChangeNotifier {
     final held = _held[id]?.message;
     final msg = held ?? messages.where((x) => x.id == id).firstOrNull;
     if (msg == null) {
+      // Taken away already (the relay hands its kept packets over at each coming): nothing to hold it for. Come signed
+      // now where it had come unsigned, it is kept so, to be handed on.
+      if (_gone[id] case final writer?) {
+        if (seal != null && _mayDeleteOf(by, writer, null)) _keepTomb(id, by, seal);
+        return;
+      }
       // Before the message it takes away: held for it.
       if (_pendingDeletes.length < _pendingEditsKept) _pendingDeletes[id] = (by: by, seal: seal);
       return;
     }
     if (!(held == null ? _mayDelete(by, msg) : samePerson(msg.from, by) || _letsThrough(by, msg))) return;
     held == null ? _drop(id) : _unhold(id);
-    _taken(msg);
-    if (seal != null) _keepTomb(id, by, seal);
+    _taken(msg, by, seal);
   }
 
   /// What checking [by]'s [seal] on deleting [id] asks; null where it can't be theirs.
@@ -1573,7 +1587,10 @@ class HangoutRoom extends ChangeNotifier {
     final held = _held[id]?.message;
     final msg = held ?? messages.where((x) => x.id == id).firstOrNull;
     if (msg == null) {
-      if (_pendingEdits.length < _pendingEditsKept) _pendingEdits[id] = (from: from, text: words, mentions: mentions, at: at, seal: seal);
+      // The newest of one person's: two signed ones are each checked before they come here, in whichever order.
+      final had = _pendingEdits[id];
+      if (had != null && had.at >= at && samePerson(had.from, from)) return;
+      if (had != null || _pendingEdits.length < _pendingEditsKept) _pendingEdits[id] = (from: from, text: words, mentions: mentions, at: at, seal: seal);
       return;
     }
     if (!msg.editable || !samePerson(msg.from, from) || at <= (msg.edited ?? 0)) return;
@@ -1890,7 +1907,7 @@ class HangoutRoom extends ChangeNotifier {
   bool dismiss(HeldMessage h) {
     if (!_letsThrough(me, h.message)) return false;
     _unhold(h.message.id);
-    _taken(h.message);
+    _taken(h.message, me, null);
     _say({'t': 'del', 'id': h.message.id}, keep: true);
     return true;
   }
@@ -2603,7 +2620,7 @@ class HangoutRoom extends ChangeNotifier {
     for (final d in all.take(tombsKept)) {
       if (d is! Map || d['id'] is! String || d['by'] is! String || d['sg'] is! String) continue;
       final id = d['id'] as String, by = d['by'] as String;
-      if (roster.banned.contains(by) || (shut?.call(by) ?? false) || _tombs.any((t) => t.id == id)) continue;
+      if (roster.banned.contains(by) || (shut?.call(by) ?? false) || _tombed(id)) continue;
       final job = _deleteJob(by, id, d['sg']);
       if (job != null) checks.add((id: id, by: by, seal: d['sg'] as String, job: job));
     }
@@ -2816,7 +2833,7 @@ class HangoutRoom extends ChangeNotifier {
         final id = '${m['id']}', seal = m['sg'];
         if (seal == null) return _heardDelete(from, id, null);
         // Taken already: nothing to check.
-        if (_tombs.any((t) => t.id == id)) return;
+        if (_tombed(id)) return;
         final job = _deleteJob(from, id, seal);
         if (job != null) _checkThen([job], () => _heardDelete(from, id, seal as String));
       case 'dels':
@@ -2841,14 +2858,14 @@ class HangoutRoom extends ChangeNotifier {
           // And the reactions on what it has, the same way (`rs`): an older build has no case for `reacts`.
           final ids = {for (final x in messages) x.id};
           for (final lot in _lots(reactions.toJson(ids, (person, seal) => samePerson(person, me) || seal != null))) {
-            _say({'t': 'reacts', 'to': from, 'r': lot, 'rs': reactions.sealsJson(lot.keys)});
+            _say({'t': 'reacts', 'to': from, 'r': lot, 'rs': reactions.sealsJson(lot)});
           }
           // And the signed deletions of what it says it holds, so that what was taken away while it was gone goes
           // (an older build has no case for `dels`).
           final have = m['have'];
           if (have is List && _tombs.isNotEmpty) {
             final marks = {for (final h in have) '$h'};
-            final dels = [for (final t in _tombs) if (marks.contains(syncMark(t.id))) {'id': t.id, 'by': t.by, 'sg': t.seal}];
+            final dels = [for (final t in _tombs) if (t.seal case final seal? when marks.contains(syncMark(t.id))) {'id': t.id, 'by': t.by, 'sg': seal}];
             for (var i = 0; i < dels.length; i += 200) {
               _say({'t': 'dels', 'to': from, 'd': dels.sublist(i, math.min(i + 200, dels.length))});
             }
@@ -2971,7 +2988,7 @@ class HangoutMessage {
 
   /// Its writer's seal on it (`sg`, lib/voice/space_seals.dart: their key and signature, in base64), so that any device
   /// can hand it on in a history answer and whoever gets it can tell it is theirs (Matt, 2026-12-11: "start on the
-  /// per-message author signatures"). Null where it came unsigned (an app from before 0.13.62), which is shown here and
+  /// per-message author signatures"). Null where it came unsigned (an app from before it), which is shown here and
   /// handed on by nobody but its writer. A build from before reads none of it.
   final String? seal;
 

@@ -12,6 +12,7 @@ import 'package:ghost_messaging/voice/message_card.dart';
 import 'package:ghost_messaging/voice/p256_check.dart';
 import 'package:ghost_messaging/voice/space_seals.dart';
 import 'package:ghost_relay/p256.dart' as relay;
+import 'package:pointycastle/export.dart' show ECDSASigner, ECPublicKey, ECSignature, PublicKeyParameter;
 
 /// The signatures on what is said in a space's chat (lib/voice/space_seals.dart; Matt, 2026-12-11: "start on the
 /// per-message author signatures"): the bytes each signs, held to test/space_seals_vectors.json (written with
@@ -191,5 +192,65 @@ void main() {
     expect(await SpaceSeals.all([good, good]), isTrue);
     expect(await SpaceSeals.all([good, bad]), isFalse);
     expect(SpaceSeals.checked - before, 2);
+  });
+
+  // With as many answers kept as are kept, what a lot adds pushes the oldest out: answers the same lot was waiting on
+  // among them, which then came back as "doesn't hold", and a genuine message was taken out of the chat.
+  test('a seal found to hold is answered so however many others are checked with it, the answers kept being full', () async {
+    final was = SpaceSeals.checker;
+    addTearDown(() {
+      SpaceSeals.checker = was;
+      SpaceSeals.forget();
+    });
+    SpaceSeals.forget();
+    SpaceSeals.checker = (jobs) async => List.filled(jobs.length, true);
+    final key = Uint8List(33), sig = Uint8List(64);
+    SealJob job(int n) => (key: key, bytes: Uint8List.fromList([n >> 8, n & 255]), sig: sig);
+    for (var i = 0; i < SpaceSeals.mostKnown; i += 256) {
+      await SpaceSeals.check([for (var j = i; j < i + 256; j++) job(j)]);
+    }
+    // The relay hands the room's kept packets over again, some new among them.
+    final got = await SpaceSeals.check([for (var i = 0; i < 100; i++) job(i), for (var i = 0; i < 150; i++) job(SpaceSeals.mostKnown + i)]);
+    expect(got.where((ok) => !ok), isEmpty);
+  });
+
+  test('where the checking itself fails (no isolate to be had), a seal is checked here, not called broken', () async {
+    final was = SpaceSeals.checker;
+    addTearDown(() {
+      SpaceSeals.checker = was;
+      SpaceSeals.forget();
+    });
+    SpaceSeals.forget();
+    SpaceSeals.checker = (jobs) async => throw StateError('out of memory');
+    final k = KeysSigner(NetKeys.generate());
+    final bytes = Uint8List.fromList([1, 2, 3]), sig = await k.sign(bytes);
+    expect(await SpaceSeals.check([(key: k.publicKey, bytes: bytes, sig: sig), (key: k.publicKey, bytes: Uint8List.fromList([1, 2, 4]), sig: sig)]), [true, false]);
+  });
+
+  // Where the sums meet themselves: a key that is G, its double or its negative, a digest that is nothing or the curve's
+  // order, an r or s at its edges. Wycheproof's 260 cases for P-256 with SHA-256 were run over it as well (2026-12-11:
+  // none differed); they aren't in the repo.
+  test('the P-256 check agrees with pointycastle\'s at the curve\'s edges', () {
+    final n = NetCrypto.curve.n, one = BigInt.one;
+    List<int> bytes(BigInt x) => NetCrypto.unhex((x % (one << 256)).toRadixString(16).padLeft(64, '0'));
+    bool theirs(List<int> key, List<int> digest, BigInt r, BigInt s) =>
+        (ECDSASigner()..init(false, PublicKeyParameter(ECPublicKey(NetCrypto.curve.curve.decodePoint(key), NetCrypto.curve)))).verifySignature(Uint8List.fromList(digest), ECSignature(r, s));
+    var good = 0;
+    for (final d in [one, BigInt.two, BigInt.from(3), BigInt.from(5), n - one, n - BigInt.two, n ~/ BigInt.two]) {
+      final key = NetKeys.fromScalar(bytes(d)).public;
+      for (final z in [BigInt.zero, one, n - one, n, (one << 256) - one, n - d, d]) {
+        for (final k in [one, BigInt.two, BigInt.from(7), n - one, n - BigInt.two]) {
+          final r = (NetCrypto.curve.G * k)!.x!.toBigInteger()! % n;
+          final s = (k.modInverse(n) * (z + r * d)) % n;
+          for (final (a, b) in [(r, s), (r, n - s), (s, r), (r, one), (one, s)]) {
+            if (a == BigInt.zero || b == BigInt.zero || a >= n || b >= n) continue;
+            final ok = P256.verifyDigest(key, bytes(z), [...bytes(a), ...bytes(b)]);
+            expect(ok, theirs(key, bytes(z), a, b), reason: 'd $d z $z k $k');
+            if (ok) good++;
+          }
+        }
+      }
+    }
+    expect(good, greaterThan(400));
   });
 }

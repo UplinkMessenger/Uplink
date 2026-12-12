@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../mentions.dart';
 import '../net/crypto.dart';
+import 'p256_check.dart';
 import 'seal_check.dart';
 
 export 'seal_check.dart' show SealJob;
@@ -248,39 +249,47 @@ class SpaceSeals {
         asks.add(a);
         n += a.jobs.length;
       }
-      // Each seal once: one seen before is answered as it was.
-      final todo = <SealJob>[];
-      final keys = <String>[];
-      for (final a in asks) {
-        for (final j in a.jobs) {
-          final k = _keyOf(j);
-          if (!_known.containsKey(k) && !keys.contains(k)) {
-            keys.add(k);
-            todo.add(j);
+      // Each seal once: one seen before is answered as it was. The answers are kept here until they are given, not read
+      // back from [_known] after: with that full, what this lot adds to it could push out an answer this same lot was
+      // waiting on, and a seal that holds was then answered as one that doesn't (its message taken out).
+      final names = [for (final a in asks) [for (final j in a.jobs) _keyOf(j)]];
+      final answers = <String, bool>{};
+      final todo = <String, SealJob>{};
+      for (var i = 0; i < asks.length; i++) {
+        for (var j = 0; j < names[i].length; j++) {
+          final k = names[i][j], had = _known[k];
+          if (had != null) {
+            answers[k] = had;
+          } else {
+            todo[k] = asks[i].jobs[j];
           }
         }
       }
-      List<bool> got;
-      try {
-        got = todo.isEmpty ? const [] : await (checker ?? checkSeals)(todo);
-      } catch (_) {
-        got = List.filled(todo.length, false);
+      if (todo.isNotEmpty) {
+        final jobs = todo.values.toList();
+        List<bool> got;
+        try {
+          got = await (checker ?? checkSeals)(jobs);
+        } catch (_) {
+          // Not having been able to look isn't having found anything wrong: looked at here instead.
+          got = [for (final j in jobs) P256.verify(j.key, j.bytes, j.sig)];
+        }
+        checked += jobs.length;
+        for (final (i, k) in todo.keys.indexed) {
+          if (_known.length >= mostKnown) _known.remove(_known.keys.first);
+          answers[k] = _known[k] = got[i];
+        }
       }
-      checked += todo.length;
-      for (var i = 0; i < todo.length; i++) {
-        if (_known.length >= _mostKnown) _known.remove(_known.keys.first);
-        _known[keys[i]] = i < got.length && got[i];
-      }
-      for (final a in asks) {
-        if (!a.done.isCompleted) a.done.complete([for (final j in a.jobs) _known[_keyOf(j)] ?? false]);
+      for (var i = 0; i < asks.length; i++) {
+        asks[i].done.complete([for (final k in names[i]) answers[k] ?? false]);
       }
     }
     _flush = null;
   }
 
-  /// Answers already had, the newest [_mostKnown]: the same message comes live and again in a history answer.
+  /// Answers already had, the newest [mostKnown]: the same message comes live and again in a history answer.
   static final Map<String, bool> _known = {};
-  static const _mostKnown = 4096;
+  static const mostKnown = 4096;
 
   static String _keyOf(SealJob j) => '${base64Encode(j.sig)}|${base64Encode(NetCrypto.sha256([...j.key, ...j.bytes]))}';
 

@@ -501,13 +501,20 @@ signs it again.
 - **Checking** is P-256 in Dart, about 3 ms a signature (`P256`, lib/voice/p256_check.dart, against pointycastle's 12),
   more than a few at once on an isolate of their own; in a browser, the browser's own WebCrypto
   (lib/voice/seal_check_web.dart), as Dart compiled to JavaScript takes hundreds of milliseconds a signature.
-  Signing is the device's own net key (`netSign`), which in a browser is still pointycastle compiled to JavaScript:
-  a pause of a few hundred milliseconds for each thing said there, until it is WebCrypto's too.
+  Signing is the device's own net key (`netSign`), and in a browser the browser's own too: pointycastle compiled to
+  JavaScript held the page still for some 190 ms at each thing said, WebCrypto takes about one. The check was run over
+  Wycheproof's 260 cases for P-256 with SHA-256 (none differed) and is held to pointycastle's in
+  `test/space_seals_test.dart`.
 - **Builds from before** read none of it: the fields are ones they pass over, a vote's and a reaction's signatures go
   in maps of their own beside them (`vs`, `rs`), and `dels` is a kind they have no case for.
+- **What it costs:** a signature is proof anyone can check. A member who shows someone a message with its signature shows
+  that its writer's key signed it, where before there was only the member's word for it. One-to-one messages carry no
+  such signature.
 - **Not covered:** messages kept from before (no signature) stay shown where they are and are handed on by nobody but
-  their writer. A deletion reaches a device that was away only from a device that took it signed, and only where the
-  answer names it: a member who leaves one out can't be caught at it. Tests: `test/space_seals_test.dart`,
+  their writer. A deletion from a build before has no signature: it is kept by whoever took it, so that the message
+  isn't taken again, but not handed on. A signed one reaches a device that was away only from a device that took it
+  signed, and only where the answer names it: a member who leaves one out can't be caught at it. The SDK doesn't speak
+  in a circle's spaces yet; when it does, the vectors are what it signs by. Tests: `test/space_seals_test.dart`,
   `test/hangout_test.dart` ("signed history"), `test/circle_keys_test.dart` ("what was said under an older key"),
   `test/live/circles_messages_live_test.dart`.
 

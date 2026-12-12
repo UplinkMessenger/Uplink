@@ -124,13 +124,16 @@ class SpaceReactions {
     return out;
   }
 
-  /// The seals on [ids]' reactions, in the shape of [toJson] (`rs`): message, person, emoji, then the seal.
-  Map<String, Object> sealsJson([Iterable<String>? ids]) {
+  /// The seals on the reactions in [said] ([toJson]'s, or a part of them that goes in one packet), in its shape (`rs`):
+  /// message, person, emoji, then the seal. On all there are where it is null.
+  Map<String, Object> sealsJson([Map<String, Object>? said]) {
     final out = <String, Object>{};
     for (final m in _all.entries) {
-      if (ids != null && !ids.contains(m.key)) continue;
+      final ofMessage = said?[m.key];
+      if (said != null && ofMessage is! Map) continue;
       final people = <String, Object>{};
       for (final p in m.value.entries) {
+        if (ofMessage is Map && !ofMessage.containsKey(p.key)) continue;
         final sealed = {for (final e in p.value.entries) if (e.value.seal != null) e.key: e.value.seal!};
         if (sealed.isNotEmpty) people[p.key] = sealed;
       }
