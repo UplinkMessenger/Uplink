@@ -346,10 +346,14 @@ a.ek-card:hover { border-color: rgba(var(--ac), .85); transform: translateY(-3px
 .stage--chat .h3-screen[data-screen='cover'] { clip-path: inset(0 round 4px 52px 52px 4px); }
 .stage--chat uplink-chat[hidden] { display: none; }
 /* Until somebody uses it, the phone buzzes every few seconds and has a banner over its edge (Matt, 2026-12-12). */
-/* The phone stands in the middle of its stage, 71% of it wide: it shakes about its own middle, and faint rings go out
+/* The phone stands in the middle of its stage, as large as the stage's width and height both allow (fitShut in
+   site-src/hero3d/main.js). .hero-fit is the stage, and what is in it has the phone's own box at any size. It shakes about its own middle, and faint rings go out
    from behind it with each of the two buzzes. */
 .stage--chat .h3 { transform-origin: 50% 50%; }
-.hero-rings { position: absolute; top: 50%; left: 50%; width: 71%; aspect-ratio: .74; transform: translate(-50%, -50%); pointer-events: none; }
+.hero-fit { position: absolute; inset: 0; container-type: size; pointer-events: none; }
+.hero-fit--over { z-index: 3; }
+.hero-fit > * { position: absolute; top: 50%; left: 50%; width: min(77cqw, 59.2cqh); aspect-ratio: .74; margin: 0; transform: translate(-50%, -50%); }
+@container (max-width: 479px) { .hero-fit > * { width: min(73.3cqw, 59.2cqh); } }
 .hero-rings i { position: absolute; inset: 0; border: 1.5px solid var(--u-ink); border-radius: 6px 3.2rem 3.2rem 6px; opacity: 0; }
 .is-calling .hero-rings i { animation: hero-ring 6s linear 2.5s infinite; }
 .is-calling .hero-rings i:nth-child(2) { animation-delay: 2.75s; }
@@ -363,16 +367,16 @@ a.ek-card:hover { border-color: rgba(var(--ac), .85); transform: translateY(-3px
   .75%, 3.75%, 6.75%, 13.75%, 16.75% { transform: translate3d(-3px, 1px, 0) rotate(-.7deg); }
   2.25%, 5.25%, 8.25%, 15.25%, 18.25% { transform: translate3d(3px, -1px, 0) rotate(.7deg); }
 }
-.hero-call { position: absolute; z-index: 3; top: 23%; left: 50%; margin: 0; pointer-events: none; opacity: 0; transform: translateX(-72%) rotate(-6deg) scale(.92); transition: opacity .3s ease, transform .3s ease; }
-.is-calling .hero-call { opacity: 1; transform: translateX(-72%) rotate(-6deg); }
-.stage--chat:hover .hero-call, .stage--chat:focus-within .hero-call { opacity: 0; transform: translateX(-72%) rotate(-6deg) scale(.92); }
-.hero-call span { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: .7rem; padding: .7rem 1.15rem .75rem 1rem; border-radius: 4px; background: #fff; color: #0b0b0c; transform: skewX(var(--u-slant)); box-shadow: 0 14px 40px rgba(0, 0, 0, .55); animation: hero-call 3.2s ease-in-out infinite alternate; white-space: nowrap; }
+.hero-call { container-type: inline-size; opacity: 0; transition: opacity .3s ease; }
+.is-calling .hero-call { opacity: 1; }
+.stage--chat:hover .hero-call, .stage--chat:focus-within .hero-call { opacity: 0; }
+/* The box above is the phone's own, so the banner hangs off its top left corner and is as large beside it at any width. */
+.hero-call span { position: absolute; top: -2cqw; left: -17cqw; display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 3.6cqw; padding: 3.6cqw 6cqw 3.8cqw 5cqw; border-radius: 4px; background: #fff; color: #0b0b0c; transform: rotate(-7deg) skewX(var(--u-slant)); box-shadow: 0 14px 40px rgba(0, 0, 0, .55); animation: hero-call 3.2s ease-in-out infinite alternate; white-space: nowrap; }
 .hero-call span > * { transform: skewX(calc(var(--u-slant) * -1)); }
-.hero-call .u-i { grid-row: 1 / 3; width: 1.7rem; height: 1.7rem; }
-.hero-call b { font-family: var(--u-display); font-style: italic; font-weight: 800; font-size: 1.25rem; line-height: 1.1; text-transform: uppercase; }
-.hero-call i { font-style: normal; font-weight: 600; font-size: .88rem; line-height: 1.3; }
+.hero-call .u-i { grid-row: 1 / 3; width: 9cqw; height: 9cqw; }
+.hero-call b { font-family: var(--u-display); font-style: italic; font-weight: 800; font-size: 6.4cqw; line-height: 1.1; text-transform: uppercase; }
+.hero-call i { font-style: normal; font-weight: 600; font-size: 4.7cqw; line-height: 1.3; }
 @keyframes hero-call { from { translate: 0 -4px; } to { translate: 0 5px; } }
-@media (max-width: 560px) { .hero-call b { font-size: 1.05rem; } .hero-call i { font-size: .8rem; } }
 @media (prefers-reduced-motion: reduce) { .stage--chat.is-calling .h3, .hero-call span, .is-calling .hero-rings i { animation: none; } }
 .hc { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 58px 0 18px; color: var(--ink); text-align: left; }
 .hc-head { background: transparent; padding-left: 14px; gap: 10px; }

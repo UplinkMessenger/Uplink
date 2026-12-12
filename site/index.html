@@ -176,7 +176,7 @@
            users should be able to pick a username and chat from the website"). The phone is site/hero3d.js held at
            one pose (data-pose; site-src/hero3d/main.js); the chat is the SDK's own element, /sdk/uplink-chat.js,
            laid on the screen as the app's views were. The folding phone lifted apart is on /inbox/ now. -->
-      <div class="hero-rings" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="hero-fit" aria-hidden="true"><div class="hero-rings"><i></i><i></i><i></i></div></div>
       <div class="h3" id="h3" data-pose="fold=0,tilt=16,yaw=0,spin=0,zoom=1">
         <canvas class="h3-gl" aria-hidden="true"></canvas>
         <div class="h3-space"><div class="h3-cam">
@@ -211,7 +211,7 @@
       </div>
       <!-- Over the phone's edge, gone once it is pointed at, touched or written in (Matt, 2026-12-12: "a banner floating
            over the phone that fades away when hovering"); it lets every press through. -->
-      <p class="hero-call" id="hero-call" aria-hidden="true"><span><svg class="u-i"><use href="#i-msgs"/></svg><b>This phone is live</b><i>Try it. Say hi!</i></span></p>
+      <div class="hero-fit hero-fit--over" aria-hidden="true"><p class="hero-call" id="hero-call"><span><svg class="u-i"><use href="#i-msgs"/></svg><b>This phone is live</b><i>Try it. Say hi!</i></span></p></div>
       <p class="hero-live"><span class="u-tag"><b><i></i>Live</b><span>Alpha Testers · Website</span></span><span>Your message shows up here and in the app, live.</span></p>
     </div>
   </div>
