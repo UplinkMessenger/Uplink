@@ -9507,7 +9507,7 @@ One tag puts a space's chat on any web page: your site's global chat, a live cha
 ## Add it to a page
 
 ```
-<script src="https://satellite.im/sdk/uplink-chat-0.1.0-3373d55fe504.js" integrity="sha384-H8xVSCFfEjPdPINE9URmuGEihJo6aDX4M0r7PRpZNk9kU5N4MO05kUkKZp8kIDDS" crossorigin="anonymous" defer></script>
+<script src="https://satellite.im/sdk/uplink-chat-0.1.0-09a5c493923f.js" integrity="sha384-EhJrR/YAAi1Z6/36n27Of7JUon0diLLDw9VdXf6m3OSAV14/eMuzJ6SY9WAHsk/F" crossorigin="anonymous" defer></script>
 <uplink-chat space="https://satellite.im/join/#…"></uplink-chat>
 ```
 
