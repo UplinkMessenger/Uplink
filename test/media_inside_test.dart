@@ -68,10 +68,11 @@ void main() {
     test('so is one known by its first bytes alone', () async {
       Uint8List of(List<int> start) => Uint8List.fromList([...start, ...List.generate(64, (i) => i)]);
       for (final start in [
-        'RIFF\x24\x00\x00\x00WAVEfmt ', 'RF64\xff\xff\xff\xffWAVEds64', 'FORM\x00\x00\x3e\xa8AIFF', 'fLaC\x00', 'OggS\x00', 'caff\x00\x01', '.snd\x00', 'wvpk\x00', '#!AMR\n\x3c', '#!AMR-WB\n\x04', 'GIF89a\x01\x00', '\x00\x00\x01\xba', '\x0b\x77', //
+        'RIFF\x24\x00\x00\x00WAVEfmt ', 'RF64\xff\xff\xff\xffWAVEds64', 'FORM\x00\x00\x3e\xa8AIFF', 'fLaC\x00', 'OggS\x00', 'caff\x00\x01', '.snd\x00', 'wvpk\x00', '#!AMR\n\x3c', '#!AMR-WB\n\x04', 'GIF89a\x01\x00', '\x00\x00\x01\xba', '\x0b\x77', 'GIF89a \n\x00\x01', //
       ]) {
         expect(await mediaInBytes(of(start.codeUnits)), MediaInside.media, reason: start);
       }
+      expect(await mediaInBytes(dtsSound()), MediaInside.media);
       // A camera's stream: each packet four bytes further on.
       final camera = Uint8List(192 * 4);
       for (var i = 4; i < camera.length; i += 192) {
@@ -85,6 +86,35 @@ void main() {
       expect(await mediaInBytes(Uint8List.fromList([...id3Tag(400000), ...song])), MediaInside.media);
       expect(await mediaInBytes(Uint8List.fromList([...id3Tag(), ...Uint8List(5000), ...song])), MediaInside.media);
       expect(await mediaInBytes(song.sublist(50)), MediaInside.media, reason: 'from the middle of a frame');
+    });
+
+    test('a song with room before it and no tag', () async {
+      for (final room in [20, 3000, 4090, 9000]) {
+        expect(await mediaInBytes(Uint8List.fromList([...Uint8List(room), ...mediaFixture('bare.mp3')])), MediaInside.media, reason: '$room');
+      }
+    });
+
+    test('a film too long to make here, whose length reads as words', () async {
+      // Its pictures first, 630 MB of them by the length it says, then its header.
+      const length = 0x25654321;
+      final first = Uint8List.fromList([0x25, 0x65, 0x43, 0x21, ...'mdatpicture\n'.codeUnits, ...Uint8List(5000)]), header = mediaBox('moov', [mediaBox('mvhd', [Uint8List(100)])]);
+      List<int> part(Uint8List of, int from, int most) => from < 0 || from >= of.length ? const [] : of.sublist(from, (from + most).clamp(0, of.length));
+      // Pieces are asked for from their own beginning: the one with the header in it starts before it.
+      expect(
+        await mediaInside((from, most) async => from > length || from + most <= length ? part(first, from, most) : [...Uint8List(length - from), ...part(header, 0, most - (length - from))]),
+        MediaInside.media,
+      );
+    });
+
+    test('a header with a box whose length makes no sense is not read past, so not played', () async {
+      Uint8List film(List<int> box) => Uint8List.fromList([...mediaBox('ftyp', ['isom'.codeUnits, Uint8List(4)]), ...mediaBox('moov', [mediaBox('mvhd', [Uint8List(100)]), box, mediaBox('rmra', [Uint8List(8)])])]);
+      for (final length in [2, 7]) {
+        expect(await mediaInBytes(film([0, 0, 0, length, ...'free'.codeUnits])), MediaInside.unknown, reason: '$length');
+      }
+      expect(await mediaInBytes(film([0, 0, 0, 1, ...'free'.codeUnits, 0xff, 0, 0, 0, 0, 0, 0, 0])), MediaInside.unknown, reason: 'longer than any file');
+      expect(await mediaInBytes(film([0, 0, 0, 1, ...'free'.codeUnits, 0, 0, 0, 0, 0, 0, 0, 4])), MediaInside.unknown, reason: 'shorter than itself');
+      // Noughts at the end of one are ordinary.
+      expect(await mediaInBytes(Uint8List.fromList([...mediaBox('ftyp', [Uint8List(8)]), ...mediaBox('moov', [mediaBox('mvhd', [Uint8List(100)]), Uint8List(12)])])), MediaInside.media);
     });
 
     test('a film whose header comes last, or that says in words that its tracks are its own', () async {

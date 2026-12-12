@@ -8,7 +8,14 @@ Uint8List mediaFixture(String name) => File('test/fixtures/media/$name').readAsB
 
 const trueMedia = ['true.mp4', 'true.mkv', 'true.webm', 'true.avi', 'true.mov', 'true.mp3', 'bare.mp3', 'true.opus', 'true.aac', 'true.m4a', 'true.ts', 'true.mpg', 'true.flv', 'true.wmv'];
 
+/// A third of a second of DTS, a disc's sound: one frame of it over and over.
+Uint8List dtsSound() => _join(List.filled(30, mediaFixture('frame.dts')));
+
 Uint8List _bytes(String s) => Uint8List.fromList(utf8.encode(s));
+/// [s] as some programs save words: two bytes a letter, the small one first or last, with the mark that says which.
+Uint8List _wide(String s, {bool last = false, bool marked = true}) => Uint8List.fromList([
+      for (final c in (marked ? '\ufeff$s' : s).codeUnits) ...last ? [c >> 8, c & 255] : [c & 255, c >> 8],
+    ]);
 Uint8List _join(List<List<int>> parts) => Uint8List.fromList([for (final p in parts) ...p]);
 List<int> _four(int n) => [n >> 24 & 255, n >> 16 & 255, n >> 8 & 255, n & 255];
 
@@ -73,6 +80,18 @@ Map<String, Uint8List> leadingElsewhere(String Function(String name) at) {
     'twice-tagged.mp3': _join([id3Tag(20), id3Tag(20), _bytes(hlsList(at('twice')))]),
     'm3u.mp4': _bytes('#EXTM3U\n#EXTINF:10,\n${at('m3u')}\n'),
     'address.mp4': _bytes('${at('address')}\n'),
+    // Saved with two bytes a letter, whose mark is also how a frame of sound may begin.
+    'wide-hls.mp4': _wide(hlsList(at('wide-hls'))),
+    'wide-m3u.mp4': _wide('#EXTM3U\n#EXTINF:10,\u65e5\u672c\n${at('wide-m3u')}\n'),
+    'wide-pls.mp4': _wide('[playlist]\r\nNumberOfEntries=1\r\nFile1=${at('wide-pls')}\r\n'),
+    'wide-edits.mp4': _wide('# mpv EDL v0\n${at('wide-edits')}\n'),
+    'wide-last.mp4': _wide(hlsList(at('wide-last')), last: true),
+    'wide-unmarked.mp4': _wide(hlsList(at('wide-unmarked')), marked: false),
+    'tagged-wide.mp3': _join([id3Tag(), _wide(hlsList(at('tagged-wide')))]),
+    // With what words never have in it, further on; and two frames of sound. libmpv follows neither, but another app
+    // might, so they are told from a file of an unknown kind.
+    'm3u-and-noughts.mp4': _join([_bytes('#EXTM3U\n#'), Uint8List(8), _bytes('\n${at('noughts')}\n')]),
+    'm3u-and-sound.mp4': _join([_bytes('\v\n#EXTM3U\n#'), mediaFixture('bare.mp3').where((b) => b != 10).toList(), _bytes('\n${at('sound')}\n')]),
     'pls.mp4': _bytes('[playlist]\nNumberOfEntries=1\nFile1=${at('pls')}\n'),
     'reference.wmv': _bytes('[Reference]\nRef1=${at('reference')}\n'),
     'shortcut.mp4': _bytes('[InternetShortcut]\nURL=${at('shortcut')}\n'),

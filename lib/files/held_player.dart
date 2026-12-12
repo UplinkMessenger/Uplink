@@ -33,7 +33,7 @@ bool _address(String path) => path.startsWith('http://') || path.startsWith('htt
 /// subtitles that lie beside a video. None that is a list of other files (hls, dash, concat, sdp).
 const _kinds = [
   'mov', 'mp4', 'matroska', 'webm', 'avi', 'flv', 'asf', 'mpeg', 'mpegts', 'mpegvideo', 'gif', //
-  'ogg', 'wav', 'w64', 'aiff', 'caf', 'mp3', 'aac', 'flac', 'ac3', 'eac3', 'amr', 'au', 'ape', 'wv', 'tta', //
+  'ogg', 'wav', 'w64', 'aiff', 'caf', 'mp3', 'aac', 'flac', 'ac3', 'eac3', 'dts', 'amr', 'au', 'ape', 'wv', 'tta', //
   'srt', 'ass', 'webvtt', 'microdvd', 'subviewer', 'sami', 'sup', 'vobsub',
 ];
 

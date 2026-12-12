@@ -140,7 +140,7 @@ void main() {
 
   test('the player by itself asks for what a file leads to', () async {
     final tricks = leadingElsewhere(at);
-    for (final name in ['hls.mp4', 'marked-hls.mp4', 'tagged-hls.mp3', 'm3u.mp4', 'pls.mp4', 'reference.wmv', 'shortcut.mp4', 'edits.mp4', 'dash.mp4']) {
+    for (final name in ['hls.mp4', 'marked-hls.mp4', 'tagged-hls.mp3', 'm3u.mp4', 'pls.mp4', 'reference.wmv', 'shortcut.mp4', 'edits.mp4', 'dash.mp4', 'wide-hls.mp4', 'wide-m3u.mp4', 'wide-pls.mp4']) {
       asked.clear();
       await played((p) => raw(p, put(name, {name: tricks[name]!})), make: mk.Player.new, untilAsked: true);
       expect(asked, isNotEmpty, reason: '$name: this test sees nothing');
@@ -188,9 +188,16 @@ void main() {
   }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
 
   test('true files play, from the disk and from an address', () async {
-    for (final name in trueMedia) {
-      served[name] = mediaFixture(name);
-      for (final path in [put(name, {name: mediaFixture(name)}), 'http://127.0.0.1:${web.port}/$name']) {
+    final song = mediaFixture('bare.mp3');
+    final files = {
+      for (final name in trueMedia) name: mediaFixture(name),
+      'sound.dts': dtsSound(),
+      'room.mp3': Uint8List.fromList([...Uint8List(3000), ...song]),
+      'much-room.mp3': Uint8List.fromList([...Uint8List(9000), ...song]),
+    };
+    for (final MapEntry(key: name, value: bytes) in files.entries) {
+      served[name] = bytes;
+      for (final path in [put(name, {name: bytes}), 'http://127.0.0.1:${web.port}/$name']) {
         final (length, _) = await played((p) => openHeld(p, path, play: false));
         expect(length.inMilliseconds, inInclusiveRange(200, 1600), reason: path);
       }

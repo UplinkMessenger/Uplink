@@ -101,26 +101,30 @@ Future<MediaInside> mediaInside(BytesAt read) async {
   final file = _Pieces(read);
   var at = 0;
   var head = await file.read(0, _look);
-  var tagged = false;
+  var sound = false;
   // A sound's tag (its title, its cover) comes before the sound, and players look past it: so is it looked past here,
   // or a playlist with a tag before it would be taken for a song.
   for (var tags = 0; tags < 8; tags++) {
     final tag = _tagLength(head);
     if (tag == 0) break;
-    tagged = true;
+    sound = true;
     at += tag;
     head = await file.read(at, _look);
   }
-  // The room some programs leave after it.
-  for (var more = 0; tagged && more < 64 && head.isNotEmpty && head.every((b) => b == 0); more++) {
-    at += head.length;
-    head = await file.read(at, _look);
+  // The room some programs leave after it, or before a sound with no tag.
+  if (head.length > 16 && head.take(16).every((b) => b == 0)) sound = true;
+  if (sound) {
+    for (var more = 0; more < 64 && head.isNotEmpty && head.every((b) => b == 0); more++) {
+      at += head.length;
+      head = await file.read(at, _look);
+    }
+    final room = head.indexWhere((b) => b != 0);
+    if (room > 0) head = await file.read(at + room, _look);
   }
-  if (tagged) head = head.skipWhile((b) => b == 0).toList();
   if (head.isEmpty) return MediaInside.unknown;
-  if (_words(head)) return MediaInside.elsewhere;
+  if (_list(head)) return MediaInside.elsewhere;
   if (_at(head, 0, const [0x1a, 0x45, 0xdf, 0xa3])) return MediaInside.matroska;
-  if (!tagged && _film(head)) return _filmInside(file);
+  if (!sound && _film(head)) return _filmInside(file);
   return _known(head) || _soundWithin(head) ? MediaInside.media : MediaInside.unknown;
 }
 
@@ -140,9 +144,38 @@ bool _says(List<int> head, int from, String word) => _at(head, from, word.codeUn
 
 int _u32(List<int> b, int i) => b[i] * 0x1000000 + (b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]);
 
-/// Whether [head] is words: nothing in it that words never have. No container is, however short: each has a length or
-/// a mark in it that is none.
-bool _words(List<int> head) => head.take(512).every((b) => b >= 32 ? b != 127 : b == 9 || b == 10 || b == 12 || b == 13);
+bool _word(int b) => b >= 32 ? b != 127 : b >= 9 && b <= 13;
+
+/// Whether [head] is words, or begins with a line of them as every list does: the rest may have anything in it, put
+/// there so that it isn't taken for one. No container is, however short: each has a length or a mark in it that no words
+/// have.
+bool _list(List<int> head) {
+  final text = _letters(head);
+  if (text.take(512).every(_word)) return true;
+  // Known by its name: a GIF's size, an AMR's mark and the length of a long film can read as words.
+  if (_container(head) || _film(head)) return false;
+  final line = text.skipWhile((b) => b >= 9 && b <= 13 || b == 32).take(512).takeWhile((b) => b != 10 && b != 13).toList();
+  // Seven, as in "#EXTM3U", and only plain ones: a sound cut from a longer one begins with anything.
+  return line.length >= 7 && line.every((b) => _word(b) && b < 127);
+}
+
+/// [head] a letter at a time: past the mark some programs begin words with, and as one letter where each is written with
+/// two bytes (UTF-16), any but a plain one as 0. That mark (FF FE) is how a frame of sound may begin too.
+List<int> _letters(List<int> head) {
+  if (_at(head, 0, const [0xef, 0xbb, 0xbf])) return head.sublist(3);
+  final low = _at(head, 0, const [0xff, 0xfe]), high = _at(head, 0, const [0xfe, 0xff]);
+  final from = low || high ? 2 : 0;
+  bool noughts(int side) => head.length >= from + 14 && [0, 2, 4, 6, 8, 10, 12].every((i) => head[from + i + side] == 0 && head[from + i + 1 - side] != 0);
+  final int side;
+  if (low || (!high && noughts(1))) {
+    side = 1;
+  } else if (high || noughts(0)) {
+    side = 0;
+  } else {
+    return head;
+  }
+  return [for (var i = from; i + 1 < head.length; i += 2) head[i + side] == 0 ? head[i + 1 - side] : 0];
+}
 
 /// How long the ID3 tag [head] begins with is, its own ten bytes and its footer with it; 0 where there is none.
 int _tagLength(List<int> head) {
@@ -151,7 +184,10 @@ int _tagLength(List<int> head) {
 }
 
 /// Whether [head] begins a container or a stream this app plays, MP4's family and Matroska's aside.
-bool _known(List<int> head) {
+bool _known(List<int> head) => _container(head) || _soundFrame(head, 0) > 0;
+
+/// [_known], of those with a name or a mark of their own.
+bool _container(List<int> head) {
   // WAV and AVI, and their long forms.
   if (['RIFF', 'RF64', 'RIFX'].any((w) => _says(head, 0, w)) && (_says(head, 8, 'WAVE') || _says(head, 8, 'AVI '))) return true;
   if (_at(head, 0, const [0x72, 0x69, 0x66, 0x66, 0x2e, 0x91, 0xcf, 0x11])) return true;
@@ -160,6 +196,8 @@ bool _known(List<int> head) {
   if (const ['OggS', 'fLaC', 'caff', '.snd', 'MAC ', 'wvpk', 'TTA1', '#!AMR\n', '#!AMR-WB\n'].any((w) => _says(head, 0, w))) return true;
   // Windows Media; Flash; Dolby's.
   if (_at(head, 0, const [0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11]) || _at(head, 0, const [0x46, 0x4c, 0x56, 1]) || _at(head, 0, const [0x0b, 0x77])) return true;
+  // DTS, in each of the four orders it is written in.
+  if (const [[0x7f, 0xfe, 0x80, 1], [0xfe, 0x7f, 1, 0x80], [0x1f, 0xff, 0xe8, 0], [0xff, 0x1f, 0, 0xe8]].any((mark) => _at(head, 0, mark))) return true;
   // MPEG: a disc's, a picture stream alone, and a broadcast's, whose packets each begin with a G (a camera's four bytes
   // further on).
   if (_at(head, 0, const [0, 0, 1, 0xba]) || _at(head, 0, const [0, 0, 1, 0xb3])) return true;
@@ -167,8 +205,7 @@ bool _known(List<int> head) {
     if (head.length > first + 2 * step && [0, 1, 2].every((n) => head[first + n * step] == 0x47)) return true;
   }
   // A GIF, which some networks send as a video.
-  if (_says(head, 0, 'GIF8')) return true;
-  return _soundFrame(head, 0) > 0;
+  return _says(head, 0, 'GIF8');
 }
 
 /// The length of the MP3 or AAC frame that begins at [i] of [head], or 0 where none does.
@@ -224,9 +261,9 @@ Future<MediaInside> _filmInside(_Pieces file) async {
   var at = 0;
   for (var boxes = 0; boxes < 64; boxes++) {
     final box = await _Box.at(file, at, null);
-    if (box == null) break;
+    if (box == null || box == _Box.senseless) break;
     // Players go by the first.
-    if (box.name == 'moov') return await _namesAnother(file, box, _Count(2000)) ? MediaInside.elsewhere : MediaInside.media;
+    if (box.name == 'moov') return await _wrongIn(file, box, _Count(2000)) ?? MediaInside.media;
     final end = box.end;
     if (end == null) break;
     at = end;
@@ -234,31 +271,35 @@ Future<MediaInside> _filmInside(_Pieces file) async {
   return MediaInside.unknown;
 }
 
-/// Whether anything in [box], a film's header or a part of one, names another file. [left] is how many boxes may still
-/// be looked into: a header that is nothing but boxes is taken for one that does.
-Future<bool> _namesAnother(_Pieces file, _Box box, _Count left) async {
+/// Why [box], a film's header or a part of one, can't be gone by: something in it names another file, or it can't be
+/// read to its end, so that it might. Null where neither is so. [left] is how many boxes may still be looked into: a
+/// header that is nothing but boxes is taken for one that names another.
+Future<MediaInside?> _wrongIn(_Pieces file, _Box box, _Count left) async {
   var at = box.inside;
   while (true) {
     final b = await _Box.at(file, at, box.end);
-    if (b == null) return false;
-    if (--left.n < 0) return true;
+    if (b == null) return null;
+    if (b == _Box.senseless) return MediaInside.unknown;
+    if (--left.n < 0) return MediaInside.elsewhere;
     switch (b.name) {
       // A list of other films to choose from; and a header packed small, which can't be looked into as it stands (made
       // only by programs of the nineties).
       case 'rmra' || 'cmov':
-        return true;
+        return MediaInside.elsewhere;
       case 'trak' || 'mdia' || 'minf' || 'dinf':
-        if (await _namesAnother(file, b, left)) return true;
+        final wrong = await _wrongIn(file, b, left);
+        if (wrong != null) return wrong;
       case 'dref':
-        if (await _namesAnother(file, _Box(_places, b.inside + 8, b.end), left)) return true;
+        final wrong = await _wrongIn(file, _Box(_places, b.inside + 8, b.end), left);
+        if (wrong != null) return wrong;
       // Where a track's data is: in this file, where the last of its marks says so, or where the rest of it says.
       case 'url ' || 'urn ' || 'alis' || 'rsrc' when box.name == _places:
         final end = b.end;
         final said = await file.read(b.inside, end == null ? 68 : (end - b.inside).clamp(0, 68));
-        if (said.length > 4 && said[3] & 1 == 0 && said.skip(4).any((c) => c != 0)) return true;
+        if (said.length > 4 && said[3] & 1 == 0 && said.skip(4).any((c) => c != 0)) return MediaInside.elsewhere;
     }
     final end = b.end;
-    if (end == null) return false;
+    if (end == null) return null;
     at = end;
   }
 }
@@ -277,6 +318,9 @@ class _Box {
   final int inside;
   final int? end;
 
+  /// One whose length can't be: what comes after it can't be found, though some player may find it.
+  static const senseless = _Box('', 0, 0);
+
   /// The box at [at], in one that ends at [within]; null where there is none.
   static Future<_Box?> at(_Pieces file, int at, int? within) async {
     if (within != null && at + 8 > within) return null;
@@ -285,11 +329,11 @@ class _Box {
     var length = _u32(b, 0), head = 8;
     if (length == 1) {
       // A long length, in the eight bytes after the name; none longer than any file is.
-      if (b.length < 16 || b[8] != 0 || b[9] != 0) return null;
+      if (b.length < 16 || b[8] != 0 || b[9] != 0) return senseless;
       length = _u32(b, 8) * 0x100000000 + _u32(b, 12);
       head = 16;
     }
-    if (length != 0 && length < head) return null;
+    if (length != 0 && length < head) return senseless;
     final end = length == 0 || (within != null && at + length > within) ? within : at + length;
     return _Box(String.fromCharCodes(b, 4, 8), at + head, end);
   }
