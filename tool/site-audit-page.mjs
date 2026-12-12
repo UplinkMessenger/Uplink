@@ -55,7 +55,7 @@ const STEPS = [
     'The release that carries the encryption, core and bridge fixes to your device. Update to get them; a conversation is protected by the new keys once both people have.',
     ['Live']],
   [DEPLOYED, 'live', 'The fixed web chat and Uplink Admin 0.1.1 are live',
-    'The chat you can put on a web page, and the dashboard for running a space, are built from the audited developer kit: what is posted through them is signed by its writer and checked.',
+    'The web chat is built from the audited developer kit, so what people post through it is signed. Uplink Admin is built from Uplink 0.13.62&rsquo;s own code, and signs its automod rules and approvals in the same new form the web chat checks.',
     ['Live']],
   ['After', 'next', 'Device approval, and the kit&rsquo;s packages',
     'A new sign-in by password will need a yes from a device you already use (extension 0.2.7). The developer kit&rsquo;s fixed packages are not published yet, and have no date.',
@@ -105,7 +105,7 @@ const PARTS = [
     ['An admin&rsquo;s permission worked in the owner&rsquo;s other spaces', 'Each permission names its space.'],
     ['A moderator&rsquo;s approval could be reused for other words', 'An approval covers the words themselves.'],
     ['Twelve smaller things', 'Length limits, links that can&rsquo;t hide where they go, an embed pinned to a fingerprinted file.'],
-    ['Where it is', 'The web chat and Uplink Admin on the site are built from the fixed kit. Its packages for developers are not published yet.'],
+    ['Where it is', 'The web chat on the site is built from the fixed kit. Its packages for developers are not published yet.'],
   ]],
   ['Monad contracts', 'For mainnet', '3 medium, 9 low. Testnet only; nothing of real value rides on it.', [
     ['A safety delay on new Stardust could be skipped', 'Fixed in the source: the bridge&rsquo;s signer and limits wait the same seven days. The testnet contracts in use are not replaced, so this reaches people with mainnet.'],
@@ -123,7 +123,7 @@ const PARTS = [
 const OPEN = [
   ['Your password guards your backup.', 'Your recovery words are inside it, by design. Use a long one.'],
   ['Spaces are not fully signed yet.', 'The app has to sign its own messages before the protection is complete.'],
-  ['The developer kit&rsquo;s fixed packages are not published yet.', 'The web chat and Uplink Admin on the site already use the fixed kit.'],
+  ['The developer kit&rsquo;s fixed packages are not published yet.', 'The web chat on the site already uses the fixed kit.'],
   ['Device approval is not switched on.', 'Until it is, a password alone still signs the browser extension in.'],
   ['Both people need the update', 'before the new per-direction keys protect a conversation.'],
   ['The testnet contracts stay as they are.', 'Their fixes are in the source and go live with the main network, after an outside audit.'],
