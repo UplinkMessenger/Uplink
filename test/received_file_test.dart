@@ -71,7 +71,7 @@ void main() {
 
   group('what runs when opened, by its ending', () {
     test('on Windows', () {
-      for (final e in ['exe', 'com', 'scr', 'pif', 'bat', 'cmd', 'msi', 'msix', 'appx', 'appinstaller', 'application', 'msixbundle', 'appxbundle', 'ws', 'wsc', 'sct', 'vbscript', 'searchconnector-ms', 'pyz', 'ps1xml', 'inf', 'msu', 'cab', 'theme', 'themepack', 'docm', 'xlsm', 'pptm', 'vbs', 'js', 'wsf', 'hta', 'ps1', 'lnk', 'url', 'scf', 'reg', 'cpl', 'msc', 'chm', 'settingcontent-ms', 'library-ms', 'search-ms', 'diagcab', 'rdp', 'wsb', 'xll', 'iso', 'vhd', 'jar', 'jnlp', 'py', 'pyw']) {
+      for (final e in ['exe', 'com', 'scr', 'pif', 'bat', 'cmd', 'msi', 'msix', 'appx', 'appinstaller', 'application', 'appcontent-ms', 'vsto', 'ppkg', 'printerexport', 'webpnp', 'xlsb', 'mad', 'maf', 'mag', 'mam', 'maq', 'mar', 'mas', 'mat', 'mau', 'mav', 'maw', 'msixbundle', 'appxbundle', 'ws', 'wsc', 'sct', 'vbscript', 'searchconnector-ms', 'pyz', 'ps1xml', 'inf', 'msu', 'cab', 'theme', 'themepack', 'docm', 'xlsm', 'pptm', 'vbs', 'js', 'wsf', 'hta', 'ps1', 'lnk', 'url', 'scf', 'reg', 'cpl', 'msc', 'chm', 'settingcontent-ms', 'library-ms', 'search-ms', 'diagcab', 'rdp', 'wsb', 'xll', 'iso', 'vhd', 'jar', 'jnlp', 'py', 'pyw']) {
         expect(programEnding('a.$e'), e, reason: e);
       }
     });
@@ -151,6 +151,56 @@ void main() {
       }
       expect(ran, isEmpty);
     });
+    test('a program by its first bytes is not, where its name doesn\'t say what it is', () async {
+      final mz = [...'MZ'.codeUnits, 0x90, 0, 3, 0, 0, 0, 4, 0], jar = [0x50, 0x4b, 3, 4, ...List.filled(26, 0), ...'META-INF/MANIFEST.MF'.codeUnits];
+      final programs = <String, List<int>>{
+        'notes': mz,
+        'notes.zzz': mz,
+        'tool': [0x7f, ...'ELF'.codeUnits, 2, 1],
+        'script': '#!/bin/sh\necho hi\n'.codeUnits,
+        'script2': [0xef, 0xbb, 0xbf, ...'#!/bin/sh\n'.codeUnits],
+        'menu': '# a comment\n\n[Desktop Entry]\nExec=x\n'.codeUnits,
+        'mac': [0xcf, 0xfa, 0xed, 0xfe, 7, 0],
+        'both': [0xca, 0xfe, 0xba, 0xbe, 0, 0],
+        'link': [0x4c, 0, 0, 0, 1, 0x14, 2, 0],
+        'package': '!<arch>\ndebian-binary'.codeUnits,
+        'archive': jar,
+      };
+      for (final MapEntry(key: name, value: bytes) in programs.entries) {
+        final path = (File('${dir.path}/$name')..writeAsBytesSync(bytes)).path;
+        expect(programInside(path), isTrue, reason: name);
+        expect(await FilePlatform.open(path, 'notes.txt'), isFalse, reason: name);
+      }
+      expect(ran, isEmpty);
+    });
+    test('and what isn\'t one is opened, whatever it is called', () async {
+      final others = <String, List<int>>{
+        'README': 'MZ, our notes: [Desktop Entry] is a kind of file'.codeUnits,
+        'empty': const [],
+        'short': 'M'.codeUnits,
+        'zipped': [0x50, 0x4b, 3, 4, ...List.filled(26, 0), ...'photos/1.jpg'.codeUnits],
+        // Its ending is known, and the system goes by that.
+        'countries.csv': 'MZ,Mozambique\u0000'.codeUnits,
+        'howto.txt': '#!/bin/sh is the first line of a script'.codeUnits,
+      };
+      for (final MapEntry(key: name, value: bytes) in others.entries) {
+        final path = (File('${dir.path}/$name')..writeAsBytesSync(bytes)).path;
+        expect(await FilePlatform.open(path, name), isTrue, reason: name);
+      }
+      expect(programInside('${dir.path}/gone'), isFalse);
+      expect(programInside(dir.path), isFalse);
+    });
+    test('on Windows, a path with a comma is given in quotes, since its explorer stops at one', () {
+      // With a space Dart quotes it itself.
+      expect(FilePlatform.opening(r'C:\a b,c.pdf', windows: true).$1, 'explorer');
+      final (opener, args) = FilePlatform.opening(r"C:\Jo,O'Neil/setup,x.pdf", windows: true);
+      expect(opener, 'powershell');
+      expect(args.last, r'''Start-Process explorer -ArgumentList '"C:\Jo,O''Neil\setup,x.pdf"' ''' .trim());
+      expect(FilePlatform.opening('C:\\a,\u2019;calc;\u2019.pdf', windows: true).$2.last, contains('\u2019\u2019;calc;\u2019\u2019'), reason: 'PowerShell ends words at a curly quote too');
+      final (show, shown) = FilePlatform.revealing(r'C:\Jo\setup,x.exe', windows: true).single;
+      expect(show, 'powershell');
+      expect(shown.last, r'''Start-Process explorer -ArgumentList '/select,"C:\Jo\setup,x.exe"' ''' .trim());
+    });
     test('each system\'s own opener, Windows\' with its own slashes', () {
       expect(_line(FilePlatform.opening('/a/b.pdf')), 'open /a/b.pdf');
       expect(_line(FilePlatform.opening('/a/b.pdf', linux: true)), 'xdg-open /a/b.pdf');
@@ -204,6 +254,21 @@ void main() {
     await tester.tap(find.text(Platform.isMacOS ? 'Show in Finder' : 'Show in folder'));
     await settle(tester);
     if (Platform.isMacOS) expect(_line(ran.single), 'open -R $path');
+  });
+
+  testWidgets('a program that doesn\'t say so by its name is said to be one, not opened', (tester) async {
+    final path = (File('${dir.path}/7')..writeAsStringSync('#!/bin/sh\n')).path;
+    await pumpScreen(tester, await loadSheet(tester), Center(child: InboxMediaView(network: _Net(path), media: InboxMedia(kind: 'file', fileId: 7, path: path, name: 'notes'), ink: const Color(0xFF111111))), AppState());
+    await tester.runAsync(() async {
+      await tester.tap(find.text('notes'));
+      for (var i = 0; i < 400 && marked.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    });
+    await settle(tester);
+    expect(ran, isEmpty);
+    expect(find.textContaining('This file is a program'), findsOneWidget);
   });
 
   testWidgets('a document pressed in a network\'s chat is opened', (tester) async {

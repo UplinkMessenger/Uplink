@@ -3326,5 +3326,7 @@
   "w0306e62c": "Kimse reddetmezse şu tarihte içeri alınır: {day}.",
   "w5a0c8be1": "Bu hesapta, bu cihazı onaylayacak oturum açmış bir cihaz yok. Cihazlarınızdan biri daha önce reddetmezse şifreniz şu tarihten sonra burada oturum açar: {day}. Ya da şimdi kurtarma sözcüklerinizle oturum açın.",
   "w63890d31": "Klasörde göster",
-  "w6917f15b": "{ending} dosyası bir program çalıştırabilir, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsan kendin aç."
+  "w6917f15b": "{ending} dosyası bir program çalıştırabilir, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsanız kendiniz açın.",
+  "w9726b942": "{name} bu cihazda sürekli duruyor. Uplink onu başlatmayı denemeye devam edecek.",
+  "w98e3699c": "Bu dosya bir program, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsanız kendiniz açın."
 }

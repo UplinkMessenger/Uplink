@@ -3326,5 +3326,7 @@
   "w0306e62c": "Jika tidak ada yang menolak, proses masuk ini diizinkan pada {day}.",
   "w5a0c8be1": "Tidak ada perangkat yang masuk ke akun ini untuk menyetujui perangkat ini. Sandi Anda akan masuk di sini setelah {day}, kecuali salah satu perangkat Anda menolak lebih dulu. Atau masuk sekarang dengan kata pemulihan Anda.",
   "w63890d31": "Tampilkan di folder",
-  "w6917f15b": "File {ending} dapat menjalankan program, jadi tidak dibuka dari sini. Buka sendiri hanya jika kamu memercayai pengirimnya."
+  "w6917f15b": "File {ending} dapat menjalankan program, jadi tidak dibuka dari sini. Buka sendiri hanya jika Anda memercayai pengirimnya.",
+  "w9726b942": "{name} terus berhenti di perangkat ini. Uplink akan terus mencoba memulainya.",
+  "w98e3699c": "File ini adalah program, jadi tidak dibuka dari sini. Buka sendiri hanya jika Anda memercayai pengirimnya."
 }

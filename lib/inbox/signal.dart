@@ -12,6 +12,7 @@ import '../desktop/store.dart';
 import '../sms.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
+import 'helper_watch.dart';
 import 'inbox.dart';
 import 'kept_writer.dart';
 
@@ -31,7 +32,7 @@ abstract class SignalLink {
 /// device, so this keeps what arrives from then on, in its own file ([_file]). Signal has no API for other apps; this
 /// is the way Signal Desktop and mautrix-signal go, and may need mending when Signal changes. Offered as Coming soon
 /// until it has been proven.
-class Signal extends InboxNetwork {
+class Signal extends InboxNetwork with HelperWatch {
   Signal({this.soon = false, this.link, this.folder});
 
   @override
@@ -90,6 +91,7 @@ class Signal extends InboxNetwork {
   Future<void> start(AppState app) async {
     _app = app;
     if (soon) return;
+    helperAsked();
     final link = await (this.link ?? _process)();
     if (link == null) {
       _state = InboxState.unavailable;
@@ -97,15 +99,70 @@ class Signal extends InboxNetwork {
       notifyListeners();
       return;
     }
-    _link = link;
     _read();
-    _sub = link.heard.listen(_heard);
+    _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
+    await _askWhere();
+  }
+
+  /// Hears [link], the helper now running, and knows when it ends.
+  void _listen(SignalLink link) {
+    helperUp();
+    _link = link;
+    _sub = link.heard.listen(_heard, onDone: () => _ended(link));
+  }
+
+  /// Asks the helper just started whether it is signed in, and to whom; [again] where it was started after an end.
+  Future<void> _askWhere({bool again = false}) async {
     try {
       final s = (await _ask('status') as Map?) ?? const {};
-      if (s['linked'] == true) _signedIn(s);
+      if (s['linked'] == true) {
+        _signedIn(s);
+      } else if (again) {
+        // Not signed in, though it may have been before it ended.
+        if (_state == InboxState.ready) _state = InboxState.signedOut;
+        if (_error == keepsStopping) _error = null;
+        notifyListeners();
+      }
     } catch (_) {}
+  }
+
+  /// The helper ended (a crash, or the system let it go): whatever waited on it fails, and it is started again
+  /// (lib/inbox/helper_watch.dart). What it was signed in to still shows meanwhile.
+  void _ended(SignalLink link) {
+    if (!identical(_link, link) || _disposed) return;
+    _link = null;
+    unawaited(_sub?.cancel());
+    _sub = null;
+    final waiting = [..._waiting.values];
+    _waiting.clear();
+    for (final w in waiting) {
+      if (!w.isCompleted) w.completeError(StateError('Signal isn\'t running'));
+    }
+    // A code on screen was that helper's: no longer any use.
+    if (_state == InboxState.signingIn) _state = InboxState.signedOut;
+    _qr = null;
+    _stopped();
+  }
+
+  /// Its next start is asked for, and said where it has ended a few times in a row.
+  void _stopped() {
+    helperEnded(_startAgain);
+    if (troubled) _error = HelperStore.instance.error('signal') ?? keepsStopping;
+    notifyListeners();
+  }
+
+  Future<void> _startAgain(bool Function() wanted) async {
+    if (_disposed || _link != null) return;
+    final link = await (this.link ?? _process)();
+    // Switched off meanwhile, or started by the person.
+    if (_disposed || _link != null || !wanted()) return unawaited(link?.close());
+    if (link == null) return _stopped();
+    _listen(link);
+    // Signed out of meanwhile.
+    if (_state == InboxState.unavailable) _state = InboxState.signedOut;
+    await _askWhere(again: true);
   }
 
   @override
@@ -146,6 +203,7 @@ class Signal extends InboxNetwork {
   /// Asks the helper for a QR code to link this device with ([qr]).
   Future<void> begin() async {
     if (_link == null) return;
+    signOutWaits = false;
     _error = null;
     _qr = null;
     _state = InboxState.signingIn;
@@ -161,6 +219,7 @@ class Signal extends InboxNetwork {
 
   /// The helper says this device is linked, and to whom: ready. The account is shown by its number, else its name.
   void _signedIn(Map s) {
+    if (signOutWaits) return unawaited(_signOutAgain());
     _account = (s['number'] as String?)?.ifEmpty((s['name'] as String?) ?? '') ?? s['name'] as String?;
     _aci = s['aci'] as String?;
     _qr = null;
@@ -170,10 +229,21 @@ class Signal extends InboxNetwork {
     unawaited(_who());
   }
 
-  @override
-  Future<void> signOut() async {
+  /// Tells a helper that came up signed in of a sign-out the one before it did not hear.
+  Future<void> _signOutAgain() async {
     try {
       await _ask('unlink');
+      signOutWaits = false;
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> signOut() async {
+    // Where the helper doesn't hear it (it ended, or is stuck), the next one is told ([_signOutAgain]).
+    signOutWaits = true;
+    try {
+      await _ask('unlink');
+      signOutWaits = false;
     } catch (_) {}
     _chats.clear();
     _messages.clear();
@@ -954,6 +1024,7 @@ class Signal extends InboxNetwork {
   @override
   void dispose() {
     _disposed = true;
+    helperDone();
     flush();
     _sub?.cancel();
     unawaited(_link?.close());
@@ -979,7 +1050,13 @@ class _ProcessLink implements SignalLink {
         final m = jsonDecode(line);
         if (m is Map) _in.add(m.cast<String, Object?>());
       } catch (_) {}
+    }, onDone: () {
+      // It says no more, so it has ended or is no use: those hearing it are told by the stream's own end.
+      p.kill();
+      unawaited(_in.close());
     });
+    // What was being written to it as it ended fails here, and is answered for by its end.
+    unawaited(p.stdin.done.then((_) {}, onError: (_) {}));
     // The helper's log (sidecar/signal: also signal.log beside its store): what matters goes to the Developer log, so
     // a send that stalls says where (Matt, 2026-11-16: "Sending signal messages get stuck on sending"). signalmeow logs
     // no message's words at this level, and the helper's own lines name an op, a chat and a time, never the text.

@@ -13,6 +13,7 @@ import '../sms.dart';
 import 'cookie_paste.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
+import 'helper_watch.dart';
 import 'inbox.dart';
 import 'signal.dart' show signalReactions;
 import 'workspaces.dart';
@@ -224,7 +225,7 @@ const slackService = HelperService(
 /// warning ([HelperService.warning]) is agreed to. The service lists the chats (`chat` events) and sends what is said
 /// from then on; older messages of a chat are asked for as it is opened and scrolled ([load]). What has come is kept
 /// here ([_file]), the newest [_mostKept] of a chat, so the list is there before the helper has connected.
-class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSwitch {
+class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorkspaces, WorkspaceSwitch {
   AccountHelper(this.service, {this.soon = false, this.link, this.folder}) {
     if (service.sharesPresence) onlineInUplink.addListener(_sayOnline);
   }
@@ -323,6 +324,7 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
   Future<void> _start(AppState app) async {
     _app = app;
     if (soon) return;
+    helperAsked();
     final link = await (this.link ?? _process)();
     if (link == null) {
       _state = InboxState.unavailable;
@@ -330,15 +332,67 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
       notifyListeners();
       return;
     }
-    _link = link;
     _read();
-    _sub = link.heard.listen(_heard);
+    _listen(link);
     _state = InboxState.signedOut;
     notifyListeners();
+    await _askWhere();
+  }
+
+  /// Hears [link], the helper now running, and knows when it ends.
+  void _listen(HelperLink link) {
+    helperUp();
+    _link = link;
+    _sub = link.heard.listen(_heard, onDone: () => _ended(link));
+  }
+
+  /// Asks the helper just started whether it is signed in, and to whom; [again] where it was started after an end.
+  Future<void> _askWhere({bool again = false}) async {
     try {
       final s = (await _ask('status') as Map?) ?? const {};
-      if (s['linked'] == true) _signedIn(s);
+      if (s['linked'] == true) {
+        _signedIn(s);
+      } else if (again) {
+        // Not signed in, though it may have been before it ended.
+        if (_state == InboxState.ready) _state = InboxState.signedOut;
+        if (_error == keepsStopping) _error = null;
+        notifyListeners();
+      }
     } catch (_) {}
+  }
+
+  /// The helper ended (a crash, or the system let it go): whatever waited on it fails, and it is started again
+  /// (lib/inbox/helper_watch.dart). What it was signed in to still shows meanwhile.
+  void _ended(HelperLink link) {
+    if (!identical(_link, link) || _disposed) return;
+    _link = null;
+    unawaited(_sub?.cancel());
+    _sub = null;
+    final waiting = [..._waiting.values];
+    _waiting.clear();
+    for (final w in waiting) {
+      if (!w.isCompleted) w.completeError(StateError('${service.name} isn\'t running'));
+    }
+    _stopped();
+  }
+
+  /// Its next start is asked for, and said where it has ended a few times in a row.
+  void _stopped() {
+    helperEnded(_startAgain);
+    if (troubled) _error = HelperStore.instance.error(service.helper) ?? keepsStopping;
+    notifyListeners();
+  }
+
+  Future<void> _startAgain(bool Function() wanted) async {
+    if (_disposed || _link != null) return;
+    final link = await (this.link ?? _process)();
+    // Switched off meanwhile, or started by the person.
+    if (_disposed || _link != null || !wanted()) return unawaited(link?.close());
+    if (link == null) return _stopped();
+    _listen(link);
+    // Signed out of meanwhile.
+    if (_state == InboxState.unavailable) _state = InboxState.signedOut;
+    await _askWhere(again: true);
   }
 
   @override
@@ -451,6 +505,7 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
       notifyListeners();
       return false;
     }
+    signOutWaits = false;
     _error = null;
     _busy = true;
     // Another workspace added beside those signed in (lib/inbox/workspaces.dart): they stay signed in meanwhile, and
@@ -488,6 +543,7 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
   /// The helper is signed in (its `status` answer, a `sign_in` answer or a `linked` event): takes whose account it is
   /// and asks for the chats.
   void _signedIn(Map s) {
+    if (signOutWaits) return unawaited(_signOutAgain());
     final handle = (s['handle'] as String?)?.trim() ?? '';
     final name = (s['name'] as String?)?.trim() ?? '';
     _account = handle.isNotEmpty ? '@$handle' : (name.isNotEmpty ? name : null);
@@ -523,15 +579,26 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
 
   /// [shared] false: this device is signed out of the Uplink account, not the person out of the service, so what the
   /// account keeps for its other devices stays.
+  /// Tells a helper that came up signed in of a sign-out the one before it did not hear.
+  Future<void> _signOutAgain() async {
+    try {
+      await _ask('unlink');
+      signOutWaits = false;
+    } catch (_) {}
+  }
+
   @override
   Future<void> signOut({bool shared = true}) async {
     if (shared) onUnshare?.call(service.id);
+    // Where the helper doesn't hear it (it ended, or is stuck), the next one is told ([_signOutAgain]).
+    signOutWaits = true;
     try {
       await _ask('unlink');
+      signOutWaits = false;
     } catch (_) {}
     _forget();
     await forgetHelperFiles(_dir);
-    _state = _link == null ? InboxState.unavailable : InboxState.signedOut;
+    _state = _link == null && !helperComing ? InboxState.unavailable : InboxState.signedOut;
     _error = null;
     _save();
     notifyListeners();
@@ -1953,6 +2020,7 @@ class AccountHelper extends InboxNetwork implements InboxWorkspaces, WorkspaceSw
   @override
   void dispose() {
     _disposed = true;
+    helperDone();
     onlineInUplink.removeListener(_sayOnline);
     flush();
     _sub?.cancel();
@@ -1973,7 +2041,13 @@ class _ProcessLink implements HelperLink {
         final m = jsonDecode(line);
         if (m is Map) _in.add(m.cast<String, Object?>());
       } catch (_) {}
+    }, onDone: () {
+      // It says no more, so it has ended or is no use: those hearing it are told by the stream's own end.
+      p.kill();
+      unawaited(_in.close());
     });
+    // What was being written to it as it ended fails here, and is answered for by its end.
+    unawaited(p.stdin.done.then((_) {}, onError: (_) {}));
     // The helper's log (also beside its session): warnings and its own lines about requests go to the Developer log.
     // A helper's own lines name an op and a request number, never a message's words.
     p.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {

@@ -3326,5 +3326,7 @@
   "w0306e62c": "Si personne ne refuse, elle sera acceptée le {day}.",
   "w5a0c8be1": "Aucun appareil n'est connecté à ce compte pour approuver celui-ci. Votre mot de passe permettra de se connecter ici après le {day}, sauf si l'un de vos appareils refuse avant. Ou connectez-vous maintenant avec vos mots de récupération.",
   "w63890d31": "Afficher dans le dossier",
-  "w6917f15b": "Un fichier {ending} peut lancer un programme, il n'est donc pas ouvert d'ici. Ouvrez-le vous-même seulement si vous faites confiance à la personne qui l'a envoyé."
+  "w6917f15b": "Un fichier {ending} peut lancer un programme, il n'est donc pas ouvert d'ici. Ouvrez-le vous-même seulement si vous faites confiance à la personne qui l'a envoyé.",
+  "w9726b942": "{name} s'arrête sans cesse sur cet appareil. Uplink continuera d'essayer de le démarrer.",
+  "w98e3699c": "Ce fichier est un programme, il n'est donc pas ouvert d'ici. Ouvrez-le vous-même seulement si vous faites confiance à la personne qui l'a envoyé."
 }

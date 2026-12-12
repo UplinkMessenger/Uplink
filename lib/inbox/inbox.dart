@@ -862,6 +862,9 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Its helper is not on this computer yet and would be fetched first: switching it on downloads it.
   bool get wanting => helperName != null && state == InboxState.unavailable && HelperStore.instance.wanting(helperName!);
 
+  /// Its helper keeps ending on this device (lib/inbox/helper_watch.dart): [error] says so, signed in or not.
+  bool get troubled => false;
+
   /// The part of its helper in hand while it is being fetched, 0 to 1; null where nothing is.
   double? get fetching => helperName == null ? null : HelperStore.instance.progress(helperName!);
 
