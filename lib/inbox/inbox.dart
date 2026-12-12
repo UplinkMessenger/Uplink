@@ -10,6 +10,7 @@ import 'account_helper.dart';
 import 'bluesky.dart';
 import 'google_chat.dart';
 import 'helper_store.dart';
+import 'helper_watch.dart';
 import 'mastodon.dart';
 import 'merged_chats.dart';
 import 'matrix.dart';
@@ -1148,7 +1149,14 @@ class Inbox {
 
   /// Switches a plugin network off: signed out where it was signed in, and not started again until switched on.
   Future<void> disable(InboxNetwork n) async {
-    if (n.state == InboxState.ready || n.state == InboxState.signingIn) await n.signOut();
+    final store = n.listStore;
+    if (n.state == InboxState.ready || n.state == InboxState.signingIn) {
+      await n.signOut();
+    } else if (n is HelperWatch && store != null && await n.keptHere(store)) {
+      // One whose helper wouldn't start shows as signed out, and what it was signed in with is still here. Only this
+      // device's: the account's other devices keep theirs.
+      await (n is AccountHelper ? n.signOut(shared: false) : n.signOut());
+    }
     n.listStore?.set('inbox_on_${n.id}', 'off');
     n.listStore?.set(offByHandKey(n.id), 'hand');
     // What a computer fetched for it goes too: switched on again, it is fetched again.

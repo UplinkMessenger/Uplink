@@ -348,6 +348,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// Asks the helper just started whether it is signed in, and to whom; [again] where it was started after an end.
   Future<void> _askWhere({bool again = false}) async {
+    // Signed out of while no helper was there to hear it: told first.
+    if (signOutWaits && !await _signOutAgain()) return;
     try {
       final s = (await _ask('status') as Map?) ?? const {};
       if (s['linked'] == true) {
@@ -505,7 +507,6 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       notifyListeners();
       return false;
     }
-    signOutWaits = false;
     _error = null;
     _busy = true;
     // Another workspace added beside those signed in (lib/inbox/workspaces.dart): they stay signed in meanwhile, and
@@ -513,6 +514,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final adding = service.workspaces && _state == InboxState.ready;
     if (!adding) _state = InboxState.signingIn;
     notifyListeners();
+    if (!await _signOutAgain()) {
+      _busy = false;
+      _error = stillSignedIn;
+      _state = InboxState.signedOut;
+      notifyListeners();
+      return false;
+    }
     try {
       final s = (await _ask('sign_in', {'cookies': cookies, if (service.passcode) 'passcode': code}) as Map?) ?? const {};
       if (adding) {
@@ -543,7 +551,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// The helper is signed in (its `status` answer, a `sign_in` answer or a `linked` event): takes whose account it is
   /// and asks for the chats.
   void _signedIn(Map s) {
-    if (signOutWaits) return unawaited(_signOutAgain());
+    if (signOutWaits) {
+      unawaited(_signOutAgain());
+      return;
+    }
     final handle = (s['handle'] as String?)?.trim() ?? '';
     final name = (s['name'] as String?)?.trim() ?? '';
     _account = handle.isNotEmpty ? '@$handle' : (name.isNotEmpty ? name : null);
@@ -580,28 +591,25 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// [shared] false: this device is signed out of the Uplink account, not the person out of the service, so what the
   /// account keeps for its other devices stays.
   /// Tells a helper that came up signed in of a sign-out the one before it did not hear.
-  Future<void> _signOutAgain() async {
-    try {
-      await _ask('unlink');
-      signOutWaits = false;
-    } catch (_) {}
-  }
+  Future<bool> _signOutAgain() => sayOut(() => _ask('unlink'), _letGo);
 
   @override
   Future<void> signOut({bool shared = true}) async {
     if (shared) onUnshare?.call(service.id);
     // Where the helper doesn't hear it (it ended, or is stuck), the next one is told ([_signOutAgain]).
     signOutWaits = true;
-    try {
-      await _ask('unlink');
-      signOutWaits = false;
-    } catch (_) {}
-    _forget();
-    await forgetHelperFiles(_dir);
+    if (!await _signOutAgain()) await _letGo();
     _state = _link == null && !helperComing ? InboxState.unavailable : InboxState.signedOut;
     _error = null;
     _save();
     notifyListeners();
+  }
+
+  /// Lets go of what is kept of the account here, and the files brought down for it.
+  Future<void> _letGo() async {
+    _forget();
+    _save();
+    await forgetHelperFiles(_dir);
   }
 
   /// Drops everything held of the account in memory, on signing out.
@@ -631,6 +639,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       final w = _waiting.remove(id.toInt());
       if (w == null) return;
       m['ok'] == true ? w.complete(m['result']) : w.completeError(StateError('${m['error'] ?? '${service.name} did not answer'}'));
+      return;
+    }
+    // Signed out of, and this helper not told yet: nothing it says of the account is taken.
+    if (signOutWaits) {
+      if (m['ev'] == 'linked') unawaited(_signOutAgain());
       return;
     }
     switch (m['ev']) {

@@ -85,16 +85,20 @@ String? programEndingOf(String path, [String? name]) {
   }
 }
 
-/// Whether the file at [path] is a program by its first bytes, where its name doesn't say what it is: no ending, or one
-/// nothing here knows ([FileKind]). Linux goes by the contents then, so a Windows program named "notes" would be given
-/// to Wine. Not asked of one whose ending is known: the system goes by that.
+/// Endings [FileKind] knows and Linux's own list (shared-mime-info) doesn't: there the contents say what they are.
+const _unknownToLinux = {'conf', 'cfg', 'ini', 'vue', 'svelte', 'kts'};
+
+/// Whether the file at [path] is a program by its first bytes, whatever its name says. Linux goes by the contents where
+/// it doesn't know the ending, so a Windows program named "notes" would be given to Wine. One whose ending is known, by
+/// which the system goes, is asked only for what no file of words or pictures begins with ([startsAsProgram]).
 bool programInside(String path) {
   try {
     final real = File(path).resolveSymbolicLinksSync();
-    if (FileKind.of(real.split(RegExp(r'[/\\]')).last) != FileKind.other) return false;
+    final name = real.split(RegExp(r'[/\\]')).last;
+    final known = FileKind.of(name) != FileKind.other && !_unknownToLinux.contains(FileKind.endingOf(name));
     final file = File(real).openSync();
     try {
-      return startsAsProgram(file.readSync(4096));
+      return startsAsProgram(file.readSync(4096), known: known);
     } finally {
       file.closeSync();
     }
@@ -103,8 +107,9 @@ bool programInside(String path) {
   }
 }
 
-/// Whether a file beginning with [head] is a program, a script, a package to install, or a link that starts one.
-bool startsAsProgram(List<int> head) {
+/// Whether a file beginning with [head] is a program, a script, a package to install, or a link that starts one. [known]:
+/// its ending says it is something else, so words alone (a list that begins "MZ,", a page about `#!`) don't make it one.
+bool startsAsProgram(List<int> head, {bool known = false}) {
   bool at(int from, List<int> these) {
     if (head.length < from + these.length) return false;
     for (var i = 0; i < these.length; i++) {
@@ -113,16 +118,19 @@ bool startsAsProgram(List<int> head) {
     return true;
   }
 
-  // Windows' (and DOS's): "MZ", and a header after it, which words never are.
-  if (at(0, 'MZ'.codeUnits) && head.take(64).contains(0)) return true;
-  // Linux's (an AppImage too), and a script's first line, with or without a mark of its encoding before it.
-  if (at(0, const [0x7f, 0x45, 0x4c, 0x46]) || at(0, '#!'.codeUnits) || at(0, const [0xef, 0xbb, 0xbf, 0x23, 0x21])) return true;
+  // Windows' (and DOS's): "MZ", which is all Linux looks at; where the ending is known, with a header after it.
+  if (at(0, 'MZ'.codeUnits) && (!known || head.take(64).contains(0))) return true;
+  // Linux's (an AppImage too).
+  if (at(0, const [0x7f, 0x45, 0x4c, 0x46])) return true;
   // A Mac's, for one processor or several; the last is Java's class too.
   for (final mach in const [[0xfe, 0xed, 0xfa, 0xce], [0xfe, 0xed, 0xfa, 0xcf], [0xce, 0xfa, 0xed, 0xfe], [0xcf, 0xfa, 0xed, 0xfe], [0xca, 0xfe, 0xba, 0xbe]]) {
     if (at(0, mach)) return true;
   }
   // Windows' shortcut; Debian's and Red Hat's packages.
   if (at(0, const [0x4c, 0, 0, 0, 0x01, 0x14, 0x02, 0]) || at(0, '!<arch>\ndebian'.codeUnits) || at(0, const [0xed, 0xab, 0xee, 0xdb])) return true;
+  if (known) return false;
+  // A script's first line, with or without a mark of its encoding before it.
+  if (at(0, '#!'.codeUnits) || at(0, const [0xef, 0xbb, 0xbf, 0x23, 0x21])) return true;
   // Java's archive: a zip whose first file is its own.
   if (at(0, const [0x50, 0x4b, 0x03, 0x04]) && at(30, 'META-INF/'.codeUnits)) return true;
   // Linux's shortcut, and Flatpak's, which may have lines before them.

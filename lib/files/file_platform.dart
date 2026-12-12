@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../desktop/platform.dart' show MacPlatform;
+import '../desktop/windows_programs.dart';
 import 'browser_files.dart';
 import '../sms.dart';
 import '../l10n/words.dart';
@@ -155,7 +156,7 @@ class FilePlatform {
   static bool runsCode(String name) => programEnding(name) != null;
 
   /// Opens the file at [path] in whichever app reads its kind, and says whether it was handed over: never one that runs
-  /// something, by the name it is shown under, by its real one ([programEndingOf]) or, where neither says what it is, by
+  /// something, by the name it is shown under, by its real one ([programEndingOf]) or by
   /// its first bytes ([programInside]), nor anything that is no file of
   /// this device's (a folder, an address).
   static Future<bool> open(String path, String name) async {
@@ -183,9 +184,9 @@ class FilePlatform {
   /// on what it is told as it is. No path on Windows has a `"` in it; a `'`, and the curly ones PowerShell reads as one,
   /// are doubled.
   static (String, List<String>) _explorer(String path, {bool select = false}) {
-    if (!path.contains(',') || path.contains(' ')) return ('explorer', [if (select) '/select,', path]);
+    if (!path.contains(',') || path.contains(' ')) return (windowsProgram('explorer.exe'), [if (select) '/select,', path]);
     final said = path.replaceAllMapped(RegExp("['\u2018\u2019\u201a\u201b]"), (m) => '${m[0]}${m[0]}');
-    return ('powershell', ['-NoProfile', '-NonInteractive', '-Command', "Start-Process explorer -ArgumentList '${select ? '/select,' : ''}\"$said\"'"]);
+    return (windowsPowerShell, ['-NoProfile', '-NonInteractive', '-Command', "Start-Process '${windowsProgram('explorer.exe')}' -ArgumentList '${select ? '/select,' : ''}\"$said\"'"]);
   }
 
   /// Starts a program of the system's and waits for it. Replaced in a test.

@@ -122,19 +122,19 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   /// Asks the helper just started whether it is signed in, and to whom; [again] where it was started after an end.
   Future<void> _askWhere({bool again = false}) async {
+    // Signed out of while no helper was there to hear it: told first.
+    if (signOutWaits && !await _signOutAgain()) return;
     try {
       final s = (await _ask('status') as Map?) ?? const {};
       if (s['logged_in'] == true) {
         _signedIn(s);
-      } else if (s['resuming'] == true && !signOutWaits) {
+      } else if (s['resuming'] == true) {
         // Signed in before; the helper waits for the network to start. What was kept shows meanwhile.
         _me = s['user_id'] as String?;
         _account = _me;
         _state = InboxState.ready;
         _error = null;
         notifyListeners();
-      } else if (s['resuming'] == true) {
-        unawaited(_signOutAgain());
       } else if (again) {
         // Not signed in, though it may have been before it ended.
         if (_state == InboxState.ready) _state = InboxState.signedOut;
@@ -217,7 +217,10 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   /// The helper says who is signed in: ready, and the rooms asked for.
   void _signedIn(Map s) {
-    if (signOutWaits) return unawaited(_signOutAgain());
+    if (signOutWaits) {
+      unawaited(_signOutAgain());
+      return;
+    }
     _me = s['user_id'] as String?;
     final shown = '${s['name'] ?? ''}'.trim();
     _account = shown.isEmpty ? _me : '$shown ($_me)';
@@ -278,10 +281,15 @@ class Matrix extends InboxNetwork with HelperWatch {
   /// matrix.org. Servers on Matrix Authentication Service (matrix.org among them) may take only the browser.
   Future<void> signInWithPassword(String homeserver, String user, String password, {bool plain = false}) async {
     if (_link == null || _asksFirst(homeserver, plain)) return;
-    signOutWaits = false;
     _error = null;
     _state = InboxState.signingIn;
     notifyListeners();
+    if (!await _signOutAgain()) {
+      _error = stillSignedIn;
+      _state = InboxState.signedOut;
+      notifyListeners();
+      return;
+    }
     try {
       final s = await _ask('login_password', {'homeserver': homeserver.trim(), 'user': user.trim(), 'password': password, if (plain) 'insecure': true}) as Map?;
       _signedIn(s ?? const {});
@@ -300,11 +308,16 @@ class Matrix extends InboxNetwork with HelperWatch {
   /// program that found the port could otherwise hand over a token of its own, and sign this device in to its account.
   Future<void> signInWithBrowser(String homeserver, {required Future<bool> Function(String url) open, bool plain = false}) async {
     if (_link == null || _asksFirst(homeserver, plain)) return;
-    signOutWaits = false;
     await cancelBrowser();
     _error = null;
     _state = InboxState.signingIn;
     notifyListeners();
+    if (!await _signOutAgain()) {
+      _error = stillSignedIn;
+      _state = InboxState.signedOut;
+      notifyListeners();
+      return;
+    }
     final HttpServer server;
     try {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -372,33 +385,30 @@ class Matrix extends InboxNetwork with HelperWatch {
   }
 
   /// Tells a helper that came up signed in of a sign-out the one before it did not hear.
-  Future<void> _signOutAgain() async {
-    try {
-      await _ask('logout');
-      signOutWaits = false;
-    } catch (_) {}
-  }
+  Future<bool> _signOutAgain() => sayOut(() => _ask('logout'), _letGo);
 
   @override
   Future<void> signOut() async {
     await cancelBrowser();
     // Where the helper doesn't hear it (it ended, or is stuck), the next one is told ([_signOutAgain]).
     signOutWaits = true;
-    try {
-      await _ask('logout');
-      signOutWaits = false;
-    } catch (_) {}
-    _rooms.clear();
-    _messages.clear();
-    _end.clear();
-    _files.clear();
-    await forgetHelperFiles(_dir);
+    if (!await _signOutAgain()) await _letGo();
     _account = null;
     _me = null;
     _verified = false;
     _state = _link == null && !helperComing ? InboxState.unavailable : InboxState.signedOut;
     _save();
     notifyListeners();
+  }
+
+  /// Lets go of what is kept of the account here, and the files brought down for it.
+  Future<void> _letGo() async {
+    _rooms.clear();
+    _messages.clear();
+    _end.clear();
+    _files.clear();
+    _save();
+    await forgetHelperFiles(_dir);
   }
 
   // --- what the helper says ---------------------------------------------------------------------------------------
@@ -410,6 +420,10 @@ class Matrix extends InboxNetwork with HelperWatch {
       final w = _waiting.remove(id.toInt());
       if (w == null) return;
       m['ok'] == true ? w.complete(m['result']) : w.completeError(StateError('${m['error'] ?? 'Matrix did not answer'}'));
+      return;
+    }
+    // Signed out of, and this helper not told yet: nothing it says of the account is taken.
+    if (signOutWaits) {
       return;
     }
     switch (m['ev']) {

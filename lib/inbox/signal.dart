@@ -115,6 +115,8 @@ class Signal extends InboxNetwork with HelperWatch {
 
   /// Asks the helper just started whether it is signed in, and to whom; [again] where it was started after an end.
   Future<void> _askWhere({bool again = false}) async {
+    // Signed out of while no helper was there to hear it: told first.
+    if (signOutWaits && !await _signOutAgain()) return;
     try {
       final s = (await _ask('status') as Map?) ?? const {};
       if (s['linked'] == true) {
@@ -203,11 +205,16 @@ class Signal extends InboxNetwork with HelperWatch {
   /// Asks the helper for a QR code to link this device with ([qr]).
   Future<void> begin() async {
     if (_link == null) return;
-    signOutWaits = false;
     _error = null;
     _qr = null;
     _state = InboxState.signingIn;
     notifyListeners();
+    if (!await _signOutAgain()) {
+      _error = stillSignedIn;
+      _state = InboxState.signedOut;
+      notifyListeners();
+      return;
+    }
     try {
       await _ask('link', {'name': 'Uplink'});
     } catch (e) {
@@ -219,7 +226,10 @@ class Signal extends InboxNetwork with HelperWatch {
 
   /// The helper says this device is linked, and to whom: ready. The account is shown by its number, else its name.
   void _signedIn(Map s) {
-    if (signOutWaits) return unawaited(_signOutAgain());
+    if (signOutWaits) {
+      unawaited(_signOutAgain());
+      return;
+    }
     _account = (s['number'] as String?)?.ifEmpty((s['name'] as String?) ?? '') ?? s['name'] as String?;
     _aci = s['aci'] as String?;
     _qr = null;
@@ -230,31 +240,28 @@ class Signal extends InboxNetwork with HelperWatch {
   }
 
   /// Tells a helper that came up signed in of a sign-out the one before it did not hear.
-  Future<void> _signOutAgain() async {
-    try {
-      await _ask('unlink');
-      signOutWaits = false;
-    } catch (_) {}
-  }
+  Future<bool> _signOutAgain() => sayOut(() => _ask('unlink'), _letGo);
 
   @override
   Future<void> signOut() async {
     // Where the helper doesn't hear it (it ended, or is stuck), the next one is told ([_signOutAgain]).
     signOutWaits = true;
-    try {
-      await _ask('unlink');
-      signOutWaits = false;
-    } catch (_) {}
+    if (!await _signOutAgain()) await _letGo();
+    _account = null;
+    _state = InboxState.signedOut;
+    _save();
+    notifyListeners();
+  }
+
+  /// Lets go of what is kept of the account here, and the files brought down for it.
+  Future<void> _letGo() async {
     _chats.clear();
     _messages.clear();
     _contacts.clear();
     _files.clear();
     _pointers.clear();
-    await forgetHelperFiles(_dir);
-    _account = null;
-    _state = InboxState.signedOut;
     _save();
-    notifyListeners();
+    await forgetHelperFiles(_dir);
   }
 
   /// When names and groups were last asked for.
@@ -404,6 +411,11 @@ class Signal extends InboxNetwork with HelperWatch {
       final w = _waiting.remove(id.toInt());
       if (w == null) return;
       m['ok'] == true ? w.complete(m['result']) : w.completeError(StateError('${m['error'] ?? 'Signal did not answer'}'));
+      return;
+    }
+    // Signed out of, and this helper not told yet: nothing it says of the account is taken.
+    if (signOutWaits) {
+      if (m['ev'] == 'linked') unawaited(_signOutAgain());
       return;
     }
     switch (m['ev']) {

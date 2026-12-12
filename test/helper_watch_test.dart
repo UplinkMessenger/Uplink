@@ -25,13 +25,24 @@ class _Helper implements HelperLink, SignalLink, WhatsAppLink, MatrixLink {
 
   void end() => unawaited(_out.close());
 
+  final _unheard = <Map<String, Object?>>[];
+
+  /// Says [e] of its own accord.
+  void event(Map<String, Object?> e) => _out.add(e);
+
+  /// A deaf one hears again, and answers what it was asked.
+  void hears() {
+    deaf = false;
+    [..._unheard].forEach(say);
+  }
+
   @override
   Stream<Map<String, Object?>> get heard => _out.stream;
   @override
   void say(Map<String, Object?> line) {
     final op = '${line['op']}';
     asked.add(op);
-    if (deaf) return;
+    if (deaf) return _unheard.add(line);
     if (op == 'unlink' || op == 'logout') session.clear();
     final on = session.isNotEmpty;
     final r = op == 'status' ? {'linked': on, 'logged_in': on, 'number': '+15550100', 'name': 'Matt', 'handle': 'matt', 'user_id': '@matt:x'} : null;
@@ -51,6 +62,12 @@ Future<void> _until(bool Function() done, {String? reason}) async {
   expect(done(), isTrue, reason: reason);
 }
 
+/// What each network's helper says of a message that came.
+List<Map<String, Object?>> _said(String network) => [
+      if (network == 'Matrix') {'ev': 'room', 'id': '!a:x', 'name': 'Jo Park', 'direct': true, 'ts': 1763200200000, 'unread': 1},
+      {'ev': 'message', 'chat': 'jo', 'room': '!a:x', 'group': false, 'id': 'M1', 'from': 'jo', 'name': 'Jo Park', 'mine': false, 'ts': 1763200200000, 'text': 'hello', 'kind': 'm.text', 'media': const []},
+    ];
+
 /// A helper that ends is started again (lib/inbox/helper_watch.dart; the second audit of the bridges, 2026-12-12).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -58,10 +75,13 @@ void main() {
   late List<_Helper> made;
   late Set<String> session;
   late List<int> waited;
+  // Whether the next one made is deaf.
+  late bool born;
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
     dir = Directory.systemTemp.createTempSync('helper_watch');
     made = [];
+    born = false;
     session = {'in'};
     waited = [];
     HelperWatch.wait = (ends) {
@@ -75,7 +95,7 @@ void main() {
   });
 
   Future<_Helper> start() async {
-    final h = _Helper(session);
+    final h = _Helper(session)..deaf = born;
     made.add(h);
     return h;
   }
@@ -86,7 +106,14 @@ void main() {
     'WhatsApp': () => WhatsApp(link: start, folder: dir.path),
     'Matrix': () => Matrix(link: start, folder: dir.path),
   };
+  InboxNetwork restarted(String name, Future<_Helper?> Function() start) => switch (name) {
+        'Discord' => AccountHelper(discordService, link: start, folder: dir.path),
+        'Signal' => Signal(link: start, folder: dir.path),
+        'WhatsApp' => WhatsApp(link: start, folder: dir.path),
+        _ => Matrix(link: start, folder: dir.path),
+      };
   for (final MapEntry(key: name, value: make) in networks.entries) {
+    InboxNetwork again(Future<_Helper?> Function() start) => restarted(name, start);
     group(name, () {
       test('a helper that ends is started again, the network signed in all the while; after a few it is said', () async {
         final n = make();
@@ -147,6 +174,67 @@ void main() {
         session.add('in');
         made.last.end();
         await _until(() => n.state == InboxState.ready);
+      });
+
+      /// One the network was signed out of while no helper was there, and whose next helper doesn't answer yet.
+      Future<(InboxNetwork, AppState)> unheard() async {
+        final n = make();
+        addTearDown(n.dispose);
+        final app = AppState()..set('inbox_on_${n.id}', 'on');
+        await n.start(app);
+        made.last.end();
+        await n.signOut();
+        born = true;
+        await _until(() => made.length == 2);
+        await _until(() => made.last.asked.isNotEmpty);
+        return (n, app);
+      }
+
+      test('until the next helper has taken the sign-out, nothing it says of the account is taken', () async {
+        final (n, app) = await unheard();
+        expect(made.last.asked.single, anyOf('unlink', 'logout'), reason: 'told before it is asked anything');
+        for (final e in _said(name)) {
+          made.last.event(e);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(n.chats, isEmpty);
+        expect(n.state, InboxState.signedOut);
+        made.last.hears();
+        await _until(() => app.choice('inbox_signout_${n.id}', '') == '');
+        expect(n.chats, isEmpty);
+        expect(session, isEmpty);
+        // The same words, once it was told, are taken: what was held back above was held back by the sign-out.
+        for (final e in _said(name)) {
+          made.last.event(e);
+        }
+        await _until(() => n.chats.isNotEmpty);
+      });
+
+      test('switched off while its helper won\'t start, it is not signed in when switched on again', () async {
+        final n = make();
+        final app = AppState()..set('inbox_on_${n.id}', 'on');
+        await n.start(app);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        for (final e in _said(name)) {
+          made.last.event(e);
+        }
+        await _until(() => n.chats.isNotEmpty);
+        n.dispose();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        // Uplink started again, with a helper that doesn't start.
+        var broken = true;
+        final later = again(() async => broken ? null : await start());
+        addTearDown(later.dispose);
+        later.listStore = app;
+        await later.start(app);
+        await Inbox.instance.disable(later);
+        broken = false;
+        final seen = <InboxState>{};
+        later.addListener(() => seen.add(later.state));
+        await Inbox.instance.enable(later);
+        await _until(() => session.isEmpty);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(seen, isNot(contains(InboxState.ready)));
       });
 
       test('let go of, nothing is started', () async {

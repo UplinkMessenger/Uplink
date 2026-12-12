@@ -83,9 +83,34 @@ mixin HelperWatch on InboxNetwork {
   // --- a sign-out the helper did not hear ----------------------------------------------------------------------------
 
   /// Signed out of while the helper was not there to hear it: its session is still on this device, and the next start
-  /// would sign in with it again. Kept until a helper has taken the sign-out, or the person signs in.
+  /// would sign in with it again. Kept until a helper has taken the sign-out, which a new
+  /// sign-in waits for; until then nothing a helper says of the account is taken.
   bool get signOutWaits => app?.choice('inbox_signout_$id', '') == 'waits';
   set signOutWaits(bool yes) {
     if (yes != signOutWaits) app?.set('inbox_signout_$id', yes ? 'waits' : '');
   }
+
+  Future<bool>? _telling;
+
+  /// Tells the helper of the sign-out that waits ([tell]), and lets go of what was kept once more ([letGo]: the helper
+  /// may have said something of the account before it was told); whether it was told. Nothing where none waits. Said once
+  /// at a time, so that none said late ends a sign-in made since.
+  Future<bool> sayOut(Future<void> Function() tell, Future<void> Function() letGo) {
+    if (!signOutWaits) return Future.value(true);
+    return _telling ??= _sayOut(tell, letGo).whenComplete(() => _telling = null);
+  }
+
+  Future<bool> _sayOut(Future<void> Function() tell, Future<void> Function() letGo) async {
+    try {
+      await tell();
+      await letGo();
+      signOutWaits = false;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Said of a sign-in not begun, the helper still having the session signed out of.
+  String get stillSignedIn => 'That took too long. Try again.'.t;
 }
