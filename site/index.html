@@ -217,6 +217,67 @@
   </div>
 </div>
 
+<!-- A call to try, in the page (Matt, 2026-12-12: "Start a Call" that makes a temporary voice space, a code or link to
+     share, and "join a call" "on the same part of the website"). site/call.js runs it; one part shows at a time. -->
+<div class="pv-tone" style="--ac:74,222,128"><section id="call" class="cl" aria-labelledby="call-h" data-state="start">
+  <div class="u-wrap cl-in">
+    <div class="cl-copy">
+      <span class="u-kicker">Try a call</span>
+      <h2 class="u-h2" id="call-h">Talk to a friend, <em>right here.</em></h2>
+      <p class="u-sub">Start a call, send your friend the code, and talk in your browsers. Nobody needs an account or a download.</p>
+      <ul class="cl-facts">
+        <li><svg class="u-i"><use href="#i-lock"/></svg>Sealed between the people in it</li>
+        <li><svg class="u-i"><use href="#i-shield"/></svg>Nobody in it sees your internet address</li>
+        <li><svg class="u-i"><use href="#i-user"/></svg>Up to six people</li>
+      </ul>
+    </div>
+    <div class="u-sticker cl-card">
+      <div class="cl-invite" data-for="invited" hidden>
+        <h3 class="u-h3">You’re invited to a call</h3>
+        <p><span class="cl-code" id="call-invite"></span></p>
+        <p id="call-here" role="status"></p>
+      </div>
+      <label class="cl-field" data-for="start invited"><span>Your name</span><input id="call-name" type="text" maxlength="24" placeholder="Guest" autocomplete="nickname"></label>
+      <div class="cl-ways" data-for="start">
+        <button class="u-btn u-btn--solid" id="call-start" type="button"><span><svg class="u-i"><use href="#i-mic"/></svg>Start a call</span></button>
+        <p class="cl-or"><span>or join one</span></p>
+        <form class="cl-join" id="call-join" autocomplete="off">
+          <input id="call-code" type="text" placeholder="Code or link" aria-label="The call's code or link" autocapitalize="characters" spellcheck="false" autocomplete="off">
+          <button class="u-btn u-btn--line" type="submit"><span>Join</span></button>
+        </form>
+      </div>
+      <div class="cl-acts" data-for="invited" hidden>
+        <button class="u-btn u-btn--solid" id="call-enter" type="button"><span><svg class="u-i"><use href="#i-mic"/></svg>Join the call</span></button>
+        <button class="u-btn u-btn--line" id="call-not" type="button"><span>Not now</span></button>
+      </div>
+      <div class="cl-live" data-for="call" hidden>
+        <div class="cl-top"><span class="u-tag"><b>In a call</b><span id="call-count"></span></span></div>
+        <div class="cl-share">
+          <span class="cl-code" id="call-said"></span>
+          <button type="button" id="call-copy-code"><em>Copy code</em></button>
+          <button type="button" id="call-copy-link"><em>Copy link</em></button>
+          <button type="button" id="call-share" hidden><em>Share</em></button>
+        </div>
+        <ul class="cl-people" id="call-people" aria-label="In the call"></ul>
+        <p class="cl-alone" id="call-alone">Just you so far. Send the code or the link to a friend.</p>
+        <div class="cl-acts">
+          <button class="u-btn u-btn--line" id="call-mute" type="button" aria-pressed="false"><span></span></button>
+          <button class="u-btn cl-leave" id="call-leave" type="button"><span>Leave</span></button>
+        </div>
+      </div>
+      <div class="cl-done" data-for="over" hidden>
+        <h3 class="u-h3" id="call-over"></h3>
+        <p id="call-why"></p>
+        <div class="cl-acts">
+          <button class="u-btn u-btn--solid" id="call-again" type="button"><span>Join again</span></button>
+          <button class="u-btn u-btn--line" id="call-back" type="button"><span>Another call</span></button>
+        </div>
+      </div>
+      <p class="cl-note" id="call-note" role="status" hidden></p>
+    </div>
+  </div>
+</section></div>
+
 <!-- The newsletter, a small card just below the hero (site/news.js sends it to EmailOctopus). Matt, 2026-11-30:
      "add a spot on the website to allow users to sign up for our newsletter through email octopus"; moved up from the
      foot of the page 2026-12-11: "Make the newsletter signup smaller and move it to a card right under the header
@@ -715,6 +776,7 @@
 <script src="/sdk/uplink-chat.js" defer></script>
 <script src="/hero-automod.js" defer></script>
 <script src="/hero-chat.js" defer></script>
+<script type="module" src="/call.js"></script>
 <script type="module">
   // The page's 3D pictures after the hero (site/calls3d.js, which brings three.js with it: the calls section's and
   // the computer section's, and the community section's phone) are fetched as the first of their stages comes near, or at once where the page's

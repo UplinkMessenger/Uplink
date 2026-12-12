@@ -6,7 +6,7 @@ import PLACES from './places.json';
 
 const RULES = { ...AUTOMOD_DEFAULT, level: 'strict', names: true, kinds: Object.fromEntries(AUTOMOD_KINDS.map((k) => [k, 'block'])) };
 // Words the lexicon leaves alone by themselves, as whole words only: "assets" and "Dickens" are fine.
-const WORDS = new Set(('fuck fucking fucker fucked shit shitty cunt bitch bitches bitchy biatch ass asses arse dumbass jackass badass bullshit bastard bastards dick dicks cock cocks pussy '
+const WORDS = new Set(('fuck fucking fucker fucked shit shitty shithead shitheads shithole shitface shitbag dipshit horseshit cunt bitch bitches bitchy biatch ass asses arse dumbass jackass badass bullshit bastard bastards dick dicks cock cocks pussy '
   + 'pussies prick pricks twat twats tits titties boobs penis vagina cum cumming porn porno anal blowjob handjob dildo stfu gtfo wtf bollocks '
   + 'wank slutty hoe hoes thot nazi nazis hitler rape raped rapist puta puto mierda cabron pendejo joder merde putain connard salope scheisse '
   + 'scheiße arschloch fotze kurwa blyat suka cyka caralho foda cazzo stronzo vaffanculo').split(' '));

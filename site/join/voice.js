@@ -197,15 +197,39 @@ export async function connectHub(url, me) {
 
 // --- a hangout ----------------------------------------------------------------------------------------------------
 
-/** One channel: who is in it before joining, and being in it. [onChange] is called whenever anything shown changes. */
+/** [candidate], a way through the relay, without the address it was reached from, which a browser may put beside it. */
+const unplaced = (candidate) => candidate.replace(/ raddr \S+/, ' raddr 0.0.0.0').replace(/ rport \d+/, ' rport 9');
+
+/**
+ * The relay's TURN server [turn] by its first address alone. A browser takes a place there for each address it is given,
+ * whether it comes to use it or not, and there are 240 in all (tool/deploy-turn.mjs total-quota), shared with the calls
+ * of everyone's apps: three for each end of each connection would be 90 for six people, and is 30 this way.
+ */
+const oneWay = (turn) => ({ ...turn, urls: [turn.urls].flat().slice(0, 1) });
+
+/** The relay's own STUN server, beside its TURN server [turn] (lib/voice rtc.dart stunBeside): nobody else is asked. */
+export function stunBeside(turn) {
+  const urls = [turn?.urls ?? []].flat().filter((u) => typeof u === 'string' && u.startsWith('turn:')).map((u) => 'stun:' + u.slice(5).split('?')[0]);
+  return urls.length ? [{ urls: [...new Set(urls)] }] : [];
+}
+
+/**
+ * One channel: who is in it before joining, and being in it. [onChange] is called whenever anything shown changes.
+ * The home page's calls (site/call.js) ask for two things more: [relayOnly], every connection through the relay, so
+ * nobody in the call is told anybody's address; and [most], how many may be in it, whoever comes after being turned
+ * away ([full]).
+ */
 export class Hangout {
-  constructor(hub, seed, onChange) {
+  constructor(hub, seed, onChange, { relayOnly = false, most = Infinity } = {}) {
+    this.relayOnly = relayOnly;
+    this.most = most;
     this.hub = hub;
     this.seedHex = seed;
     this.onChange = onChange;
     this.members = new Map(); // id -> { name, muted, video, guest, stream }
     this.offered = new Set(); // those this browser offered to
     this.retried = new Set(); // those it started over with through the relay alone
+    this.stuck = new Set(); // those no way to was found, in a call that is all the relay's
     this.relay = null;
     this.peers = new Map();
     this.early = new Map();
@@ -246,6 +270,10 @@ export class Hangout {
       if (!m.ok) { this.refused = m.err ?? 'refused'; return this.change(); }
       // The relay's TURN server for calls (relay/lib/turn.dart): where two can't reach each other directly.
       if (m.ice && typeof m.ice === 'object') this.relay = m.ice;
+      if (m.members.length >= this.most || (this.relayOnly && !this.relay)) {
+        if (m.members.length >= this.most) this.full = true; else this.refused = 'no relay for calls';
+        return this.leave();
+      }
       this.joined = true;
       for (const id of m.members) this.members.set(id, this.members.get(id) ?? { name: '' });
       this.sayMe();
@@ -259,6 +287,7 @@ export class Hangout {
       this.members.delete(m.went);
       this.offered.delete(m.went);
       this.retried.delete(m.went);
+      this.stuck.delete(m.went);
       this.peers.get(m.went)?.close();
       this.peers.delete(m.went);
       this.retune();
@@ -282,6 +311,8 @@ export class Hangout {
     let m;
     try { m = JSON.parse(dec.decode(clear)); } catch (_) { return; }
     if (m.to && m.to !== this.hub.me.id) return;
+    // Left, with something still on its way here: no connection is made for it.
+    if (!this.joined) return;
     // Someone the hangout banned is not answered (lib/voice/hangout.dart).
     if (this.refuse?.(from)) { this.members.delete(from); this.peers.get(from)?.close(); this.peers.delete(from); return this.change(); }
     if (m.t === 'me') {
@@ -312,7 +343,7 @@ export class Hangout {
       this.sayMe();
     } else if (m.t === 'answer') {
       const pc = this.peers.get(from);
-      if (!pc) return;
+      if (pc?.signalingState !== 'have-local-offer') return;
       await pc.setRemoteDescription({ type: 'answer', sdp: m.sdp });
       await this.flush(from);
     } else if (m.t === 'ice' && m.c) {
@@ -333,9 +364,9 @@ export class Hangout {
   pc(id, relayOnly = false) {
     let pc = this.peers.get(id);
     if (pc) return pc;
-    const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, ...(this.relay ? [this.relay] : [])];
-    pc = new RTCPeerConnection({ iceServers, ...(relayOnly ? { iceTransportPolicy: 'relay' } : {}) });
-    pc.onicecandidate = (e) => { if (e.candidate) this.say({ t: 'ice', to: id, c: { candidate: e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex } }); };
+    const iceServers = this.relayOnly ? [relayOnly ? this.relay : oneWay(this.relay)] : [...stunBeside(this.relay), ...(this.relay ? [this.relay] : [])];
+    pc = new RTCPeerConnection({ iceServers, ...(relayOnly || this.relayOnly ? { iceTransportPolicy: 'relay' } : {}) });
+    pc.onicecandidate = (e) => { if (e.candidate?.candidate || (e.candidate && !this.relayOnly)) this.say({ t: 'ice', to: id, c: { candidate: this.relayOnly ? unplaced(e.candidate.candidate) : e.candidate.candidate, sdpMid: e.candidate.sdpMid, sdpMLineIndex: e.candidate.sdpMLineIndex } }); };
     pc.ontrack = (e) => {
       const m = this.members.get(id) ?? { name: '' };
       const stream = m.stream ?? e.streams[0] ?? new MediaStream();
@@ -343,17 +374,28 @@ export class Hangout {
       this.members.set(id, { ...m, stream });
       this.change();
     };
+    // No way through: the side that offered starts over once, through the relay alone.
+    const again = () => {
+      if (this.peers.get(id) !== pc || !this.offered.has(id) || this.retried.has(id) || !this.relay || !this.members.has(id)) return false;
+      this.retried.add(id);
+      pc.close();
+      this.peers.delete(id);
+      this.early.delete(id);
+      this.offer(id, true);
+      return true;
+    };
     pc.onconnectionstatechange = () => {
-      // No way through: the side that offered starts over once, through the relay alone.
-      if (pc.connectionState === 'failed' && this.peers.get(id) === pc && this.offered.has(id) && !this.retried.has(id) && this.relay && this.members.has(id)) {
-        this.retried.add(id);
-        pc.close();
-        this.peers.delete(id);
-        this.early.delete(id);
-        this.offer(id, true);
-      }
+      if (pc.connectionState === 'connected') this.stuck.delete(id);
+      if (pc.connectionState === 'failed') again();
       this.change();
     };
+    if (this.relayOnly) {
+      // Tried by one of the relay's addresses: by all of them where that has come to nothing in a while; and said to be
+      // [stuck] where nothing has. The TURN server answers 486 where every place in it is taken.
+      pc.onicecandidateerror = (e) => { if (e.errorCode === 486) this.crowded = true; };
+      if (!relayOnly) setTimeout(() => { if (pc.connectionState !== 'connected') again(); }, 7000);
+      setTimeout(() => { if (this.peers.get(id) === pc && pc.connectionState !== 'connected') { this.stuck.add(id); this.change(); } }, 20000);
+    }
     this.peers.set(id, pc);
     return pc;
   }
@@ -372,13 +414,16 @@ export class Hangout {
     this.say({ t: 'offer', to: id, sdp, ...(relayOnly ? { r: 1 } : {}) });
   }
 
+  // The sound's rate: the highest, but for a call that is all the relay's to carry, less with each one more in it.
+  get soundRate() { return !this.relayOnly || this.members.size <= 1 ? 510000 : this.members.size <= 3 ? 256000 : 128000; }
+
   async highest(pc) {
     const vf = videoFor(this.members.size);
     for (const s of pc.getSenders()) {
       const p = s.getParameters();
       if (!p.encodings?.length) continue;
       for (const e of p.encodings) {
-        e.maxBitrate = s.track?.kind === 'audio' ? 510000 : vf.bitrate;
+        e.maxBitrate = s.track?.kind === 'audio' ? this.soundRate : vf.bitrate;
         if (s.track?.kind === 'video') e.scaleResolutionDownBy = vf.scale;
       }
       if (s.track?.kind === 'video') p.degradationPreference = 'balanced';
@@ -419,6 +464,7 @@ export class Hangout {
     this.peers.clear();
     this.offered.clear();
     this.retried.clear();
+    this.stuck.clear();
     for (const s of [this.mic, this.cam]) for (const t of s?.getTracks() ?? []) t.stop();
     this.mic = this.cam = null;
     for (const m of this.members.values()) delete m.stream;
