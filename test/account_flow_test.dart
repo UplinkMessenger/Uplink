@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -23,6 +24,8 @@ import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
 import 'package:ghost_relay/texts.dart';
 
+import 'package:ghost_messaging/wallet/wallet.dart';
+import 'support/wallet_harness.dart' show MemoryVault, testConfig;
 import 'support/direct_world.dart' show PlainCarrier;
 
 /// Making an Uplink account and signing in to it on other devices, end to end against the relay's own accounts and
@@ -229,6 +232,20 @@ class _Stuck extends Device {
   Future<bool> restart() async {
     restarts++;
     return false;
+  }
+}
+
+class _KeptHub extends HubCarrier {
+  _KeptHub(this.d) : super(url: 'ws://127.0.0.1:9/hub', signer: KeysSigner(d.keys));
+  final Device d;
+  final _out = StreamController<Map<String, dynamic>>.broadcast();
+  @override
+  Stream<Map<String, dynamic>> get handles => _out.stream;
+  @override
+  bool sayHandles(Map<String, Object?> what) {
+    d.handles.came(d.connection, (m) => scheduleMicrotask(() => _out.add(Map<String, dynamic>.from(m))), key: d.keys.public);
+    unawaited(d.handles.said(d.connection, what));
+    return true;
   }
 }
 
@@ -485,6 +502,70 @@ void main() {
       final id = phone.keys.id;
       await phone.account.signOut();
       await holdsNone(id, phone);
+    });
+
+    test('the built-in wallet being made as the device is removed is not kept', () async {
+      final (phone, _) = await made();
+      final laptop = Device(accounts, handles);
+      await laptop.account.finish(await laptop.account.signInWithPassword('maya', 'correct horse battery'));
+      final had = Account.instance;
+      Account.instance = laptop.account;
+      addTearDown(() => Account.instance = had);
+      final theirs = (await phone.account.devices()).firstWhere((d) => !d.here);
+      await phone.account.removeDevice(theirs.id);
+      final w = Wallet(config: testConfig, vault: MemoryVault());
+      addTearDown(w.shut);
+      final loading = w.load();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await laptop.account.check();
+      expect(laptop.account.signedIn, isFalse);
+      await loading;
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(w.own?.address, isNull, reason: 'it could still sign');
+    });
+
+    test('and one made before is let go of', () async {
+      final (phone, _) = await made();
+      final laptop = Device(accounts, handles);
+      await laptop.account.finish(await laptop.account.signInWithPassword('maya', 'correct horse battery'));
+      final had = Account.instance;
+      Account.instance = laptop.account;
+      addTearDown(() => Account.instance = had);
+      final theirs = (await phone.account.devices()).firstWhere((d) => !d.here);
+      await phone.account.removeDevice(theirs.id);
+      final w = Wallet(config: testConfig, vault: MemoryVault());
+      addTearDown(w.shut);
+      await w.load();
+      expect(w.own, isNotNull);
+      await laptop.account.check();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(w.own, isNull);
+    });
+
+    test('removed, it keeps the account\'s name: no list under a new key is put over the account\'s own, which its devices still open', () async {
+      final (phone, _) = await made();
+      final laptop = Device(accounts, handles);
+      await laptop.account.finish(await laptop.account.signInWithPassword('maya', 'correct horse battery'));
+      expect(laptop.keys.id, phone.keys.id);
+      laptop.store.set('kept_key', 'ab' * 32);
+      phone.store.set('kept_key', 'ab' * 32);
+      await running(laptop);
+      addTearDown(() async => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
+      // The account's lists, as another device kept them.
+      await Me.instance.start(phone.store, ValueNotifier(0), () => _KeptHub(phone));
+      await Me.instance.keep({'v': 1, 'inbox': {'inbox_gone': 'a chat deleted'}});
+      expect((await Me.instance.kept())?['inbox'], isNotNull);
+      // The laptop is taken off the account, and a list changes on it.
+      final theirs = (await phone.account.devices()).firstWhere((d) => !d.here);
+      await phone.account.removeDevice(theirs.id);
+      await laptop.account.check();
+      expect([laptop.account.removedHere, laptop.keys.id == phone.keys.id], [true, true], reason: 'it still has the identity');
+      await Me.instance.start(laptop.store, ValueNotifier(0), () => _KeptHub(laptop));
+      await expectLater(Me.instance.keep({'v': 1, 'inbox': {}}), throwsA(anything));
+      expect(laptop.store.choice('kept_key', ''), isEmpty);
+      // The phone, or a device signed in next, reads them.
+      await Me.instance.start(phone.store, ValueNotifier(0), () => _KeptHub(phone));
+      expect((await Me.instance.kept())?['inbox'], isNotNull, reason: 'the account can no longer open its own lists');
     });
 
     test('and an ordinary start after signing in again reads them anew', () async {

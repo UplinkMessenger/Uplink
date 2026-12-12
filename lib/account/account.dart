@@ -203,6 +203,7 @@ class Account extends ChangeNotifier {
     store.set('acct_sealed', sealed);
     store.set('acct_joined', '${DateTime.now().millisecondsSinceEpoch}');
     unknownHere = false;
+    if (store.choice(Me.keptNotFor, '').isNotEmpty) store.set(Me.keptNotFor, '');
     // Why the device had started again with nothing (StandaloneCalls.noteKey), said on the welcome until now.
     if (store.choice('acct_note', '').isNotEmpty) store.set('acct_note', '');
     notifyListeners();
@@ -954,6 +955,10 @@ class Account extends ChangeNotifier {
     store.set('acct_pw_auto', '');
     // The key the lists kept on the relay are sealed with (deleted, archived: Me.keep), which the account's backup
     // carries to its other devices. A new one is made if this install keeps a list again.
+    // Not under the account's own name, though, which a device taken off the list keeps (Me.keptNotFor).
+    try {
+      store.set(Me.keptNotFor, NetKeys.fromScalar(await port.identityExport()).id);
+    } catch (_) {}
     if (store.choice('kept_key', '').isNotEmpty) store.set('kept_key', '');
     await port.secretKeep(_words, '');
     await port.secretKeep(_pwKey, '');
