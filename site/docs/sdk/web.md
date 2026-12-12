@@ -7,7 +7,7 @@ One tag puts a space's chat on any web page: your site's global chat, a live cha
 ## Add it to a page
 
 ```
-<script src="https://satellite.im/sdk/uplink-chat-0.1.0-6370556e0b0b.js" integrity="sha384-IkHi16dukFdrDiUHeXOIDRb17vdZG/Tvqybql8i2biGPUokI/ikVcuxDYax8eS7m" crossorigin="anonymous" defer></script>
+<script src="https://satellite.im/sdk/uplink-chat-0.1.0-b74e6d0683ad.js" integrity="sha384-qadQJPH8BKcCI9AXNKbaVjO9O8Ap5oxC3Cp3rFuaT5IooXJFD8AO3PPWy6CKbJi7" crossorigin="anonymous" defer></script>
 <uplink-chat space="https://satellite.im/join/#…"></uplink-chat>
 ```
 
@@ -26,6 +26,8 @@ uplink-chat { height: 70vh; }
 The first time someone opens the page, their browser makes them a key and keeps it in your site's storage, so they come back as the same person. They pick a name before they first write, and can change it from the chat. Each site's visitors have their own key: the same person on two sites is two people.
 
 The browser also keeps who runs the chat, as the owner or an admin last signed it, so somebody since removed can't pass themselves off as an admin to a visitor who comes back. A first visit, or one after the site's storage was cleared, has nothing to hold it against: until the visitor hears the owner's latest word, somebody who was an admin once can look like one still and, in that visitor's browser, hide messages or shut them out. They can't write as the owner.
+
+The owner and the moderators can take a visitor's message away from the Uplink app or Uplink Admin too. Those don't sign a deletion yet, so the chat takes the relay's word for who sent it: a dishonest relay could use that to hide visitors' messages from the people reading through it, also ones already on the screen. It can't change what anyone wrote, write in their name, or hide what the owner, the admins and the moderators signed.
 
 The link is in the page, so anyone who can read the page can read the chat. That is what a site's chat is for. For anything private, use a space whose link you don't publish.
 
