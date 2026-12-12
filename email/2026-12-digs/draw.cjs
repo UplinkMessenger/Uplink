@@ -1,4 +1,4 @@
-// Seventy picture-only posts for X in big bold type, each with Uplink's address (Matt, 2026-12-12: "make it big bold text
+// Eighty picture-only posts for X in big bold type, each with Uplink's address (Matt, 2026-12-12: "make it big bold text
 // ... take a dig", "leave discords name out but say enough that people will know what we're talking about", "draw 40
 // images instead"). 1600×900, X's 16:9. What each leans on is in facts.md: nobody is named, and nobody is said to sell
 // data. From the repository's top (ONLY=2,11 draws those alone):
@@ -103,6 +103,18 @@ const ALL = [
   ['bigger-file', O, 'Imagine *paying*|to send|a bigger file.', FULL],
   ['blurry', N, 'Imagine *paying*|so your|screen share|isn’t *blurry.*', FULL],
   ['blue', H, 'Imagine *paying*|to make a|chat app blue.', FULL],
+  // 71 to 80: "i like the ones that have features like discords boost so people know who we're talking about without calling
+  // them out directly, do some more like that" (Matt, 2026-12-12). Kyle pays for everything and is nobody.
+  ['everyone', P, '@everyone|*please boost|the server.*|We want a banner.', FULL],
+  ['bitrate', K, '', FULL, at(84, 56, 'Call sound quality', 'font:italic 900 100px/1 Saira') + at(84, 190, [['2 boosts', 128], ['7 boosts', 256], ['14 boosts', 384], ['Us, 0 boosts', 510]].map(([a, n], i) => `<div class="br ${i === 3 ? 'top' : ''}"><span>${a}</span><i style="width:${Math.round(n * 1.72)}px">${i === 3 ? 'up to ' : ''}${n} kb/s</i></div>`).join(''), 'width:1432px')],
+  ['kyle-stopped', R, 'Kyle stopped|boosting.|*Now we all|sound worse.*', FULL],
+  ['mods', Y, 'The mods work|for free.|*The banner|doesn’t.*', FULL],
+  ['boost-log', N, '', FULL, at(84, 50, [1, 2, 3, 4, 5, 6, 7].map((n) => `<div class="sy"><b>Kyle</b> just boosted the server!</div>`).join('') + '<div class="ms"><b>Kyle</b><span>ok where’s my banner</span></div>', 'width:1432px')],
+  ['lost-level', G, 'Your server|lost Level 2.|*Say bye to|the banner.*', FULL],
+  ['level-up', B, 'Nobody should|have to level up|*a group chat.*', FULL],
+  ['channels', W, '', FULL, at(84, 50, ['general', 'memes', 'please-boost', 'where-did-the-banner-go', 'kyle-please'].map((c, i) => `<div class="cn ${i === 4 ? 'on' : ''}"><em>#</em>${c}</div>`).join(''), 'width:1432px')],
+  ['sponsored', O, 'This banner is|brought to you by|*Kyle’s|debit card.*', FULL],
+  ['zero-boosts', H, '0 boosts.|*Nice banner.*', [80, 55, 1420, 520], at(84, 610, 'Put a picture on your community. That’s the whole process.', 'font-size:46px;font-weight:700;letter-spacing:-.02em')],
 ];
 const card = ([, [bg, fg, ac], t, [l, tp, w, h], extra = '', under = null], i) => {
   // Stars may run over a line's end: each line closes and opens its own.
@@ -135,6 +147,9 @@ table { width: 1432px; border-collapse: collapse; font-size: 50px; font-weight: 
 .pc { flex: 1; height: 520px; border-radius: 34px; background: #fff; color: #0b0b0b; padding: 44px 40px; } .pc h3 { font: italic 900 64px/1 Saira; color: #4b1fe0; } .pc strong { display: block; font: 900 190px/1 Saira; margin: 24px 0 26px; letter-spacing: -.03em; } .pc p { font-size: 44px; font-weight: 750; line-height: 1.15; letter-spacing: -.02em; }
 .fr { width: 1432px; background: #fff; border-radius: 32px; padding: 50px 56px; box-shadow: 0 24px 60px rgba(0,0,0,.14); } .fr h2 { font-size: 84px; letter-spacing: -.035em; } .fr p { font-size: 44px; color: #555; margin: 14px 0 44px; } .pb { height: 48px; border-radius: 24px; background: #e4e1d8; overflow: hidden; } .pb i { display: block; height: 100%; width: 71.4%; background: #12b85f; } footer2 { display: flex; justify-content: space-between; margin-top: 26px; font-size: 46px; } footer2 span { color: #555; }
 .hw { flex: 1; height: 520px; border-radius: 34px; background: rgba(255,255,255,.13); padding: 40px 46px; } .hw h3 { font: italic 900 76px/1 Saira; margin-bottom: 26px; } .hw p { font-size: 56px; font-weight: 750; line-height: 1.12; letter-spacing: -.025em; margin-bottom: 22px; } .us2 { background: #7dffcf; color: #06121f; }
+.br { display: flex; align-items: center; height: 122px; font-size: 48px; font-weight: 750; letter-spacing: -.02em; } .br span { width: 390px; white-space: nowrap; } .br i { font-style: normal; height: 94px; display: flex; align-items: center; padding-left: 26px; background: #2b2b33; border-radius: 12px; white-space: nowrap; font-size: 42px; } .br.top i { background: #d2ff4d; color: #0b0b0b; font-weight: 900; } .br.top span { color: #d2ff4d; }
+.sy { font-size: 48px; font-weight: 550; line-height: 1; padding: 11px 0; color: rgba(255,255,255,.72); letter-spacing: -.02em; } .sy::before { content: "→"; color: #ff7ad9; font-weight: 900; margin-right: 22px; } .sy b { color: #ff7ad9; } .ms { margin-top: 22px; } .ms b { display: block; font-size: 42px; color: #5cc8ff; } .ms span { font-size: 92px; font-weight: 800; letter-spacing: -.035em; line-height: 1.1; }
+.cn { font-size: 82px; font-weight: 750; letter-spacing: -.035em; padding: 12px 34px; margin-bottom: 12px; border-radius: 20px; color: #77736a; line-height: 1.16; } .cn em { color: #b3aea2; margin-right: 24px; } .cn.on { background: #2b3bff; color: #fff; } .cn.on em { color: rgba(255,255,255,.6); }
 .wh { font-size: 40px; font-weight: 800; opacity: .55; }
 .rc { width: 470px; background: #fff; color: #0b0b0b; padding: 40px 38px 46px; font: 800 33px/1.3 'JetBrains Mono'; box-shadow: 0 30px 60px rgba(0,0,0,.35); } .rc h3 { text-align: center; font: italic 900 64px/1 Saira; border-bottom: 5px dashed #0b0b0b; padding-bottom: 22px; margin-bottom: 24px; } .rc p { display: flex; justify-content: space-between; padding: 8px 0; } .rc .tt { border-top: 5px dashed #0b0b0b; margin-top: 16px; padding-top: 22px; font-size: 46px; } .rc em { display: block; text-align: center; margin-top: 22px; font-style: normal; color: #0b0b0b; font-size: 28px; }
 </style>${ALL.map(card).join('')}`;

@@ -1,4 +1,4 @@
-# What the seventy pictures lean on (checked 2026-12-12)
+# What the eighty pictures lean on (checked 2026-12-12)
 
 - **70,000 ID photos (02):** Discord's own figure, "approximately 70,000 users may have had government-ID photos exposed" at a
   support vendor, October 2025 (techcrunch.com/2025/10/09/discord-suffers-data-breach-impacting-at-least-70000-users). Keep "may have been".
@@ -18,3 +18,7 @@
 - **7 boosts for a banner (61 to 66):** a community's banner comes with their boost level 2, which is 7 boosts; levels also raise a call's
   sound. From several guides of 2026 that agree, not from their own page, which couldn't be opened. Ours: docs/circles/ "Its picture and
   banner", free. Don't give a price for a boost: none was confirmed.
+- **The sound chart (72):** 2, 7 and 14 boosts give 128, 256 and 384 kb/s at most, from their own help page ("Audio Bitrate FAQ",
+  support.discord.com article 11635925354775, through a search's summary of it, 2026-12-12). Ours: "up to 510 kb/s stereo", as our home page
+  says; it is less with more people in a call, so keep the "up to".
+- **Losing the banner or the sound when boosts stop (73, 76):** boosts are monthly and levels follow how many there are.
