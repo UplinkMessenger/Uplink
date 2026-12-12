@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
-import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
 
 import 'inbox_account_helper_test.dart' show FakeHelper, settle;

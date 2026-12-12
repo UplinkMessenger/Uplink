@@ -6,7 +6,9 @@ enum _Holds { nothing, me, call, said }
 /// The island: your profile at the sidebar's foot as one capsule that grows out of your face (Matt, 2026-12-11: "I
 /// like the "from your face" version with the settings cog included to the right", of six ways drawn for him; before
 /// it, from 2026-12-10, a frame across the whole foot with your name on it). At rest it is your face, with how you are
-/// shown on it, and Settings at its right, no wider than the two. It grows across the list's foot, between the face
+/// shown on it, your name, and Settings at its right, no wider than the three. The name is there as long as the island
+/// holds nothing else: on the nameplate you wear (Matt, the same day: "the nameplate should show when there is nothing
+/// else on the card"), plain where you wear none ("Show plain name"). It grows across the list's foot, between the face
 /// and Settings, for as long as it has something to hold, and draws back after:
 ///
 /// - **pressed**, your status to write in place and the four ways of being shown, your card hung above it (which
@@ -53,7 +55,9 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   _Holds _shown = _Holds.nothing;
 
   /// The message being said, whoever is in its conversation once that is read, and when it stops being said.
+  /// [_saidDrawn] is that message for as long as it is drawn: still there, fading, while the island draws back.
   IslandNotice? _said;
+  IslandNotice? _saidDrawn;
   List<Person>? _saidPeople;
   Timer? _saidTimer;
 
@@ -67,7 +71,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    Voice.instance.addListener(_sync);
+    Voice.instance.shape.addListener(_sync);
     CallFloat.instance.addListener(_sync);
     IslandNotices.latest.addListener(_onSaid);
     Me.instance.addListener(_onMe);
@@ -87,7 +91,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
-    Voice.instance.removeListener(_sync);
+    Voice.instance.shape.removeListener(_sync);
     CallFloat.instance.removeListener(_sync);
     IslandNotices.latest.removeListener(_onSaid);
     Me.instance.removeListener(_onMe);
@@ -113,9 +117,18 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
     }
   }
 
-  /// Drawn back: what it held is let go of.
+  /// Drawn back: what it held is let go of. Grown: so is the name it has grown over, which is not kept drawn (and
+  /// moving, where its nameplate or effect does) under a call.
   void _onGrown(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed && mounted) setState(() => _shown = _Holds.nothing);
+    if (!mounted) return;
+    if (status == AnimationStatus.dismissed) {
+      setState(() {
+        _shown = _Holds.nothing;
+        _saidDrawn = null;
+      });
+    } else if (status == AnimationStatus.completed) {
+      setState(() {});
+    }
   }
 
   /// Your status changed somewhere else (the whole profile, another device): the field follows, unless it is being
@@ -148,6 +161,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
     if (said == null || !mounted || said.thread == _openThread) return;
     _saidTimer?.cancel();
     _said = said;
+    _saidDrawn = said;
     _saidPeople = said.people;
     _saidTimer = Timer(_Island.saidFor, () {
       _said = null;
@@ -209,6 +223,31 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
         ),
         PositionedDirectional(end: Avatar.dotAt(size, mark), bottom: Avatar.dotAt(size, mark), child: ModeMark(key: ValueKey('profile-bubble-mode-$mode'), mode: mode, size: mark)),
       ]),
+    );
+  }
+
+  /// Your name, a step after your face: what the island shows while it holds nothing else. On the nameplate you wear
+  /// (lib/ui/name_tags.dart), drawn crisp on the island's own tone, a step clear of its top and foot, and made smaller
+  /// to fit [room], never cut, as it was on the frame the island replaced; plain where you wear none, in your name
+  /// effect, and cut short where the foot has no room for all of it.
+  Widget _name(Tokens t, Me me, double room, double gap) {
+    final name = me.shownName.isEmpty ? 'You'.t : me.shownName;
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: gap),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: room),
+        child: nameplateStyle(me.cosmetics.nameplate) != null
+            ? SizedBox(
+                key: const ValueKey('island-plate'),
+                height: ProfilePanel.heightOf(t) - t.space(1) * 2,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: NameTag(name, key: ValueKey('island-plate-${me.cosmetics.nameplate}'), id: me.cosmetics.nameplate, style: pageText(t, t.fontSize('sm'), weight: 'bold')),
+                ),
+              )
+            : NameEffectText(name, key: const ValueKey('island-name'), id: me.cosmetics.name, style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'), height: 1.25)),
+      ),
     );
   }
 
@@ -325,50 +364,66 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
               _Holds.nothing => null,
               _Holds.me => _me(t, me, mode, room),
               _Holds.call => widget.call ?? const SizedBox.shrink(),
-              _Holds.said => _said == null ? const SizedBox.shrink() : _saidRow(t, _said!),
+              _Holds.said => _saidDrawn == null ? const SizedBox.shrink() : _saidRow(t, _saidDrawn!),
             };
-            final row = Row(children: [
-              SizedBox(width: pad),
-              Expanded(
-                child: GlacierPopover(
-                  open: _open,
-                  onOpenChange: _set,
-                  placement: Placement.topStart,
-                  ariaLabel: 'Your profile',
-                  minWidth: cardW,
-                  maxWidth: cardW,
-                  padding: EdgeInsets.zero,
-                  // The face opens it; what the island holds beside the face is part of what it hangs from, so a
-                  // press there (the status, a way of being shown) is not a press outside the card.
-                  trigger: (context, trigger) => Row(children: [
-                    GlacierPressable(
-                      key: const ValueKey('rail-profile'),
-                      onPressed: trigger.toggle,
-                      semanticLabel: 'Your profile, ${profileModeLabel(mode)}',
-                      builder: (context, state) => _face(t, state, me, mode),
-                    ),
-                    Expanded(
-                      child: held == null
-                          ? const SizedBox.shrink()
-                          : ClipRect(
-                              child: OverflowBox(
-                                alignment: AlignmentDirectional.centerStart,
-                                minWidth: room + gap,
-                                maxWidth: room + gap,
-                                child: Padding(
-                                  padding: EdgeInsetsDirectional.only(start: gap),
-                                  child: FadeTransition(
-                                    opacity: _grown,
-                                    child: AnimatedSwitcher(
-                                      duration: t.duration('glacier-duration-fast'),
-                                      child: KeyedSubtree(key: ValueKey(_shown), child: held),
-                                    ),
-                                  ),
-                                ),
-                              ),
+            // Your name, on the nameplate you wear or plain: what the island shows while it holds nothing else, and
+            // until it has grown over it.
+            final name = _grow.isCompleted ? null : _name(t, me, room, gap);
+            // Between your face and Settings while the island grows, has grown or draws back: your name drawn out,
+            // a step at a time, as what the island holds is drawn in, laid out at the width it will have. Each is
+            // known by its key, so what the island holds is the same thing (a call's beat, a status being written)
+            // when the name before it is let go of.
+            final between = held == null
+                ? null
+                : Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (name != null)
+                      SizeTransition(key: const ValueKey('island-name-out'), axis: Axis.horizontal, alignment: AlignmentDirectional.centerStart, sizeFactor: ReverseAnimation(_grown), child: FadeTransition(opacity: ReverseAnimation(_grown), child: name)),
+                    SizeTransition(
+                      key: const ValueKey('island-held-in'),
+                      axis: Axis.horizontal,
+                      alignment: AlignmentDirectional.centerStart,
+                      sizeFactor: _grown,
+                      child: SizedBox(
+                        width: room + gap,
+                        child: Padding(
+                          padding: EdgeInsetsDirectional.only(start: gap),
+                          child: FadeTransition(
+                            opacity: _grown,
+                            child: AnimatedSwitcher(
+                              duration: t.duration('glacier-duration-fast'),
+                              child: KeyedSubtree(key: ValueKey(_shown), child: held),
                             ),
+                          ),
+                        ),
+                      ),
                     ),
-                  ]),
+                  ]);
+            final row = Row(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(width: pad),
+              GlacierPopover(
+                open: _open,
+                onOpenChange: _set,
+                placement: Placement.topStart,
+                ariaLabel: 'Your profile',
+                minWidth: cardW,
+                maxWidth: cardW,
+                padding: EdgeInsets.zero,
+                // Your face opens it, and your name with it, one thing to press. What the island holds beside
+                // the face is part of what the card hangs from, so a press there (the status, a way of being shown)
+                // is not a press outside the card.
+                trigger: (context, trigger) => Row(mainAxisSize: MainAxisSize.min, children: [
+                  GlacierPressable(
+                    key: const ValueKey('rail-profile'),
+                    onPressed: trigger.toggle,
+                    semanticLabel: 'Your profile, ${profileModeLabel(mode)}',
+                    // At rest a nameplate is as it draws itself, past its own box where it does: nothing cuts it.
+                    builder: (context, state) => Row(mainAxisSize: MainAxisSize.min, children: [
+                      _face(t, state, me, mode),
+                      if (between == null && name != null) name,
+                    ]),
+                  ),
+                  ?between,
+                ]),
                   child: _open
                       // Your frame round the card (lib/ui/cosmetics_ui.dart), where you wear one: out past it, never cut.
                       ? CardFrame(
@@ -393,7 +448,6 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
                           ),
                         )
                       : const SizedBox.shrink(),
-                ),
               ),
               SizedBox(width: gap),
               // Settings: the rail's ring as it was, its count and its menu with it, round at the island's end.
@@ -414,14 +468,8 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
               ),
               child: row,
             );
-            return Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: AnimatedBuilder(
-                animation: _grown,
-                child: island,
-                builder: (context, child) => SizedBox(width: lerpDouble(rest, full, _grown.value), height: h, child: child),
-              ),
-            );
+            // As wide as what is in it: your face and Settings, your name between them, and what it grows for.
+            return Align(alignment: AlignmentDirectional.centerStart, child: island);
           }),
         );
       },

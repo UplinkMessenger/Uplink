@@ -10,6 +10,7 @@ import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/art/lucide.g.dart';
 
 import 'admin_kit.dart';
+import 'blueprint.dart' show adminUplink;
 
 /// A pane's own pages: what Uplink's screens open (a role, a person's role, a space's invite) opens over the pane,
 /// not over the admin's sidebar, with its way back; the pane's first page has none, as a page beside Uplink's list
@@ -24,7 +25,7 @@ class PaneNavigator extends StatelessWidget {
       );
 }
 
-/// A place's tabs over what it shows: its heading at the start, the tabs at the end.
+/// A place's tabs over what it shows: its heading at the start, the tabs at the end, in a card across the top.
 class PaneTabs extends StatelessWidget {
   const PaneTabs({super.key, required this.head, required this.tabs, required this.value, required this.onChange});
   final Widget head;
@@ -35,20 +36,38 @@ class PaneTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Container(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(5), t.space(3), t.space(5), t.space(3)),
-      decoration: BoxDecoration(color: t.color('glacier-bg'), border: Border(bottom: BorderSide(color: t.color('app-rule')))),
-      child: Row(children: [
-        Expanded(child: head),
-        SizedBox(width: t.space(3)),
-        GlacierSegmentedControl(
-          key: const ValueKey('admin-pane-tabs'),
-          size: GlacierSegmentedSize.sm,
-          value: value,
-          onValueChange: onChange,
-          options: [for (final (v, label) in tabs) GlacierSegmentedOption(value: v, label: Text(label))],
-        ),
-      ]),
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(2)),
+      child: AdminCard(
+        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(2), t.space(2)),
+        child: Row(children: [
+          Expanded(child: head),
+          SizedBox(width: t.space(3)),
+          GlacierSegmentedControl(
+            key: const ValueKey('admin-pane-tabs'),
+            size: GlacierSegmentedSize.sm,
+            value: value,
+            onValueChange: onChange,
+            options: [for (final (v, label) in tabs) GlacierSegmentedOption(value: v, label: Text(label))],
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// What a place's tabs show, in a frame under them: Uplink's own screens among it, drawn in the admin's look
+/// ([adminUplink]).
+class PaneBody extends StatelessWidget {
+  const PaneBody({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), t.space(3)),
+      child: AdminFrame(child: GlacierScope(classes: const {adminUplink}, child: child)),
     );
   }
 }
