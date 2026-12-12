@@ -3342,5 +3342,7 @@
   "wf7c5c6a9": "uma extensão de navegador",
   "wfcafc0ac": "um navegador",
   "w0306e62c": "Se ninguém recusar, ela será liberada em {day}.",
-  "w5a0c8be1": "Nenhum dispositivo entrou nesta conta para aprovar este. Sua senha vai entrar aqui depois de {day}, a menos que um dos seus dispositivos recuse antes. Ou entre agora com suas palavras de recuperação."
+  "w5a0c8be1": "Nenhum dispositivo entrou nesta conta para aprovar este. Sua senha vai entrar aqui depois de {day}, a menos que um dos seus dispositivos recuse antes. Ou entre agora com suas palavras de recuperação.",
+  "w63890d31": "Mostrar na pasta",
+  "w6917f15b": "Um arquivo {ending} pode executar um programa, por isso não é aberto daqui. Abra você mesmo apenas se confiar em quem o enviou."
 }

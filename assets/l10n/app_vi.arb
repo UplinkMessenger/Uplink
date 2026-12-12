@@ -3342,5 +3342,7 @@
   "wf7c5c6a9": "tiện ích mở rộng trình duyệt",
   "wfcafc0ac": "trình duyệt",
   "w0306e62c": "Nếu không ai từ chối, lần đăng nhập này sẽ được chấp nhận vào {day}.",
-  "w5a0c8be1": "Không có thiết bị nào đang đăng nhập tài khoản này để duyệt thiết bị này. Mật khẩu của bạn sẽ đăng nhập tại đây sau {day}, trừ khi một thiết bị của bạn từ chối trước. Hoặc đăng nhập ngay bằng từ khôi phục."
+  "w5a0c8be1": "Không có thiết bị nào đang đăng nhập tài khoản này để duyệt thiết bị này. Mật khẩu của bạn sẽ đăng nhập tại đây sau {day}, trừ khi một thiết bị của bạn từ chối trước. Hoặc đăng nhập ngay bằng từ khôi phục.",
+  "w63890d31": "Hiện trong thư mục",
+  "w6917f15b": "Tệp {ending} có thể chạy một chương trình nên không được mở từ đây. Chỉ tự mở nếu bạn tin tưởng người đã gửi."
 }
