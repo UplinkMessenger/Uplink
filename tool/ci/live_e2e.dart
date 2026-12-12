@@ -283,12 +283,14 @@ Future<({int status, String body, DateTime? date, int ms})> _ask(Uri url, {Objec
   }
 }
 
+/// What is wrong with Monad's testnet server asked at [url], or null: its newest block, which a relay's /chain passes on
+/// too (its chain's number it doesn't: relay/lib/chain_pass.dart's methods).
 Future<String?> _monad(Uri url) async {
   try {
-    final r = await _ask(url, post: {'jsonrpc': '2.0', 'id': 1, 'method': 'eth_chainId', 'params': <Object>[]});
+    final r = await _ask(url, post: {'jsonrpc': '2.0', 'id': 1, 'method': 'eth_blockNumber', 'params': <Object>[]});
     if (r.status != 200) return 'it answered ${r.status}';
-    final id = (jsonDecode(r.body) as Map)['result'];
-    return id == '0x279f' ? null : 'it says chain $id';
+    final said = jsonDecode(r.body) as Map;
+    return '${said['result']}'.startsWith('0x') ? null : 'it answered ${said['error'] ?? 'no block'}';
   } catch (e) {
     return _why(e);
   }
