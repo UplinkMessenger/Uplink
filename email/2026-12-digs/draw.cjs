@@ -1,4 +1,4 @@
-// Forty picture-only posts for X in big bold type, each with Uplink's address (Matt, 2026-12-12: "make it big bold text
+// Fifty picture-only posts for X in big bold type, each with Uplink's address (Matt, 2026-12-12: "make it big bold text
 // ... take a dig", "leave discords name out but say enough that people will know what we're talking about", "draw 40
 // images instead"). 1600×900, X's 16:9. What each leans on is in facts.md: nobody is named, and nobody is said to sell
 // data. From the repository's top (ONLY=2,11 draws those alone):
@@ -68,6 +68,17 @@ const ALL = [
   ['friends-dont', Y, 'Friends don’t|let friends upload|*their passport.*', FULL],
   ['memory', K, 'The only thing|we leak|*is memory.*', FULL],
   ['shitposting', B, 'Come for|the privacy.|*Stay for the|shitposting.*', FULL],
+  // 41 to 50: "can we make some mogging on discord", "images 10 of them" (Matt, 2026-12-12).
+  ['name-king', K, '', FULL, at(80, 130, '<div class="wh">them</div>' + bubble('please upload a photo of your ID', 0, 72) + '<div class="wh" style="align-self:flex-end;margin-top:34px">us</div>' + bubble('what’s your name king', 1, 104), 'width:1440px;display:flex;flex-direction:column;gap:16px')],
+  ['privacy-mogged', R, 'Privacy mogged|*by an app|with 700 people.*', FULL],
+  ['side-by-side', W, '', FULL, at(84, 60, `<table><tr><th></th><th>The other app</th><th class="us">Uplink</th></tr><tr><td>Calls sealed end to end</td><td>Yes</td><td class="us">Yes</td></tr><tr><td>Texts sealed end to end</td><td>No</td><td class="us">Yes</td></tr><tr><td>Might ask for your ID</td><td>Yes</td><td class="us">Never</td></tr><tr><td>Verdict</td><td>Mogged</td><td class="us">Mogging</td></tr></table>`)],
+  ['server-mogged', P, 'They call it|a server.|*You can actually|run ours.*', FULL],
+  ['emojis', Y, 'Paying monthly|for emojis.|*Still getting mogged.*', FULL],
+  ['math', B, 'They have a whole|trust team.|*We have math.*', FULL],
+  ['not-to-scale', G, '', FULL, at(84, 60, 'Privacy<br>(not to scale)', 'font:italic 900 112px/.95 Saira') + at(880, 690, '', 'width:250px;height:26px;background:#06140c') + at(880, 626, 'Them', 'width:250px;text-align:center;font-size:44px;font-weight:800') + at(1210, 120, 'Us', 'width:310px;height:596px;background:#06140c;color:#12e07a;text-align:center;font:italic 900 130px/1 Saira;padding-top:36px')],
+  ['tier-list', N, '', FULL, at(84, 56, [['S', '#ff6b6b', 'Sealed texts. Sealed calls. No ID.'], ['A', '#ffb04d', 'Passing notes in class'], ['B', '#ffe14a', 'Yelling across the street'], ['F', '#9aa7b4', 'Uploading your passport to say “gg”']].map(([t, c, w]) => `<div class="ti"><b style="background:${c}">${t}</b><span>${w}</span></div>`).join(''), 'width:1432px')],
+  ['gg', O, 'Bro uploaded|his passport|*to say “gg”.*', FULL],
+  ['privacymaxxing', H, 'Stop looksmaxxing.|*Start|privacymaxxing.*', FULL],
 ];
 const card = ([, [bg, fg, ac], t, [l, tp, w, h], extra = '', under], i) => {
   // Stars may run over a line's end: each line closes and opens its own.
@@ -93,6 +104,9 @@ footer { position: absolute; left: 80px; right: 80px; bottom: 44px; display: fle
 .pl { position: relative; border-radius: 26px; background: #7dffcf; color: #06121f; font-size: 76px; padding: 26px 44px; margin-bottom: 24px; font-weight: 900; } .pl::after { content: "100%"; position: absolute; right: 44px; }
 .dg { width: 1100px; background: #15263a; border-radius: 36px; padding: 60px 64px; box-shadow: 0 40px 90px rgba(0,0,0,.6); } .dg h2 { font-size: 92px; line-height: 1.02; letter-spacing: -.035em; } .dg p { font-size: 40px; opacity: .7; margin: 28px 0 46px; } .dg div { display: flex; gap: 24px; } .dg span { font-size: 46px; font-weight: 800; padding: 26px 48px; border-radius: 20px; background: #2a4059; } .dg .go { background: #f0263c; }
 .sr { width: 1432px; display: flex; align-items: center; gap: 30px; background: #fff; border: 6px solid #0b0b0b; border-radius: 80px; padding: 34px 48px; font-size: 72px; font-weight: 600; letter-spacing: -.03em; } .sr i { width: 6px; height: 78px; background: #2b3bff; margin-left: -18px; }
+table { width: 1432px; border-collapse: collapse; font-size: 50px; font-weight: 700; letter-spacing: -.02em; } th, td { padding: 25px 28px; text-align: center; border-bottom: 5px solid #0b0b0b; } th { font: italic 900 56px/1 Saira; } td:first-child { text-align: left; padding-left: 0; } .us { background: #2b3bff; color: #fff; font-weight: 900; } tr:last-child td { font: italic 900 76px/1 Saira; border: 0; }
+.ti { display: flex; align-items: stretch; height: 152px; margin-bottom: 14px; background: #14263a; font-size: 54px; font-weight: 750; letter-spacing: -.02em; } .ti b { width: 170px; display: grid; place-items: center; color: #06121f; font: 900 100px/1 Saira; margin-right: 40px; } .ti span { align-self: center; }
+.wh { font-size: 40px; font-weight: 800; opacity: .55; }
 .rc { width: 470px; background: #fff; color: #0b0b0b; padding: 40px 38px 46px; font: 800 33px/1.3 'JetBrains Mono'; box-shadow: 0 30px 60px rgba(0,0,0,.35); } .rc h3 { text-align: center; font: italic 900 64px/1 Saira; border-bottom: 5px dashed #0b0b0b; padding-bottom: 22px; margin-bottom: 24px; } .rc p { display: flex; justify-content: space-between; padding: 8px 0; } .rc .tt { border-top: 5px dashed #0b0b0b; margin-top: 16px; padding-top: 22px; font-size: 46px; } .rc em { display: block; text-align: center; margin-top: 22px; font-style: normal; color: #0b0b0b; font-size: 28px; }
 </style>${ALL.map(card).join('')}`;
 (async () => {
