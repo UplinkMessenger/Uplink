@@ -113,6 +113,11 @@ class Recovery extends ChangeNotifier {
     if (_dropped) _s = null;
     final s = _s;
     await account.port.secretKeep(secretName, s == null ? '' : jsonEncode(s));
+    // Left while it was being written: it is not this device's to keep.
+    if (s != null && _dropped) {
+      _s = null;
+      await account.port.secretKeep(secretName, '');
+    }
     notifyListeners();
   }
 
@@ -124,8 +129,10 @@ class Recovery extends ChangeNotifier {
     final why = whyNot;
     if (why != null) throw AccountError(why);
     if (password.length < 10) throw AccountError('A password is at least 10 characters.');
+    // Whose account this begins from, as it begins: the password's key takes seconds to make, and a device taken off
+    // the account meanwhile begins nothing.
+    final left = account._left, oldAddress = account.address!;
     final oldWords = await account._keptWords();
-    final oldAddress = account.address!;
     if (oldWords == null || Account._keysOf(oldWords).address != oldAddress) throw AccountError('This device\'s copy of the account can\'t be read. Sign in again.');
     if (draft.words.join(' ') == oldWords.join(' ')) throw AccountError('Those are your words now: new ones are needed.');
     final oldIdentity = NetKeys.fromScalar(await account.port.identityExport());
@@ -133,7 +140,8 @@ class Recovery extends ChangeNotifier {
     final newIdentity = AccountCrypto.identityOf(newKeys.seed);
     final pk = await PasswordKey.make(password);
     final mv = await MoveStatement.make(KeysSigner(oldIdentity), KeysSigner(newIdentity), device: account.device);
-    _since = account._left;
+    if (left != account._left || account.address != oldAddress) throw AccountError('This device is not signed in.');
+    _since = left;
     _s = {
       'v': 1,
       'step': 'made',
@@ -206,6 +214,24 @@ class Recovery extends ChangeNotifier {
     return account.restart();
   }
 
+  /// Whether a start over stopped before the switch is still this device's to finish. Not where another account is signed
+  /// in to here since: it would be made into this one's new keys. And where this device is no more the one that began it
+  /// (out of the account, or under another number, as a build before this left it), only where the relay still lists the
+  /// device under the old account: one really removed goes on with nothing. Throws where the relay can't say, and is
+  /// asked again on the next turn.
+  Future<bool> _ours(Map<String, Object?> s) async {
+    final at = account.address, was = s['oa'];
+    if (at != null && at == s['na']) return true;
+    if (at != null && at != was) return false;
+    if (at != null && account.device == s['od']) return true;
+    final m = await account.relay.ask({'dir': 'acct-hello', 'a': was, 'd': s['od']});
+    if (m['known'] == true) return true;
+    if (m['moved'] is Map) return at != null;
+    // A relay that doesn't hold the account says nothing of who was removed from it.
+    if (m['account'] == true || !m.containsKey('account')) return false;
+    throw AccountUnanswered();
+  }
+
   /// Stops where this device left the account meanwhile ([_dropped]).
   void _stillHere() {
     if (_dropped) throw AccountError('This device is not signed in.');
@@ -235,6 +261,11 @@ class Recovery extends ChangeNotifier {
       if (s == null || s['step'] == 'done') return;
       // Cut short before the new identity was this install's: finished now.
       if (s['step'] == 'made') {
+        if (!await _ours(s)) {
+          _s = null;
+          await _keep();
+          return;
+        }
         await _switch();
         return;
       }
