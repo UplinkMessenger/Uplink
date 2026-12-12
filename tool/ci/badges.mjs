@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Draws the README's badges from what the CI workflows said, with no badge service in between (Matt, 2026-12-11).
 //
-//   node tool/ci/badges.mjs draw <a checkout of the results branch>   badges/<repo>/<check>.svg and the branch's README.md
+//   node tool/ci/badges.mjs draw <a checkout of the results branch>   badges/<repo>/<check>.svg, a page of results for
+//                                                                     each repository, and all of them in README.md
 //   node tool/ci/badges.mjs table [branch]                            the table in Uplink's README.md
 //
 // Each workflow leaves status/<repo>/<check>.json on glyph's ci-status branch ({"repo","check","state","says","commit",
@@ -127,9 +128,9 @@ function all(root) {
   return list;
 }
 
-/** Draws badges/ and README.md in [root] from its status/. */
+/** Draws badges/, results/ and README.md in [root] from its status/. */
 export function draw(root, { now = Date.now() } = {}) {
-  rmSync(join(root, 'badges'), { recursive: true, force: true });
+  for (const d of ['badges', 'results']) rmSync(join(root, d), { recursive: true, force: true });
   const sections = new Map();
   for (const [repo, check] of all(root)) {
     const file = join(root, 'status', repo, `${check}.json`);
@@ -144,6 +145,15 @@ export function draw(root, { now = Date.now() } = {}) {
     const row = `| ${what} | ![](badges/${repo}/${check}.svg) | ${r.run ? `[The run](${r.run})` : ''} | ${r.at ? day(r.at) : ''} | ${commit} | ${md([r.why, r.note].filter(Boolean).join('; '))} |`;
     sections.set(repo, [...(sections.get(repo) ?? []), row]);
   }
+  const rowsOf = (rows) => ['| Check | Result | | When | Commit | |', '| --- | --- | --- | --- | --- | --- |', ...rows];
+  mkdirSync(join(root, 'results'), { recursive: true });
+  for (const [repo, rows] of sections) {
+    writeFileSync(join(root, 'results', `${repo}.md`), [
+      `# ${repo}`, '',
+      `The last result of each check on [${repo}](https://github.com/UplinkMessenger/${repo}). [Every repository's](../README.md)`, '',
+      ...rowsOf(rows).map((r) => r.replace('![](badges/', '![](../badges/')), '',
+    ].join('\n'));
+  }
   writeFileSync(join(root, 'README.md'), [
     "# Uplink's checks",
     '',
@@ -151,7 +161,7 @@ export function draw(root, { now = Date.now() } = {}) {
     `its run. The badges in Uplink's README are drawn from these. A result more than ${OLD_DAYS} days old says so.`,
     '',
     'This branch is written by the workflows (`tool/ci/` in Uplink): `status/` is what each of them said, `badges/` is drawn from it.',
-    ...[...sections].flatMap(([repo, rows]) => ['', `## ${repo}`, '', '| Check | Result | | When | Commit | |', '| --- | --- | --- | --- | --- | --- |', ...rows]),
+    ...[...sections].flatMap(([repo, rows]) => ['', `## ${repo}`, '', ...rowsOf(rows)]),
     '',
   ].join('\n'));
 }
@@ -160,9 +170,9 @@ export function draw(root, { now = Date.now() } = {}) {
 
 const GLYPH = 'InfamousVague/glyph';
 
-/** The table in Uplink's README.md, and the SDK's line under it. A badge links to its repository's results, whose rows link to the runs: a README can't name a run. */
+/** The table in Uplink's README.md, and the SDK's line under it. A badge opens its repository's page of results, whose rows link to the runs: a README can't name a run. */
 export function table(branch = 'ci-status') {
-  const badge = (repo, check) => `<a href="https://github.com/${GLYPH}/blob/${branch}/README.md#${repo.toLowerCase()}"><img align="absmiddle" alt="${repo}: ${WORDS[check].toLowerCase()}" src="https://raw.githubusercontent.com/${GLYPH}/${branch}/badges/${repo}/${check}.svg"></a>`;
+  const badge = (repo, check) => `<a href="https://github.com/${GLYPH}/blob/${branch}/results/${repo}.md"><img align="absmiddle" alt="${repo}: ${WORDS[check].toLowerCase()}" src="https://raw.githubusercontent.com/${GLYPH}/${branch}/badges/${repo}/${check}.svg"></a>`;
   // GitHub shrinks a table's pictures to fit a phone, down to the width of their column's heading and no further. With the
   // headings this wide the badges stay as they are, and the table scrolls.
   const heading = (c) => `    <th align="left">${c}${'&nbsp;'.repeat(Math.max(0, Math.round((118 - width(c) * 1.4) / 4.4)))}</th>`;

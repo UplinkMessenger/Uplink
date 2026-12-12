@@ -97,6 +97,9 @@ test('the branch is drawn whole: what is listed, what else was said, and nothing
   assert.ok(page.includes('## uplink-relay\n') && page.includes('[The run](https://github.com/InfamousVague/glyph/actions/runs/123)'));
   assert.ok(page.includes('https://github.com/UplinkMessenger/uplink-relay/commit/a918ce9a07486d97f1452e99e26f750337fb1feb'));
   assert.ok(page.includes('a &#124; and a &#91;link'), 'a note cannot break the table');
+  const own = readFileSync(join(root, 'results/uplink-relay.md'), 'utf8');
+  assert.ok(own.includes('[The run](https://github.com/InfamousVague/glyph/actions/runs/123)') && own.includes('![](../badges/uplink-relay/tests.svg)'));
+  for (const [repo] of LISTED) assert.ok(existsSync(join(root, 'results', `${repo}.md`)), `the page a badge opens: ${repo}`);
   // Drawn again, the same: a push is made only where something changed.
   const again = () => execFileSync('find', [root, '-type', 'f', '-exec', 'cksum', '{}', '+']).toString();
   const before = again();
