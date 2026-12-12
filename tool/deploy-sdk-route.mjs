@@ -12,7 +12,7 @@
  * and put back if Caddy refuses it, or the site, its script or a release's file stops answering. Run again, it changes
  * nothing.
  */
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,9 +27,10 @@ const fail = (message) => {
   process.exit(1);
 };
 
-const SDK = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'site', 'sdk');
-const pinned = readdirSync(SDK).filter((n) => /^uplink-chat-[0-9A-Za-z.-]+-[0-9a-f]{12}\.js$/.test(n)).sort((a, b) => statSync(join(SDK, a)).mtimeMs - statSync(join(SDK, b)).mtimeMs).pop();
-if (!pinned) fail('site/sdk/ has no pinned file: node tool/sdk-chat.mjs <uplink-sdk>/web/dist');
+// The file the docs' line names: what a page elsewhere is told to ask for.
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const pinned = /\/sdk\/(uplink-chat-[0-9A-Za-z.-]+-[0-9a-f]{12}\.js)"/.exec(readFileSync(join(ROOT, 'site', 'docs', 'sdk', 'web.md'), 'utf8'))?.[1];
+if (!pinned || !existsSync(join(ROOT, 'site', 'sdk', pinned))) fail('The docs name no pinned file that is in site/sdk/: node tool/sdk-chat.mjs <uplink-sdk>/web/dist, then node tool/build-docs.mjs');
 
 const REMOTE = String.raw`set -e
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
