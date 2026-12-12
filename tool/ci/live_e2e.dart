@@ -437,7 +437,7 @@ String summary({required ({String state, String says}) status, required List<Ver
   out.writeln('## $head: ${status.says}\n');
   if (all.isNotEmpty) {
     final files = {for (final v in all) v.test.file}.length, skipped = all.where((v) => v.test.outcome == 'skipped').toList();
-    out.writeln('$files files in ${(took.inSeconds / 60).toStringAsFixed(1)} minutes, one at a time, on ${after.relays.length} of Uplink\'s ${relays.length} relays and Monad\'s testnet.\n');
+    out.writeln('$files ${files == 1 ? 'file' : 'files'} in ${(took.inSeconds / 60).toStringAsFixed(1)} minutes, one at a time, on Uplink\'s real relays and Monad\'s testnet.\n');
     void list(Whose whose, String title) {
       final these = failures.where((f) => f.whose == whose).toList();
       if (these.isEmpty) return;
