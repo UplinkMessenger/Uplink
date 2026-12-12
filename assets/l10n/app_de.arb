@@ -3301,5 +3301,7 @@
   "w2e39ff80": "{percent} % von dem, was {name} auf diesem Computer braucht",
   "w35783247": "Download erneut versuchen",
   "waed5ecd1": "Wird heruntergeladen…",
-  "wcfe566ef": "Uplink kann weitere Netzwerke als Plugins einbinden. Das sind keine offiziellen Uplink-Verbindungen – jedes meldet sich so an wie die Website oder App des jeweiligen Netzwerks, und manche lassen gar keine anderen Apps zu. Schalte eins ein, um es zu verbinden."
+  "wcfe566ef": "Uplink kann weitere Netzwerke als Plugins einbinden. Das sind keine offiziellen Uplink-Verbindungen – jedes meldet sich so an wie die Website oder App des jeweiligen Netzwerks, und manche lassen gar keine anderen Apps zu. Schalte eins ein, um es zu verbinden.",
+  "w348157eb": "Das Relay hat eine andere Wallet genannt als die, die die App der anderen Person als ihre angibt. Es wurde nichts gesendet.",
+  "w96f4cfdb": "Die App von {name} hat noch nicht bestätigt, welche Wallet dazugehört. Wohin das geht, weiß Uplink also nur vom Relay."
 }

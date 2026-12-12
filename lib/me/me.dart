@@ -1312,7 +1312,7 @@ class Me extends ChangeNotifier {
   /// What Monad said of [name] when it was last looked up, or null.
   NameOnChain? chainSaid(String name) => _namesSaid[tidyHandle(name)]?.said;
 
-  /// The relay's answer for [name] held to Monad's record. Where they disagree, read again straight from Monad, the
+  /// The relay's answer for [name] held to Monad's record, read straight from Monad. Where they disagree, the
   /// chain wins (Matt, 2026-12-10): its holder is the one written to, unless that holder is an identity known to have
   /// moved to new keys (it is no one now).
   Future<({String id, String key})?> _chainWins(String name, ({String id, String key})? found, Object? move) async {
@@ -1322,7 +1322,7 @@ class Me extends ChangeNotifier {
     if (kept != null && DateTime.now().difference(kept.at) < _chainLife && (kept.said.verdict != NameChainVerdict.same || kept.said.chainId == found?.id)) {
       said = kept.said;
     } else {
-      said = await NameChain.compare(nameKeyOf(name), relayId: found?.id ?? '', relayKey: found?.key ?? '', move: move, via: chainVia, straight: chainStraight);
+      said = await NameChain.compare(nameKeyOf(name), relayId: found?.id ?? '', relayKey: found?.key ?? '', move: move, via: chainVia);
       _namesSaid[name] = (said: said, at: DateTime.now());
       notifyListeners();
     }
@@ -1331,9 +1331,8 @@ class Me extends ChangeNotifier {
     return found;
   }
 
-  /// How Monad is read for a lookup: the relay's /chain, as every chain read is (null); and, for a disagreement, straight
-  /// from Monad's server (null: [NameChain.direct]). A test sets its own.
-  ChainRpc? chainVia, chainStraight;
+  /// How Monad is read for a lookup: straight from its server (null: [NameChain.direct]). A test sets its own.
+  ChainRpc? chainVia;
 
   /// What signs this install's claims and releases on Monad: its identity key, the hub's signer. A test sets its own.
   NetSigner? nameSigner;

@@ -3301,5 +3301,7 @@
   "w2e39ff80": "Bu bilgisayarda {name} için gerekenler: %{percent}",
   "w35783247": "İndirmeyi yeniden dene",
   "waed5ecd1": "İndiriliyor…",
-  "wcfe566ef": "Uplink, başka ağları da eklenti olarak getirebilir. Bunlar resmî Uplink bağlantıları değildir; her biri o ağın kendi web sitesi ya da uygulaması gibi oturum açar ve bazıları başka uygulamalara hiç izin vermez. Bağlamak için birini açın."
+  "wcfe566ef": "Uplink, başka ağları da eklenti olarak getirebilir. Bunlar resmî Uplink bağlantıları değildir; her biri o ağın kendi web sitesi ya da uygulaması gibi oturum açar ve bazıları başka uygulamalara hiç izin vermez. Bağlamak için birini açın.",
+  "w348157eb": "Aktarma sunucusu, arkadaşının uygulamasının kendisine ait olduğunu söylediği cüzdandan farklı bir cüzdan bildirdi. Hiçbir şey gönderilmedi.",
+  "w96f4cfdb": "{name} kişisinin uygulaması hangi cüzdanın ona ait olduğunu henüz doğrulamadı; bunun nereye gittiği konusunda Uplink'in elinde yalnızca aktarma sunucusunun sözü var."
 }
