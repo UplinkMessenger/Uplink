@@ -895,8 +895,15 @@ void main() {
       // The relay hands what the room kept as the app signs in, and says when it has all been handed (Buddies waits
       // for it before asking the account's other devices again).
       await _until(() => !own.handingOver, 'the room never finished handing over');
-      Net.instance.hub!.redial('the way out changed');
-      await _until(() => own.handingOver, 'signed in again, the room was never said to be handing over');
+      // Looked at as the sign-in is told, not every few milliseconds: on a quick machine the room has handed over a
+      // little or nothing between two looks (Linux in CI, 2026-12-11).
+      final hub = Net.instance.hub!;
+      var handing = false;
+      void look() => handing = handing || (hub.state.value == CarrierState.up && own.handingOver);
+      hub.state.addListener(look);
+      addTearDown(() => hub.state.removeListener(look));
+      hub.redial('the way out changed');
+      await _until(() => handing, 'signed in again, the room was never said to be handing over');
       await _until(() => own.joined && !own.handingOver, 'the room never finished handing over again');
       // The account's computer hears it by the room alone, as one on another relay does, and says it is here.
       final desk = await computer(r.url, roomOnly: true);
