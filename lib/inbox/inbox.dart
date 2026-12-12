@@ -873,6 +873,10 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// for a switch nobody set, so nothing is downloaded for a network never used here ([Inbox.start]).
   Future<bool> keptHere(AppState app) async => false;
 
+  /// Clears what an earlier sign-out left on this device, as the app starts and before the network does, switched on or
+  /// not ([Inbox.start]).
+  Future<void> clearLeft(AppState app) async {}
+
   /// Whether this plugin network is switched on (Settings › Connections › Plugins, kept per network). Official ones are
   /// always on. An unset switch reads as off; [Inbox.start] settles it once on upgrade, keeping a network already
   /// signed in. 
@@ -1108,6 +1112,7 @@ class Inbox {
 
   /// Starts one network where its switch allows, and settles a switch never set.
   Future<void> _startOne(InboxNetwork n, AppState app) async {
+    await n.clearLeft(app);
     final key = 'inbox_on_${n.id}';
     // Plugins (every network) are off until switched on. 'off' never starts; 'on' starts; an
     // unset switch is an install from before plugins existed, started once to find a session it was already signed

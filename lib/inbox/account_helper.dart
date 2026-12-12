@@ -612,8 +612,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   Future<void> _letGo() async {
     _forget();
     _save();
+    // At once: closed within the two seconds it waits, the app would find it all again.
+    flush();
     await forgetHelperFiles(_dir);
   }
+
+  @override
+  Future<void> clearLeft(AppState app) => clearLeftBehind(_dir);
 
   /// Drops everything held of the account in memory, on signing out.
   void _forget() {
@@ -1995,7 +2000,6 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   /// Writes what is kept now (a test's end, the app going).
-  @visibleForTesting
   void flush() {
     if (_saving?.isActive ?? false) {
       _saving!.cancel();

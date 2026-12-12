@@ -50,6 +50,34 @@ Future<void> forgetHelperFiles(String dir) async {
   }
 }
 
+/// Clears what an earlier sign-out left in a network's folder [dir]. Until 0.13.64 (2026-12-12) signing out of Signal or
+/// WhatsApp emptied the chats and left people's names and numbers in the same file, and until 0.13.62 no network's
+/// files went. Only where no chat is kept: one the network itself ended keeps its chats to be read. Where the account is
+/// signed in and simply has none, its names are asked for again as it starts.
+Future<void> clearLeftBehind(String dir) async {
+  try {
+    final kept = File('$dir/chats.json');
+    if (await kept.exists()) {
+      // A file with chats in it says so at its start, and is not read whole for this.
+      final start = await kept.openRead(0, 200).expand((b) => b).toList();
+      if (!RegExp(r'"(chats|rooms)":\{\}').hasMatch(String.fromCharCodes(start))) return;
+      final all = (jsonDecode(await kept.readAsString()) as Map).cast<String, Object?>();
+      bool empty(String what) => switch (all[what]) { null => true, final Map m => m.isEmpty, final List l => l.isEmpty, _ => false };
+      if (!const ['chats', 'rooms', 'messages', 'workspaces'].every(empty)) return;
+      const people = ['names', 'numbers', 'avatars', 'groups'];
+      if (!people.every(empty)) {
+        final tmp = File('${kept.path}.tmp');
+        await tmp.writeAsString(jsonEncode({...all, for (final what in people) if (all[what] is List) what: const [] else if (all[what] != null) what: const {}}));
+        await tmp.rename(kept.path);
+      }
+    }
+  } catch (e) {
+    debugPrint('$dir: $e');
+    return;
+  }
+  await forgetHelperFiles(dir);
+}
+
 /// The key a helper seals its session file with (sidecar seal.go): made here, one for each network, kept where this
 /// device keeps the account's words (the Keychain on a Mac, Android's vault; on Windows and Linux, which have no
 /// keychain of Uplink's yet, a file only this person can read), and handed to the helper as the first line on its

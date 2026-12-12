@@ -267,8 +267,13 @@ class Signal extends InboxNetwork with HelperWatch {
     _files.clear();
     _pointers.clear();
     _save();
+    // At once: closed within the two seconds it waits, the app would find it all again.
+    flush();
     await forgetHelperFiles(_dir);
   }
+
+  @override
+  Future<void> clearLeft(AppState app) => clearLeftBehind(_dir);
 
   /// When names and groups were last asked for.
   DateTime? _whoAt;
@@ -1021,7 +1026,6 @@ class Signal extends InboxNetwork with HelperWatch {
   void _save() => _writer.save();
 
   /// Writes what is kept now (a test's end, the app going).
-  @visibleForTesting
   void flush() => _writer.flush();
 
   /// Asks the helper to do [op] and waits for its answer; fails with the helper's reason, or where it never answers.

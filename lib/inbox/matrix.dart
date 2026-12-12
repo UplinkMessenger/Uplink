@@ -4,7 +4,6 @@ import 'dart:io';
 import '../platform_info.dart';
 import '../files/received_file.dart';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 
 import '../app_state.dart';
@@ -409,8 +408,13 @@ class Matrix extends InboxNetwork with HelperWatch {
     _media.clear();
     _files.clear();
     _save();
+    // At once: closed within the two seconds it waits, the app would find it all again.
+    flush();
     await forgetHelperFiles(_dir);
   }
+
+  @override
+  Future<void> clearLeft(AppState app) => clearLeftBehind(_dir);
 
   // --- what the helper says ---------------------------------------------------------------------------------------
 
@@ -978,7 +982,6 @@ class Matrix extends InboxNetwork with HelperWatch {
   void _save() => _writer.save();
 
   /// Writes what is kept now (a test's end, the app going).
-  @visibleForTesting
   void flush() => _writer.flush();
 
   /// Asks the helper to do [op] and waits for its answer; fails with the helper's reason, or where it never answers.

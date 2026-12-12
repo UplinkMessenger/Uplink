@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' show sha256;
@@ -284,6 +285,55 @@ void main() {
         for (final word in ['Jo Park', '+15550123', 'hello', 'Crew', 'Matt', 'matt']) {
           expect(left, isNot(contains(word)));
         }
+      });
+
+      test('closed straight after a sign-out, the app finds nothing of it again', () async {
+        final n = make();
+        addTearDown(n.dispose);
+        people = true;
+        await n.start(AppState()..set('inbox_on_${n.id}', 'on'));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        for (final e in _said(name)) {
+          made.last.event(e);
+        }
+        await _until(() => n.chats.isNotEmpty);
+        await n.signOut();
+        // Not flushed: what is on the disk as the sign-out ends.
+        expect(File('${dir.path}/chats.json').readAsStringSync(), isNot(anyOf(contains('Jo Park'), contains('hello'))));
+      });
+
+      test('what an earlier sign-out left is cleared as the app starts, switched off or not; chats still kept are not', () async {
+        final list = name == 'Matrix' ? 'rooms' : 'chats';
+        final file = File('${dir.path}/chats.json'), brought = File('${dir.path}/files/7.pdf')..createSync(recursive: true);
+        for (final on in ['off', 'on']) {
+          // As 0.13.63 left it.
+          file.writeAsStringSync(jsonEncode({
+            if (name != 'Matrix') 'chats': const {} else ...{'me': null, 'account': null, 'verified': false, 'rooms': const {}},
+            'messages': const {},
+            if (name != 'Matrix') ...{'names': {'jo': 'Jo Park'}, 'numbers': {'jo': '+15550123'}, 'groups': ['g1']},
+          }));
+          brought.createSync(recursive: true);
+          session.clear();
+          final n = make();
+          await Inbox.of([n]).start(AppState()..set('inbox_on_${n.id}', on));
+          final left = file.readAsStringSync();
+          expect(left, isNot(anyOf(contains('Jo Park'), contains('+15550123'), contains('g1'))), reason: on);
+          expect(brought.existsSync(), isFalse, reason: on);
+          n.dispose();
+        }
+        // Ended by the network, not by the person: its chats are still to be read, with their names.
+        final kept = jsonEncode({
+          list: {'jo': {'id': 'jo', 'unread': 0, 'last': 1}},
+          'messages': const {},
+          'names': {'jo': 'Jo Park'},
+        });
+        file.writeAsStringSync(kept);
+        brought.createSync(recursive: true);
+        final n = make();
+        addTearDown(n.dispose);
+        await Inbox.of([n]).start(AppState()..set('inbox_on_${n.id}', 'off'));
+        expect(file.readAsStringSync(), kept);
+        expect(brought.existsSync(), isTrue);
       });
 
       test('let go of, nothing is started', () async {
