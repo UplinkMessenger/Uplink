@@ -139,6 +139,24 @@ call left open), finding 2 (the live suite's accounts talking in Break Uplink) o
 footprint was about 700 MB. The test app shows none of it at rest (below), so the next step is to look at that
 window when it happens.
 
+**Very probably explained, and fixed on branch `island-plate-rest` 2026-12-12** (`test/ion_name_test.dart`,
+`test/profile_island_test.dart`; Matt: "Still until you point at it"). 0.13.62 (pid 94550) used 81% of a core from
+its start, 97% when looked at: the raster thread about 45%, the Dart thread 17%, the Metal queues 25%. A third of
+the raster thread's samples are a picture of blurred paths made into an image on every frame
+(`DlDeferredImageGPUImpeller::SnapshotDisplayList`), the rest the whole window drawn again; the sample of 0.13.61
+above has the same third. Only the worn pieces do that: a nameplate, frame or name effect that moves redraws its
+picture at every tick of `IonClock` (`lib/ui/fx_cache.dart`, `lib/ui/ion_name.dart`, 30 a second), and the clock
+ran for as long as one was mounted, in front or not. The foot of the sidebar has shown the nameplate you wear on
+every screen since 2026-12-09, so for an account whose plate moves it never stopped. Not proven to the widget: the
+build's Dart frames have no names (no dSYM of it was kept) and the screen was not seen.
+
+What changed: the clock runs only while the app is in front, and goes on from where it stopped; and the name at the
+foot (the island's, and the bevelled look's panel's) stands still unless the pointer or the keyboard is on your face
+and name. A phone has no pointer, so there it is still. In the test, pictures of the plate made a second: 0 at rest
+and 0 behind another window, 30 pointed at, which is what it was at rest before. Plates in chats, on your card and
+in profiles move as before, so a chat with a moving plate in view still draws 30 times a second while Uplink is in
+front. Not measured in a built app.
+
 ### 5. Opening things rebuilds three times what it builds
 
 Debug times; the ratio is the point.
