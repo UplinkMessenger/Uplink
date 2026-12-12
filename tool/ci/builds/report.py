@@ -6,8 +6,8 @@ much work it does, each against the release before.
 
 Reads what each job left (record-*.json: record.py, measure.py), and what the last run kept (KEPT/builds.json, from the
 results branch). Writes KEPT/builds.json again with this version in it, KEPT/status.tsv (check, state, a few words: what
-the README's badges say, which cut at 34 letters) and the run's summary, which says it in full. Ends with 1 where an app doesn't build or open, or the phone's app is over
-the size it is to stay under: those alone turn a run red.
+the README's badges say, which cut at 34 letters) and the run's summary, which says it in full. Ends with 1 where an app
+doesn't build or open, or the phone's app is over the size it is to stay under: those alone turn a run red.
 
 AGAINST WHAT. The last release measured, not the last run: a second run of the same version would otherwise compare it
 with itself, and a growth said once would be gone.
