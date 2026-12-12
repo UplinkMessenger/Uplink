@@ -57,7 +57,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { telegramDefines } from './telegram-defines.mjs';
 import { requireNotes } from './lib/notes.mjs';
 import { requireGuards } from './lib/guards.mjs';
-import { macFetches, readPins } from './lib/helper_pins.mjs';
+import { macFetches, macStale, readPins, sourceVersion } from './lib/helper_pins.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // The site's address since 2026-11-15 (tool/deploy-site.mjs); /opt/ghost-sms-* keep their names on the box.
@@ -179,9 +179,15 @@ run('ditto', [built, app]);
 // when helpers are published apart from the app) is not carried in the app as well: Matt, 2026-12-11, "make them
 // download into the app". One with no pin is carried as before.
 const pins = readPins(ROOT);
-const fetched = (name) => macFetches(pins, name);
-const left = ['gm', 'signal', 'whatsapp', 'messenger', 'instagram', 'discord', 'twitter', 'slack', 'matrix', 'tdjson'].filter(fetched);
+// A pin is for one version of a helper's source. Where the bridges have moved on since it was published (or this
+// copy cannot tell what it holds), the helper is carried as before, and the app runs the one beside it: a release
+// never fetches a helper older than its source.
+const fetched = (name) => macFetches(pins, name, sourceVersion(ROOT, name));
+const helperNames = ['gm', 'signal', 'whatsapp', 'messenger', 'instagram', 'discord', 'twitter', 'slack', 'matrix', 'tdjson'];
+const left = helperNames.filter(fetched);
 if (left.length) say(`  (fetched by the app, so not carried in it: ${left.join(', ')})`);
+const stale = helperNames.filter((name) => macStale(pins, name, sourceVersion(ROOT, name)));
+if (stale.length) say(`! carried in the app, though pinned: ${stale.join(', ')}. Each pin is for other source than this copy's (sidecar/): node tool/release-helpers.mjs --notarize publishes the new ones, and the app is smaller again.`);
 
 // The Google Messages sidecar (sidecar/gmessages, AGPL-3.0), in Contents/Helpers: only once its source is public
 // (sidecar/gmessages/SOURCE_URL names where), since the AGPL asks that of every copy given out.

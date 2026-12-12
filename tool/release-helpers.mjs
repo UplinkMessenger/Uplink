@@ -34,8 +34,10 @@
  * EACH HELPER'S LICENCE and where its source is go beside the file (LICENSE.txt, SOURCE.txt), as they went beside it
  * in the app: the AGPL asks that of every copy given out.
  *
- * A helper is built once for each version of its source (the last commit to its folder in sidecar/; TDLib's is
- * sidecar/telegram, which pins the commit of Telegram's source): a signature's timestamp makes every build a different file, and a different file is a new download for
+ * A helper is built once for each version of its source (what its folder in sidecar/ holds, as git names it; TDLib's
+ * is sidecar/telegram, which pins the commit of Telegram's source). The release scripts hold a pin to that version too:
+ * once the bridges move on, a pinned helper is carried in the app again until it is published anew
+ * (tool/release-mac.mjs; the Windows workflow): a signature's timestamp makes every build a different file, and a different file is a new download for
  * everyone who has the helper.
  */
 import { spawnSync } from 'node:child_process';
@@ -44,7 +46,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, wr
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PINS_FILE, readPins, writePins } from './lib/helper_pins.mjs';
+import { PINS_FILE, readPins, sourceOf, sourceVersion, writePins } from './lib/helper_pins.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Where a copy of the app asks (lib/inbox/helper_store.dart: lib/site.dart's backendUrl), read from the app's own source
@@ -100,6 +102,7 @@ const HELPERS = {
     builds: {
       'mac-arm64': { file: 'gmsidecar', make: ['sh', ['tool/build-gmsidecar.sh', 'mac']], built: 'build/gmsidecar/mac/gmsidecar', thin: 'arm64' },
       'mac-x64': { file: 'gmsidecar', make: ['sh', ['tool/build-gmsidecar.sh', 'mac']], built: 'build/gmsidecar/mac/gmsidecar', thin: 'x86_64' },
+      'linux-x64': { file: 'gmsidecar', make: ['sh', ['tool/build-gmsidecar.sh', 'linux']], built: 'build/gmsidecar/linux/gmsidecar' },
     },
   },
   signal: { source: 'sidecar/signal', builds: { 'mac-arm64': { file: 'signal-sidecar', make: ['sh', ['tool/build-signalsidecar.sh', 'mac']], built: 'build/signal-sidecar/mac/signal-sidecar' } } },
@@ -129,26 +132,34 @@ const taken = args.flatMap((a, i) => (a === '--take' ? [args[i + 1] ?? ''] : [])
   return { platform, folder };
 });
 
-/** The version of a helper's source: the last commit to its folder (for TDLib, the one that pinned its commit). */
+/** The version of a helper's source: what its folder holds, as git names it (tool/lib/helper_pins.mjs, sourceVersion). */
 function versionOf(name) {
   const helper = HELPERS[name];
   const dir = join(ROOT, helper.source);
   if (!existsSync(join(dir, 'SOURCE_URL'))) fail(`${helper.source} is not here, or names no source: the sidecar submodule is not checked out.`);
   // Changes not yet committed there would be built under the last commit's name.
   if (read('git', ['-C', dir, 'status', '--porcelain', '--', '.']).trim()) fail(`${helper.source} has changes that are not committed: a helper is published from a commit.`);
-  const commit = read('git', ['-C', dir, 'log', '-1', '--format=%H', '--', '.']).trim();
-  if (!/^[0-9a-f]{40}$/.test(commit)) fail(`${helper.source} has no commit to name its version by.`);
+  if (helper.source !== sourceOf(name)) fail(`${name}'s source is ${helper.source} here and ${sourceOf(name)} in tool/lib/helper_pins.mjs: the two must agree.`);
+  const version = sourceVersion(ROOT, name);
+  if (!version) fail(`${helper.source} has no commit to name its version by.`);
+  return version;
+}
+
+/** The bridges' commit a helper is built from, as its papers name it. */
+function commitOf(name) {
+  const commit = read('git', ['-C', join(ROOT, HELPERS[name].source), 'rev-parse', 'HEAD']).trim();
+  if (!/^[0-9a-f]{40}$/.test(commit)) fail(`${HELPERS[name].source} has no commit to name.`);
   return commit.slice(0, 12);
 }
 
 /** The licence and where the source is, as they go beside the file. */
-function papers(name, version) {
+function papers(name) {
   const helper = HELPERS[name];
   const licence = join(ROOT, helper.source, 'LICENSE');
   const source = join(ROOT, helper.source, 'SOURCE_URL');
   // As in the app: a helper goes out only once its source is public and says where.
   if (!existsSync(licence) || !existsSync(source)) fail(`${helper.source} has no LICENSE or no SOURCE_URL: a helper is given out only with both.`);
-  return { licence: readFileSync(licence), source: `${readFileSync(source, 'utf8').trim()}\n(this file was built from commit ${version})\n` };
+  return { licence: readFileSync(licence), source: `${readFileSync(source, 'utf8').trim()}\n(this file was built from commit ${commitOf(name)})\n` };
 }
 
 const sha256 = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
@@ -291,7 +302,7 @@ for (const m of fromBuilt ? [] : made) {
   m.dir = join(OUT, 'helpers', m.name, m.sha256);
   mkdirSync(m.dir, { recursive: true });
   copyFileSync(m.stage, join(m.dir, m.file));
-  const { licence, source } = papers(m.name, m.version);
+  const { licence, source } = papers(m.name);
   writeFileSync(join(m.dir, 'LICENSE.txt'), licence);
   writeFileSync(join(m.dir, 'SOURCE.txt'), source);
   say(`ok ${m.key}: ${m.file}, ${(m.bytes / 1048576).toFixed(1)} MB, ${m.version}, ${m.sha256.slice(0, 12)}…`);

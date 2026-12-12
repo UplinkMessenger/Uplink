@@ -102,10 +102,15 @@ owner's own, two prompts appear; the code tells which is the one on the screen i
 
 ### Limits
 
-At most three requests wait on an account at once; each lasts ten minutes. Requests are made only after a
-right password, and only within the limits `acct-get` already has (six an hour a connection, ten an hour an
-account), so the most prompts anyone with the password can cause is ten an hour. Waiting requests are kept in
-memory only: a restart drops them and the asker asks again (the three-day waits are kept on disk).
+At most three requests wait on an account at once; each lasts ten minutes. Requests are made only after a right
+password, and only within the limits `acct-get` has had since the relay's audit (2026-12-11): six an hour a
+connection, ten wrong an hour from one place with a wait that grows, 200 a day an account. Waiting requests are kept
+in memory only: a restart drops them and the asker asks again (the three-day waits are kept on disk).
+
+On an account with a number, an asker that waits without a code must learn nothing of its password. So there a right
+one is not taken back off the count of guesses until a device has approved (the wait that grows would show it), one
+asker is given one request's name for ten minutes whatever it tries, and one more than may wait at once is answered as
+a wrong one is. What does tell it is a person's answer: an asker that is refused, or approved, had the password right.
 
 ## What this stops, and what it does not
 
