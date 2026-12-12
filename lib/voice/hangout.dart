@@ -260,6 +260,8 @@ class HangoutRoom extends ChangeNotifier {
         _unread.add((from: from, bytes: bytes, reaction: reaction));
         if (_unread.length > 200) _unread.removeAt(0);
         onBlendKeyMissing?.call();
+        // The screen says it waits ([waitingForKey]).
+        if (_unread.length == 1) notifyListeners();
       }
       _plain = o.plain;
       return o.clear;
@@ -275,6 +277,7 @@ class HangoutRoom extends ChangeNotifier {
       _unread.add((from: from, bytes: bytes, reaction: reaction));
       if (_unread.length > 200) _unread.removeAt(0);
       k.missing(circle);
+      if (_unread.length == 1) notifyListeners();
     }
     return o.clear;
   }
@@ -387,6 +390,32 @@ class HangoutRoom extends ChangeNotifier {
     }
     notifyListeners();
   }
+  /// Everything the room says but its words: who is here and what they say of themselves, the roles, the description,
+  /// the pin, what the automod holds, the keys. Not a message, an edit, a deletion, a vote, a reaction or a file on its
+  /// way, of which a busy space has several a second; but told too where a message changes who is known to write here, or
+  /// is this person's own. For what draws the people or the rules and no message (the members, the composer); whatever
+  /// draws the words listens to the room itself, which tells both (docs/performance-audit-2.md, finding 2).
+  Listenable get shape => _shape;
+  final _RoomShape _shape = _RoomShape();
+
+  /// How many times the room has told anything but a message coming in: what is the same for a chat's rows while this
+  /// is, but for the new message and the rows beside it (lib/ui/hangout_screen.dart).
+  int get changes => _changes;
+  int _changes = 0;
+
+  @override
+  void notifyListeners() {
+    _changes++;
+    super.notifyListeners();
+    _shape.say();
+  }
+
+  /// The words changed and nothing else ([shape] isn't told); [came]: by messages coming in alone ([changes]).
+  void _said({bool came = false}) {
+    if (!came) _changes++;
+    super.notifyListeners();
+  }
+
   String name;
   String? username;
 
@@ -787,7 +816,7 @@ class HangoutRoom extends ChangeNotifier {
     if (!any) return;
     messages = next;
     store.keepMessages(channel.chatRoom, messages);
-    if (!_closedForPay) notifyListeners();
+    if (!_closedForPay) _said();
   }
 
   /// Who signs what this device says here: [signer], where its key is this device's own name in the room ([me]); null
@@ -1010,7 +1039,7 @@ class HangoutRoom extends ChangeNotifier {
     _takeVote(poll.id, me, v);
     _say({'t': 'vote', 'p': poll.id, 'c': chosen, 'at': v.at}, keep: true);
     _keepVotes();
-    notifyListeners();
+    _said();
     return true;
   }
 
@@ -1067,7 +1096,7 @@ class HangoutRoom extends ChangeNotifier {
     final what = {'t': 'react', 'id': m.id, 'e': emoji, 'on': on, 'at': at};
     _sendReaction(what);
     _keepReactions();
-    notifyListeners();
+    _said();
     return true;
   }
 
@@ -1112,7 +1141,7 @@ class HangoutRoom extends ChangeNotifier {
       if (!_mayReact(from)) return;
       if (reactions.take(id, from, e, on: on, at: at, seal: seal is String ? seal : null)) {
         _keepReactions();
-        notifyListeners();
+        _said();
       } else if (seal != null) {
         _keepReactions();
       }
@@ -1168,7 +1197,7 @@ class HangoutRoom extends ChangeNotifier {
       if (!roster.can(from, Perm.comment)) return;
       if (_takeVote(poll, from, vote, seal: seal is String ? seal : null)) {
         _keepVotes();
-        notifyListeners();
+        _said();
       } else if (seal != null) {
         _keepVotes();
       }
@@ -1219,7 +1248,7 @@ class HangoutRoom extends ChangeNotifier {
     }
     if (any) {
       _keepVotes();
-      notifyListeners();
+      _said();
     }
     if (checks.isEmpty) return;
     unawaited(SpaceSeals.check([for (final c in checks) c.job]).then((ok) {
@@ -1230,7 +1259,7 @@ class HangoutRoom extends ChangeNotifier {
         if (ok[i] && _mayVote(c.who)) any = _takeVote(c.poll, c.who, c.vote, seal: c.seal) || any;
       }
       _keepVotes();
-      if (any) notifyListeners();
+      if (any) _said();
     }));
   }
 
@@ -1354,7 +1383,7 @@ class HangoutRoom extends ChangeNotifier {
     if (words.length > HangoutMessage.mostWordsWith) words = words.substring(0, HangoutMessage.mostWordsWith);
     final o = OutgoingMessage(id: NetCrypto.hex(NetCrypto.randomBytes(8)), text: words, files: files, at: DateTime.now().millisecondsSinceEpoch, voice: voice && files.length == 1, mentions: Mention.trimmed(mentions, text), reply: reply, thread: thread);
     outgoing.add(o);
-    notifyListeners();
+    _said();
     unawaited(_push(o, uploads));
     return o;
   }
@@ -1366,7 +1395,7 @@ class HangoutRoom extends ChangeNotifier {
     for (final f in o.files) {
       f.error = null;
     }
-    notifyListeners();
+    _said();
     unawaited(_push(o, uploads));
   }
 
@@ -1376,7 +1405,7 @@ class HangoutRoom extends ChangeNotifier {
     for (final f in o.files) {
       if (f.file == null) uploads.drop(f);
     }
-    notifyListeners();
+    _said();
   }
 
   /// Sends up each of [o]'s files not yet up, all at once, then the message itself once every one is there. A file
@@ -1390,13 +1419,13 @@ class HangoutRoom extends ChangeNotifier {
         if (f.file == null)
           () async {
             try {
-              f.file = await uploads.uploadForChat(channel, f, byName: name, thumbMost: thumbMost, moved: notifyListeners);
+              f.file = await uploads.uploadForChat(channel, f, byName: name, thumbMost: thumbMost, moved: _said);
               f.error = null;
               f.waiting = null;
             } catch (e) {
               f.error = e.toString().isEmpty ? 'It didn\'t go up.' : e.toString();
             }
-            if (outgoing.contains(o)) notifyListeners();
+            if (outgoing.contains(o)) _said();
           }(),
     ]);
     if (!outgoing.contains(o) || o.files.any((f) => f.file == null)) return;
@@ -1405,7 +1434,7 @@ class HangoutRoom extends ChangeNotifier {
     } else {
       o.error = putOut ?? 'Your role can\'t send messages here.';
     }
-    notifyListeners();
+    _said();
   }
 
   /// Who [id] is now, where one person had more than one id (a paired computer's key of its own before it took on the
@@ -1673,20 +1702,23 @@ class HangoutRoom extends ChangeNotifier {
     // By when they were written, and two written in the same millisecond by id: each device kept those in the order it
     // happened to hear them, so the writer saw its own first and everyone else the other's (hangout_test's chat case
     // caught the two devices disagreeing).
+    final known = {for (final m in messages) m.from};
     messages = [...messages, ...more]..sort((a, b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id));
     messages = kept(messages);
     store.keepMessages(channel.chatRoom, messages);
-    notifyListeners();
+    // Someone who hadn't written here, or this person (whose wait in slow mode begins again): more than words ([shape]).
+    more.any((m) => m.from == me || !known.contains(m.from)) ? notifyListeners() : _said(came: true);
     onFresh?.call(more);
   }
 
   /// Takes the message with [id] out of what is held, and saves.
   void _drop(String id) {
-    final before = messages.length;
+    final gone = messages.where((m) => m.id == id).firstOrNull;
+    if (gone == null) return;
     messages = [for (final m in messages) if (m.id != id) m];
-    if (messages.length == before) return;
     store.keepMessages(channel.chatRoom, messages);
-    notifyListeners();
+    // The last of what someone wrote here: they are no longer among who has ([shape]).
+    gone.from == me || !messages.any((m) => m.from == gone.from) ? notifyListeners() : _said();
   }
 
   // --- the automod (lib/automod/; the SDK's automod/README.md) -------------------------------------------------------
@@ -2597,7 +2629,7 @@ class HangoutRoom extends ChangeNotifier {
     }
     if (any) {
       _keepReactions();
-      notifyListeners();
+      _said();
     }
     if (checks.isEmpty) return;
     unawaited(SpaceSeals.check([for (final c in checks) c.job]).then((ok) {
@@ -2608,7 +2640,7 @@ class HangoutRoom extends ChangeNotifier {
         if (ok[i] && _mayReact(c.person)) any = reactions.take(c.message, c.person, c.emoji, on: c.on, at: c.at, seal: c.seal) || any;
       }
       _keepReactions();
-      if (any) notifyListeners();
+      if (any) _said();
     }));
   }
 
@@ -3571,4 +3603,9 @@ class SpaceReply {
       text: text.length > most ? '${text.substring(0, most - 1)}…' : text,
     );
   }
+}
+
+/// [HangoutRoom.shape]'s teller.
+class _RoomShape extends ChangeNotifier {
+  void say() => notifyListeners();
 }
