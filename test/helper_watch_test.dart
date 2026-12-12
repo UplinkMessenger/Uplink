@@ -11,6 +11,7 @@ import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/inbox/helper_watch.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/kept_writer.dart';
 import 'package:ghost_messaging/inbox/matrix.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/whatsapp.dart';
@@ -303,6 +304,31 @@ void main() {
         await n.signOut();
         // Not flushed: what is on the disk as the sign-out ends.
         expect(File('${dir.path}/chats.json').readAsStringSync(), isNot(anyOf(contains('Jo Park'), contains('hello'))));
+      });
+
+      test('a write under way as it is signed out of doesn\'t bring it back', () async {
+        final n = make();
+        addTearDown(n.dispose);
+        final begun = Completer<void>(), let = Completer<void>();
+        KeptWriter.holdForTest = () {
+          if (!begun.isCompleted) begun.complete();
+          return let.future;
+        };
+        addTearDown(() => KeptWriter.holdForTest = null);
+        await n.start(AppState()..set('inbox_on_${n.id}', 'on'));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        for (final e in _said(name)) {
+          made.last.event(e);
+        }
+        // It begins two seconds after the last change, with the message in it, and is held there.
+        await begun.future;
+        final out = n.signOut();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        let.complete();
+        await out;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        // Before the write two seconds after, which would put it right.
+        expect(File('${dir.path}/chats.json').readAsStringSync(), isNot(contains('hello')));
       });
 
       group('what an earlier sign-out left', () {

@@ -15,6 +15,7 @@ import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
 import 'inbox.dart';
+import 'kept_writer.dart';
 import 'signal.dart' show signalReactions;
 import 'workspaces.dart';
 
@@ -612,8 +613,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Lets go of what is kept of the account here, and the files brought down for it.
   Future<void> _letGo() async {
     _forget();
+    // At once, and after a write already begun, which would land on top of it: closed before it is written, the app
+    // would find it all again.
+    await _writing;
     _save();
-    // At once: closed within the two seconds it waits, the app would find it all again.
     flush();
     await forgetHelperFiles(_dir);
   }
@@ -1997,6 +2000,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       _savingSince = null;
       final text = _kept();
       _writing = _writing.then((_) async {
+        await KeptWriter.holdForTest?.call();
         try {
           await _file.parent.create(recursive: true);
           final tmp = File('${_file.path}.tmp');

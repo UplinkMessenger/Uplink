@@ -314,8 +314,10 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     _jid = null;
     _files.clear();
     _pointers.clear();
+    // At once, and after a write already begun, which would land on top of it: closed before it is written, the app
+    // would find it all again.
+    await _writer.settled;
     _save();
-    // At once: closed within the two seconds it waits, the app would find it all again.
     flush();
     await forgetHelperFiles(_dir);
   }
