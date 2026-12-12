@@ -261,8 +261,8 @@
         <div class="au-card">
           <p class="au-state">Done</p>
           <h3>Encryption fixes merged</h3>
-          <p>Each direction of a conversation gets its own key, and the app refuses a message it has already received. Both are in the app&rsquo;s code, waiting for the next release.</p>
-          <p class="au-chips"><span>In the code</span></p>
+          <p>Each direction of a conversation gets its own key, and the app refuses a message it has already received. Both reached people with Uplink 0.13.62.</p>
+          <p class="au-chips"><span>In 0.13.62</span></p>
         </div>
       </li>
       <li class="au-step is-live">
@@ -301,8 +301,8 @@
         <div class="au-card">
           <p class="au-state">Done</p>
           <h3>Core fixes merged</h3>
-          <p>A relay you host from your own app can no longer be filled by one stranger, and fake packets can&rsquo;t shut a friend out.</p>
-          <p class="au-chips"><span>In the code</span></p>
+          <p>A relay you host from your own app can no longer be filled by one stranger, and fake packets can&rsquo;t shut a friend out. Both are in Uplink 0.13.62.</p>
+          <p class="au-chips"><span>In 0.13.62</span></p>
         </div>
       </li>
       <li class="au-step is-done">
@@ -331,7 +331,17 @@
         <div class="au-card">
           <p class="au-state">Live</p>
           <h3>Uplink 0.13.62 is out</h3>
-          <p>The release that carries the encryption, core and bridge fixes to your device, after a full run of every test suite. Update to get them; a conversation is protected by the new keys once both people have.</p>
+          <p>The release that carries the encryption, core and bridge fixes to your device. Update to get them; a conversation is protected by the new keys once both people have.</p>
+          <p class="au-chips"><span>Live</span></p>
+        </div>
+      </li>
+      <li class="au-step is-live">
+        <span class="au-when">12 Dec</span>
+        <span class="au-dot" aria-hidden="true"></span>
+        <div class="au-card">
+          <p class="au-state">Live</p>
+          <h3>The fixed web chat and Uplink Admin 0.1.1 are live</h3>
+          <p>The web chat is built from the audited developer kit, so what people post through it is signed. Uplink Admin is built from Uplink 0.13.62&rsquo;s own code, and signs its automod rules and approvals in the same new form the web chat checks.</p>
           <p class="au-chips"><span>Live</span></p>
         </div>
       </li>
@@ -340,8 +350,8 @@
         <span class="au-dot" aria-hidden="true"></span>
         <div class="au-card">
           <p class="au-state">To come</p>
-          <h3>Device approval and the kit&rsquo;s new packages</h3>
-          <p>A new sign-in by password will need a yes from a device you already use (extension 0.2.7). The developer kit&rsquo;s packages and web chat are published.</p>
+          <h3>Device approval, and the kit&rsquo;s packages</h3>
+          <p>A new sign-in by password will need a yes from a device you already use (extension 0.2.7). The developer kit&rsquo;s fixed packages are not published yet, and have no date.</p>
           <p class="au-chips"><span>Not started</span></p>
         </div>
       </li>
@@ -378,12 +388,12 @@
         <ul><li><b>A relay could ask for a weak password lock.</b> Any setting weaker than the app&rsquo;s own is refused.</li><li><b>Your account key sat unlocked on disk.</b> Sealed under a PIN asked at each browser start.</li><li><b>The download on the site was an old build.</b> The site offers 0.2.6. Download it again if yours is older.</li><li><b>One password opened everything.</b> Partly done: approval from a device you already use arrives with 0.2.7.</li><li><b>Ten smaller things.</b> Fewer cookies sent, tokens taken only from the real site, the popup names the account.</li></ul>
       </details>
       <details class="au-part" name="au-part">
-        <summary><b>Bridges</b><span class="au-found">5 medium, 11 low.</span><span class="au-where">Helpers live</span><svg class="u-i"><use href="#i-chev"/></svg></summary>
+        <summary><b>Bridges</b><span class="au-found">5 medium, 11 low.</span><span class="au-where">Live: 0.13.62</span><svg class="u-i"><use href="#i-chev"/></svg></summary>
         <ul><li><b>A link in an X message was fetched with your sign-in.</b> Your sign-in goes only to X&rsquo;s own addresses.</li><li><b>Sign-ins stayed on the relay after signing out.</b> Signing out removes that network&rsquo;s sign-in from the sealed copy.</li><li><b>The app could be pointed at the wrong helper.</b> One place only, and each helper must match its fingerprint.</li><li><b>Sign-ins were stored as plain files.</b> Sealed with a key in your system&rsquo;s keychain.</li><li><b>Helpers built with an out-of-date toolchain.</b> Rebuilt on the current one; the scan comes back clean.</li><li><b>Eleven smaller things.</b> Signing out leaves nothing behind, crashes are contained, logs say less.</li></ul>
       </details>
       <details class="au-part" name="au-part">
-        <summary><b>Developer kit</b><span class="au-found">1 high, 7 medium, 12 low.</span><span class="au-where">In the code</span><svg class="u-i"><use href="#i-chev"/></svg></summary>
-        <ul><li><b>Anyone in a space could post as anyone else.</b> Every message, edit, delete and kick is signed and checked.</li><li><b>The relay was trusted for who wrote each message.</b> Partly fixed: a signed message can&rsquo;t be changed. Unsigned ones are refused once the app signs too.</li><li><b>An admin could freeze a space&rsquo;s member list or its moderation rules.</b> The owner&rsquo;s version always wins.</li><li><b>An admin&rsquo;s permission worked in the owner&rsquo;s other spaces.</b> Each permission names its space.</li><li><b>A moderator&rsquo;s approval could be reused for other words.</b> An approval covers the words themselves.</li><li><b>Twelve smaller things.</b> Length limits, links that can&rsquo;t hide where they go, an embed pinned to a fingerprinted file.</li></ul>
+        <summary><b>Developer kit</b><span class="au-found">1 high, 7 medium, 12 low.</span><span class="au-where">Web chat live</span><svg class="u-i"><use href="#i-chev"/></svg></summary>
+        <ul><li><b>Anyone in a space could post as anyone else.</b> Every message, edit, delete and kick is signed and checked.</li><li><b>The relay was trusted for who wrote each message.</b> Partly fixed: a signed message can&rsquo;t be changed. Unsigned ones are refused once the app signs too.</li><li><b>An admin could freeze a space&rsquo;s member list or its moderation rules.</b> The owner&rsquo;s version always wins.</li><li><b>An admin&rsquo;s permission worked in the owner&rsquo;s other spaces.</b> Each permission names its space.</li><li><b>A moderator&rsquo;s approval could be reused for other words.</b> An approval covers the words themselves.</li><li><b>Twelve smaller things.</b> Length limits, links that can&rsquo;t hide where they go, an embed pinned to a fingerprinted file.</li><li><b>Where it is.</b> The web chat on the site is built from the fixed kit. Its packages for developers are not published yet.</li></ul>
       </details>
       <details class="au-part" name="au-part">
         <summary><b>Monad contracts</b><span class="au-found">3 medium, 9 low. Testnet only; nothing of real value rides on it.</span><span class="au-where">For mainnet</span><svg class="u-i"><use href="#i-chev"/></svg></summary>
@@ -402,7 +412,7 @@
     <span class="ek-kicker">Still open</span>
     <h2>Where the gaps are.</h2>
     <p class="au-lede">A number of low-risk items are also left for later.</p>
-    <ul class="au-open"><li><b>Your password guards your backup.</b> Your recovery words are inside it, by design. Use a long one.</li><li><b>Spaces are not fully signed yet.</b> The app has to sign its own messages before the protection is complete.</li><li><b>Device approval is not switched on.</b> Until it is, a password alone still signs the browser extension in.</li><li><b>Both people need the update</b> before the new per-direction keys protect a conversation.</li><li><b>The testnet contracts stay as they are.</b> Their fixes are in the source and go live with the main network, after an outside audit.</li><li><b>No person outside Uplink has reviewed this yet.</b> These were audits by AI (Anthropic&rsquo;s Claude). We will publish what outside auditors find, too.</li></ul>
+    <ul class="au-open"><li><b>Your password guards your backup.</b> Your recovery words are inside it, by design. Use a long one.</li><li><b>Spaces are not fully signed yet.</b> The app has to sign its own messages before the protection is complete.</li><li><b>The developer kit&rsquo;s fixed packages are not published yet.</b> The web chat on the site already uses the fixed kit.</li><li><b>Device approval is not switched on.</b> Until it is, a password alone still signs the browser extension in.</li><li><b>Both people need the update</b> before the new per-direction keys protect a conversation.</li><li><b>The testnet contracts stay as they are.</b> Their fixes are in the source and go live with the main network, after an outside audit.</li><li><b>No person outside Uplink has reviewed this yet.</b> These were audits by AI (Anthropic&rsquo;s Claude). We will publish what outside auditors find, too.</li></ul>
     <p class="au-more"><a class="u-btn u-btn--line u-btn--sm" href="https://github.com/UplinkMessenger" target="_blank" rel="noopener"><span>See the code</span></a></p>
     <p class="au-fine">Updated 12 December 2026.</p>
   </div>

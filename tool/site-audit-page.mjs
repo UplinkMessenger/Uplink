@@ -18,6 +18,9 @@ const shell = readFileSync(join(ROOT, 'site/security/index.html'), 'utf8');
 // The day 0.13.62 went out, in UTC as the page's other dates are (the evening of the 11th in New York).
 const UPDATED = '12 December 2026';
 const RELEASED = '12 Dec';
+// The day of the site deploy that carries this page, the fixed web chat and Uplink Admin 0.1.1 together (UTC). If that
+// deploy is on another day, change it and run this again before deploying.
+const DEPLOYED = '12 Dec';
 
 // state: done (finished), live (finished and with people now), now (under way), next (not started).
 const STEPS = [
@@ -28,8 +31,8 @@ const STEPS = [
     'The relays, the core under the app, the developer kit, the browser extension, the bridges to other networks and the Monad contracts each got the same treatment.',
     ['7 audits', '129 findings']],
   ['11 Dec', 'done', 'Encryption fixes merged',
-    'Each direction of a conversation gets its own key, and the app refuses a message it has already received. Both are in the app&rsquo;s code, waiting for the next release.',
-    ['In the code']],
+    'Each direction of a conversation gets its own key, and the app refuses a message it has already received. Both reached people with Uplink 0.13.62.',
+    ['In 0.13.62']],
   ['11 Dec', 'live', 'Browser extension 0.2.6 on the site',
     'Your account key is sealed under a PIN, only the cookies a sign-in needs are sent, and weak password settings from a relay are refused. If you installed the extension earlier, download it again.',
     ['Live']],
@@ -40,8 +43,8 @@ const STEPS = [
     'The helpers for WhatsApp, Signal, Discord, X, Slack and the rest were rebuilt on a current toolchain for Mac, Windows and Linux. The app only runs a helper that matches a fingerprint built into it.',
     ['Live']],
   ['11 Dec', 'done', 'Core fixes merged',
-    'A relay you host from your own app can no longer be filled by one stranger, and fake packets can&rsquo;t shut a friend out.',
-    ['In the code']],
+    'A relay you host from your own app can no longer be filled by one stranger, and fake packets can&rsquo;t shut a friend out. Both are in Uplink 0.13.62.',
+    ['In 0.13.62']],
   ['12 Dec', 'done', 'Contracts fixed in the source, for mainnet',
     'Stardust, paid circles and usernames, with the safety delays closed up. The fixed contracts are in the source and were tried as a test set nobody uses. The testnet contracts people use today stay as they are, and nothing of real value rides on them. The fixes reach people when Uplink goes to the main network.',
     ['In the source', 'For mainnet']],
@@ -49,10 +52,13 @@ const STEPS = [
     'All twenty medium findings are fixed, most of them ways a stranger could crowd other people out. The update went to one relay, then the main one, then the rest, and the live checks pass on every one.',
     ['Live']],
   [RELEASED, 'live', 'Uplink 0.13.62 is out',
-    'The release that carries the encryption, core and bridge fixes to your device, after a full run of every test suite. Update to get them; a conversation is protected by the new keys once both people have.',
+    'The release that carries the encryption, core and bridge fixes to your device. Update to get them; a conversation is protected by the new keys once both people have.',
     ['Live']],
-  ['After', 'next', 'Device approval and the kit&rsquo;s new packages',
-    'A new sign-in by password will need a yes from a device you already use (extension 0.2.7). The developer kit&rsquo;s packages and web chat are published.',
+  [DEPLOYED, 'live', 'The fixed web chat and Uplink Admin 0.1.1 are live',
+    'The web chat is built from the audited developer kit, so what people post through it is signed. Uplink Admin is built from Uplink 0.13.62&rsquo;s own code, and signs its automod rules and approvals in the same new form the web chat checks.',
+    ['Live']],
+  ['After', 'next', 'Device approval, and the kit&rsquo;s packages',
+    'A new sign-in by password will need a yes from a device you already use (extension 0.2.7). The developer kit&rsquo;s fixed packages are not published yet, and have no date.',
     ['Not started']],
   ['Then', 'next', 'Audit again, and publish the reports',
     'Everything that was fixed is audited a second time. The full technical reports go public once the fixes have reached everyone. An outside audit by people is still planned.',
@@ -84,7 +90,7 @@ const PARTS = [
     ['One password opened everything', 'Partly done: approval from a device you already use arrives with 0.2.7.'],
     ['Ten smaller things', 'Fewer cookies sent, tokens taken only from the real site, the popup names the account.'],
   ]],
-  ['Bridges', 'Helpers live', '5 medium, 11 low.', [
+  ['Bridges', 'Live: 0.13.62', '5 medium, 11 low.', [
     ['A link in an X message was fetched with your sign-in', 'Your sign-in goes only to X&rsquo;s own addresses.'],
     ['Sign-ins stayed on the relay after signing out', 'Signing out removes that network&rsquo;s sign-in from the sealed copy.'],
     ['The app could be pointed at the wrong helper', 'One place only, and each helper must match its fingerprint.'],
@@ -92,13 +98,14 @@ const PARTS = [
     ['Helpers built with an out-of-date toolchain', 'Rebuilt on the current one; the scan comes back clean.'],
     ['Eleven smaller things', 'Signing out leaves nothing behind, crashes are contained, logs say less.'],
   ]],
-  ['Developer kit', 'In the code', '1 high, 7 medium, 12 low.', [
+  ['Developer kit', 'Web chat live', '1 high, 7 medium, 12 low.', [
     ['Anyone in a space could post as anyone else', 'Every message, edit, delete and kick is signed and checked.'],
     ['The relay was trusted for who wrote each message', 'Partly fixed: a signed message can&rsquo;t be changed. Unsigned ones are refused once the app signs too.'],
     ['An admin could freeze a space&rsquo;s member list or its moderation rules', 'The owner&rsquo;s version always wins.'],
     ['An admin&rsquo;s permission worked in the owner&rsquo;s other spaces', 'Each permission names its space.'],
     ['A moderator&rsquo;s approval could be reused for other words', 'An approval covers the words themselves.'],
     ['Twelve smaller things', 'Length limits, links that can&rsquo;t hide where they go, an embed pinned to a fingerprinted file.'],
+    ['Where it is', 'The web chat on the site is built from the fixed kit. Its packages for developers are not published yet.'],
   ]],
   ['Monad contracts', 'For mainnet', '3 medium, 9 low. Testnet only; nothing of real value rides on it.', [
     ['A safety delay on new Stardust could be skipped', 'Fixed in the source: the bridge&rsquo;s signer and limits wait the same seven days. The testnet contracts in use are not replaced, so this reaches people with mainnet.'],
@@ -116,6 +123,7 @@ const PARTS = [
 const OPEN = [
   ['Your password guards your backup.', 'Your recovery words are inside it, by design. Use a long one.'],
   ['Spaces are not fully signed yet.', 'The app has to sign its own messages before the protection is complete.'],
+  ['The developer kit&rsquo;s fixed packages are not published yet.', 'The web chat on the site already uses the fixed kit.'],
   ['Device approval is not switched on.', 'Until it is, a password alone still signs the browser extension in.'],
   ['Both people need the update', 'before the new per-direction keys protect a conversation.'],
   ['The testnet contracts stay as they are.', 'Their fixes are in the source and go live with the main network, after an outside audit.'],
