@@ -31,12 +31,12 @@ void main() {
 
   const password = 'correct horse battery';
 
-  /// Maya's account, made on her phone with [password]; a verified number on it where [number].
-  Future<(Device, AccountDraft)> made(WidgetTester tester, {bool number = false}) async {
+  /// Maya's account, made on her phone ([on], or one of its own) with [password]; a verified number on it where [number].
+  Future<(Device, AccountDraft)> made(WidgetTester tester, {bool number = false, Device? on}) async {
     late Device phone;
     late AccountDraft draft;
     await tester.runAsync(() async {
-      phone = Device(accounts, handles, hasFriends: true);
+      phone = on ?? Device(accounts, handles, hasFriends: true);
       await phone.claim('maya');
       draft = phone.account.draft();
       await phone.account.create(draft, password);
@@ -357,9 +357,10 @@ void main() {
   });
 
   testWidgets('the devices, the relay not answering: what it says, not an empty list', (tester) async {
-    final (phone, _) = await made(tester);
-    final deaf = _Deaf(accounts, handles, phone);
-    Account.instance = deaf.account;
+    final phone = _Deaf(accounts, handles);
+    await made(tester, on: phone);
+    phone.deaf = true;
+    Account.instance = phone.account;
     await opened(tester, const DevicesScreen(), 'devices-deaf');
     await until(tester, () => shown('The relay is having a rest.'));
     expect(find.text('Asking the relay server…'), findsNothing);
@@ -465,15 +466,12 @@ void main() {
   });
 }
 
-/// [of]'s account on a device whose relay won't say who is listed.
+/// A device whose relay, once [deaf], won't say which devices are listed.
 class _Deaf extends Device {
-  _Deaf(super.relayAccounts, super.handles, Device of) : super(keys: of.keys, username: of.username) {
-    secrets.addAll(of.secrets);
-    store.kept.addAll(of.store.kept);
-    account.start(store);
-  }
+  _Deaf(super.relayAccounts, super.handles);
+  bool deaf = false;
   @override
-  Future<Map<String, dynamic>> ask(Map<String, Object?> what) async => what['dir'] == 'acct-devices' ? throw AccountError('The relay is having a rest.') : super.ask(what);
+  Future<Map<String, dynamic>> ask(Map<String, Object?> what) async => deaf && what['dir'] == 'acct-devices' ? throw AccountError('The relay is having a rest.') : super.ask(what);
 }
 
 /// A device whose relay hands it, once [garbled], a backup that its words don't open; [puts] is how often it was given
