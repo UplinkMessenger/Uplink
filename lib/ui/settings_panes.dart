@@ -96,6 +96,7 @@ String settingsGroupLabel(String group) => switch (group) {
       'look' => 'Look',
       'messages' => 'Conversations',
       'plugins' => 'Extras',
+      pluginPagesGroup => 'Plugins',
       'privacy' => 'Privacy',
       'phone' => 'This phone',
       'app' => Sms.remote ? 'This $computerWord' : 'App',

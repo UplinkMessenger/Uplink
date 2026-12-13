@@ -376,7 +376,6 @@ class PaneSection extends StatelessWidget {
     final gap = t.space(2);
     final small = pageText(t, t.fontSize('sm'), height: t.len('glacier-leading-sm'), color: t.color('app-ink-2'));
     final side = EdgeInsets.symmetric(horizontal: t.space(2));
-    final titleSize = t.lenOf('0.72rem');
 
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
@@ -392,17 +391,7 @@ class PaneSection extends StatelessWidget {
         if (title != null && title!.isNotEmpty)
           Padding(
             padding: side,
-            child: Semantics(
-              label: title!.t,
-              child: ExcludeSemantics(
-                // `text-transform: uppercase`: drawn in capitals, named as written. Dial-Up's group labels are as
-                // written, as the era's group boxes had them. In the language drawn (lib/l10n/words.dart).
-                child: Text(
-                  _bevel(t) ? title!.t : title!.t.toUpperCase(),
-                  style: pageText(t, titleSize, weight: 'semibold', color: t.color('app-ink-3'), tracking: t.len('app-tracking-caps', em: titleSize)),
-                ),
-              ),
-            ),
+            child: PaneCaps(title!),
           ),
         if (title != null && title!.isNotEmpty) SizedBox(height: gap),
         // Each line as tall as the page's, to the fraction (the kit's ExactLines): a page of whole-pixel lines ended
@@ -439,6 +428,29 @@ class PaneSection extends StatelessWidget {
   }
 
   static bool _isRow(Widget child) => child is PaneRow;
+}
+
+/// The heading over a card ([PaneSection.title]), and over the plugins' pages on Settings' list: small muted capitals.
+class PaneCaps extends StatelessWidget {
+  const PaneCaps(this.title, {super.key});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final size = t.lenOf('0.72rem');
+    return Semantics(
+      label: title.t,
+      child: ExcludeSemantics(
+        // `text-transform: uppercase`: drawn in capitals, named as written. Dial-Up's group labels are as
+        // written, as the era's group boxes had them. In the language drawn (lib/l10n/words.dart).
+        child: Text(
+          _bevel(t) ? title.t : title.t.toUpperCase(),
+          style: pageText(t, size, weight: 'semibold', color: t.color('app-ink-3'), tracking: t.len('app-tracking-caps', em: size)),
+        ),
+      ),
+    );
+  }
 }
 
 /// `border-block-start: var(--glacier-hairline) solid var(--app-rule)`: the line over a row that follows a row.

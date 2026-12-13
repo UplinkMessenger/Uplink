@@ -1158,10 +1158,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// list of sections takes the list's place, and the section's page is the pane's: beside the list in a wide
   /// window, where the first section is opened if none is named, and over it on a phone.
   void settings([String? section, String? seek]) {
-    // A plugin's own section (`ui.openSettings('plugin-spam')`, an old link, a search's hit on it), or a plugin or one
-    // of its settings found on Plugins' (Settings' search reads every plugin's switch and cards there): Discover in
-    // Plugins, at that plugin's page with the setting lit, as the Marketplace opened them.
-    if (section?.startsWith('plugin-') ?? false) return plugins(plugin: section!.substring('plugin-'.length), seek: seek);
+    // A plugin's own page (`ui.openSettings('plugin-spam')`, a link, a search's hit on it) is a page of Settings while
+    // the plugin is on and has something to set (GMFB-174). One that is off, or has nothing to set, and a plugin found
+    // on Plugins' (Settings' search reads every plugin's switch there), is Discover in Plugins at that plugin's page.
+    if ((section?.startsWith('plugin-') ?? false) && !_settingsHas(section!)) return plugins(plugin: section.substring('plugin-'.length), seek: seek);
     if (section == 'plugins' && seek != null) return plugins(seek: seek);
     final side = _side.currentState;
     if (side == null) {
@@ -1181,6 +1181,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // On a phone, Settings asked for from one of its pages is its list.
       close();
     }
+  }
+
+  /// Whether [section] is in Settings now, as the person's choices stand.
+  bool _settingsHas(String section) {
+    final model = SettingsModel(AppState.of(context));
+    final here = settingsSections.any((s) => s.id == section && settingsHere(s, model));
+    model.dispose();
+    return here;
   }
 
   /// Puts Settings' list of sections in the list's place, where it is not there already; its page is [settings]'s
@@ -1456,8 +1464,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   /// The section in the pane is no longer one of Settings' (a plugin's page, and the plugin was switched off): the
-  /// page goes, and beside the list the first section takes its place (Settings' list sees to that).
+  /// page goes, and beside the list the first section takes its place (Settings' list sees to that). A plugin's gives
+  /// way to Plugins there, where it can be added again; on a phone the list is under it, Plugins at its head.
   void settingsGone() {
+    if (_wide && (settingsSection.value?.startsWith('plugin-') ?? false)) return settings('plugins');
     if (_showing == 'settings') close();
   }
 

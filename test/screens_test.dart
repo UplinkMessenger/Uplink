@@ -1162,19 +1162,17 @@ void main() {
       expect(find.text('Mark as read when copied'), findsNothing);
       await _shoot(tester, sheet, const SettingsSectionScreen('plugin-codes'), '12-plugins-settings-codes', dark: dark);
       expect(find.text('Mark as read when copied'), findsOneWidget);
-      // Settings' list: no band and no Plugins row since the Marketplace has them; a plugin's own section is opened from
-      // its page there, or by its id, and is not a row of the list.
+      // Settings' list: no band since the Marketplace has it; and a row for each plugin that is on and has something to
+      // set, under Plugins at its foot (Matt, 2026-12-12, GMFB-174), one switched off not among them.
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list', dark: dark);
       expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
-      expect(find.text('Spam filter'), findsNothing);
-      expect(find.text('Kinds of text'), findsNothing);
+      Finder row(String label) => find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == label, skipOffstage: false);
+      expect(row('Spam filter'), findsOneWidget);
+      expect(row('Kinds of text'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list-off', dark: dark, prefs: const {'plugin_spam': 'off'});
       expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
-      // A plugin's page, from the Plugins page since 2026-11-17: off, it offers to add it, and its settings wait
-      // until it is added (in place of the switch at the top it had from 2026-11-14).
-      await _shoot(tester, sheet, const SettingsSectionScreen('plugin-spam'), '12-plugins-settings-off', dark: dark, prefs: const {'plugin_spam': 'off'});
-      expect(find.textContaining('Add to Uplink'), findsOneWidget);
-      expect(find.text('Mute conversations in Spam'), findsNothing);
+      expect(row('Spam filter'), findsNothing);
+      expect(row('Kinds of text'), findsOneWidget);
       // Kinds of text's own page: each kind, said in a line.
       await _shoot(tester, sheet, const SettingsSectionScreen('plugin-kinds'), '12-plugins-settings-kinds', dark: dark);
       expect(find.text('Sales & solicitors'), findsOneWidget);
@@ -1183,6 +1181,13 @@ void main() {
       expect(find.text('Mute conversations in Spam'), findsOneWidget);
       await tester.drag(find.text('Mute conversations in Spam'), const Offset(0, -520));
       await _shootAgain(tester, '12-plugins-settings-spam-rules', dark: dark);
+      // Last, as its page is pushed over the shelves on a phone, and taken away after. A plugin's page in Plugins: off,
+      // it offers to add it, and its settings wait until it is added.
+      await _shoot(tester, sheet, marketPluginsScreen(open: 'spam'), '12-plugins-settings-off', dark: dark, prefs: const {'plugin_spam': 'off'});
+      expect(find.textContaining('Add to Uplink'), findsOneWidget);
+      expect(find.text('Mute conversations in Spam'), findsNothing);
+      Navigator.of(tester.element(find.textContaining('Add to Uplink'))).pop();
+      await _settle(tester);
     }
   });
 
