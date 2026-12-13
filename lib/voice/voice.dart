@@ -608,7 +608,43 @@ class VoiceSession extends ChangeNotifier {
   /// just after does not say it again.
   DateTime? _endSaid;
 
+  /// Those who went while others stayed, and when: [_sayCame].
+  final Map<String, DateTime> _wentAt = {};
+
+  /// When someone coming in was last heard.
+  DateTime? _cameSaid;
+
+  /// How soon someone back in the call is their connection dropping and not them coming in (the relay's own restart
+  /// brings everyone back within it), how often people coming in are heard, and how many others there are in a call
+  /// too large to hear each one.
+  static const rejoinQuiet = Duration(seconds: 30), cameEvery = Duration(seconds: 2);
+  static const cameMost = 25;
+
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
+
+  /// The sound of [id] coming into the call this device is in (GMFB-168, davidb: "Good to know if someone joined if
+  /// you're in another window"): once for several coming in together, and none for those here already, for someone whose
+  /// connection dropped for a moment, in a large call, or while deafened. Called before they are one of [members].
+  void _sayCame(String id) {
+    final now = clock(), went = _wentAt.remove(id), last = _cameSaid;
+    if (!joined || deafened || members.length >= cameMost) return;
+    if (went != null && now.difference(went) < rejoinQuiet) return;
+    if (last != null && now.difference(last) < cameEvery) return;
+    _cameSaid = now;
+    Sounds.instance.play(UiSound.userJoined);
+  }
+
+  /// [id] is out of the call, or this device's word of it is: back soon, they are not heard coming in.
+  void _noteWent(String id) {
+    final now = clock();
+    _wentAt.removeWhere((_, at) => now.difference(at) >= rejoinQuiet);
+    _wentAt[id] = now;
+  }
+
   void _sayEnded() {
+    // The call was said to be over: whoever comes back to it is heard.
+    _wentAt.clear();
     final at = _endSaid;
     if (at != null && DateTime.now().difference(at) < const Duration(seconds: 5)) return;
     _endSaid = DateTime.now();
@@ -813,6 +849,7 @@ class VoiceSession extends ChangeNotifier {
     _tries.clear();
     _said.clear();
     _awaitingAgain.clear();
+    _wentAt.clear();
     _keyWanted = false;
     for (final id in _kept.keys.toList()) {
       _dropKept(id);
@@ -955,7 +992,7 @@ class VoiceSession extends ChangeNotifier {
       // They offer: they came in.
       if (!members.containsKey(e.came!)) {
         Sounds.instance.stopLoop(UiSound.ringOut);
-        Sounds.instance.play(UiSound.userJoined);
+        _sayCame(e.came!);
       }
       members[e.came!] = VoiceMember(e.came!);
       // An offer of this device's still unanswered was to them as they were before: theirs is the one to answer now.
@@ -968,7 +1005,7 @@ class VoiceSession extends ChangeNotifier {
       _forget(e.went!);
       unawaited(_peers.remove(e.went)?.close());
       // The last of the others gone: the call is over, said so. Anyone else going has no sound of their own.
-      if (was && members.isEmpty) _sayEnded();
+      if (was) members.isEmpty ? _sayEnded() : _noteWent(e.went!);
     }
     notifyListeners();
   }
@@ -1060,6 +1097,7 @@ class VoiceSession extends ChangeNotifier {
     for (final id in members.keys.toList()) {
       if (now.contains(id)) continue;
       members.remove(id);
+      _noteWent(id);
       _forget(id);
       unawaited(_peers.remove(id)?.close());
     }

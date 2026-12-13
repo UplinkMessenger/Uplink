@@ -279,8 +279,6 @@ List<SettingsSection> _sectionsEach() => [
   ),
   SettingsSection(
     id: 'sounds',
-    // Played by the phone or the computer itself: a page in a browser plays none yet.
-    when: (m) => !Sms.browser,
     label: 'Sounds',
     icon: _icon(Lucide.audioLines),
     hue: 'mint',
@@ -889,14 +887,15 @@ List<Widget> _sounds(BuildContext context, SettingsModel m) {
       SettingRow(
         icon: _icon(Lucide.audioLines),
         label: 'Sounds',
-        hint: const Tr('Messages, invites, calls, muting and push to talk.'),
+        // A page in a browser says nothing of a new message.
+        hint: Sms.browser ? null : const Tr('Messages, invites, calls, muting and push to talk.'),
         control: GlacierSwitch(checked: s.on, onCheckedChange: s.setOn, ariaLabel: 'Sounds'),
       ),
     ]),
     PaneSection(
       description: const Tr('Tap one to hear it.'),
       children: [
-        SettingRow(icon: _icon(Lucide.messageSquare), label: 'New message', onPress: () => s.play(UiSound.messageIn)),
+        if (!Sms.browser) SettingRow(icon: _icon(Lucide.messageSquare), label: 'New message', onPress: () => s.play(UiSound.messageIn)),
         SettingRow(icon: _icon(Lucide.bell), label: 'Ringing', onPress: () => s.play(UiSound.ringIn)),
       ],
     ),
