@@ -820,7 +820,7 @@ class Sms {
   /// (linked the old way, or [phoneTexts]); not on a device of its own with none.
   static bool get texts => !standalone || phoneTexts;
 
-  /// An Android phone that passed texts by in the walkthrough and is not (yet) the texting app (Matt, 2026-11-20:
+  /// An Android phone that passed texts by (lib/first_start.dart) and is not (yet) the texting app (Matt, 2026-11-20:
   /// "rework the onboarding on mobile so that SMS is not required"): Android is asked for no conversations, which it
   /// would refuse without the texting app's permissions; friends' chats, circles and the networks go on as ever.
   static bool textsOff = false;

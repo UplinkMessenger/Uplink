@@ -545,7 +545,6 @@
   "w50f96afb": "Tus contactos en la red, un chat en el que has escrito, la propia cuenta de la red y los bots (de ahí vienen los códigos de inicio de sesión).",
   "w514db25e": "Tus mensajes los guarda Android, no esta app: siguen todos ahí si eliges otra app como predeterminada.",
   "w60c1fcc3": "Cada notificación de Google Messages se oculta al llegar y Uplink muestra la suya. Responder desde ella pasa por Google Messages, como RCS cuando el chat es RCS.",
-  "w51c9b498": "Mostrar mis palabras de recuperación",
   "w52276a2e": "Vincular mi teléfono Android",
   "wd80deb6e": "Escanea el código que Uplink muestra en el ordenador.",
   "w5249c127": "Un teléfono no puede ver qué juego se está ejecutando. Muestra a qué juegan tus amigos.",
@@ -1322,7 +1321,6 @@
   "wc5dfc4a6": "Los usuarios de los que quieres tener noticias. Discord, Telegram y X no permiten que una app lea tus amigos o seguidores, así que añádelos tú.",
   "wc654aa9c": "Silenciar para todos",
   "wc67ebdad": "Lo que no cubre",
-  "wc6b13ea8": "Omitir este paso",
   "wc6d560e9": "Cómo crear y probar uno",
   "wc6f8a78b": "Aún no se puede encontrar desde lejos",
   "wc71eb4ea": "Iniciar sesión en Microsoft Teams",
@@ -3360,5 +3358,8 @@
   "w976ad61e": "Cualquiera que tenga el enlace puede leer y escribir aquí sin estar en el círculo. Al activarlo empieza un chat nuevo, así que allí no se puede leer nada de lo dicho antes.",
   "wd4de33f1": "Este chat está en un sitio web. Cualquiera puede leer lo que escribes aquí y responder.",
   "w1cf918f7": "¿Abrir este espacio a sitios web? Su chat empieza vacío para todos, y lo dicho aquí hasta ahora desaparece del círculo.",
-  "w680dfda3": "Desde el sitio web"
+  "w680dfda3": "Desde el sitio web",
+  "w940905fd": "Haz una copia de tu cuenta",
+  "we412c127": "Si pierdes este dispositivo, tus palabras de recuperación o una contraseña te devuelven tu cuenta.",
+  "w5ada6bd8": "Guarda tus palabras de recuperación"
 }

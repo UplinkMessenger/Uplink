@@ -545,7 +545,6 @@
   "w50f96afb": "Ağdaki kişileriniz, yazdığınız bir sohbet, ağın kendi hesabı ve botlar (oturum açma kodları bunlardan gelir).",
   "w514db25e": "Mesajlarınızı bu uygulama değil, Android saklar: başka bir uygulamayı varsayılan yaparsanız hepsi yine oradadır.",
   "w60c1fcc3": "Her Google Messages bildirimi gelirken gizlenir ve Uplink kendininkini gösterir. Oradan yanıt vermek Google Messages üzerinden gider; sohbet RCS ise RCS olarak.",
-  "w51c9b498": "Kurtarma sözcüklerimi göster",
   "w52276a2e": "Android telefonumu bağla",
   "wd80deb6e": "Uplink'in bilgisayarda gösterdiği kodu tarayın.",
   "w5249c127": "Telefon hangi oyunun çalıştığını göremez. Arkadaşlarınızın ne oynadığını gösterir.",
@@ -1322,7 +1321,6 @@
   "wc5dfc4a6": "Haber almak istediğiniz tanıtıcılar. Discord, Telegram ve X bir uygulamanın arkadaşlarınızı ya da takipçilerinizi okumasına izin vermez; bunları kendiniz ekleyin.",
   "wc654aa9c": "Herkes için sessize al",
   "wc67ebdad": "Kapsamadıkları",
-  "wc6b13ea8": "Bu adımı atla",
   "wc6d560e9": "Nasıl yapılır ve test edilir",
   "wc6f8a78b": "Henüz uzaktan bulunamaz",
   "wc71eb4ea": "Microsoft Teams'de oturum aç",
@@ -3361,5 +3359,8 @@
   "w976ad61e": "Bağlantıya sahip herkes çevrede olmadan burada okuyup yazabilir. Bunu açmak yeni bir sohbet başlatır; bu yüzden daha önce söylenen hiçbir şey orada okunamaz.",
   "wd4de33f1": "Bu sohbet bir web sitesinde. Burada yazdıklarınızı herkes okuyabilir ve yanıtlayabilir.",
   "w1cf918f7": "Bu alan web sitelerine açılsın mı? Sohbeti herkes için boş başlar ve burada şimdiye kadar söylenenler çevreden silinir.",
-  "w680dfda3": "Web sitesinden"
+  "w680dfda3": "Web sitesinden",
+  "w940905fd": "Hesabınızı yedekleyin",
+  "we412c127": "Bu cihazı kaybederseniz, kurtarma sözcükleriniz veya bir şifre hesabınızı geri getirir.",
+  "w5ada6bd8": "Kurtarma sözcüklerinizi yedekleyin"
 }

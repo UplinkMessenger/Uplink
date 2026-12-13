@@ -545,7 +545,6 @@
   "w50f96afb": "Deine Kontakte im Netzwerk, ein Chat, in dem du geschrieben hast, das eigene Konto des Netzwerks und Bots (von dort kommen Anmeldecodes).",
   "w514db25e": "Deine Nachrichten speichert Android, nicht diese App: Sie sind alle noch da, wenn du eine andere App zum Standard machst.",
   "w60c1fcc3": "Jede Benachrichtigung von Google Messages wird beim Eintreffen ausgeblendet, und Uplink zeigt eine eigene. Antworten daraus laufen über Google Messages, als RCS, wo der Chat RCS ist.",
-  "w51c9b498": "Meine Wiederherstellungswörter anzeigen",
   "w52276a2e": "Mein Android-Handy verknüpfen",
   "wd80deb6e": "Scanne den Code, den Uplink auf dem Computer zeigt.",
   "w5249c127": "Ein Handy kann nicht sehen, welches Spiel läuft. Es zeigt, was deine Freunde spielen.",
@@ -1322,7 +1321,6 @@
   "wc5dfc4a6": "Die Kennungen, von denen du hören möchtest. Discord, Telegram und X lassen keine App deine Freunde oder Follower lesen, also füge diese selbst hinzu.",
   "wc654aa9c": "Für alle stummschalten",
   "wc67ebdad": "Was es nicht abdeckt",
-  "wc6b13ea8": "Diesen Schritt überspringen",
   "wc6d560e9": "So baust und testest du eins",
   "wc6f8a78b": "Noch nicht aus der Ferne auffindbar",
   "wc71eb4ea": "Bei Microsoft Teams anmelden",
@@ -3360,5 +3358,8 @@
   "w976ad61e": "Wer den Link hat, kann hier lesen und schreiben, ohne im Kreis zu sein. Beim Einschalten beginnt ein neuer Chat, sodass dort nichts von früher gelesen werden kann.",
   "wd4de33f1": "Dieser Chat ist auf einer Website. Jeder kann lesen, was du hier schreibst, und antworten.",
   "w1cf918f7": "Diesen Raum für Websites öffnen? Der Chat beginnt für alle leer, und was hier bisher gesagt wurde, verschwindet aus dem Kreis.",
-  "w680dfda3": "Von der Website"
+  "w680dfda3": "Von der Website",
+  "w940905fd": "Sichere dein Konto",
+  "we412c127": "Verlierst du dieses Gerät, holen deine Wiederherstellungswörter oder ein Passwort dein Konto zurück.",
+  "w5ada6bd8": "Sichere deine Wiederherstellungswörter"
 }

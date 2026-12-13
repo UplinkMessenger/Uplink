@@ -545,7 +545,6 @@
   "w50f96afb": "Danh bạ của bạn trên mạng đó, chat bạn đã nhắn, tài khoản và bot của chính mạng đó (mã đăng nhập đến từ đó).",
   "w514db25e": "Tin nhắn được Android lưu, không phải ứng dụng này: chúng vẫn còn nếu bạn đặt ứng dụng khác làm mặc định.",
   "w60c1fcc3": "Mỗi thông báo của Google Messages được ẩn khi đến và Uplink hiện thông báo riêng. Trả lời từ đó sẽ đi qua Google Messages, dưới dạng RCS nếu chat là RCS.",
-  "w51c9b498": "Hiện từ khôi phục của tôi",
   "w52276a2e": "Liên kết điện thoại Android của tôi",
   "wd80deb6e": "Quét mã Uplink hiện trên máy tính.",
   "w5249c127": "Điện thoại không thấy được trò chơi nào đang chạy. Nó hiện bạn bè đang chơi gì.",
@@ -1322,7 +1321,6 @@
   "wc5dfc4a6": "Các định danh bạn muốn được báo. Discord, Telegram và X không cho ứng dụng đọc bạn bè hay người theo dõi của bạn, nên hãy tự thêm.",
   "wc654aa9c": "Tắt tiếng cho mọi người",
   "wc67ebdad": "Những gì nó không bao gồm",
-  "wc6b13ea8": "Bỏ qua bước này",
   "wc6d560e9": "Cách tạo và thử plugin",
   "wc6f8a78b": "Chưa tìm thấy được từ xa",
   "wc71eb4ea": "Đăng nhập Microsoft Teams",
@@ -3360,5 +3358,8 @@
   "w976ad61e": "Bất kỳ ai có liên kết đều có thể đọc và viết ở đây mà không cần ở trong vòng kết nối. Bật tùy chọn này sẽ bắt đầu cuộc trò chuyện mới, nên không thể đọc ở đó những gì đã nói trước đây.",
   "wd4de33f1": "Cuộc trò chuyện này nằm trên một trang web. Bất kỳ ai cũng có thể đọc những gì bạn viết ở đây và trả lời.",
   "w1cf918f7": "Mở không gian này cho trang web? Cuộc trò chuyện sẽ bắt đầu trống với mọi người, và những gì đã nói ở đây cho đến nay sẽ biến mất khỏi vòng kết nối.",
-  "w680dfda3": "Từ trang web"
+  "w680dfda3": "Từ trang web",
+  "w940905fd": "Sao lưu tài khoản của bạn",
+  "we412c127": "Nếu bạn mất thiết bị này, từ khôi phục hoặc mật khẩu sẽ đưa tài khoản trở lại.",
+  "w5ada6bd8": "Sao lưu từ khôi phục của bạn"
 }

@@ -545,7 +545,6 @@
   "w50f96afb": "I tuoi contatti sulla rete, una chat in cui hai scritto, l'account ufficiale della rete e i bot (i codici di accesso arrivano da lì).",
   "w514db25e": "I tuoi messaggi li conserva Android, non questa app: ci sono ancora tutti se scegli un'altra app come predefinita.",
   "w60c1fcc3": "Ogni notifica di Google Messages viene nascosta all'arrivo e Uplink mostra la sua. Rispondere da lì passa da Google Messages, come RCS se la chat è RCS.",
-  "w51c9b498": "Mostra le mie parole di recupero",
   "w52276a2e": "Collega il mio telefono Android",
   "wd80deb6e": "Scansiona il codice che Uplink mostra sul computer.",
   "w5249c127": "Un telefono non può vedere quale gioco è in esecuzione. Mostra a cosa giocano i tuoi amici.",
@@ -1322,7 +1321,6 @@
   "wc5dfc4a6": "Gli identificativi di cui vuoi avere notizie. Discord, Telegram e X non permettono a un'app di leggere amici o follower, quindi aggiungili tu.",
   "wc654aa9c": "Silenzia per tutti",
   "wc67ebdad": "Cosa non copre",
-  "wc6b13ea8": "Salta questo passaggio",
   "wc6d560e9": "Come crearne e provarne uno",
   "wc6f8a78b": "Non ancora rintracciabile da lontano",
   "wc71eb4ea": "Accedi a Microsoft Teams",
@@ -3360,5 +3358,8 @@
   "w976ad61e": "Chiunque abbia il link può leggere e scrivere qui senza essere nella cerchia. Attivandolo inizia una nuova chat, quindi lì non si può leggere nulla di quanto detto prima.",
   "wd4de33f1": "Questa chat è su un sito web. Chiunque può leggere ciò che scrivi qui e rispondere.",
   "w1cf918f7": "Aprire questo spazio ai siti web? La chat riparte vuota per tutti e ciò che è stato detto qui finora sparisce dalla cerchia.",
-  "w680dfda3": "Dal sito web"
+  "w680dfda3": "Dal sito web",
+  "w940905fd": "Fai il backup del tuo account",
+  "we412c127": "Se perdi questo dispositivo, le tue parole di recupero o una password ti restituiscono l'account.",
+  "w5ada6bd8": "Fai il backup delle parole di recupero"
 }

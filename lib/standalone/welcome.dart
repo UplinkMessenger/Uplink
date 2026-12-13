@@ -19,6 +19,7 @@ import '../ui/account_screens.dart';
 import '../ui/common.dart' show openDocs, push, toast;
 import '../ui/computers.dart' show PairButton;
 import '../ui/referral_page.dart' show referralErrorWords;
+import '../ui/secure_reminder.dart' show startSecureReminder;
 import '../kit/semantic_colors.dart';
 import 'standalone.dart' show StandaloneCalls;
 import '../l10n/words.dart';
@@ -28,12 +29,14 @@ import '../l10n/words.dart';
 /// just ask for a username and password"): the username, which is how anyone reaches someone here, claimed on the
 /// relay server's directory (it keeps only the username's hash and this device's public key), and a password, which
 /// makes the Uplink account at the same moment (lib/account), so the username can be signed in to on another device.
-/// The recovery words come after, to write down and check, and the check can be skipped.
+/// The recovery words came after, to write down and check, until 2026-12-12 (Matt: "hid the seed phrase step too it's
+/// confusing users we can just ask them to back it up every 15 days or set a password"): the account is made and the
+/// app opens, and the conversations list reminds to back the words up or set a password (lib/ui/secure_reminder.dart).
 ///
 /// Since 2026-11-30 a device asks for the username alone (Matt: "the signup flow should literally just be asking them
 /// for their username they want to use after setting up their account (display name should be set to whatever they
 /// set their username to, to simplify) then the seed phrase should have a button to skip and do this later, that's it
-/// there should only be two setups to entry"): the name shown is the username until it is changed in Settings › Me,
+/// there should only be two setups to entry"); the seed phrase step itself gone since 2026-12-12, above): the name shown is the username until it is changed in Settings › Me,
 /// and the account is made with no password typed (Account.createWithoutPassword), one being set later in Settings ›
 /// Me. A page in a browser still asks for a password: it keeps no recovery words, so the password is what brings the
 /// account back to it ([askPassword]).
@@ -113,8 +116,9 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     super.dispose();
   }
 
-  /// Claims the username, then makes the account and shows its recovery words. A username that cannot be had stops
-  /// here; an account that cannot be made does not, and the welcome is done all the same.
+  /// Claims the username, then makes the account; its recovery words are not shown (lib/ui/secure_reminder.dart
+  /// reminds of them later). A username that cannot be had stops here; an account that cannot be made does not, and
+  /// the welcome is done all the same.
   Future<void> _go() async {
     final want = tidyHandle(_username.text);
     final password = _password.text;
@@ -131,8 +135,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       _busy = 'Checking…';
       _problem = null;
     });
-    // Pushed from here, the words stay over whatever comes next once the username is in (the gate moves on by itself).
-    final navigator = Navigator.of(context);
+    final app = AppState.of(context);
     try {
       await Me.instance.claimUsername(want);
       // The name shown is the username, until it is changed in Settings › Me.
@@ -155,11 +158,8 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       if (mounted) setState(() => _busy = 'Creating your account…');
       final draft = Account.instance.draft();
       askPassword ? await Account.instance.create(draft, password) : await Account.instance.createWithoutPassword(draft);
-      unawaited(navigator.push(PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 260),
-        pageBuilder: (_, _, _) => CreateAccountScreen(step: CreateStep.words, draft: draft, made: true),
-        transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
-      )));
+      // No recovery words step: made with no password, the list reminds in 15 days to back them up or set one.
+      if (!askPassword) startSecureReminder(app);
     } catch (e) {
       // The username is this device's already. The account is made from Settings › Me; or, where it was made and this
       // device couldn't be added to it (Account.create says so), signed in to there.

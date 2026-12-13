@@ -24,7 +24,7 @@ import '../store_build.dart';
 const changelogSeenKey = 'changelog_seen';
 
 /// Shows what came since this device last saw the notes, where anything did: called once the app's frame is up. A new
-/// install shows nothing (its walkthrough says what the app does) and starts from the version it is. Notes are marked
+/// install shows nothing (it has nothing new to it yet) and starts from the version it is. Notes are marked
 /// seen as they are shown, so they come up once.
 Future<void> showWhatsNewIfUpdated(BuildContext context, {String current = appVersion}) async {
   // Never in the App Store build (lib/store_build.dart): the App Store says what an update brings, and these notes are

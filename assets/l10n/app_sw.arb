@@ -545,7 +545,6 @@
   "w50f96afb": "Anwani zako kwenye mtandao, gumzo ulilowahi kuandika, akaunti ya mtandao wenyewe na boti (misimbo ya kuingia hutoka huko).",
   "w514db25e": "Ujumbe wako huhifadhiwa na Android, si na programu hii: kila mmoja bado upo ukifanya programu nyingine kuwa chaguomsingi.",
   "w60c1fcc3": "Kila arifa ya Google Messages hufichwa inapokuja na Uplink huonyesha yake. Kujibu kutoka humo hupitia Google Messages, kama RCS pale gumzo ni RCS.",
-  "w51c9b498": "Onyesha maneno yangu ya urejeshaji",
   "w52276a2e": "Unganisha simu yangu ya Android",
   "wd80deb6e": "Changanua msimbo ambao Uplink huonyesha kwenye kompyuta.",
   "w5249c127": "Simu haiwezi kuona mchezo upi unaendeshwa. Huonyesha marafiki zako wanachocheza.",
@@ -1322,7 +1321,6 @@
   "wc5dfc4a6": "Vitambulisho unavyotaka kujulishwa. Discord, Telegram na X haziruhusu programu kusoma marafiki au wafuasi wako, kwa hiyo waongeze mwenyewe.",
   "wc654aa9c": "Nyamazisha kwa wote",
   "wc67ebdad": "Kisichohusika",
-  "wc6b13ea8": "Ruka hatua hii",
   "wc6d560e9": "Jinsi ya kuunda na kujaribu moja",
   "wc6f8a78b": "Bado haipatikani kutoka mbali",
   "wc71eb4ea": "Ingia kwenye Microsoft Teams",
@@ -3360,5 +3358,8 @@
   "w976ad61e": "Yeyote mwenye kiungo anaweza kusoma na kuandika hapa bila kuwa kwenye duara. Kuwasha hii huanzisha gumzo jipya, kwa hivyo yaliyosemwa kabla hayawezi kusomwa huko.",
   "wd4de33f1": "Gumzo hili liko kwenye tovuti. Mtu yeyote anaweza kusoma unachoandika hapa na kujibu.",
   "w1cf918f7": "Ungependa kufungua chumba hiki kwa tovuti? Gumzo lake litaanza tupu kwa kila mtu, na yaliyosemwa hapa hadi sasa yataondoka kwenye duara.",
-  "w680dfda3": "Kutoka kwenye tovuti"
+  "w680dfda3": "Kutoka kwenye tovuti",
+  "w940905fd": "Hifadhi nakala ya akaunti yako",
+  "we412c127": "Ukipoteza kifaa hiki, maneno yako ya urejeshaji au nenosiri hurejesha akaunti yako.",
+  "w5ada6bd8": "Hifadhi nakala ya maneno yako ya urejeshaji"
 }
