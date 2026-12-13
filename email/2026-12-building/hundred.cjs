@@ -1,4 +1,4 @@
-// A hundred more, for the same threads (Matt, 2026-12-12: "give me 100 more with different levels of vulgarity that is
+// A hundred and fifty more, for the same threads (Matt, 2026-12-12: "give me 100 more with different levels of vulgarity that is
 // allowed on X and be whitty without being cringy", then "make all them into images in the style of my emails"): 1 to 25
 // clean, 26 to 50 mild, 51 to 75 swearing, 76 to 100 the most. The look is draw.cjs's. Drawn into hundred/ (not committed):
 //
@@ -133,6 +133,57 @@ const ALL = [
   ['We’ll never ask you|to rate your call.|*It was fucking fine.', 'You were there. You know how it went.', D('How was your call?', 'Never mind. You were there. It was fucking fine.', 'It was fine')],
   ['Sealed end to end,|so when it all goes|to shit *it’s your own|*fucking fault.', 'We were never in the room.', C('who told her', '>not me', 'not me', 'not Uplink, they can’t read it', '>…', 'THEO')],
   ['It’s private.|It’s free.|*What the fuck else|*do you want?', 'Group chat, voice and screen sharing. Go get your friends.', Z('lounge', ['headphones', 'They’re already in there', 'Hop on.'])],
+  // 101 to 150: "give me some that don't have swear words i want another 50" (Matt, 2026-12-12).
+  ['“On my way” is the|biggest lie in|*any group chat.', 'Sealed end to end, so it’s safe with us.', C('>on my way', 'are you', '>yes', 'I can hear your shower')],
+  ['We can’t read it.|We can’t sell it.|*We can’t even help.', 'Your chats are sealed. We’re as lost as you are.', D('Support', 'We’d love to look into your chat. We can’t. Have you tried asking them?', 'Fine')],
+  ['A group chat|that changes its name|*every day.', 'Pick a name, a color and a picture. Then fight about it.', R(['pencil', 'Monday', '“the crew”'], ['pencil', 'Tuesday', '“the crew 2”'], ['pencil', 'Wednesday', '“dave’s hair”'], ['check', 'Final answer', '“dave’s hair”'])],
+  ['Voice chat so good|*you’ll stay on|*after the game.', 'Up to 510 kb/s, stereo.', V('just one more', ['Sam', 'game ended at 9'], ['You', 'it’s 1am'], ['Jo', 'telling a story'])],
+  ['Your grandma|could use it. *She’d be|*the loudest one there.', 'No account to make. No password to forget.', V('Sunday call', ['Grandma', '“CAN YOU HEAR ME”'], ['You', 'yes grandma'], ['Dad', 'on mute, talking'])],
+  ['It costs less than|a coffee. *It costs less|*than anything, really.', 'There’s no plan, so there’s no price.', R(['utensils', 'Coffee', '$6'], ['play', 'That show you don’t watch', '$16'], ['calendar-days', 'The gym', 'let’s not'], ['message-circle', 'Uplink', '$0'])],
+  ['A group chat with|a living room|*attached.', 'Chat in one space, talk in the next.', Z('lounge', ['headphones', 'The Lounge is open', 'Shoes off, please.'])],
+  ['No ringing.|*Just walk in.', 'Voice rooms that are always open, like a kitchen.', V('The kitchen', ['Mara', 'making toast'], ['Theo', 'came for the toast'])],
+  ['Bring the whole|friend group.|*Even that one.', 'You know who. He knows too.', R(['user-check', 'Mara', 'in'], ['user-check', 'Theo', 'in'], ['user-check', 'Jo', 'in'], ['user-plus', 'Greg', '…fine, in'])],
+  ['Share your screen,|*not your life story.', 'We only need a name, and it can be a silly one.', R(['screen-share', 'Your screen', 'sure'], ['mail', 'Your email', 'not needed'], ['map-pin', 'Your address', 'never asked'], ['book-open', 'Your life story', 'tell your friends'])],
+  ['Our best feature|is the one|*we didn’t build.', 'Some things are better left out.', R(['check', 'Group chat', 'built it'], ['check', 'Voice', 'built it'], ['check', 'Screen sharing', 'built it'], ['x', 'Reading your chats', 'didn’t'])],
+  ['You have 3 group|chats with the same|*four people.', 'Here’s a good home for the fourth.', R(['message-circle', 'the group', 'quiet since May'], ['message-circle', 'the group (no Greg)', 'busy'], ['message-circle', 'the REAL group', 'Greg found it'], ['message-circle', 'the group, on Uplink', 'hi Greg'])],
+  ['Big files.|Small talk.|*Both free.', 'Up to 2 GB a file. No limit on “how was your week.”', F('trip-photos.zip', '1.7 GB', '412 photos, 11 good ones')],
+  ['A private room|for your worst|*movie opinions.', 'Sealed end to end. It’s for the best.', C('the third one’s the best', '>the third what', 'the third any of them', '>get out', 'no')],
+  ['We don’t have|an algorithm. *You have|*Theo sending links.', 'No feed. Just your friends, in order.', C('watch this', 'it’s only 47 minutes', '>Theo', 'it gets good at 40')],
+  ['No feed.|No followers.|*Just people.', 'A few good ones is plenty.', R(['layout-list', 'Feed', 'none'], ['users', 'Followers', 'none'], ['flame', 'Streaks', 'none'], ['smile', 'Friends', 'a few good ones'])],
+  ['You can miss a day.|*Nothing happens.', 'No streaks to keep alive. Your friends still like you.', S('0', 'day streak, and nobody minds')],
+  ['Go outside.|*The chat will|*still be there.', 'We’ll hold your place.', D('You were gone 3 days', 'Nice. How was it?', 'Sunny')],
+  ['For friends in three|time zones and|*no agreement.', 'Somebody is always awake. It’s usually Jo.', R(['sunrise', 'Mara', '9:00 am'], ['sun', 'Theo', '5:00 pm'], ['clock', 'Jo', '2:00 am'], ['calendar-x', 'A time that works', 'never'])],
+  ['Long distance,|*minus the distance.', 'Voice, video and screen sharing, in full quality.', V('Movie night', ['You', '“ready? press play”'], ['Priya', '“wait, snacks”'])],
+  ['Scheduling|game night is|*the final boss.', 'We can’t fix it. We can give you somewhere to argue.', C('saturday?', '>can’t', 'sunday?', '>Mara can’t', '2031?', '>works for me')],
+  ['A study group|where someone|*might study.', 'Screen sharing, for the one person with notes.', V('STUDYING', ['Priya', 'studying'], ['You', '“what chapter”'], ['Theo', 'has snacks'])],
+  ['Your band’s|group chat needs|*better sound.', 'Up to 510 kb/s, stereo. The drummer’s still late.', V('Band practice', ['Mara', 'in tune'], ['Theo', 'thinks he’s in tune'], ['Sam', '“on my way”'])],
+  ['Send the original.|*Not the blurry one.', 'Files go whole, up to 2 GB. Nothing gets squashed.', F('us-at-the-lake.png', '38 MB', 'Every pixel made it')],
+  ['A screenshot of|a screenshot of|a screenshot?|*Not in this house.', 'Send the real thing. It fits.', C('what does it say', '>“ham”, I think', 'zoom in', '>I did', '>could be “harm”')],
+  ['A family chat,|*but you picked|*the family.', 'Give it a name, a face and a banner.', Z('banner', ['users', 'Found family', 'Helmets and all.'])],
+  ['“Can everyone see|my screen?”|*Yes. It’s always yes.', 'Screen sharing that’s hard to miss.', V('Quick question', ['You', '“can you see it”'], ['Priya', 'yes'], ['Theo', 'yes'], ['Jo', '“which screen”'])],
+  ['You’re on mute.|*You’ve been on mute|*this whole time.', 'We’d have told you, but we can’t hear you either way.', I('mic-off', 'It was a great story, too')],
+  ['We don’t know|your birthday.|*Your friends should.', 'We never asked. They have no excuse.', D('It’s somebody’s birthday', 'We don’t know whose. Might want to check.', 'Oh no')],
+  ['The code is open.|The chats are closed.|*Not the other|*way around.', 'Open source app. Sealed conversations.', SEAL('Closed to everyone else', 'All that gets out')],
+  ['A lock on the door,|and nobody has|*a spare key.', 'Not even us.', I('lock-keyhole', 'We checked our pockets')],
+  ['Even our servers|mind their|*own business.', 'They pass it along and can’t read a word.', R(['mail', 'Got a message', 'yes'], ['arrow-right', 'Passed it on', 'yes'], ['smile', 'Had an opinion', 'no'], ['lock', 'Read it', 'couldn’t'])],
+  ['We’d make|*a terrible witness.', 'We were there. We understood none of it.', D('What did you see?', 'Some scrambled letters. Very neat ones.', 'No further questions')],
+  ['Privacy settings:|*already on.', 'Your chats are sealed from the first message.', D('Turn on privacy?', 'It’s on. It was on before you got here.', 'Oh, nice')],
+  ['A chat app that|never emails you.|*It can’t.', 'It doesn’t have your address.', S('0', 'unread emails from us')],
+  ['Free to join.|Free to look around.|*Free to leave.', 'We’d miss you. We just wouldn’t know it was you.', R(['door-open', 'Coming in', 'free'], ['code', 'Reading the code', 'free'], ['log-out', 'Leaving', 'also free'])],
+  ['The only tiers|in here are|*about breakfast.', 'Nobody’s a premium friend.', R(['utensils', 'Pancakes', 'S tier'], ['utensils', 'Cold pizza', 'S tier'], ['utensils', 'Toast', 'B tier'], ['utensils', 'Theo’s oats', 'we need to talk'])],
+  ['Your server.|Your banner.|*Your odd taste.', 'Pick any picture you like. Nobody’s stopping you.', Z('banner', ['image', 'Nice banner', 'Bold choice.'])],
+  ['Let the group|decide. *What could|*go wrong?', 'Polls, for when nobody will just pick a place.', Z('poll', ['chart-column', 'The people have spoken', 'The people are unwell.'])],
+  ['Make a space|for anything.|*Even that.', 'Chat, voice and files, sorted how you like.', R(['message-circle', 'general', 'busy'], ['message-circle', 'pets', 'busier'], ['message-circle', 'plants', 'thriving'], ['message-circle', 'plants we lost', 'also thriving'])],
+  ['Dog pictures|deserve|*full resolution.', 'No squashing. That’s a good boy.', F('good-boy.jpg', '24 MB', 'Every whisker accounted for')],
+  ['Be on a call|before the|*kettle boils.', 'No download. Send a code and start talking.', CALL],
+  ['From “we should|catch up” to|*catching up.', 'Start a call from our home page and send the code.', C('we should catch up!', '>we should!!', 'it’s been two years', '>here’s a code. now.', 'oh. ok! hi!')],
+  ['Where the good|jokes go.|*Yours too.', 'Nobody outside the chat will ever know.', C('>why did the chicken', 'no', '>you don’t know this one', 'we know all of them', '>it’s about a duck')],
+  ['Nobody joins|a chat app for|*the chat app.', 'We know. Bring your friends and forget we’re here.', W('users', 'This is the good part', 'We’re just the walls.')],
+  ['We built the room.|*You bring|*the people.', 'Voice, chat and a place to put your stuff.', Z('lounge', ['door-open', 'Come on in', 'Sit anywhere.'])],
+  ['Works on your laptop,|your phone and your|friend’s *weird|*Linux thing.', 'Yes, even his.', R(['laptop', 'Mac', 'yes'], ['app-window', 'Windows', 'yes'], ['smartphone', 'Android', 'yes'], ['terminal', 'Weird Linux thing', 'especially'])],
+  ['The quiet ones|*read everything.', 'We see you, Jo. Well, we don’t. But they do.', C('just us in here then', '>just us', 'ok so about Jo', 'hi', '>hi Jo')],
+  ['Tell them|*about your day.', 'That’s what it’s for, really.', C('how was today', '>long', 'want to talk?', '>yeah. hop in', 'one sec, getting tea')],
+  ['Good friends.|Good sound.|*Good night.', 'Nobody has to hang up first.', V('last one, promise', ['Jo', 'asleep on the call'], ['Mara', 'whispering'], ['You', 'still here'])],
 ];
 // "I feel like posting fuck is a bit too far, censor them with stars", "only one star like f*ck", "same with sh*t and
 // whatnot" (Matt, 2026-12-12): starred as it is drawn, after the headline's own stars are read. Damn, hell and crap stay.
@@ -160,7 +211,7 @@ const more = `
 const mark = (h) => h.split('|').map((l) => l[0] === '*' ? `<span><em>${l.slice(1)}</em></span>` : `<span>${l.replace(/\*(.*)$/, '<em>$1</em>')}</span>`).join('');
 const only = new Set((process.env.ONLY || '').split(',').filter(Boolean).flatMap((r) => { const [a, b = a] = r.split('-').map(Number); return Array.from({ length: b - a + 1 }, (_, i) => a + i); }));
 (async () => {
-  if (ALL.length !== 100) throw new Error(`${ALL.length} of them`);
+  if (ALL.length !== 150) throw new Error(`${ALL.length} of them`);
   const tmp = path.join(__dirname, '.hundred.html');
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1.5 });
