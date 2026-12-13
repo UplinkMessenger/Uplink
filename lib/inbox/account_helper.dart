@@ -675,6 +675,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       return;
     }
     switch (m['ev']) {
+      case 'clone_wait':
+        _cloneHeard.add(m);
       case 'linked':
         _signedIn(m);
       case 'unlinked':
@@ -2097,6 +2099,14 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       } catch (_) {}
     }
   }
+
+  /// Asks the helper for [op] for the Discord cloner (lib/discord_clone/cloner.dart: `clone_layout`, `clone_messages`,
+  /// `download`; sidecar/discord/PROTOCOL.md, The Discord cloner) and waits for its answer, as [_ask] does.
+  Future<Object?> askForClone(String op, [Map<String, Object?> args = const {}]) => _ask(op, args);
+
+  /// What the helper says of the cloner's work as it goes: `clone_wait`, Discord asking it to wait.
+  Stream<Map<String, Object?>> get cloneHeard => _cloneHeard.stream;
+  final _cloneHeard = StreamController<Map<String, Object?>>.broadcast();
 
   /// Asks the helper for [op] and waits for its answer: the result, or a [StateError] with the helper's reason (or
   /// that it took too long).

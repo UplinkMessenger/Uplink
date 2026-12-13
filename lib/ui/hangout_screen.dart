@@ -83,6 +83,7 @@ import 'snooze_ui.dart';
 import 'space_thread.dart';
 import 'thread_aside.dart';
 import 'export_ui.dart';
+import 'discord_archive_view.dart' show DiscordArchiveBar;
 import 'flat_line.dart';
 import 'voice_screen.dart';
 import 'jump_to_latest.dart';
@@ -1314,6 +1315,8 @@ class _HangoutChatState extends State<HangoutChat> {
           _PinnedBar(room: room, onShow: _showMessage),
           // For a moderator, while the automod holds something here: how many, and the way to them.
           AutomodHeldBar(room: room),
+          // A cloned Discord server's messages from before (lib/ui/discord_archive_view.dart), where this space has them.
+          if (circle != null) DiscordArchiveBar(channel: room.channel, circles: circles),
           // Messages back from a snooze, pinned at the top until shown (GMFB-36).
           SnoozedReminders(chat: _snoozeKey, onShow: _showMessage),
           Expanded(

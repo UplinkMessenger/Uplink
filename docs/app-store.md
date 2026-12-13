@@ -40,6 +40,7 @@ Each with the guideline it would fail. The Settings sections and built-in plugin
 | Voice changer | plugin `voicechanger` | Recordings go to ElevenLabs, an outside AI (5.1.2(i)). |
 | Spotify DJ | plugin `spotify` | Spotify's sound captured and played to a call, which Spotify's terms forbid (5.2.3). |
 | Codes, Kinds, Spam, Strangers, Cleaner, Quiet hours | plugins `codes`, `kinds`, `spam`, `strangers`, `cleaner`, `quiet` | They work on texts, which this build has none of: listed, they would be features that do nothing (2.1, 4.2). The Marketplace features Translate, Watch together and Record call instead. |
+| Discord cloner | plugin `discordcloner` | Reads a Discord server through the person's own account, which Discord doesn't allow other apps on; this build has no Discord to read it from. |
 | Human check | plugin `humancheck` | Sent from the person's account on another network, which this build has none of. |
 | Updates | Settings › Updates, What's new, the update card over the conversations, the look for a newer version as the app opens and as each page does, every update call (lib/sms.dart, lib/main.dart, lib/ui/conversations.dart) | The app downloading and installing itself; the App Store updates an App Store app (2.5.2, 2.4.5). |
 | Developer mode, the app's API, Admin | Settings: developer, api, admin; lib/app_state.dart, lib/api | A hidden switch (2.3.1) that turns on scripts driving the app (2.5.2) and handing out Stardust. |

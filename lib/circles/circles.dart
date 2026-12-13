@@ -559,8 +559,10 @@ class Circles extends ChangeNotifier {
   }
 
   /// Makes a circle named [name] in [hue] with [icon], owned by this install, with a texting space and a voice space to
-  /// start with (or [spaces]).
-  Future<Circle?> make({required String name, String? hue, String icon = 'users', String? picture, List<CircleSpace>? spaces}) async {
+  /// start with (or [spaces]); [extra], its first manifest's other fields (roles, overrides, groupings, plugins: a
+  /// Discord server cloned, lib/discord_clone/cloner.dart). Null where there is no key yet, or the manifest would not
+  /// fit its packet.
+  Future<Circle?> make({required String name, String? hue, String icon = 'users', String? picture, List<CircleSpace>? spaces, Map<String, Object?> extra = const {}}) async {
     final s = signer;
     if (s == null) return null;
     Analytics.instance.capture(UsageEvent.circleCreated, {'spaces': spaces?.length ?? 0});
@@ -574,8 +576,10 @@ class Circles extends ChangeNotifier {
       icon: icon,
       picture: picture != null && picture.length <= circlePictureMax ? picture : null,
       spaces: spaces ?? [CircleSpace.make('General', kind: SpaceKind.text, order: 0), CircleSpace.make('Lounge', order: 1)],
+      extra: extra,
     );
     final signed = await first.signedBy(s.id, s.publicKey, s.sign);
+    if (extra.isNotEmpty && !signed.fitsAPacket) return null;
     final c = Circle(seed: seed, owner: owner, manifest: signed, mine: true);
     all = [...all, c];
     // In it from now: whoever joins after is told of here too (_heardJoined), as on a member's device.
