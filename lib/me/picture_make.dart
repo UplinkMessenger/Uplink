@@ -2,10 +2,53 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:image/image.dart' as img;
 
+import '../platform_info.dart';
 import 'pictures.dart';
+
+/// Whether a picture is opened whole and made smaller after, as a browser has it: there the engine can't say how large
+/// a picture is before it is opened (`ImageDescriptor.width` throws), and makes one smaller by leaving pixels out.
+/// False on a phone or a computer, whose platform does both. Set by a test alone.
+@visibleForTesting
+bool opensWhole = PlatformInfo.isWeb;
+
+/// [bytes] opened at the share of its size [scaleOf] gives for it (its width and height in pixels; 1 for all of it,
+/// never more). Throws where it can't be read.
+Future<ui.Image> _opened(Uint8List bytes, double Function(double width, double height) scaleOf) async {
+  if (opensWhole) {
+    final codec = await ui.instantiateImageCodec(bytes);
+    final whole = (await codec.getNextFrame()).image;
+    codec.dispose();
+    final scale = scaleOf(whole.width.toDouble(), whole.height.toDouble());
+    if (scale >= 1) return whole;
+    final w = (whole.width * scale).round().clamp(1, whole.width), h = (whole.height * scale).round().clamp(1, whole.height);
+    final recorder = ui.PictureRecorder();
+    // Medium: from the picture's smaller copies of itself, so a large photo's fine detail doesn't turn to specks.
+    ui.Canvas(recorder).drawImageRect(whole, ui.Rect.fromLTWH(0, 0, whole.width.toDouble(), whole.height.toDouble()), ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), ui.Paint()..filterQuality = ui.FilterQuality.medium);
+    final drawn = recorder.endRecording();
+    try {
+      return await drawn.toImage(w, h);
+    } finally {
+      drawn.dispose();
+      whole.dispose();
+    }
+  }
+  // Decoded near the size wanted (a phone's photo is 12 million pixels or more), by the platform.
+  final probe = await ui.ImmutableBuffer.fromUint8List(bytes);
+  final desc = await ui.ImageDescriptor.encoded(probe);
+  try {
+    final scale = scaleOf(desc.width.toDouble(), desc.height.toDouble());
+    final codec = await desc.instantiateCodec(targetWidth: (desc.width * scale).round().clamp(1, desc.width), targetHeight: (desc.height * scale).round().clamp(1, desc.height));
+    final image = (await codec.getNextFrame()).image;
+    codec.dispose();
+    return image;
+  } finally {
+    desc.dispose();
+    probe.dispose();
+  }
+}
 
 /// A profile picture as this person's own is kept and sent: [sharp], the one shown (up to [ProfilePictures.sharpSide]
 /// square), and [small], a stand-in that builds from before 0.10.4 take (at most [ProfilePictures.oldMost]) and whose
@@ -42,18 +85,12 @@ Future<ProfilePicture?> profilePictureOf(Uint8List bytes, {ui.Rect? crop}) async
 Future<String?> _square(Uint8List bytes, {required List<int> sizes, required List<int> qualities, required int most, ui.Rect? crop, bool larger = true}) async {
   ui.Image? image;
   try {
-    // Decoded near the size wanted (a phone's photo is 12 million pixels or more), by the platform.
-    final probe = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final desc = await ui.ImageDescriptor.encoded(probe);
-    final whole = desc.width < desc.height ? desc.width : desc.height;
-    final part = crop == null ? 1.0 : (crop.width * desc.width < crop.height * desc.height ? crop.width * desc.width : crop.height * desc.height) / whole;
-    final short = whole * part.clamp(0.02, 1.0);
-    final scale = short > sizes.first * 2 ? sizes.first * 2 / short : 1.0;
-    final codec = await desc.instantiateCodec(targetWidth: (desc.width * scale).round(), targetHeight: (desc.height * scale).round());
-    image = (await codec.getNextFrame()).image;
-    codec.dispose();
-    desc.dispose();
-    probe.dispose();
+    image = await _opened(bytes, (width, height) {
+      final whole = width < height ? width : height;
+      final part = crop == null ? 1.0 : (crop.width * width < crop.height * height ? crop.width * width : crop.height * height) / whole;
+      final short = whole * part.clamp(0.02, 1.0);
+      return short > sizes.first * 2 ? sizes.first * 2 / short : 1.0;
+    });
     final ui.Rect from;
     if (crop == null) {
       final side = image.width < image.height ? image.width : image.height;
@@ -99,16 +136,11 @@ Future<String?> bannerPictureOf(Uint8List bytes, {ui.Rect? crop, int most = Prof
   const widths = [ProfilePictures.bannerWide, 420, 360, 300, 240, 192];
   ui.Image? image;
   try {
-    // Decoded near the size wanted, by the platform, as a profile picture is ([_square]).
-    final probe = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final desc = await ui.ImageDescriptor.encoded(probe);
-    final across = crop == null ? desc.width.toDouble() : (crop.width * desc.width).clamp(1.0, desc.width.toDouble());
-    final scale = across > widths.first * 2 ? widths.first * 2 / across : 1.0;
-    final codec = await desc.instantiateCodec(targetWidth: (desc.width * scale).round().clamp(1, desc.width), targetHeight: (desc.height * scale).round().clamp(1, desc.height));
-    image = (await codec.getNextFrame()).image;
-    codec.dispose();
-    desc.dispose();
-    probe.dispose();
+    // Opened near the size wanted, as a profile picture is ([_square]).
+    image = await _opened(bytes, (width, _) {
+      final across = crop == null ? width : (crop.width * width).clamp(1.0, width);
+      return across > widths.first * 2 ? widths.first * 2 / across : 1.0;
+    });
     final iw = image.width.toDouble(), ih = image.height.toDouble();
     // The part chosen (the whole picture where none was), then the widest band of the shape inside it, about its middle.
     final part = crop == null ? ui.Rect.fromLTWH(0, 0, iw, ih) : ui.Rect.fromLTWH(crop.left * iw, crop.top * ih, crop.width * iw, crop.height * ih).intersect(ui.Rect.fromLTWH(0, 0, iw, ih));
@@ -148,6 +180,12 @@ Future<String?> bannerPictureOf(Uint8List bytes, {ui.Rect? crop, int most = Prof
 /// How large [bytes] is as a picture, in its own pixels; null where this device can't read it as one.
 Future<ui.Size?> pictureSizeOf(Uint8List bytes) async {
   try {
+    if (opensWhole) {
+      final whole = await _opened(bytes, (_, _) => 1);
+      final size = ui.Size(whole.width.toDouble(), whole.height.toDouble());
+      whole.dispose();
+      return size.isEmpty ? null : size;
+    }
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     final desc = await ui.ImageDescriptor.encoded(buffer);
     final size = ui.Size(desc.width.toDouble(), desc.height.toDouble());
@@ -170,22 +208,11 @@ ui.Rect _kept(double w, double h, ui.Rect? crop, double shape) {
 }
 
 /// [bytes] decoded so that the part kept ([crop], [shape]) is about [across] pixels wide, and no larger than it is:
-/// by the platform, which reads a phone's twelve million pixels at the size asked for.
-Future<ui.Image> _decodedFor(Uint8List bytes, ui.Rect? crop, double shape, double across) async {
-  final probe = await ui.ImmutableBuffer.fromUint8List(bytes);
-  final desc = await ui.ImageDescriptor.encoded(probe);
-  try {
-    final kept = _kept(desc.width.toDouble(), desc.height.toDouble(), crop, shape);
-    final scale = kept.width > across ? across / kept.width : 1.0;
-    final codec = await desc.instantiateCodec(targetWidth: (desc.width * scale).round().clamp(1, desc.width), targetHeight: (desc.height * scale).round().clamp(1, desc.height));
-    final image = (await codec.getNextFrame()).image;
-    codec.dispose();
-    return image;
-  } finally {
-    desc.dispose();
-    probe.dispose();
-  }
-}
+/// by the platform, which reads a phone's twelve million pixels at the size asked for (in a browser, whole first).
+Future<ui.Image> _decodedFor(Uint8List bytes, ui.Rect? crop, double shape, double across) => _opened(bytes, (width, height) {
+      final kept = _kept(width, height, crop, shape);
+      return kept.width > across ? across / kept.width : 1.0;
+    });
 
 /// Whether any of [rgba]'s pixels can be seen through: a logo on no ground, which a JPEG would put on black.
 ///
