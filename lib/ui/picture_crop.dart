@@ -6,7 +6,6 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -15,6 +14,7 @@ import '../analytics/analytics.dart';
 import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
+import '../me/picture_make.dart' show pictureSizeOf;
 import 'common.dart';
 
 /// The square of a picture a window shows: the window is [side] across over a picture drawn [drawn] large and moved
@@ -31,24 +31,15 @@ Rect cropShares(Matrix4 transform, double side, Size drawn, {double? height}) {
 /// [shape] (the window's width over its height) other than 1 the window is a band of that shape, with square corners:
 /// a profile's banner (GMFB-34).
 Future<Rect?> showPictureCrop(BuildContext context, Uint8List bytes, {double shape = 1}) async {
-  Size? size;
-  try {
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    final desc = await ui.ImageDescriptor.encoded(buffer);
-    size = Size(desc.width.toDouble(), desc.height.toDouble());
-    desc.dispose();
-    buffer.dispose();
-  } catch (_) {
-    return null;
-  }
-  if (!context.mounted || size.isEmpty) return null;
+  final size = await pictureSizeOf(bytes);
+  if (!context.mounted || size == null) return null;
   return Navigator.of(context, rootNavigator: true).push<Rect>(PageRouteBuilder<Rect>(
     opaque: false,
     barrierDismissible: true,
     barrierColor: context.tokens.sheetScrim,
     transitionDuration: const Duration(milliseconds: 160),
     reverseTransitionDuration: const Duration(milliseconds: 120),
-    pageBuilder: (context, _, _) => PictureCrop(image: MemoryImage(bytes), size: size!, shape: shape),
+    pageBuilder: (context, _, _) => PictureCrop(image: MemoryImage(bytes), size: size, shape: shape),
     transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a, child: child),
   ));
 }
