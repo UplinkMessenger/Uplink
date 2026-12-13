@@ -155,8 +155,6 @@ flutter:
     - assets/stickers/party/
     - assets/stickers/sweet/
     - assets/stickers/mischief/
-    # The walkthrough's voice, ElevenLabs' at build time (tool/onboarding_voice.py, lib/onboarding/narration.dart).
-    - assets/onboarding/
     # The app's own mark, cut from its icon (tool/app_icon.py).
     - assets/art/
     # The app's words in each language but English, which is in the code (lib/l10n/words.dart, tool/l10n.dart).

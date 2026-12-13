@@ -546,7 +546,6 @@
   "w50f96afb": "Vos contacts sur le réseau, une discussion où vous avez écrit, le compte du réseau lui-même et ses bots (les codes de connexion viennent de là).",
   "w514db25e": "Vos messages sont conservés par Android, pas par cette app : ils sont tous toujours là si vous choisissez une autre app par défaut.",
   "w60c1fcc3": "Chaque notification de Google Messages est masquée à son arrivée et Uplink affiche la sienne. Y répondre passe par Google Messages, en RCS si la discussion est en RCS.",
-  "w51c9b498": "Afficher mes mots de récupération",
   "w52276a2e": "Lier mon téléphone Android",
   "wd80deb6e": "Scannez le code qu'Uplink affiche sur l'ordinateur.",
   "w5249c127": "Un téléphone ne peut pas voir quel jeu est lancé. Il affiche à quoi jouent vos amis.",
@@ -1324,7 +1323,6 @@
   "wc5dfc4a6": "Les identifiants dont vous voulez être informé. Discord, Telegram et X ne laissent pas une app lire vos amis ou abonnés : ajoutez-les vous-même.",
   "wc654aa9c": "Couper le son pour tous",
   "wc67ebdad": "Ce que cela ne couvre pas",
-  "wc6b13ea8": "Passer cette étape",
   "wc6d560e9": "Comment en créer et en tester un",
   "wc6f8a78b": "Pas encore trouvable à distance",
   "wc71eb4ea": "Se connecter à Microsoft Teams",
@@ -3363,5 +3361,8 @@
   "w976ad61e": "Toute personne ayant le lien peut lire et écrire ici sans être dans le cercle. L’activer ouvre une nouvelle discussion : rien de ce qui a été dit avant ne peut y être lu.",
   "wd4de33f1": "Cette discussion est sur un site web. Tout le monde peut lire ce que vous écrivez ici et y répondre.",
   "w1cf918f7": "Ouvrir cet espace aux sites web ? Sa discussion repart de zéro pour tout le monde, et ce qui a été dit ici jusqu’à présent disparaît du cercle.",
-  "w680dfda3": "Depuis le site web"
+  "w680dfda3": "Depuis le site web",
+  "w940905fd": "Sauvegardez votre compte",
+  "we412c127": "Si vous perdez cet appareil, vos mots de récupération ou un mot de passe vous rendent votre compte.",
+  "w5ada6bd8": "Sauvegardez vos mots de récupération"
 }

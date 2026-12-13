@@ -9,8 +9,8 @@ import '../sms.dart';
 import 'rcs_setup.dart';
 import '../kit/semantic_colors.dart';
 
-/// The walkthrough's "your texts" step (lib/onboarding/onboarding.dart): Android lets only the default SMS app send
-/// and keep texts, so the one thing to do is choose Uplink, or use it beside Google Messages.
+/// The "your texts" step, in Settings › Texts (lib/ui/settings_panes.dart; once the walkthrough's): Android lets only
+/// the default SMS app send and keep texts, so the one thing to do is choose Uplink, or use it beside Google Messages.
 ///
 /// Before that, what catches people coming from Google Messages or Samsung Messages (android/.../Arriving.kt; Matt,
 /// 2026-11-13, of a friend whose chats "didn't load" and whose texts stopped arriving: "can you detect this somehow

@@ -546,7 +546,7 @@ void main() {
     expect([for (final e in events()) if (e['event'] == UsageEvent.listShown) props(e)['list']], ['home/telegram'], reason: 'which tab was opened beside a page is said on its own');
   });
 
-  testWidgets('what is drawn in place of the app (the welcome, a walkthrough\'s steps) is a page, and the app once it is gone', (tester) async {
+  testWidgets('what is drawn in place of the app (the welcome) is a page, and the app once it is gone', (tester) async {
     // These swap where the app stands with no route coming or going, and were not seen at all: a new install's
     // first minutes were one `_Home` (2026-12-02).
     final app = AppState();
@@ -559,10 +559,6 @@ void main() {
     ));
     await tester.pump();
     String named() => Analytics.instance.screen;
-    expect(named(), 'onboarding/texts');
-
-    home.currentState!.show('welcome');
-    await tester.pump();
     expect(named(), 'welcome');
 
     // A page opened over it, whose steps are pages of their own (the account's words, then checking them).
@@ -582,7 +578,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(named(), 'home');
     await Analytics.instance.flush();
-    expect([for (final e in events()) if (e['event'] == r'$screen') props(e)[r'$screen_name']], ['onboarding/texts', 'welcome', 'account/create/words', 'account/create/confirm', 'home']);
+    expect([for (final e in events()) if (e['event'] == r'$screen') props(e)[r'$screen_name']], ['welcome', 'account/create/words', 'account/create/confirm', 'home']);
   });
 }
 
@@ -617,7 +613,7 @@ class _ListPageState extends State<_ListPage> {
   Widget build(BuildContext context) => UsageScreen(_name, child: const SizedBox());
 }
 
-/// What stands where the app does: the walkthrough, then the welcome, then the app, whose list is in a Navigator of
+/// What stands where the app does: the welcome, then the app, whose list is in a Navigator of
 /// its own (lib/main.dart).
 class _Gate extends StatefulWidget {
   const _Gate({super.key});
@@ -626,7 +622,7 @@ class _Gate extends StatefulWidget {
 }
 
 class _GateState extends State<_Gate> {
-  String? _name = 'onboarding/texts';
+  String? _name = 'welcome';
   void show(String? name) => setState(() => _name = name);
   @override
   Widget build(BuildContext context) {

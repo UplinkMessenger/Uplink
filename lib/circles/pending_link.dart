@@ -3,7 +3,7 @@
 /// and then have it redirect to the circle after they sign up for their account").
 ///
 /// Two ways one comes to be held:
-/// - opened while the app is still being set up (the walkthrough on a phone, the welcome on a computer), when there is
+/// - opened while the app is still being set up (the welcome, on a phone or a computer), when there is
 ///   no list to show it in yet;
 /// - copied by the invite page (site/join) as its Get the app button is pressed: read from the clipboard once, the
 ///   first time the app is set up on this install, where that is a circle's link.

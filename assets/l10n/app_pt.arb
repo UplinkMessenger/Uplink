@@ -546,7 +546,6 @@
   "w50f96afb": "Seus contatos na rede, uma conversa em que você escreveu, a própria conta da rede e bots (de onde vêm os códigos de acesso).",
   "w514db25e": "Suas mensagens são guardadas pelo Android, não por este app: todas continuam lá se você definir outro app como padrão.",
   "w60c1fcc3": "Cada notificação do Google Messages é ocultada ao chegar e o Uplink mostra a sua. Responder por ela passa pelo Google Messages, como RCS quando a conversa é RCS.",
-  "w51c9b498": "Mostrar minhas palavras de recuperação",
   "w52276a2e": "Vincular meu celular Android",
   "wd80deb6e": "Escaneie o código que o Uplink mostra no computador.",
   "w5249c127": "Um celular não consegue ver qual jogo está rodando. Ele mostra o que seus amigos estão jogando.",
@@ -1324,7 +1323,6 @@
   "wc5dfc4a6": "Os identificadores de que você quer ter notícias. Discord, Telegram e X não deixam um app ler seus amigos ou seguidores, então adicione esses você mesmo.",
   "wc654aa9c": "Silenciar para todos",
   "wc67ebdad": "O que não cobre",
-  "wc6b13ea8": "Pular esta etapa",
   "wc6d560e9": "Como criar e testar um",
   "wc6f8a78b": "Ainda não encontrável de longe",
   "wc71eb4ea": "Entrar no Microsoft Teams",
@@ -3364,5 +3362,8 @@
   "w976ad61e": "Qualquer pessoa com o link pode ler e escrever aqui sem estar no círculo. Ativar isto começa uma conversa nova, então nada do que foi dito antes pode ser lido lá.",
   "wd4de33f1": "Esta conversa está em um site. Qualquer pessoa pode ler o que você escreve aqui e responder.",
   "w1cf918f7": "Abrir este espaço a sites? A conversa começa vazia para todos, e o que foi dito aqui até agora some do círculo.",
-  "w680dfda3": "Do site"
+  "w680dfda3": "Do site",
+  "w940905fd": "Faça backup da sua conta",
+  "we412c127": "Se você perder este dispositivo, suas palavras de recuperação ou uma senha trazem sua conta de volta.",
+  "w5ada6bd8": "Faça backup das suas palavras de recuperação"
 }

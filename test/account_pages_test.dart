@@ -1,9 +1,12 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
+import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/me/me.dart' show Me;
 import 'package:ghost_messaging/sms.dart' show Sms;
+import 'package:ghost_messaging/standalone/welcome.dart';
+import 'package:ghost_messaging/ui/secure_reminder.dart';
 import 'package:ghost_messaging/ui/account_screens.dart';
 import 'package:ghost_relay/accounts.dart';
 import 'package:ghost_relay/handles.dart';
@@ -299,6 +302,47 @@ void main() {
     await until(tester, () => section('Your recovery words'));
     expect(find.byType(EditableText), findsNothing, reason: 'there is no password to ask for');
     expect(find.text(draft.words.last), findsWidgets);
+    await relaySaves(tester);
+  });
+
+  // Matt, 2026-12-12: "hid the seed phrase step too it's confusing users we can just ask them to back it up every 15
+  // days or set a password".
+  testWidgets('signing up: a username and the app opens, with no recovery words step; the reminder 15 days on', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final phone = Device(accounts, handles, hasFriends: true);
+    Account.instance = phone.account;
+    final was = Me.instance.asking;
+    Me.instance.asking = (what) async {
+      if (what['dir'] != 'claim') return const {'ok': false};
+      await phone.claim(what['name'] as String);
+      return const {'ok': true};
+    };
+    addTearDown(() {
+      Me.instance.asking = was;
+      Me.instance.ready = false;
+    });
+    var done = 0;
+    await h.shoot(tester, StandaloneWelcome(onDone: () => done++), 'account-pages-sign-up', dir: '../build/test-shots');
+    // The relay answering (the stand-in above is it).
+    Me.instance.ready = true;
+    Me.instance.notifyListeners();
+    final app = AppState.of(tester.element(find.byType(StandaloneWelcome)));
+    await tester.enterText(find.descendant(of: find.byKey(const ValueKey('welcome-username')), matching: find.byType(EditableText)), 'maya');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('welcome-continue')));
+    final start = DateTime.now();
+    await until(tester, () => done > 0);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(CreateAccountScreen), findsNothing, reason: 'no recovery words at sign-up');
+    expect(phone.account.signedIn, isTrue);
+    expect(phone.account.noPasswordYet, isTrue);
+    final at = DateTime.fromMillisecondsSinceEpoch(int.parse(app.choice(secureRemindAtKey, '')));
+    expect(at.difference(start).inHours, inInclusiveRange(15 * 24 - 1, 15 * 24));
+    accountWithoutPassword = () => Account.instance.noPasswordYet;
+    expect(secureReminderDue(app), isFalse);
+    expect(secureReminderDue(app, now: start.add(remindEvery).add(const Duration(minutes: 1))), isTrue);
     await relaySaves(tester);
   });
 

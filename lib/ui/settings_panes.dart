@@ -466,8 +466,8 @@ List<SettingsSection> _sectionsEach() => [
   ),
   // No "Your number" here: the phone's own number is Me › Number's, verified there and told to Android's side
   // (Matt, 2026-11-19: "remove the duplicate "your number" setting it's already handled under me").
-  // Settings › Texts, while texts are off: passed by in the walkthrough (Matt, 2026-11-20: "rework the onboarding on
-  // mobile so that SMS is not required and you can 'skip this step'"), turned on here when wanted.
+  // Settings › Texts, while texts are off: passed by as the app first started (lib/first_start.dart; Matt, 2026-11-20:
+  // "rework the onboarding on mobile so that SMS is not required and you can 'skip this step'"), turned on here.
   SettingsSection(
     id: 'texts',
     where: SettingsWhere.phone,
@@ -1400,7 +1400,7 @@ List<Widget> _usage(BuildContext context, SettingsModel m) {
 /// 12345 as 12,345.
 String _thousands(int n) => n.toString().replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');
 
-/// Texts off: what Uplink does without them, and the same step as the walkthrough's to turn them on.
+/// Texts off: what Uplink does without them, and the step to turn them on (lib/ui/setup.dart).
 List<Widget> _texts(BuildContext context, SettingsModel m) => [
       PaneSection(
         title: 'Texts are off',
@@ -1845,9 +1845,8 @@ List<Widget> _about(BuildContext context, SettingsModel m) {
         SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(m.update.current.isEmpty ? appVersion : m.update.current), onPress: () => versionTapped(context, m.app)),
         // The release notes again (lib/ui/whats_new.dart).
         if (!StoreBuild.on) SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
-        // No "Watch the walkthrough again": its one page asked to be the phone's texting app, which the app no longer
-        // opens on (Matt, 2026-11-29: "i don't want to show the text messaging section in the onboarding"). Texts are
-        // turned on in Settings › Texts.
+        // No walkthrough to watch again: there is none since 2026-12-12 (Matt: "ship it with no walkthrough we don't
+        // need a walkthrough at all"). Texts are turned on in Settings › Texts.
         // satellite.im/docs, in the browser.
         SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at satellite.im/docs.'), onPress: openDocs),
         // The privacy policy and the terms, which App Review asks an app with accounts and people's own words to show

@@ -546,7 +546,6 @@
   "w50f96afb": "Twoje kontakty w sieci, czat, w którym już piszesz, własne konto sieci i boty (od nich przychodzą kody logowania).",
   "w514db25e": "Twoje wiadomości przechowuje Android, nie ta aplikacja: wszystkie nadal tam są, jeśli ustawisz inną aplikację jako domyślną.",
   "w60c1fcc3": "Każde powiadomienie Google Messages jest ukrywane od razu, an Uplink pokazuje własne. Odpowiedź z niego idzie przez Google Messages, jako RCS, gdy czat jest w RCS.",
-  "w51c9b498": "Pokaż moje słowa odzyskiwania",
   "w52276a2e": "Połącz mój telefon z Androidem",
   "wd80deb6e": "Zeskanuj kod, który Uplink pokazuje na komputerze.",
   "w5249c127": "Telefon nie widzi, jaka gra jest uruchomiona. Pokazuje, w co grają Twoi znajomi.",
@@ -1324,7 +1323,6 @@
   "wc5dfc4a6": "Identyfikatory, o których chcesz być powiadamiany. Discord, Telegram i X nie pozwalają aplikacjom czytać Twoich znajomych ani obserwujących, więc dodaj je ręcznie.",
   "wc654aa9c": "Wycisz dla wszystkich",
   "wc67ebdad": "Czego to nie obejmuje",
-  "wc6b13ea8": "Pomiń ten krok",
   "wc6d560e9": "Jak ją zbudować i przetestować",
   "wc6f8a78b": "Jeszcze nie do znalezienia z daleka",
   "wc71eb4ea": "Zaloguj się do Microsoft Teams",
@@ -3363,5 +3361,8 @@
   "w976ad61e": "Każdy, kto ma link, może tu czytać i pisać, nie będąc w kręgu. Włączenie rozpoczyna nowy czat, więc nie da się tam przeczytać niczego, co powiedziano wcześniej.",
   "wd4de33f1": "Ten czat jest na stronie internetowej. Każdy może przeczytać, co tu piszesz, i odpowiedzieć.",
   "w1cf918f7": "Otworzyć tę przestrzeń dla stron internetowych? Jej czat zacznie się pusty dla wszystkich, a to, co tu dotąd powiedziano, zniknie z kręgu.",
-  "w680dfda3": "Ze strony internetowej"
+  "w680dfda3": "Ze strony internetowej",
+  "w940905fd": "Zabezpiecz swoje konto",
+  "we412c127": "Jeśli zgubisz to urządzenie, słowa odzyskiwania lub hasło przywrócą Twoje konto.",
+  "w5ada6bd8": "Zapisz swoje słowa odzyskiwania"
 }

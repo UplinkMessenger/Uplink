@@ -348,7 +348,7 @@ class Me extends ChangeNotifier {
     _hubNow = hub;
     _needHub = needHub;
     _read();
-    // Woken before it started (the first page, lib/standalone/welcome.dart, drawn the moment the walkthrough ends).
+    // Woken before it started (the first page, lib/standalone/welcome.dart, drawn as a new install starts).
     if (_inUse || _woken) _needHub?.call(true);
     routes.addListener(_attach);
     _attach();
