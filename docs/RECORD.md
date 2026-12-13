@@ -37,6 +37,14 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.66** (2026-12-12). Matt: "go through the whole app and prioritize faster loading by making every single
+  thing that's async a skeletal loader", "make sure they maintain the same exact shape as the real thing", and "push to
+  main and deploy". Every place that waits for its content draws the real widget with stand-in words as bones
+  (lib/ui/boned.dart), and the app lock, language and emoji font are read together at startup. How many rows there will
+  be and how long their words are can't be known beforehand. Spinners stay on pressed buttons, downloads with a count,
+  playback and "Connecting…". Also carries main's site and email work since 0.13.65. Not tried before it went out: a
+  phone, a Windows or a Linux computer.
+
 - **Uplink 0.13.65** (2026-12-12). Matt: "I want to use the one in the alpha testers circle on the website", and
   "release first". Carries one thing: a circle's texting space can be opened to websites, for the SDK's chat on a page
   (08ab8f45), off by default. A page's words and those written for them go under the space's own key, everything else there
