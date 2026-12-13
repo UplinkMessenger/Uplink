@@ -164,6 +164,33 @@ whole to the wallet it came from.
 - **Not on iPhone or in store builds**: no Tip, no Pay, no setting (`StardustHere.spends`, `StoreBuild.on`); badges
   are still drawn.
 
+## A payout left for a person
+
+The relay leaves a payout for a person when it can't be sure: no RPC took its transaction for an hour, it took one
+and the chain gave no receipt for an hour, or the chain reverted it three times. The relay's log says so with the
+payout's key, its transaction and nonce ("look at it by hand"), and GET /stardust counts them under `hold.stuck`.
+
+**Never transfer from the hold wallet by hand.** The watcher checks every transfer out of it against what the relay
+wrote down, and any other stops Stardust v2 and pauses the token and the bridge. Tell the relay instead, by a file in
+its data folder holding the payout's key, one a line, which it reads within ten seconds and deletes:
+
+1. Look up the transaction on the explorer.
+2. **It landed** (status success): put the key in `stardust-hold-landed`. The relay checks the receipt itself and
+   marks it done; nothing more is sent.
+3. **It never landed and can't**: the explorer doesn't know the hash, and the hold wallet's nonce (its transaction
+   count) is past the payout's nonce, so another transaction used it. Put the key in `stardust-hold-retry`. The relay
+   signs and sends it afresh itself, so the watcher knows the new one; the old hash is kept too, so if it did land
+   after all, Stardust is paid twice but nothing stops.
+4. **Neither yet** (the hash unknown and the nonce not passed): wait. Sending afresh now could pay it twice.
+
+A reverted payout (the hold wallet short of Stardust, or out of MON for gas): top the wallet up first, then
+`stardust-hold-retry`.
+
+Payments into the hold wallet the relay couldn't book (its record unreadable, or a save failing) are appended to
+`stardust_hold_unbooked.jsonl` in the data folder, and counted under `hold.unbooked` / `hold.unsaved`. A failed save
+also writes there, at once, every payout not yet landed and every first message held. Those are paid on by putting
+the records right in `stardust_hold.json` while the relay is stopped, never by a hand-made transfer.
+
 ## 6. To deploy (each needs Matt's go-ahead; testnet only)
 
 1. A new key for the hold wallet, made on uplink-main and kept beside the payer's (never the payer's, the signer's or
