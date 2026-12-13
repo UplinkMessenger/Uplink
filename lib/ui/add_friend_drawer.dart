@@ -12,6 +12,11 @@ import '../friends/buddies.dart';
 import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../sms.dart';
+import '../stardust/pay_to_dm.dart';
+import '../stardust/stardust_here.dart';
+import '../stardust/stardust_v2.dart';
+import '../stardust/tips.dart' show newTipId;
+import '../store_build.dart';
 import 'common.dart';
 import 'profile.dart' show chainWarning;
 import '../kit/semantic_colors.dart';
@@ -64,11 +69,12 @@ class AddFriendButton extends StatelessWidget {
 
 /// The drawer itself: choosing a username where you have none, and otherwise the search and what it found.
 class AddFriendDrawer extends StatefulWidget implements UsagePage {
-  const AddFriendDrawer({super.key, this.buddies, this.me});
+  const AddFriendDrawer({super.key, this.buddies, this.me, this.pay});
 
   /// For a test or a picture; the app's own otherwise.
   final Buddies? buddies;
   final Me? me;
+  final PayToDm? pay;
 
   /// What usage events call this page (lib/analytics).
   @override
@@ -89,6 +95,14 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
   BuddyLookup? _found;
   // Counts the lookups begun, so an answer that comes after a newer one was asked is dropped.
   int _asked = 0;
+
+  /// What the one found asks of someone new for a request to reach their Messages (Pay to DM me): 0 for nothing, or
+  /// where Stardust isn't spent here.
+  int _price = 0;
+
+  /// Whether paying to reach someone is offered on this device: not on an iPhone, nor in a store build, and only where
+  /// the relay holds payments.
+  static bool get _paysHere => StardustHere.spends && !StoreBuild.on && StardustV2.instance.on;
 
   Buddies get _buddies => widget.buddies ?? Buddies.instance;
   Me get _me => widget.me ?? Me.instance;
@@ -124,10 +138,16 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
     setState(() {
       _looked = name;
       _found = null;
+      _price = 0;
     });
     try {
       final found = await _buddies.lookup(name);
       if (mounted && asked == _asked) setState(() => _found = found);
+      final id = found == BuddyLookup.someone ? _buddies.foundIdOf(name) : null;
+      if (id != null && _paysHere) {
+        final price = await (widget.pay ?? PayToDm.instance).priceOf(id);
+        if (mounted && asked == _asked) setState(() => _price = price);
+      }
     } catch (e) {
       if (mounted && asked == _asked) setState(() => _problem = '$e');
     }
@@ -155,14 +175,39 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
     }
   }
 
-  /// Asks [name] to be a friend, or accepts where they asked first, and says which happened.
-  Future<void> _add(String name) async {
+  /// Pays what [name] asks of someone new, to the relay's hold wallet, and asks them to be a friend with the payment's
+  /// id: the request lands at the top of their Messages, and the Stardust comes back if they answer.
+  Future<void> _payAndAsk(String name) async {
+    final id = _buddies.foundIdOf(name);
+    if (id == null || _price <= 0) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    final pay = newTipId();
+    try {
+      await StardustV2.instance.payToReach(id, _price, pay);
+    } on StardustSpendError catch (e) {
+      if (mounted) setState(() => _problem = e.message);
+      if (mounted) setState(() => _busy = false);
+      return;
+    } catch (e) {
+      if (mounted) setState(() => _problem = '$e');
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    await _add(name, pay: pay);
+  }
+
+  /// Asks [name] to be a friend, or accepts where they asked first, and says which happened. [pay]: the id of what was
+  /// paid to reach them ([_payAndAsk]).
+  Future<void> _add(String name, {String pay = ''}) async {
     setState(() {
       _busy = true;
       _problem = null;
     });
     try {
-      final b = await _buddies.add(name);
+      final b = await _buddies.add(name, pay: pay);
       if (!mounted) return;
       if (_buddies.unreached(b)) {
         // Found on their relay, but this app's relay couldn't pass the request to it.
@@ -285,6 +330,22 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
           if (action != null) ...[SizedBox(width: t.space(2)), action],
         ]),
       );
+      if (_price > 0 && _found == BuddyLookup.someone && known == null && _paysHere) {
+        result = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          result,
+          Padding(
+            padding: EdgeInsets.only(top: t.space(3)),
+            child: Row(children: [
+              Expanded(
+                child: Text(payToReachWords(bareName(name), _price),
+                    key: const ValueKey('pay-to-reach-hint'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'), height: 1.4)),
+              ),
+              SizedBox(width: t.space(2)),
+              _Button(key: const ValueKey('pay-to-reach'), label: _busy ? 'Paying…' : payToReachLabel(_price), icon: Lucide.sparkles, onPress: _busy ? null : () => _payAndAsk(name)),
+            ]),
+          ),
+        ]);
+      }
     }
     return Column(key: const ValueKey('find-friend'), mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _title(t, 'Add a friend', addFriendWords(_me.username ?? '')),
@@ -303,6 +364,12 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
     ]);
   }
 }
+
+/// What is said under someone found who asks Stardust of someone new (Pay to DM me, lib/stardust/pay_to_dm.dart).
+String payToReachWords(String name, int n) => '{name} asks {n} stardust for a request to reach their Messages. It comes back to you if they answer.'.tf({'name': name, 'n': '$n'});
+
+/// The button that pays it and asks.
+String payToReachLabel(int n) => 'Pay {n}'.tf({'n': '$n'});
 
 /// What the add-friend drawer says above its field: how someone is found, here and on another relay.
 String addFriendWords(String mine) => 'Type their username. For someone on another relay, add the relay after it: @name@their.relay. You\'re @$mine.';

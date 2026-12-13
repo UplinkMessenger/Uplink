@@ -39,6 +39,8 @@ const _address = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const _token = '0xaeeA20c8B730bE209a62D8D82375662ac8A1D7ab';
 const _bridge = '0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512';
 const _friend = '0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF';
+// The relay's hold wallet for tips and paid first messages (GMFB-161).
+const _hold = '0x6813Eb9362372EEF6200f3b1dbC3f819671cBA69';
 final _e18 = BigInt.from(10).pow(18);
 
 Finder _key(String k) => find.byKey(ValueKey(k));
@@ -79,6 +81,10 @@ class _Relay {
   /// The friend's wallet, where they have one: a send to them is a Transfer.
   String? friendWallet;
 
+  /// The hold wallet GET /stardust names (none: tips off), and where a tip's Transfer really goes, if elsewhere.
+  String? hold = _hold;
+  String? holdTo;
+
   /// What /stardust/spent says, in turn; the last again once they're used.
   List<String> states = ['done'];
   int _state = 0;
@@ -94,7 +100,7 @@ class _Relay {
 
   Future<({int status, Map<String, String> headers, Uint8List body})> call(String method, Uri url, Map<String, String> headers, List<int> body, {required int most}) async {
     if (method == 'GET') {
-      return _json({'on': true, 'chain': 10143, 'signer': _friend, if (v2) 'v2': {'chain': 10143, 'token': _token, 'bridge': _bridge, 'spender': _friend, 'deep': 1}});
+      return _json({'on': true, 'chain': 10143, 'signer': _friend, if (v2) 'v2': {'chain': 10143, 'token': _token, 'bridge': _bridge, 'spender': _friend, 'deep': 1, if (hold != null) 'hold': {'wallet': hold, 'treasury': _friend, 'feeBps': 500, 'refundDays': 7, 'tip': [1, 1000], 'dm': [5, 1000]}}});
     }
     final j = jsonDecode(utf8.decode(body)) as Map;
     final what = url.pathSegments.last;
@@ -107,11 +113,12 @@ class _Relay {
         if (refuse.isNotEmpty) return _json({'ok': false, 'error': refuse.removeAt(0)}, 409);
         final kind = j['kind'];
         final n = price ?? switch (kind) { 'shop' => 5000, 'vpn' => (j['gb'] as int) * 10, _ => j['n'] as int };
-        final transfer = kind == 'send' && friendWallet != null;
+        final held = kind == 'tip' || kind == 'dm';
+        final transfer = (kind == 'send' && friendWallet != null) || held;
         final id = kind == 'shop' ? 'shop:${j['item']}' : '$kind:${j['id']}';
         final message = {
           'from': from ?? EthAddress.checksummed(wallet!),
-          if (transfer) 'to': friendWallet,
+          if (transfer) 'to': held ? (holdTo ?? hold ?? _friend) : friendWallet,
           'amount': '${_e18 * BigInt.from(n)}',
           if (!transfer) 'what': '0x${NetCrypto.hex(StardustTypes.what(thing ?? id))}',
           'nonce': '${_n++}',
@@ -386,6 +393,25 @@ void main() {
       r.friendWallet = _friend;
       await v.send('f' * 32, 20, id, wallet: _friend);
       expect(r.signed.single.typed.to, _friend);
+    });
+
+    test('a tip and a paid first message are a Transfer to the hold wallet GET /stardust names, and nowhere else', () async {
+      final (v, r) = await ready();
+      await v.tip('f' * 32, 25, 'ab' * 16, '1' * 64);
+      expect(r.asked.first.body, {'kind': 'tip', 'to': 'f' * 32, 'n': 25, 'id': 'ab' * 16, 'm': '1' * 64});
+      expect([r.signed.last.typed.transfer, r.signed.last.typed.to], [true, _hold]);
+      expect(v.hold!.afterFee(25), 24, reason: '5% kept: 1.25, so 24 reaches them');
+      await v.payToReach('f' * 32, 50, 'ac' * 16);
+      expect(r.signed.last.typed.to, _hold);
+      r.holdTo = _friend;
+      await expectLater(v.tip('f' * 32, 25, 'ad' * 16, '1' * 64), throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', 'bad_ask')));
+      expect(r.signed, hasLength(2), reason: 'a Transfer to any other wallet is never signed');
+    });
+
+    test('no tips where the relay names no hold wallet', () async {
+      final (v, r) = await ready(relay: _Relay()..hold = null);
+      await expectLater(v.tip('f' * 32, 25, 'ab' * 16, '1' * 64), throwsA(isA<StardustSpendError>().having((e) => e.code, 'code', 'off')));
+      expect(r.signed, isEmpty);
     });
 
     test('this account\'s wallet is told while it is the one linked and held here', () async {

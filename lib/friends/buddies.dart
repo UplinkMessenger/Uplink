@@ -33,7 +33,7 @@ import '../analytics/analytics.dart';
 /// "create a profile and username under "me" to register a username and add friends on the platform").
 @immutable
 class Buddy {
-  const Buddy({required this.username, required this.id, required this.key, this.name = '', this.bio = '', this.state = 'yes', this.at = 0, this.picture = '', this.status = '', this.links = const {}, this.cosmetics = Cosmetics.none, this.home, this.check = '', this.banner = '', this.own = const [], this.was = const [], this.wallet});
+  const Buddy({required this.username, required this.id, required this.key, this.name = '', this.bio = '', this.state = 'yes', this.at = 0, this.picture = '', this.status = '', this.links = const {}, this.cosmetics = Cosmetics.none, this.home, this.check = '', this.banner = '', this.own = const [], this.was = const [], this.wallet, this.pay = ''});
 
   /// Their username, as the relay server's directory has it: `maya`, or `maya@relay.example` for someone who was
   /// added on another relay (lib/net/home_record.dart, splitUsername).
@@ -111,7 +111,11 @@ class Buddy {
   /// The directory gives [username] for this install ([check]).
   bool get checked => check == 'ok';
 
-  Buddy copyWith({String? username, String? id, String? key, String? name, String? bio, String? state, String? picture, String? status, Map<String, String>? links, Cosmetics? cosmetics, Map<String, Object?>? home, String? check, String? banner, List<OwnLink>? own, List<String>? was, WalletWord? wallet}) => Buddy(
+  /// A request's payment to reach the one asked (GMFB-161, "Pay to DM me"; lib/stardust/pay_to_dm.dart): its id at
+  /// the relay, which holds the Stardust until it is answered; '' for none.
+  final String pay;
+
+  Buddy copyWith({String? username, String? id, String? key, String? name, String? bio, String? state, String? picture, String? status, Map<String, String>? links, Cosmetics? cosmetics, Map<String, Object?>? home, String? check, String? banner, List<OwnLink>? own, List<String>? was, WalletWord? wallet, String? pay}) => Buddy(
       username: username ?? this.username,
       id: id ?? this.id,
       key: key ?? this.key,
@@ -128,9 +132,10 @@ class Buddy {
       banner: banner ?? this.banner,
       own: own ?? this.own,
       was: was ?? this.was,
-      wallet: wallet ?? this.wallet);
+      wallet: wallet ?? this.wallet,
+      pay: pay ?? this.pay);
 
-  Map<String, Object> toJson() => {'u': username, 'i': id, 'k': key, 'n': name, 'b': bio, 's': state, 'a': at, if (picture.isNotEmpty) 'p': picture, if (status.isNotEmpty) 'st': status, if (links.isNotEmpty) 'l': links, if (!cosmetics.isEmpty) 'cx': cosmetics.toJson(), 'h': ?home, if (check.isNotEmpty) 'ck': check, if (banner.isNotEmpty) 'bp': banner, if (own.isNotEmpty) 'ol': [for (final l in own) l.toJson()], if (was.isNotEmpty) 'w': was, if (wallet != null) 'sw': wallet!.toJson()};
+  Map<String, Object> toJson() => {'u': username, 'i': id, 'k': key, 'n': name, 'b': bio, 's': state, 'a': at, if (picture.isNotEmpty) 'p': picture, if (status.isNotEmpty) 'st': status, if (links.isNotEmpty) 'l': links, if (!cosmetics.isEmpty) 'cx': cosmetics.toJson(), 'h': ?home, if (check.isNotEmpty) 'ck': check, if (banner.isNotEmpty) 'bp': banner, if (own.isNotEmpty) 'ol': [for (final l in own) l.toJson()], if (was.isNotEmpty) 'w': was, if (wallet != null) 'sw': wallet!.toJson(), if (pay.isNotEmpty) 'py': pay};
 
   /// Links as sent or kept: network to handle, short strings only; null where none were said.
   static Map<String, String>? _linksOf(Object? l) {
@@ -145,8 +150,11 @@ class Buddy {
     if (u is! String || i is! String || k is! String) return null;
     final p = j['p'] is String && (j['p'] as String).length <= ProfilePictures.most ? j['p'] as String : '';
     final ck = j['ck'];
-    return Buddy(username: u, id: i, key: k, name: '${j['n'] ?? ''}', bio: '${j['b'] ?? ''}', state: '${j['s'] ?? 'yes'}', at: (j['a'] as num?)?.toInt() ?? 0, picture: p, status: '${j['st'] ?? ''}', links: _linksOf(j['l']) ?? const {}, cosmetics: Cosmetics.fromJson(j['cx']) ?? Cosmetics.none, home: j['h'] is Map ? (j['h'] as Map).cast<String, Object?>() : null, check: ck == true ? 'ok' : (const {'ok', 'other', 'nobody'}.contains(ck) ? ck as String : ''), banner: _bannerOf(j['bp']) ?? '', own: OwnLink.listOf(j['ol']) ?? const [], was: j['w'] is List ? [for (final w in (j['w'] as List).take(Moves.maxHops)) if (w is String) w] : const [], wallet: WalletWord.fromJson(j['sw']));
+    return Buddy(username: u, id: i, key: k, name: '${j['n'] ?? ''}', bio: '${j['b'] ?? ''}', state: '${j['s'] ?? 'yes'}', at: (j['a'] as num?)?.toInt() ?? 0, picture: p, status: '${j['st'] ?? ''}', links: _linksOf(j['l']) ?? const {}, cosmetics: Cosmetics.fromJson(j['cx']) ?? Cosmetics.none, home: j['h'] is Map ? (j['h'] as Map).cast<String, Object?>() : null, check: ck == true ? 'ok' : (const {'ok', 'other', 'nobody'}.contains(ck) ? ck as String : ''), banner: _bannerOf(j['bp']) ?? '', own: OwnLink.listOf(j['ol']) ?? const [], was: j['w'] is List ? [for (final w in (j['w'] as List).take(Moves.maxHops)) if (w is String) w] : const [], wallet: WalletWord.fromJson(j['sw']), pay: payId(j['py']) ?? '');
   }
+
+  /// [p] where it is a payment's id (32 hex), else null.
+  static String? payId(Object? p) => p is String && RegExp(r'^[0-9a-f]{32}$').hasMatch(p) ? p : null;
 
   /// A banner picture as sent or kept: '' for none or one that can't be one; null where nothing was said.
   static String? _bannerOf(Object? bp) => bp is! String ? null : (ProfilePictures.goodBanner(bp) ? bp : '');
@@ -339,6 +347,11 @@ class Buddies extends ChangeNotifier {
     return all.any((b) => b.state == 'blocked' && b.username.toLowerCase() == name) && byAddress(address) == null;
   }
 
+  /// Told as a request paid to reach this account is answered (GMFB-161): [keep] true where it was blocked (the
+  /// Stardust is this account's), false where it was accepted or declined (back to them). lib/main.dart sets it to
+  /// PayToDm.
+  static void Function(Buddy b, bool keep)? onPaidAnswer;
+
   /// Blocks the Uplink person [id] ([username], [key] where known): no longer friends (they are told, as removing a
   /// friend tells them), and their friend requests and messages are dropped here from now on. Asking them to be friends
   /// again ([add]) takes the block away.
@@ -349,6 +362,8 @@ class Buddies extends ChangeNotifier {
     }
     Analytics.instance.capture(UsageEvent.blocked);
     final had = byId(id);
+    // A request paid to reach this account, blocked: the Stardust is kept (GMFB-161).
+    if (had != null && had.state == 'invited' && had.pay.isNotEmpty) onPaidAnswer?.call(had, true);
     if (had?.state == 'yes' || had?.state == 'asked') await _port.send(id, Envelope(kind: 'buddy', body: {'s': 'end'}));
     if (had?.state == 'invited') await _port.send(id, Envelope(kind: 'buddy', body: {'s': 'no'}));
     GameActivities.instance.heard(id, null);
@@ -1739,15 +1754,24 @@ class Buddies extends ChangeNotifier {
     }
     if (foundId == null) return BuddyLookup.nobody;
     if (foundId == (await _port.me()).id) return BuddyLookup.you;
+    _foundIds[username] = foundId;
     return BuddyLookup.someone;
   }
+
+  /// The account name [lookup] last found for [username] (someone on this app's network), or null: what the add-friend
+  /// drawer asks a price of (Pay to DM me, lib/stardust/pay_to_dm.dart) without a second lookup.
+  String? foundIdOf(String username) => _foundIds[username];
+  final Map<String, String> _foundIds = {};
 
   /// Asks [username] to be friends. Throws a [MeError] where nobody has that username, or it is this install's.
   ///
   /// [keyPrefix], from an add-me link (lib/friends/add_link.dart): the first hex digits of the account name the person
   /// who shared it has. The relay's answer is refused where its key doesn't make a name that begins so: it gave the
   /// username to someone else, and nothing is kept or sent.
-  Future<Buddy> add(String username, {String? keyPrefix}) async {
+  ///
+  /// [pay], where [username] asks a price of someone new: the id of the Stardust paid for this request to reach them
+  /// (lib/stardust/pay_to_dm.dart), said with it.
+  Future<Buddy> add(String username, {String? keyPrefix, String? pay}) async {
     if (_remote) return Buddy.fromJson((await _ask({'op': 'add', 'u': username, 'kp': ?keyPrefix}))['buddy'])!;
     Analytics.instance.capture(UsageEvent.friendRequested);
     final typed = splitUsername(username);
@@ -1804,7 +1828,7 @@ class Buddies extends ChangeNotifier {
     if (had != null && had.state == 'yes') return had;
     // They asked first: this is a yes, under the username the directory just gave for them.
     if (had != null && had.state == 'invited') return accept(had.copyWith(username: name, check: 'ok', home: _newerOf(home, had.home)));
-    final b = Buddy(username: name, id: id, key: key, state: 'asked', at: DateTime.now().millisecondsSinceEpoch, home: _newerOf(home, had?.home), check: 'ok');
+    final b = Buddy(username: name, id: id, key: key, state: 'asked', at: DateTime.now().millisecondsSinceEpoch, home: _newerOf(home, had?.home), check: 'ok', pay: pay ?? had?.pay ?? '');
     _put(b);
     await _save();
     // The relay is told where they live before the request goes, so it can pass it on.
@@ -1818,7 +1842,7 @@ class Buddies extends ChangeNotifier {
   /// on is kept ([unreached]).
   Future<bool> _sendAsk(Buddy b, String myKey) async {
     final mine = _homes?.mine;
-    final sent = await _port.send(b.id, Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': myKey, ..._profile(), 'h': ?mine?.toJson()}), sealed: false);
+    final sent = await _port.send(b.id, Envelope(kind: 'hello', body: {'buddy': 'ask', 'k': myKey, ..._profile(), 'h': ?mine?.toJson(), if (b.pay.isNotEmpty) 'pay': b.pay}), sealed: false);
     if (elsewhere(b) && !(sent && (_across?.passedOn(b.id) ?? false))) {
       if (_unreached.add(b.id)) notifyListeners();
     } else if (_unreached.remove(b.id)) {
@@ -1871,6 +1895,8 @@ class Buddies extends ChangeNotifier {
     final yes = it.copyWith(state: 'yes');
     _put(yes);
     await _save();
+    // A request paid to reach this account, accepted: the Stardust goes back to them (GMFB-161).
+    if (b.state == 'invited' && b.pay.isNotEmpty) onPaidAnswer?.call(b, false);
     // Their record is given the relay now, just before the yes, so the yes is passed on to theirs.
     if (yes.home != null) _homes?.give(yes.home!);
     await _tellProfile(b.id, 'yes');
@@ -1897,6 +1923,8 @@ class Buddies extends ChangeNotifier {
     // routes reach those on it). Told after, it went nowhere, and the asker asked again every five minutes for two
     // weeks (found on Uplink's own relays, 2026-12-11).
     await _port.send(b.id, Envelope(kind: 'buddy', body: {'s': 'no'}));
+    // Declined, not blocked: a payment to reach this account goes back at once (GMFB-161).
+    if (b.state == 'invited' && b.pay.isNotEmpty) onPaidAnswer?.call(b, false);
     all = [for (final o in all) if (o.id != b.id) o];
     _homes?.forget(b.id);
     _dropVouches(b.id);
@@ -2012,7 +2040,9 @@ class Buddies extends ChangeNotifier {
     }
     // A request new to this phone: the friend request's sound (lib/sounds.dart), once.
     if (byId(from)?.state != 'invited') Sounds.instance.play(UiSound.notification);
-    _put(Buddy(username: claimed, id: from, key: key, name: name, bio: bio, state: 'invited', at: DateTime.now().millisecondsSinceEpoch, picture: said.picture ?? '', status: said.status ?? '', links: said.links ?? const {}, cosmetics: said.cosmetics ?? Cosmetics.none, home: home ?? had?.home, check: check));
+    // Paid to reach this account (GMFB-161): its payment's id, checked with the relay before it is shown as paid.
+    final pay = Buddy.payId(e.body['pay']) ?? had?.pay ?? '';
+    _put(Buddy(username: claimed, id: from, key: key, name: name, bio: bio, state: 'invited', at: DateTime.now().millisecondsSinceEpoch, picture: said.picture ?? '', status: said.status ?? '', links: said.links ?? const {}, cosmetics: said.cosmetics ?? Cosmetics.none, home: home ?? had?.home, check: check, pay: pay));
     unawaited(_save());
   }
 

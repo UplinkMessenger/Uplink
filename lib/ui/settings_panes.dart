@@ -71,6 +71,7 @@ import 'settings_shortcuts.dart';
 import 'custom_css_editor.dart';
 import 'custom_theme_editor.dart';
 import 'nav_style.dart';
+import 'tips_ui.dart' show PayToDmPane, payToDmHere, payToDmSummary;
 import '../summaries.dart';
 import '../keep_running.dart';
 import '../net/net.dart' show Net;
@@ -156,6 +157,7 @@ List<SettingsSection> _ownSections() {
     own('wallet'),
     settingsFolded(id: 'privacy', label: 'Privacy', icon: _icon(Lucide.lock), hue: 'green', group: 'messages', parts: [
       part('usage', 'privacy'),
+      part('pay-to-dm', 'privacy', apart: true),
       part('blocked', 'privacy', apart: true),
       part('reports', 'privacy', apart: true),
       part('archived', 'privacy', apart: true),
@@ -443,6 +445,18 @@ List<SettingsSection> _sectionsEach() => [
     when: (m) => Analytics.projectKey.isNotEmpty,
     summary: (m) => _onOff(m.app.flag(Analytics.shareKey)),
     page: _usage,
+  ),
+  // Pay to DM me (GMFB-161; lib/stardust/pay_to_dm.dart): a price someone new pays for their request to reach
+  // Messages. Matt, 2026-12-12, chose it here ("Settings › Privacy"). Not where Stardust isn't spent.
+  SettingsSection(
+    id: 'pay-to-dm',
+    label: 'Pay to DM me',
+    icon: _icon(Lucide.sparkles),
+    hue: 'amber',
+    group: 'privacy',
+    when: (m) => payToDmHere,
+    summary: (m) => payToDmSummary(),
+    page: (context, m) => const [PayToDmPane()],
   ),
   // Reports you've made (GMFB-40): kept on this device alone (lib/ui/report_sheet.dart).
   SettingsSection(
