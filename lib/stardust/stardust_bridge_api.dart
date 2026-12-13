@@ -258,7 +258,7 @@ class StardustBridgeApi {
       final by = j?['byId'];
       if (by is! Map) continue;
       by.forEach((id, t) {
-        if (id is String && t is Map && t['from'] is String && t['to'] is String && t['n'] is int) out[id] = StardustTipPaid(id: id, from: t['from'] as String, to: t['to'] as String, n: t['n'] as int);
+        if (id is String && t is Map && t['from'] is String && t['to'] is String && t['n'] is int) out[id] = StardustTipPaid(id: id, from: t['from'] as String, to: t['to'] as String, n: t['n'] as int, m: t['m'] is String ? t['m'] as String : null);
       });
     }
     return out;
@@ -405,11 +405,13 @@ class StardustDm {
   }
 }
 
-/// A tip the relay says was paid: who, to whom, how much.
+/// A tip the relay says was paid: who, to whom, how much, and the hash of what it was for ([m]: the message in a
+/// space, the chat in a chat by username; lib/stardust/tips.dart).
 class StardustTipPaid {
-  const StardustTipPaid({required this.id, required this.from, required this.to, required this.n});
+  const StardustTipPaid({required this.id, required this.from, required this.to, required this.n, this.m});
   final String id, from, to;
   final int n;
+  final String? m;
 }
 
 /// The relay's answer to `POST /stardust/spend`: its name for the asking, the price in whole Stardust, what it is in a

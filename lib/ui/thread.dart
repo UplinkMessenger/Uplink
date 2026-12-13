@@ -1122,7 +1122,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final friend = _soulsFriend;
     if (said == null || friend == null) return TipTally.none;
     final me = _myId;
-    return TipBook.instance.tally([for (final s in said) TipSaid(id: s.id, by: s.by.isEmpty ? me : friend.id, n: s.n)], author: m.outgoing ? me : friend.id, me: me);
+    return TipBook.instance.tally([for (final s in said) TipSaid(id: s.id, by: s.by.isEmpty ? me : friend.id, n: s.n)], author: m.outgoing ? me : friend.id, hashOf: (id) => tipHashInChat(me, friend.id, id), me: me);
   }
 
   /// [m]'s tip badge, where it has any tips paid: pressed, who tipped what.

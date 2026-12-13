@@ -156,7 +156,7 @@ class _TipScreenState extends State<TipScreen> {
     });
     try {
       await _v2.tip(widget.to, n, id, widget.hashFor(id));
-      (widget.book ?? TipBook.instance).madeHere(StardustTipPaid(id: id, from: _v2.api.me, to: widget.to, n: n));
+      (widget.book ?? TipBook.instance).madeHere(StardustTipPaid(id: id, from: _v2.api.me, to: widget.to, n: n, m: widget.hashFor(id)));
       var written = false;
       try {
         written = await widget.said(n, id);

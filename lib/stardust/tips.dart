@@ -79,6 +79,9 @@ final _tipLine = RegExp(r'^Tipped ✦(\d{1,7}) to (.+) · tip ([0-9a-f]{32})$', 
 ({List<Message> messages, Map<String, List<TipSaid>> tips}) foldTips(List<Message> newestFirst) {
   final hidden = <String>{};
   final tips = <String, List<TipSaid>>{};
+  // A tip counts on one message at most: the first line that names it (one paid tip said again on another message
+  // adds nothing; security review, L5).
+  final seen = <String>{};
   final oldestFirst = newestFirst.reversed.toList();
   for (var i = 0; i < oldestFirst.length; i++) {
     final m = oldestFirst[i];
@@ -96,6 +99,7 @@ final _tipLine = RegExp(r'^Tipped ✦(\d{1,7}) to (.+) · tip ([0-9a-f]{32})$', 
     }
     if (found == null) continue;
     hidden.add(m.key);
+    if (!seen.add(t.id)) continue;
     final list = tips.putIfAbsent(found.key, () => []);
     if (!list.any((x) => x.id == t.id)) list.add(TipSaid(id: t.id, by: m.outgoing ? '' : m.address, n: t.n));
   }
@@ -144,9 +148,11 @@ class TipBook extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// What [said] adds up to on a message by [author]: only tips paid, by the one who said them, to [author]. [same]
-  /// tells one person's ids (in a chat by username, '' is you, named [me]).
-  TipTally tally(List<TipSaid> said, {required String author, String? me, bool Function(String a, String b)? same}) {
+  /// What [said] adds up to on a message by [author]: only tips paid, by the one who said them, to [author], for what
+  /// [hashOf] says each tip must have been paid for (its message in a space, [tipHashInSpace]; its chat in a chat by
+  /// username, [tipHashInChat]): a tip paid for another message or chat adds nothing here. [same] tells one person's
+  /// ids (in a chat by username, '' is you, named [me]).
+  TipTally tally(List<TipSaid> said, {required String author, required String Function(String tip) hashOf, String? me, bool Function(String a, String b)? same}) {
     if (said.isEmpty) return TipTally.none;
     final ask = <String>[];
     var n = 0;
@@ -159,7 +165,7 @@ class TipBook extends ChangeNotifier {
       }
       final by = s.by.isEmpty ? (me ?? '') : s.by;
       bool sameId(String a, String b) => same?.call(a, b) ?? a == b;
-      if (!sameId(p.from, by) || !sameId(p.to, author)) continue;
+      if (!sameId(p.from, by) || !sameId(p.to, author) || p.m != hashOf(s.id)) continue;
       n += p.n;
       people.add(p.from);
     }

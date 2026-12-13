@@ -96,19 +96,34 @@ void main() {
       expect(f.tips.keys, ['sms:1']);
       expect(f.tips['sms:1']!.single.by, '', reason: 'yours');
     });
+
+    test('one tip said again on another message counts on the first alone', () {
+      final newestFirst = [
+        _m(5, tipText(25, _m(2, 'and the levels'), tip1)),
+        _m(4, tipText(25, _m(1, 'Here is the chart for Friday'), tip1)),
+        _m(2, 'and the levels', outgoing: true),
+        _m(1, 'Here is the chart for Friday', outgoing: true),
+      ];
+      final f = foldTips(newestFirst);
+      expect(f.messages.map((m) => m.id), [2, 1], reason: 'both lines folded away');
+      expect(f.tips.keys, ['sms:1']);
+    });
   });
 
   group('the badge counts only what was paid', () {
     test('a tip the relay doesn\'t know adds nothing; one it knows, by whom and to whom it says', () async {
-      final r = _Relay()..paid[tip1] = {'from': me, 'to': maya, 'n': 25};
+      String chat(String id) => tipHashInChat(me, maya, id);
+      final r = _Relay()..paid[tip1] = {'from': me, 'to': maya, 'n': 25, 'm': chat(tip1)};
       final book = TipBook(api: r.api, wait: Duration.zero);
       final said = [TipSaid(id: tip1, by: me, n: 25), TipSaid(id: tip2, by: me, n: 500)];
-      expect(book.tally(said, author: maya), TipTally.none, reason: 'not asked yet');
+      expect(book.tally(said, author: maya, hashOf: chat), TipTally.none, reason: 'not asked yet');
       await book.flush();
-      final t = book.tally(said, author: maya);
+      final t = book.tally(said, author: maya, hashOf: chat);
       expect([t.n, t.people], [25, 1], reason: 'the 500 was never paid');
-      expect(book.tally([TipSaid(id: tip1, by: maya, n: 25)], author: maya).isEmpty, isTrue, reason: 'said by someone else than who paid it');
-      expect(book.tally(said, author: me).isEmpty, isTrue, reason: 'paid to someone else than this message\'s writer');
+      expect(book.tally([TipSaid(id: tip1, by: maya, n: 25)], author: maya, hashOf: chat).isEmpty, isTrue, reason: 'said by someone else than who paid it');
+      expect(book.tally(said, author: me, hashOf: chat).isEmpty, isTrue, reason: 'paid to someone else than this message\'s writer');
+      expect(book.tally(said, author: maya, hashOf: (id) => tipHashInChat(me, 'e6' * 16, id)).isEmpty, isTrue, reason: 'paid in another chat');
+      expect(book.tally(said, author: maya, hashOf: (_) => tipHashInSpace('room', 'm1')).isEmpty, isTrue, reason: 'paid for another message');
       final before = r.asked;
       book.want([tip2]);
       await book.flush();

@@ -1480,7 +1480,7 @@ class HangoutRoom extends ChangeNotifier {
   List<TipSaid> tipsSaidOn(String id) => _tipsSaid[id] ?? const [];
 
   /// What [m]'s tip badge shows: the tips said on it the relay says were paid, by those who said them, to its writer.
-  TipTally tipsOn(HangoutMessage m, {TipBook? book}) => (book ?? TipBook.instance).tally(tipsSaidOn(m.id), author: m.from, same: samePerson);
+  TipTally tipsOn(HangoutMessage m, {TipBook? book}) => (book ?? TipBook.instance).tally(tipsSaidOn(m.id), author: m.from, hashOf: (_) => tipHashInSpace(channel.chatRoom, m.id), same: samePerson);
 
   /// Whether [m] may be tipped by this person: someone else's, here where they may react.
   bool mayTip(HangoutMessage m) => mayReact && !samePerson(m.from, me) && !outOfBlend && messages.any((x) => x.id == m.id);
