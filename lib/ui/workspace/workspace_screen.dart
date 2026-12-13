@@ -495,6 +495,15 @@ void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws) 
     if (ws.url.isNotEmpty) Choice('Copy its address', Lucide.link, () => copyText(context, ws.url, 'Address copied')),
     for (final b in reg.actionsIn(Slots.workspaceMenu, place, AppStore(app)))
       Choice(b.action.label, b.action.icon, () => b.action.run(WorkspacePluginHost(reg, b.plugin, context)), danger: b.action.danger),
+    // Off the rail and nothing else, where the network's settings list its workspaces to bring it back from
+    // (workspacesSyncSection, lib/ui/inbox_ui.dart): Discord's servers, not Slack's (GMFB-171).
+    if (w.offers(WorkspaceFeature.chooseSynced) && !w.hidden(ws.id))
+      Choice('Hide server', Lucide.eyeOff, () {
+        w.setHidden(ws.id, true);
+        toast(context, '{name} is hidden. Show it again in {network}\'s settings.'.tf({'name': ws.name, 'network': n.name}),
+            action: GlacierToastAction(label: 'Undo'.t, onPress: () => w.setHidden(ws.id, false)));
+        shell?.closeWorkspace(ws.key);
+      }),
     if (w.offers(WorkspaceFeature.signInEach)) ...[
       Choice('Add another workspace', LucideMore.circlePlus, () => openInboxSignIn(context, n)),
       Choice('Sign out of ${ws.name}', Lucide.logOut, () async {

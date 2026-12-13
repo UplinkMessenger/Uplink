@@ -1339,7 +1339,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     }
   }
 
-  /// Takes the workspace [key] out of the list's place, where it is open (signed out of).
+  /// Takes the workspace [key] out of the list's place, where it is open (signed out of, or hidden).
   void closeWorkspace(String key) {
     if (_workspaceKey != key) return;
     _side.currentState?.popUntil((r) => r.isFirst);
@@ -1668,7 +1668,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               onAddCircle: _addCircle,
               // The networks' workspaces after the circles (lib/inbox/workspaces.dart; Matt, 2026-12-08).
               workspaces: [
-                for (final (n, ws) in allWorkspaces())
+                for (final (n, ws) in railWorkspaces())
                   () {
                     final counts = workspaceCounts(n, ws);
                     return RailWorkspace(network: n, workspace: ws, unread: counts.unread, mentions: counts.mentions);

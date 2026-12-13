@@ -1300,9 +1300,12 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   String get _offKey => '${id}_workspaces_off';
 
   /// The workspaces switched off.
-  Set<String> get _off {
+  Set<String> get _off => _chosen(_offKey);
+
+  /// The workspaces kept under [key].
+  Set<String> _chosen(String key) {
     if (!offers(WorkspaceFeature.chooseSynced)) return const {};
-    final kept = _app?.choice(_offKey, '') ?? '';
+    final kept = _app?.choice(key, '') ?? '';
     return {for (final w in kept.split(',')) if (w.trim().isNotEmpty) w.trim()};
   }
 
@@ -1318,6 +1321,23 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     app.set(_offKey, (off.toList()..sort()).join(','));
     _channelList.remove(workspace);
     unawaited(_tellOff());
+    notifyListeners();
+  }
+
+  /// The choice the workspaces hidden from the rail are kept under, as [_offKey]'s are. Apart from those switched off,
+  /// as hiding one stops nothing of it: the helper is not told, and its chats are still loaded and notified (GMFB-171).
+  String get _hiddenKey => '${id}_workspaces_hidden';
+
+  @override
+  bool hidden(String workspace) => _chosen(_hiddenKey).contains(workspace);
+
+  @override
+  void setHidden(String workspace, bool hide) {
+    final app = _app;
+    if (app == null || !offers(WorkspaceFeature.chooseSynced) || hidden(workspace) == hide) return;
+    final kept = _chosen(_hiddenKey);
+    hide ? kept.add(workspace) : kept.remove(workspace);
+    app.set(_hiddenKey, (kept.toList()..sort()).join(','));
     notifyListeners();
   }
 
