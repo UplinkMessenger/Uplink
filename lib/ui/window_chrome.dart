@@ -253,3 +253,19 @@ class TopBarLights extends InheritedWidget {
   @override
   bool updateShouldNotify(TopBarLights oldWidget) => false;
 }
+
+/// Said over the pages under the computer's own title strip (lib/desktop/ui/desk_title_bar.dart): the app's body
+/// there is a card set into the rail's tone, its top corner beside the rail rounded, as Discord's and Slack's are
+/// (Matt, 2026-12-12: "make the top titlebar on mac the same color as the navigation rail and make the top corner of
+/// the app rounded so the main body of the app feels like it flows into a card like discord and slack do").
+class UnderStrip extends InheritedWidget {
+  const UnderStrip({super.key, required super.child});
+
+  /// How round the card's top corner is.
+  static const double corner = 10;
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<UnderStrip>() != null;
+
+  @override
+  bool updateShouldNotify(UnderStrip oldWidget) => false;
+}

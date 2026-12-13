@@ -1946,6 +1946,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // corner, with no strip: on a narrow screen every bit of width is the list's.
       // Dial-Up's taskbar is always a strip along the foot (NavPill), never stood up in a corner.
       final dialup = isBevelChrome(t);
+      // The body a card under the computer's title strip, beside the rail (UnderStrip).
+      final card = railed && !dialup && UnderStrip.of(context);
       final docked = !railed && !dialup && !wide && !Sms.computer && box.maxHeight - edges.vertical >= NavPill.railHeight(t, _rings) + t.lenOf('8rem');
       // A page that has finished sliding over the list covers all of it.
       final covered = !wide && _open != null && _open!.animation?.status == AnimationStatus.completed;
@@ -2332,6 +2334,33 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   height: edges.top,
                   child: IgnorePointer(child: _sideTone(const _StatusStrip())),
                 ),
+              // Under the computer's title strip, the body beside the rail is a card set into the rail's tone: its top
+              // corner rounded and its top edge drawn in the rail's line (UnderStrip, lib/ui/window_chrome.dart; Matt,
+              // 2026-12-12: "make the top corner of the app rounded so the main body of the app feels like it flows
+              // into a card like discord and slack do"). Over the list and the pane, drawn there rather than clipped.
+              if (card) ...[
+                PositionedDirectional(
+                  key: const ValueKey('shell-card-top'),
+                  start: railW + UnderStrip.corner,
+                  end: 0,
+                  top: 0,
+                  height: 1,
+                  child: IgnorePointer(child: _sideTone(rail: true, Builder(builder: (context) => ColoredBox(color: context.tokens.color('app-rail-rule'))))),
+                ),
+                PositionedDirectional(
+                  key: const ValueKey('shell-card-corner'),
+                  start: railW,
+                  top: 0,
+                  width: UnderStrip.corner,
+                  height: UnderStrip.corner,
+                  child: IgnorePointer(
+                    child: _sideTone(
+                      rail: true,
+                      Builder(builder: (context) => CustomPaint(painter: _CardCorner(ground: context.tokens.color('glacier-bg'), line: context.tokens.color('app-rail-rule'), rtl: Directionality.of(context) == TextDirection.rtl))),
+                    ),
+                  ),
+                ),
+              ],
               // The call's picture while its page is not on the screen (GMFB-64, lib/ui/call_float.dart): over the list
               // and the pane, under a call ringing.
               Positioned.fill(child: CallFloatLayer(onOpen: openCall)),
@@ -2585,4 +2614,31 @@ class _ProfileFade extends StatelessWidget {
       SizedBox(height: math.max(0.0, solid), child: ColoredBox(color: ground, child: const SizedBox.expand())),
     ]);
   }
+}
+
+/// The card's top corner beside the rail (UnderStrip): the rail's tone outside a quarter circle, and the rail's line
+/// round it, joining the line beside the rail to the card's top edge. Mirrored where the app reads right to left.
+class _CardCorner extends CustomPainter {
+  const _CardCorner({required this.ground, required this.line, required this.rtl});
+  final Color ground, line;
+  final bool rtl;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width;
+    if (rtl) {
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
+    final square = Path()..addRect(Offset.zero & size);
+    final round = Path()..addOval(Rect.fromCircle(center: Offset(r, r), radius: r));
+    canvas.drawPath(Path.combine(PathOperation.difference, square, round), Paint()..color = ground);
+    canvas.drawArc(Rect.fromCircle(center: Offset(r, r), radius: r - 0.5), math.pi, math.pi / 2, false, Paint()
+      ..color = line
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1);
+  }
+
+  @override
+  bool shouldRepaint(_CardCorner old) => old.ground != ground || old.line != line || old.rtl != rtl;
 }

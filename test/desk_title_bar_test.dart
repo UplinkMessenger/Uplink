@@ -155,7 +155,7 @@ void main() {
     final min = tester.getRect(find.byKey(const ValueKey('win-minimize')));
     expect(close.right, 1100, reason: 'at the very end, as Windows has it');
     expect(close.top, 0);
-    expect(close.height, DeskTitleBar.height - 1, reason: 'the strip\'s full height, above its rule');
+    expect(close.height, DeskTitleBar.height, reason: 'the strip\'s full height: it has no rule under it, the app\'s body draws its own edge');
     expect(max.right, close.left);
     expect(min.right, max.left);
     expect(tester.getRect(find.byKey(const ValueKey('share-feedback'))).right, lessThanOrEqualTo(min.left), reason: 'the pills before the buttons');

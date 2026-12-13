@@ -532,7 +532,7 @@ class _DesktopAppState extends State<DesktopApp> {
                           // An overlay of the window's own over the strip and the pages, so what the strip's
                           // buttons open under themselves (the relay pill's map, lib/ui/relay_pill.dart) is drawn
                           // over the pages: the strip stands above the app's navigator and its overlay.
-                          ? Overlay.wrap(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [DeskTitleBar(navigator: _navigator), Expanded(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!)))]))
+                          ? Overlay.wrap(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [DeskTitleBar(navigator: _navigator), Expanded(child: UnderStrip(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!))))]))
                           : PerformanceUnder(navigator: _navigator, child: _recorded(child!)),
                     ),
                   ),
