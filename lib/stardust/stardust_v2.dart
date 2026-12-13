@@ -67,6 +67,9 @@ String stardustSpendWords(String code) => switch (code) {
   'failed' => 'It didn\'t go through on the chain. Nothing was spent.'.t,
   'moving' => 'Stardust is moving to the chain. Try again in a moment.'.t,
   'bad_ask' => 'The relay asked for a signature that wasn\'t for what you chose. Nothing was signed.'.t,
+  'no_price' => 'They don\'t take paid first messages.'.t,
+  'dm_open' => 'Your first message to them is still waiting for an answer.'.t,
+  'settled' => 'That was answered already.'.t,
   _ => StardustMoveError.wordsFor(code),
 };
 
@@ -223,6 +226,27 @@ class StardustV2 extends ChangeNotifier {
   /// relay that names another is refused.
   Future<StardustSpent> send(String to, int n, String id, {String? wallet}) => spend({'kind': 'send', 'to': to, 'n': n, 'id': id}, n: n, to: wallet);
 
+  /// What the relay's hold wallet takes, where it takes tips and paid first messages; null where it doesn't, or until
+  /// [holdInfo] has asked.
+  StardustHoldInfo? get hold => _info?.hold;
+
+  /// Asks the relay what its hold wallet takes: null where tips and paid first messages are off there.
+  Future<StardustHoldInfo?> holdInfo() async {
+    try {
+      return (_info ??= await api.v2())?.hold;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Tips [n] for the message whose hash is [m] (lib/stardust/tips.dart), written by [to] (an Uplink id), under [id] (32
+  /// hex): signed to the relay's hold wallet, which pays it on less Uplink's share (GMFB-161).
+  Future<StardustSpent> tip(String to, int n, String id, String m) => spend({'kind': 'tip', 'to': to, 'n': n, 'id': id, 'm': m}, n: n);
+
+  /// Pays [n] for a first message to reach [to], a stranger who asks it, under [id]: held by the relay's hold wallet
+  /// until they answer (back to this wallet) or block it (theirs).
+  Future<StardustSpent> payToReach(String to, int n, String id) => spend({'kind': 'dm', 'to': to, 'n': n, 'id': id}, n: n);
+
   /// Asks the relay for [what], checks what it asks to be signed against [n], [what] (and [to] for a send), signs it and
   /// follows it to the chain. Throws a [StardustSpendError] where it didn't go.
   Future<StardustSpent> spend(Map<String, Object?> what, {required int n, String? to}) async {
@@ -255,10 +279,14 @@ class StardustV2 extends ChangeNotifier {
         }
         throw StardustSpendError.of(e.code);
       }
-      final send = what['kind'] == 'send';
-      final name = what['kind'] == 'shop' ? 'shop:${what['item']}' : '${what['kind']}:${what['id']}';
-      final wrong = ask.n != n ? 'amount' : ask.typed.problemFor(wallet: o.address, chain: info.chain, token: info.token, n: n, what: name, send: send, to: to, now: _now());
-      if (wrong != null) throw StardustSpendError.of(wrong == 'to' ? 'friend_wallet' : 'bad_ask');
+      final kind = what['kind'];
+      final held = kind == 'tip' || kind == 'dm';
+      // A tip or a paid first message goes to the hold wallet GET /stardust named, and nowhere else.
+      if (held && info.hold == null) throw StardustSpendError.of('off');
+      final send = kind == 'send' || held;
+      final name = kind == 'shop' ? 'shop:${what['item']}' : '$kind:${what['id']}';
+      final wrong = ask.n != n ? 'amount' : ask.typed.problemFor(wallet: o.address, chain: info.chain, token: info.token, n: n, what: name, send: send, to: held ? info.hold!.wallet : to, now: _now());
+      if (wrong != null) throw StardustSpendError.of(wrong == 'to' && !held ? 'friend_wallet' : 'bad_ask');
       final String sig;
       try {
         sig = o.signDigestHex(ask.typed.digest);

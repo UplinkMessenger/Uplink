@@ -111,6 +111,11 @@ import '../l10n/words.dart';
 import '../analytics/analytics.dart';
 import '../typing.dart';
 import 'watched.dart';
+import '../stardust/stardust_here.dart';
+import '../stardust/stardust_v2.dart' show StardustV2;
+import '../stardust/tips.dart';
+import '../store_build.dart';
+import 'tips_ui.dart';
 
 /// A hangout: its chat, who is in it, and its call (Matt, 2026-11-15: "add a chat to hangouts so the whole group can
 /// send messages to the hangout as well as voice and video"; roles: "Implement a permissions system similar to
@@ -1982,6 +1987,8 @@ class _Message extends StatelessWidget {
         if (m.thread == null && !inThread) Choice('Reply in thread', Lucide.messageSquare, () => onThread != null ? onThread!() : openThread(context, room, m)),
         if (room.canEdit(m) && onEdit != null) Choice('Edit', Lucide.penLine, () => onEdit!.call()),
         if (m.text.isNotEmpty) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
+        // Beside the reactions, a Stardust tip (GMFB-161).
+        if (_canTip(m)) Choice('Tip stardust', Lucide.sparkles, () => _tip(context, m, name), hint: 'A tip for this message'),
         if (!inThread) ...pinChoice(room, m),
         // Snooze one message (GMFB-36): back pinned at the top of this chat at its time.
         snoozeMessageChoice(context, chat: Snoozed.space(room.channel.room), id: m.id, title: room.channel.name, words: m.text.isEmpty ? m.what : m.text),
@@ -2052,11 +2059,13 @@ class _Message extends StatelessWidget {
     // be back in pill shape"; lib/ui/reaction_stickers.dart's ReactionChips).
     // The bar a computer's mouse brings up goes by the bubble (lib/ui/message_hover_bar.dart).
     final anchored = MessageHoverAnchor(mine: mine, child: body);
-    final stuck = reacted.isEmpty
+    final tipped = _tipBadge(context, m);
+    final stuck = reacted.isEmpty && tipped == null
         ? anchored
         : Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             anchored,
-            ReactionChips(key: ValueKey('reactions-${m.id}'), kinds: [for (final r in reacted) (emoji: r.emoji, count: r.count, mine: r.mine)], onToggle: room.mayReact ? react : null, onAdd: room.mayReact ? menu : null, who: _whoReacted(reacted)),
+            ?tipped,
+            if (reacted.isNotEmpty) ReactionChips(key: ValueKey('reactions-${m.id}'), kinds: [for (final r in reacted) (emoji: r.emoji, count: r.count, mine: r.mine)], onToggle: room.mayReact ? react : null, onAdd: room.mayReact ? menu : null, who: _whoReacted(reacted)),
           ]);
 
     return _hover(context, menu, react, GestureDetector(
@@ -2189,7 +2198,46 @@ extension on _Message {
       reactionWho: _whoReacted(reacted),
       onReact: room.mayReact ? react : null,
       onAddReaction: room.mayReact ? menu : null,
-      body: (context, maxWidth) => _flatBody(context, shown, maxWidth),
+      body: (context, maxWidth) {
+        final tipped = _tipBadge(context, m);
+        final flat = _flatBody(context, shown, maxWidth);
+        return tipped == null ? flat : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [flat, tipped]);
+      },
+    );
+  }
+
+  /// Whether [m] may be tipped from here: someone else's, where Stardust is spent on the chain from this device.
+  bool _canTip(HangoutMessage m) => !_claude && !StoreBuild.on && StardustHere.spends && StardustV2.instance.on && room.mayTip(m);
+
+  /// Opens the tip page for [m] (lib/ui/tips_ui.dart); once paid, the space is told.
+  void _tip(BuildContext context, HangoutMessage m, String name) {
+    unawaited(push<void>(
+      context,
+      (_) => TipScreen(
+        to: m.from,
+        name: name,
+        hashFor: (_) => tipHashInSpace(room.channel.chatRoom, m.id),
+        said: (n, tip) async {
+          room.saidTip(m, n, tip);
+          return true;
+        },
+      ),
+    ));
+  }
+
+  /// [m]'s tip badge, where any tip on it was paid: as the relay says them, so it redraws as they are known.
+  Widget? _tipBadge(BuildContext context, HangoutMessage m) {
+    if (room.tipsSaidOn(m.id).isEmpty) return null;
+    return ListenableBuilder(
+      listenable: TipBook.instance,
+      builder: (context, _) {
+        final tally = room.tipsOn(m);
+        return TipBadge(
+          key: ValueKey('tips-${m.id}'),
+          tally: tally,
+          onTap: () => showTippers(context, paid: [for (final s in room.tipsSaidOn(m.id)) ?TipBook.instance.paid(s.id)], nameOf: (id) => id == room.me ? 'You'.t : Voice.instance.nameOf(id)),
+        );
+      },
     );
   }
 

@@ -246,6 +246,62 @@ class StardustBridgeApi {
     return (code: NetCrypto.unhex(code.substring(2)), until: until is int ? until : 0);
   }
 
+  // --- tips and paid first messages (relay/lib/stardust_hold.dart) -----------------------------------------------------
+
+  /// The tips asked by their ids that were paid (`GET /stardust/tips?id=`, at most 50 at a time); a tip missing from
+  /// the answer was never paid.
+  Future<Map<String, StardustTipPaid>> tipsPaid(List<String> ids) async {
+    final out = <String, StardustTipPaid>{};
+    for (var i = 0; i < ids.length; i += 50) {
+      final part = ids.sublist(i, math.min(ids.length, i + 50));
+      final j = await _get(['tips'], {'id': part.join(',')});
+      final by = j?['byId'];
+      if (by is! Map) continue;
+      by.forEach((id, t) {
+        if (id is String && t is Map && t['from'] is String && t['to'] is String && t['n'] is int) out[id] = StardustTipPaid(id: id, from: t['from'] as String, to: t['to'] as String, n: t['n'] as int);
+      });
+    }
+    return out;
+  }
+
+  /// What [id] asks of a stranger for a first message to reach them: 0 where nothing.
+  Future<int> dmPriceOf(String id) async {
+    final n = (await _get(['dm-price', id], const {}))?['n'];
+    return n is int ? n : 0;
+  }
+
+  /// Sets this account's price for a stranger's first message (0: off): the price now.
+  Future<int> setDmPrice(int n) async {
+    final j = await _ask('dm-price', {'n': n});
+    return j['n'] is int ? j['n'] as int : n;
+  }
+
+  /// A paid first message this account sent or was sent ([op] `look`), or the receiver's word on it: `answer` (back to
+  /// its payer) or `keep` (blocked or spam: theirs).
+  Future<StardustDm> dm(String op, String id) async {
+    final d = StardustDm.fromJson(await _ask('dm', {'op': op, 'id': id}));
+    if (d == null) throw StardustMoveError.of('refused');
+    return d;
+  }
+
+  /// `GET /stardust/<path>?<query>`, read; null where it answered something that isn't it.
+  Future<Map?> _get(List<String> path, Map<String, String> query) async {
+    final base = stardustUrlFor(hubUrl);
+    final url = base.replace(pathSegments: [...base.pathSegments, ...path], queryParameters: query.isEmpty ? null : query);
+    final ({int status, Map<String, String> headers, Uint8List body}) r;
+    try {
+      r = await _transport('GET', url, const {}, const [], most: 64 * 1024).timeout(const Duration(seconds: 20));
+    } catch (_) {
+      throw StardustMoveError.of('unreachable');
+    }
+    try {
+      final j = jsonDecode(utf8.decode(r.body));
+      return j is Map && j['ok'] == true ? j : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Map> _ask(String what, Map<String, Object?> body) async {
     final by = signer;
     if (by == null) throw StardustMoveError.of('no_identity');
@@ -281,8 +337,11 @@ class StardustBridgeApi {
 
 /// Stardust v2's contracts, as `GET /stardust` names them (`"v2": {chain, token, bridge, spender, deep}`).
 class StardustV2Info {
-  const StardustV2Info({required this.chain, required this.token, this.bridge, this.spender, this.deep});
+  const StardustV2Info({required this.chain, required this.token, this.bridge, this.spender, this.deep, this.hold});
   final int chain;
+
+  /// Tips and paid first messages, where the relay takes them (`hold`; relay/lib/stardust_hold.dart).
+  final StardustHoldInfo? hold;
 
   /// Checksummed.
   final String token;
@@ -297,11 +356,60 @@ class StardustV2Info {
     final chain = j['chain'], token = j['token'] is String ? EthAddress.tidy(j['token'] as String) : null;
     if (chain is! int || token == null) return null;
     String? address(Object? s) => s is String ? EthAddress.tidy(s) : null;
-    return StardustV2Info(chain: chain, token: token, bridge: address(j['bridge']), spender: address(j['spender']), deep: j['deep'] is int ? j['deep'] as int : null);
+    return StardustV2Info(chain: chain, token: token, bridge: address(j['bridge']), spender: address(j['spender']), deep: j['deep'] is int ? j['deep'] as int : null, hold: StardustHoldInfo.fromJson(j['hold']));
   }
 
   /// The chain with these contracts, for its explorer's pages.
   StardustChain get onChain => stardustChainWith(token: token, bridge: bridge);
+}
+
+/// The relay's hold wallet for tips and paid first messages (GMFB-161; docs/tips_and_pay_to_dm.md), as `GET /stardust`
+/// says it under `v2.hold`: where a tip or a stranger's payment is signed to, what Uplink takes of it, and the limits.
+class StardustHoldInfo {
+  const StardustHoldInfo({required this.wallet, required this.feeBps, required this.refundDays, required this.tipMin, required this.tipMax, required this.dmMin, required this.dmMax});
+
+  /// Checksummed.
+  final String wallet;
+
+  /// Uplink's share, in hundredths of a percent (500: 5%), and the days a paid first message waits for its answer.
+  final int feeBps, refundDays;
+  final int tipMin, tipMax, dmMin, dmMax;
+
+  /// What of [n] reaches the one it is for, after Uplink's share.
+  int afterFee(int n) => n - n * feeBps ~/ 10000;
+
+  static StardustHoldInfo? fromJson(Object? j) {
+    if (j is! Map || j['off'] == true) return null;
+    final wallet = j['wallet'] is String ? EthAddress.tidy(j['wallet'] as String) : null;
+    final fee = j['feeBps'], days = j['refundDays'], tip = j['tip'], dm = j['dm'];
+    bool pair(Object? p) => p is List && p.length == 2 && p[0] is int && p[1] is int && (p[0] as int) > 0 && (p[0] as int) <= (p[1] as int);
+    if (wallet == null || fee is! int || fee < 0 || fee > 1000 || days is! int || !pair(tip) || !pair(dm)) return null;
+    return StardustHoldInfo(wallet: wallet, feeBps: fee, refundDays: days, tipMin: (tip as List)[0] as int, tipMax: tip[1] as int, dmMin: (dm as List)[0] as int, dmMax: dm[1] as int);
+  }
+}
+
+/// A paid first message as the relay holds it: from and to (Uplink ids), how much, and where it stands ("held",
+/// "refunded" or "kept"); [until], ms, when it goes back unanswered.
+class StardustDm {
+  const StardustDm({required this.id, required this.from, required this.to, required this.n, required this.state, required this.until});
+  final String id, from, to, state;
+  final int n, until;
+
+  bool get held => state == 'held';
+
+  static StardustDm? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final id = j['id'], from = j['from'], to = j['to'], n = j['n'], state = j['state'], until = j['until'];
+    if (id is! String || from is! String || to is! String || n is! int || state is! String || until is! int) return null;
+    return StardustDm(id: id, from: from, to: to, n: n, state: state, until: until);
+  }
+}
+
+/// A tip the relay says was paid: who, to whom, how much.
+class StardustTipPaid {
+  const StardustTipPaid({required this.id, required this.from, required this.to, required this.n});
+  final String id, from, to;
+  final int n;
 }
 
 /// The relay's answer to `POST /stardust/spend`: its name for the asking, the price in whole Stardust, what it is in a

@@ -35,6 +35,7 @@ import '../typing.dart';
 import '../l10n/words.dart';
 import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
+import '../stardust/tips.dart';
 
 export 'plugin_note.dart';
 export 'space_reactions.dart';
@@ -120,6 +121,7 @@ class HangoutRoom extends ChangeNotifier {
     _loadAutomod();
     _loadVotes();
     _loadReactions();
+    _loadTips();
     _loadUnsaid();
     _loadUnsent();
     _loadUsernames();
@@ -1467,6 +1469,65 @@ class HangoutRoom extends ChangeNotifier {
     } catch (_) {
       return null;
     }
+  }
+
+  // --- tips (GMFB-161; lib/stardust/tips.dart) ---------------------------------------------------------------------
+
+  final Map<String, List<TipSaid>> _tipsSaid = {};
+
+  /// The tips said to have been made on the message [id], by whom: counted only once the relay says each was paid
+  /// ([tipsOn]).
+  List<TipSaid> tipsSaidOn(String id) => _tipsSaid[id] ?? const [];
+
+  /// What [m]'s tip badge shows: the tips said on it the relay says were paid, by those who said them, to its writer.
+  TipTally tipsOn(HangoutMessage m, {TipBook? book}) => (book ?? TipBook.instance).tally(tipsSaidOn(m.id), author: m.from, same: samePerson);
+
+  /// Whether [m] may be tipped by this person: someone else's, here where they may react.
+  bool mayTip(HangoutMessage m) => mayReact && !samePerson(m.from, me) && !outOfBlend && messages.any((x) => x.id == m.id);
+
+  /// Tells the chat of a tip of [n] on [m], once paid, under [tip]: kept by the relay as any packet, so who comes later
+  /// hears it too.
+  void saidTip(HangoutMessage m, int n, String tip) {
+    if (!_takeTip(me, m.id, tip, n)) return;
+    _say({'t': 'tip', 'id': m.id, 'tip': tip, 'n': n, 'at': DateTime.now().millisecondsSinceEpoch}, keep: true);
+    _said();
+  }
+
+  /// A tip said by [from] on the message [id]: taken where it is well formed and new.
+  bool _takeTip(String from, Object? id, Object? tip, Object? n) {
+    if (id is! String || tip is! String || !RegExp(r'^[0-9a-f]{32}$').hasMatch(tip) || n is! int || n < 1 || n > 1000000) return false;
+    final list = _tipsSaid.putIfAbsent(id, () => []);
+    if (list.any((t) => t.id == tip)) return false;
+    list.add(TipSaid(id: tip, by: from, n: n));
+    _keepTips();
+    return true;
+  }
+
+  void _keepTips() {
+    final s = store;
+    if (s is HangoutVotesStore) {
+      (s as HangoutVotesStore).keepVotes('${channel.chatRoom}:t', jsonEncode({for (final e in _tipsSaid.entries) e.key: [for (final t in e.value) {'id': t.id, 'by': t.by, 'n': t.n}]}));
+    }
+  }
+
+  void _loadTips() {
+    final s = store;
+    if (s is! HangoutVotesStore) return;
+    try {
+      final j = jsonDecode((s as HangoutVotesStore).votesOf('${channel.chatRoom}:t') ?? '{}');
+      if (j is! Map) return;
+      j.forEach((id, list) {
+        for (final t in list is List ? list : const []) {
+          if (t is Map) _takeTipQuietly(id, t['by'], t['id'], t['n']);
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _takeTipQuietly(Object? id, Object? by, Object? tip, Object? n) {
+    if (id is! String || by is! String || tip is! String || n is! int) return;
+    final list = _tipsSaid.putIfAbsent(id, () => []);
+    if (!list.any((t) => t.id == tip)) list.add(TipSaid(id: tip, by: by, n: n));
   }
 
   void _keepReactions() {
@@ -3206,6 +3267,9 @@ class HangoutRoom extends ChangeNotifier {
         _heardVotes(from, m['v'], m['vs']);
       case 'react':
         _takeReaction(from, m);
+      case 'tip':
+        // A tip said on a message (GMFB-161): its badge counts it only once the relay says it was paid by them.
+        if (_mayReact(from) && _takeTip(from, m['id'], m['tip'], m['n'])) _said();
       case 'reacts':
         _heardReactions(from, m['r'], m['rs']);
       case 'edit':
