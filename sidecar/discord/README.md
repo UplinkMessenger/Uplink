@@ -44,7 +44,7 @@ lib/inbox/workspaces.dart; PROTOCOL.md, Servers): `workspaces` lists them in the
 server's text and announcement channels the person may see, in Discord's order under their categories, and a server
 channel's `chat` carries what the layout needs (its server, category, topic, whether the person may write in it, its
 slowmode, whether it is muted). What is muted in Discord (a server, a category, a channel, direct messages, for good
-or for a while) is said with each, kept up as it changes there and as a mute runs out. Voice and stage channels are left out. Open threads are listed under their channels,
+or for a while) is said with each, kept up as it changes there and as a mute runs out. Voice and stage channels are listed apart (`voice_channels`, below). Open threads are listed under their channels,
 and a forum's posts in the forum's place.
 
 The rest of what the app offers a Slack workspace is there too: a server's people (those met, and those Discord's
@@ -60,6 +60,13 @@ asked for at once), and showing a server's channels subscribes to it again where
 
 One token is every server, so a server is never signed in to or out of on its own: `unlink` with a `team` is refused.
 
+## Voice
+
+The person can be in a server's voice channel as themselves (PROTOCOL.md, Voice): the helper speaks Discord's voice
+gateway, its UDP transport and DAVE, and passes the sound to and from the app over WebRTC on this computer, without
+decoding or encoding it again. Uplink's call screen is the app's own; to it, the helper stands where the relay
+stands in an Uplink call. This is a user account in a call, which Discord's terms forbid as they forbid the rest.
+
 ## Not tried against Discord
 
 Everything here was written from the library's source and mautrix-discord's, and is covered by tests that drive the
@@ -69,7 +76,9 @@ itself only a refused sign-in has been run (a made-up token: the website's page,
 answered as expected, and the helper said "Discord did not take that token"). Nothing has yet been run signed in to
 a real account. The least sure parts: sending files (`send_media`, Discord's upload-then-attach flow), whether the
 server subscriptions (op 14, as mautrix-discord sends them) bring every channel's messages in large servers, whether
-working out who may see a channel from READY's roles matches Discord's own (a channel is shown where it can't be
+voice (written from Discord's documentation, disgo's voice gateway, dave-go and davey, and tested against a stand-in
+voice server with real MLS and DAVE frames, voice_test.go; whether Discord takes the website's op 4 flags, plain UDP
+from a person's session, and dave-go's join under the channel's group id are unconfirmed), working out who may see a channel from READY's roles matches Discord's own (a channel is shown where it can't be
 worked out), the shape of the search answer (the website's, not documented), the member search's answer to a
 person's session, the
 unread counts, and whether Discord asks for a captcha when sending to someone new from here.
@@ -84,6 +93,7 @@ unread counts, and whether Discord asks for a captcha when sending to someone ne
 - `receipt` from others: Discord does not tell anyone when others have read a message. Only the person's own reads
   in Discord's own app are said.
 - A server's own emoji as a reaction is sent only given as `name:id` or `<:name:id>`; `:name:` alone is refused.
-- Calls, voice messages as such (they arrive as audio files), stickers drawn as Discord's own animations (Lottie),
+- Video and screen sharing in voice channels; speaking in a stage channel (asking to speak); direct-message calls.
+- Voice messages as such (they arrive as audio files), stickers drawn as Discord's own animations (Lottie),
   a server's own emoji drawn as pictures inside a message's words (they are `:name:`).
 - Signing in with an email and a password, or with the website's QR code: the token only.

@@ -37,6 +37,9 @@ case "$want" in
     echo "ok $out/windows/$name-sidecar.exe"
     ;;
   android)
+    # -checklinkname=0: on Android, pion's WebRTC (the Discord helper's voice) lists the phone's network interfaces
+    # through github.com/wlynxg/anet, which reaches net's own interface cache by go:linkname, and Go refuses that link
+    # unless told (0.13.68's first Android build stopped on "invalid reference to net.zoneCache").
     sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
     ndk=$(ls -d "$sdk"/ndk/* 2>/dev/null | sort -V | tail -1)
     [ -n "$ndk" ] || { echo "x no Android NDK under $sdk/ndk"; exit 1; }
@@ -45,7 +48,7 @@ case "$want" in
     [ "${3:-}" = --ship ] && dest="$root/android/app/src/main/jniLibs/arm64-v8a"
     mkdir -p "$dest"
     (cd "$src" && CGO_ENABLED=1 CC="$tc/aarch64-linux-android29-clang" CXX="$tc/aarch64-linux-android29-clang++" \
-      GOOS=android GOARCH=arm64 go build $flags -o "$dest/lib${name}sidecar.so" .)
+      GOOS=android GOARCH=arm64 go build -trimpath "-ldflags=-s -checklinkname=0" -o "$dest/lib${name}sidecar.so" .)
     echo "ok $dest/lib${name}sidecar.so"
     ;;
   *) echo "x unknown target $want" >&2; exit 2 ;;

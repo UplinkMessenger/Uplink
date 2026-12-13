@@ -1,0 +1,355 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/inbox/discord_voice.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
+import 'package:ghost_messaging/voice/voice.dart';
+
+import 'inbox_account_helper_test.dart' show FakeHelper, settle;
+import 'support/space_call_harness.dart';
+
+/// Discord's voice channels joined as the person through the Discord helper (lib/inbox/discord_voice.dart,
+/// sidecar/discord/PROTOCOL.md Voice; Matt, 2026-12-13: "is there a more reliable way we can join voice chats in discord
+/// from our app? the bot is kinda combersome"): the app's own call over a route that is the helper, tried against a
+/// stand-in for it.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory dir;
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
+    dir = Directory.systemTemp.createTempSync('ghost-discord-voice');
+  });
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  const ann = {'id': '11', 'name': 'Ann Lee', 'muted': true};
+  const ben = {'id': '12', 'name': 'Benny'};
+
+  test('a call over the helper: who is there, offers and answers through it, someone coming and going, mute, Discord ending it', () async {
+    final link = _Link();
+    link.answer = (op, a) => switch (op) {
+      'voice_join' => {
+        'people': [
+          ann,
+          {'id': '9', 'name': 'Me'},
+        ],
+        'dave': 1,
+      },
+      'voice_offer' => {'sdp': 'helper-answer-${a['who']}'},
+      'voice_connect' => {'sdp': 'helper-offer-${a['who']}'},
+      _ => null,
+    };
+    final c = discordCallChannel(guild: '100', channel: '300', name: 'Lounge');
+    expect(isDiscordVoice(c), isTrue);
+    expect(c.hangout, isFalse, reason: 'no room on the relay');
+    expect(
+      discordCallChannel(guild: '100', channel: '300', name: 'Lounge').seed,
+      c.seed,
+      reason: 'the same channel is the same call',
+    );
+    final route = DiscordVoiceRoute(link: link, channel: c, guild: '100', channelId: '300', myUserId: '9');
+    final media = _Media();
+    final s = VoiceSession(channel: c, route: route, media: media, name: 'Me', directWith: (_) => true);
+    var putOut = false;
+    s.onPutOut = () => putOut = true;
+    String? ended;
+    route.onEnded = (why) => ended = why;
+    route.attach(s);
+    expect(s.videoLocked, isTrue, reason: 'sound alone');
+
+    await s.join();
+    await _until(() => media.log.contains('took answer from discord:11'));
+    expect(link.asked.first.$1, 'voice_join');
+    expect(link.asked.first.$2, {'team': '100', 'channel': '300'});
+    // Oneself is not among the others; Ann is, by her name, muted as Discord says.
+    expect(s.members.keys, ['discord:11']);
+    await _until(() => s.members['discord:11']?.name == 'Ann Lee');
+    expect(s.members['discord:11']!.muted, isTrue);
+    // This side offered to her; the helper answered for her connection.
+    expect(media.log, containsAllInOrder(['offer to discord:11', 'took answer from discord:11']));
+    expect(link.asked.where((a) => a.$1 == 'voice_offer').single.$2['who'], '11');
+
+    // A way to connect said to her goes to her connection in the helper.
+    route.send(
+      c.room,
+      NetCrypto.seal(
+        c.key,
+        utf8.encode(
+          jsonEncode({
+            't': 'ice',
+            'to': 'discord:11',
+            'c': {'candidate': 'candidate:1 1 udp 1 127.0.0.1 5000 typ host', 'sdpMid': '0', 'sdpMLineIndex': 0},
+          }),
+        ),
+      ),
+    );
+    // What is for nobody in the channel, or not sealed with the call's key, goes nowhere.
+    route.send(c.room, NetCrypto.seal(c.key, utf8.encode(jsonEncode({'t': 'ice', 'to': 'discord:99', 'c': {}}))));
+    route.send(c.room, utf8.encode('{"t":"ice","to":"discord:11"}'));
+    await settle();
+    final ice = link.asked.where((a) => a.$1 == 'voice_ice').toList();
+    expect(ice, hasLength(1));
+    expect(ice.single.$2['who'], '11');
+    expect((ice.single.$2['candidate'] as Map)['sdpMid'], '0');
+
+    // Ben comes in: he offers (the helper makes his connection's offer), this side answers.
+    link.event({'ev': 'voice_member', 'person': ben});
+    await _until(() => link.asked.any((a) => a.$1 == 'voice_answer'));
+    expect(s.members.containsKey('discord:12'), isTrue);
+    expect(link.asked.where((a) => a.$1 == 'voice_connect').single.$2['who'], '12');
+    expect(media.log, contains('answer discord:12'));
+    expect(link.asked.where((a) => a.$1 == 'voice_answer').single.$2['who'], '12');
+    expect(s.members['discord:12']!.name, 'Benny');
+
+    // Speaking, as Discord says it.
+    link.event({'ev': 'voice_speaking', 'who': '12', 'speaking': true});
+    await settle();
+    expect(route.speaking.value, {'discord:12'});
+
+    // Muted and deafened here: Discord is told, once for each change.
+    s.setMuted(true);
+    await settle();
+    s.setMuted(true);
+    await settle();
+    expect(link.asked.where((a) => a.$1 == 'voice_mute').map((a) => a.$2), [
+      {'mute': true, 'deaf': false},
+    ]);
+
+    // Ben goes.
+    link.event({
+      'ev': 'voice_member',
+      'person': {'id': '12'},
+      'gone': true,
+    });
+    await settle();
+    expect(s.members.containsKey('discord:12'), isFalse);
+    expect(route.speaking.value, isEmpty);
+
+    // Discord ends the call: said in its words, and the call is left as when the relay puts one out.
+    link.event({'ev': 'voice_ended', 'team': '100', 'channel': '300', 'error': 'Discord disconnected you from the voice channel.'});
+    await settle();
+    expect(ended, 'Discord disconnected you from the voice channel.');
+    expect(putOut, isTrue);
+    await s.leave();
+    // Ended by Discord, so nothing more to tell it.
+    expect(link.asked.where((a) => a.$1 == 'voice_leave'), isEmpty);
+    route.detach();
+  });
+
+  test('leaving tells the helper; a channel full or closed is said before anything is asked', () async {
+    final link = _Link()..answer = (op, a) => op == 'voice_join' ? {'people': const []} : null;
+    final c = discordCallChannel(guild: '100', channel: '300', name: 'Lounge');
+    final route = DiscordVoiceRoute(link: link, channel: c, guild: '100', channelId: '300', myUserId: '9');
+    final s = VoiceSession(channel: c, route: route, media: _Media(), name: 'Me', directWith: (_) => true);
+    route.attach(s);
+    await s.join();
+    await s.leave();
+    route.detach();
+    expect(link.asked.map((a) => a.$1), ['voice_join', 'voice_leave']);
+
+    final full = DiscordVoiceChannel.fromJson({
+      'id': '1',
+      'name': 'Duo',
+      'limit': 2,
+      'people': [ann, ben],
+    });
+    expect(full.fullFor('9'), isTrue);
+    expect(full.fullFor('11'), isFalse, reason: 'one already in it is not kept out');
+    expect(
+      DiscordVoiceChannel.fromJson({
+        'id': '1',
+        'name': 'Any',
+        'people': [ann, ben],
+      }).fullFor('9'),
+      isFalse,
+    );
+    expect(discordUserOf(discordMember('42')), '42');
+    expect(discordUserOf('ab12'), isNull);
+  });
+
+  test('the account helper reads a server\'s voice channels, and again when Discord says someone came or went', () async {
+    final helper = FakeHelper()..linked = true;
+    var people = [ann];
+    helper.answer = (r) => switch (r['op']) {
+      'workspaces' => [
+        {'id': '100', 'name': 'Book Club', 'me': '9', 'connected': true},
+      ],
+      'voice_channels' => [
+        {'id': '300', 'name': 'Lounge', 'category_position': -1, 'position': 0, 'people': people},
+      ],
+      _ => null,
+    };
+    final n = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+    await n.start(AppState());
+    await settle();
+    expect(n.hasVoiceChannels, isTrue);
+    expect(n.voiceChannels('100'), isEmpty);
+    await n.readVoiceChannels('100');
+    expect(n.voiceChannels('100').single.people.map((p) => p.name), ['Ann Lee']);
+    final heard = <String>[];
+    final sub = n.voiceEvents.listen((e) => heard.add('${e['ev']}'));
+    people = [ann, ben];
+    helper.event({'ev': 'voice_states', 'team': '100'});
+    await settle();
+    expect(n.voiceChannels('100').single.people.map((p) => p.name), ['Ann Lee', 'Benny']);
+    expect(heard, ['voice_states']);
+    // Asked through the helper as any op is.
+    await n.askVoice('voice_leave', const {});
+    expect(helper.ops, contains('voice_leave'));
+    expect(AccountHelper(slackService, link: () async => null).hasVoiceChannels, isFalse);
+    await sub.cancel();
+    n.dispose();
+  });
+
+  testWidgets('a server\'s voice channels under their categories with who is in each; a full one says so', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
+    for (final dark in [false, true]) {
+      final helper = FakeHelper()..linked = true;
+      helper.answer = (r) => switch (r['op']) {
+        'workspaces' => [
+          {'id': '100', 'name': 'Book Club', 'domain': '', 'url': 'https://discord.com/channels/100', 'me': '9', 'connected': true},
+        ],
+        'channels' => [
+          {'id': 'guild:100:1', 'name': 'general', 'member': true, 'category_position': -1, 'position': 0},
+        ],
+        'voice_channels' => [
+          {
+            'id': '300',
+            'name': 'Lounge',
+            'category_position': -1,
+            'position': 0,
+            'people': [
+              ann,
+              {...ben, 'deafened': true},
+            ],
+          },
+          {
+            'id': '301',
+            'name': 'Duo',
+            'category': 'Games',
+            'category_id': '60',
+            'category_position': 1,
+            'position': 0,
+            'limit': 2,
+            'people': [ann, ben],
+          },
+          {'id': '302', 'name': 'Town hall', 'stage': true, 'category': 'Games', 'category_id': '60', 'category_position': 1, 'position': 1},
+        ],
+        _ => null,
+      };
+      final n = AccountHelper(discordService, link: () async => helper, folder: '${dir.path}/$dark');
+      await tester.runAsync(() async {
+        await n.start(AppState());
+        await settle();
+      });
+      await h.shoot(
+        tester,
+        WorkspaceScreen(network: n, workspace: '100'),
+        'discord-voice-channels',
+        dark: dark,
+      );
+      await tester.runAsync(settle);
+      await h.again(tester, 'discord-voice-channels', dark: dark);
+      expect(find.text('VOICE CHANNELS'), findsOneWidget);
+      expect(find.text('GAMES'), findsOneWidget);
+      for (final name in ['Lounge', 'Duo', 'Town hall']) {
+        expect(find.text(name), findsOneWidget, reason: name);
+      }
+      expect(find.text('Ann Lee'), findsNWidgets(2));
+      expect(find.text('2/2'), findsOneWidget, reason: 'how full a channel with a limit is');
+      expect(find.byKey(const ValueKey('workspace-voice-300-12-deaf')), findsOneWidget);
+      expect(find.byKey(const ValueKey('workspace-voice-300-11-muted')), findsOneWidget);
+      // Below the text channels, and the people under their channel.
+      expect(tester.getTopLeft(find.text('general')).dy, lessThan(tester.getTopLeft(find.text('Lounge')).dy));
+      expect(tester.getTopLeft(find.text('Benny').first).dx, greaterThan(tester.getTopLeft(find.text('Lounge')).dx));
+      // A full one is not joined: said so, nothing asked of Discord.
+      await tester.tap(find.text('Duo'));
+      await tester.pump();
+      expect(find.text('This voice channel is full.'), findsOneWidget);
+      expect(helper.ops, isNot(contains('voice_join')));
+      await tester.pump(const Duration(seconds: 6));
+      n.dispose();
+    }
+  });
+}
+
+/// The helper stood in for, as the route sees it: what it was asked, and what it says.
+class _Link implements DiscordVoiceLink {
+  final asked = <(String, Map<String, Object?>)>[];
+  Object? Function(String op, Map<String, Object?> args) answer = (_, _) => null;
+  final _out = StreamController<Map<String, Object?>>.broadcast();
+
+  void event(Map<String, Object?> e) => _out.add(e);
+
+  @override
+  Future<Object?> askVoice(String op, Map<String, Object?> args) async {
+    asked.add((op, args));
+    return answer(op, args);
+  }
+
+  @override
+  Stream<Map<String, Object?>> get voiceEvents => _out.stream;
+}
+
+/// WebRTC stood in for: each connection says what it was asked to make and take.
+class _Media implements VoiceMedia {
+  @override
+  final ValueNotifier<Map<String, double>> levels = ValueNotifier(const {});
+  final log = <String>[];
+  @override
+  Future<void> start() async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  set muted(bool on) {}
+  @override
+  set deafened(bool on) {}
+  @override
+  Future<void> setVideo(bool on) async {}
+  @override
+  VoicePeer peer(String id, {required void Function(Map<String, dynamic> candidate) onCandidate}) => _Peer(this, id);
+  @override
+  void setPeerVolume(String id, double volume) {}
+  @override
+  void setPeerMuted(String id, bool muted) {}
+}
+
+class _Peer implements VoicePeer {
+  _Peer(this.media, this.id);
+  final _Media media;
+  final String id;
+  static const _opus = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\n';
+  @override
+  Future<String> makeOffer() async {
+    media.log.add('offer to $id');
+    return _opus;
+  }
+
+  @override
+  Future<String> takeOffer(String sdp) async {
+    media.log.add('answer $id');
+    return _opus;
+  }
+
+  @override
+  Future<void> takeAnswer(String sdp) async => media.log.add('took answer from $id');
+  @override
+  Future<void> addCandidate(Map<String, dynamic> candidate) async {}
+  @override
+  Future<void> close() async {}
+}
+
+Future<void> _until(bool Function() ok) async {
+  final end = DateTime.now().add(const Duration(seconds: 5));
+  while (!ok() && DateTime.now().isBefore(end)) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}

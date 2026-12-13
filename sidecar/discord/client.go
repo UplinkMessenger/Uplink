@@ -77,6 +77,12 @@ type client interface {
 	Get(ctx context.Context, url string, w io.Writer, limit int64) error
 	// Heartbeat is the app's "heartbeat session", to keep between runs.
 	Heartbeat() *discordgo.HeartbeatSession
+
+	// Voice (voice.go): op 4 on the gateway (channel "" leaves), who is in a server's voice channels as the gateway
+	// has said, and a voice gateway opened as the website opens one.
+	SendVoiceState(guild, channel string, mute, deaf bool) error
+	VoiceStates(guild string) []*discordgo.VoiceState
+	DialVoice(ctx context.Context, url string) (*websocket.Conn, error)
 }
 
 // newClient makes the client for a token; the tests replace it. Nothing is asked of Discord yet.
@@ -162,6 +168,32 @@ func (c *discordClient) Open() error {
 }
 
 func (c *discordClient) Close() { _ = c.s.Close() }
+
+func (c *discordClient) SendVoiceState(guild, channel string, mute, deaf bool) error {
+	return gatewaySend(c.s, 4, voiceStateOp(guild, channel, mute, deaf))
+}
+
+func (c *discordClient) VoiceStates(guild string) []*discordgo.VoiceState {
+	c.s.State.RLock()
+	defer c.s.State.RUnlock()
+	for _, g := range c.s.State.Guilds {
+		if g != nil && g.ID == guild {
+			out := make([]*discordgo.VoiceState, 0, len(g.VoiceStates))
+			for _, vs := range g.VoiceStates {
+				if vs != nil {
+					v := *vs
+					out = append(out, &v)
+				}
+			}
+			return out
+		}
+	}
+	return nil
+}
+
+func (c *discordClient) DialVoice(ctx context.Context, url string) (*websocket.Conn, error) {
+	return dialVoice(ctx, c.s.GatewayHTTPClient, url)
+}
 
 func (c *discordClient) Me() *discordgo.User {
 	c.s.State.RLock()

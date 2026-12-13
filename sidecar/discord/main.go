@@ -100,6 +100,13 @@ type request struct {
 	Private bool   `json:"private"`
 	// The servers the person left out of Uplink (servers_off).
 	Teams []string `json:"teams"`
+	// The voice ops' (voice.go): a voice channel, muted and deafened, and what WebRTC says between the app and the
+	// helper for one person's connection.
+	Channel   string          `json:"channel"`
+	Mute      bool            `json:"mute"`
+	Deaf      bool            `json:"deaf"`
+	SDP       string          `json:"sdp"`
+	Candidate json.RawMessage `json:"candidate"`
 }
 
 // whoArg is a request's `who`: one person's id (who, profile, open) or several (presence).
@@ -624,6 +631,12 @@ func (a *account) do(ctx context.Context, r request) (any, error) {
 		return a.search(ctx, r)
 	case "emoji":
 		return a.emoji(r)
+	case "voice_channels":
+		return a.voiceChannels(r.Team)
+	case "voice_join":
+		return a.voiceJoin(r)
+	case "voice_leave", "voice_mute", "voice_offer", "voice_connect", "voice_answer", "voice_ice":
+		return a.voiceOp(r)
 	}
 	return nil, fmt.Errorf("the Discord helper does not know %q", r.Op)
 }
@@ -1237,6 +1250,10 @@ func (a *account) onEvent(raw any) {
 		}
 	case *discordgo.PresenceUpdate:
 		a.onPresence(ev)
+	case *discordgo.VoiceStateUpdate:
+		a.onVoiceState(ev)
+	case *discordgo.VoiceServerUpdate:
+		a.onVoiceServer(ev)
 	case *discordgo.TypingStart:
 		a.onTyping(ev)
 	case *discordgo.GuildMembersChunk:

@@ -100,6 +100,44 @@ both out alike. One token is every server: there is no signing in to one.
 Showing a server (`channels`, or `history` of one of its channels) subscribes to its live events as the website does;
 each server is also subscribed to as the gateway connects, two seconds apart.
 
+## Voice
+
+The person joins a server's voice channel as themselves, as Discord's own desktop app does: no bot. One call at a
+time; joining another leaves the first.
+
+- `voice_channels` with `team` → `[{"id", "name", "category", "category_id", "category_position", "position",
+  "stage", "can_connect", "can_speak", "limit", "bitrate", "people"}]`: the server's voice and stage channels the
+  person may see, ordered as `channels` orders text channels. `limit` is how many may be in it (0 for any), `bitrate`
+  the channel's in bits a second. `people` are `[{"id", "name", "avatar", "muted", "deafened", "video",
+  "streaming", "speaking"}]`; `muted` and `deafened` are either their own or the server's.
+- `voice_join` with `team` and `channel` → `{"people", "dave"}`: in the channel once Discord's voice server has
+  taken the person; `dave` is the end-to-end encryption's version (1 where Discord uses it, 0 where not, as in a
+  stage channel). Refused for a channel that is not a voice channel, one the person may not connect to, or one that
+  is full.
+- `voice_leave`; `voice_mute` with `mute` and `deaf`.
+- The sound goes over WebRTC between the app and the helper, on this computer alone (loopback addresses only), one
+  connection for each person in the channel, keyed by `who` (their user id). `voice_offer` with `who` and `sdp` →
+  `{"sdp"}` the helper's answer; `voice_connect` with `who` → `{"sdp"}` an offer from the helper, which the app
+  answers with `voice_answer` (`who`, `sdp`); `voice_ice` with `who` and `candidate` (`{"candidate", "sdpMid",
+  "sdpMLineIndex"}`). Each connection's audio track brings that person's Opus as Discord sent it; the app's
+  microphone, from whichever connection sends it first, goes to Discord as it was encoded. Nothing is decoded or
+  encoded again in the helper. The helper's answer asks for Discord's bitrate and for silence to be left out
+  (`maxaveragebitrate`, `usedtx`); packets of three bytes or less count as silence, and after 200 ms of it the
+  helper says the person stopped speaking.
+- Events: `voice_states` (`team`): someone came, went or changed in one of the server's voice channels, for
+  `voice_channels` to be asked again. `voice_member` (`person`, and `gone` true when they left): in the call's own
+  channel. `voice_speaking` (`who`, `speaking`). `voice_link` (`who`, `state`): a WebRTC connection's state.
+  `voice_ended` (`team`, `channel`, `error`): the call ended other than by `voice_leave` (moved out, disconnected,
+  the voice server lost), with words saying why.
+
+How it reaches Discord: op 4 on the main gateway (with every field the website sends), then Discord's voice gateway
+at version 8 (Identify, Select Protocol, heartbeats with the last sequence seen, resuming once it drops), its UDP
+transport (IP discovery, `aead_aes256_gcm_rtpsize` or else `aead_xchacha20_poly1305_rtpsize`), and DAVE, Discord's
+end-to-end encryption, through [dave-go](https://github.com/thomas-vilte/dave-go) (Apache-2.0) on
+[mls-go](https://github.com/thomas-vilte/mls-go) (MIT); the WebRTC side is [pion](https://github.com/pion/webrtc)
+(MIT). dave-go is a patched copy in `third_party/dave-go` (see its PATCHES.md). Discord's website itself uses WebRTC
+to the voice server; the helper uses UDP, as Discord's desktop app does.
+
 ## Ids
 
 All are Discord's own ids (numbers, as strings), passed back unchanged:
@@ -143,5 +181,5 @@ All are Discord's own ids (numbers, as strings), passed back unchanged:
 
 ## Not supported
 
-Nothing in the shared protocol is refused outright. What is partial is listed in README.md under "Not yet"; an op
+Nothing in the shared protocol is refused outright. Video and screen sharing in a voice call are not offered. What is partial is listed in README.md under "Not yet"; an op
 the helper does not know is answered with an error.

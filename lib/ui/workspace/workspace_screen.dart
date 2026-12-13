@@ -19,6 +19,7 @@ import '../../analytics/analytics.dart' show UsagePage;
 import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
 import '../../kit/semantic_colors.dart';
+import '../../inbox/account_helper.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/workspaces.dart';
 import '../../kit/settings_type.dart';
@@ -31,6 +32,8 @@ import '../common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../inbox_ui.dart' show inboxMark, openInboxChat, openInboxSignIn;
 import '../shell.dart';
+import '../../voice/channels.dart' show Voice;
+import 'discord_voice_rows.dart';
 import 'workspace_pages.dart';
 
 /// A workspace's own colour: its network's, as the network's rows have it (inbox_ui.dart): Slack's purple, Discord's
@@ -133,8 +136,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
+  void _fold(String k) => setState(() => _folded.contains(k) ? _folded.remove(k) : _folded.add(k));
+
+  /// The network as Discord's helper, where its servers have voice channels (lib/inbox/discord_voice.dart).
+  AccountHelper? get _voiceHelper {
+    final n = _n;
+    return n is AccountHelper && n.hasVoiceChannels ? n : null;
+  }
+
   Future<void> _list() async {
     final of = widget.workspace;
+    unawaited(_voiceHelper?.readVoiceChannels(of));
     try {
       final list = await _w.channels(widget.workspace);
       if (!mounted || of != widget.workspace) return;
@@ -159,7 +171,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([_n, Inbox.instance.changes, AppShell.paneShown]),
+      listenable: Listenable.merge([_n, Inbox.instance.changes, AppShell.paneShown, if (_voiceHelper != null) Voice.instance]),
       builder: (context, _) {
         final ws = _ws;
         if (ws == null) {
@@ -312,6 +324,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
                 child: Text(_w.offers(WorkspaceFeature.browse) ? 'Not in any channels yet. Browse them to join one.'.t : 'No channels you can read here.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
               ),
+            ..._voiceRows(context, ws),
             if (_w.offers(WorkspaceFeature.dms)) ...[
             _Heading(
               key: const ValueKey('workspace-heading-dms'),
@@ -338,6 +351,33 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ],
         ),
     );
+  }
+}
+
+extension on _WorkspaceScreenState {
+  /// A Discord server's voice channels under their own heading, in Discord's order under their categories, each with
+  /// who is in it (discord_voice_rows.dart). None for a network without them.
+  List<Widget> _voiceRows(BuildContext context, InboxWorkspace ws) {
+    final helper = _voiceHelper;
+    if (helper == null) return const [];
+    final list = [...helper.voiceChannels(ws.id)];
+    if (list.isEmpty) return const [];
+    list.sort((a, b) => a.categoryPosition != b.categoryPosition ? a.categoryPosition.compareTo(b.categoryPosition) : a.position.compareTo(b.position));
+    final categorised = list.any((c) => c.categoryId.isNotEmpty);
+    void fold(String k) => _fold(k);
+    return [
+      _Heading(key: const ValueKey('workspace-heading-voice'), name: 'Voice channels'.t, folded: _folded.contains('voice'), onFold: () => fold('voice')),
+      if (!_folded.contains('voice'))
+        for (final (i, c) in list.indexed) ...[
+          if (categorised && c.categoryId.isNotEmpty && (i == 0 || list[i - 1].categoryId != c.categoryId))
+            _Heading(key: ValueKey('workspace-voice-category-${c.categoryId}'), name: c.category, small: true, folded: _folded.contains('voice:${c.categoryId}'), onFold: () => fold('voice:${c.categoryId}')),
+          // A folded category still shows a channel with people in it, as Discord's own list does.
+          if (!_folded.contains('voice:${c.categoryId}') || c.people.isNotEmpty || discordCallIn(ws.id, c.id) != null) ...[
+            DiscordVoiceTile(channel: c, here: discordCallIn(ws.id, c.id) != null, onPress: () => joinDiscordVoice(context, helper, ws.id, c)),
+            if (c.people.isNotEmpty) DiscordVoicePeople(channel: c, network: _n.id, session: discordCallIn(ws.id, c.id), onPress: () => joinDiscordVoice(context, helper, ws.id, c)),
+          ],
+        ],
+    ];
   }
 }
 

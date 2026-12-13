@@ -25,6 +25,9 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.13.68', '2026-12-13', [
+    'Talk in Discord voice channels: a server\'s page lists its voice channels with who is in each and who is talking, and a press joins as you, on Uplink\'s own call screen. Sound only for now.',
+  ]),
   ReleaseNotes('0.13.67', '2026-12-13', [
     'Tip stardust: thank someone for a message with a little Stardust, from beside its reactions, in chats by username and in circle spaces.',
     'Pay to DM me: set a price in Settings › Privacy that someone new pays to reach you. Accept or decline and it goes back to them; block and you keep it.',

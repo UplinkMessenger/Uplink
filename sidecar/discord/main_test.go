@@ -80,6 +80,9 @@ type fake struct {
 	perms    map[string]int64
 	// What others may do in a channel, by "user/channel".
 	memberPerms map[string]int64
+	// Voice (voice_test.go): who is in each server's voice channels, and the stand-in voice server op 4 sends to.
+	voiceStates map[string][]*discordgo.VoiceState
+	voiceServer string
 }
 
 func (f *fake) note(format string, a ...any) {
