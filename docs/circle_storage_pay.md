@@ -182,3 +182,21 @@ per writer per host, 3 people, 30 days held, three missed days before the chunks
   switch, in all 28 languages. Tests in `test/circle_relays_test.dart` and `test/relay_host_limits_test.dart`.
 - **Not done:** moving chunks off a relay that keeps failing (only new files avoid it), and the dashboard's day-so-far
   line.
+
+## 8. Security review (2026-12-13), and what was changed
+
+- **H1, identical chunks.** A circle relay keeps a chunk once by its room and hash, so a file of zeros or the same file
+  put up many times used about a megabyte while counting in full. Now each `(room, hash)` counts once for each keeper,
+  whatever file, writer or relay of theirs it is in. Tested with a repeated chunk.
+- **M1, a keeper card switched before midnight.** A new card for a relay now starts its day from nothing, and at the
+  day's close the keeper's own files are left out again, whoever was keeper when they were counted.
+- **M2, answering a check from the other copy.** The check now has 15 seconds (was 30), and the box notes every chunk it
+  fetches from a circle relay (as it starts and as it ends). A check answered while that chunk was being fetched
+  through the box is not counted: the hour doesn't count for that relay, though it is no miss either. **What remains:**
+  two hosts who agree to hand each other chunks directly, outside Uplink, can still each keep only half; the box can't
+  see that. A host who keeps everything really does keep it.
+- **L1, the day told to anyone with the name.** `GET /rewards/storage?relay=` now gives a relay's day only to a request
+  signed by its keeper's hub key (the Files signature, each signature once); anyone else gets the rules alone.
+- **L2, pay without the buckets.** Storage pay now refuses to start without the Stardust buckets, so every day's pay is
+  held 30 days under its ref, and the day is written down as closed before anything is paid: a stop in between loses a
+  day rather than paying it twice.
