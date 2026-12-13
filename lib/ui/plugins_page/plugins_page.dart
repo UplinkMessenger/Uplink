@@ -236,13 +236,9 @@ class _PluginsPageState extends State<PluginsPage> {
   /// [p]'s switch from its page: a store pack's Remove asks and deletes it, a dev pack's Remove only switches it off
   /// (deleting it is Settings › Developer's), a built-in's is its switch.
   void _switch(GhostPlugin p, bool on) {
-    final store = AppStore(AppState.of(context));
     if (on) return _add(p);
     if (p is StuckPackPlugin || p.source == PluginSource.reviewed) return unawaited(removeStorePack(context, p));
-    // A network signed in to is signed out by removing it: asked first, as Settings › Connections asks.
-    final n = p is NetworkPlugin ? p.connection : null;
-    if (n != null && (n.state == InboxState.ready || n.state == InboxState.signingIn)) return unawaited(turnOffNetwork(context, n));
-    _registry.setOn(p, store, false);
+    switchPlugin(context, _registry, p, false);
   }
 
   /// A card held, or pressed with a mouse's other button (Matt, 2026-11-29: "add right click and press and hold
@@ -716,11 +712,19 @@ List<GhostPlugin> marketPlugins(PluginRegistry registry, MarketState? market) {
   ];
 }
 
+/// Moves [p]'s switch, from its page in Plugins or in Settings (lib/plugins/settings.dart). A network signed in to is
+/// signed out by switching it off: asked first, as Settings › Connections asks.
+void switchPlugin(BuildContext context, PluginRegistry registry, GhostPlugin p, bool on) {
+  final n = p is NetworkPlugin ? p.connection : null;
+  if (!on && n != null && (n.state == InboxState.ready || n.state == InboxState.signingIn)) return unawaited(turnOffNetwork(context, n));
+  registry.setOn(p, AppStore(AppState.of(context)), on);
+}
+
 /// Whether [plugin] answers [query]: its name, its lines, its shelf, what it adds, who made it and its tags by the
 /// names they are shown by. The Marketplace's own search reads the same.
 bool pluginMatches(GhostPlugin plugin, String query) => settingsMatch(query, [plugin.name, plugin.tagline, plugin.description, plugin.shelf.label, ...plugin.adds, plugin.settingsPage?.label ?? '', plugin.developer ?? '', for (final l in plugin.labels) packLabels[l] ?? l].join(' '));
 
-/// A plugin's page as the Plugins page and a plugin's own screen draw it: Add or Remove, and once it is added its
+/// A plugin's page as the Plugins page draws it: Add or Remove, and once it is added its
 /// settings and what they come to. A plugin from another developer's page has its [PackPage] made here: where it came
 /// from, Update, Reload, its problems, Report, and why a stuck one doesn't run.
 Widget pluginDetailOf(
@@ -822,51 +826,6 @@ Future<void> _help(BuildContext context, String support) async {
     return;
   }
   if (packAddressIssue(support) == null) await Sms.instance.openLink(support);
-}
-
-/// A plugin's own section of Settings (`plugin-<id>`, opened by a link or a search): its page from the Plugins page,
-/// on a screen of its own. It was a plain list of rows with the plugin's switch on a card at its top, then a second
-/// switch for translating as texts come, which read as two switches saying different things; now it is the same page
-/// as on the shelves, its colour across the head and Add or Remove under it.
-class PluginScreen extends StatefulWidget {
-  const PluginScreen({super.key, required this.registry, required this.plugin, this.settingsOf, this.summaryOf});
-
-  final PluginRegistry registry;
-  final GhostPlugin plugin;
-  final List<Widget> Function(BuildContext context, GhostPlugin plugin)? settingsOf;
-  final String? Function(BuildContext context, GhostPlugin plugin)? summaryOf;
-
-  @override
-  State<PluginScreen> createState() => _PluginScreenState();
-}
-
-class _PluginScreenState extends State<PluginScreen> {
-  final _finder = SettingsFinder();
-  String? _seek;
-  bool _sought = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_sought) return;
-    _sought = true;
-    // A search's hit for one of its settings: lit on the page, as the Plugins page lights it.
-    final seek = SettingsSeek.of(context);
-    if (seek == null || seek.toLowerCase() == widget.plugin.name.toLowerCase()) return;
-    _seek = seek;
-    WidgetsBinding.instance.addPostFrameCallback((_) => WidgetsBinding.instance.addPostFrameCallback((_) {
-          final found = _finder.find(seek);
-          if (found == null || !mounted) return;
-          Scrollable.ensureVisible(found.context, alignment: 0.25, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
-          found.light();
-        }));
-  }
-
-  @override
-  Widget build(BuildContext context) => PluginDetailPage(
-        title: widget.plugin.name,
-        body: (context) => pluginDetailOf(context, widget.registry, widget.plugin, settingsOf: widget.settingsOf, summaryOf: widget.summaryOf, finder: _finder, seek: _seek),
-      );
 }
 
 /// Plugins' band at the head of its page, the way to Discover: the band, short, with a few of the plugins' tiles on it

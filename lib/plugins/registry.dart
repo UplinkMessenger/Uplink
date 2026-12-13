@@ -475,6 +475,10 @@ class PluginRegistry with ChangeNotifier {
   /// The rows a plugin gives its card on Settings › Plugins.
   List<PluginSetting> settingsOf(GhostPlugin plugin) => [for (final e in _entries) if (identical(e.plugin, plugin)) ...e.settings];
 
+  /// Whether there is anything to set of [plugin]: a switch, a choice or words of its own, or something it puts in
+  /// [Slots.settings]. One whose rows only explain ([PluginSetting.note]) has nothing to set.
+  bool hasSettings(GhostPlugin plugin) => _entries.any((e) => identical(e.plugin, plugin) && (e.settings.any((s) => s.key != null) || e.slots.any((f) => f is WidgetFill<SettingsPlace> && f.slot.name == Slots.settings.name)));
+
   Iterable<_Entry> _on(PluginStore store) => _entries.where((e) => isOn(e.plugin, store));
 
   /// Everything asked of a plugin goes through here: what it throws is told ([_tell]) and [otherwise] stands in, so
