@@ -362,6 +362,7 @@ class Friends extends ChangeNotifier {
     _out.clear();
     _seen.clear();
     _historyAsked = false;
+    _historyAsking = null;
     _answering.clear();
     _takenRows.clear();
     _takenParts = 0;
@@ -597,6 +598,7 @@ class Friends extends ChangeNotifier {
     // heard of any other, it went by the relay alone, into a mailbox a device on another relay never opens.
     if (r.envelope.kind == OwnRoom.helloKind && r.sealed && _port.isMine(r.peer)) {
       _askingAgain(kept: true);
+      _historyAgain();
       return;
     }
     if (!r.sealed) return;
@@ -1217,8 +1219,10 @@ class Friends extends ChangeNotifier {
   @visibleForTesting
   static Duration historyPace = const Duration(milliseconds: 150);
 
-  /// Asked already this run ([_askHistory]); askings being answered now; what each asking has taken in, by address.
+  /// Asked already this run ([_askHistory]), and the asking a route took; askings being answered now; what each asking
+  /// has taken in, by address.
   bool _historyAsked = false;
+  Envelope? _historyAsking;
   final Set<String> _answering = {};
   final Map<String, int> _takenRows = {};
   int _takenParts = 0;
@@ -1259,8 +1263,10 @@ class Friends extends ChangeNotifier {
     _historyAsked = true;
     try {
       // By the hub alone, which says which device sent it ([historyAsk]); the direct route can't.
-      final d = await _port.sendMine(Envelope(kind: historyAsk, body: {'n': _myAsking, 'd': me.device}), hubOnly: true, room: 'kept');
+      final asking = Envelope(kind: historyAsk, body: {'n': _myAsking, 'd': me.device});
+      final d = await _port.sendMine(asking, hubOnly: true, room: 'kept');
       if (d.sent) {
+        _historyAsking = asking;
         _app?.set('history_tries', '${tries + 1}');
         _app?.set('history_last', '$now');
         return;
@@ -1268,6 +1274,18 @@ class Friends extends ChangeNotifier {
     } catch (_) {}
     // Nothing took it (no account here yet, the relay not up): asked again as the routes change.
     _historyAsked = false;
+  }
+
+  /// Another device of this account says it is here (OwnRoom.helloKind): this run's asking goes again by the account's
+  /// own room, the same one, where no answer has ended it (@kevin, GMFB-166: "When a user logs into the pwa the
+  /// information does not seem to automatically sync"). Made before this device had heard of any other, it went by its
+  /// relay alone and waited in a mailbox no device on another relay opens; a browser is always on the relay its page
+  /// names, seldom the others', so it had the account's history only once the page was loaded again. Kept in the room
+  /// once, however often a device says it is here (sendToOwn), and answered once a device as ever ([_answerHistory]).
+  void _historyAgain() {
+    final asking = _historyAsking;
+    if (asking == null || !_started || (_app?.flag('history_done', fallback: false) ?? false)) return;
+    unawaited(_port.sendMine(asking, hubOnly: true, room: 'kept', relay: false).then((_) {}, onError: (_) {}));
   }
 
   /// What this device answered each device of the account (by its number on the list): `{n, h, at, got}`, the asking
