@@ -29,6 +29,7 @@ import 'package:flutter/services.dart' show Clipboard, FilteringTextInputFormatt
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -237,6 +238,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// What [a] holds: whether it has been read yet, and what was read (null where it couldn't be).
   ({bool read, BigInt? held}) _held(WalletAsset a) {
+    // Which wallet it is isn't known yet: nothing to ask of.
+    if (!wallet.loaded) return (read: false, held: null);
     final key = '${wallet.addressOn(a.chain) ?? ''}|${a.id}';
     if (_asked.add(key)) {
       unawaited(wallet.balance(a.chain, asset: a.native ? null : a).then((b) {
@@ -253,7 +256,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   /// The address shown first: the wallet's on its first network.
   String? get _firstAddress => wallet.chains.isEmpty ? null : wallet.addressOn(wallet.chains.first);
 
-  bool get _test => wallet.usingOwn && OwnChain.chain == WalletChain.monadTestnet;
+  bool get _test => (wallet.usingOwn || !wallet.loaded) && OwnChain.chain == WalletChain.monadTestnet;
 
   /// Stardust moved in and out of the app as a token: the Uplink wallet's, where the token is and Stardust v2 is not (in
   /// v2 the chain is the only ledger, so it is in the wallet already), and off an iPhone (StardustHere).
@@ -323,7 +326,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   Widget _holding(Tokens t, WalletAsset a, {double? size, bool symbol = true}) {
     final h = _held(a);
     final key = ValueKey('wallet-home-held-${a.id}');
-    if (!h.read) return Text('…', key: key, style: pageText(t, size ?? t.fontSize('2xl'), weight: 'bold', color: t.color('app-ink-3')));
+    if (!h.read) return Boned(key: key, child: _figure(t, '0.2500', symbol ? a.symbol : '', size: size));
     if (h.held == null) return Text('Couldn\'t read'.t, key: key, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-3')));
     return _figure(t, groupedCoins(h.held!, places: a.places), symbol ? a.symbol : '', size: size, key: key);
   }
@@ -450,11 +453,13 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   /// The wallet in use at the sidebar's head: its disc, its name, how it is had, and its address to copy.
   Widget _walletCard(Tokens t) {
-    final ready = wallet.ready;
-    final name = !ready ? 'Not connected'.t : (wallet.usingOwn ? 'Uplink wallet'.t : wallet.walletName);
+    // Which wallet there is isn't known until the kept one is read: its card in bones, as the built-in one's is laid out.
+    final waiting = !wallet.loaded;
+    final ready = wallet.ready || waiting;
+    final name = waiting ? 'Uplink wallet'.t : !ready ? 'Not connected'.t : (wallet.usingOwn ? 'Uplink wallet'.t : wallet.walletName);
     final how = !ready ? null : (wallet.usingOwn ? 'Built in'.t : 'Connected'.t);
-    final first = _firstAddress;
-    return _card(
+    final first = waiting ? '0x0000000000000000000000000000000000000000' : _firstAddress;
+    return bonedWhile(waiting, _card(
       t,
       key: const ValueKey('wallet-home-card'),
       hue: WalletHues.wallet,
@@ -485,7 +490,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
               padding: EdgeInsets.symmetric(horizontal: t.space(2) + 2, vertical: t.space(2)),
               decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(_r(t, 'md'))),
               child: Row(children: [
-                NetworkIcon(wallet.chains.first, size: 16),
+                NetworkIcon(_chains.first, size: 16),
                 SizedBox(width: t.space(2)),
                 Expanded(child: _short(t, first)),
                 AppIcon(Lucide.copy, size: 14, color: t.color('app-ink-3')),
@@ -502,7 +507,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           ]),
         ],
       ]),
-    );
+    ));
   }
 
   Widget _sideRow(Tokens t, WalletPlace p) {
@@ -558,7 +563,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                   _sideRow(t, p),
                 ],
                 SizedBox(height: t.space(5)),
-                _note(t, Lucide.shieldCheck, (wallet.usingOwn ? 'Nothing leaves your wallet until you approve it here.' : 'Uplink never holds your keys or your coins. Every transfer is shown and approved in your wallet.').t, hue: WalletHues.deposit),
+                _note(t, Lucide.shieldCheck, (wallet.usingOwn || !wallet.loaded ? 'Nothing leaves your wallet until you approve it here.' : 'Uplink never holds your keys or your coins. Every transfer is shown and approved in your wallet.').t, hue: WalletHues.deposit),
               ],
             ),
           );
@@ -663,9 +668,10 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   static double _sideWidth(double width) => (width * 0.26).clamp(232.0, 288.0);
 
   List<Widget> _body(Tokens t) {
-    if (!wallet.loaded) return const [];
     if (_place == WalletPlace.settings) return [WalletScreen(pane: true, wallet: widget.wallet, open: widget.open)];
     if (_place == WalletPlace.stardust) return _stardust(t);
+    // The wallet kept here is being read: what it holds, in bones, as the built-in one's is laid out.
+    if (!wallet.loaded) return [Boned(label: 'Loading…'.t, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _overview(t)))];
     if (!wallet.ready) return _notReady(t);
     return switch (_place) {
       WalletPlace.overview => _overview(t),
@@ -697,9 +703,12 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   // ---- The places ----
 
+  /// The networks the wallet has an address on; the built-in one's until which wallet there is has been read.
+  List<WalletChain> get _chains => wallet.loaded ? wallet.chains : const [OwnChain.chain];
+
   /// The coins this wallet has on [c], its own coin first: the built-in wallet's MON (its Stardust token is Stardust's,
   /// on the Stardust place), or the network's own coin and USDC.
-  List<WalletAsset> _coinsOn(WalletChain c) => wallet.usingOwn ? [for (final a in WalletAsset.builtIn) if (a.chain == c && a != WalletAsset.stardust) a] : WalletAsset.on(c);
+  List<WalletAsset> _coinsOn(WalletChain c) => wallet.usingOwn || !wallet.loaded ? [for (final a in WalletAsset.builtIn) if (a.chain == c && a != WalletAsset.stardust) a] : WalletAsset.on(c);
 
   /// Stardust's count, every digit of it: "12,345", where the top bar says "12.3k".
   String get _stardustCount => groupedCoins(BigInt.from(Me.instance.souls), places: 0);
@@ -753,7 +762,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              SizedBox(width: 34, height: 34, child: Center(child: SoulFlame(size: 26, twinkleOn: Me.instance.souls))),
+              SizedBox(width: 34, height: 34, child: BoneWhole.round(child: Center(child: SoulFlame(size: 26, twinkleOn: Me.instance.souls)))),
               SizedBox(width: t.space(2)),
               Expanded(child: Text('Stardust'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold'))),
               AppIcon(Lucide.chevronRight, size: 15, color: t.color('app-ink-3')),
@@ -794,8 +803,8 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         key: const ValueKey('wallet-home-networks'),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _cardHead(t, Lucide.globe, WalletHues.network, 'Networks'.t),
-          for (final (i, c) in wallet.chains.indexed)
-            if (wallet.addressOn(c) case final address?) ...[
+          for (final (i, c) in _chains.indexed)
+            if (wallet.addressOn(c) ?? (wallet.loaded ? null : '0x0000000000000000000000000000000000000000') case final address?) ...[
               if (i > 0) Container(height: t.len('glacier-hairline'), margin: EdgeInsets.symmetric(vertical: t.space(2)), color: t.color('app-rule')),
               Row(key: ValueKey('wallet-home-network-${c.id}'), children: [
                 NetworkIcon(c, size: 32),
@@ -822,7 +831,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           hue: WalletHues.wallet,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             _cardHead(t, WalletIcons.coins, WalletHues.wallet, 'Your coins'.t, end: _test ? _badge(t, Lucide.flaskConical, 'Test network'.t, WalletHues.activity) : null),
-            _grid(t, [for (final c in wallet.chains) for (final a in _coinsOn(c)) _coinTile(t, a), _stardustTile(t)], least: 168, most: 4),
+            _grid(t, [for (final c in _chains) for (final a in _coinsOn(c)) _coinTile(t, a), _stardustTile(t)], least: 168, most: 4),
           ]),
         ),
         _gap,

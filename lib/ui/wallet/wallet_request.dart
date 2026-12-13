@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter, TextCap
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
@@ -128,7 +129,7 @@ class _RequestCoinsScreenState extends State<RequestCoinsScreen> with WidgetsBin
           final side = math.max(t.space(4), (box.maxWidth - 640) / 2);
           return ListView(padding: EdgeInsetsDirectional.fromSTEB(side, t.space(3), side, t.space(8) + MediaQuery.paddingOf(context).bottom), children: [
             if (!wallet.loaded)
-              const SizedBox.shrink()
+              PaneSection(title: 'On ${OwnChain.chain.name}', children: BonedRow.many(2, icon: CoinIcon(WalletAsset.nativeOf(OwnChain.chain), size: 22), label: 8, hint: 24, control: Pick(checked: false, label: '', onPress: () {}), said: 'Loading…'.t))
             else if (!wallet.ready)
               PaneSection(title: 'First, a wallet', description: Text('A request names your address, from your own wallet, for ${widget.name} to send to.'), children: [
                 SettingRow(

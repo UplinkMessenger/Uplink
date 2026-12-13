@@ -13,6 +13,7 @@
 /// Adding a built-in is the registry's switch; adding a listing asks first (lib/ui/market/market_flows.dart).
 library;
 
+import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../split_handle.dart';
 import 'dart:async';
@@ -604,6 +605,15 @@ class _PluginsPageState extends State<PluginsPage> {
       ], wide: wide),
       ?line,
     ];
+
+    // The Marketplace's list is being read, or its plugins checked: their cards are told of by the line above, and no
+    // shelf is called empty before it is known.
+    final market = widget.market;
+    if (found.isEmpty && !searching && shelf != _added && market != null && !marketOnIphone && market.problem == null && (market.catalog == null || market.checking > 0)) {
+      // The app's own plugins' cards stand in for them.
+      if (every.isNotEmpty) parts.add(Boned(label: 'Loading…'.t, child: shelfOf('From developers', every.take(6).toList())));
+      return parts;
+    }
 
     if (found.isEmpty) {
       parts.add(nothing(searching ? 'Nothing called “$query”.' : (shelf == _added ? 'No plugin is added yet.' : 'No plugin here yet.')));

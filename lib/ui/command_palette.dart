@@ -28,6 +28,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/ghost_icons.dart';
@@ -527,7 +528,8 @@ class CommandPaletteState extends State<CommandPalette> {
       // Its keys are Settings' to change (lib/keys.dart), not the kit's own Cmd+K.
       shortcut: false,
       placeholder: 'Search or run a command…'.t,
-      emptyLabel: const Tr('Nothing found'),
+      // The contacts are still being looked through: nothing found isn't known yet.
+      emptyLabel: _query.length >= CommandPalette.messagesFrom && _contactsFor != _query ? BonedText(boneWords(22), label: 'Loading', textAlign: TextAlign.center) : const Tr('Nothing found'),
       commands: [for (final r in byId.values) r.command],
       onQueryChange: _typed,
       onRun: _run,

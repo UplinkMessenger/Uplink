@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -68,7 +69,9 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
     if (_canSync) {
       Sms.instance.ghostPeers([for (final p in widget.people) p.address]).then((known) {
         if (mounted) setState(() => _known = known);
-      }).catchError((_) {});
+      }).catchError((_) {
+        if (mounted) setState(() => _known = false);
+      });
     }
   }
 
@@ -162,9 +165,9 @@ class _BackgroundPickerState extends State<BackgroundPicker> {
                 SizedBox(height: t.space(5)),
                 if (_canSync) ...[
                   PaneSection(
-                    footer: Text(_known == true
+                    footer: bonedWhile(_known == null, Text(_known == true
                         ? 'When you leave this page, what this conversation wears is sent to $_them as a text, and their Uplink wears it too. What they choose comes back the same way.'
-                        : '${widget.people.length > 1 ? 'Not everyone here is' : '${widget.people.first.label} isn\'t'} known to have Uplink yet. It is known once a key or a background has come from them. To anyone without the app, the background arrives as a text of letters.'),
+                        : '${widget.people.length > 1 ? 'Not everyone here is' : '${widget.people.first.label} isn\'t'} known to have Uplink yet. It is known once a key or a background has come from them. To anyone without the app, the background arrives as a text of letters.')),
                     children: [
                       SettingRow(
                         icon: const AppIcon(Lucide.refreshCw, size: 18),

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaDeviceInfo;
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -37,6 +38,12 @@ class VoicePane extends StatefulWidget {
 class _VoicePaneState extends State<VoicePane> {
   List<MediaDeviceInfo> _inputs = const [], _outputs = const [], _cameras = const [];
 
+  /// The kinds of device listed so far. A chosen one is named once its kind is: before, it was said not to be connected.
+  final _listed = <String>{};
+
+  Widget _named(String kind, List<MediaDeviceInfo> list, String id, String name) =>
+      id.isEmpty || _listed.contains(kind) ? Text(_name(list, id, name)) : BonedText(name.isEmpty ? boneWords(16) : name, label: null);
+
   @override
   void initState() {
     super.initState();
@@ -45,15 +52,28 @@ class _VoicePaneState extends State<VoicePane> {
 
   /// Asks which noise suppression this device runs, then lists its microphones and speakers for the pickers.
   Future<void> _devices() async {
-    await VoiceFx.modes();
-    _asked = true;
-    final inputs = await RtcMedia.devices('audioinput'), outputs = await RtcMedia.devices('audiooutput'), cameras = await RtcMedia.devices('videoinput');
-    if (!mounted) return;
-    setState(() {
-      _inputs = inputs;
-      _outputs = outputs;
-      _cameras = cameras;
-    });
+    // All at once, each shown as it answers.
+    Future<void> list(String kind, void Function(List<MediaDeviceInfo>) keep) async {
+      var found = const <MediaDeviceInfo>[];
+      try {
+        found = await RtcMedia.devices(kind);
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          keep(found);
+          _listed.add(kind);
+        });
+      }
+    }
+
+    await Future.wait([
+      VoiceFx.modes().then((_) {
+        if (mounted) setState(() => _asked = true);
+      }),
+      list('audioinput', (l) => _inputs = l),
+      list('audiooutput', (l) => _outputs = l),
+      list('videoinput', (l) => _cameras = l),
+    ]);
   }
 
   /// The chosen device's name for its row: an empty [id] is the system's own; one found again by [name] (its id
@@ -129,14 +149,14 @@ class _VoicePaneState extends State<VoicePane> {
         title: 'Devices',
         description: const Tr('Used in a call at once. The system\'s own follows whatever the device uses.'),
         children: [
-          SettingRow(icon: icon(Lucide.mic), label: 'Microphone', value: Text(_name(_inputs, v.input, v.inputName)), onPress: () => _pick('Microphone', _inputs, v.input, _useInput)),
+          SettingRow(icon: icon(Lucide.mic), label: 'Microphone', value: _named('audioinput', _inputs, v.input, v.inputName), onPress: () => _pick('Microphone', _inputs, v.input, _useInput)),
           // A browser that can't send a page's sound to a speaker of its choosing (Safari) plays through the computer's.
           if (CallSound.canChooseOutput)
-            SettingRow(icon: icon(LucideMore.headphones), label: 'Speaker or headset', value: Text(_name(_outputs, v.output, v.outputName)), onPress: () => _pick('Speaker or headset', _outputs, v.output, _useOutput)),
+            SettingRow(icon: icon(LucideMore.headphones), label: 'Speaker or headset', value: _named('audiooutput', _outputs, v.output, v.outputName), onPress: () => _pick('Speaker or headset', _outputs, v.output, _useOutput)),
           // The camera, beside them (GMFB-68, Matt: "There is no way to switch or select a video device in the app or
           // actively during a call"). A phone's two are changed between in the call (Flip camera).
           if (RtcMedia.choosesCamera)
-            SettingRow(icon: icon(Lucide.video), label: 'Camera', value: Text(_name(_cameras, v.camera, v.cameraName)), onPress: () => _pick('Camera', _cameras, v.camera, Voice.instance.useCamera, icon: Lucide.video)),
+            SettingRow(icon: icon(Lucide.video), label: 'Camera', value: _named('videoinput', _cameras, v.camera, v.cameraName), onPress: () => _pick('Camera', _cameras, v.camera, Voice.instance.useCamera, icon: Lucide.video)),
         ],
       ),
       if (Sms.browser) ...[gap, SettingsCallout(child: const Text(callsInBrowser))],

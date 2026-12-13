@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../account/handover.dart' show HandoverCode;
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
@@ -132,8 +133,9 @@ List<Widget> computersPane(BuildContext context, SettingsModel m) {
   return [
     PaneSection(
       title: 'Paired computers',
-      footer: m.computers.isEmpty ? const Tr('None yet. Uplink on a computer shows this phone\'s conversations and sends texts through it. The phone stays the only thing that texts.') : null,
+      footer: m.computers.isEmpty && !m.waiting('computers') ? const Tr('None yet. Uplink on a computer shows this phone\'s conversations and sends texts through it. The phone stays the only thing that texts.') : null,
       children: [
+        if (m.waiting('computers')) ...BonedRow.many(2, icon: icon(Lucide.laptop), label: 16, hint: 34, press: true),
         for (final c in m.computers)
           SettingRow(
             icon: icon(Lucide.laptop),
@@ -185,12 +187,12 @@ List<Widget> computersPane(BuildContext context, SettingsModel m) {
               label: 'This phone\'s address',
               hint: Text('${m.phoneAddresses.join(', ')}. Only needed where a network keeps the computer from finding the phone: it is typed in the computer\'s Settings.'),
             ),
-          SettingRow(
+          bonedWhile(m.waiting('unrestricted'), SettingRow(
             icon: icon(Lucide.hourglass),
             label: 'Battery use',
             hint: Text(m.unrestricted ? 'Unrestricted: the computer can reach the phone in deep sleep too.' : 'Optimised. Set it to Unrestricted on Android\'s page for the app to be reachable in deep sleep too.'),
             onPress: () => Sms.instance.openAppInfo(),
-          ),
+          )),
         ],
       ),
   ];

@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../wallet/chains.dart';
+import '../boned.dart' show BoneWhole;
 
 /// A coin's or a network's colour.
 abstract final class CoinColors {
@@ -31,7 +32,7 @@ class CoinIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final coin = SizedBox.square(dimension: size, child: CustomPaint(painter: _CoinPainter(asset.native ? _Mark.monad : _Mark.usdc, CoinColors.of(asset))));
+    final coin = BoneWhole.round(child: SizedBox.square(dimension: size, child: CustomPaint(painter: _CoinPainter(asset.native ? _Mark.monad : _Mark.usdc, CoinColors.of(asset)))));
     if (asset.native || !badge) return Semantics(label: asset.label, child: coin);
     final small = size * 0.46;
     return Semantics(
@@ -64,7 +65,7 @@ class NetworkIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
         label: chain.name,
-        child: SizedBox.square(dimension: size, child: CustomPaint(painter: _CoinPainter(_Mark.monad, CoinColors.ofChain(chain)))),
+        child: BoneWhole.round(child: SizedBox.square(dimension: size, child: CustomPaint(painter: _CoinPainter(_Mark.monad, CoinColors.ofChain(chain))))),
       );
 }
 

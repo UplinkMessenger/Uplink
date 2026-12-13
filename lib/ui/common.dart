@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart' show GestureBinding, PointerDeviceKind, k
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -910,7 +911,7 @@ class _Face extends StatelessWidget {
           return clip(Image.file(File(photo), width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size), errorBuilder: (_, _, _) => fallback));
         }
         if (photo.startsWith('https://')) {
-          return clip(Image.network(photo, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size), errorBuilder: (_, _, _) => fallback));
+          return clip(Image.network(photo, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, loadingBuilder: (_, child, progress) => progress == null ? child : Boned(child: fallback), cacheWidth: faceDecodeWidth(context, size), errorBuilder: (_, _, _) => fallback));
         }
         // A friend's own picture, from their profile (UsernameChats.photos): as they have it now.
         if (photo.startsWith(UsernameChats.photoPrefix)) {
@@ -923,7 +924,8 @@ class _Face extends StatelessWidget {
           future: Sms.instance.photo(person.photo!),
           builder: (context, snap) {
             final bytes = snap.data;
-            if (bytes == null) return fallback;
+            // Their picture is being read: the face's circle in bones, and their letters only where there is none.
+            if (bytes == null) return snap.connectionState == ConnectionState.done ? fallback : Boned(child: fallback);
             return clip(Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size)));
           },
         );

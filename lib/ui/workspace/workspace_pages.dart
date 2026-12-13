@@ -12,6 +12,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../analytics/analytics.dart' show UsagePage;
@@ -205,6 +206,45 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
     unawaited(_list());
   }
 
+  Widget _row(WorkspaceChannel c) {
+    final t = context.tokens;
+    final about = c.topic.isNotEmpty ? c.topic : c.purpose;
+    return GlacierPressable(
+      key: ValueKey('channels-row-${c.chatId}'),
+      onPressed: () => openWorkspaceChat(context, widget.network, c.chatId, title: '#${c.name}'),
+      semanticLabel: '#${c.name}, ${c.members} members${c.member ? ', joined' : ''}',
+      builder: (context, state) => Container(
+        color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
+        padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
+        child: Row(children: [
+          AppIcon(c.private ? Lucide.lock : (c.archived ? Lucide.archive : Lucide.hash), size: 18, color: workspaceInk(t, widget.network.id)),
+          SizedBox(width: t.space(3)),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
+              Text(
+                [if (c.member) 'Joined'.t, if (c.archived) 'Archived'.t, '${c.members} ${c.members == 1 ? 'member' : 'members'}', if (about.isNotEmpty) about].join(' · '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
+              ),
+            ]),
+          ),
+          if (!c.member && !c.archived) ...[
+            SizedBox(width: t.space(2)),
+            WorkspaceButton(
+              key: ValueKey('channels-join-${c.chatId}'),
+              small: true,
+              
+              onPressed: _joining.contains(c.chatId) ? null : () => _joinRow(c),
+              child: Text(_joining.contains(c.chatId) ? 'Joining…'.t : 'Join'.t),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -230,50 +270,13 @@ class _WorkspaceChannelsPageState extends State<WorkspaceChannelsPage> {
       body: _error != null && all == null
           ? _Said(_error!, danger: true)
           : all == null
-              ? const Center(child: GhostSpinner())
+              ? BonedList(label: 'Loading', count: 14, fill: true, row: (context, i) => _row(WorkspaceChannel(chatId: 'bone-$i', name: boneWords(12, i), purpose: boneWords(26, i + 3), members: 10 + i, member: i % 3 != 2)))
               : shown.isEmpty
                   ? _Said(q.isEmpty ? 'No channels'.t : 'No channel has "$q" in it')
                   : ListView.builder(
                       padding: EdgeInsets.only(bottom: t.space(6) + MediaQuery.paddingOf(context).bottom),
                       itemCount: shown.length,
-                      itemBuilder: (context, i) {
-                        final c = shown[i];
-                        final about = c.topic.isNotEmpty ? c.topic : c.purpose;
-                        return GlacierPressable(
-                          key: ValueKey('channels-row-${c.chatId}'),
-                          onPressed: () => openWorkspaceChat(context, widget.network, c.chatId, title: '#${c.name}'),
-                          semanticLabel: '#${c.name}, ${c.members} members${c.member ? ', joined' : ''}',
-                          builder: (context, state) => Container(
-                            color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
-                            padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
-                            child: Row(children: [
-                              AppIcon(c.private ? Lucide.lock : (c.archived ? Lucide.archive : Lucide.hash), size: 18, color: workspaceInk(t, widget.network.id)),
-                              SizedBox(width: t.space(3)),
-                              Expanded(
-                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                                  Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink'))),
-                                  Text(
-                                    [if (c.member) 'Joined'.t, if (c.archived) 'Archived'.t, '${c.members} ${c.members == 1 ? 'member' : 'members'}', if (about.isNotEmpty) about].join(' · '),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
-                                  ),
-                                ]),
-                              ),
-                              if (!c.member && !c.archived) ...[
-                                SizedBox(width: t.space(2)),
-                                WorkspaceButton(
-                                  key: ValueKey('channels-join-${c.chatId}'),
-                                  small: true,
-                                  
-                                  onPressed: _joining.contains(c.chatId) ? null : () => _joinRow(c),
-                                  child: Text(_joining.contains(c.chatId) ? 'Joining…'.t : 'Join'.t),
-                                ),
-                              ],
-                            ]),
-                          ),
-                        );
-                      },
+                      itemBuilder: (context, i) => _row(shown[i]),
                     ),
     );
   }
@@ -380,7 +383,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
         body: _error != null && _people == null
             ? _Said(_error!, danger: true)
             : _people == null
-                ? const Center(child: GhostSpinner())
+                ? BonedList(label: 'Loading', count: 16, fill: true, row: (context, i) => WorkspacePersonRow(member: WorkspaceMember(id: 'bone-$i', name: boneWords(13, i), handle: boneWords(9, i), title: boneWords(10, i + 2)), onPress: () {}))
                 : people.isEmpty
                     ? _Said('Nobody found'.t)
                     : ListView.builder(
@@ -657,6 +660,18 @@ class _FoundRow extends StatelessWidget {
   }
 }
 
+/// Messages being looked for, or a channel's pins being read: [_FoundRow]s in bones.
+Widget _foundBones(InboxNetwork network) => BonedList(
+      label: 'Loading',
+      count: 10,
+      fill: true,
+      row: (context, i) => _FoundRow(
+        network: network,
+        chatId: '',
+        message: InboxMessage(id: 'bone-$i', mine: false, sender: boneWords(11, i), text: boneWords(90, i + 2), date: DateTime.now().subtract(Duration(days: i + 1))),
+      ),
+    );
+
 /// "14:05" today, "3 Dec" this year, "3 Dec 2025" before.
 String shortWhen(DateTime d) {
   final now = DateTime.now();
@@ -725,7 +740,7 @@ class _WorkspaceSearchPageState extends State<WorkspaceSearchPage> {
       title: 'Search'.t,
       field: GlacierInput(key: const ValueKey('workspace-search-field'), controller: _query, placeholder: 'Search messages'.t, ariaLabel: 'Search messages', size: GlacierFieldSize.md, onSubmitted: (_) => _search()),
       body: _busy && found == null
-          ? const Center(child: GhostSpinner())
+          ? _foundBones(widget.network)
           : _error != null
               ? _Said(_error!, danger: true)
               : found == null
@@ -796,7 +811,7 @@ class _WorkspacePinsPageState extends State<WorkspacePinsPage> {
       body: _error != null && pins == null
           ? _Said(_error!, danger: true)
           : pins == null
-              ? const Center(child: GhostSpinner())
+              ? _foundBones(widget.network)
               : pins.isEmpty
                   ? _Said('Nothing is pinned here. Pin a message from its menu.'.t)
                   : ListView.builder(
@@ -843,27 +858,14 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _grid(List<WorkspaceEmoji> of) {
     final t = context.tokens;
-    final q = _query.text.trim().toLowerCase().replaceAll(':', '');
-    final shown = [for (final e in _all ?? const <WorkspaceEmoji>[]) if (q.isEmpty || e.name.contains(q)) e];
-    return _Page(
-      title: 'Custom emoji'.t,
-      subtitle: _all == null ? null : '${_all!.length}',
-      field: GlacierInput(key: const ValueKey('emoji-search'), controller: _query, placeholder: 'Find an emoji'.t, ariaLabel: 'Find an emoji', size: GlacierFieldSize.md),
-      body: _error != null && _all == null
-          ? _Said(_error!, danger: true)
-          : _all == null
-              ? const Center(child: GhostSpinner())
-              : shown.isEmpty
-                  ? _Said('No custom emoji'.t)
-                  : GridView.builder(
+    return GridView.builder(
                       padding: EdgeInsets.all(t.space(3)),
                       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 96, mainAxisExtent: 88),
-                      itemCount: shown.length,
+                      itemCount: of.length,
                       itemBuilder: (context, i) {
-                        final e = shown[i];
+                        final e = of[i];
                         return GlacierPressable(
                           key: ValueKey('emoji-${e.name}'),
                           onPressed: () => copyText(context, ':${e.name}:', ':${e.name}: copied'),
@@ -884,7 +886,24 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
                           ),
                         );
                       },
-                    ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.text.trim().toLowerCase().replaceAll(':', '');
+    final shown = [for (final e in _all ?? const <WorkspaceEmoji>[]) if (q.isEmpty || e.name.contains(q)) e];
+    return _Page(
+      title: 'Custom emoji'.t,
+      subtitle: _all == null ? null : '${_all!.length}',
+      field: GlacierInput(key: const ValueKey('emoji-search'), controller: _query, placeholder: 'Find an emoji'.t, ariaLabel: 'Find an emoji', size: GlacierFieldSize.md),
+      body: _error != null && _all == null
+          ? _Said(_error!, danger: true)
+          : _all == null
+              ? Boned(label: 'Loading', child: _grid([for (var i = 0; i < 60; i++) (name: boneWords(8, i), url: '', alias: '')]))
+              : shown.isEmpty
+                  ? _Said('No custom emoji'.t)
+                  : _grid(shown),
     );
   }
 }

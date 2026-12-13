@@ -15,6 +15,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -220,7 +221,7 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
   );
 
   Widget _coinRow(Tokens t, WalletAsset a) {
-    _read(a);
+    if (wallet.loaded) _read(a);
     final held = _holds[a.id];
     final amount = !_holds.containsKey(a.id) ? '…' : (held == null ? 'Couldn\'t read' : coinsAbout(held, places: a.places, most: a.places < 4 ? a.places : 4));
     return Padding(
@@ -242,11 +243,14 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
-                amount,
-                key: ValueKey('wallet-panel-held-${a.id}'),
-                style: pageText(t, t.fontSize('md'), weight: 'semibold'),
-              ),
+              if (!_holds.containsKey(a.id))
+                BonedText('0.2500', key: ValueKey('wallet-panel-held-${a.id}'), label: null, style: pageText(t, t.fontSize('md'), weight: 'semibold'))
+              else
+                Text(
+                  amount,
+                  key: ValueKey('wallet-panel-held-${a.id}'),
+                  style: pageText(t, t.fontSize('md'), weight: 'semibold'),
+                ),
               Text(a.symbol, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
             ],
           ),
@@ -568,17 +572,17 @@ class _WalletPanelScreenState extends State<WalletPanelScreen> with WidgetsBindi
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  DrawerHead(
+                  bonedWhile(!wallet.loaded, DrawerHead(
                     title: 'Wallet'.t,
-                    subtitle: !ready ? 'Not connected'.t : '$name${first == null ? '' : ' · ${shortAddress(first)}'}',
+                    subtitle: !wallet.loaded ? 'Uplink wallet · 0x0000…0000' : !ready ? 'Not connected'.t : '$name${first == null ? '' : ' · ${shortAddress(first)}'}',
                     face: _face(t),
                     closeKey: const ValueKey('wallet-panel-close'),
-                  ),
+                  )),
                   Flexible(
                     child: ListView(
                       shrinkWrap: true,
                       padding: EdgeInsets.fromLTRB(t.space(3), t.space(3), t.space(3), t.space(4)),
-                      children: [if (!wallet.loaded) const SizedBox.shrink() else if (!ready) ..._notConnected(t) else ..._connected(t, (name: name))],
+                      children: [if (!wallet.loaded) Boned(label: 'Loading…'.t, child: _card(t, [for (final a in WalletAsset.builtIn) _coinRow(t, a)])) else if (!ready) ..._notConnected(t) else ..._connected(t, (name: name))],
                     ),
                   ),
                 ],

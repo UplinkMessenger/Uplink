@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -60,10 +62,10 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
 
   /// Asks the phone how texts arrive now and what has been allowed; done at the start and at every return to the app.
   Future<void> _look() async {
-    try {
-      final a = await Sms.instance.arriving();
+    // How texts arrive is told on its own: the rest doesn't wait for it.
+    unawaited(Sms.instance.arriving().then((a) {
       if (mounted) setState(() => _arriving = a);
-    } catch (_) {}
+    }, onError: (Object _) {}));
     try {
       final s = await Sms.instance.status();
       if (!mounted) return;

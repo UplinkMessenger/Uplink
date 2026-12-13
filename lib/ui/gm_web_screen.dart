@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -36,6 +37,9 @@ class GmWebScreen extends StatefulWidget {
 
 class _GmWebScreenState extends State<GmWebScreen> {
   Map<String, Object?> _s = const {};
+
+  /// The helper has been asked how it stands, and answered or couldn't: nothing is said of it before.
+  bool _read = false;
   Timer? _poll;
 
   // The pairing room, while pairing: its secret (in the link), name, token and key.
@@ -68,7 +72,10 @@ class _GmWebScreenState extends State<GmWebScreen> {
     try {
       final s = await Sms.instance.gmWebState();
       if (!mounted) return;
-      setState(() => _s = s);
+      setState(() {
+        _s = s;
+        _read = true;
+      });
       final qr = s['qr'] as String?;
       if (qr != null && qr != _sentQr) _say({'t': 'qr', 'url': qr});
       if (_paired && _room != null) {
@@ -139,7 +146,12 @@ class _GmWebScreenState extends State<GmWebScreen> {
     final s = _s;
     final problem = s['problem'] as String?;
     final children = <Widget>[];
-    if (s['available'] != true) {
+    if (!_read) {
+      children.add(Boned(
+        label: 'Loading…',
+        child: PaneSection(title: 'Connected to Google Messages', footer: Text(boneWords(150)), children: BonedRow.many(2, icon: icon(Lucide.circleCheck), label: 10, hint: 44)),
+      ));
+    } else if (s['available'] != true) {
       children.add(SettingsCallout(child: const Tr('This copy of Uplink has no Google Messages helper. Update Uplink to get it.')));
     } else if (_paired) {
       final inactive = s['inactive'] == true;

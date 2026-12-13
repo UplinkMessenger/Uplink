@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -211,7 +212,7 @@ class _ResourcePackHubScreenState extends State<ResourcePackHubScreen> {
                 SettingRow(icon: AppIcon(Lucide.wifiOff, size: 18), label: 'Not fetched', hint: Text(_problem!), value: Text('Try again'.t), onPress: _load),
               ])
             else if (_list == null)
-              PaneSection(children: [SettingRow(icon: AppIcon(Lucide.loaderCircle, size: 18), label: 'Fetching the list', hint: const Tr('From the packs\' hub'))])
+              PaneSection(title: 'Packs', children: BonedRow.many(8, icon: const AppIcon(Lucide.image, size: 18), label: 18, hint: 16, value: 3, press: true, said: 'Fetching the list'))
             else
               PaneSection(
                 title: 'Packs',

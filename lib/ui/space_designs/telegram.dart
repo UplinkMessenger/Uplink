@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../analytics/analytics.dart' show UsageName;
 import '../../app_state.dart';
 import '../split_handle.dart';
@@ -19,7 +20,6 @@ import '../connecting_banner.dart';
 import '../headset_line.dart';
 import '../hangout_screen.dart' show roleInk;
 import '../ripple_avatar.dart';
-import '../skeleton.dart';
 import '../tile_grid.dart';
 import '../voice_screen.dart' show TileTool, TileTools, ownVideoTools;
 import 'space_design.dart';
@@ -521,16 +521,13 @@ class _People extends StatelessWidget {
             ],
             // Those in the call who are not here yet, while it is being come into: in bones (SpaceCall.coming).
             if (call.coming > 0)
-              Skeleton(
+              Boned(
                 key: const ValueKey('tg-coming'),
                 label: call.coming == 1 ? '1 person in the call' : '${call.coming} people in the call',
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   for (var i = 0; i < call.coming; i++) ...[
                     Container(height: 1, margin: const EdgeInsetsDirectional.only(start: _textStart), color: t.color('app-rule')),
-                    Padding(
-                      padding: EdgeInsetsDirectional.fromSTEB(_rowLeft, rowPad - t.space(2), 14, rowPad - t.space(2)),
-                      child: SkeletonPeople.row(t, i, face: _faceSize, second: false),
-                    ),
+                    _PersonRow(call: call, person: SpacePerson(id: 'bone-$i', name: boneWords(10, i)), role: null, pad: rowPad),
                   ],
                 ]),
               ),

@@ -52,6 +52,7 @@ import '../files/file_platform.dart';
 import '../files/files_store.dart';
 import 'space_chat_files.dart';
 import 'text_attachment.dart';
+import 'boned.dart';
 import 'common.dart';
 import 'snooze_ui.dart';
 import '../snooze.dart';
@@ -1569,7 +1570,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (!background.isNone) Positioned.fill(child: ChatBackgroundLayer(background: background)),
         // Dial-Up writes the conversation as a chat room's transcript (lib/ui/message_line.dart); every other look draws
         // its bubbles, untouched.
-        Positioned.fill(child: _messages == null ? SkeletonChat(label: 'Loading messages…', faces: _group) : (isDialup(context) ? _lines(t, background, title) : _list(t, background))),
+        Positioned.fill(child: _messages == null ? SkeletonChat(label: 'Loading messages…', group: _group, row: _bone) : (isDialup(context) ? _lines(t, background, title) : _list(t, background))),
         Positioned.fill(child: EffectLayer(key: _effects, style: pageText(t, 26, color: t.color('app-ink')))),
         // At the top: the group's call while others are in it (who, and Join), and messages back from a snooze, pinned
         // until shown (GMFB-36).
@@ -1616,6 +1617,23 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     )));
   }
 
+  /// A message still being read: this conversation's own bubble with stand-in words, drawn in bones (lib/ui/boned.dart).
+  Widget _bone(BuildContext context, StandIn m) {
+    final from = Person(address: '', name: m.name);
+    return _Bubble(
+      message: Message(id: -1 - m.i, kind: 'sms', address: '', body: m.text, date: m.at, outgoing: m.mine, state: 'sent'),
+      sender: _group && !m.mine && m.first ? m.name : null,
+      senderPerson: _group && !m.mine ? from : null,
+      showFace: _group && !m.mine && m.last,
+      group: _group,
+      top: m.first,
+      bottom: m.last,
+      status: m.last ? messageWhen(m.at) : null,
+      onLongPress: (_) {},
+      thread: widget.thread,
+    );
+  }
+
   Widget _list(Tokens t, ChatBackground background) {
     final msgs = _folded.messages;
     final busy = background.busy;
@@ -1633,7 +1651,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         ),
       // Older ones are read as the reader nears the oldest held: said at the top while they come.
       if (_older)
-        SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, faces: _group),
+        SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group, row: _bone),
     ];
     // Each message's place by its key, so a row keeps what it holds (a bubble leaving, words shown) when a newer
     // message moves it down the list.
@@ -1916,6 +1934,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (m.state == 'downloading' || m.state == 'pending_download')
           _Undelivered(
             downloading: m.state == 'downloading',
+            maxWidth: mediaWidth,
             ground: c.chrome,
             ink: c.onChrome,
             onRetry: m.state == 'pending_download' && Sms.can('retryDownload')
@@ -1965,7 +1984,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
     }
     if (_older) {
-      items.add(SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, faces: _group));
+      items.add(SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group, row: _bone));
     } else {
       // The top of the conversation, where the era's room said who you had walked in on.
       if (_e2e.on) items.add(const HostLine('Messages here are sealed end to end.'));
@@ -2143,9 +2162,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                                     width: 72,
                                     height: 72,
                                     color: t.color('app-paper-2'),
-                                    padding: const EdgeInsets.all(6),
+                                    padding: EdgeInsets.all(_comingPicture(a, s) ? 0 : 6),
                                     alignment: AlignmentDirectional.bottomStart,
-                                    child: a.startsWith('content:') || FileKind.mimeOf(a).startsWith('image/')
+                                    child: _comingPicture(a, s)
+                                        ? const SkeletonPicture()
+                                        : a.startsWith('content:') || FileKind.mimeOf(a).startsWith('image/')
                                         ? null
                                         : Text(a.split(PlatformInfo.pathSeparator).last.split('/').last, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
                                   )
@@ -2651,7 +2672,7 @@ class _Bubble extends StatelessWidget {
           TextAttachmentPill(attachment: a, ground: ground, ink: ink),
       // A picture message the carrier announced that is not here: coming down now, or it could not be, with a way to
       // ask for it again (Matt, 2026-11-13: "show the failed image with a retry if needed").
-      if (m.state == 'downloading' || m.state == 'pending_download') _Undelivered(downloading: m.state == 'downloading', ground: ground, ink: ink, onRetry: onRetryDownload),
+      if (m.state == 'downloading' || m.state == 'pending_download') _Undelivered(downloading: m.state == 'downloading', maxWidth: math.max(maxWidth, math.min(MediaQuery.sizeOf(context).width * 0.8, t.lenOf('26rem'))), ground: ground, ink: ink, onRetry: onRetryDownload),
       // The words as they came, dimmed, in a card over a translated bubble (Matt, 2026-11-17: "show the original text
       // dimmed in a card with the translated text for the actual message bubble").
       if (reply != null)
@@ -2668,7 +2689,7 @@ class _Bubble extends StatelessWidget {
           child: Text(body.trim(), style: pageText(t, t.lenOf(emojis == 1 ? '5rem' : '4rem') * size, color: t.color('app-ink'), height: 1.2)),
         )
       else if (body.isNotEmpty)
-        Container(
+        BoneWhole(child: Container(
           constraints: BoxConstraints(maxWidth: maxWidth),
           padding: desk ? EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2) - 2) : EdgeInsets.symmetric(horizontal: t.space(3) + 2, vertical: t.space(2)),
           // A bubble the page would swallow (white on the light page) wears a line round it.
@@ -2690,7 +2711,7 @@ class _Bubble extends StatelessWidget {
                   mentionStyle: mentionStyle(t, on: ink),
                   onMention: (m) => showProfile(context, subjectOfMention(m.id)),
                 ),
-        ),
+        )),
     ];
     // A message with nothing in it to draw (a picture message whose picture this phone was never told of) is still a
     // message: a pill says what it was, where only its "Delivered" stood (Matt, 2026-11-19).
@@ -2821,10 +2842,16 @@ class _Bubble extends StatelessWidget {
   }
 }
 
+/// Whether [a], attached and not sent, is a picture still being read.
+bool _comingPicture(String a, AsyncSnapshot<Uint8List?> s) => s.connectionState != ConnectionState.done && (a.startsWith('content:') || FileKind.mimeOf(a).startsWith('image/'));
+
 /// Where a picture would be, for one that is not here: being brought down, or it could not be.
 class _Undelivered extends StatelessWidget {
-  const _Undelivered({required this.downloading, required this.ground, required this.ink, this.onRetry});
+  const _Undelivered({required this.downloading, required this.maxWidth, required this.ground, required this.ink, this.onRetry});
   final bool downloading;
+
+  /// The widest a picture here is drawn: one coming down stands in the room it will have ([_Picture._room]).
+  final double maxWidth;
   final Color ground;
   final Color ink;
   final VoidCallback? onRetry;
@@ -2832,22 +2859,30 @@ class _Undelivered extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    if (downloading) {
+      return SizedBox(
+        key: const ValueKey('picture-downloading'),
+        width: maxWidth * 0.7,
+        height: maxWidth * 0.7,
+        child: SkeletonPicture(radius: lookCorner(t, '1.1rem', most: 1)),
+      );
+    }
     return Container(
       width: t.lenOf('14rem'),
       padding: EdgeInsets.all(t.space(3)),
       decoration: BoxDecoration(color: ground, borderRadius: BorderRadius.circular(lookCorner(t, '1.1rem', most: 1))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
-          if (downloading) const GhostSpinner(size: 18) else AppIcon(LucideMore.imageOff, size: 20, color: ink),
+          AppIcon(LucideMore.imageOff, size: 20, color: ink),
           SizedBox(width: t.space(2)),
           Expanded(
             child: Text(
-              downloading ? 'Downloading picture…' : 'This picture couldn\'t be downloaded',
+              'This picture couldn\'t be downloaded',
               style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink, height: 1.3),
             ),
           ),
         ]),
-        if (!downloading) ...[
+        ...[
           SizedBox(height: t.space(1)),
           Text('Check mobile data is on: pictures come over it even on Wi-Fi.', style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7), height: 1.35)),
           if (onRetry != null) ...[
@@ -2964,12 +2999,19 @@ class _Picture extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    Widget waiting() => Container(key: const ValueKey('picture-waiting'), width: _room.width, height: _room.height, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: radius));
+    Widget waiting() => SizedBox(
+          key: const ValueKey('picture-waiting'),
+          width: _room.width,
+          height: _room.height,
+          child: ClipRRect(borderRadius: radius, child: const SkeletonPicture()),
+        );
+    // One that could not be read keeps its place, with nothing moving over it.
+    Widget gone() => Container(key: const ValueKey('picture-gone'), width: _room.width, height: _room.height, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: radius));
     return FutureBuilder<Uint8List?>(
       future: Sms.instance.part(id),
       builder: (context, snap) {
         final bytes = snap.data;
-        if (bytes == null) return waiting();
+        if (bytes == null) return snap.connectionState == ConnectionState.done ? gone() : waiting();
         return GestureDetector(
           onTap: onTap ?? () => unawaited(showPictureOverlay(context, bytes: bytes, title: title, name: name)),
           child: ClipRRect(
@@ -3044,7 +3086,9 @@ class _Sticker extends StatelessWidget {
         return SizedBox(
           width: side,
           height: side,
-          child: bytes == null ? null : Image.memory(bytes, fit: BoxFit.contain, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, filterQuality: FilterQuality.medium),
+          child: bytes == null
+              ? (snap.connectionState == ConnectionState.done ? null : SkeletonPicture(radius: context.tokens.radius('lg')))
+              : Image.memory(bytes, fit: BoxFit.contain, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, filterQuality: FilterQuality.medium),
         );
       },
     );

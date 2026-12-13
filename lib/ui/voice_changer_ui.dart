@@ -2,6 +2,7 @@ import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
@@ -301,7 +302,8 @@ class VoiceChangerVoicesScreen extends StatelessWidget {
                 title: 'Your ElevenLabs voices',
                 description: const Tr('ElevenLabs\' own and any you made or saved there. Your voice messages keep how you said them, in the voice you choose.'),
                 children: [
-                  if (c.voices.isEmpty) const SettingRowBox(child: Tr('No voices yet. Add your key, or read them again.')),
+                  if (c.voices.isEmpty && c.busy) ...BonedRow.many(5, icon: _icon(Lucide.audioLines), label: 10, hint: 30, control: IconTap(icon: Lucide.play, label: '', onPressed: () {}), press: true)
+                  else if (c.voices.isEmpty) const SettingRowBox(child: Tr('No voices yet. Add your key, or read them again.')),
                   for (final v in c.voices)
                     SettingRow(
                       key: ValueKey('changer-voice-${v.id}'),

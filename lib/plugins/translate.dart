@@ -18,6 +18,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../ui/boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -426,11 +427,14 @@ class _OnThePhoneState extends State<_OnThePhone> {
       future: _languages,
       builder: (context, snap) {
         final here = [for (final l in snap.data ?? const <DeviceLanguage>[]) if (l.downloaded || l.fetching) l];
+        if (snap.connectionState != ConnectionState.done && !snap.hasData) {
+          return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: BonedRow.many(2, icon: const AppIcon(Lucide.download, size: 18), label: 8, hint: 26, said: 'Looking…'));
+        }
         if (here.isEmpty) {
-          return SettingRow(
-            icon: const AppIcon(Lucide.download, size: 18),
+          return const SettingRow(
+            icon: AppIcon(Lucide.download, size: 18),
             label: 'Languages on this phone',
-            hint: Text(snap.connectionState == ConnectionState.done ? 'None yet. A language is fetched the first time a text needs it.' : 'Looking…'),
+            hint: Text('None yet. A language is fetched the first time a text needs it.'),
           );
         }
         final rule = BorderSide(color: t.color('app-rule'), width: t.len('glacier-hairline'));

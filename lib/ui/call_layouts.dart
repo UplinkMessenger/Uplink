@@ -25,6 +25,7 @@ import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart' show UsageName;
 import '../app_state.dart';
 import '../art/app_icon.dart';
@@ -742,7 +743,7 @@ class _CallPeopleState extends State<CallPeople> {
       child: _rows([
         for (final p in people) _PersonTile(key: ValueKey('call-tile-${p.id}'), call: call, person: p, whole: widget.whole),
         // Those the relay server says are in the call and are not here yet, in bones (SpaceCall.coming).
-        for (var i = people.length; i < fit.shown; i++) _ComingTile(key: ValueKey('call-coming-$i')),
+        for (var i = people.length; i < fit.shown; i++) _ComingTile(call: call, key: ValueKey('call-coming-$i')),
         if (fit.more > 0) _more(fit.more),
       ], fit.cols, tile, gap, gap),
     );
@@ -786,7 +787,7 @@ class _CallPeopleState extends State<CallPeople> {
     }
     final tiles = <Widget>[
       for (final id in _strip) _PersonTile(key: ValueKey('call-tile-$id'), call: call, person: by[id]!, whole: widget.whole),
-      for (var i = 0; i < call.coming; i++) _ComingTile(key: ValueKey('call-coming-$i')),
+      for (var i = 0; i < call.coming; i++) _ComingTile(call: call, key: ValueKey('call-coming-$i')),
     ];
     // Beside the picture the strip runs down, its tiles in columns; under it, along, in one row.
     final across = fit.side ? fit.lanes : tiles.length;
@@ -1152,19 +1153,12 @@ class _MoreTile extends StatelessWidget {
 
 /// Someone the relay server says is in the call and who is not here yet, as a tile in bones.
 class _ComingTile extends StatelessWidget {
-  const _ComingTile({super.key});
+  const _ComingTile({super.key, required this.call});
+  final SpaceCall call;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Skeleton(
-      label: '1 person in the call',
-      child: Container(
-        decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg')), border: Border.all(color: t.color('app-rule'))),
-        alignment: Alignment.center,
-        child: LayoutBuilder(builder: (context, box) => Bone.face((math.min(box.maxWidth, box.maxHeight) * 0.42).clamp(20.0, 72.0))),
-      ),
-    );
+    return Boned(label: '1 person in the call', child: _PersonTile(call: call, person: SpacePerson(id: 'bone', name: boneWords(9))));
   }
 }
 

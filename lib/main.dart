@@ -194,8 +194,14 @@ Future<void> main() async {
     // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
     SpaceHistory.instance.ready(),
   ]);
-  // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
-  await Words.instance.follow(state);
+  // Asked for together, none waiting on another:
+  //  - the language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32);
+  //  - the app's lock, read before the first page is drawn (more on it below).
+  final words = Words.instance.follow(state);
+  final lock = AppLock.start(state, folder: PlatformInfo.isIOS ? StandaloneCalls.defaultDir() : null, keychain: kReleaseMode);
+  // Each is waited for below, where what went wrong with it is said: not before, as an error nobody heard.
+  lock.ignore();
+  await words;
   // How the app's connections leave this device, where the person chose a way (Settings › Privacy): started before
   // anything connects to the relay. Connections asked for before this wait for it.
   await Tunnel.instance.useForApp(state, install: false);
@@ -214,7 +220,8 @@ Future<void> main() async {
   StardustV2.instance.watch();
   // The app's lock (GMFB-46, lib/app_lock), read before the first page is drawn: with a PIN set the app opens locked.
   // An iPhone keeps the lock's record as a computer does (the Keychain, and a file that says it is set).
-  await AppLock.start(state, folder: PlatformInfo.isIOS ? StandaloneCalls.defaultDir() : null, keychain: kReleaseMode);
+  // Asked for above, beside the language.
+  await lock;
   Sms.instance.listen();
   _logErrors();
   _watchFrames();

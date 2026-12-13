@@ -20,6 +20,8 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../ui/boned.dart';
+import '../ui/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/svg_path.dart';
@@ -143,13 +145,28 @@ abstract final class Embeds {
   static final Map<String, Future<Embed?>> _kept = {};
 
   /// Forgets what was kept (a test).
-  static void forget() => _kept.clear();
+  static void forget() {
+    _kept.clear();
+    _read.clear();
+  }
 
   /// What [url] is, or null where nothing worth a card was said (or [others] is false and it is no known service).
   static Future<Embed?> of(String url, {bool others = true}) {
     final service = EmbedService.of(url);
     if (service == null && !others) return Future.value(null);
-    return _kept[url] ??= _find(url, service).catchError((_) => null);
+    return _kept[url] ??= _find(url, service).catchError((_) => null).then((e) {
+      _read[url] = e;
+      return e;
+    });
+  }
+
+  /// What has been answered, so a link shown again has its card in the first frame.
+  static final Map<String, Embed?> _read = {};
+
+  /// Whether [url] is being asked about, and what it is where it has been answered.
+  static ({bool waiting, Embed? embed}) now(String url, {bool others = true}) {
+    if (!others && EmbedService.of(url) == null) return (waiting: false, embed: null);
+    return (waiting: !_read.containsKey(url), embed: _read[url]);
   }
 
   /// The service's oEmbed answer where it has one and it says enough; else the page itself, read for what it says.
@@ -227,6 +244,22 @@ abstract final class Embeds {
   }
 
   static const _gifs = {'klipy', 'tenor', 'giphy'};
+
+  /// What [url] is most likely to be answered with, in words that say nothing: the parts its service gives, for the
+  /// card drawn in bones. A site that isn't a service mostly has a picture, a title and a line.
+  static Embed standIn(String url) {
+    final s = EmbedService.of(url);
+    return Embed(
+      url: url,
+      service: s,
+      site: boneWords(12),
+      picture: linksAPicture(url) || _gifs.contains(s?.id),
+      title: boneWords(22),
+      // Spotify names no one; a post and a Reddit thread have no picture.
+      author: s?.id == 'spotify' ? null : boneWords(14),
+      image: const {'x', 'reddit'}.contains(s?.id) ? null : 'coming',
+    );
+  }
 
   /// What a page says of itself: its Open Graph (or Twitter card) title, picture and site, else its `<title>`.
   static Embed fromPage(String url, String html, {EmbedService? service}) {
@@ -370,7 +403,7 @@ class EmbedsPlugin extends GhostPlugin {
 }
 
 /// The card under a message for a link: the service's or the site's picture, the title, who made it, and where it
-/// goes. Nothing is drawn until the site has answered, and nothing where it said nothing worth a card.
+/// goes. Its shape in bones until the site has answered, and nothing where it said nothing worth a card.
 class EmbedCard extends StatefulWidget {
   const EmbedCard({super.key, required this.url, this.others = true});
   final String url;
@@ -394,18 +427,39 @@ class _EmbedCardState extends State<EmbedCard> {
     return FutureBuilder<Embed?>(
       future: _embed,
       builder: (context, snap) {
-        final e = snap.data;
-        if (e == null) return const SizedBox.shrink();
-        return EmbedView(embed: e);
+        final now = Embeds.now(widget.url, others: widget.others);
+        final e = now.embed ?? snap.data;
+        if (e != null) return EmbedView(embed: e);
+        if (!now.waiting || snap.connectionState == ConnectionState.done) return const SizedBox.shrink();
+        // Being asked about: its card in bones, the service's own where the link says which that is, so the chat stays
+        // where it is when the answer comes.
+        return Boned(
+          key: const ValueKey('embed-waiting'),
+          child: EmbedView(
+            waiting: true,
+            embed: Embeds.standIn(widget.url),
+          ),
+        );
       },
     );
   }
 }
 
+/// A picture's place in a card in bones: square at its corners, which the card rounds.
+class _PicturePlace extends StatelessWidget {
+  const _PicturePlace();
+
+  @override
+  Widget build(BuildContext context) => const BoneWhole(child: DecoratedBox(decoration: BoxDecoration(color: Color(0xFF808080)), child: SizedBox.expand()));
+}
+
 /// An [Embed], drawn.
 class EmbedView extends StatelessWidget {
-  const EmbedView({super.key, required this.embed});
+  const EmbedView({super.key, required this.embed, this.waiting = false});
   final Embed embed;
+
+  /// Its answer hasn't come: the picture's place, with no picture asked for.
+  final bool waiting;
 
   @override
   Widget build(BuildContext context) {
@@ -415,6 +469,9 @@ class EmbedView extends StatelessWidget {
     final width = (MediaQuery.sizeOf(context).width * 0.72).clamp(220.0, 320.0);
     final radius = BorderRadius.circular(t.radius('lg'));
     // A picture or a GIF: itself, whole and moving, no wider or taller than a card's picture is wide. A press opens it.
+    if (e.picture && waiting) {
+      return SizedBox(width: width * 0.6, height: width * 0.45, child: ClipRRect(borderRadius: radius, child: const _PicturePlace()));
+    }
     if (e.picture && (e.image ?? '').isNotEmpty) {
       return Semantics(
         link: true,
@@ -437,7 +494,7 @@ class EmbedView extends StatelessWidget {
                   gaplessPlayback: true,
                   cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round(),
                   // Its place while it comes, and nothing at all where it does not.
-                  loadingBuilder: (context, child, progress) => progress == null ? child : Container(width: width * 0.6, height: width * 0.45, color: t.color('app-paper-2')),
+                  loadingBuilder: (context, child, progress) => progress == null ? child : SizedBox(width: width * 0.6, height: width * 0.45, child: const SkeletonPicture()),
                   errorBuilder: (_, _, _) => const SizedBox.shrink(),
                 ),
               ),
@@ -460,7 +517,9 @@ class EmbedView extends StatelessWidget {
         : Stack(alignment: Alignment.center, children: [
             AspectRatio(
               aspectRatio: s?.square == true ? 1.6 : 16 / 9,
-              child: Image.network(Embeds.pictureAt(e.image!) ?? '', fit: BoxFit.cover, width: width, errorBuilder: (_, _, _) => ColoredBox(color: t.color('app-paper-3'))),
+              child: waiting
+                  ? const _PicturePlace()
+                  : Image.network(Embeds.pictureAt(e.image!) ?? '', fit: BoxFit.cover, width: width, loadingBuilder: (_, child, progress) => progress == null ? child : const SkeletonPicture(), errorBuilder: (_, _, _) => ColoredBox(color: t.color('app-paper-3'))),
             ),
             if (s?.video == true)
               Container(

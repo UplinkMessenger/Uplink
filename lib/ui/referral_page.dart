@@ -15,6 +15,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
@@ -109,28 +110,29 @@ class _ReferralPageState extends State<ReferralPage> {
     };
   }
 
-  List<Widget> _body(Tokens t) {
-    final s = _standing;
+  /// What the page is laid out with, in bones, until the relay says.
+  static const _standIn = <String, dynamic>{'code': 'ABCD2345', 'friends': <Object>[], 'earned': 0, 'locked': 0};
+
+  List<Widget> _body(Tokens t, {Map<String, dynamic>? standIn}) {
+    final s = standIn ?? _standing;
     final gap = SizedBox(height: t.space(5));
     final style = pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2'));
-    if (s == null) {
+    if (s == null && _failed) {
       return [
         PaneSection(children: [
           SettingRow(
             key: const ValueKey('referral-loading'),
             icon: AppIcon(Lucide.userPlus, size: 18),
-            label: _failed ? 'The relay server can\'t be reached right now.'.t : 'Loading…'.t,
-            onPress: _failed
-                ? () {
-                    setState(() => _failed = false);
-                    unawaited(_load());
-                  }
-                : null,
+            label: 'The relay server can\'t be reached right now.'.t,
+            onPress: () {
+              setState(() => _failed = false);
+              unawaited(_load());
+            },
           ),
         ]),
       ];
     }
-    if (s['off'] == true) {
+    if (s!['off'] == true) {
       return [
         PaneSection(
           title: 'Invite friends',
@@ -268,7 +270,15 @@ class _ReferralPageState extends State<ReferralPage> {
             final side = math.max(t.space(4), (box.maxWidth - 640) / 2);
             return ListView(
               padding: EdgeInsetsDirectional.fromSTEB(side, t.space(3), side, t.space(8) + MediaQuery.paddingOf(context).bottom),
-              children: _body(t),
+              children: _standing == null && !_failed
+                  ? [
+                      Boned(
+                        key: const ValueKey('referral-loading'),
+                        label: 'Loading…'.t,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _body(t, standIn: _standIn)),
+                      ),
+                    ]
+                  : _body(t),
             );
           },
         ),
@@ -302,24 +312,36 @@ class InviteCodeCard extends StatefulWidget {
 class _InviteCodeCardState extends State<InviteCodeCard> {
   Map<String, dynamic>? _s;
 
+  /// What the relay said last, for the next time the card is shown: it stands at once and is brought up to date.
+  static Map<String, dynamic>? _last;
+  static String? _lastFor;
+  bool _failed = false;
+
   @override
   void initState() {
     super.initState();
     _s = widget.standing;
     if (_s == null) {
+      if (_lastFor == Me.instance.username) _s = _last;
       unawaited(Me.instance.referral().then((s) {
+        _last = s;
+        _lastFor = Me.instance.username;
         if (mounted) setState(() => _s = s);
-      }, onError: (_) {}));
+      }, onError: (_) {
+        if (mounted) setState(() => _failed = true);
+      }));
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final s = _s;
     final username = Me.instance.username;
-    // Nothing until the relay has answered, and nothing where referrals are off or there is no username to link.
-    if (s == null || s['off'] == true || username == null) return const SizedBox.shrink();
+    // Nothing where the relay can't be asked or has referrals off, or there is no username to link; in bones, as tall as
+    // it will be, while the relay is asked: the friends under it were pushed down as it came.
+    if (username == null || _s?['off'] == true || (_s == null && _failed)) return const SizedBox.shrink();
+    final waiting = _s == null;
+    final s = _s ?? _ReferralPageState._standIn;
     final code = s['code'] as String?;
     final link = code == null ? null : referralLink(username, code, id: Net.instance.id, relay: relayHostForLinks(Net.instance.hubUrl));
     final a = s['amounts'] is Map ? s['amounts'] as Map : const {};
@@ -328,8 +350,8 @@ class _InviteCodeCardState extends State<InviteCodeCard> {
       toast(context, 'Copied.'.t);
     }
 
-    return Padding(
-      key: const ValueKey('invite-card'),
+    final card = Padding(
+      key: ValueKey(waiting ? 'invite-card-waiting' : 'invite-card'),
       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(3)),
       child: PaneSection(
         title: 'Invite friends',
@@ -377,5 +399,6 @@ class _InviteCodeCardState extends State<InviteCodeCard> {
         ],
       ),
     );
+    return waiting ? Boned(label: 'Loading…'.t, child: card) : card;
   }
 }

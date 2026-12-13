@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -210,8 +211,7 @@ class _ScreenChoicesState extends State<ScreenChoices> {
           padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(2)),
           child: Text(s, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
         );
-    if (found == null) return words('Looking for your screens and windows…');
-    if (found.isEmpty) {
+    if (found != null && found.isEmpty) {
       final mac = widget.mac ?? PlatformInfo.isMacOS;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         words(mac
@@ -235,7 +235,7 @@ class _ScreenChoicesState extends State<ScreenChoices> {
       ]);
     }
     final picker = ScreenPicker(
-      sources: found,
+      sources: found ?? [for (var i = 0; i < 4; i++) ScreenSource(id: 'bone-$i', name: boneWords(16, i), window: i > 0)],
       onPick: (id) {
         widget.onPick(id);
         // The sheet's own navigator, from the sheet's own context: the one that asked may be gone.
@@ -243,7 +243,8 @@ class _ScreenChoicesState extends State<ScreenChoices> {
       },
     );
     final sound = widget.sound;
-    if (sound == null || !_canSound) return picker;
+    final list = bonedWhile(found == null, picker, label: 'Loading…');
+    if (sound == null || !_canSound) return list;
     final mac = widget.mac ?? PlatformInfo.isMacOS;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Padding(
@@ -263,7 +264,7 @@ class _ScreenChoicesState extends State<ScreenChoices> {
           ]),
         ),
       ),
-      picker,
+      list,
     ]);
   }
 }

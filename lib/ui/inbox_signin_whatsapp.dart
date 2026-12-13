@@ -1,3 +1,4 @@
+import 'boned.dart';
 import '../platform_info.dart';
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -141,7 +142,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
                     padding: EdgeInsets.all(t.space(3)),
                     child: Center(
                       child: n.qr == null
-                          ? const GhostSpinner(size: 24, label: 'Asking WhatsApp for a code…')
+                          ? Boned(label: 'Asking WhatsApp for a code…', child: Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: const QrView(data: 'https://satellite.im', size: 220)))
                           : Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: QrView(data: n.qr!, size: 220)),
                     ),
                   ),

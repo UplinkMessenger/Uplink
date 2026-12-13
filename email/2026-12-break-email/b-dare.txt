@@ -1,0 +1,39 @@
+SUBJECT
+Break Uplink!
+
+PREVIEW
+There’s a live phone on our new home page. Say something to the world, then try to break it.
+
+PLAIN TEXT
+BREAK UPLINK!
+This phone is live. Break it.
+
+The phone on uplinkmessenger.com isn't a picture. It's the real Uplink chat, and whatever you send shows up in the app for everyone in the Alpha Testers circle. No download and no account. Go and give it a hard time.
+
+Try to break it: https://uplinkmessenger.com/#top
+
+
+THINGS TO TRY (FIVE MINUTES, TOPS)
+- Say something odd: long, short, emoji, another language
+- Pick a strange name and see what happens
+- Start a call, send the code to a friend, try it on your phone
+- Open it on two devices at once
+
+Find bugs, don’t flood: the calls on the home page share a server with real people’s calls. If something breaks, say so in the chat. We're reading it.
+
+
+WE TRIED FIRST. HERE'S WHAT WE FIXED.
+7 parts audited · 129 things found · 0 ways found to read your messages
+
+- A key for each direction: Each side of a conversation now seals with its own key, and the app refuses a message it has already received. In Uplink 0.13.62 and later.
+- All 20 relays updated: Fixes for all twenty medium findings in the relays, most of them ways a stranger could crowd other people out. Live on every one.
+- Nobody can post as you: The one high-risk finding: in spaces built with our developer kit, a member could post under someone else’s name. Every message is now signed by its writer.
+- Your relay stays yours: A relay you host from the app can’t be filled by one stranger, and fake packets can’t shut a friend out.
+
+These reviews were done by AI, and every fix is now being checked a second time by a different reviewer. That check has found some fixes that need more work and some new problems, high-risk ones among them. We’re fixing them now and will publish the details once the fixes reach everyone. An outside audit by people is still planned.
+
+Every finding and its fix: https://uplinkmessenger.com/audit/
+
+uplinkmessenger.com · @UplinkMessenger on X · github.com/UplinkMessenger
+You're getting this because you asked to hear what's next for Uplink. Unsubscribe: {{UnsubscribeURL}}
+{{SenderInfo}}

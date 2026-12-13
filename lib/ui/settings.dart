@@ -11,6 +11,9 @@ import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
+import '../dev/test_status.dart' show TestStatusStore;
+import '../wallet/wallet.dart' show Wallet;
 import '../analytics/analytics.dart';
 import '../me/me.dart';
 import '../app_state.dart';
@@ -148,35 +151,51 @@ class SettingsModel extends ChangeNotifier {
     if (!_gone) notifyListeners();
   }
 
-  /// Each asked for on its own: one that Android refuses leaves the rest.
+  /// What is being read for the first time, by [waiting]'s names.
+  final Set<String> _unread = {};
+  bool _readOnce = false;
+
+  /// [what] (a name given in [refresh]) hasn't been read yet, and is being: its rows are drawn in bones (lib/ui/boned.dart)
+  /// rather than as if there were none. False once it has answered or been refused, and for a model never started.
+  bool waiting(String what) => _unread.contains(what);
+
+  /// Each asked for on its own: one that Android refuses leaves the rest. The first time, each is shown as it comes: the
+  /// whole of Settings waited for the slowest of them.
   Future<void> refresh() async {
-    Future<void> ask(Future<void> Function() what) async {
+    final first = !_readOnce;
+    _readOnce = true;
+    Future<void> ask(String name, Future<void> Function() what) async {
+      if (first) _unread.add(name);
       try {
         await what();
       } catch (_) {}
+      if (first) {
+        _unread.remove(name);
+        _say();
+      }
     }
 
     await Future.wait([
-      ask(() async => MessageFacts.heardStatus(status = await Sms.instance.status())),
-      ask(() async => ownNumber = await Sms.instance.ownNumber()),
-      ask(() async => update = await Sms.instance.update()),
-      ask(() async => e2e = await Sms.instance.e2eList()),
-      ask(() async => myKey = await Sms.instance.e2eMine()),
-      ask(() async => blocked = await Sms.instance.blockedNumbers()),
-      ask(() async => keyboardHere = await Sms.instance.keyboardHere()),
-      ask(() async => arriving = await Sms.instance.arriving()),
-      ask(() async => computers = await Sms.instance.computers()),
-      ask(() async => unrestricted = await Sms.instance.unrestrictedBattery()),
-      ask(() async => phoneAddresses = await Sms.instance.phoneAddresses()),
-      ask(() async => mms = await Sms.instance.mmsStatus()),
-      ask(() async {
+      ask('status', () async => MessageFacts.heardStatus(status = await Sms.instance.status())),
+      ask('ownNumber', () async => ownNumber = await Sms.instance.ownNumber()),
+      ask('update', () async => update = await Sms.instance.update()),
+      ask('e2e', () async => e2e = await Sms.instance.e2eList()),
+      ask('myKey', () async => myKey = await Sms.instance.e2eMine()),
+      ask('blocked', () async => blocked = await Sms.instance.blockedNumbers()),
+      ask('keyboardHere', () async => keyboardHere = await Sms.instance.keyboardHere()),
+      ask('arriving', () async => arriving = await Sms.instance.arriving()),
+      ask('computers', () async => computers = await Sms.instance.computers()),
+      ask('unrestricted', () async => unrestricted = await Sms.instance.unrestrictedBattery()),
+      ask('phoneAddresses', () async => phoneAddresses = await Sms.instance.phoneAddresses()),
+      ask('mms', () async => mms = await Sms.instance.mmsStatus()),
+      ask('log', () async {
         final (lines, report) = await Sms.instance.devLogRead(appVersion);
         devLines = lines;
         devReport = report;
       }),
-      ask(() async => archived = await Sms.instance.archivedCount()),
+      ask('archived', () async => archived = await Sms.instance.archivedCount()),
     ]);
-    _say();
+    if (!first) _say();
   }
 
   @override
@@ -198,6 +217,9 @@ class SettingsModel extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// What a section's summary says while what it is told from is still being read: its row draws a bar there.
+const settingsWaiting = '\uE000';
 
 /// Which kind of device a section is for. The phone and a computer share Settings and its pages (Matt, 2026-11-14:
 /// "desktop and mobile should also share the same settings pages"); the few that are about one of them alone say
@@ -356,7 +378,7 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
         key: ValueKey('settings-part-${p.id}'),
         icon: p.icon,
         label: p.english,
-        hint: summary.isEmpty ? null : Text(translatedParts(summary)),
+        hint: summary.isEmpty ? null : summary == settingsWaiting ? BonedText(boneWords(18), label: null) : Text(translatedParts(summary)),
         onPress: () => push<void>(context, (context) => p.screen != null ? SettingsSeek(seek: null, child: Builder(builder: (context) => p.screen!(context, model))) : SectionPage(section: p, model: model)),
       ));
       continue;
@@ -492,7 +514,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     // Beside its page: the frame's list and pane are side by side.
     final beside = shell != null && AppShell.wideOf(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([model, ?shell?.settingsSection]),
+      // The wallet and the test results too: their lines here stand in bones until each has been read.
+      listenable: Listenable.merge([model, ?shell?.settingsSection, Wallet.instance, TestStatusStore.instance]),
       builder: (context, _) {
         final all = [for (final s in settingsSections) if (s.when?.call(model) ?? true) s];
         final sections = [for (final s in all) if (s.listed) s];
@@ -932,6 +955,9 @@ class SettingsSectionRow extends StatelessWidget {
                         Text(label, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
                         if (hasSummary) ...[
                           SizedBox(height: t.lenOf('0.1rem')),
+                          if (summary == settingsWaiting)
+                            BonedText(boneWords(18, label.length), label: null, style: pageText(t, t.fontSize('sm')))
+                          else
                           Text(translatedParts(summary!), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color(summaryDanger ? 'app-danger' : 'app-ink-3'))),
                         ],
                       ],

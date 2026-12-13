@@ -146,21 +146,29 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
   /// Reads the conversation again, whether it is an RCS group, and (one person only) where encryption and friendship
   /// stand with them. Run at the start and whenever the phone says something changed.
   Future<void> _load() async {
-    try {
-      // This one alone: the whole list is a long read on a phone with thousands.
-      final c = await Sms.instance.conversation(widget.thread);
-      if (mounted) setState(() => _conversation = c);
-    } catch (_) {}
-    // An RCS group's name is everyone's (Matt, 2026-11-18: "there is no rcs group chat name that is set for other users").
-    if (_group) {
-      final rcs = await Sms.instance.isRcsGroup(widget.thread);
-      if (mounted && rcs != _rcsGroup) setState(() => _rcsGroup = rcs);
-    }
-    if (_group || widget.people.isEmpty) return;
-    try {
-      final e = await Sms.instance.e2e(widget.people.first.address);
-      if (mounted) setState(() => _e2e = e);
-    } catch (_) {}
+    // All asked at once, each shown as it comes.
+    await Future.wait([
+      () async {
+        try {
+          // This one alone: the whole list is a long read on a phone with thousands.
+          final c = await Sms.instance.conversation(widget.thread);
+          if (mounted) setState(() => _conversation = c);
+        } catch (_) {}
+      }(),
+      // An RCS group's name is everyone's (Matt, 2026-11-18: "there is no rcs group chat name that is set for other users").
+      if (_group)
+        () async {
+          final rcs = await Sms.instance.isRcsGroup(widget.thread);
+          if (mounted && rcs != _rcsGroup) setState(() => _rcsGroup = rcs);
+        }(),
+      if (!_group && widget.people.isNotEmpty)
+        () async {
+          try {
+            final e = await Sms.instance.e2e(widget.people.first.address);
+            if (mounted) setState(() => _e2e = e);
+          } catch (_) {}
+        }(),
+    ]);
   }
 
   /// Sets one of the conversation's switches (muted, pinned and the like) on the phone, then reads it back.

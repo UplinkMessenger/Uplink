@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../analytics/analytics.dart' show UsagePage;
@@ -107,6 +108,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   /// The channels this account is in, as the service last listed them: those not yet a chat here are rows too.
   List<WorkspaceChannel> _joined = const [];
+
+  /// The service has answered for this workspace's channels (or failed to): until then none is not said of it.
+  bool _read = false;
   String? _error;
 
   /// Groupings folded away, by heading.
@@ -123,16 +127,27 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     super.didUpdateWidget(old);
     if (old.workspace != widget.workspace) {
       _joined = const [];
+      _read = false;
+      _error = null;
       unawaited(_list());
     }
   }
 
   Future<void> _list() async {
+    final of = widget.workspace;
     try {
       final list = await _w.channels(widget.workspace);
-      if (mounted) setState(() => _joined = list);
+      if (!mounted || of != widget.workspace) return;
+      setState(() {
+        _joined = list;
+        _read = true;
+      });
     } catch (e) {
-      if (mounted) setState(() => _error = '$e'.replaceFirst(RegExp(r'^(Bad state|StateError): '), ''));
+      if (!mounted || of != widget.workspace) return;
+      setState(() {
+        _error = '$e'.replaceFirst(RegExp(r'^(Bad state|StateError): '), '');
+        _read = true;
+      });
     }
   }
 
@@ -290,7 +305,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     onMenu: () => showWorkspaceChannelMenu(context, _n, c.id),
                   ),
               ],
-            if (!_folded.contains('channels') && channels.isEmpty && _joined.isEmpty)
+            if (!_folded.contains('channels') && channels.isEmpty && !_read)
+              BonedList(label: 'Loading', count: 8, row: (context, i) => WorkspaceChatTile(network: _n.id, icon: Lucide.hash, name: boneWords(12, i), onPress: () {}))
+            else if (!_folded.contains('channels') && channels.isEmpty && _joined.isEmpty)
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
                 child: Text(_w.offers(WorkspaceFeature.browse) ? 'Not in any channels yet. Browse them to join one.'.t : 'No channels you can read here.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),

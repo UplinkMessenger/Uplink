@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../account/account.dart';
 import '../account/strangers.dart';
 import '../net/moves.dart';
@@ -1106,13 +1107,19 @@ class _ShowWordsScreenState extends State<ShowWordsScreen> {
   String? _problem;
   bool _busy = false;
 
+  /// The words this device keeps are being read, with no password to ask for.
+  bool _reading = false;
+
   @override
   void initState() {
     super.initState();
     // An account with no password of its person's yet: the words this device keeps, at once (Account.noPasswordYet).
     if (_words == null && Account.instance.noPasswordYet) {
+      _reading = true;
       unawaited(Account.instance.wordsWithoutPassword().then((words) {
-        if (!mounted || words == null) return;
+        if (!mounted) return;
+        setState(() => _reading = false);
+        if (words == null) return;
         setState(() => _words = words);
         AppState.of(context).setFlag(wordsLater, false);
       }));
@@ -1147,12 +1154,12 @@ class _ShowWordsScreenState extends State<ShowWordsScreen> {
   @override
   Widget build(BuildContext context) {
     final words = _words;
-    if (words != null) {
+    if (words != null || _reading) {
       return _AccountPage(title: 'Recovery words', children: [
         PaneSection(
           title: 'Your recovery words',
           description: const Tr('Make sure nobody can see your screen. Write them down in this order.'),
-          children: [Padding(padding: EdgeInsets.all(context.tokens.space(3)), child: RecoveryWordsGrid(words: words))],
+          children: [Padding(padding: EdgeInsets.all(context.tokens.space(3)), child: bonedWhile(words == null, RecoveryWordsGrid(words: words ?? [for (var i = 0; i < 12; i++) boneWords(6, i)]), label: 'Loading…'))],
         ),
       ]);
     }
@@ -1389,8 +1396,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
       PaneSection(
         title: 'Signed in on these devices',
         description: const Tr('Each one is your account. Remove one you no longer have. A browser is signed out within a few minutes, or as soon as it is next opened; a phone or a computer the next time it starts. A browser, an iPhone or a computer of its own then deletes everything of your account from itself, its other networks\' sign-ins and call recordings included. An Android phone, or a computer linked to one, is signed out and forgets your recovery words and its keys for circles and forward secrecy, and keeps its username, friends and conversations.'),
-        footer: _problem != null ? _problemText(context, _problem) : _list == null ? const Tr('Asking the relay server…') : null,
+        footer: _problem != null ? _problemText(context, _problem) : null,
         children: [
+          if (_list == null && _problem == null) ...BonedRow.many(3, icon: _icon(Lucide.laptop), label: 14, hint: 28, press: true, said: 'Asking the relay server…'),
           for (final d in list)
             SettingRow(
               icon: _icon(_iconOf(d.platform)),

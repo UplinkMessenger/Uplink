@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -102,7 +103,7 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
               key: const ValueKey('claude-api-key'),
               icon: _icon(Lucide.keyRound),
               label: 'Anthropic API key'.t,
-              value: Text(_key == '' ? '…' : _key == null ? 'Add'.t : '…$_key', style: TextStyle(color: t.color(_key == null ? 'app-ink' : 'app-ink-3'))),
+              value: _key == '' ? const BonedText('…abcd', label: null) : Text( _key == null ? 'Add'.t : '…$_key', style: TextStyle(color: t.color(_key == null ? 'app-ink' : 'app-ink-3'))),
               onPress: () async {
                 await push<void>(context, (_) => const ClaudeDeskKeyScreen());
                 await _readKey();
