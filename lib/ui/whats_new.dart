@@ -72,6 +72,22 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  // 0.13.67: tips and pay to DM me (lib/stardust/tips.dart, GMFB-161), storage pay (GMFB-158), relay proofs (GMFB-160),
+  // no walkthrough, the quicker loading screen, the computer's card, and the feedback batch (GMFB-157, 166–174).
+  (['tip stardust'], Lucide.wandSparkles),
+  (['pay to dm me'], Lucide.ticket),
+  (['paid for the storage you give'], Lucide.hardDrive),
+  (['relay rewards anyone can check'], Lucide.shieldCheck),
+  (['no walkthrough at sign-up'], Lucide.userPlus),
+  (['opens sooner'], Lucide.gauge),
+  (['a card on a computer'], Lucide.panelLeft),
+  (['rail folders on every device'], Lucide.folder),
+  (['profiles open from a face'], Lucide.userRound),
+  (['a plugins group in settings'], Lucide.puzzle),
+  (['quieter summaries'], Lucide.eyeOff),
+  (['someone joins your call'], Lucide.volume2),
+  (['web app catches up'], Lucide.refreshCw),
+  (['toggles are easy to see'], Lucide.check),
   // 0.13.66: what loads drawn as bones of its own layout (lib/ui/boned.dart), and startup's reads side by side.
   (['skeletons while things load'], Lucide.layoutList),
   (['quicker to open'], Lucide.gauge),
