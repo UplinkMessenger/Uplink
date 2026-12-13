@@ -24,6 +24,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
@@ -46,6 +47,7 @@ import 'stardust_links.dart';
 import 'stardust_move.dart';
 import '../circles/circle_paid.dart' show PostBalancesSection;
 import '../dialup/bevel.dart' show isBevelChrome;
+import '../settings.dart' show settingsWaiting;
 import '../souls.dart' show stardustGold;
 
 /// Copies [text] and says [said].
@@ -158,7 +160,7 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
   Widget _held(Tokens t, WalletAsset a) {
     final h = _holds[a.id];
     final style = pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2'));
-    if (!_holds.containsKey(a.id)) return Text('…', style: style);
+    if (!_holds.containsKey(a.id)) return BonedText('0.2500 ${a.symbol}', label: null, style: style);
     if (h == null) return Text('Couldn\'t read'.t, style: style);
     return Text('${coinsAbout(h, places: a.places, most: 4)} ${a.symbol}', key: ValueKey('wallet-own-held-${a.id}'), style: style);
   }
@@ -436,8 +438,11 @@ class _WalletScreenState extends State<WalletScreen> with WidgetsBindingObserver
     final t = context.tokens;
     final uri = wallet.connectUri;
     List<Widget> rows() => [
-      if (!wallet.loaded)
-        const SizedBox.shrink()
+      if (!wallet.loaded) ...[
+        PaneSection(title: 'Your Uplink wallet', children: BonedRow.many(2, icon: const AppIcon(LucideMore.wallet, size: 18), label: 16, hint: 38, said: 'Loading…'.t)),
+        SizedBox(height: t.space(5)),
+        PaneSection(title: 'What it holds', children: BonedRow.many(2, icon: const AppIcon(LucideMore.wallet, size: 18), label: 8, hint: 18, value: 10)),
+      ]
       else if (wallet.session != null && !wallet.usingOwn)
         ..._connected(t)
       else if (uri != null)
@@ -492,10 +497,11 @@ class _WalletSettingsRowState extends State<WalletSettingsRow> {
 
   @override
   Widget build(BuildContext context) {
+    final waiting = !_wallet.loaded;
     final s = _wallet.session;
-    final own = _wallet.usingOwn;
+    final own = _wallet.usingOwn || waiting;
     final first = _wallet.chains.isEmpty ? null : _wallet.addressOn(_wallet.chains.first);
-    return SettingRow(
+    return bonedWhile(waiting, SettingRow(
       key: const ValueKey('wallet-row'),
       icon: AppIcon(LucideMore.wallet, size: 18),
       label: 'Your wallet',
@@ -506,7 +512,7 @@ class _WalletSettingsRowState extends State<WalletSettingsRow> {
               : '${s.peer.name}${first == null ? '' : ' · ${shortAddress(first)}'}'),
       value: Text(own ? 'Built in'.t : (s == null ? 'Connect'.t : 'Connected'.t)),
       onPress: () => push<void>(context, (_) => WalletScreen(wallet: widget.wallet)),
-    );
+    ));
   }
 }
 
@@ -514,6 +520,7 @@ class _WalletSettingsRowState extends State<WalletSettingsRow> {
 String walletSummary({Wallet? wallet}) {
   final w = wallet ?? Wallet.instance;
   if (!w.loaded) unawaited(w.load());
+  if (!w.loaded) return settingsWaiting;
   if (w.usingOwn) return 'Your Uplink wallet'.t;
   final s = w.session;
   return s == null ? 'None connected yet.'.t : s.peer.name;

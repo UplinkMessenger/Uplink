@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
@@ -74,12 +75,12 @@ class _RcsStepsState extends State<RcsSteps> with WidgetsBindingObserver {
   /// Reads from Android how far the steps have got; once Uplink is beside Google Messages the setup is over.
   Future<void> _look() async {
     try {
-      final s = await Sms.instance.status();
-      final a = await Sms.instance.arriving();
-      var channels = const <GmChannel>[];
-      try {
-        channels = await Sms.instance.gmChannels();
-      } catch (_) {}
+      // All three at once.
+      final (s, a, channels) = await (
+        Sms.instance.status(),
+        Sms.instance.arriving(),
+        Sms.instance.gmChannels().catchError((Object _) => const <GmChannel>[]),
+      ).wait;
       if (!mounted) return;
       setState(() {
         _s = s;
@@ -101,10 +102,13 @@ class _RcsStepsState extends State<RcsSteps> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    // The steps in bones until Android has said how far they have got.
+    return bonedWhile(_s == null, _steps(context, _s ?? const SmsStatus(isDefault: false, contacts: false, notifications: false, phone: false)), label: 'Loading');
+  }
+
+  Widget _steps(BuildContext context, SmsStatus s) {
     final t = context.tokens;
     final app = AppState.of(context);
-    final s = _s;
-    if (s == null) return const SizedBox.shrink();
     final rcsOn = app.flag('rcs_on_chosen', fallback: false);
     // Silent as far as Uplink has seen (every channel a notification came on is quiet), or said so by the person.
     final loud = [for (final c in _channels) if (c.loud) c];

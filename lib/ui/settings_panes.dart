@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'boned.dart';
 import 'hangout_screen.dart' show ChatFace;
 import 'whats_new.dart' show showWhatsNew;
 import '../api/remote.dart';
@@ -317,7 +318,7 @@ List<SettingsSection> _sectionsEach() => [
     icon: _icon(Lucide.bell),
     hue: 'coral',
     group: 'messages',
-    summary: (m) => m.status == null ? '' : (m.status!.notifications ? (m.app.flag('notif_preview') ? 'Allowed · previews shown' : 'Allowed · previews hidden') : 'Off in Android'),
+    summary: (m) => m.status == null ? (m.waiting('status') ? settingsWaiting : '') : (m.status!.notifications ? (m.app.flag('notif_preview') ? 'Allowed · previews shown' : 'Allowed · previews hidden') : 'Off in Android'),
     page: _notifications,
   ),
   // Calls (lib/voice/voice_settings.dart; Matt, 2026-11-15: "voice settings to change all kinds of things like bitrates
@@ -386,6 +387,7 @@ List<SettingsSection> _sectionsEach() => [
     hue: 'green',
     group: 'privacy',
     summary: (m) {
+      if (m.waiting('e2e')) return settingsWaiting;
       final on = m.e2e.where((e) => e.on).length;
       final waiting = m.e2e.length - on;
       if (m.e2e.isEmpty) return 'Off';
@@ -426,6 +428,7 @@ List<SettingsSection> _sectionsEach() => [
     group: 'privacy',
     // Numbers and Telegram and Signal people together (lib/ui/blocking.dart).
     summary: (m) {
+      if (m.waiting('blocked')) return settingsWaiting;
       final n = m.blocked.length + Inbox.instance.networks.fold<int>(0, (a, x) => a + (x.soon ? 0 : x.blockedPeople.length));
       return n == 0 ? 'None' : '$n ${n == 1 ? 'person' : 'people'}';
     },
@@ -461,7 +464,7 @@ List<SettingsSection> _sectionsEach() => [
     icon: _icon(Lucide.archive),
     hue: 'slate',
     group: 'privacy',
-    summary: (m) => m.archived == 0 ? 'Nothing archived' : '${m.archived} ${m.archived == 1 ? 'conversation' : 'conversations'}',
+    summary: (m) => m.waiting('archived') ? settingsWaiting : m.archived == 0 ? 'Nothing archived' : '${m.archived} ${m.archived == 1 ? 'conversation' : 'conversations'}',
     page: (context, m) => const [],
     screen: (context, m) => const ConversationsScreen(archived: true),
   ),
@@ -488,7 +491,7 @@ List<SettingsSection> _sectionsEach() => [
     icon: _icon(LucideMore.smartphone),
     hue: 'lime',
     group: 'phone',
-    summary: (m) => m.status == null ? '' : (m.status!.isDefault ? 'Default SMS app' : 'Not the default SMS app'),
+    summary: (m) => m.status == null ? (m.waiting('status') ? settingsWaiting : '') : (m.status!.isDefault ? 'Default SMS app' : 'Not the default SMS app'),
     page: _android,
   ),
   SettingsSection(
@@ -499,7 +502,7 @@ List<SettingsSection> _sectionsEach() => [
     icon: _icon(LucideMore.keyboard),
     hue: 'yellow',
     group: 'phone',
-    summary: (m) => !m.app.flag('kbd_codes') ? 'Sign-in codes not offered' : (m.keyboardHere ? 'Offers it sign-in codes' : 'Not on this phone'),
+    summary: (m) => !m.app.flag('kbd_codes') ? 'Sign-in codes not offered' : m.waiting('keyboardHere') ? settingsWaiting : (m.keyboardHere ? 'Offers it sign-in codes' : 'Not on this phone'),
     page: _keyboard,
   ),
   SettingsSection(
@@ -511,6 +514,7 @@ List<SettingsSection> _sectionsEach() => [
     hue: 'blue',
     group: 'phone',
     summary: (m) {
+      if (m.waiting('computers')) return settingsWaiting;
       if (m.computers.isEmpty) return 'None paired';
       final on = m.computers.where((c) => c.via != null).length;
       final names = m.computers.length == 1 ? m.computers.first.name : '${m.computers.length} computers';
@@ -556,7 +560,7 @@ List<SettingsSection> _sectionsEach() => [
     icon: _icon(Lucide.download),
     hue: 'mint',
     group: 'app',
-    summary: (m) => updateSummary(m.update),
+    summary: (m) => m.waiting('update') ? settingsWaiting : updateSummary(m.update),
     page: _updates,
   ),
   SettingsSection(
@@ -569,7 +573,7 @@ List<SettingsSection> _sectionsEach() => [
     icon: _icon(Lucide.terminal),
     hue: 'graphite',
     group: 'app',
-    summary: (m) => m.devLines.isEmpty ? 'Nothing in the log' : '${m.devLines.length} ${m.devLines.length == 1 ? 'line' : 'lines'} in the log',
+    summary: (m) => m.waiting('log') ? settingsWaiting : m.devLines.isEmpty ? 'Nothing in the log' : '${m.devLines.length} ${m.devLines.length == 1 ? 'line' : 'lines'} in the log',
     page: _developer,
   ),
   // Settings › API, in developer mode (lib/ui/api_pane.dart; Matt, 2026-11-17: "a API section of the settings that
@@ -927,14 +931,14 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
     // settings to setup RCS if on an android phone and walk the user through how to enable the rcs sidecar").
     if (!Sms.remote)
       PaneSection(title: 'RCS', children: [
-        SettingRow(
+        bonedWhile(m.waiting('status'), SettingRow(
           icon: _icon(Lucide.messageSquare),
           label: m.status?.beside ?? false ? 'RCS is on, through Google Messages' : 'Set up RCS',
           hint: Text(m.status?.beside ?? false
               ? 'Uplink works beside Google Messages: RCS chats and texts in Uplink, Uplink\'s notifications. Open to check each step.'
               : 'Typing dots, read receipts, full-size pictures and group chats over the internet, through Google Messages. A few steps, one at a time.'),
           onPress: () => push(context, (_) => const RcsSetupScreen()),
-        ),
+        )),
         // Google Messages' web connection on the phone (lib/ui/gm_web_screen.dart; Matt, 2026-11-15: "Can you build the
         // on phone google messages connection too?").
         SettingRow(
@@ -1148,7 +1152,7 @@ List<Widget> _notifications(BuildContext context, SettingsModel m) {
         icon: _icon(Lucide.bell),
         label: 'Notifications',
         hint: s != null && !s.notifications ? const Tr('Android isn\'t letting this app notify you. Tap to allow it.') : null,
-        value: Text(s == null ? '' : (s.notifications ? 'Allowed' : 'Off')),
+        value: s == null && m.waiting('status') ? const BonedText('Allowed', label: null) : Text(s == null ? '' : (s.notifications ? 'Allowed' : 'Off')),
         onPress: s == null || s.notifications
             ? null
             : () async {
@@ -1289,8 +1293,9 @@ List<Widget> _encryption(BuildContext context, SettingsModel m) {
     ),
     PaneSection(
       title: 'People',
-      footer: m.e2e.isEmpty ? const Tr('Nobody yet. A conversation with someone who has Uplink offers it in a banner, or open any conversation, tap the name at the top, and choose Encryption.') : null,
+      footer: m.e2e.isEmpty && !m.waiting('e2e') ? const Tr('Nobody yet. A conversation with someone who has Uplink offers it in a banner, or open any conversation, tap the name at the top, and choose Encryption.') : null,
       children: [
+        if (m.waiting('e2e')) ...BonedRow.many(3, icon: _icon(Lucide.lock), label: 14, hint: 24, press: true),
         for (final e in m.e2e)
           SettingRow(
             icon: _icon(e.on ? (e.verified ? Lucide.shieldCheck : Lucide.lock) : Lucide.keyRound),
@@ -1313,12 +1318,12 @@ List<Widget> _encryption(BuildContext context, SettingsModel m) {
       title: 'This phone',
       footer: const Tr('A new key ends encryption with everyone. Each conversation is exchanged again to go on, and texts sealed under the old key can no longer be opened.'),
       children: [
-        SettingRow(
+        bonedWhile(m.waiting('myKey'), SettingRow(
           icon: _icon(Lucide.keyRound),
           label: 'This phone\'s key',
           hint: Text(m.myKey == null ? 'Made the first time you send your key to someone.' : 'A short name for it. The private half never leaves this phone.'),
-          value: m.myKey == null ? null : Text(m.myKey!),
-        ),
+          value: m.myKey == null ? (m.waiting('myKey') ? const Text('ABCD EFGH') : null) : Text(m.myKey!),
+        )),
         SettingRow(
           icon: _icon(Lucide.rotateCcw),
           label: 'New key for this phone',
@@ -1495,14 +1500,14 @@ List<Widget> _android(BuildContext context, SettingsModel m) {
       description: const Tr('Pictures, stickers and group messages travel as picture messages (MMS), over mobile data even when the phone is on Wi-Fi.'),
       footer: const Tr('A picture message that fails says why under it in the conversation. If they keep failing, copy the report and send it to whoever is helping.'),
       children: [
-        SettingRow(
+        bonedWhile(m.waiting('mms'), SettingRow(
           icon: _icon(m.mms.obstacle == null ? Lucide.image : Lucide.triangleAlert),
           label: m.mms.obstacle == null ? 'Nothing seen to stop them' : 'They can\'t go just now',
           hint: Text(m.mms.obstacle == null
               ? 'Mobile data is ${m.mms.dataOn == null ? 'not reported' : 'on'}${m.mms.carrier == null ? '' : ' with ${m.mms.carrier}'}'
                   '${m.mms.maxBytes == null ? '' : ', which carries up to ${m.mms.maxBytes! ~/ 1024} KB a message'}.'
               : '${m.mms.obstacle}.'),
-        ),
+        )),
         if (m.mms.lastSend != null)
           SettingRow(icon: _icon(m.mms.lastSend!.ok ? Lucide.check : Lucide.circleAlert), label: 'Last one sent', hint: Text('${m.mms.lastSend!.ok ? 'Went' : 'Did not go'}: ${m.mms.lastSend!.detail} · ${listWhen(m.mms.lastSend!.at)}')),
         if (m.mms.lastDownload != null)
@@ -1606,9 +1611,9 @@ List<Widget> _keyboard(BuildContext context, SettingsModel m) {
   return [
     PaneSection(
       title: 'Sign-in codes',
-      footer: Text(m.keyboardHere
+      footer: bonedWhile(m.waiting('keyboardHere'), Text(m.keyboardHere
           ? 'Ghost Keyboard is on this phone. Its own switch is in its Settings › Row tools.'
-          : 'Ghost Keyboard isn\'t on this phone (ghostkbd.com). Nothing is offered to any other app.'),
+          : 'Ghost Keyboard isn\'t on this phone (ghostkbd.com). Nothing is offered to any other app.')),
       children: [
         SettingRow(
           icon: _icon(Lucide.keyRound),
@@ -1679,9 +1684,9 @@ List<Widget> _updates(BuildContext context, SettingsModel m) {
   return [
     PaneSection(
       title: 'Updates',
-      footer: Text(updateLine(u)),
+      footer: bonedWhile(m.waiting('update'), Text(updateLine(u))),
       children: [
-        SettingRow(
+        bonedWhile(m.waiting('update'), SettingRow(
           icon: _icon(Lucide.download),
           label: 'Automatic updates',
           hint: Text('New versions from ${_host(u)}, downloaded and installed by the app.'),
@@ -1693,7 +1698,7 @@ List<Widget> _updates(BuildContext context, SettingsModel m) {
               m.refresh();
             },
           ),
-        ),
+        )),
         if (u.phase == 'downloading') SettingRowBox(child: GlacierProgressBar(value: (u.progress ?? 0) * 100, ariaLabel: 'Downloading the update')),
         if (u.phase == 'ready' && (!u.canInstall || u.error == 'needsPermission'))
           SettingRow(icon: _icon(LucideMore.settings), label: 'Allow installing updates', onPress: () => Sms.instance.allowInstalls()),
@@ -1789,7 +1794,9 @@ List<Widget> _developer(BuildContext context, SettingsModel m) {
       footer: const Tr('Errors, and each picture message: what it was made into, how large, and what the carrier answered. The last 300 lines are kept.'),
       children: [
         SettingRowBox(
-          child: lines.isEmpty
+          child: m.waiting('log')
+              ? Boned(child: Text([for (var i = 0; i < 8; i++) boneWords(60, i)].join('\n'), style: TextStyle(fontFamily: 'JetBrains Mono Variable', fontSize: t.fontSize('xs'), height: 1.4)))
+              : lines.isEmpty
               ? Text('Nothing has gone wrong that the app knows of.', style: TextStyle(fontSize: t.fontSize('sm'), color: t.color('app-ink-3')))
               : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   for (final line in lines.take(120))

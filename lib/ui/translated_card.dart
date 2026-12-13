@@ -23,6 +23,7 @@ import '../plugins/plugin.dart';
 import '../plugins/registry.dart';
 import '../plugins/shown_store.dart';
 import '../plugins/translate.dart' show TranslatePlugin;
+import 'boned.dart';
 import 'common.dart' show Choice, GhostSpinner, toast;
 import 'dialup/bevel.dart' show DialupColors, isBevelChrome;
 import 'plugins_page/plugin_art.dart' show PluginHues;
@@ -96,7 +97,8 @@ class _ShownWordsState extends State<ShownWords> {
   @override
   Widget build(BuildContext context) {
     final facts = widget.facts;
-    if (facts == null) {
+    // A message still being read is stand-in words in bones: nobody is asked to translate those.
+    if (facts == null || Boned.within(context)) {
       _last = null;
       return widget.builder(context, null);
     }

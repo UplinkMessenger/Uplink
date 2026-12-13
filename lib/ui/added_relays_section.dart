@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
@@ -113,7 +114,7 @@ class _AddedRelaysBoxState extends State<AddedRelaysBox> {
           key: ValueKey('added-relay-$url'),
           icon: AppIcon(url == inUse ? Lucide.circleCheck : Lucide.hardDrive, size: 18),
           label: AddedRelays.hostOf(url),
-          hint: Text(addedRelayWords(_relays.statusOf(url), inUse: url == inUse)),
+          hint: _relays.statusOf(url) == null ? BonedText('Answers in 42 ms · Linked with other relays', label: 'Asking…'.t) : Text(addedRelayWords(_relays.statusOf(url), inUse: url == inUse)),
           onPress: url == inUse ? null : () => unawaited(useAddedRelay(context, url, net: _net)),
           value: RowAction(key: ValueKey('added-relay-remove-$url'), onPress: () => _relays.remove(url), child: const Tr('Remove')),
         ),

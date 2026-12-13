@@ -10,6 +10,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapita
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -18,7 +19,6 @@ import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart' show pageText;
 import '../sms.dart';
 import 'common.dart';
-import 'skeleton.dart';
 import '../l10n/words.dart';
 
 /// Opens the drawer of the group [chatId] on [network].
@@ -222,7 +222,21 @@ class _GroupDrawerState extends State<GroupDrawer> {
                   child: g == null
                       ? (_problem == null
                           // Its people in bones while the group is read (lib/ui/skeleton.dart).
-                          ? const SkeletonPeople(label: 'Loading the group', most: 5, shrink: true)
+                          ? Boned(
+                              label: 'Loading the group',
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: _sections(
+                                  context,
+                                  GroupDetails(
+                                    title: boneWords(16),
+                                    supports: const {GroupFeature.title, GroupFeature.leave},
+                                    people: [for (var i = 0; i < 6; i++) GroupPerson(id: 'bone-$i', name: boneWords(13, i))],
+                                  ),
+                                ),
+                              ),
+                            )
                           : Padding(
                               padding: EdgeInsets.all(t.space(6)),
                               child: Center(child: Text(_problem!, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),

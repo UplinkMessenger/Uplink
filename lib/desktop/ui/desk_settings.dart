@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapitalization;
+import '../../ui/boned.dart';
 import '../../ui/whats_new.dart' show showWhatsNew;
 import 'package:flutter/widgets.dart';
 
@@ -189,6 +190,9 @@ class _GmPageState extends State<_GmPage> {
   /// How RCS stands on the paired phone (GMFB-11, lib/gm/rcs_share.dart); null until it answers, or where it can't.
   RcsState? _phone;
 
+  /// The phone is still being asked: no setting up is offered that its answer may make needless.
+  bool _asking = false;
+
   /// Set up here as well, though the phone already carries RCS.
   bool _here = false;
 
@@ -196,8 +200,11 @@ class _GmPageState extends State<_GmPage> {
   void initState() {
     super.initState();
     if (Sms.remote) {
+      _asking = true;
       RcsShare.ofPhone().then((s) {
         if (mounted) setState(() => _phone = s);
+      }).whenComplete(() {
+        if (mounted) setState(() => _asking = false);
       });
     }
   }
@@ -252,6 +259,8 @@ class _GmPageState extends State<_GmPage> {
                 ),
               ],
             )
+          else if (_asking)
+            Boned(label: 'Loading…', child: PaneSection(title: 'RCS through your phone', description: Text(boneWords(170)), children: BonedRow.many(2, icon: _icon(LucideMore.smartphone), label: 20, hint: 40)))
           else if (phone != null && phone.throughPhone && !_here) ...[
             // RCS already comes through the phone (GMFB-11, @kevin: "Syncing the rcs setting between connected devices
             // would be really cool"): said, rather than asking for this computer to be set up again.

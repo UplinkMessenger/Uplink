@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -77,12 +78,14 @@ PaneSection _relays(Vpn v, OfficialRelays relays) {
   return PaneSection(
     title: 'Exit relay',
     children: [
-      if (v.nodes.isEmpty)
+      if (v.nodes.isEmpty && !v.nodesAsked)
+        ...BonedRow.many(6, icon: _icon(Lucide.mapPin), label: 10, hint: 6, control: Pick(checked: false, label: '', onPress: () {}), press: true, said: 'Finding relays…')
+      else if (v.nodes.isEmpty)
         SettingRow(
           key: const ValueKey('vpn-no-nodes'),
           icon: _icon(Lucide.mapPin),
-          label: v.nodesAsked ? 'No relays offer the VPN yet'.t : 'Finding relays…'.t,
-          hint: v.nodesAsked && v.problem != null ? Text(vpnProblemWords(v.problem!)) : null,
+          label: 'No relays offer the VPN yet'.t,
+          hint: v.problem != null ? Text(vpnProblemWords(v.problem!)) : null,
         ),
       for (final n in v.nodes)
         SettingRow(

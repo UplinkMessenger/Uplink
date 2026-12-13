@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -206,8 +207,8 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
       PaneSection(
         title: 'You',
         children: [
-          _NumberRow(own: m.ownNumber),
-          SettingRow(icon: _icon(Lucide.keyRound), label: 'Encryption key', value: Text(m.myKey ?? 'Made when first used')),
+          bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
+          SettingRow(icon: _icon(Lucide.keyRound), label: 'Encryption key', value: m.waiting('myKey') ? const BonedText('ABCD EFGH', label: null) : Text(m.myKey ?? 'Made when first used')),
         ],
       ),
     if (Sms.followsPhone)

@@ -183,6 +183,9 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
   final loaded = await Future.wait<Object?>([AccentSheets.load(), state.load(), SpaceHistory.instance.ready()]);
   // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
+  final lock = AppLock.start(state, folder: store.dir, keychain: store.keychain);
+  // Asked for beside the language, and waited for below, where what went wrong with it is said.
+  lock.ignore();
   await Words.instance.follow(state);
   // How the app's connections leave this device, where the person chose a way (Settings › Privacy): started before
   // anything connects to the relay. Connections asked for before this wait for it.
@@ -195,7 +198,7 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   unawaited(ResourcePacks.instance.start(state));
   // The app's lock (GMFB-46, lib/app_lock), read before the app is drawn: with a PIN set it opens locked, once the
   // splash is done. Its record is kept as the pairing's key is: the Keychain in a release build, else the app's folder.
-  await AppLock.start(state, folder: store.dir, keychain: store.keychain);
+  await lock;
   final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
   runApp(_SplashApp(sheet: accents.of(state), state: state, step: step));
   // The logo's film, listened to from its first frame: the splash goes only once it has played through once

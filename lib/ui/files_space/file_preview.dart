@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import '../boned.dart';
 import '../../analytics/analytics.dart';
 import 'dart:typed_data';
 
@@ -30,7 +31,6 @@ import '../../voice/recording_playback.dart' show RecordingPlayback, namedAsReco
 import '../../voice/voice.dart';
 import '../circles/circle_face.dart' show TitleBarMark;
 import '../common.dart';
-import '../skeleton.dart';
 import '../dialup/bevel.dart';
 import '../dialup/retro_button.dart';
 import '../recording_float.dart' show showRecordingPlayback;
@@ -450,11 +450,11 @@ class _WordsState extends State<_Words> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final text = _text;
-    if (text == null) return const SkeletonLines(label: 'Opening the file');
+    // Until it is read, lines of it in bones, set as its words will be.
+    final text = _text ?? [for (var i = 0; i < 40; i++) i % 7 == 6 ? '' : boneWords(widget.code ? 34 : 44, i)].join('\n');
     final bevel = isBevelChrome(t);
     final words = Text(text, style: pageText(t, t.fontSize('sm'), mono: widget.code, height: 1.5, color: t.color('app-ink')));
-    return ColoredBox(
+    Widget page(Widget words) => ColoredBox(
       color: bevel ? DialupColors.of(t).paper : t.color('glacier-bg'),
       child: ListView(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(3), t.space(4), MediaQuery.paddingOf(context).bottom + t.space(6)),
@@ -469,6 +469,7 @@ class _WordsState extends State<_Words> {
         ],
       ),
     );
+    return page(_text == null ? Boned(label: 'Opening the file', child: words) : words);
   }
 }
 

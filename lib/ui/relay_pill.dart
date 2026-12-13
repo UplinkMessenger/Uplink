@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -47,6 +48,10 @@ import 'shell.dart' show AppShell, AppShellState;
 
 /// How a ping reads: "42 ms", or a dash where the relay didn't answer.
 String pingWords(RelayStatus? s) => s == null ? '…' : (!s.up ? 'Down'.t : (s.ms == null ? '' : '{ms} ms'.tf({'ms': s.ms})));
+
+/// [pingWords], or where it hasn't answered yet a bar of a time's length.
+Widget pingText(RelayStatus? s, {TextAlign? textAlign, required TextStyle style}) =>
+    s == null ? BonedText('42 ms', style: style, textAlign: textAlign) : Text(pingWords(s), maxLines: 1, textAlign: textAlign, style: style);
 
 /// An added relay's answer as an official one's (lib/net/added_relays.dart), for [pingWords] and [relayHue].
 RelayStatus? addedStatus(AddedRelayStatus? a) => a == null ? null : RelayStatus(up: a.up, ms: a.ms, at: a.at);
@@ -454,7 +459,7 @@ class RelayCard extends StatelessWidget {
             Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: relayHue(t, s))),
             SizedBox(width: t.space(2)),
             Expanded(child: Text(host, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: inUse ? 'semibold' : 'regular', color: t.color('app-ink')))),
-            Text(pingWords(s), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+            pingText(s, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
             SizedBox(width: t.space(2)),
             SizedBox(width: 16, child: inUse ? AppIcon(Lucide.check, size: 15, color: t.online) : null),
           ]),

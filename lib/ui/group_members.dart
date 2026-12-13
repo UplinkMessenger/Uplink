@@ -13,6 +13,7 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../inbox/inbox.dart';
 import '../kit/settings_type.dart' show pageText;
 import '../l10n/words.dart';
@@ -21,7 +22,6 @@ import 'circles/members_drawer.dart' show showMembersDrawer;
 import 'common.dart' show Avatar;
 import 'drawer_head.dart';
 import 'group_drawer.dart' show showGroupDrawer;
-import 'skeleton.dart';
 
 /// Raises the members of the group [chatId] on [network], [title] under the drawer's heading.
 Future<void> showGroupMembers(BuildContext context, InboxNetwork network, String chatId, {required String title, String? photo}) {
@@ -93,7 +93,17 @@ class _GroupMembersListState extends State<GroupMembersList> {
           child: Text(words, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
         );
     if (!_read) {
-      return SkeletonPeople(label: 'Loading members…'.t, most: 6, face: 34, second: false, shrink: true, padding: EdgeInsets.symmetric(horizontal: side + t.space(2), vertical: t.space(4)));
+      return Boned(
+        label: 'Loading members…'.t,
+        child: Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(side, t.space(3), side, t.space(4)),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(2), 0), child: DrawerHeading('${'Members'.t} — 6')),
+            for (var i = 0; i < 6; i++) GroupMemberRow(network: widget.network, person: GroupPerson(id: 'bone-$i', name: boneWords(13, i)), onPress: () {}),
+            SizedBox(height: t.space(3)),
+          ]),
+        ),
+      );
     }
     final g = _g;
     if (_problem != null) return said(_problem!);

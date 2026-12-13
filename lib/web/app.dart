@@ -204,14 +204,17 @@ Future<void> _start(Browser b) async {
   final state = AppState();
   final loaded = await Future.wait<Object?>([AccentSheets.load(), state.load()]);
   // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
-  await Words.instance.follow(state);
-  final accents = loaded[0]! as AccentSheets;
-  installSettingsStyles(accents.base);
-  // The emoji set in use is fetched now, and another when it is chosen (emoji.dart). Waited for a moment, so a
-  // connection that is quick enough never shows a face as an empty box; a slow one starts the app without it.
+  // With it, the emoji set in use: waited for a moment, so a connection that is quick enough never shows a face as an
+  // empty box; a slow one starts the app without it.
   ensureEmojiFont = loadEmojiFont;
   String? family() => emojiFamilyOf(state.emoji);
-  await loadEmojiFont(family()!).timeout(const Duration(seconds: 3), onTimeout: () {});
+  await Future.wait<Object?>([
+    Words.instance.follow(state),
+    loadEmojiFont(family()!).timeout(const Duration(seconds: 1), onTimeout: () {}),
+  ]);
+  final accents = loaded[0]! as AccentSheets;
+  installSettingsStyles(accents.base);
+  // Another emoji set is fetched when it is chosen (emoji.dart).
   state.addListener(() => loadEmojiFont(family()!));
   // The keyboard's commands (lib/keys.dart), and the app's own network: the routes, friends, groups, spaces and
   // circles, as a computer of its own runs them (lib/people.dart).

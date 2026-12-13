@@ -16,6 +16,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter, HapticF
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -407,7 +408,7 @@ class _SendCoinsScreenState extends State<SendCoinsScreen> with WidgetsBindingOb
         child: LayoutBuilder(builder: (context, box) {
           final side = math.max(t.space(4), (box.maxWidth - 640) / 2);
           return ListView(padding: EdgeInsetsDirectional.fromSTEB(side, t.space(3), side, t.space(8) + MediaQuery.paddingOf(context).bottom), children: [
-            if (!wallet.loaded) const SizedBox.shrink() else if (!wallet.ready) ..._noWallet(t) else if (theirs == null) ..._noAddress(t) else ..._form(t, theirs),
+            if (!wallet.loaded) PaneSection(title: 'On ${OwnChain.chain.name}', children: BonedRow.many(2, icon: CoinIcon(WalletAsset.nativeOf(OwnChain.chain), size: 22), label: 8, hint: 24, control: Pick(checked: false, label: '', onPress: () {}), said: 'Loading…'.t)) else if (!wallet.ready) ..._noWallet(t) else if (theirs == null) ..._noAddress(t) else ..._form(t, theirs),
           ]);
         }),
       ),

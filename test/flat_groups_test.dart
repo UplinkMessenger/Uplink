@@ -391,7 +391,7 @@ void main() {
     for (final group in [true, false]) {
       final net = _Net('slack', 'Slack', [InboxChat(network: 'slack', id: 'c', title: 'x', date: _at(0), group: group)], {}, ready: false);
       await _show(tester, InboxChatScreen(network: net, chatId: 'c'));
-      expect(tester.widget<SkeletonChat>(find.byType(SkeletonChat)).flat, group);
+      expect(tester.widget<SkeletonChat>(find.byType(SkeletonChat)).group, group);
       final bones = [for (final e in find.byType(Bone).evaluate()) _rect(e)];
       if (group) expect(bones.every((r) => r.right < 412 - 8), isTrue);
       await _keep('loading-${group ? 'group' : 'one-to-one'}-412-light');

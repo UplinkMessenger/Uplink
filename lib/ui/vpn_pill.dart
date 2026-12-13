@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -29,7 +30,7 @@ import '../platform_info.dart';
 import '../vpn/vpn.dart';
 import 'common.dart';
 import 'nav_bar.dart' show HoverTip;
-import 'relay_pill.dart' show pingWords, relayHue;
+import 'relay_pill.dart' show pingText, pingWords, relayHue;
 import 'settings.dart' show SettingsSectionScreen;
 import 'shell.dart' show AppShell, AppShellState;
 import 'world_tiles.dart';
@@ -342,10 +343,17 @@ class VpnCard extends StatelessWidget {
               ),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 248),
-                child: v.nodes.isEmpty
+                child: v.nodes.isEmpty && !v.nodesAsked
+                    ? Boned(
+                        label: 'Finding relays…',
+                        child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
+                          for (final r in officialRelays.take(8)) _place(context, v, VpnNodeInfo(code: r.code, city: r.city, endpoint: '', server: '', api: ''), family),
+                        ]),
+                      )
+                    : v.nodes.isEmpty
                     ? Padding(
                         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                        child: Text(v.nodesAsked ? 'No relays offer the VPN yet'.t : 'Finding relays…'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+                        child: Text('No relays offer the VPN yet'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
                       )
                     : ListView(
                         key: const ValueKey('vpn-card-places'),
@@ -412,7 +420,7 @@ class VpnCard extends StatelessWidget {
             else if (ping.isNotEmpty) ...[
               Container(width: 6, height: 6, decoration: BoxDecoration(shape: BoxShape.circle, color: relayHue(t, status))),
               SizedBox(width: t.space(1) + 2),
-              Text(ping, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+              pingText(status, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
             ],
             SizedBox(width: t.space(2)),
             SizedBox(width: 16, child: chosen ? AppIcon(Lucide.check, size: 15, color: v.on ? t.online : t.color('app-ink-2')) : null),

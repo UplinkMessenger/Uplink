@@ -1,3 +1,4 @@
+import 'boned.dart';
 import 'blocking.dart';
 import 'dart:async';
 
@@ -19,7 +20,6 @@ import 'referral_page.dart' show InviteCodeCard;
 import 'dialup/dialup.dart' show DialupColors, RetroButton, isBevelChrome;
 import 'inbox_ui.dart' show inboxMark, openInboxChat;
 import 'shell.dart';
-import 'skeleton.dart';
 import 'add_friend_drawer.dart';
 import 'username_friends.dart';
 import '../friends/buddies.dart';
@@ -366,7 +366,19 @@ class _ContactsScreenState extends State<ContactsScreen> {
         Expanded(
           child: found == null && _error == null
               // The people in bones while they are read (lib/ui/skeleton.dart).
-              ? const SkeletonPeople(label: 'Reading your contacts…')
+              ? ListenableBuilder(
+                  // The card of this person's own code and their friend requests don't wait for the phone's contacts: they
+                  // stand over the people, who are in bones while they are read.
+                  listenable: Listenable.merge([Friends.instance, Buddies.instance]),
+                  builder: (context, _) => ListView(physics: const NeverScrollableScrollPhysics(), children: [
+                    if (_query.isEmpty) ...const [InviteCodeCard(), UsernameFriends()],
+                    BonedList(
+                      label: 'Reading your contacts…',
+                      count: 12,
+                      row: (context, i) => _ContactLine(person: Person(address: '', name: boneWords(13, i)), name: boneWords(13, i), sub: '+1 555 010 00${10 + i}', marks: const [AppIcon(Lucide.messageSquare, size: 16, wash: false)]),
+                    ),
+                  ]),
+                )
               : found == null
               ? Center(
                   child: Padding(
@@ -438,31 +450,19 @@ class _ContactsScreenState extends State<ContactsScreen> {
                           onPressed: () => _pressed(someone),
                           onLongPress: () => _menu(someone),
                           semanticLabel: '${someone.name}, ${[for (final k in someone.kinds) k == 'phone' ? (someone.friend ? 'Uplink' : 'text') : Inbox.instance.named(k)?.name ?? k].join(', ')}',
-                          builder: (context, state) => ColoredBox(
-                            color: state.pressed || state.hovered ? t.color('app-paper-2') : const Color(0x00000000),
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
-                              child: Row(children: [
-                                Avatar(people: [person], size: t.lenOf('2.5rem')),
-                                SizedBox(width: t.space(3)),
-                                Expanded(
-                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                    Text(someone.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
-                                    if (sub.isNotEmpty && sub != someone.name)
-                                      Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-                                  ]),
-                                ),
-                                SizedBox(width: t.space(2)),
-                                // Where they can be written to: a friend's Uplink tick or the phone, then each network's mark.
-                                Row(mainAxisSize: MainAxisSize.min, spacing: t.space(1) + 2, children: [
-                                  for (final k in someone.kinds)
-                                    if (k == 'phone')
-                                      Semantics(label: someone.friend ? 'On Uplink' : 'Text message', child: AppIcon(someone.friend ? Lucide.userCheck : Lucide.messageSquare, size: 16, wash: false, color: t.color('app-ink-3')))
-                                    else
-                                      _mark(k, 18),
-                                ]),
-                              ]),
-                            ),
+                          builder: (context, state) => _ContactLine(
+                            person: person,
+                            name: someone.name,
+                            sub: sub,
+                            lit: state.pressed || state.hovered,
+                            // Where they can be written to: a friend's Uplink tick or the phone, then each network's mark.
+                            marks: [
+                              for (final k in someone.kinds)
+                                if (k == 'phone')
+                                  Semantics(label: someone.friend ? 'On Uplink' : 'Text message', child: AppIcon(someone.friend ? Lucide.userCheck : Lucide.messageSquare, size: 16, wash: false, color: t.color('app-ink-3')))
+                                else
+                                  _mark(k, 18),
+                            ],
                           ),
                         );
                       },
@@ -471,6 +471,38 @@ class _ContactsScreenState extends State<ContactsScreen> {
                 ),
         ),
       ]),
+    );
+  }
+}
+
+/// Someone in the list: their face, name, number or handle, and the marks of where they can be written to.
+class _ContactLine extends StatelessWidget {
+  const _ContactLine({required this.person, required this.name, required this.sub, required this.marks, this.lit = false});
+  final Person person;
+  final String name, sub;
+  final List<Widget> marks;
+  final bool lit;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return ColoredBox(
+      color: lit ? t.color('app-paper-2') : const Color(0x00000000),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
+        child: Row(children: [
+          Avatar(people: [person], size: t.lenOf('2.5rem')),
+          SizedBox(width: t.space(3)),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
+              if (sub.isNotEmpty && sub != name) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+            ]),
+          ),
+          SizedBox(width: t.space(2)),
+          Row(mainAxisSize: MainAxisSize.min, spacing: t.space(1) + 2, children: marks),
+        ]),
+      ),
     );
   }
 }

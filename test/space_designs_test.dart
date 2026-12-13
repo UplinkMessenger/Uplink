@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/call_layouts.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
+import 'package:ghost_messaging/ui/boned.dart';
 import 'package:ghost_messaging/ui/screen_share.dart';
 import 'package:ghost_messaging/voice/voice.dart' show ScreenList, ScreenSource;
 
@@ -93,7 +94,7 @@ void main() {
     // Said at once, before the system has answered: never a blank sheet.
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Share screen'), findsNothing, reason: 'the menu has closed');
-    expect(find.text('Looking for your screens and windows…'), findsOneWidget);
+    expect(find.byType(Boned), findsOneWidget, reason: 'the choices in bones');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Entire screen'), findsOneWidget);

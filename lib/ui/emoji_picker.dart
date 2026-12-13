@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
@@ -16,7 +17,6 @@ import '../art/lucide.g.dart';
 import '../emoji_data.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
-import 'common.dart';
 import '../l10n/words.dart';
 
 /// Puts [emoji] into [c] where its cursor is (in place of what is selected), the cursor after it.
@@ -171,6 +171,13 @@ class _EmojiSheetState extends State<EmojiSheet> {
       }
     }
 
+    // Before they are read: the same headings over the same cells, as many as a sheet shows.
+    if (data == null) {
+      slivers
+        ..add(heading(-2, EmojiData.groups.first.$3))
+        ..add(grid([for (var i = 0; i < 120; i++) ('😀', '')]));
+    }
+
     // The tabs: recent (where there are any), then each group by its emoji.
     final tabs = <(int, Widget, String)>[
       if (recent.isNotEmpty && query.isEmpty) (-1, AppIcon(Lucide.clock, size: 18, color: t.color('app-ink-2')), 'Recent'),
@@ -274,12 +281,13 @@ class _EmojiSheetState extends State<EmojiSheet> {
                       ),
                     Container(height: 1, color: t.color('app-rule')),
                     Expanded(
-                      child: data == null
-                          ? const Center(child: GhostSpinner(size: 22))
-                          : CustomScrollView(
-                              controller: _scroll,
+                      child: _bonesWhile(
+                        data == null,
+                        CustomScrollView(
+                              controller: data == null ? null : _scroll,
                               slivers: [for (final s in slivers) SliverPadding(padding: EdgeInsets.symmetric(horizontal: t.space(2)), sliver: s), SliverToBoxAdapter(child: SizedBox(height: t.space(2)))],
                             ),
+                      ),
                     ),
                   ]),
                 ),
@@ -291,3 +299,5 @@ class _EmojiSheetState extends State<EmojiSheet> {
     );
   }
 }
+
+Widget _bonesWhile(bool waiting, Widget child) => waiting ? Boned(label: 'Loading', child: child) : child;

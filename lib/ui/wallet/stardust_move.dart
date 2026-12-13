@@ -15,6 +15,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter, TextInp
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
@@ -85,12 +86,14 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
   Future<void> _readAll() async {
     StardustStanding? s;
     String? problem;
+    // The account's standing and the wallet's coins are asked for at once.
+    final held = wallet.balance(_asset.chain, asset: _asset);
     try {
       s = await api.standing();
     } on StardustMoveError catch (e) {
       problem = e.message;
     }
-    final tokens = await wallet.balance(_asset.chain, asset: _asset);
+    final tokens = await held;
     if (!mounted) return;
     setState(() {
       _standing = s;
@@ -202,13 +205,13 @@ class _StardustMoveScreenState extends State<StardustMoveScreen> {
             icon: AppIcon(Lucide.sparkles, size: 18, color: stardustGold(t)),
             label: 'Free to withdraw',
             hint: const Tr('Gifts stay in the app, and earnings wait 30 days.'),
-            value: Text(s == null ? (_read ? '—' : '…') : '${s.free}', style: style),
+            value: s == null && !_read ? BonedText('1,250', label: null, style: style) : Text(s == null ? '—' : '${s.free}', style: style),
           ),
           SettingRow(
             key: const ValueKey('stardust-move-in-wallet'),
             icon: AppIcon(LucideMore.wallet, size: 18),
             label: 'In your Uplink wallet',
-            value: Text(_tokens == null ? (_read ? '—' : '…') : StardustUnits.words(_tokens!), style: style),
+            value: _tokens == null && !_read ? BonedText('1,250', label: null, style: style) : Text(_tokens == null ? '—' : StardustUnits.words(_tokens!), style: style),
           ),
         ],
       ),

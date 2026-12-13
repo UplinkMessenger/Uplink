@@ -11,6 +11,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import '../boned.dart';
 import '../../aside.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -745,7 +746,15 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
               else if (error != null)
                 MarketBlock(words: error.message)
               else
-                const SkeletonPeople(label: 'Loading', most: 4, shrink: true),
+                Boned(
+                  label: 'Loading',
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    for (final (i, n) in const [3, 4, 2].indexed) ...[
+                      if (i > 0) SizedBox(height: t.space(5)),
+                      PaneSection(title: boneWords(12, i), children: BonedRow.many(n, icon: const AppIcon(Lucide.file, size: 18), label: 18, hint: 34)),
+                    ],
+                  ]),
+                ),
             ])
           : SettingsPaneScope(finder: SettingsFinder(), child: _body(context, t, item)),
     );
@@ -868,13 +877,13 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
         if (item.previous != null) ...[
           gap,
           PaneSection(key: const ValueKey('market-review-diff'), title: 'Changes since ${item.previous!.version}', children: [
-            if (_diff != null) diffBox(_diff!) else SettingRowBox(child: Text(_diffTooBig ? 'Too different to compare here' : (_diffing ? 'Comparing…' : 'Couldn\'t compare them.'), style: quiet)),
+            if (_diff != null) diffBox(_diff!) else _diffing && !_diffTooBig ? _comparing : SettingRowBox(child: Text(_diffTooBig ? 'Too different to compare here' : (_diffing ? '' : 'Couldn\'t compare them.'), style: quiet)),
           ]),
         ],
         if (item.asked != null) ...[
           gap,
           PaneSection(key: const ValueKey('market-review-diff-asked'), title: 'Changes since you asked', children: [
-            if (_diffAsked != null) diffBox(_diffAsked!) else SettingRowBox(child: Text(_diffAskedTooBig ? 'Too different to compare here' : (_diffing ? 'Comparing…' : 'Couldn\'t compare them.'), style: quiet)),
+            if (_diffAsked != null) diffBox(_diffAsked!) else _diffing && !_diffAskedTooBig ? _comparing : SettingRowBox(child: Text(_diffAskedTooBig ? 'Too different to compare here' : (_diffing ? '' : 'Couldn\'t compare them.'), style: quiet)),
           ]),
         ],
         gap,
@@ -894,7 +903,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
                     itemBuilder: (context, n) {
                       final height = t.lenOf('14rem');
                       final image = _shots[n];
-                      if (!_shots.containsKey(n)) return SizedBox(width: height * 0.5, height: height, child: Center(child: Text('…', style: quiet)));
+                      if (!_shots.containsKey(n)) return SizedBox(width: height * 0.5, height: height, child: const SkeletonPicture());
                       if (image == null) {
                         return Container(key: ValueKey('market-review-shot-$n'), width: height * 0.6, height: height, alignment: Alignment.center, color: t.color('app-paper-3'), padding: EdgeInsets.all(t.space(2)), child: Text(_shotsFailed.contains(n) ? 'Couldn\'t load this picture. Refresh to try again.' : _shotsWrong[n] ?? 'Can\'t show this picture here', textAlign: TextAlign.center, style: quiet));
                       }
@@ -999,3 +1008,13 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
 extension on List<String> {
   List<String> ifNone(String words) => isEmpty ? [words] : this;
 }
+
+/// A comparison being made: its lines, in bones.
+final _comparing = SettingRowBox(
+  child: Boned(
+    label: 'Loading…',
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (var i = 0; i < 8; i++) Text(boneWords(36, i), maxLines: 1, style: const TextStyle(fontFamily: 'JetBrains Mono Variable', fontSize: 12, height: 1.45)),
+    ]),
+  ),
+);

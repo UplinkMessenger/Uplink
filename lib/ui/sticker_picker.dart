@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../kit/settings_type.dart';
@@ -30,11 +31,14 @@ Future<String?> pickSticker(BuildContext context, {bool encrypted = false}) {
 
 /// The stickers as a sheet from the foot of the screen: a tab for each pack over the pack chosen.
 class StickerSheet extends StatefulWidget implements UsagePage {
-  const StickerSheet({super.key, this.encrypted = false, this.packs});
+  const StickerSheet({super.key, this.encrypted = false, this.packs, this.read = stickerPacks});
   final bool encrypted;
 
   /// The packs to show, where they are already in hand (the screen pictures test); else read from what is bundled.
   final List<StickerPack>? packs;
+
+  /// How the bundled packs are read; a test's own takes its time.
+  final Future<List<StickerPack>> Function() read;
 
   /// What usage events call this page (lib/analytics).
   @override
@@ -57,7 +61,7 @@ class _StickerSheetState extends State<StickerSheet> {
     super.initState();
     _packs = widget.packs;
     if (_packs == null) {
-      stickerPacks().then((p) {
+      widget.read().then((p) {
         if (mounted) setState(() => _packs = p);
       });
     }
@@ -69,10 +73,15 @@ class _StickerSheetState extends State<StickerSheet> {
     final app = AppState.of(context);
     final pad = MediaQuery.paddingOf(context);
     final screen = MediaQuery.sizeOf(context);
-    final packs = _packs;
+    // The packs' lists are being read: as many tabs and stickers as they mostly have, in bones.
+    final coming = _packs == null;
+    final packs = _packs ?? [for (var i = 0; i < 5; i++) StickerPack('coming-$i', boneWords(5, i), List.filled(24, ''))];
+    Widget art(String asset, {double? side, int? cacheWidth, FilterQuality quality = FilterQuality.medium}) => coming
+        ? SizedBox(width: side, height: side, child: const BoneWhole(child: SizedBox.expand()))
+        : Image.asset(asset, width: side, height: side, cacheWidth: cacheWidth, filterQuality: quality);
     // The pack last used is the one it opens on.
     final wanted = _pack ?? app.choice('sticker_pack', '');
-    final pack = packs == null || packs.isEmpty ? null : packs.firstWhere((p) => p.id == wanted, orElse: () => packs.first);
+    final pack = packs.isEmpty ? null : packs.firstWhere((p) => p.id == wanted, orElse: () => packs.first);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     return Align(
       alignment: Alignment.bottomCenter,
@@ -85,13 +94,13 @@ class _StickerSheetState extends State<StickerSheet> {
             child: ConstrainedBox(
               // Wide enough to read on an unfolded phone without being a wall of ghosts.
               constraints: BoxConstraints(maxWidth: t.lenOf('34rem'), maxHeight: (screen.height * 0.52).clamp(280.0, 460.0)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              child: bonedWhile(coming, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 // The packs: each a tab, named, with its first sticker for a face. Up to four share the sheet's width,
                 // so all are in reach on the narrowest screen; more than that and the row slides.
                 Padding(
                   padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(1)),
                   child: LayoutBuilder(builder: (context, box) {
-                    final all = packs ?? const <StickerPack>[];
+                    final all = packs;
                     final gap = t.lenOf('0.4rem');
                     final sliding = all.length > 4;
                     Widget tab(StickerPack p) => GlacierPressable(
@@ -118,7 +127,7 @@ class _StickerSheetState extends State<StickerSheet> {
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  Image.asset(p.stickers.first, width: t.lenOf('1.5rem'), height: t.lenOf('1.5rem'), cacheWidth: (t.lenOf('1.5rem') * dpr).round()),
+                                  art(p.stickers.first, side: t.lenOf('1.5rem'), cacheWidth: (t.lenOf('1.5rem') * dpr).round()),
                                   SizedBox(width: t.space(1)),
                                   Text(p.name, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: on ? t.color('app-paper') : t.color('app-ink'))),
                                 ]),
@@ -160,7 +169,7 @@ class _StickerSheetState extends State<StickerSheet> {
                   ),
                 Expanded(
                   child: pack == null
-                      ? Center(child: Text(packs == null ? '' : 'No stickers in this copy of the app.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))))
+                      ? Center(child: Text('No stickers in this copy of the app.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))))
                       : GridView.builder(
                           key: ValueKey(pack.id),
                           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(3)),
@@ -177,14 +186,14 @@ class _StickerSheetState extends State<StickerSheet> {
                                 child: Container(
                                   decoration: BoxDecoration(color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000), borderRadius: BorderRadius.circular(t.radius('md'))),
                                   padding: EdgeInsets.all(t.lenOf('0.2rem')),
-                                  child: Image.asset(asset, cacheWidth: (t.lenOf('6rem') * dpr).round(), filterQuality: FilterQuality.medium),
+                                  child: art(asset, cacheWidth: (t.lenOf('6rem') * dpr).round()),
                                 ),
                               ),
                             );
                           },
                         ),
                 ),
-              ]),
+              ])),
             ),
           ),
         ),

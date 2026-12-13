@@ -14,6 +14,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'skeleton.dart' show SkeletonPicture;
 import '../platform_info.dart';
 import 'dart:math' as math;
 
@@ -186,9 +187,13 @@ class _PictureState extends State<_Picture> {
     super.didUpdateWidget(old);
     if (old.file.id != widget.file.id) {
       _path = null;
+      _coming = false;
       _bring();
     }
   }
+
+  /// It is being brought down now.
+  bool _coming = false;
 
   /// The picture's file: from the store's cache if it is there, else brought down, unless it is over [autoFetchMost].
   void _bring() {
@@ -198,9 +203,15 @@ class _PictureState extends State<_Picture> {
     if (_path != null || f.size > autoFetchMost) return;
     // Brought down once and kept (FilesStore's cache): every later drawing has it from the disk. Out of reach, the small
     // picture stands, and a tap tries again in the preview.
+    _coming = true;
     unawaited(widget.store.fetch(widget.channel, f).then((p) {
-      if (mounted) setState(() => _path = p);
-    }, onError: (Object _) {}));
+      if (mounted && widget.file.id == f.id) setState(() {
+        _path = p;
+        _coming = false;
+      });
+    }, onError: (Object _) {
+      if (mounted && widget.file.id == f.id) setState(() => _coming = false);
+    }));
   }
 
   @override
@@ -209,7 +220,9 @@ class _PictureState extends State<_Picture> {
     final f = widget.file;
     final px = (widget.width * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 2048);
     final thumb = f.thumb;
-    final small = thumb == null
+    final small = thumb == null && _coming
+        ? const SkeletonPicture()
+        : thumb == null
         ? Container(color: t.color('app-paper-2'), alignment: Alignment.center, child: FileBadge(kind: f.kind, size: math.min(48, widget.width * 0.4)))
         : Image.memory(thumb, width: widget.width, height: widget.height, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium);
     // The file itself, a GIF moving: Image.file plays every frame of one.
@@ -330,7 +343,7 @@ class SpaceSticker extends StatelessWidget {
               ? Image.asset(asset, fit: BoxFit.contain, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, filterQuality: FilterQuality.medium, semanticLabel: 'Sticker')
               : snap.connectionState == ConnectionState.done
               ? Center(child: Text('Sticker', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))))
-              : null,
+              : SkeletonPicture(radius: t.radius('lg')),
         );
       },
     );

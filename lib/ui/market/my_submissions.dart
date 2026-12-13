@@ -16,6 +16,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../kit/semantic_colors.dart';
@@ -27,7 +28,6 @@ import '../../market/market_state.dart';
 import '../../net/net.dart';
 import '../../plugins/pack/pack.dart';
 import '../common.dart';
-import '../skeleton.dart';
 import '../plugins_page/plugin_art.dart';
 import '../settings_panes.dart' show appVersion;
 import '../shell.dart';
@@ -169,7 +169,15 @@ class _MySubmissionsScreenState extends State<MySubmissionsScreen> {
     if (_api.signer == null) {
       children.add(marketWhoBlock(context, key: const ValueKey('market-mine-who'), rowKey: const ValueKey('market-mine-me')));
     } else if (mine == null && _loading) {
-      children.add(const SkeletonPeople(label: 'Loading', most: 4, shrink: true));
+      children.addAll([
+        for (var i = 0; i < 2; i++) ...[
+          PaneSection(
+            description: BonedText(boneWords(24, i), label: null),
+            children: BonedRow.many(2, face: t.lenOf('1.85rem'), label: 18, hint: 34, press: true),
+          ),
+          SizedBox(height: t.space(5)),
+        ],
+      ]);
     } else if (mine == null && _unreachable) {
       children.add(MarketUnreachable(onRetry: () => unawaited(_read())));
     } else if (mine == null) {
@@ -306,6 +314,8 @@ class _MySubmissionScreenState extends State<MySubmissionScreen> {
       final fresh = await _api.submission(_s.sid);
       if (mounted && fresh.sid == _s.sid) setState(() => _s = fresh);
     } catch (_) {}
+    // The package and each screenshot at once: they were read one after another, the last shown after all the rest.
+    Future<void> package() async {
     try {
       final bytes = await _api.submissionPackage(_s.sid);
       final parse = parsePack(bytes, appVersion: appVersion, checkMinApp: false);
@@ -318,13 +328,17 @@ class _MySubmissionScreenState extends State<MySubmissionScreen> {
     } catch (_) {
       if (mounted) setState(() => _packageFailed = true);
     }
-    for (final (n, sha) in _s.shots.indexed) {
+    }
+
+    Future<void> shot(int n, String sha) async {
       try {
         final bytes = await _api.submissionShot(_s.sid, n);
         if (!mounted) return;
         if (sha256Hex(bytes) == sha) setState(() => _shots[n] = bytes);
       } catch (_) {}
     }
+
+    await Future.wait([package(), for (final (n, sha) in _s.shots.indexed) shot(n, sha)]);
   }
 
   Future<void> _withdraw() async {
@@ -406,7 +420,10 @@ class _MySubmissionScreenState extends State<MySubmissionScreen> {
             if (pack != null)
               for (final r in packReaches(pack)) SettingRow(icon: AppIcon(r.icon, size: 18), label: r.label, hint: r.hint == null ? null : Text(r.hint!))
             else
-              SettingRowBox(child: Text(_packageFailed ? 'Couldn\'t read its package.' : 'Reading its package…', style: quiet)),
+              if (_packageFailed)
+              SettingRowBox(child: Text('Couldn\'t read its package.', style: quiet))
+            else
+              ...BonedRow.many(2, icon: const AppIcon(Lucide.shieldCheck, size: 18), label: 22, hint: 44, said: 'Reading its package…'),
           ]),
           if (s.shots.isNotEmpty) ...[
             gap,

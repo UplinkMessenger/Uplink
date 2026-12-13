@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextCapita
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../account/account.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -81,15 +82,16 @@ class _AccountKeySectionState extends State<AccountKeySection> {
           final me = snap.data;
           final did = me == null ? null : Did.ofKey(me.key);
           final address = widget.address ?? Account.instance.address;
+          final waiting = snap.connectionState != ConnectionState.done;
           return PaneSection(
             title: 'Your account key',
             description: const Text(didWords),
             children: [
-              SettingRow(
+              bonedWhile(waiting, label: 'Loading…', SettingRow(
                 key: const ValueKey('did-copy'),
                 icon: _icon(Lucide.keyRound),
-                label: did == null ? (snap.connectionState == ConnectionState.done ? 'Not made yet' : 'Reading…') : Did.short(did),
-                hint: did == null ? null : const Tr('Copy'),
+                label: did == null ? (waiting ? 'did:key:zDnae…4kR9' : 'Not made yet') : Did.short(did),
+                hint: did == null && !waiting ? null : const Tr('Copy'),
                 disabled: did == null,
                 onPress: did == null
                     ? null
@@ -97,7 +99,7 @@ class _AccountKeySectionState extends State<AccountKeySection> {
                         unawaited(Clipboard.setData(ClipboardData(text: did)));
                         toast(context, 'Copied your account key');
                       },
-              ),
+              )),
               SettingRow(key: const ValueKey('did-share'), icon: _icon(Lucide.share2), label: 'Share it', disabled: did == null, onPress: did == null ? null : () => Sms.instance.shareText('My Uplink account key', did)),
               if (address != null)
                 SettingRow(

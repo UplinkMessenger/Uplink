@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
@@ -202,7 +203,7 @@ class _BlockedListState extends State<BlockedList> {
           return PaneSection(
             title: 'Blocked',
             description: intro,
-            children: [if (_numbers == null && !_numbersFailed && Sms.can('setBlocked')) const SettingRow(label: 'Reading the list…') else const SettingRow(label: 'No one is blocked')],
+            children: [if (_numbers == null && !_numbersFailed && Sms.can('setBlocked')) ...BonedRow.many(4, face: 30, label: 14, hint: 16, press: true, said: 'Reading the list…') else const SettingRow(label: 'No one is blocked')],
           );
         }
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

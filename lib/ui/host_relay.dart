@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../circles/circles.dart' hide roomHashOf;
@@ -94,7 +95,17 @@ class _HostRelayPaneState extends State<HostRelayPane> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_read) return const SizedBox.shrink();
+    if (!_read) {
+      return Boned(
+        label: 'Loading…',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, n) in const [4, 3, 3].indexed) ...[
+            if (i > 0) SizedBox(height: context.tokens.space(5)),
+            PaneSection(title: boneWords(22, i), children: BonedRow.many(n, icon: const AppIcon(Lucide.hardDrive, size: 18), label: 22, hint: 60)),
+          ],
+        ]),
+      );
+    }
     final offers = widget.offers ?? RelayOffers.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([widget.host, offers.circles.relays]),
