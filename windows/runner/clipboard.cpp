@@ -62,7 +62,7 @@ std::string CopiedFile() {
 std::string WriteTemp(const wchar_t* ending, const void* head, DWORD head_size, const void* bytes, DWORD size) {
   wchar_t folder[MAX_PATH];
   GetTempPathW(MAX_PATH, folder);
-  std::wstring path = std::wstring(folder) + L"ghost-pasted-" + std::to_wstring(GetTickCount64()) + ending;
+  std::wstring path = std::wstring(folder) + L"pasted-" + std::to_wstring(GetTickCount64()) + ending;
   HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
   if (file == INVALID_HANDLE_VALUE) return {};
   DWORD wrote = 0;

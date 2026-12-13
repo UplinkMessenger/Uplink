@@ -92,7 +92,7 @@ BEGIN
             VALUE "CompanyName", "MattsSoftware" "\0"
             VALUE "FileDescription", "Uplink" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "ghost_messaging" "\0"
+            VALUE "InternalName", "Uplink" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 MattsSoftware. All rights reserved." "\0"
             VALUE "OriginalFilename", "ghost_messaging.exe" "\0"
             VALUE "ProductName", "Uplink" "\0"

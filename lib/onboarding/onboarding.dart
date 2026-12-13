@@ -9,6 +9,8 @@
 /// replays it. On the texts page Next waits until Uplink can send texts, and Skip appears once it can.
 library;
 
+import 'dart:convert';
+
 import '../ui/circles/alpha_invite.dart' show alphaInviteForNewInstall;
 import '../ui/whats_new.dart' show changelogSeenKey;
 import '../ui/settings_panes.dart' show appVersion;
@@ -87,6 +89,17 @@ class GuideVoice {
   const GuideVoice();
   static const _channel = MethodChannel('ghost/guide');
 
+  /// The pages with a voice made from their words: those assets/onboarding/narration.json lists with an .mp3, as
+  /// tool/onboarding_voice.py writes it. A page left out of it is shown without one, and its voice switch is not offered.
+  Future<Set<String>> recorded() async {
+    try {
+      final manifest = jsonDecode(await rootBundle.loadString('assets/onboarding/narration.json')) as Map<String, dynamic>;
+      return ((manifest['files'] as Map?) ?? const {}).keys.cast<String>().toSet();
+    } catch (_) {
+      return const {};
+    }
+  }
+
   Future<void> play(String asset) async {
     try {
       await _channel.invokeMethod<bool>('play', {'asset': asset});
@@ -146,6 +159,12 @@ class _OnboardingState extends State<Onboarding> with WidgetsBindingObserver {
   /// The voice, on unless switched off; kept, as Ghost.md keeps its own.
   bool get _voiceOn => AppState.of(context).flag('guide_voice');
 
+  /// The pages with a voice ([GuideVoice.recorded]), once read.
+  Set<String> _recorded = const {};
+
+  /// Whether the page shown has a voice to play.
+  bool get _hasVoice => _recorded.contains(guidePages[_page].$1);
+
   /// Uplink can send and receive texts: the default, or beside Google Messages.
   bool get _usable => widget.replay || (_status?.usable ?? false);
 
@@ -163,7 +182,11 @@ class _OnboardingState extends State<Onboarding> with WidgetsBindingObserver {
         _pager.jumpToPage(texts);
         setState(() => _page = texts);
       }
-      _say();
+      widget.voice.recorded().then((pages) {
+        if (!mounted) return;
+        setState(() => _recorded = pages);
+        _say();
+      });
     });
   }
 
@@ -195,7 +218,7 @@ class _OnboardingState extends State<Onboarding> with WidgetsBindingObserver {
 
   /// Reads the page's words aloud, where the voice is on.
   Future<void> _say() async {
-    if (!mounted || !_voiceOn) return;
+    if (!mounted || !_voiceOn || !_hasVoice) return;
     await widget.voice.play(narrationAsset(guidePages[_page].$1));
   }
 
@@ -253,20 +276,21 @@ class _OnboardingState extends State<Onboarding> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // The voice on or off, and the way out.
+            // The voice on or off, where the page has one, and the way out.
             Padding(
               padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), 0),
               child: Row(children: [
-                GuideButton(
-                  key: const ValueKey('guide-voice'),
-                  label: voice ? 'Voice on' : 'Voice off',
-                  icon: voice ? Lucide.volume2 : Lucide.minus,
-                  look: GuideButtonLook.ring,
-                  onPress: () {
-                    AppState.of(context).setFlag('guide_voice', !voice);
-                    voice ? widget.voice.stop() : WidgetsBinding.instance.addPostFrameCallback((_) => _say());
-                  },
-                ),
+                if (_hasVoice)
+                  GuideButton(
+                    key: const ValueKey('guide-voice'),
+                    label: voice ? 'Voice on' : 'Voice off',
+                    icon: voice ? Lucide.volume2 : Lucide.minus,
+                    look: GuideButtonLook.ring,
+                    onPress: () {
+                      AppState.of(context).setFlag('guide_voice', !voice);
+                      voice ? widget.voice.stop() : WidgetsBinding.instance.addPostFrameCallback((_) => _say());
+                    },
+                  ),
                 const Spacer(),
                 // Once Uplink can send texts there is nothing left that must be done.
                 if (_usable || _textsSkipped) GuideButton(key: const ValueKey('guide-skip'), label: widget.replay ? 'Close' : 'Skip', look: GuideButtonLook.word, onPress: _finish),

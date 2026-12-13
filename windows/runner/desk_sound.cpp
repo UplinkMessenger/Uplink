@@ -191,7 +191,7 @@ int BytesOf(const flutter::EncodableValue* args) {
 std::vector<uint8_t> Encoded(const std::vector<int16_t>& samples, std::string& error) {
   wchar_t folder[MAX_PATH];
   GetTempPathW(MAX_PATH, folder);
-  const std::wstring base = std::wstring(folder) + L"ghost-voice-" + std::to_wstring(GetTickCount64());
+  const std::wstring base = std::wstring(folder) + L"voice-" + std::to_wstring(GetTickCount64());
   const std::wstring pcm = base + L".pcm", m4a = base + L".m4a";
   std::vector<uint8_t> out;
   FILE* f = _wfopen(pcm.c_str(), L"wb");
