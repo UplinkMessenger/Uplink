@@ -24,7 +24,7 @@ handed over:   [1] [from, 16 bytes] [sealed packet]
 answer:        ack: number, here: true | false     or     nak: number, err
 ```
 
-The sender's number lets the app match the answer to what it sent. *Here* says whether a device of theirs took it now; a *nak* with *full* says their mailbox had no room.
+The sender's number lets the app match the answer to what it sent. *Here* says whether a device of theirs took it now; a packet to someone shown as invisible is always answered *here: false*, as if they were away. A *nak* with *full* says their mailbox had no room.
 
 > **Key idea.** The hub replaces the destination with the sender. The recipient learns who sent a packet from the hub, which checked it at sign-in, not from anything the sender wrote.
 
@@ -36,8 +36,10 @@ When none of the recipient's devices is connected, the hub holds the packet in t
 |---|---|
 | Packets in one person's mailbox | 2,000 |
 | Bytes in one person's mailbox | 8 MB |
-| Held for everyone together | 1 GB, each packet counted with 256 bytes for the cost of holding it |
+| Held for everyone together | 1 GB on disk (less where the backlog is in memory alone), each packet counted with 256 bytes for the cost of holding it |
 | Longest a packet is held | 30 days |
+
+No sender has a mailbox to themselves. One sender, or everyone at one network place, may fill only part of a person's mailbox, so there is always room for someone else's word, and one place only part of what is held for everyone. What an account sends its own name is not counted this way.
 
 These numbers are recent. Until December 2026 a mailbox was 200 packets, a megabyte and a week, and a busy account's own copies (an account's devices sending each other what they sent) filled it. The month-long backlog was raised deliberately, so devices that were off for a while can be brought back into step from the relay alone.[^1]
 
@@ -63,7 +65,7 @@ packet held for X
                                                  so often (a "look")
 ```
 
-- **iPhones** give the hub a push token over their own connection, one per device. When something is held, the hub asks Apple's push service to show a plain "New message" alert, at most once a minute for an identity however much arrives. The notification carries nothing about the sender or the content. The request to Apple is signed with an ES256 provider token, remade every fifty minutes, and sent over HTTP/2.
+- **iPhones** give the hub a push token over their own connection, one per device and eight at most for an account. When something is held, the hub asks Apple's push service to show a plain "New message" alert, at most once a minute for an identity however much arrives. The notification carries nothing about the sender or the content. The request to Apple is signed with an ES256 provider token, remade every fifty minutes, and sent over HTTP/2.
 - **Android phones** don't need the relay to push: a background check signs in with a look (Chapter 41) and is told how many packets are waiting. The app's own wake-ups, including those carried by text message, are Part Three's subject.
 - **Quiet packets**, which nobody wrote, never wake anyone.
 
@@ -78,7 +80,7 @@ A room is the hub's one shared primitive. A circle's spaces, a group chat, a voi
 - **A name** of 32 hex digits and **a token** of 64, both derived by the members from a key only they hold. The hub never learns the key, only these two values.
 - **The first to name a room sets its token.** The hub keeps the SHA-256 of the token; anyone who joins with the same token is let in, anyone else is refused.
 - **Members** are identities, each with all the devices they joined from. What one member sends to the room goes to every other device in it.
-- **A room nobody is in is forgotten**, apart from what it kept.
+- **A room nobody is in is forgotten**, apart from what it kept and the hash of its token, which the hub remembers while the room keeps anything, and for a day after it last emptied. So an empty room is still its members'.
 
 Joining is one message. The answer lists who is there, says whether the member may write (in a read-only room), carries credentials for the call relay, and gives the hub's time, which the device sends back next time so it is handed only what arrived while it was away.
 
@@ -98,10 +100,12 @@ A packet of kind 3 or 4 is kept as well as delivered, sealed exactly as it came.
 | Packets kept per room | 5,000 |
 | Bytes kept per room | 32 MB |
 | Oldest kept | 30 days |
-| All rooms together | 2 GB |
+| All rooms together | 2 GB on disk, less in memory alone |
 | Rooms at once | 50,000 |
 
-Like the mailbox limits, these were raised in December 2026 from 300 packets and a week, which a busy space's reactions and edits overran in a day.
+One connection may be in far more rooms than anyone's circles need, but not in all there are, and one place may open only a share of them. When everything kept reaches its limit, a place that has put in more than its share keeps nothing more until some of it has gone; after that, the room keeping the most bytes loses its oldest. A busy room is not emptied to make way for someone else's.
+
+Like the mailbox limits, the limits on one room were raised in December 2026 from 300 packets and a week, which a busy space's reactions and edits overran in a day.
 
 ### How big a room can be
 
@@ -123,9 +127,9 @@ The higher ceiling is a relay setting, never below 64.[^2]
 A circle's announcement space must not let any member post. The hub enforces this without knowing anything about circles:
 
 1. The room's name is derived from the circle owner's public key. A join must carry that key and what the name was made from, and the hub checks they produce the name. A room of the same name without this proof is a different room.
-2. Only the owner and the admins the owner signed may post. The admin list is the circle's own, signed by the owner with a generation number; any member may hand it over, and the hub keeps the highest generation it has seen.
+2. Only the owner and the admins the owner signed may post. The admin list is the circle's own, signed by the owner with a generation number; any member may hand it over, and the hub keeps the highest generation it has seen. It remembers the signatures it has checked, and each connection and place has an allowance of new ones.
 3. Anything anyone else would have kept is refused. Anything else they send goes only to the writers, so a modified app can't put words in front of the other members.
-4. Reactions are the exception: anyone may react, since a packet of 512 bytes carries no post the apps would show.
+4. Reactions are the exception: anyone may react, since a packet of 512 bytes carries no post the apps would show. A reaction only ever pushes out older reactions, never a post.
 
 An admins-only room goes one step further: only those on the signed list may join at all.
 
@@ -148,7 +152,7 @@ Presence lives in memory only, for at most 200,000 identities' last-seen times, 
 ## In short
 
 - Everything between people is a sealed packet whose first byte says only how to route it; the hub stamps the sender and never reads the rest.
-- Mailboxes hold up to 2,000 packets or 8 MB per person for 30 days, and are handed over at the reader's pace, in order.
+- Mailboxes hold up to 2,000 packets or 8 MB per person for 30 days, no one sender filling all of it, and are handed over at the reader's pace, in order.
 - Rooms are a name and a token from the members' key; they keep 5,000 packets or 32 MB for 30 days, and admit 500 members for apps that greet newcomers one to one.
 - Read-only rooms are enforced by the hub with the owner's key and a signed admin list, without the hub knowing what a circle is.
 - An iPhone is woken by a content-free push at most once a minute; an Android phone looks for itself.

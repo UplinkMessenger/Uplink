@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -274,9 +275,13 @@ class _AddFriendDrawerState extends State<AddFriendDrawer> {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(bareName(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium')),
-              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+              if (_found == null)
+                BonedText('On Uplink', label: 'Looking…', style: pageText(t, t.fontSize('sm')))
+              else
+                Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
             ]),
           ),
+          if (_found == null) ...[SizedBox(width: t.space(2)), Boned(child: _Button(label: 'Add', icon: Lucide.userPlus, filled: true, onPress: () {}))],
           if (action != null) ...[SizedBox(width: t.space(2)), action],
         ]),
       );

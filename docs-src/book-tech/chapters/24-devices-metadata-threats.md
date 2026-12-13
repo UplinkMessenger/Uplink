@@ -31,8 +31,13 @@ Each layer protects something the one above it can't. None protects everything.
 | Android | the app's protected vault, backed by the Android Keystore |
 | Windows | files in the person's own AppData folder |
 | Linux, and a Mac build without Keychain access | files readable by the person's account alone (folder closed to others, each secret file closed too) |
+| The browser extension | the browser's memory, gone when it closes; with "Stay signed in", on disk sealed under a PIN asked at each browser start |
 
 Secrets here means the recovery words, the identity key, the password's derived key (so the backup can be re-sealed without asking for the password again), forward-secrecy prekeys with their ML-KEM seeds, circle inboxes and epoch keys, and the app lock's record. Prekeys and inboxes are never in the account backup.
+
+On a computer, a sign-in to another network is held by that network's helper program. Where the helper keeps it in a session file, the file is sealed with AES-256-GCM under a random key of its own, one for each network. The app keeps that key with its other secrets and hands it to the helper as it starts.
+
+The extension's PIN is at least six characters. It goes through Argon2id at the same settings as the account password, then AES-256-GCM.
 
 > **Careful.** On Windows and Linux the secrets are protected by the operating system's file permissions, not by a hardware-backed store. Anyone who can read your account's files can read them. Full-disk encryption and a locked screen matter more there.
 
@@ -116,7 +121,7 @@ Neither half alone is a move: the old key says it moved, and the new key agrees 
 6. The relay links the old account to the new with a record signed by both account keys, keeps only a tombstone of the old account, and deletes its sealed backups and device list.
 7. **Friends** get the statement (in the clear, since they can't open anything from the new identity until they learn its key from it). **Circles** get it in each room. A circle the old key owns is first handed to the new owner, then the old identity is banned, which makes a new epoch key boxed to everyone but the copier's inbox.
 8. **Paired computers** are forgotten and must be paired again. **My files** are copied to a new drive under the new keys and removed from the old.
-9. Once every step is done, the old words and identity are deleted. Each step is retried until it succeeds, and history on the device is kept.
+9. Once every step is done, the old words and identity are deleted. Each step is retried until it succeeds, and history on the device is kept. If the connection drops or the app closes part way, it carries on by itself, and the page shows how far it has got.
 
 ### What the relay does
 
@@ -166,6 +171,7 @@ Tor is in the Android, Mac, Windows and Linux builds, not an iPhone or a browser
 
 - **Nothing goes around.** While a way is chosen but not working, nothing it would carry goes straight in its place: the app waits.
 - **Call media** still goes to the relay's TURN server, which sees your address for a call it carries; Tor carries TCP streams, not live sound. Direct is off while either way is on.
+- **Username lookups on Monad** go straight to Monad's public server, never through your relay. Tor carries them, and so does the VPN; a hop doesn't, since it carries only connections to relays.
 - **App updates** on a computer download directly, never through Tor or a hop; they are checked against a signature, not trusted on the server's word.
 - **Other networks' chats** and **push notifications** go as those networks and the system send them.
 
@@ -173,13 +179,14 @@ Tor is in the Android, Mac, Windows and Linux builds, not an iPhone or a browser
 
 | Party | Can see | Can't see |
 |---|---|---|
-| **The relay** | which installs connect and when; your address (unless hidden); who sends to whom, sizes, timing; device names and how many devices a packet was sealed for; usernames (kept in plain form for the admin page as well as hashed for lookup); push tokens of iPhones; for a call it carries, the devices' addresses and how much they send; which rooms are joined and how busy they are | what is written, files, call content, your words, your password |
+| **The relay** | which installs connect and when; your address (unless hidden); who sends to whom, sizes, timing; device names and how many devices a packet was sealed for; usernames (kept in plain form for the admin page as well as hashed for lookup); a phone number you verify, as it texts it a code (what it keeps is a hash, under a secret of its own); push tokens of iPhones; for a call it carries, the devices' addresses and how much they send; which rooms are joined and how busy they are | what is written, files, call content, your words, your password |
 | **A network observer** | that you connect to a relay (or to Tor or a hop), when, and how much | content; with Tor or a hop, which relay |
 | **A hop relay** | your address and which relay you reach | content, who you talk to |
 | **A friend** | everything you send them; your address only on a direct call or link | your other conversations |
 | **Someone in a circle or space** | what is said there while they are in; your name and picture in calls | your address (they always go through the relay) |
 | **A removed circle member** | the circle's name, spaces and roles; its traffic patterns; file counts and sizes | anything said, or files added, after the next key |
 | **Your other device** | everything: it is you | nothing is hidden from it |
+| **Monad's public server** | your address (Tor's or the VPN's, with either on) and the hash of each username looked up | who asks, by name; messages, friends, circles |
 | **The chain** | a username's hash with its holder's identity key, publicly and forever; on-chain transfers and balances of the account's address | messages, friends, circles |
 | **The analytics service** | what you do in the app with your username, unless you turn it off; it goes through the relay, so never your address | what you write, files, contacts, other people's names |
 
@@ -192,8 +199,10 @@ Tor is in the Android, Mac, Windows and Linux builds, not an iPhone or a browser
 | Attacker | Defence |
 |---|---|
 | Records all relay traffic | end-to-end sealing; forward secrecy; post-quantum against later quantum attack |
-| Breaks into or runs a relay | the relay holds no keys; it can drop, delay and replay, which acknowledgements, duplicate lists and a ledger that compares, over a direct link, what the relay claimed with what friends' devices saw catch; it can't forge or read |
-| Swaps a friend's key at first contact | safety numbers, compared once |
+| Breaks into or runs a relay | the relay holds no keys; it can drop, delay and replay, which acknowledgements, lists of what was seen (kept 40 days) and a ledger that compares, over a direct link, what the relay claimed with what friends' devices saw catch; it can't forge or read |
+| Swaps a friend's key at first contact | safety numbers, compared once; for a username with a record on Monad, the key is also compared with the one on the chain, read straight from Monad |
+| Passes your sign-in from one relay to another | the sign-in is bound to the host dialled, on all of Uplink's relays |
+| Guesses your password at the relay | Argon2id on every guess; few guesses an hour from one place, with a growing wait; a texted code where the account has a verified number |
 | Steals recovery words or the backup later | forward secrecy for recorded messages; starting over for the future |
 | Takes a device later | forward secrecy after 38 days; circles heal within about two weeks; the app lock against a casual look |
 | Copies a device and signs in as it | warnings on your devices and your friends'; starting over shuts it out |
@@ -221,6 +230,6 @@ Tor is in the Android, Mac, Windows and Linux builds, not an iPhone or a browser
 - The app lock is an Argon2id-checked PIN guarding the screens, not encryption.
 - Your devices and your friends' warn of a device that may be a copy; starting over with new keys is the only cure, and it is live.
 - Tor (Arti) or a hop relay hides your address from the relay; call media and updates still go directly.
-- The relay sees metadata but no content; the chain sees usernames and transfers; known gaps are listed, not hidden.
+- The relay sees metadata but no content; the chain sees usernames and transfers, and the app reads usernames straight from Monad rather than take the relay's word; known gaps are listed, not hidden.
 
 [^1]: The design is in the repository's compromise recovery note. It was built in stages: safety numbers for friends by username, then reading moves, then the relay's side, then the flow itself.

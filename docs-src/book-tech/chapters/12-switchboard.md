@@ -82,7 +82,9 @@ The unit of everything said between installs is an **envelope**. It is small, st
  +-------------------------------------------------------------+
 ```
 
-The name does two jobs. It is how the receiver tells a second copy from a new message (the switchboard remembers the last two thousand it has seen), and it is how an answer names what it answers. A kind the build doesn't know is not an error: it is passed over, because a newer build may say more.
+The name does two jobs. It is how the receiver tells a second copy from a new message, and it is how an answer names what it answers. A kind the build doesn't know is not an error: it is passed over, because a newer build may say more.
+
+Two memories stand behind that. The switchboard holds the last two thousand names it has seen while the app runs. And for what a person wrote or did, it keeps the name for forty days, across restarts, so the same message handed over again weeks later is still known for a copy. Only a short hash of the sender and the name is kept, never what was said. Envelopes nobody wrote (below) are left out of the longer memory.[^3]
 
 > **Key idea.** Because an envelope carries its own identity, Uplink can send the same thing by two routes at once, or send it again after a failure, without anyone seeing it twice.
 
@@ -97,13 +99,13 @@ There are many kinds; these are the main families.
 | Friends by username | `buddy` (with a sub-kind: profile, playing, vouches, an end or a no), `vouch`, `home`, `name`, `moved` | Profiles and their changes; where a friend's account lives; a username that changed hands; an identity that started over with new keys |
 | Groups | `group` | A group's messages and changes |
 | Calls and spaces | `voice` (sub-kinds such as ring, call, answered, decline, cancel, channel) | A call ringing, answered or declined; a space's call signals |
-| Own devices | `mine`, `mine-read`, `mine-ask`, `mine-past`, `mine-got`, `mine-since`, `mine-more`, `mine-end`, `mine-here`, `vouch-mine`, `profile-mine`, `note-mine` | Copies of conversations, read marks and catching up between one account's devices |
+| Own devices | `mine`, `mine-read`, `mine-ask`, `mine-past`, `mine-got`, `mine-since`, `mine-more`, `mine-end`, `mine-here`, `vouch-mine`, `profile-mine`, `note-mine`, `home-mine` | Copies of conversations, read marks and catching up between one account's devices; which relay each of them is on |
 | The network itself | `hello`, `ping`, `p2p`, `ldg`, `wake` | A greeting in the clear; a test; where a device is on the Direct network; comparing notes on what the relay delivered; a bare wake-up text |
 | Features | `claude-dm`, and others | Features that ride the same switchboard |
 
 Circles and spaces mostly don't travel as envelopes to individuals at all: they are rooms on a relay, and their messages go to the room (Part Three, Part Four).
 
-> **Note.** Some envelopes are "nobody wrote this": a profile update, a vouch, typing, a receipt, a test. A route that keeps packets for closed apps is told so, so that the closed app's check for new messages doesn't wake the person for something that isn't a message.[^3]
+> **Note.** Some envelopes are "nobody wrote this": a profile update, a vouch, typing, a receipt, a test. A route that keeps packets for closed apps is told so, so that the closed app's check for new messages doesn't wake the person for something that isn't a message.[^4]
 
 ## What a route carries: packets
 
@@ -131,7 +133,7 @@ The first byte holds a version number in its high four bits (version 1 today) an
 | Sealed | The envelope is sealed (with the key the two installs share) |
 | Part | This is one piece of a longer packet |
 | Forward secret | Sealed under a one-off key for the receiving devices, not the shared key alone |
-| Passed on | A device of the account it was meant for has passed it, unopened, to the account's other devices |
+| Passed on, or directed | On a forward-secret packet: a device of the account it was meant for has passed it, unopened, to the account's other devices. On one sealed under the shared key: it was sealed with the key of its own direction, so it can't open as if the other side had written it |
 
 A packet too long for its route crosses in up to 255 parts, each carrying the sender's name, a random 4-byte packet number, its index and the count. The receiver puts them back together in any order. Because anyone can send a phone a text, the joiner is careful: parts of a packet that never finishes are dropped after ten minutes, and no more than 64 unfinished packets are held at once.
 
@@ -184,15 +186,15 @@ What a route brings goes through the same pipeline every time, one arrival after
 2. **Check the sender** against what the route vouches for. The relay checks each device's signature when it signs in and stamps every packet with the sender's name, so a packet claiming to be from someone else is dropped.
 3. **Join** it with its other parts, if it is one.
 4. **Open** it with the key held for that sender. If it was sealed for forward secrecy and this device can't open it (sealed for another of the account's devices, or under a key it has since deleted), answer with this device's current key and pass the packet, unopened, to the account's other devices.
-5. **Refuse anything unsealed** from someone a key is held for. From a stranger, only a `hello` in the clear is shown to the app.
+5. **Refuse anything unsealed** from someone a key is held for, except a `hello` the relay vouches they sent, so two people who add each other at the same moment both get through. From a stranger, only a `hello` in the clear is shown to the app.
 6. **Answer** with an ack if one was asked for, every time it comes, because the first ack may be what was lost.
-7. **Drop copies** by name, then hand the envelope up to whichever feature listens.
+7. **Drop copies** by name, against both memories. An envelope sealed the older way, without forward secrecy, is also dropped if it is dated more than 31 days ago or more than a day ahead. Then hand the envelope up to whichever feature listens.
 
 > **Careful.** Arrivals from Direct are queued like everything else, but no more than 128 of them may wait at once. Beyond that they are dropped and counted, so a flood from someone's device can never hold up what the relay brings.
 
 ## Which route each conversation is on
 
-The switchboard keeps, for each person, the route that last carried something to them and the one that last brought something from them, with times: up to 200 people, the longest quiet forgotten first. Settings › Routes shows it by conversation. It is kept on the device only, in a small file outside any backup, for a week, and deleted at sign-out.[^4]
+The switchboard keeps, for each person, the route that last carried something to them and the one that last brought something from them, with times: up to 200 people, the longest quiet forgotten first. Settings › Routes shows it by conversation. It is kept on the device only, in a small file outside any backup, for a week, and deleted at sign-out.[^5]
 
 ## The account's own room: a route by name
 
@@ -202,11 +204,12 @@ One route is unlike the others. The account's **own room** is a private room on 
 
 - The switchboard seals, chooses a route, falls back, opens, drops copies and answers; routes only move sealed bytes.
 - Routes (relay, Direct, local network, SMS, LoRa, and the account's own room) are interchangeable plug-ins described by a few traits.
-- An envelope is a small JSON message with a random name; the name is how copies by different routes are recognised.
+- An envelope is a small JSON message with a random name; the name is how copies by different routes are recognised, and names are remembered for forty days.
 - A packet is one version-and-flags byte, a 16-byte sender name and the sealed envelope, split into parts where a route needs it.
 - Routes are tried in order, relay first; "held for someone away" is enough unless urgent, and nothing is dialled for someone who is away.
 
 [^1]: The design note on routes quotes the request it came from: a relay system "replacable and swappable", with "multiple sources to feed data to eachother from wifi locally, p2p, internet, sms". Until 2026-11-22 the order put the local network first; it was changed to relay first when Direct was built.
 [^2]: Data texts use port 16962. A data text that arrives while the app is closed is kept (up to sixty, for a day) and handed over when it opens.
-[^3]: This was a reported bug: a phone woke its person with "a new message from a friend" when the friend had only updated the app.
-[^4]: A browser has nowhere to keep this file, so a page starts each time knowing none.
+[^3]: Forty days is longer than a relay holds a packet (30 days) and longer than a device keeps a forward-secrecy key (38 days), so anything that could still be opened is still remembered.
+[^4]: This was a reported bug: a phone woke its person with "a new message from a friend" when the friend had only updated the app.
+[^5]: A browser has nowhere to keep this file, so a page starts each time knowing none.

@@ -1,4 +1,4 @@
-import { Hub, Keys, Space, SpaceChat, checkEmbed, type EmbedInput } from '@satellite-im/uplink-sdk';
+import { Hub, Keys, Space, SpaceChat, checkEmbed, type EmbedInput } from '@uplinkmessenger/uplink-sdk';
 
 const keys = Keys.fromHex(process.env.UPLINK_KEY ?? '');
 const space = Space.fromLink(process.env.UPLINK_SPACE ?? '');

@@ -76,7 +76,7 @@ A circle that bills posts needs a way to charge for each message without a trans
 
 1. **Deposit.** The member puts Stardust aside. The contract holds it in an account of that member **and the wallet that deposited**. Only that wallet may sign receipts for it, add to it, leave or withdraw.
 2. **Post.** With each post, the member's built-in wallet signs a receipt whose total is one post's price higher than the last. The receipt travels inside the sealed post.
-3. **Read.** Every reader checks the receipt before showing the post: signed by the wallet it names, for this post, in the account's current epoch, within what is deposited, while the account is not leaving, and for an amount no other post has already used. A post without a good receipt is not shown.
+3. **Read.** Every reader checks the receipt before showing the post: signed by the wallet it names, in the account's current epoch, within what is deposited, while the account is not leaving, and for an amount no other post has already used. That last check is by stretch: a post uses up one post's price ending at its receipt's total, and no two posts may share any of it, even where the price has changed between them. Each reader's app remembers which totals paid for which posts, the newest 300 of each account, across restarts. A post without a good receipt is not shown.
 4. **Collect.** Anyone may bring the newest receipt of an account to the contract. It pays the payee, less the fee, whatever the receipt says was spent beyond what was collected before.
 5. **Leave.** The member announces they are leaving and their posting stops. After a seven-day notice they withdraw what is left. The week lets the owner collect receipts already given.
 
@@ -109,23 +109,23 @@ The device asks the contract how long a member's access runs, through the relay'
 
 Someone who joins by an invite link and has not paid can still read the circle's name and its terms, so they can see the price and pay. The terms are acted on only where they carry a signature from the **owner's own identity**, and name the CirclePass this build of the app already knows, on its chain. An admin can change a circle's settings but cannot name where payments go. Terms that fail either check leave the circle paid with no way to pay, until the owner sets them again.
 
-## The review
+## What the rules hold to
 
-CirclePass was reviewed adversarially before it was deployed. Nothing could take tokens the contract held, but several problems were fixed, each with a test[^1]:
+Several of the rules above are there so that nobody can take another member's place, be charged more than they agreed to, or be paid twice[^1]:
 
-| Found | Fixed |
+| Rule | What it holds |
 |---|---|
-| Anyone could lock a member out of paying by the post for one wei, by depositing first and so binding the member to their own wallet | Accounts are per member **and** wallet |
-| Old receipts came back after a member withdrew and deposited again | Receipts carry an epoch, moved on by every withdrawal |
-| A period shortened at the same price passed the price check (a month's price for a day) | The purchase names the period the payer was shown |
-| An admin could point the terms at their own wallet or contract | Terms need the owner's identity signature and the known contract |
-| A post price raised in the settings was signed for silently | The wallet signs only at the chain's price |
-| Receipts with an invalid recovery byte were shown though the contract refuses them | They are no longer receipts |
-| The payee could be the contract or the token, stranding what was collected | Refused |
+| A post balance belongs to a member **and** the wallet that deposited | Someone else's deposit for you makes an account of their own, and leaves yours alone |
+| A receipt names its epoch | None from before a withdrawal pays after it |
+| A purchase names the period and the most to pay | You get the days you were shown, at the price you were shown |
+| Terms need the owner's identity signature and the known contract | An admin can't send payments elsewhere |
+| The wallet signs only at the chain's post price | A price raised in the settings alone is never paid |
+| Readers take only a signature the contract would take | No post is shown on a signature the owner could not collect with |
+| The payee can't be the contract or the token | What is collected can't be stranded |
 
 ## Limits
 
-- **Testnet only**, reviewed once in-house, not audited. Before it holds real money it needs an outside audit, and its owner should be a multisig.
+- **Testnet only**, reviewed in-house, by AI, with no outside audit. Before it holds real money it needs an outside audit, and its owner should be a multisig.
 - **The relay could lie.** Access is read through a relay's chain pass, and a relay that lied could say someone paid who did not. A second chain server or state proofs would close this.
 - **Older builds** hand a paid circle's key to anyone who asks, as for any circle. A circle should go paid once most members run a build that checks.
 - **Collecting is from the owner's device**, and only for receipts it saw. Posts made while it was away and never synced to it are not listed, and an owner who does not collect within a week of a member leaving loses that pay.
@@ -142,4 +142,4 @@ CirclePass was reviewed adversarially before it was deployed. Nothing could take
 - Posts are paid by running-total receipts the member's wallet signs, which every reader checks and the owner collects.
 - Every device handing out a paid circle's key checks the chain first; lapsed members are cut off within about an hour and a half.
 
-[^1]: The review is dated 9 December 2026. The first CirclePass, deployed that day on v1's token at `0xA42dd249d9744c80C6354B27045BBae2b0662Cb5`, was replaced the same day by the one on Stardust v2's token and is left unused. Both were verified on Sourcify as exact matches.
+[^1]: The first CirclePass, deployed on 9 December 2026 on v1's token at `0xA42dd249d9744c80C6354B27045BBae2b0662Cb5`, was replaced the same day by the one on Stardust v2's token and is left unused. Both were verified on Sourcify as exact matches.

@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.13.66', '2026-12-12', [
+    'Skeletons while things load: chats, contacts, Settings, the wallet, link previews and more are shown in grey in the shape they will have, so a page stays put when its words arrive.',
+    'Quicker to open: the app reads more of what it needs at the same time as it starts.',
+  ]),
   ReleaseNotes('0.13.65', '2026-12-12', [
     'A circle\'s space on your website: open a texting space to websites in its settings, and people can read and write there from your page. The rest of the circle stays private. It is off until you turn it on.',
   ]),

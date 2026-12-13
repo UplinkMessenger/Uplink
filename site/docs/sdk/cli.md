@@ -5,7 +5,7 @@
 `uplink` makes a space for your platform and runs its chat from a terminal, a script or a server, with no code of your own. It is built on the Rust library and speaks to the same relays as the app.
 
 ```
-cargo install --git https://github.com/UplinkMessenger/uplink-sdk uplink-cli
+cargo install uplink-cli
 ```
 
 ## Make a space
@@ -46,10 +46,14 @@ Moderating commands answer with a line of JSON such as `{"ok":true,"did":"ban","
 
 | Option | Or | What |
 | --- | --- | --- |
-| `--key <hex>` | `UPLINK_KEY` | Your key: 64 hex digits. |
+| `--key-file <path>` |  | Your key, in a file of its own: 64 hex digits, or a line `UPLINK_KEY=<hex>`. Otherwise `UPLINK_KEY`. |
+| `--key <hex>` | `UPLINK_KEY` | Your key: 64 hex digits. Given as an option it stays in the shell's history and the list of running programs, so use a file or the environment. |
+| `--state <dir>` | `UPLINK_STATE` | Where the space's roster is kept between runs. Otherwise beside the key file, or `~/.local/state/uplink`. |
 | `--space <link>` | `UPLINK_SPACE` | The space's link. |
 | `--hub <url>` | `UPLINK_HUB` | The relay's hub. Otherwise the relay the link names, or `wss://satellite.im/hub`. |
 | `--name <name>` | `UPLINK_NAME` | The name you write under. Otherwise the space's name. |
+| `--allow-v1` | `UPLINK_ALLOW_V1=1` | Signs in to a hub that offers only the older sign-in, which names no hub: that hub could answer as you elsewhere. |
+| `--allow-insecure` |  | Takes a `ws://` hub that isn't on this machine. |
 
 ## Reading the chat from a script
 

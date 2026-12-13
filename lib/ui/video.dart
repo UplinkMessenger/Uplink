@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
@@ -106,7 +107,7 @@ class _VideoBubbleState extends State<VideoBubble> {
                   ColoredBox(
                     color: widget.ground,
                     child: waiting
-                        ? null
+                        ? const SkeletonPicture()
                         : Padding(
                             padding: EdgeInsets.all(t.space(3)),
                             child: Align(

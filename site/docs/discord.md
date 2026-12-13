@@ -10,17 +10,17 @@ The Discord plugin brings your Discord into Uplink: your direct messages and gro
 
 1. **Switch the plugin on**
 
-   Open **Settings › Connections › Plugins › Discord**, read the warning, and turn on **Use Discord**.
+   Open **Settings › Connections › Discord** and turn on **Use Discord**. On a computer, the part that connects Discord is downloaded first, which takes a moment.
 2. **Sign in with your browser**
 
-   The easy way is the [browser extension](https://uplinkmessenger.com/docs/browser-extension/): sign in to Discord in Chrome and open one of its pages once, and every device of yours is signed in. Or paste a request copied from discord.com's developer tools: any request to `discord.com/api`, the one with an authorization header.
+   Tap **Sign in**, read the warning, and tap **I understand, sign in to Discord**. The easy way from there is the [browser extension](https://uplinkmessenger.com/docs/browser-extension/): sign in to Discord in Chrome and open one of its pages once, and every device of yours is signed in. Or paste a request copied from discord.com's developer tools: any request to `discord.com/api`, the one with an authorization header.
 3. **Choose your servers**
 
-   Once you're signed in, the plugin's page and Discord's page in **Settings › Connections** list your servers under **Servers**, each with a switch. One switched off is left out: not on the rail, and nothing from it is loaded, counted or notified. Servers you join later are on.
+   Once you're signed in, Discord's page in **Settings › Connections** lists your servers under **Servers**, each with a switch. One switched off is left out: not on the rail, and nothing from it is loaded, counted or notified. Servers you join later are on.
 
 ## Servers on the rail
 
-Each server you keep is a face on the rail, below your circles. Press it and it opens as a circle does: its channels under their categories, in Discord's own order, with a thread or a forum's post listed under its channel.
+Each server you keep is a face on the rail, below your circles. Drag it to another place, or onto another face to make a folder. Press it and it opens as a circle does: its channels under their categories, in Discord's own order, with a thread or a forum's post listed under its channel.
 
 - Read and write in its channels, with replies, reactions, pictures and files. A channel you may only read says so, and a channel's slow mode is kept.
 - **People** lists who is in the server, with their profiles and whether they're on; you see who's typing.
@@ -30,9 +30,9 @@ Each server you keep is a face on the rail, below your circles. Press it and it 
 
 ## Where it works
 
-The plugin runs on a Mac and on Android phones. iPhones and browsers don't let an app start the helper Discord needs. One sign-in covers every server your account is in.
+On an Android phone, a Mac with Apple silicon, Windows and Linux. An Intel Mac can't yet, and iPhones and browsers don't let an app start the helper Discord needs. One sign-in covers every server your account is in.
 
-> **Not yet tried on a real account.** Discord servers on the rail arrived in 0.13.53, and following Discord's mutes and choosing servers in 0.13.54. They were built against a stand-in for Discord and have not yet been run against a real Discord account, so the first real sign-in is their test. Please send what goes wrong with **Share feedback**.
+> **Not yet tried on a real account.** Discord servers on the rail arrived in 0.13.53. They were built against a stand-in for Discord and have not yet been run against a real Discord account, so the first real sign-in is their test. Please send what goes wrong with **Share feedback**.
 
 ---
 

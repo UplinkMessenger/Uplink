@@ -6,9 +6,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
+import 'package:ghost_messaging/ui/boned.dart';
 import 'package:ghost_messaging/ui/call_layouts.dart';
-import 'package:ghost_messaging/ui/common.dart' show GhostSpinner;
+import 'package:ghost_messaging/ui/common.dart' show Avatar, GhostSpinner;
 import 'package:ghost_messaging/ui/connecting_banner.dart';
+import 'package:ghost_messaging/ui/conversations.dart' show ConversationRow;
 import 'package:ghost_messaging/ui/hangout_screen.dart' show SpaceSplit;
 import 'package:ghost_messaging/ui/skeleton.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
@@ -303,7 +305,7 @@ void main() {
       expect(tester.hasRunningAnimations, isTrue);
       // Those the relay server says are in the call, as bones until they are really there.
       expect(find.byKey(const ValueKey('call-coming')), findsOneWidget);
-      expect(find.descendant(of: find.byKey(const ValueKey('call-coming')), matching: find.byType(Bone)), findsNWidgets(4), reason: 'two people: a face and a name each');
+      expect(find.descendant(of: find.byKey(const ValueKey('call-coming')), matching: find.byType(Avatar)), findsNWidgets(2), reason: 'two people: a face and a name each');
       expect(find.bySemanticsLabel('2 people in the call'), findsOneWidget);
       await _shot('call-connecting-phone');
 
@@ -410,7 +412,7 @@ void main() {
               child: SpaceSplit(
                 call: const SpaceCallPage(inline: true, chatBelow: true),
                 chat: const Stack(children: [
-                  Positioned.fill(child: SkeletonChat(label: 'Connecting to Lounge', faces: true)),
+                  Positioned.fill(child: SkeletonChat.lines(label: 'Connecting to Lounge')),
                   Positioned(left: 16, right: 16, top: 12, child: Center(heightFactor: 1, child: ConnectingPill(title: 'Connecting to Lounge…', detail: 'Reaching the relay server'))),
                 ]),
               ),
@@ -467,12 +469,12 @@ void main() {
     testWidgets('a list of conversations: read aloud as loading, moving, and cut off at the foot without a scroll', (tester) async {
       await draw(tester, const SkeletonCards(label: 'Loading your conversations…'));
       expect(find.bySemanticsLabel('Loading your conversations…'), findsOneWidget);
-      expect(find.byType(Bone), findsWidgets);
+      expect(find.byType(Boned), findsOneWidget);
       expect(tester.hasRunningAnimations, isTrue, reason: 'the light passes: the app is seen to be alive');
       expect(tester.takeException(), isNull, reason: 'more rows than fit, and nothing overflows');
       await tester.drag(find.byKey(const ValueKey('skeleton-cards')), const Offset(0, -300));
       await tester.pump();
-      expect(tester.getTopLeft(find.byType(Bone).first).dy, greaterThan(0), reason: 'bones are not a list to scroll');
+      expect(tester.getTopLeft(find.byType(ConversationRow).first).dy, 0, reason: 'bones are not a list to scroll');
       await _shot('cards-phone');
     });
 
@@ -484,44 +486,31 @@ void main() {
     });
 
     testWidgets('still under "Remove animations"', (tester) async {
-      await draw(tester, const SkeletonChat(label: 'Loading messages…', faces: true), still: true);
+      await draw(tester, const SkeletonChat.lines(label: 'Loading messages…'), still: true);
       expect(find.bySemanticsLabel('Loading messages…'), findsOneWidget);
       expect(tester.hasRunningAnimations, isFalse);
       await _shot('chat-phone-still');
     });
 
-    testWidgets('a chat, people and a folder each draw in a phone and a window', (tester) async {
-      await draw(tester, const SkeletonChat(label: 'Loading messages…'));
+    testWidgets('a chat draws in a phone', (tester) async {
+      await draw(tester, const SkeletonChat.lines(label: 'Loading messages…'));
       expect(tester.takeException(), isNull);
       await _shot('chat-phone');
-      await draw(tester, const SkeletonPeople(label: 'Reading your contacts…'), dark: true);
-      expect(find.bySemanticsLabel('Reading your contacts…'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await _shot('people-phone-dark');
-      await draw(tester, const SkeletonFiles(label: 'Loading files…'), size: const Size(900, 600), platform: 'desktop');
-      expect(find.bySemanticsLabel('Loading files…'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await _shot('files-desktop');
-      // In a list of other things: as tall as its rows.
-      await draw(tester, const SingleChildScrollView(child: SkeletonPeople(label: 'Loading the group', most: 5, shrink: true)));
-      expect(tester.takeException(), isNull);
-      expect(tester.getSize(find.byType(SkeletonPeople)).height, lessThan(500));
     });
 
     // Matt, 2026-11-24: "make sure all parts of the app have skeletal loaders where data may be loading includeing
     // the sidebar chats". The pieces that stand inside a list of real rows, a picture's place, and a file's lines.
-    testWidgets('more rows at a list\'s foot, earlier messages at a chat\'s top, a picture and a file: each as tall as it needs', (tester) async {
+    testWidgets('more rows at a list\'s foot, earlier messages at a chat\'s top, a picture: each as tall as it needs', (tester) async {
       await draw(
         tester,
         ListView(children: const [
           SkeletonCards(label: 'Loading chats…', most: 3, shrink: true),
-          SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, faces: true),
+          SkeletonChat.lines(label: 'Loading earlier messages…', most: 3, shrink: true),
           Align(alignment: Alignment.centerLeft, child: SizedBox(width: 200, height: 120, child: SkeletonPicture())),
-          SkeletonLines(label: 'Opening the file', most: 4, shrink: true),
         ]),
       );
       expect(tester.takeException(), isNull);
-      for (final said in ['Loading chats…', 'Loading earlier messages…', 'Loading the picture', 'Opening the file']) {
+      for (final said in ['Loading chats…', 'Loading earlier messages…', 'Loading the picture']) {
         expect(find.bySemanticsLabel(said), findsOneWidget);
       }
       expect(tester.getSize(find.byType(SkeletonCards)).height, inInclusiveRange(150, 330), reason: 'three cards, no more');
@@ -534,7 +523,7 @@ void main() {
       await draw(
         tester,
         const Stack(children: [
-          Positioned.fill(child: SkeletonChat(label: 'Connecting to Lounge', faces: true)),
+          Positioned.fill(child: SkeletonChat.lines(label: 'Connecting to Lounge')),
           Positioned(left: 16, right: 16, top: 12, child: Center(heightFactor: 1, child: ConnectingPill(title: 'Connecting to Lounge…', detail: 'Reaching the relay server'))),
         ]),
       );

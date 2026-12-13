@@ -47,7 +47,7 @@ Direct is a peer-to-peer route between this device and the devices of the accoun
 ### Design decisions
 
 - **Nothing public.** The node does no public address lookup at all: no DNS records, no DHT, no local discovery. Where a device is, only its friends' devices and its own siblings hear, in sealed envelopes of their own kind ("here is my device card and where I am"; "tell me yours"; "bring your node up and meet me").
-- **Link helpers are the relay's.** iroh's public helpers are for development use only, so the app ships with none. The relay names up to four at sign-in. With none, links work only between devices that can reach each other as they are, such as two on one network.
+- **Link helpers are the relay's.** iroh's public helpers are for development use only, so the app ships with none. The relay names up to four at sign-in, and all twenty of Uplink's relays do. With none, links work only between devices that can reach each other as they are, such as two on one network.
 - **A stream proves whose it is.** Each end sends a 16-byte nonce, then a proof: an HMAC-SHA256, under a key derived from what the two accounts already seal with, over both accounts, both node ids and both nonces. Nothing is sent or taken until the proof checks out. So a packet only ever goes to a device that proved it belongs to the right account.
 - **A phone's node runs only for a reason.** A node keeps its paths warm every few seconds, which would cost a phone megabytes a day and a radio that never sleeps. So on a phone it starts for a send of its own, a meeting it asked for or answered, or the relay being down while the app is in use, and stops two minutes after the last. A computer's stays up.
 - **On by default** wherever the build carries the core; not in the iPhone app or the browser yet. Only accepted friends (never group members or people who only asked) are linked with.
@@ -62,6 +62,8 @@ Direct is a peer-to-peer route between this device and the devices of the accoun
 | A silent stream | closed after 90 seconds |
 
 Frames beyond those rates are dropped and counted; anything that matters is sent again until answered.
+
+A relay hosted from the app is reached over the same core, and it must take callers it has never met. It has 128 places for them: one address holds at most 16, and all who come through link helpers together at most 64, since a helper shows a caller's id and not its address. From the third handshake under way from one address, a caller is first asked to show that the address is its own.
 
 > **Key idea.** Direct also checks the relay. Over an open direct link, two friends' devices compare which messages went between them and when (never what was said); anything one never got by the relay is sent again straight, and only what then arrives straight is held against the relay, as the other device's word.[^2]
 
@@ -179,7 +181,7 @@ Turning it on:
 2. **The first time only**, the built-in wallet signs a plain-text statement naming the relay, wallet, device, account and challenge; after that the wallet is bound, and leases are asked with the account's key alone.
 3. The authority signs a **lease** good for a day; the node admits the lease's fresh WireGuard key; the tunnel comes up and the app's connections switch to it.
 
-A dropped tunnel comes back with the same lease while it lasts; usage is reported each minute; turning the VPN off ends the lease. Lease requests and app updates go straight, not through the tunnel.
+A dropped tunnel comes back with the same lease while it lasts; usage is reported each minute; turning the VPN off ends the lease. An account that asks again gets the address it had on that node, and an ended lease's address goes to nobody else until the node is known to have dropped it. Lease requests and app updates go straight, not through the tunnel.
 
 ### Limits
 
@@ -203,5 +205,5 @@ A dropped tunnel comes back with the same lease while it lasts; usage is reporte
 
 [^1]: The design of the direct network, including what a link helper sees, is in the repository's OPEN_NETWORK design note, section 2. The core uses iroh 1.5 with port mapping on routers and iroh's metrics turned off.
 [^2]: The ledger keeps, per friend, what was sent and received (names and times, never words) for seven days and at most 500 of each, in files outside any backup. Without Direct, the relay is checked only by looking up friends' usernames again once a day.
-[^3]: The local network route's full design, including every rate limit and the findings of an independent review in November 2026, is in the repository's network design note under "The local network route".
+[^3]: The local network route's full design, including every rate limit, is in the repository's network design note under "The local network route".
 [^4]: Tor runs as Arti inside the same Rust core; the relay hop is a SOCKS proxy whose connections are WebSockets through another relay. An iPhone has no core, so no Tor, but it can use a relay hop.

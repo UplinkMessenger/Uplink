@@ -49,6 +49,7 @@ import '../plugins/plugin.dart' show MessageFacts;
 import '../plugins/registry.dart' show AppStore, PluginRegistry;
 import 'chat_rail.dart';
 import 'chat_rows.dart';
+import 'boned.dart';
 import 'common.dart';
 import 'skeleton.dart';
 import 'window_title.dart';
@@ -342,8 +343,11 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     if (_scroll.position.pixels < _scroll.position.maxScrollExtent - 400) return;
     final more = switch (_n) { Bluesky b => b.hasOlder(widget.chatId), Telegram t => t.hasOlder(widget.chatId), AccountHelper h => h.hasOlder(widget.chatId), _ => false };
     if (!more) return;
-    _loadingOlder = true;
-    _n.load(widget.chatId, older: true).whenComplete(() => _loadingOlder = false);
+    setState(() => _loadingOlder = true);
+    _n.load(widget.chatId, older: true).whenComplete(() {
+      _loadingOlder = false;
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -454,6 +458,14 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     showPersonBlock(context, BlockTarget.network(_n, widget.chatId, chat.title));
                   }
                 : null;
+        // One of the chat's own messages, in bones, while they are read.
+        Widget bone(BuildContext context, StandIn b) {
+          final m = InboxMessage(id: b.id, text: b.text, date: b.at, mine: b.mine, sender: b.mine ? '' : b.name);
+          return group
+              ? InboxLine(network: _n, chatId: widget.chatId, message: m, first: b.first, myId: '', onMenu: () {}, onReact: (_) {}, onEditedTap: () {})
+              : _InboxBubble(network: _n, chatId: widget.chatId, message: m, first: b.first, last: b.last, mineBg: mineBg, mineInk: mineInk);
+        }
+
         final page = WindowTitle(name: chat?.title ?? _n.name, child: GhostPage(
           title: chat?.title ?? _n.name,
           rule: true,
@@ -525,7 +537,10 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
           body: _withTopic(list.isEmpty && !_asked && _n.state == InboxState.ready
               // Its messages in bones until the network has answered once: "No messages yet" was said at once, of
               // every chat, before anything had been asked (lib/ui/skeleton.dart).
-              ? SkeletonChat(label: 'Loading messages…', flat: group)
+              ? SkeletonChat(
+                  label: 'Loading messages…',
+                  group: group,
+                  row: bone)
               : list.isEmpty
               ? Center(child: Text(_n.state != InboxState.ready ? 'Not signed in to ${_n.name}' : _n.filtersIn(widget.chatId).isNotEmpty && _n.filterIn(widget.chatId) != 'all' ? 'Nothing here'.t : 'No messages yet', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))))
               // Dial-Up writes the chat as a chat room's transcript (lib/ui/message_line.dart), as it does texts.
@@ -565,9 +580,10 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   reverse: true,
                   padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), ChatRail.gutter, t.space(2)),
                   chat: _spot,
-                  idOf: (i) => list[i].id,
-                  itemCount: list.length,
+                  idOf: (i) => i < list.length ? list[i].id : 'earlier',
+                  itemCount: list.length + (_loadingOlder ? 1 : 0),
                   itemBuilder: (context, i) {
+                    if (i >= list.length) return SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: group, row: bone);
                     final m = list[i];
                     final older = i + 1 < list.length ? list[i + 1] : null;
                     final newer = i > 0 ? list[i - 1] : null;
@@ -1015,7 +1031,7 @@ class _InboxBubble extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: maxWidth),
           child: Opacity(
             opacity: m.state == 'sending' ? 0.6 : 1,
-            child: Container(
+            child: BoneWhole(child: Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
               decoration: BoxDecoration(
                 // The conversation's own colours (lib/backgrounds.dart): a white bubble on the light page has a line round it.
@@ -1044,7 +1060,7 @@ class _InboxBubble extends StatelessWidget {
                     mentionOn: m.mine ? mineInk : null,
                   ),
               ]),
-            ),
+            )),
           ),
         ))),
         // An app's cards (Slack's alerts: lib/ui/inbox_cards.dart), under the bubble.
@@ -1252,7 +1268,7 @@ class _SignalLinkScreenState extends State<SignalLinkScreen> {
                         padding: EdgeInsets.all(t.space(3)),
                         child: Center(
                           child: qr == null
-                              ? const GhostSpinner(size: 24, label: 'Asking Signal for a code…')
+                              ? Boned(label: 'Asking Signal for a code…', child: Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: const QrView(data: 'https://satellite.im', size: 220)))
                               : Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: QrView(data: qr, size: 220)),
                         ),
                       ),
@@ -1493,7 +1509,13 @@ class _TelegramSignInScreenState extends State<TelegramSignInScreen> {
                 if (n.state == InboxState.unavailable)
                   SettingsCallout(child: Text(n.error ?? 'Telegram isn\'t in this build of the app.'))
                 else if (n.step == InboxStep.none)
-                  Padding(padding: EdgeInsets.all(t.space(8)), child: const Center(child: GhostSpinner(size: 26, label: 'Starting Telegram…')))
+                  Boned(
+                    label: 'Starting Telegram…',
+                    child: PaneSection(title: boneWords(17), description: const Text('The number of your Telegram account, with its country code. Telegram sends a code to your Telegram app, or by SMS.'), children: [
+                      SettingRowBox(child: GlacierInput(placeholder: '+1 555 010 0199', ariaLabel: '', size: GlacierFieldSize.md)),
+                      SettingRow(icon: _icon(Lucide.messageSquare), label: boneWords(13), onPress: () {}),
+                    ]),
+                  )
                 else ...[
                   // Signed in by the phone, where this computer is paired with one signed in to Telegram.
                   if (Sms.remote && _phoneReady == true && (n.step == InboxStep.phone || n.step == InboxStep.elsewhere)) ...[

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
@@ -133,7 +134,7 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
                 if (_why != null)
                   SettingRowBox(child: Text(_why!))
                 else if (_relays == null)
-                  SettingRowBox(child: const Tr('Looking…'))
+                  ...BonedRow.many(3, icon: const AppIcon(Lucide.network, size: 18), label: 20, hint: 28, value: 4, said: 'Looking…')
                 else if (_relays!.isEmpty)
                   SettingRowBox(child: const Tr('None yet. Yours could be the first.'))
                 else

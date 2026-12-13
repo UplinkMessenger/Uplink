@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
@@ -26,7 +27,6 @@ import '../../me/me.dart' show MeError;
 import '../../net/hub_carrier.dart' show NetSigner;
 import '../../plugins/pack/pack.dart' show InstalledPlugins, isReviewKey, signRetirement;
 import '../common.dart';
-import '../skeleton.dart';
 import '../plugins_page/plugin_art.dart';
 import 'admin_sign_in.dart' show AdminSignIn;
 import 'market_forms.dart';
@@ -157,7 +157,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     } else if (error != null && q == null) {
       children.add(MarketBlock(words: error.message));
     } else if (q == null) {
-      children.add(const SkeletonPeople(label: 'Loading', most: 4, shrink: true));
+      children.add(PaneSection(title: 'Waiting', children: BonedRow.many(4, face: t.lenOf('1.85rem'), label: 26, hint: 34, value: 8, press: true)));
     } else {
       Widget row(ReviewRow r, {bool decided = false}) => SettingRow(
             key: ValueKey('market-review-${r.sid}'),

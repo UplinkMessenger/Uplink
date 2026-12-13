@@ -45,7 +45,7 @@ if (want('ts')) {
     compilerOptions: {
       target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', strict: true, noEmit: true, skipLibCheck: true,
       allowImportingTsExtensions: true, types: ['node'], typeRoots: [join(SDK, 'js/node_modules/@types')],
-      paths: { '@satellite-im/uplink-sdk': [join(SDK, 'js/src/index.ts')] },
+      paths: { '@uplinkmessenger/uplink-sdk': [join(SDK, 'js/src/index.ts')] },
     },
     files: names,
   }));

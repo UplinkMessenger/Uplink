@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'skeleton.dart' show SkeletonPicture;
 import '../analytics/analytics.dart';
 import '../art/lucide.g.dart';
 import '../files/file_platform.dart';
@@ -152,7 +153,9 @@ class _PictureOverlayState extends State<PictureOverlay> {
               child: Center(
                 child: Stack(alignment: Alignment.center, children: [
                   ?shown,
-                  if (picture == null) const GhostSpinner(size: 24),
+                  // Nothing of it here yet, not its small stand-in either: a picture's shape, coming.
+                  if (shown == null) const FractionallySizedBox(widthFactor: 0.9, child: AspectRatio(aspectRatio: 4 / 3, child: SkeletonPicture(radius: 12)))
+                  else if (picture == null) const GhostSpinner(size: 24),
                 ]),
               ),
             ),

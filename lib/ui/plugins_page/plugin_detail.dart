@@ -18,6 +18,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../skeleton.dart' show SkeletonPicture;
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
@@ -589,20 +590,22 @@ class _ShotsState extends State<_Shots> {
     final t = context.tokens;
     final shown = [for (final sha in widget.shots) if (_got[sha] != null) (sha, _got[sha]!)];
     final height = t.lenOf('16rem');
-    if (shown.isEmpty) {
+    // Those asked for and not come yet stand in the strip as they will, so the page under it stays where it is.
+    final coming = widget.shots.where((sha) => _got[sha] == null && _asked[sha] != true).length;
+    if (shown.isEmpty && coming == 0) {
       // Every one asked for came back with nothing to show (offline, or the store no longer serves them): said, not a
       // blank under the heading.
-      final answered = widget.shots.isNotEmpty && widget.shots.every((sha) => _asked[sha] == true);
-      if (!answered) return SizedBox(height: t.space(1));
+      if (widget.shots.isEmpty) return SizedBox(height: t.space(1));
       return Text('Its pictures couldn\'t be loaded.', key: const ValueKey('plugins-detail-shots-none'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')));
     }
     return SizedBox(
       height: height,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: shown.length,
+        itemCount: shown.length + coming,
         separatorBuilder: (context, _) => SizedBox(width: t.space(2)),
         itemBuilder: (context, i) {
+          if (i >= shown.length) return SizedBox(width: height * 0.5, height: height, child: SkeletonPicture(radius: pluginCorner(t, t.radius('md'))));
           // As wide as its own proportions say, read from its header: the strip doesn't jump as each one decodes.
           final info = pngInfo(shown[i].$2);
           final width = info == null || info.height == 0 ? height * 0.5 : height * info.width / info.height;

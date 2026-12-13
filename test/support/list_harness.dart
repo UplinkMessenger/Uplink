@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +34,15 @@ class ListPhone {
 
   /// Each conversation's messages, as `messages` gives them (newest first); none where it is not here.
   final messages = <int, List<Map<String, Object?>>>{};
+
+  /// What isn't answered until [release]: these calls wait, as a slow phone's do.
+  final held = <String>{};
+  Completer<void> _held = Completer<void>();
+  void release() {
+    held.clear();
+    _held.complete();
+    _held = Completer<void>();
+  }
   final copied = <String>[];
   final prefs = <String, String>{};
 
@@ -65,6 +76,7 @@ class ListPhone {
     });
     messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
       final args = (call.arguments as Map?) ?? const {};
+      if (held.contains(call.method)) await _held.future;
       switch (call.method) {
         case 'conversationsPage':
           if (args['archived'] == true) {
@@ -131,7 +143,7 @@ Future<TokenSheet> loadSheet(WidgetTester tester) async {
 /// Draws [screen] as the app would, on a phone's screen, with [state] for the person's choices; right to left with
 /// [direction] rtl, round the whole app as lib/main.dart's builder does, so its cards and menus read that way too.
 Future<void> pumpScreen(WidgetTester tester, TokenSheet sheet, Widget screen, AppState state,
-    {Size size = const Size(412, 892), String platform = 'mobile', TextDirection? direction}) async {
+    {Size size = const Size(412, 892), String platform = 'mobile', TextDirection? direction, String theme = 'light'}) async {
   tester.view.physicalSize = size * 2.0;
   tester.view.devicePixelRatio = 2.0;
   addTearDown(tester.view.reset);
@@ -144,7 +156,7 @@ Future<void> pumpScreen(WidgetTester tester, TokenSheet sheet, Widget screen, Ap
       builder: (context, child) {
         final app = GlacierTheme(
           sheet: sheet,
-          attrs: {'theme': 'light', ...ghostAttrs(state, platform)},
+          attrs: {'theme': theme, ...ghostAttrs(state, platform)},
           child: InkOverrides(child: GlacierToastProvider(child: child!)),
         );
         return direction == null ? app : Directionality(textDirection: direction, child: app);

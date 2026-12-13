@@ -19,7 +19,6 @@ import '../../voice/voice.dart';
 import '../account_screens.dart' show phoneAccountHere;
 import '../common.dart';
 import '../shell.dart';
-import '../skeleton.dart';
 import 'files_screen.dart';
 import 'folder_sync_entry.dart';
 
@@ -80,7 +79,7 @@ class _MyFilesScreenState extends State<MyFilesScreen> {
     return FutureBuilder<VoiceChannel?>(
       future: _drive,
       builder: (context, got) {
-        if (got.connectionState != ConnectionState.done) return const GhostPage(title: Drive.name, body: SkeletonFiles(label: 'Opening your files…'));
+        if (got.connectionState != ConnectionState.done) return GhostPage(title: Drive.name, body: FilesBones(store: widget.store ?? FilesStore.instance, label: 'Opening your files…'));
         final c = got.data;
         // The drive is made from the account's key: a device with none (signed in to no account, or a computer linked to
         // a phone that hasn't handed it the key yet) has nothing to make it from.

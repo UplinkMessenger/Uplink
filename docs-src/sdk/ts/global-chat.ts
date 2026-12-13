@@ -1,4 +1,4 @@
-import { Hub, Keys, Space, SpaceChat } from '@satellite-im/uplink-sdk';
+import { Hub, Keys, Space, SpaceChat } from '@uplinkmessenger/uplink-sdk';
 
 // #region make
 // Once, on your own computer: a key for your platform and a space it owns.

@@ -19,6 +19,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
@@ -28,7 +29,7 @@ import '../net/net.dart';
 import '../net/official_relays.dart';
 import '../net/relay_choice.dart' show RelayPlace, tidyRelayAddress;
 import 'added_relays_section.dart' show useAddedRelay;
-import 'relay_pill.dart' show addedStatus, pickRelay, pingWords, relayHue;
+import 'relay_pill.dart' show addedStatus, pickRelay, pingText, pingWords, relayHue;
 import 'world_tiles.dart';
 
 /// The part of the world the web draws, in degrees: the whole of it from Alaska east, from the Arctic shores to Cape
@@ -160,14 +161,14 @@ class RelayWeb extends StatelessWidget {
             ),
             if (!_small) SizedBox(height: t.space(3)),
             if (!_small)
-              Text(
+              bonedWhile(!rs.asked, label: 'Asking each relay how it stands…', Text(
                 [
                   if (here != null) 'Using {city}'.tf({'city': here.city}),
-                  !rs.asked ? 'Asking each relay how it stands…'.t : '{up} of {all} links between the relays up'.tf({'up': up, 'all': officialRelays.length * (officialRelays.length - 1) ~/ 2}),
+                  '{up} of {all} links between the relays up'.tf({'up': up, 'all': officialRelays.length * (officialRelays.length - 1) ~/ 2}),
                 ].join(' · '),
                 key: const ValueKey('relay-web-said'),
                 style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
-              ),
+              )),
           ],
         );
         if (!_small) return map;
@@ -230,7 +231,7 @@ class RelayWeb extends StatelessWidget {
         _nameWidth,
         math.max(
           widthOf(r.city, pageText(t, t.fontSize('xs'), weight: inUse ? 'bold' : 'semibold')),
-          widthOf(pingWords(rs.statusOf(r)), pageText(t, t.fontSize('xs'))),
+          widthOf(rs.statusOf(r) == null ? '42 ms' : pingWords(rs.statusOf(r)), pageText(t, t.fontSize('xs'))),
         ),
       );
       final at = of(r);
@@ -276,9 +277,8 @@ class RelayWeb extends StatelessWidget {
           textAlign: align,
           style: pageText(t, t.fontSize('xs'), weight: inUse ? 'bold' : 'semibold', color: t.color('app-ink')),
         ),
-        Text(
-          pingWords(s),
-          maxLines: 1,
+        pingText(
+          s,
           textAlign: align,
           style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
         ),
@@ -411,7 +411,7 @@ extension on RelayWeb {
               child: ExcludeSemantics(
                 child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Text(place.city, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: left, style: pageText(t, t.fontSize('xs'), weight: inUse ? 'bold' : 'semibold', color: t.color('app-ink'))),
-                  Text(pingWords(s), maxLines: 1, textAlign: left, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                  pingText(s, textAlign: left, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 ]),
               ),
             ),

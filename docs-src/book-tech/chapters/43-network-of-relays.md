@@ -68,7 +68,7 @@ A relay that claims an address is believed only once this relay has dialled that
 
 ### Links come and go
 
-A link is opened when first needed, kept while used, and closed after ten minutes idle. A relay that can't be reached is tried again after 5 seconds, then twice as long each time, up to ten minutes. One that refused isn't asked again for ten minutes. A relay holds at most 64 links, except those it is told to keep.
+A link is opened when first needed, kept while used, and closed after ten minutes idle. A relay that can't be reached is tried again after 5 seconds, then twice as long each time, up to ten minutes. One that refused isn't asked again for ten minutes. A relay holds at most 64 links, except those it is told to keep, and a kept link is never let go to make room for another.
 
 ## Home records
 
@@ -81,11 +81,13 @@ version, account name (16 bytes), public key (33 bytes),
 
 The signature covers a fixed phrase, the name, the count, the time, and each address with its length. A relay keeps a record only where the name is the key's, the signature is good, each address is at most 200 printable characters, and the time is no more than five minutes ahead. A record is **good for thirty days** from its time; the app makes the next well before. Of two records for one account, every relay believes the same one: the higher count, then the later time, then the greater signature byte by byte.
 
+A record may name more than one relay because a person may have more than one device. Each device signs a record naming its own relay first, where friends' packets go, and after it the relays of the account's other devices, so that each of those relays may speak for the account.
+
 An address is either a public relay's hub or a relay hosted inside someone's app, reached through the public relay it stays linked to.
 
 > **Why it's built this way.** The thirty-day life means a relay someone left can't speak for them by an old record, however long ago the newer one was forgotten. The count means moving is just signing a record with the next number.
 
-Records are handed over by apps as they sign in (their own, and friends' so the relay can route to them). A relay answers a question about where someone lives only for the asker's own record; nobody is told where anyone else lives, except over a link, or alongside a username they chose to be found by. Records are checked in a deliberate order: shape and time first, then the giver's allowance, then everyone's, and only then the signature, the expensive part.
+Records are handed over by apps as they sign in (their own, and friends' so the relay can route to them). A relay answers a question about where someone lives only for the asker's own record; nobody is told where anyone else lives, except over a link, or alongside a username they chose to be found by. Records are checked in a deliberate order: shape and time first, then the giver's allowance, then everyone's, and only then the signature, the expensive part. Each giver of other people's records also has only a share of the places kept for them, so no one giver can push out records in use.
 
 ## What crosses a link
 
@@ -133,7 +135,7 @@ Uplink runs twenty relays, all the same program with linking on, each kept linke
 | Asia | Mumbai, Singapore, Seoul, Tokyo |
 | Oceania | Sydney |
 
-Each answers a public status page saying which relays it keeps linked, whether each link is up, and the last ping time in milliseconds. The app reads these to draw its relay map and title-bar status, and connects to the nearest relay by default.[^1]
+Each answers a public status page saying which relays it keeps linked, whether each link is up, and the last ping time in milliseconds. The app reads these to draw its relay map and title-bar status: every two minutes, every twenty seconds while the map is open, and not at all while its window is hidden. It connects to the nearest relay by default.[^1]
 
 ### Kept links
 
@@ -148,22 +150,22 @@ Linking alone would make each official relay a separate place with its own usern
   +--------------------+   kept link   +----------------------------+
   | your connection    |-------------->| usernames: claim, release, |
   | packets, mailbox,  |   username    |   which name, who-is       |
-  | files, hops        |   messages    | rooms: circles, spaces,    |
+  | hops               |   messages    | rooms: circles, spaces,    |
   |                    |   room traffic|   calls; presence          |
-  +--------------------+               | accounts, invites          |
+  +--------------------+               | accounts, invites, Files   |
                                        +----------------------------+
 ```
 
-- **One username directory.** Username messages from any official relay are passed to the main server over the kept link, and the answers passed back. The main server takes them only from relays on its own list, and only for someone whose home record names the relay passing them on. While the main server can't be reached, a who-is asked in the last hour is answered from memory and nothing is claimed, so two people can never end up holding one name.
+- **One username directory.** Username messages from any official relay are passed to the main server over the kept link, and the answers passed back. The main server takes them only from relays on its own list, and only for someone whose home record names the relay passing them on. While the main server can't be reached, a who-is asked in the last hour is answered from memory and nothing is claimed, so two people can never end up holding one name. Two more things go the same way, so that a friend request between people on any two official relays arrives and can be accepted: a home record given to a near relay is passed on to the main server, and a relay asked by another who holds a name asks the main server and gives its answer.
 - **One rooms' relay.** A circle, a space and a call are rooms on one hub, so the official relays keep all their people's rooms on the main server. What a connection says about rooms travels over the link it signed in over, and the answers come back the same way. A connection whose link to the rooms' relay drops is closed, so the app reconnects rather than sitting in no room.[^2]
 
-> **Architecture.** The near relay carries what benefits from being near: the connection itself, packets to people, mailboxes, files and hops. The main server holds what must be single: names and rooms. The price is that the main server is one place for those to fail, which the design note accepts since it already serves updates and the website.
+> **Architecture.** The near relay carries what benefits from being near: the connection itself, packets to people, mailboxes and hops. The main server holds what must be single: names, rooms and Files. A near relay tells it which of its people's connections come from one place by a keyed mark, never by an address, so limits by place hold for them too. The price is that the main server is one place for those to fail, which the design note accepts since it already serves updates and the website.
 
 > **Not yet.** Community relays don't join the shared directory or the rooms' relay: the main server serves rooms only for relays it keeps linked itself. On a relay of your own, usernames are that relay's (written `@name@your.relay` to everyone else), and circles, spaces and calls are on that relay alone. Presence isn't shared across relays either.
 
 ## Moves to new keys
 
-When someone starts over with a new identity because they fear a device was copied, the old identity signs a move statement countersigned by the new key (Part Two covers why and how). A relay that takes a move tells every linked relay as it changes, and each relay newly linked gets the last month's moves. A packet passed on for the retired identity is refused, and its sender told where they went. Relays that keep each other believe each other's whole view of a contested move; any other relay is believed only in the signed statements themselves.
+When someone starts over with a new identity because they fear a device was copied, the old identity signs a move statement countersigned by the new key (Part Two covers why and how). A relay that takes a move tells every linked relay as it changes, and each relay newly linked gets the last month's moves. A packet passed on for the retired identity is refused, and its sender told where they went. Relays that keep each other believe each other's whole view of a contested move; any other relay is believed only in the signed statements themselves. Moves from such a relay are taken under a daily limit, kept for a time, and never passed on. A move that comes from the person's own app or from a kept relay is told to every linked relay, and kept for good where the relay knows the person.
 
 ## Circle relays and public relays
 
@@ -177,19 +179,21 @@ Two newer kinds of relay attach to the official network without anyone's app con
 | Holds | A copy of its circles' history, held DMs between members, Files chunks | Files chunks, copies of history and held messages, second hops |
 | Reached | Through a hop kept by someone else, over links it dialled out | Only through an official relay |
 
+A grant is believed only where the owner it names is the one the circle's Files space is kept for, or the identity that owner has moved to. A circle relay, for its part, shows its grants only to the relays it asked to stay linked to.
+
 Both dial out and keep their links open, so they work behind a home router or carrier-grade NAT with no port opened. Both see sealed bytes and sizes, never a person's address or what was said; history copied to a public relay is sealed again with a key only the official relay holds. A public relay never holds the only copy of anything: each Files chunk has two copies, at least one of them not on a public relay.
 
 A host divides the disk they give into shares, one per circle and one for everyone, evenly by default; a share not in use lends its room to the others until it is needed back.[^3] When no official relay answers for 30 seconds, the app moves to one of its circles' relays through a hop, and moves back as soon as an official one answers.
 
 ## Hops and onion addresses
 
-A relay can carry an app's connection on to another relay, so the far relay sees the near relay's address, not the device's. The app speaks TLS to the far relay inside the hop, so the hop sees an address, a destination, timing and volume, never content. A hop goes only to the relays its keeper names, only on port 443, and only to public addresses; it is never a way into the relay's own network or a general proxy. A relay can also announce an onion address, so an app using Tor reaches it without leaving Tor. Part Two covers what each of these protects against.
+A relay can carry an app's connection on to another relay, so the far relay sees the near relay's address, not the device's. The app speaks TLS to the far relay inside the hop, so the hop sees an address, a destination, timing and volume, never content. A hop goes only to the relays its keeper names, only on port 443, and only to public addresses; it is never a way into the relay's own network or a general proxy. Where a circle relay's link can carry no more hops, a place holding several gives its oldest up to a place holding fewer. A relay can also announce an onion address, so an app using Tor reaches it without leaving Tor. Part Two covers what each of these protects against.
 
 ## In short
 
 - Relays link only where their keepers allow; each proves its key over the exact address it was dialled at.
 - Where someone lives is decided by a home record they signed, good for thirty days; a relay speaks only for its own people, and a packet crosses one link at most.
-- Uplink's twenty official relays keep each other linked, carry connections and mailboxes near the person, and keep usernames and rooms on the main server.
+- Uplink's twenty official relays keep each other linked, carry connections and mailboxes near the person, and keep usernames, rooms and Files on the main server.
 - Circle and public relays add storage, history copies and hops from members' own machines, reached only through others, never directly.
 - Community relays can befriend people across the network, but their circles, names and presence stay their own.
 

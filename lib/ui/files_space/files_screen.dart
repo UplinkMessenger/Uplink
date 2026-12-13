@@ -18,11 +18,13 @@
 library;
 
 import 'dart:async';
+import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -334,6 +336,10 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     );
   }
 
+  /// What is in the space isn't known yet: it is being read for the first time, or the relay isn't reached (it is asked
+  /// again by itself as it comes). It said "No files yet" then, which nobody knew.
+  static bool _unread(FilesSpace space) => !space.ready && space.files.isEmpty && (space.loading || (space.error?.offline ?? false));
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -344,7 +350,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
         final room = _mine ? null : (_room ?? Voice.instance.hangoutFor(_c));
         final space = _store.of(_c);
         final count = space.files.length;
-        final line = count == 0 ? 'No files yet' : '$count ${count == 1 ? 'file' : 'files'} · ${fileSize(space.bytes)}';
+        final line = count == 0 && _unread(space) ? null : count == 0 ? 'No files yet' : '$count ${count == 1 ? 'file' : 'files'} · ${fileSize(space.bytes)}';
         final actions = [
           // A deal room's links to this space's files (lib/ui/files_space/deal_room.dart), in My files too.
           if (!_chat) IconTap(key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
@@ -366,7 +372,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
           },
           child: GhostPage(
             title: _c.name,
-            subtitle: _chat ? 'Chat' : line,
+            subtitle: _chat ? 'Chat' : line ?? '',
             titleLeading: const TitleBarMark(icon: Lucide.folder, child: _SpaceMark(size: 18)),
             titleWidget: Row(children: [
               _SpaceMark(size: 32),
@@ -374,7 +380,10 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   Text(_c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold')),
-                  Text(_chat ? 'Chat' : line, key: const ValueKey('files-line'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                  if (!_chat && line == null)
+                    BonedText('12 files · 48 MB', key: const ValueKey('files-line'), label: null, style: pageText(t, t.fontSize('xs')))
+                  else
+                    Text(_chat ? 'Chat' : line!, key: const ValueKey('files-line'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 ]),
               ),
             ]),
@@ -383,7 +392,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
             body: withBlendStrip(
               room?.channel ?? _c,
               _chat
-                  ? (room == null ? const SizedBox.shrink() : HangoutChat(room: room))
+                  ? (room == null ? const SkeletonChat.lines() : HangoutChat(room: room))
                   : Stack(children: [
                       _body(context, t, app, space),
                       if (_over.value) const Positioned.fill(child: _DropHint()),
@@ -481,7 +490,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
 
     // An empty space shows only what can be done in it: its Upload (in the body) and a new folder, not search, sort, list
     // or grid and an "All files 0" over nothing.
-    final empty = all.isEmpty && going.isEmpty && parts.isEmpty && space.folders.isEmpty && (space.ready || !space.loading);
+    final empty = all.isEmpty && going.isEmpty && parts.isEmpty && space.folders.isEmpty && !_unread(space);
     // Where the folder shown is, from the top: a chip for the top and one for each folder down to it (pressed, it is
     // shown; long pressed, its menu), then a new folder in it.
     final line = here == null ? const <String>[] : SpaceFile.folderLine(here);
@@ -519,8 +528,8 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     final err = space.error;
     final bottom = MediaQuery.paddingOf(context).bottom + t.space(2);
     Widget content;
-    if (!space.ready && space.loading) {
-      content = const SkeletonFiles(label: 'Loading files…');
+    if (_unread(space)) {
+      content = FilesBones(store: _store, grid: view == 'grid');
     } else if (empty) {
       content = _Empty(canUpload: canUpload, onUpload: _pick, drop: FilePlatform.canDrop, mine: _mine);
     } else if (shown.isEmpty && subs.isEmpty && going.isEmpty && parts.isEmpty) {
@@ -606,7 +615,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
           SliverPadding(
             padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), bottom),
             sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 172, mainAxisSpacing: t.space(3), crossAxisSpacing: t.space(3), childAspectRatio: 0.78),
+              gridDelegate: _tiles(t),
               delegate: SliverChildBuilderDelegate(
                 (context, i) {
                   if (i < subs.length) {
@@ -658,6 +667,49 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
         ],
       );
 }
+
+/// A space's files in bones while its list is read: its own rows, or its own tiles in the [grid].
+class FilesBones extends StatelessWidget {
+  const FilesBones({super.key, required this.store, this.grid = false, this.label = 'Loading files…'});
+  final FilesStore store;
+  final bool grid;
+  final String label;
+
+  static SpaceFile _file(int i) => SpaceFile(id: 'bone-$i', name: boneWords(20, i), size: 240000 + i * 91000, mime: 'application/octet-stream', sha: '', key: Uint8List(0), prefix: Uint8List(0), by: '', byName: boneWords(8, i), at: DateTime.now().millisecondsSinceEpoch - i * 86400000);
+
+  static void _nothing() {}
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Boned(
+      label: label,
+      child: grid
+          ? GridView.builder(
+              key: const ValueKey('skeleton-files'),
+              primary: false,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), 0),
+              gridDelegate: _tiles(t),
+              itemCount: 24,
+              itemBuilder: (context, i) => FileTile(file: _file(i), store: store, onPressed: _nothing, onMenu: _nothing),
+            )
+          : LayoutBuilder(builder: (context, box) {
+              final columns = box.maxWidth >= 700;
+              return ListView.builder(
+                key: const ValueKey('skeleton-files'),
+                primary: false,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: EdgeInsets.only(top: t.space(1)),
+                itemCount: 24,
+                itemBuilder: (context, i) => columns && i == 0 ? const FileColumnsHeader(showFolder: false) : FileRow(file: _file(i), store: store, columns: columns, onPressed: _nothing, onMenu: _nothing),
+              );
+            }),
+    );
+  }
+}
+
+SliverGridDelegate _tiles(Tokens t) => SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 172, mainAxisSpacing: t.space(3), crossAxisSpacing: t.space(3), childAspectRatio: 0.78);
 
 /// The Files space's own mark: a folder on amber, the colour a Files space wears everywhere (circle_face.dart).
 class _SpaceMark extends StatelessWidget {

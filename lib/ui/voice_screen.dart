@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -30,7 +31,6 @@ import 'call_mini.dart' show MiniWords, toggleCallMini;
 import '../desktop/mini_window.dart' show CallMini;
 import 'connecting_banner.dart';
 import 'headset_line.dart';
-import 'skeleton.dart';
 import '../voice/rtc.dart';
 import 'shell.dart';
 import 'nav_bar.dart';
@@ -334,13 +334,21 @@ class CallPanel extends StatelessWidget {
                     ]),
                   )),
                 if (coming > 0)
-                  Skeleton(
+                  // As one's own row is laid out: the face, the name.
+                  Boned(
                     key: const ValueKey('call-coming'),
                     label: coming == 1 ? '1 person in the call' : '$coming people in the call',
-                    child: Padding(
-                      padding: EdgeInsetsDirectional.only(start: t.space(4), end: t.space(2)),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [for (var i = 0; i < coming; i++) SkeletonPeople.row(t, i, face: face, second: false)]),
-                    ),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      for (var i = 0; i < coming; i++)
+                        Padding(
+                          padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(2), t.space(2)),
+                          child: Row(children: [
+                            Avatar(people: [Person(address: '', name: boneWords(10, i))], size: face),
+                            SizedBox(width: t.space(3)),
+                            Expanded(child: Text(boneWords(10, i), maxLines: 1, style: pageText(t, t.fontSize('md'), weight: 'semibold'))),
+                          ]),
+                        ),
+                    ]),
                   ),
               ])),
         ]);

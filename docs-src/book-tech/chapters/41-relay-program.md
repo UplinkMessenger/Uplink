@@ -45,7 +45,7 @@ The settings come from a plain file of `NAME=value` lines, with the process envi
 
 ### One mistake never ends it
 
-An error that nothing else caught is written as one line to standard error, and the relay carries on. This was not always so: in its first weeks one request's unexpected input could end the process, and with it every connection to the hub. A review in November 2026 changed it, and each service still guards its own work. Only a mistake in how the relay was started (a port already in use, a malformed option) still stops it, before it has begun listening.
+An error that nothing else caught is written as one line to standard error, and the relay carries on. One request's unexpected input does not end the process, and with it every connection to the hub; each service guards its own work besides. Only a mistake in how the relay was started (a port already in use, a malformed option) still stops it, before it has begun listening.
 
 ## The doors
 
@@ -72,7 +72,7 @@ A ceiling per message bounds one connection. Twenty thousand connections each ho
 | A message coming in that hasn't grown by 16 KB is ended after | 20 seconds |
 | A connection whose own answers wait past 1 MB isn't read from until they are under | 256 KB |
 
-Past the shared budget, the connections that have stalled longest go first, then those holding the most. A connection is never ended for a burst it is being given, only for failing to take it: the first version of this rule ended a phone that was being handed a room's history in one go, and a second review caught it.
+Past the shared budget, the connections that have stalled longest go first, then those holding the most, then the messages that have been coming in longest. The unfinished messages of one place (an IPv4 address, or the first 48 bits of an IPv6 one) have a share of the budget between them. A connection is never ended for a burst it is being given, only for failing to take it, so a phone handed a room's history in one go is left to read it.
 
 > **Key idea.** The relay never decides a connection is bad by what it says. It decides by what it costs: bytes held, time stalled. That keeps the rules the same for a friendly app, a broken one and a hostile one.
 
@@ -83,7 +83,7 @@ Every identity in Uplink is a P-256 key pair made on a device. Its name, on the 
 1. The app opens a WebSocket to the hub's address.
 2. The hub sends its **hello**: a fresh 32-byte number, plus flags saying what this hub can do.
 3. The app answers with its name, its public key, a signature over the hub's number, and a device name.
-4. The hub checks that the name is the key's, and that the signature is good. It has ten seconds to arrive.
+4. The hub checks that the name is the key's, and that the signature is good. It has ten seconds to arrive. A place that has lately sent many hellos that did not check out has its next ones checked a little apart.
 5. The connection is that identity from now on. Anything it sends to someone else is stamped by the hub with that name, so nobody can send under another's.
 
 ```
@@ -123,7 +123,7 @@ An app that is closed can sign in just to ask whether anything is waiting. This 
 
 Older than the hub is a much simpler service: a channel between a phone and the computer paired with it, for when the two are on different networks. A channel is named by 32 hex digits and guarded by a token of 64, both derived by the two devices from a key only they hold. The first to name a channel sets its token; from then on only holders of it get in, one phone and one computer at a time.
 
-What one end sends goes to the other as it is. Nothing is held: with the other end away, the frame is dropped and its sender told. The relay keeps, for each channel, the SHA-256 of its token and the day it was last used. A channel goes when either end unpairs, or after ninety days unused; one made only for pairing lives ten minutes and is never written to disk.
+What one end sends goes to the other as it is. Nothing is held: with the other end away, the frame is dropped and its sender told. The relay keeps, for each channel, the SHA-256 of its token and the day it was last used. It writes a channel down only once both ends have been in it; until then the channel lasts while an end is connected and a day after. A channel goes when either end unpairs, or after ninety days unused; one made only for pairing lives ten minutes and is never written to disk.
 
 ## What it keeps, and for how long
 
@@ -131,27 +131,29 @@ The relay's data folder is the whole of its state. Nothing it keeps can be opene
 
 | What | Where | How long | What it reveals to whoever reads it |
 |---|---|---|---|
-| Packets held for people who are away | Memory; disk too where switched on | Until handed over, 30 days at most | Who each is for and from, and when |
-| What rooms keep for later joiners | Memory; disk too where switched on | 30 days at most | Room names, token hashes, times |
-| Pairing channels | Disk | Ninety days unused | That a channel exists |
+| Packets held for people who are away | Memory, or disk where switched on | Until handed over, 30 days at most | Who each is for and from, and when |
+| What rooms keep for later joiners | Memory, or disk where switched on | 30 days at most | Room names, token hashes, times |
+| Pairing channels, once both ends have met | Disk | Ninety days unused | That a channel exists |
 | Usernames | Disk | Until released | A hash of each name, its holder's id and key, the day claimed |
-| Linked handles and phone numbers | Disk | Until unlinked | Hashes only; a number's hash can be worked back |
-| Sealed account backups | Disk | Until deleted | Two sealed blobs and the account's devices |
-| iPhone push tokens | Disk | Until replaced | That a device has one |
-| Moves to new keys | Disk | For good | The signed statements |
+| Linked handles and phone numbers | Disk | Until unlinked | Hashes only; a number's is made again under a secret key of the relay's own, which its keeper holds |
+| iPhone push tokens | Disk | Until replaced; eight devices an account at most | That a device has one |
+| Moves to new keys | Disk | For good, for people the relay knows | The signed statements |
 | Who was last seen when | Memory | Until restart | Presence |
 | Files spaces' blobs | Disk | 90 days idle by default | Sizes |
+
+It also keeps each account's sealed backup until the account is deleted: two blobs it cannot open, and the list of the account's devices. What the relay writes is readable only by the user it runs as.
 
 What it does not keep is as important: no network addresses in any log, no message contents, no usernames in readable form (the admin page excepted, which shows names for the relay's own keeper).
 
 ### The backlog on disk
 
-By default, everything held for people who are away lives in memory, and a restart loses it. Apps fall back on their own retries, but a month-long backlog that a restart can wipe is not much of a month. So a keeper can switch on keeping it on disk too. Uplink's standard settings do.
+By default, everything held for people who are away lives in memory, and a restart loses it. Apps fall back on their own retries, but a month-long backlog that a restart can wipe is not much of a month. So a keeper can switch on keeping it on disk. Uplink's standard settings do. The packets themselves are then on disk alone: memory keeps a short note of each (when it came, how long it is, where it lies), and a packet is read back as it is handed over.
 
 ```
-  hold a packet --> in memory --> appended to the newest segment
-                                  every fifth of a second
-  hand it over  --> marked gone --> "drop" record appended
+  hold a packet --> a list ------> appended to the newest segment
+                                   every fifth of a second;
+                                   memory keeps a note of where
+  hand it over  --> read back ---> "drop" record appended
 
   segment files:  [len][CRC-32][record] [len][CRC-32][record] ...
   compaction:     when files > 2 x what still stands + 16 MB,
@@ -164,7 +166,8 @@ The design is a write-ahead log and nothing more.
 - **Append-only segments** of about 8 MB, each record prefixed by its length and a CRC-32. A file torn half way by a crash is read up to the tear.
 - **Written in batches** every fifth of a second, so holding a packet costs the hot path a copy into a list. A packet to someone who is connected is never written at all.
 - **Compacted oldest first**: what still stands in the oldest segment is appended again under the same numbers, synced, and only then is the old file deleted. The disk holds roughly twice what is held, at most.
-- **A failed write** (a full disk) turns the store off with a line on standard error; the hub goes on holding in memory.
+- **Read a part at a time.** A hand-over reads about a megabyte from the store, sends it, then reads the next. A start learns where each packet lies and loads none of them.
+- **A failed write** (a full disk) turns the store off with a line on standard error; the hub goes on holding in memory, with a smaller limit.
 
 A clean stop writes everything. A crash or a hard kill loses at most the last fifth of a second, and a packet handed over in that moment may be handed over again afterwards; the apps already discard a packet they have seen.[^3]
 
@@ -177,7 +180,7 @@ A clean stop writes everything. A crash or a hard kill loses at most the last fi
 - A relay is one dependency-free Dart program behind a TLS-terminating web server, with every optional feature truly absent until switched on.
 - Every connection passes a guard that refuses an over-long message before holding it, and all connections share one memory budget judged by cost, not content.
 - Signing in is proving a P-256 key; the newer signature is bound to the host dialled, so it can't be replayed at another relay.
-- Packets for people away are kept up to 30 days, in memory or also in a crash-safe append-only log on disk.
+- Packets for people away are kept up to 30 days, in memory or in a crash-safe append-only log on disk with only a note of each in memory.
 - What the relay keeps is sealed or hashed; what it can see is who talks to whom and when.
 
 [^1]: The longest message an app legitimately sends the hub is a watch list of 5,000 keys, about 340 KB; the 1 MB ceiling leaves room for that and for a 256 KB sealed blob.

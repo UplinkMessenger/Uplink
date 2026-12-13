@@ -60,7 +60,7 @@ The relay keeps one thing that matters for recovery: a **backup** holding the id
 | Password copy | A key from the password, stretched by Argon2id (64 MiB, 3 passes, 1 lane, 16-byte salt) | Signing in with username and password |
 | Seed copy | A key from the seed by HKDF | Signing in with the twelve words |
 
-The password is stretched on the device. The relay hands over the password's sealed copy only to a sign-in that proves it knows the password, so nobody can take the copy away and guess at it offline. The relay can open neither copy.[^2]
+The password is stretched on the device. The relay hands over the password's sealed copy only to a sign-in that proves it knows the password, so nobody can take the copy away and guess at it offline. The relay names the stretching settings and the salt; a device refuses settings weaker than the ones in the table before it sends any proof. The relay can open neither copy.[^2]
 
 > **Tip.** Since 2026-11-30 sign-up asks only for a username. The account is sealed under a long random password the device makes and doesn't keep; until the person sets a real password in Settings, the only way into the account on another device is the twelve words, or scanning a code with a phone already signed in.
 
@@ -108,8 +108,12 @@ So a device needs names of its own, and it has three, each for a different job:
 
 Each device lists itself under the account, signed by the account's key. From any device, Settings can remove another. The removal is signed with the account key (an EIP-191 signature over the list, naming the device), so a relay can't invent one. When the removed device next connects, the relay hands it that signed proof, and:
 
-- A device of its own (an iPhone, a computer without a phone, a browser) deletes everything of the account it keeps.
-- An Android phone, or a computer paired with one, forgets the account's words and keys but keeps the phone's texts, which were never the account's.
+- A device of its own (an iPhone, a computer, a browser) deletes everything of the account it keeps.
+- An Android phone, or a computer that took on its phone's identity before 0.13.62, forgets the account's words and keys but keeps the phone's texts, which were never the account's.
+
+Either way the keys go at once, not when the app is next closed. The device forgets the key its account's devices seal copies with, the key of the synced lists and the built-in wallet's key, and leaves the account's own room. A device of its own also lets go of My files: a transfer under way stops, and a synced folder is no longer followed.
+
+> **Careful.** Removing a device doesn't change the account's keys. A copy somebody made of them beforehand still works. For a device that was lost or stolen, remove it and then start over with new keys; Uplink says so beside the button.
 
 A removal signed before the device last joined is an old one replayed and is ignored, with ten minutes' allowance for clocks. A device the relay simply doesn't know, with nothing signed to say it was removed, deletes nothing: Settings says so and offers to sign in again.
 
@@ -121,14 +125,14 @@ Because every device holds the words and the identity key, someone who copies a 
 
 ## Adding a device
 
-There are four ways a device becomes part of an account, and they differ in what crosses and how.
+There are two ways a device becomes part of an account today. A third link, between a computer and an Android phone, is often taken for one but isn't: it brings the phone's texts and nothing else. The table sets them side by side, with the older way some computers still carry.
 
 | Way | From | What crosses | Over |
 |---|---|---|---|
 | Sign in | Any device | Nothing from another device; the backup comes from the relay | The relay |
 | Scan to sign in | A phone already signed in | The recovery words | A one-time room on the relay, sealed |
-| Pair a computer | An Android phone | Texts on request; nothing of the account | The local network or the relay, sealed |
-| Become the same you | A paired Android phone | The identity key, friends, conversations, the copies key | The pairing's own link |
+| Link a phone to a computer | An Android phone | Texts on request; nothing of the account | The local network or the relay, sealed |
+| Take on the phone's identity (computers paired before 0.13.62) | A paired Android phone | The identity key, friends, conversations, the copies key | The pairing's own link |
 
 ### Scan to sign in
 
@@ -142,9 +146,9 @@ A new device shows a code holding a public key made for this one sign-in, 32 ran
 
 Each side gives up two minutes after it began. Nothing is logged or kept by the relay; a room's packets are passed on, not stored.
 
-### Pairing a computer with a phone
+### Linking a phone to a computer
 
-Pairing is older than accounts and does a different job: it puts an Android phone's *texts* on a computer. The phone remains the only thing that texts; the computer asks it.
+A computer stands on its own. It has its own identity, account, friends, circles and chats whether or not a phone is linked. Linking, or pairing, is an optional extra with a different job: it puts an Android phone's *texts* on the computer. The phone remains the only thing that texts; the computer asks it.
 
 ```
    Computer                                   Phone
@@ -165,11 +169,13 @@ After pairing, every connection starts with a hello each way carrying a fresh ra
 
 The computer looks for the phone on the local network first (the phone announces itself; the computer finds it by Bonjour on a Mac, or by an address typed in), and through the relay only when that fails, trying the local network again every fifteen seconds. Through the relay, the two meet on a channel made from the pairing key; the relay keeps only the channel, the token's hash and the day it was last used, keeps no frames, queues nothing and drops a channel unused for ninety days.
 
-> **Architecture.** A paired computer that follows the phone is just another answerer behind the screens (chapter one of this part): each request is a sealed message to the phone. The phone runs a foreground service while paired so Android doesn't stop it, and what the computer has read is cached on it, sealed under a key made from the pairing key.
+> **Architecture.** A computer with a phone linked is just another answerer behind the screens (chapter one of this part). Each request goes to the side that keeps the thing: a conversation of the computer's own, or an `@username`, to its own store; a phone conversation or a number, as a sealed message, to the phone. Lists are both together, and go on without the texts when the phone can't be reached. The phone runs a foreground service while paired so Android doesn't stop it, and what the computer has read of the phone's is cached on it, sealed under a key made from the pairing key.
 
-### Becoming the same you
+### The same person on both
 
-A paired computer used to be someone of its own on the network. Now it can take on the phone's identity: the phone hands over, across the pairing's link, its identity key, its friends by username and the conversations with them, its profile, and the key the account's devices seal copies with. From then on the computer is on the relay as one more device of that identity, so friends reach it with the phone switched off; texts are still the phone's. (Signing the computer in to the phone's account does the same, with the account's device list besides.)
+Linking takes nothing of the phone's over and moves nothing. Being the same person on the computer and the phone is the account's job: sign both in to one Uplink account, and chats, friends and circles are the same on each. Once a phone is linked, the computer asks it which account it is on, and Settings › Your phone says whether that is this computer's account too. If it is another one, it offers to sign the computer in to it, by the ordinary sign-in. Texts come through either way.
+
+Computers paired before 0.13.62 worked differently. The phone handed over, across the pairing's link, its identity key, its friends by username and the conversations with them, its profile, and the key the account's devices seal copies with. Such a computer is left as it was: it is on the relay as one more device of that identity, so friends reach it with the phone switched off, and its texts are still the phone's.
 
 ## Keeping devices in step: the account's own room
 
@@ -189,6 +195,8 @@ That worked while all of an account's devices used one relay. Since devices bega
 
 The room's name and token are made from the copies key and the account's public key, so only the account's devices can find it, and the relay lets into it, and keeps what is sent there from, only connections signed in as that account. What is marked to be kept stays a month; a device joining asks for what was kept since the last time it was handed everything. Each frame carries the name of the device that sent it, and a device that comes into the room says so, so the others learn the account has another device.[^6]
 
+The same spread across relays matters to friends. An account's signed record of where it lives names the relay of the device that made it first, then the relays its other devices are on, up to three in all. The devices tell each other theirs. So a friend's relay takes what any of them sends, not only what comes from the one that signed last.
+
 > **Not yet.** Devices split between Uplink's relays and a self-hosted relay keep their rooms in two places, and still don't meet. Part Three covers devices in sync in detail.
 
 ## In short
@@ -197,11 +205,11 @@ The room's name and token are made from the copies key and the account's public 
 - The relay keeps a backup sealed twice (password via Argon2id, and the seed), and can open neither.
 - The identity's name, the hub id, is a hash of its public key and is the same on every device: it names the account, not a device.
 - A device names itself three ways: a hub device name, an account device number, and an id in its secret store for anything that must run on exactly one device.
-- Devices are added by signing in, scanning a code, or (for an Android phone's computer) pairing and then taking on the phone's identity; they stay in step through copies sent to the account's own name and its private room.
+- Devices are added by signing in or by scanning a code. Linking an Android phone to a computer adds the phone's texts and nothing else: the computer keeps its own identity. An account's devices stay in step through copies sent to the account's own name and its private room.
 
 [^1]: An attacker's best attack on the secp256k1 key is about 2^128 work either way, so more words would add burden without strength.
 [^2]: The how-accounts-work page in the user docs puts it plainly: the server keeps your username and the sealed backup, and never sees your words, your password or your messages.
 [^3]: The proof format is documented for outside checkers: ECDSA P-256 with SHA-256 over a fixed header, the DID, the time and the statement, up to 280 characters.
 [^4]: The fix, a per-device id kept in each device's own keychain, went out in 0.12.93.
-[^5]: This closed a design gap where a pairing key never changed, so a copy of it from either side let someone pass for the computer as long as the two stayed paired.
+[^5]: The next key is made from this connection's key, what the two throwaway keys agree on, and both random numbers, so only the two ends of the connection can make it.
 [^6]: The room design shipped in 0.13.39 (2026-12-07). Each device remembers up to eight of its account's devices heard in the room, as many as a relay holds under one name at once, each for sixty days after it was last heard.

@@ -1,7 +1,7 @@
 <p>The Uplink SDK lets your own platform, site, game or service take part in Uplink from code: make a space, read what is said in it, write, and moderate it. What is said is sealed end to end exactly as in the app. The relay carries bytes it can't read, and the people in a space can be in the Uplink app, in a browser at its link, or in your program.</p>
 
 <note kind="alpha" title="Early days">
-<p>The SDK is new and is built in the open at <a href="https://github.com/UplinkMessenger/uplink-sdk">github.com/UplinkMessenger/uplink-sdk</a>. It isn't on npm, crates.io or pub.dev yet, so it is installed from the repository (<a href="/docs/sdk/install/">Install</a>), and names may still change before a first release.</p>
+<p>The SDK is new and is built in the open at <a href="https://github.com/UplinkMessenger/uplink-sdk">github.com/UplinkMessenger/uplink-sdk</a>. The Rust, Go and Dart libraries are on crates.io, pkg.go.dev and pub.dev; the TypeScript ones aren't on npm yet, and are built from the repository (<a href="/docs/sdk/install/">Install</a>). Names may still change before 1.0.</p>
 </note>
 
 <h2 id="hello">A first program</h2>
@@ -22,7 +22,7 @@
 <h2 id="libraries">Four libraries, a command line and a tag</h2>
 <table>
   <tr><th>Language</th><th>Library</th><th>Runs in</th></tr>
-  <tr><td>TypeScript, JavaScript</td><td><code>@satellite-im/uplink-sdk</code></td><td>Browsers, Node 22 and later, Deno and Bun.</td></tr>
+  <tr><td>TypeScript, JavaScript</td><td><code>@uplinkmessenger/uplink-sdk</code></td><td>Browsers, Node 22 and later, Deno and Bun.</td></tr>
   <tr><td>Rust</td><td><code>uplink-core</code></td><td>Anywhere Tokio runs. The reference the others are held to.</td></tr>
   <tr><td>Go</td><td><code>github.com/UplinkMessenger/uplink-sdk/go</code></td><td>Go 1.26 and later.</td></tr>
   <tr><td>Dart</td><td><code>uplink_sdk</code></td><td>Dart 3.5 and later, and Flutter on every platform, the web too.</td></tr>

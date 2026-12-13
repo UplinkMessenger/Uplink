@@ -23,7 +23,7 @@ Two kinds of message share the socket:
 - **Binary frames** carry packets. Their first byte says what kind.
 - **Text frames** are small JSON objects: the relay's own words and the app's instructions to it.
 
-The connection is a standard WebSocket over TLS, with compression off (sealed bytes do not shrink, and a relay reads a message whole before checking its length). The app gives a dial ten seconds to connect, and pings the socket every 25 seconds once it is open, so a connection that died without closing is eventually noticed by the socket layer too.
+The connection is a standard WebSocket over TLS, with compression off (sealed bytes do not shrink, and a relay reads a message whole before checking its length). The app gives a dial ten seconds to connect (through Tor, the two minutes Tor itself is given and ten seconds more, since an onion address reached for the first time can be slow), and pings the socket every 25 seconds once it is open, so a connection that died without closing is eventually noticed by the socket layer too.
 
 > **Architecture.** The app does not care what carries the connection. A WebSocket from a phone or computer, the browser's own WebSocket, a relay running inside this very app, or a stream over the Direct network to a relay someone hosts at home: each is just "a link that says strings and bytes". The protocol above is the same on all of them.
 
@@ -182,6 +182,8 @@ Both mechanisms assumed one relay. But each device now picks its nearest relay, 
 - **Kept or live.** Copies, read marks, catching up, profile changes, vouches and a call answered elsewhere go **both** by the relay and by the room, kept there for devices that are away or live for those present.
 - **A frame in the room** is a marker byte, the sending device's name with its length, and an ordinary packet.
 - **Answers go back the way the question came**, and each device says it is here as it joins, so the others know to ask it what it holds.
+
+Friends on other relays need one more thing. A relay takes a packet passed to it from another relay only if the sender's home record names that relay (chapter 43). So each device signs a record that names its own relay first and the relays of the account's other devices after it, three in all, and a phone and a computer on two relays can both write to the same friend.
 
 > **Not yet.** One device's word that it has a copy lets the sender stop resending it, even if the room did not keep it, so a third device gets that message only by catching up. Devices split between Uplink's relays and a self-hosted relay keep their rooms in two places and still do not meet. Both of a person's devices need version 0.13.39 or later for the room to help.
 

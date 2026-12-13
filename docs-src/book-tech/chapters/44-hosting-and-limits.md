@@ -17,8 +17,8 @@ Anyone can run a relay and point their app at it. This chapter covers what that 
          | one executable    |  writes only to its data folder
          +-------------------+
                    |
-             data folder: keys, usernames, sealed backups,
-             Files, backlog log, home records
+             data folder: keys, usernames, Files,
+             backlog log, home records
 ```
 
 The relay listens on the machine's loopback address only. The web server in front holds the certificate, passes WebSockets through, allows a 10 MB request body (Files sends pieces of up to 8 MB), and must not cut an open WebSocket after a minute. The relay trusts the forwarding header from a proxy on the same machine or its private network, and counts each person by the address the proxy saw; that is why the proxy belongs beside the relay.
@@ -28,7 +28,7 @@ The relay listens on the machine's loopback address only. The web server in fron
 | Way | What you get |
 |---|---|
 | A container | An image with nothing but the program, the C library and certificates, running as a non-root user, its state in one volume. Published for x64 and arm64. A Compose file adds Caddy for TLS and, optionally, coturn for calls |
-| A service | The executable for Linux on x64 or arm64 with a checksum, installed under its own user with no shell, run by systemd with a strict file-system policy, writing only to its data folder |
+| A service | The executable for Linux on x64 or arm64 with a checksum, installed under its own user with no shell, run by systemd with a strict file-system policy, writing only to its data folder, in files no other user can read |
 | Built yourself | One compile command with Dart 3.11 or later; the build fetches nothing beyond Dart itself |
 
 > **Tip.** Nothing in the settings file is required. With no file at all the relay runs the hub, pairing channels, Files and invite words. The sample file sets three things you should keep: your relay's own public address, an empty list of admin usernames (the built-in default is someone else's), and the Marketplace switched off (apps never read a community relay's Marketplace).
@@ -83,7 +83,8 @@ The same as any relay's keeper: which identities talk to which, when and how muc
 | Calls through your own TURN server | `GHOST_TURN_SECRET`, `GHOST_TURN_URLS` | Without it, calls between two strict networks don't connect |
 | Link helpers for direct device links | `GHOST_LINK_HELPERS` | Without them, devices link directly only on one network |
 | Room size | `GHOST_ROOM_MOST` | 500 unless set, never under 64 |
-| Memory on the wire | `GHOST_WIRE_*` | Defaults suit about 300 MB of memory |
+| New accounts | `GHOST_ACCT_NEW_A_DAY`, `GHOST_ACCT_MOST`, `GHOST_ACCT_MB` | How many in a day, how many in all, and the room their backups take together; the log names the one that was reached |
+| Memory on the wire | `GHOST_WIRE_*` | 64 MB for all connections together, 8 MB waiting for one |
 | Hops for other apps | `GHOST_HOP`, `GHOST_HOP_TO` | Off; goes only to the relays named |
 | An onion address, a place on the map | `GHOST_ONION`, `GHOST_PLACE` | Said in the hello; nothing is looked up |
 | Files limits | `GHOST_FILES_*` | Lower the total to fit your disk |
@@ -102,10 +103,10 @@ A relay accepts connections from anyone who can make a key, and keys are free. E
 
 ### The shape of the rules
 
-- **Counted by place, not just by key.** A place is an IPv4 address, or the first 48 bits of an IPv6 address. Many installs from one place share that place's allowance.
+- **Counted by place, not just by key.** A place is an IPv4 address, or the first 48 bits of an IPv6 address. Many installs from one place share that place's allowance, and the relay takes the address its own proxy saw, never one the asker wrote. A place also has only a share of what everyone uses together: connections, rooms, held packets, kept history, unfinished messages and new accounts.
 - **Established people are protected.** An install that has held a username here, or given its own home record here, for two days, as the relay saw it, is established. New installs share half of several allowances among all of them; the rest is always there for the established.
-- **Cheap checks first.** A message's shape is checked before anything is counted, and a signature (the expensive part) last.
-- **Memory is bounded everywhere.** Every table that strangers can grow has a ceiling and an eviction rule.
+- **Cheap checks first.** A message's shape is checked before anything is counted, and a signature (the expensive part) last. Signatures already checked are remembered, and a place whose signatures keep failing waits.
+- **Every table is bounded.** Each one that strangers can grow has a ceiling and an eviction rule, and the rule takes first from whoever filled it.
 
 ### The main numbers
 
@@ -117,10 +118,11 @@ A relay accepts connections from anyone who can make a key, and keys are free. E
 | Names watched for presence | 500 per connection |
 | Rooms looked at | 200 per connection |
 | Username lookups | 120 an hour per identity, shared by its devices |
-| Username shape | 3 to 20 letters, digits, dots and underscores; service-like names reserved |
-| Codes texted to verify a number | 3 an hour and 6 a day per install, and per number |
+| Username shape | 3 to 20 letters, digits, dots and underscores; service-like names reserved, slurs and hate refused |
+| Codes texted to verify a number | 3 an hour and 6 a day per install, and per number; a share for each place. Sign-in codes to an account's own number have an allowance of their own |
 | Tries at a code | 10 an hour; a code lasts 10 minutes |
-| Account backup lookups and downloads | Capped per connection and per account each hour |
+| Account backup lookups and downloads | Capped per connection each hour |
+| Wrong guesses at an account's password | Counted by the place they come from, with a wait that grows; a day's limit for the account from everywhere together |
 | Proofs and imports from other networks | 40 an hour per install |
 | Link previews fetched | 120 a minute per place, 32 at once |
 | Hops | 16 open and 60 a minute per place, 2,000 in all; closed after 5 minutes idle |
@@ -140,19 +142,19 @@ A linked relay's limits are counted by the address this relay checked it at, so 
 
 ### Dialling out safely
 
-Addresses a relay dials come from other people: a home record, a username typed after an `@`, an address another relay claims. Before anything is dialled, an address must be `wss://` on port 443 with a path ending in the hub, and **every** address its name resolves to must be public: not loopback, private, link-local, carrier NAT, documentation or reserved, nor an IPv4 address of those kinds written as IPv6. The connection goes to the address that was checked, never looked up a second time, with TLS still verifying the name. Only a successful upgrade is accepted, never a redirect, and all of it within ten seconds. The link-preview fetcher and the hop follow the same rule.
+Addresses a relay dials come from other people: a home record, a username typed after an `@`, an address another relay claims. Before anything is dialled, an address must be `wss://` on port 443 with a path ending in the hub, and **every** address its name resolves to must be public: not loopback, private, link-local, carrier NAT, documentation or reserved, nor an IPv4 address of those kinds written as IPv6. The connection goes to the address that was checked, never looked up a second time, with TLS still verifying the name. Only a successful upgrade is accepted, never a redirect, and all of it within ten seconds. The link-preview fetcher, the hop and the look at a relay's reward address (below) are held to public addresses the same way.
 
 > **Why it's built this way.** A server that dials addresses strangers give it is a classic way into the server's own network. Resolving once, checking every answer and connecting to exactly what was checked closes the gap between check and use.
 
 ## Abuse and spam
 
-The relay can't read anything it carries, so it can't moderate content. Its defences are structural, and moderation of what people say lives in the apps and in each circle's own roles.
+The relay can't read anything it carries, so it can't moderate content. Its defences are structural, and moderation of what people say lives in the apps and in each circle's own roles. The app's automod, which blocks slurs and holds threats and scams in circles and spaces, reads each message on the reader's own device.
 
 What the relay does do:
 
 - **Makes impersonation impossible.** Every packet is stamped with the sender's proven identity; host-bound sign-ins stop a sign-in being replayed at another relay; read-only rooms are enforced on the relay with the owner's key.
 - **Caps everything a stranger can grow**, as above, by place and by identity, with established people protected.
-- **Reserves names** that would read as the service or its staff.
+- **Reserves names** that would read as the service or its staff, and refuses new usernames with a slur or hate in them. The relay reads a claim with the same automod the apps use, look-alike letters and all. A username is one of the few things it can read. Names already held keep working.
 - **Notices copied devices.** Where an account lists its devices, a connection sending from a device not on the list is written to the relay's output once a day. Nothing is refused for it yet; a later stage may warn the account or refuse.
 - **Retires moved identities** across every relay, so a copied key can't keep using a name its owner abandoned.
 - **Lets keepers block relays** by host or by relay name, whatever the linking mode.
@@ -162,7 +164,7 @@ What the relay does do:
 
 ## Rewards for running a relay
 
-A keeper may earn Stardust, Uplink's points, for a relay that links with the network. The relay names its keeper's identity at a public reward address; the keeper claims it in the app; the relay that keeps Stardust then looks at it every ten minutes and counts what the two relays carry for each other, measured on its own side, never taken from the claimed relay's word.
+A keeper may earn Stardust, Uplink's points, for a relay that links with the network. The relay names its keeper's identity at a public reward address; the keeper, who must be an established person, claims it in the app; the relay that keeps Stardust then looks at it every ten minutes and counts what the two relays carry for each other, measured on its own side, never taken from the claimed relay's word.
 
 | Rule | Value |
 |---|---|
@@ -176,7 +178,7 @@ A keeper may earn Stardust, Uplink's points, for a relay that links with the net
 | Paid | Held 30 days, so a relay found faking can be clawed back |
 | The project's own relays | Never paid |
 
-> **Careful.** The rules exist because the first version could be farmed. An audit in December 2026 found that unsigned answers were paid in full, a script signing for a thousand keys took most of the pool, and fresh keys dodged the keeper's halving. Signed answers, the pool, and "a keeper is a person" were the fixes. What still stands between a determined farmer and the pool is the cost of month-old accounts with month-old verified numbers.
+> **Why it's built this way.** Keys are free, so pay that counted keys would go to whoever made the most of them. A relay is paid only for answers signed by its own key, out of a pool of a fixed size, and both its keeper and the people it carries for have to be people who have been here a while.
 
 > **Not yet.** Stardust is on Monad's test network only. How it is kept and moved on the chain is Part Six's subject.
 
@@ -184,16 +186,16 @@ A keeper may earn Stardust, Uplink's points, for a relay that links with the net
 
 Both are covered elsewhere; here is only the relay's share.
 
-- **The VPN's authority** can run inside a relay. It decides who may connect and how much they have: an account at least a week old, one wallet to an account, 5 GB a month free at 20 Mbit/s, each node at most 100 connections at once and 1 TB a month, and more bought with Stardust, up to 100 GB per wallet in 30 days. The WireGuard nodes are a separate program on separate addresses, meeting the authority only through signed messages, so they can move off the relays. Neither keeps where anyone goes, only bytes per lease. Part Three covers the tunnel.
-- **Passed on for the app.** A wallet's questions to a chain's public servers, and the app's usage events, go through the relay so those services see the relay's address, not the device's. Each goes only to the services named, with nothing of the asker's attached, and nothing is kept or logged.
+- **The VPN's authority** can run inside a relay. It decides who may connect and how much they have: an account at least a week old, one wallet to an account, 5 GB a month free at 20 Mbit/s, each node at most 100 connections at once and 1 TB a month, an account keeping the same address on a node each time it asks, and more bought with Stardust, up to 100 GB per wallet in 30 days. The WireGuard nodes are a separate program on separate addresses, meeting the authority only through signed messages, so they can move off the relays. Neither keeps where anyone goes, only bytes per lease. Part Three covers the tunnel.
+- **Passed on for the app.** A wallet's questions to a chain's public servers, and the app's usage events, go through the relay so those services see the relay's address, not the device's. Each goes only to the services named, with nothing of the asker's attached, and nothing is kept or logged. One place has only a share of the requests under way at once.
 - **The chain features** (on-chain usernames, Stardust's bridge, paid circles) each have a relay side that is off unless configured, and live on Monad's test network. Part Six covers them.
 
 ## In short
 
 - A relay runs behind a TLS proxy as one unprivileged executable, by container, service or a build of your own, and joins the network with standard settings on first start.
 - A relay of your own reaches friends across the network, but circles, calls, usernames and accounts stay on it.
-- Every allowance is counted by place and identity, protects established people, and checks cheap things before expensive ones.
-- Abuse defences are structural, because the relay can't read content: proven senders, bounded tables, retired identities, blocked relays.
-- Relay rewards are paid for real carriage for real people, held 30 days, on a test network; their remaining weakness is the cost of aged, verified accounts.
+- Every allowance is counted by place and identity, gives no place more than its share, protects established people, and checks cheap things before expensive ones.
+- Abuse defences are structural, because the relay can't read content: proven senders, bounded tables, retired identities, blocked relays. Usernames, which it can read, are refused where they hold a slur or hate.
+- Relay rewards are paid for real carriage for real people, held 30 days, on a test network.
 
 [^1]: The full list of what moves and what doesn't is on the self-hosting page of the docs, which also explains add-me links and invite words across relays.

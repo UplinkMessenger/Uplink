@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -48,6 +49,10 @@ class _ComposeScreenState extends State<ComposeScreen> {
   // older one is dropped.
   List<InboxContact> _onNetworks = const [];
   int _asked = 0;
+
+  /// The phone's contacts have answered once (none is only said then), and networks still being asked for what is typed.
+  bool _read = false;
+  int _waiting = 0;
   Timer? _debounce;
 
   /// The most people shown from one network: the list is the phone's first.
@@ -77,8 +82,14 @@ class _ComposeScreenState extends State<ComposeScreen> {
     final asked = ++_asked;
     _debounce = Timer(const Duration(milliseconds: 120), () async {
       unawaited(_searchNetworks(q, asked));
-      final found = await Sms.instance.searchContacts(q);
-      if (mounted) setState(() => _matches = found);
+      final found = await Sms.instance.searchContacts(q).catchError((Object _) => const <Map<String, String?>>[]);
+      // Only the newest search's: a slow answer to an older one took its place.
+      if (mounted && asked == _asked) {
+        setState(() {
+          _matches = found;
+          _read = true;
+        });
+      }
     });
   }
 
@@ -86,11 +97,26 @@ class _ComposeScreenState extends State<ComposeScreen> {
   /// nobody else's. Nobody for nothing typed.
   Future<void> _searchNetworks(String q, int asked) async {
     final networks = q.trim().isEmpty ? const <InboxNetwork>[] : Inbox.instance.ready;
-    final found = await Future.wait([
-      for (final n in networks)
-        n.findPeople(q).timeout(const Duration(seconds: 8)).then((list) => list.take(_mostEach).toList(), onError: (Object _) => const <InboxContact>[]),
+    // Each network's people are shown as they come, in the networks' own order: they were all held back for the slowest,
+    // up to eight seconds.
+    final found = List<List<InboxContact>>.filled(networks.length, const []);
+    if (mounted && asked == _asked) {
+      setState(() {
+        _onNetworks = const [];
+        _waiting = networks.length;
+      });
+    }
+    await Future.wait([
+      for (final (i, n) in networks.indexed)
+        n.findPeople(q).timeout(const Duration(seconds: 8)).then((list) => list.take(_mostEach).toList(), onError: (Object _) => const <InboxContact>[]).then((list) {
+          if (!mounted || asked != _asked) return;
+          found[i] = list;
+          setState(() {
+            _onNetworks = [for (final l in found) ...l];
+            _waiting--;
+          });
+        }),
     ]);
-    if (mounted && asked == _asked) setState(() => _onNetworks = [for (final list in found) ...list]);
   }
 
   /// The chat with [c] on its network, made there where there is none yet (lib/ui/person_reach.dart).
@@ -225,6 +251,18 @@ class _ComposeScreenState extends State<ComposeScreen> {
                       mark: inboxMark(n, size: 18),
                       onPress: () => _openOn(c),
                     ),
+              // What is still being looked for: the phone's contacts at first, then a row for each network not yet heard.
+              if (!_read || (_to.isEmpty && _waiting > 0))
+                BonedList(
+                  label: 'Loading',
+                  count: _read ? _waiting : 12,
+                  row: (context, i) => _ContactRow(
+                    person: Person(address: '', name: boneWords(13, i)),
+                    line: boneWords(20, i + 2),
+                    mark: _read ? const AppIcon(Lucide.messageSquare, size: 18) : null,
+                    onPress: () {},
+                  ),
+                ),
             ],
           )),
         ),

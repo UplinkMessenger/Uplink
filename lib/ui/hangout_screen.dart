@@ -32,6 +32,7 @@ import '../voice/open_space.dart';
 import '../voice/voice.dart';
 import '../voice/voice_changer.dart';
 import 'call_float.dart' show CallPageMark;
+import 'boned.dart';
 import 'common.dart';
 import 'automod_screens.dart';
 import 'connecting_banner.dart';
@@ -142,8 +143,8 @@ class HangoutScreen extends StatefulWidget implements UsagePage {
 /// with skeletal loaders and a connecting banner so it doesn't just seem like the app is frozen"). It was a title and
 /// a sentence in the middle of an empty page, which looked the same whether the app was at work or stuck.
 class _NoRoomYet extends StatelessWidget {
-  const _NoRoomYet({required this.name, this.bottom = 0});
-  final String name;
+  const _NoRoomYet({required this.channel, this.bottom = 0});
+  final VoiceChannel channel;
 
   /// The room kept clear at the foot (the composer's, the pill's).
   final double bottom;
@@ -151,8 +152,34 @@ class _NoRoomYet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final name = channel.name;
     return Stack(children: [
-      Positioned.fill(child: SkeletonChat(label: 'Connecting to $name', faces: true, bottom: bottom)),
+      Positioned.fill(
+        child: channel.circle != null
+            ? SkeletonChat.lines(label: 'Connecting to $name', bottom: bottom + t.lenOf('3.5rem'))
+            : SkeletonChat(
+                label: 'Connecting to $name',
+                bottom: bottom + t.lenOf('3.5rem'),
+                row: (context, m) => _SpaceRun(
+                  mine: m.mine,
+                  first: m.first,
+                  last: m.last,
+                  at: m.at,
+                  face: (size) => Avatar(people: [Person(address: '', name: m.name)], size: size),
+                  head: [
+                    if (m.first && !m.mine)
+                      Padding(
+                        padding: EdgeInsetsDirectional.only(start: _SpaceRun.faceGap(t, mine: false) + t.space(3), bottom: 2),
+                        child: Text(m.name, style: pageText(t, t.fontSize('xs'), weight: 'semibold')),
+                      ),
+                  ],
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: _SpaceRun.maxWidth(context)),
+                    child: _SpaceGround(mine: m.mine, first: m.first, last: m.last, mineBg: t.color('app-paper-3'), child: Text(m.text, style: pageText(t, t.fontSize('md'), height: 1.3))),
+                  ),
+                ),
+              ),
+      ),
       PositionedDirectional(
         start: t.space(4),
         end: t.space(4),
@@ -330,7 +357,7 @@ class _HangoutScreenState extends State<HangoutScreen> {
         // the chat (lib/ui/circles/circle_paid.dart).
         final paidCard = _paidCard(widget.channel, room);
         Widget chatOver(double bottom) => room == null
-            ? _NoRoomYet(name: widget.channel.name, bottom: bottom)
+            ? _NoRoomYet(channel: widget.channel, bottom: bottom)
             : paidCard != null
                 ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [paidCard, Expanded(child: HangoutChat(room: room, bottom: bottom))])
             : room.waitingForKey
@@ -1291,7 +1318,18 @@ class _HangoutChatState extends State<HangoutChat> {
                 : rows.isEmpty && going.isEmpty && !room.reached
                 // Not in its room on the relay server yet: its messages in bones, not "No messages yet", which is
                 // not known until the room has answered (lib/ui/skeleton.dart).
-                ? const SkeletonChat(label: 'Loading messages…', faces: true)
+                ? SkeletonChat(
+                    label: 'Loading messages…',
+                    row: (context, b) => _Message(
+                      room: room,
+                      message: HangoutMessage(id: b.id, from: b.mine ? room.me : 'bone-${b.who}', name: b.mine ? '' : b.name, text: b.text, at: b.at.millisecondsSinceEpoch),
+                      first: b.first,
+                      last: b.last,
+                      mineBg: mineBg,
+                      mineInk: mineInk,
+                      flat: room.channel.circle != null,
+                    ),
+                  )
                 : rows.isEmpty && going.isEmpty
                 ? Center(child: Text('No messages yet', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))))
                 // The down arrow over the list's foot, back to the newest message (Matt, 2026-11-17: "add a down arrow
@@ -1785,6 +1823,78 @@ class SpaceLine extends StatelessWidget {
   }
 }
 
+/// A space's bubble and what stands round it: the name over a run's first ([head]), the face by its last, the time under
+/// that. A message still being read is drawn with it too, in bones ([_NoRoomYet]), so it stands where the real one will.
+class _SpaceRun extends StatelessWidget {
+  const _SpaceRun({required this.mine, required this.first, required this.last, required this.at, required this.face, this.head = const [], required this.child});
+  final bool mine, first, last;
+  final DateTime at;
+  final Widget Function(double size) face;
+  final List<Widget> head;
+  final Widget child;
+
+  // A little larger than it was at 1.75rem (Matt, 2026-12-03: "bump the size of profile pictures a bit in spaces").
+  static double faceSize(Tokens t) => t.lenOf('2rem');
+
+  /// Where a bubble starts, past the face beside it: none beside your own.
+  static double faceGap(Tokens t, {required bool mine}) => mine ? 0.0 : faceSize(t) + t.space(2);
+
+  static double maxWidth(BuildContext context) => MediaQuery.sizeOf(context).width * 0.72;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final size = faceSize(t);
+    return Padding(
+      padding: EdgeInsets.only(top: first ? t.space(2) : 2),
+      child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+        ...head,
+        Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+          // Their face by the run's last bubble, as in a group of texts.
+          if (!mine) ...[SizedBox(width: size, child: last ? face(size) : null), SizedBox(width: t.space(2))],
+          Flexible(child: child),
+        ]),
+        if (last)
+          Padding(
+            padding: EdgeInsetsDirectional.only(top: 2, start: faceGap(t, mine: mine) + t.space(2), end: t.space(2)),
+            child: Text(messageWhen(at), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+          ),
+      ]),
+    );
+  }
+}
+
+/// The ground a space's words stand on.
+class _SpaceGround extends StatelessWidget {
+  const _SpaceGround({required this.mine, required this.first, required this.last, required this.mineBg, this.mentionsMe = false, required this.child});
+  final bool mine, first, last, mentionsMe;
+  final Color mineBg;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final round = Radius.circular(lookCorner(t, '1.125rem', most: 1));
+    final tight = Radius.circular(lookCorner(t, '0.375rem', most: 1));
+    return BoneWhole(
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
+        decoration: BoxDecoration(
+          color: mentionsMe ? Color.alphaBlend(t.color('app-accent').withValues(alpha: 0.12), theirBubble(t, onBackground: false)) : (mine ? mineBg : theirBubble(t, onBackground: false)),
+          border: mentionsMe ? Border.all(color: t.color('app-accent'), width: 1.5) : (!mine ? theirRim(t) : bubbleNeedsRim(mineBg, t.color('glacier-bg')) ? Border.all(color: t.color('app-ink-4'), width: 1) : null),
+          borderRadius: BorderRadius.only(
+            topLeft: !mine && !first ? tight : round,
+            bottomLeft: !mine && !last ? tight : round,
+            topRight: mine && !first ? tight : round,
+            bottomRight: mine && !last ? tight : round,
+          ),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
 /// One message of a space's chat: a bubble, as in a conversation, or a channel's line ([flat]) in a circle.
 class _Message extends StatelessWidget {
   const _Message({super.key, required this.room, required this.message, required this.first, required this.last, required this.mineBg, required this.mineInk, this.onDelete, this.onEdit, this.onReply, this.onThread, this.flat = false, this.onMention, this.onPerson, this.inThread = false});
@@ -1849,11 +1959,7 @@ class _Message extends StatelessWidget {
     final m = message;
     final mine = m.from == room.me;
     final name = m.name.isEmpty ? Voice.instance.nameOf(m.from) : m.name;
-    final round = Radius.circular(lookCorner(t, '1.125rem', most: 1));
-    final tight = Radius.circular(lookCorner(t, '0.375rem', most: 1));
-    // A little larger than it was at 1.75rem (Matt, 2026-12-03: "bump the size of profile pictures a bit in spaces").
-    final faceSize = t.lenOf('2rem');
-    final faceGap = mine ? 0.0 : faceSize + t.space(2);
+    final faceGap = _SpaceRun.faceGap(t, mine: mine);
     // Pressed and held: copy it, or delete it at once with a puff (Matt, 2026-11-15: "Don't ask for confirmation when
     // deleting a message and show a poof animation when one is deleted").
     // Reactions (Matt, 2026-11-20: "add reactions after done to spaces and circles"): the row over the menu, as in a
@@ -1888,21 +1994,15 @@ class _Message extends StatelessWidget {
     }
 
     if (flat) return _hover(context, menu, react, _flat(context, shown, menu, reacted, react));
-    final maxWidth = MediaQuery.sizeOf(context).width * 0.72;
+    final maxWidth = _SpaceRun.maxWidth(context);
     final bubble = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-        decoration: BoxDecoration(
-          color: mentionsMe ? Color.alphaBlend(t.color('app-accent').withValues(alpha: 0.12), theirBubble(t, onBackground: false)) : (mine ? mineBg : theirBubble(t, onBackground: false)),
-          border: mentionsMe ? Border.all(color: t.color('app-accent'), width: 1.5) : (!mine ? theirRim(t) : bubbleNeedsRim(mineBg, t.color('glacier-bg')) ? Border.all(color: t.color('app-ink-4'), width: 1) : null),
-          borderRadius: BorderRadius.only(
-            topLeft: !mine && !first ? tight : round,
-            bottomLeft: !mine && !last ? tight : round,
-            topRight: mine && !first ? tight : round,
-            bottomRight: mine && !last ? tight : round,
-          ),
-        ),
+      child: _SpaceGround(
+        mine: mine,
+        first: first,
+        last: last,
+        mineBg: mineBg,
+        mentionsMe: mentionsMe,
         child: m.reply == null
             ? _words(t, shown, pageText(t, t.fontSize('md'), color: mine ? mineInk : t.color('app-ink'), height: 1.3), mine ? mineInk : t.color('app-ink'))
             : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -1963,9 +2063,13 @@ class _Message extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onLongPress: menu,
       onSecondaryTap: menu,
-      child: Padding(
-        padding: EdgeInsets.only(top: first ? t.space(2) : 2),
-        child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+      child: _SpaceRun(
+        mine: mine,
+        first: first,
+        last: last,
+        at: DateTime.fromMillisecondsSinceEpoch(m.at),
+        face: (size) => _claude ? ClaudeFace(size: size) : _toPerson(ChatFace(room: room, id: m.from, name: name, size: size)),
+        head: [
           // The name over a run's first bubble in its role's colour (the app's primary colour where the role has none),
           // by their role's colour alone (Matt, 2026-11-18: "Remove the crown icon just use role colors").
           if (first && !mine)
@@ -1993,21 +2097,9 @@ class _Message extends StatelessWidget {
           // Your own run in a blend says your circle too, over its first bubble.
           if (first && mine && _tag != null)
             Padding(padding: EdgeInsetsDirectional.only(end: t.space(1), bottom: 2), child: CircleTagChip(tag: _tag!, small: true)),
-          Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-            // Their face by the run's last bubble, as in a group of texts.
-            if (!mine) ...[
-              SizedBox(width: faceSize, child: last ? (_claude ? ClaudeFace(size: faceSize) : _toPerson(ChatFace(room: room, id: m.from, name: name, size: faceSize))) : null),
-              SizedBox(width: t.space(2)),
-            ],
-            // The words as they came, dimmed, in a card over a translated bubble.
-            Flexible(child: stuck),
-          ]),
-          if (last)
-            Padding(
-              padding: EdgeInsetsDirectional.only(top: 2, start: faceGap + t.space(2), end: t.space(2)),
-              child: Text(messageWhen(DateTime.fromMillisecondsSinceEpoch(m.at)), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-            ),
-        ]),
+        ],
+        // The words as they came, dimmed, in a card over a translated bubble.
+        child: stuck,
       ),
     ));
   }

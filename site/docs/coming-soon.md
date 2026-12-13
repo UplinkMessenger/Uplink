@@ -11,6 +11,7 @@ These are built, or partly built, but not out yet. They'll get their own pages w
 | **The VPN on iPhone** (Coming soon) | The [VPN](https://uplinkmessenger.com/docs/vpn/), as on Android and computers. |
 | **Notifications on Windows and Linux** (Coming soon) | A friend's message as a notification, as on a Mac. |
 | **Bluesky** (Coming soon) | Your Bluesky direct messages in Messages. |
+| **Microsoft Teams and Google Chat** (Coming soon) | Your work chats in Messages. |
 | **Mastodon** (Coming soon) | Your Mastodon direct messages in Messages. |
 | **Signal and WhatsApp on Windows** (Coming soon) | As on the Mac. |
 | **Uplink Relay for Windows and Linux** (Coming soon) | [Host a relay for your circles](https://uplinkmessenger.com/docs/host-relay/) with Uplink closed, as Uplink Relay does on a Mac. |

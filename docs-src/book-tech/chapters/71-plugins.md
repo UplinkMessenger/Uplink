@@ -57,9 +57,9 @@ The built-in plugins are compiled into the app and meet the same contract as eve
 | Calls | Record call, Scribe, Live captions, Watch together, Soundboard, Auto leveler | Off |
 | A circle only | Notion, Spotify, Claude | Off |
 | Yourself | Voice changer, Wallet, Game activity, Music activity, Performance | Off |
-| Other networks | WhatsApp, Matrix, Microsoft Teams, Google Chat, Messenger, Instagram, Discord, X, Slack | Off |
+| Other networks | Telegram, Signal, WhatsApp, Matrix, Microsoft Teams, Google Chat, Messenger, Instagram, Discord, X, Slack | Off |
 
-Built-in plugins are asked first, in that order, so a sign-in code is in Codes whatever the spam filter thinks; plugins from other developers come after. The network plugins are cards in the Marketplace whose switch is the network's own connection (Chapter 72); Telegram and Signal are the app's own connections, not plugins.
+Built-in plugins are asked first, in that order, so a sign-in code is in Codes whatever the spam filter thinks; plugins from other developers come after. The network plugins are cards in the Marketplace whose switch is the network's own connection (Chapter 72). Telegram and Signal are among them since 0.13.62; before that they were built in and always started. On a computer, switching a network on for the first time fetches the helper program or library it runs on, which the app holds to a fingerprint built into it.
 
 ### For a whole circle
 
@@ -74,7 +74,7 @@ Two of those circle plugins show the trade-off between convenience and secrecy i
 
 ### Which plugins are on, on every device
 
-Which plugins a person has switched on is synced across their devices, in the account's one sealed slot on the relay beside the browser extension's sign-ins (Chapter 73).[^2] It carries only what the person did (a switch pressed, a pack added or removed), never a plugin's settings, a plugin in development, or a sign-in. The newer change wins; on a tie, "on" wins.
+Which plugins a person has switched on is synced across their devices, in the account's one sealed slot on the relay beside the browser extension's sign-ins (Chapter 73).[^2] The slot carries a counter, so a device doesn't go back to an older list than one it has seen. It carries only what the person did (a switch pressed, a pack added or removed), never a plugin's settings, a plugin in development, or a sign-in. The newer change wins; on a tie, "on" wins.
 
 ## Plugins from other developers: data, not code
 
@@ -254,7 +254,7 @@ A developer works in **Developer mode** (twelve taps on the app's version in Set
 
 [^1]: The full list, with what each one does and whether it starts on, is on the documentation's Plugins page.
 [^2]: The same slot the browser extension uses, sealed with AES-256-GCM under a key derived by HKDF from a secret in the account's backup. Each device also keeps the whole list itself, so a write by something that doesn't know about plugins loses nothing for long.
-[^3]: The documentation's "The plugin format" page lists every field and its rules; the two worked examples, Bills and Parcels, are published with it. Their ids load in Developer mode but can't be submitted, so nobody takes the id every reader starts with.
+[^3]: The documentation's "The plugin format" page lists every field and its rules; the two worked examples, Bills and Parcels, are in a public repository of their own, uplink-plugins. The code that reads and checks a plugin file is in another, uplink-plugin-kit. Both are MIT. Their ids load in Developer mode but can't be submitted, so nobody takes the id every reader starts with.
 [^4]: The tokens and their bounds are on the documentation's "Phrases" page. For example, a code token is a whole word of 4 to 24 letters and digits with at least one digit; a words token is 0 to 4 words and must have a space on each side.
 [^5]: The public key is 33 bytes, compressed, and the signature 64 bytes (r then s). The time an approval was made is kept beside it but not signed and never shown, since a relay could change it.
 [^6]: The documentation's "Testing a plugin" page lists every error and warning code. The four warnings are a phrase that is too broad, a web address in the description, a tag nothing uses, and a plugin that opens a link.

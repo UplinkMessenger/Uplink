@@ -16,6 +16,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -101,7 +102,7 @@ class _StardustGuideState extends State<StardustGuide> {
 
   Map<String, dynamic>? _referral;
   StardustStanding? _standing;
-  bool _walletRead = false, _busy = false;
+  bool _walletRead = false, _busy = false, _referralFailed = false;
   String? _said;
 
   bool get _hasWallet => widget.withWallet ?? stardustGuideHasWallet;
@@ -111,18 +112,21 @@ class _StardustGuideState extends State<StardustGuide> {
     super.initState();
     unawaited(Me.instance.referral().then((s) {
       if (mounted) setState(() => _referral = s);
-    }, onError: (_) {}));
+    }, onError: (_) {
+      if (mounted) setState(() => _referralFailed = true);
+    }));
     if (_hasWallet) unawaited(_readWallet());
   }
 
   Future<void> _readWallet() async {
-    try {
-      await _wallet.load();
-    } catch (_) {}
     StardustStanding? s;
-    try {
-      s = await _api.standing();
-    } catch (_) {}
+    // The wallet and the account's standing are asked for at once.
+    await Future.wait([
+      Future.sync(_wallet.load).then((_) {}, onError: (_) {}),
+      Future.sync(_api.standing).then((v) {
+        s = v;
+      }, onError: (_) {}),
+    ]);
     if (mounted) {
       setState(() {
         _standing = s;
@@ -194,6 +198,9 @@ class _StardustGuideState extends State<StardustGuide> {
     ),
   );
 
+  /// A step whose words aren't known yet, in bones.
+  Widget _boned(bool waiting, Widget step) => waiting ? Boned(label: 'Checking…'.t, child: step) : step;
+
   List<Widget> _invite(Tokens t) {
     final s = _referral;
     final a = s?['amounts'] is Map ? s!['amounts'] as Map : const {};
@@ -201,7 +208,7 @@ class _StardustGuideState extends State<StardustGuide> {
     final code = s?['code'] as String?;
     final needPhone = s?['needPhone'] == true;
     return [
-      _step(
+      _boned(_referral == null && !_referralFailed, _step(
         t,
         1,
         'Get your code'.t,
@@ -209,7 +216,7 @@ class _StardustGuideState extends State<StardustGuide> {
             ? 'Yours is {code}.'.tf({'code': code})
             : (needPhone ? 'Verify your phone number in Settings › Me first: one number, one code.'.t : 'It\'s on the Invite friends page once your phone number is verified.'.t),
         key: const ValueKey('guide-step-code'),
-      ),
+      )),
       _step(t, 2, 'Share it'.t, 'Send the invite to friends who aren\'t on Uplink yet. They enter your code in their first week.'.t),
       _step(t, 3, 'Earn as they settle in'.t, '{join} Stardust when they join, {active} more once they\'ve been active for {days} days, and {phone} more when they verify their phone number.'.tf({'join': join, 'active': active, 'days': days, 'phone': phone})),
       _step(t, 4, 'It unlocks with their number'.t, 'What a friend brings stays locked until they verify a phone number of their own. Stardust from friends spends in the app on name effects and VPN data.'.t),
@@ -228,7 +235,7 @@ class _StardustGuideState extends State<StardustGuide> {
     final address = _address;
     final short = address == null ? '' : '${address.substring(0, 6)}…${address.substring(address.length - 4)}';
     final linkWords = !_walletRead
-        ? 'Checking…'.t
+        ? 'Link your Uplink wallet {address} to your account. Stardust is only ever withdrawn to the wallet linked to it.'.tf({'address': '0x0000…0000'})
         : address == null
         ? 'This device has no Uplink wallet. It is made from your account\'s recovery words, on the device that has them.'.t
         : _linked
@@ -236,7 +243,7 @@ class _StardustGuideState extends State<StardustGuide> {
         : 'Link your Uplink wallet {address} to your account. Stardust is only ever withdrawn to the wallet linked to it.'.tf({'address': short});
     return [
       _step(t, 1, 'You already have a wallet'.t, 'Uplink made one from your account, on Monad\'s test network. Nothing to install, no extra words to keep.'.t),
-      _step(t, 2, 'Link it'.t, _said ?? linkWords, key: const ValueKey('guide-step-link')),
+      _boned(!_walletRead && _said == null, _step(t, 2, 'Link it'.t, _said ?? linkWords, key: const ValueKey('guide-step-link'))),
       // Stardust v2, where the chain is the only ledger: what is earned goes to the wallet by itself.
       if (_v2)
         _step(t, 3, 'It goes straight to your wallet'.t, 'Stardust you earn is sent to your linked wallet once it unlocks. Uplink pays the network\'s fee, and spending it costs no MON.'.t, key: const ValueKey('guide-step-v2'))

@@ -79,8 +79,15 @@ An install's **name** on the network is the first 16 bytes of the SHA-256 of its
 A relay must never let anyone connect as an identity without its key, because the relay hands every packet addressed to a name to whoever is connected under it. So the sign-in is a challenge:
 
 1. The relay sends a fresh random number.
-2. The app signs a fixed greeting followed by that number with its identity key. The newer form of the greeting also includes the host name of the relay dialled, so a signature made for one relay is worthless at another.
-3. The relay checks the signature against the public key the app presents, and that the key makes the name.
+2. The app signs a fixed greeting followed by that number with its identity key. The second form of the greeting (v2) also holds the host name the app dialled, so a signature made for one relay is worthless at another.
+3. The relay checks the signature against the public key the app presents, that the key makes the name, and for v2 that the host is one of its own names.
+
+```
+  v1:  "ghost-hub v1 " | the relay's number (32)
+  v2:  "ghost-hub v2 " | length of host (1) | host | the relay's number (32)
+```
+
+A relay that knows its own names offers v2 in its hello, and the app signs v2 wherever it is offered. All of Uplink's relays offer it. Once a key has signed in to a relay with v2, that relay takes no v1 from it again. A relay whose keeper has set no names offers v1 alone.
 
 The relay then stamps every packet it passes on with the name it authenticated, and a receiving app drops any packet whose own "from" field disagrees with that stamp.
 
@@ -93,9 +100,13 @@ So that a new device can sign in with a username and password instead of the wor
 | Password copy | Argon2id of the password: 64 MiB, 3 passes, 1 lane, 16-byte random salt | the password |
 | Seed copy | HKDF of the words' seed | the recovery words |
 
-Each sealed copy is bound, through GCM's additional data, to the account's address and to which copy it is, so a blob moved to another account or swapped between the two kinds does not open. The Argon2id settings travel with the blob, so they can be raised later without stranding old backups.
+Each sealed copy is bound, through GCM's additional data, to the account's address and to which copy it is, so a blob moved to another account or swapped between the two kinds does not open. The Argon2id settings travel with the blob, so they can be raised later without stranding old backups. They can't be lowered: the app refuses settings from a relay or a blob that are weaker than the ones in the table, before it makes anything from the password.
 
 The relay never sees the password. Before it hands over the password copy, it asks for proof that the asker knows it: a value derived from the password's key by HKDF under a label of its own, which opens nothing. The relay keeps only the SHA-256 of that proof.[^2]
+
+Guesses at the password are counted by where they come from. One place (a network address) has only a few an hour at an account, and after the first wrong ones it waits longer before each next one. The counts outlast a restart of the relay.
+
+Beside the backup the relay keeps one more sealed blob for an account: what its devices share, such as synced sign-ins to other networks and the list of plugins. It is sealed with a key made from the words' seed. Each write puts a number inside it, one above the highest the device has seen, and a device refuses a copy whose number is lower than the highest it has seen. So a relay can't hand an older copy back to a device that has seen the newer one.
 
 > **Careful.** The words open everything. A backup protects against losing a device; it does nothing against someone who has read your words. Write them down, keep them off screens, and never type them into anything but Uplink.
 
@@ -113,14 +124,15 @@ The packet wraps it:
   [16 bytes: sender's install name]
   [the envelope, sealed]
 
-  flags: 1 sealed   2 a part of a larger packet
-         4 sealed for forward secrecy   8 passed on unopened by a sibling device
+  flags: 1 sealed   2 a part of a larger packet   4 sealed for forward secrecy
+         8 with 4: passed on unopened by a sibling device
+           without 4: pair-sealed with the key of its own direction
 
   a part (for routes that carry little at a time)
   [version | flags | 2][16: sender][4: which packet][1: part number][1: of how many][piece]
 ```
 
-A packet too big for a route crosses in up to 255 parts. The receiver joins them in any order, but keeps an unfinished packet only 10 minutes and holds at most 64 unfinished ones, so a route anyone can send over (SMS) can't be used to fill the phone.
+A packet too big for a route crosses in up to 255 parts. The receiver joins them in any order, but keeps an unfinished packet only 10 minutes and holds at most 64 unfinished ones, so a route anyone can send over (SMS) can't be used to fill the phone. Nothing vouches for a part until the whole is opened. So where two different pieces claim the same place, the receiver keeps both (up to four) and tries the ways of joining them (up to 16) until one opens.
 
 ### The pair seal
 
@@ -130,7 +142,21 @@ The simpler seal uses the **pair key**, which two installs both arrive at withou
 2. HKDF-SHA256, salted with both public keys in a fixed order (the lower first, so both ends agree), makes the conversation key.
 3. A further HKDF step with the label "pair" makes the key packets are sealed with.
 
-A packet sealed this way is 12 random bytes of nonce followed by AES-256-GCM's output and tag, with a fixed protocol label as additional data. Only the two of you can make the key, so only the two of you can make a packet that opens: the seal is also the proof of who sent it.
+A packet sealed this way is 12 random bytes of nonce followed by AES-256-GCM's output and tag. Only the two of you can make the key, so only the two of you can make a packet that opens: the seal is also the proof of who sent it.
+
+The pair key is the same at both ends. So that a packet also says *which* end sealed it, it goes under a key made for its direction:
+
+```
+  direction key = HMAC-SHA256(pair key, "ghost-net dir v2" | from | to | 1)
+  packet body   = [12: nonce][AES-256-GCM output][16: tag]
+                  additional data: "ghost-net-v2" | from | to
+
+  from, to: install names, 16 bytes each
+```
+
+Under this key what one end seals only the other opens. Your own packet, handed back to you as your friend's, opens nothing.
+
+A device says it reads this in the prekey offer inside its envelopes, with a small number: `v`, now 2. The direction keys are used once every device of the friend has said so. Until then, and for copies between your own devices, the pair key seals directly, with the fixed label `ghost-net-v1` as additional data. Both forms are read.
 
 The pair seal is still used for things worth nothing to an eavesdropper (acknowledgements, and a device's request for fresh keys), for packets over routes too small for anything more (data texts over SMS), and for the first contact with someone whose devices have not offered a prekey yet.
 
@@ -146,10 +172,10 @@ When bytes arrive by any route, the receiving app works through them in a fixed 
 2. **Check the stamp.** If the route vouches for a sender (the relay's stamp), the packet's own sender must match it, or for a packet a sibling passed on, the account's own name.
 3. **Join parts**, if it came in pieces.
 4. **Require a key.** A sealed packet from someone no key is held for is dropped. From a stranger, only a greeting is looked at at all.
-5. **Open.** Forward-secret packets go to a worker that opens them off the screen's thread; pair-sealed packets are opened directly. A packet that fails to open is dropped, not answered.
-6. **Refuse the unsealed.** From someone a key is held for, only what was sealed with it is believed: anything else could be anyone's.
+5. **Open.** Forward-secret packets go to a worker that opens them off the screen's thread; pair-sealed packets are opened directly, under the key of their direction where the flag says so. A packet that fails to open is dropped, not answered.
+6. **Refuse the unsealed.** From someone a key is held for, only what was sealed with it is believed: anything else could be anyone's. The one exception is a friend request the relay's stamp vouches for, which is checked as a stranger's is, so two people who add each other at the same moment become friends.
 7. **Answer.** If the sender wants to know it arrived, an acknowledgement goes back, every time, because the first acknowledgement may be what was lost.
-8. **Drop duplicates.** The same envelope id from the same sender is handed on once.
+8. **Drop duplicates.** The same envelope id from the same sender is handed on once, across restarts.
 
 Packets are handled one after another in the order they came, so a ring, its cancellation, or a message and its edit can't be reordered by one packet taking longer to open than the next.
 
@@ -160,8 +186,13 @@ A relay can always resend old packets, so replay protection is layered:
 | Layer | What it remembers | For how long |
 |---|---|---|
 | In-memory duplicate list | the last 2,000 envelope ids, by sender | until the app restarts |
+| Envelopes seen | a tag of each message taken (8 bytes of a SHA-256 of its sender and id), in a file a day | 40 days, across restarts |
 | Forward-secret replay list | a tag of each one-off key opened, the newest 5,000 | across restarts, until that prekey is deleted |
 | Prekey deletion | nothing at all | after 38 days a packet sealed to that prekey can't be opened by anyone |
+
+The 40 days are chosen to outlast anything that can still be opened. A forward-secret packet stops opening when its prekey is deleted at 38 days. A pair-sealed packet would open for as long as the friendship lasts, so its envelope is held to its date: one made more than 31 days ago, or more than a day ahead, is not taken. 31 days is the relay's longest hold and a day more, so what waited there for a closed phone still arrives. One dated outside those limits is dropped before it is answered, so its sender isn't told it arrived.
+
+Two more rules close the gaps around the list. The pair's key reads the same from either end, so a device also remembers what it sealed itself under that key, and never takes its own envelope for the friend's when somebody hands it back. And what arrives in the moment after the app starts, before the list has been read, waits until it has.
 
 A replayed packet is acknowledged again (so the sender stops resending) but never shown twice. Timing is also checked where a replay could change behaviour: an old-sealed packet counts as evidence that a friend has an old device only if its time is within 5 minutes of now, so a recorded packet can't be replayed to switch forward secrecy off.
 
@@ -188,15 +219,15 @@ An account's public key can be shown as a `did:key` (P-256's multicodec prefix, 
 
 A **vouch** is a signed "I have checked this friend's key": it names the voucher, the friend and the friend's exact key, says yes or no (a withdrawal), and carries the time. It is good for 365 days from that time, travels sealed to friends, and is counted by a viewer only when the voucher is the viewer's own friend. The relay sees only sealed envelopes and can forge none of it.
 
-> **Key idea.** Every kind of thing an identity signs starts with words of its own: a sign-in, a statement, a vouch, a circle header, a move. A signature made for one can never be passed off as another.
+> **Key idea.** Every kind of thing an identity signs starts with words of its own: a sign-in, a statement, a vouch, a circle header, a move, the wallet a person tells their friends is theirs. A signature made for one can never be passed off as another.
 
 ## In short
 
 - Uplink uses only standard algorithms: P-256, AES-256-GCM, HKDF-SHA256, Argon2id, ML-KEM-768, SHA-256 and SHA-512.
 - Twelve recovery words make the account's address, its identity and every account-wide key; per-device keys are random and never backed up.
-- A relay sign-in is a signed challenge, and the relay stamps each packet with the sender it authenticated.
-- The pair key both authenticates and seals; forward-secret sealing keeps it as the salt and adds keys that don't last.
-- Replays are caught in memory, across restarts, and finally by deleting the keys they would need.
+- A relay sign-in is a signed challenge, bound to the relay's host name on every one of Uplink's relays, and the relay stamps each packet with the sender it authenticated.
+- The pair key both authenticates and seals, with a key for each direction once both sides read it; forward-secret sealing keeps it as the salt and adds keys that don't last.
+- Replays are caught in memory, for 40 days across restarts, and finally by deleting the keys they would need.
 - Safety numbers and vouches are how people, not software, rule out a key swapped at the start.
 
 [^1]: The shared code and the Android code are tested against the same made-up key pair to produce identical bytes.

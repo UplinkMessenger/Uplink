@@ -117,7 +117,7 @@ The facts in brief follow; [Uplink at a glance](https://uplinkmessenger.com/abou
 - [TL;DR dashboard](https://uplinkmessenger.com/docs/tldr.md): The last day of your circles, DMs and chats on one page, what you missed first.
 - [Beside Google Messages](https://uplinkmessenger.com/docs/google-messages.md): Keep Google Messages for RCS and use Uplink for everything else.
 - [Friends](https://uplinkmessenger.com/docs/friends.md): Add friends by username, and friends by number.
-- [Telegram, Signal and more](https://uplinkmessenger.com/docs/networks.md): Your other chats in one inbox: linking Telegram, Signal, WhatsApp and Matrix.
+- [Telegram, Signal and more](https://uplinkmessenger.com/docs/networks.md): Your other chats in one inbox: linking Telegram, Signal, WhatsApp, Discord and the rest, and which work on which device.
 - [Encrypted texts](https://uplinkmessenger.com/docs/encryption.md): Seal texts with one person end to end, and check it is really them.
 
 ## Computers

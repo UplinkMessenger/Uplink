@@ -1,0 +1,8 @@
+1-boosts     group chat and voice where nobody has to boost anything. uplinkmessenger.com
+2-pricing    a chat app with three plans. they're all $0 and they're all the same plan. uplinkmessenger.com
+3-sealed     group chat we can't read. not "we promise we won't". can't. uplinkmessenger.com
+4-call       Uplink. You can start a call from the home page right now, no sign-up. uplinkmessenger.com
+5-nothing    a chat app that knows so little about you it's kind of rude. uplinkmessenger.com
+6-included   group chat, voice and screen share. HD isn't a perk, it's just on. uplinkmessenger.com
+7-kyle       trying to free Kyle. uplinkmessenger.com
+8-building   Uplink. Encrypted group chat, voice and screen share. Free, open source, no account. uplinkmessenger.com

@@ -1,0 +1,97 @@
+import 'dart:io';
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/looks.dart';
+import 'package:ghost_messaging/ui/boned.dart';
+import 'package:ghost_messaging/ui/conversations.dart' show ConversationRow;
+import 'package:ghost_messaging/sms.dart' show Person;
+import 'package:ghost_messaging/ui/skeleton.dart';
+import 'package:ghost_messaging/ui/thread.dart';
+
+import 'support/list_harness.dart';
+
+// Matt, 2026-12-12: "make sure they maintain the same exact shape as the real thing". Each skeleton is the real widget
+// with stand-in words (lib/ui/boned.dart), so here each is measured against the real one. With --update-goldens the
+// pictures are build/bones/*.png, bones over the real thing.
+
+Future<void> _fonts() async {
+  final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
+  await loader.load();
+}
+
+Future<void> shot(String name) async {
+  if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/bones/$name.png'));
+}
+
+void main() {
+  setUpAll(_fonts);
+
+  testWidgets('a conversation in bones is the row itself: the same size in every look, with a bar for each line', (tester) async {
+    final sheet = await loadSheet(tester);
+    ListPhone(const []).install();
+    for (final look in Look.values) {
+      final state = AppState()..setLook(look);
+      await pumpScreen(
+        tester,
+        sheet,
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const SkeletonCards(most: 4, shrink: true),
+          for (var i = 0; i < 4; i++) ConversationRow(key: ValueKey(i), conversation: SkeletonCards.standIn(i), onPress: () {}, onLongPress: () {}),
+        ]),
+        state,
+      );
+      await shot('conversations-${look.name}');
+      final real = [for (var i = 0; i < 4; i++) tester.getSize(find.byKey(ValueKey(i)))];
+      expect(tester.getSize(find.byType(SkeletonCards)).height, real.fold<double>(0, (a, b) => a + b.height));
+      expect(tester.getTopLeft(find.byKey(const ValueKey(0))).dy, tester.getSize(find.byType(SkeletonCards)).height);
+    }
+  });
+
+  /// Where every shape that moves with its words is: the bubbles and the faces.
+  List<Rect> bubbles(WidgetTester tester) => [for (final e in find.byType(BoneWhole).evaluate()) tester.getRect(find.byElementPredicate((x) => identical(x, e)))];
+
+  testWidgets('a conversation being read: its own bubbles, each where the real one comes to stand', (tester) async {
+    final sheet = await loadSheet(tester);
+    const maya = Person(address: '+15551230009', name: 'Maya');
+    final phone = ListPhone([ListPhone.conversation(9, maya.address, 'hi', name: maya.name)])..held.add('messages');
+    phone.messages[9] = [
+      for (var i = 0; i < 16; i++)
+        if (StandIn.nth(i) case final m)
+          {'id': i + 1, 'kind': 'sms', 'address': maya.address, 'body': m.text, 'date': m.at.millisecondsSinceEpoch, 'outgoing': m.mine, 'state': 'sent', 'read': true, 'attachments': const []},
+    ];
+    phone.install();
+    await pumpScreen(tester, sheet, const ThreadScreen(thread: 9, people: [maya]), AppState());
+    expect(find.byType(SkeletonChat), findsOneWidget);
+    await shot('thread-bones');
+    final bones = bubbles(tester);
+    phone.release();
+    await settle(tester);
+    expect(find.byType(SkeletonChat), findsNothing);
+    await shot('thread-real');
+    final real = bubbles(tester);
+    expect(real.length, greaterThan(6));
+    // The quick answers over the box lift them all by one row: what they are can't be known before the last message is.
+    final lift = bones.first.top - real.first.top;
+    for (var i = 0; i < real.length; i++) {
+      expect(real[i].translate(0, lift), rectMoreOrLessEquals(bones[i], epsilon: 0.01), reason: 'bubble $i');
+    }
+  });
+
+  testWidgets('bones are no page: nothing in them is pressed, read aloud or moving, and what is waited for is said', (tester) async {
+    final sheet = await loadSheet(tester);
+    ListPhone(const []).install();
+    var pressed = 0;
+    await pumpScreen(tester, sheet, Boned(label: 'Reading it', child: GestureDetector(onTap: () => pressed++, child: const SizedBox(width: 200, height: 50, child: Text('stand-in')))), AppState());
+    await tester.tapAt(const Offset(10, 10));
+    expect(pressed, 0);
+    final handle = tester.ensureSemantics();
+    expect(find.bySemanticsLabel('Reading it'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('stand-in')), findsNothing);
+    handle.dispose();
+    expect(tester.renderObject<RenderBox>(find.byType(Boned)).size, isNotNull);
+  });
+}

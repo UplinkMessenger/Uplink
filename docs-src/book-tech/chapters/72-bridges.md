@@ -5,7 +5,7 @@ Uplink can show a person's other chats in the same list as their texts and their
 ## The shape
 
 ```
-            one device (a Mac, or an Android phone)
+            one device (a computer, or an Android phone)
    +-----------------------------------------------------+
    |   Uplink app                                        |
    |   the network's chats in Messages, a chat page,     |
@@ -13,7 +13,7 @@ Uplink can show a person's other chats in the same list as their texts and their
    |        |  JSON lines over stdin / stdout            |
    |        v                                            |
    |   helper process, one per network  ---- folder ---  |
-   |   (a Go program built on an open-   session file,   |
+   |   (a Go program built on an open-   its session,    |
    |    source client library)           device keys,    |
    |                                     logs, pictures  |
    +--------|--------------------------------------------+
@@ -35,7 +35,7 @@ Not every network needs a helper. There are three families, depending on what th
 | Linked-device helpers | Signal, WhatsApp, Matrix, Google Messages | A helper that becomes one more device of the account, as Signal Desktop or WhatsApp Web does |
 | Browser-session helpers | Messenger, Instagram, Discord, X, Slack | A helper that signs in with the session of a browser already signed in, and then behaves as the website does |
 
-Telegram runs on TDLib, Telegram's own client library, built from source and run inside the app. Teams goes through Microsoft Graph and Google Chat through Google's Chat API, both for work and school accounts only; for those two only a refresh token is kept, and access tokens live in memory.[^1]
+Telegram runs on TDLib, Telegram's own client library, built from source and run inside the app. On a Mac the library is fetched as the helpers are (below). Teams goes through Microsoft Graph and Google Chat through Google's Chat API, both for work and school accounts only; for those two only a refresh token is kept, and access tokens live in memory.[^1]
 
 The rest of this chapter is about the helpers, since they are the unusual part.
 
@@ -75,20 +75,53 @@ Everything is named by the network's own ids, as strings. A helper says only wha
 
 ### Where they run
 
-| Device | Helpers it carries |
+| Device | Helpers it runs |
 |---|---|
-| A Mac | All of them, inside the app bundle |
+| A Mac with Apple silicon | All of them, and Telegram's library, each fetched when first needed |
+| A Mac with an Intel processor | Google Messages, fetched |
+| Windows, Linux (x64) | Google Messages, Messenger, Instagram, Discord, X and Slack, each fetched when first needed |
 | An Android phone | All of them, shipped among the app's native libraries and started as separate processes |
-| Windows | Google Messages only, as the build scripts stand |
-| Linux | None yet |
 | iPhone, a browser | None: iOS and browsers don't let an app start a helper program |
+
+### Fetched once, and held to a fingerprint
+
+The helpers used to be a large part of what a computer downloaded. Nine of them came to 164 MB of a 523 MB Mac app, for networks many people never switch on. So on a computer they are published apart from the app, and fetched one at a time.
+
+```
+  switch a network on
+        |
+   is its helper here?  --yes-->  read it whole: SHA-256 as pinned?
+        | no                         | yes            | no
+        v                            v                v
+   fetch it from Uplink's         start it       delete it, fetch again
+   server, going on from a
+   part already here
+        |
+   size and SHA-256 as pinned in this build?
+        | yes                 | no
+        v                     v
+   keep it, start it     throw it away, say so, run nothing
+```
+
+1. **The pin is in the app.** Each build carries, for each kind of computer and each helper, the file's size and its SHA-256. A new helper reaches people only with a new release of the app that names it.
+2. **Where the file comes from is never believed.** A server that answers with anything else has its answer deleted, and nothing of it is run.
+3. **It is checked again.** Before every start of a helper, the kept file is read whole against its pin. A changed one is deleted and fetched again.
+4. **Nothing is fetched for a network never used here.** Switching a network off signs out of it and deletes its helper.
+
+A released app runs only a helper that came inside it or one that passed this check. It doesn't take one named by an environment variable, or found in the folder it was started from. Each published file sits beside its licence and the address of its source.
+
+A phone can't work this way. Android refuses to run a program from an app's own data folder, so the Android app carries its helpers inside. The App Store build has none of these networks.
+
+> **Why it's built this way.** The on-device model (Chapter 74) is fetched the same way, and for the same reason: a large file not everyone wants, from a place the app needn't trust, because the app already knows exactly what the file must be.
+
+A helper that stops while its network is on is started again, after a wait that grows each time: a minute at most for the first ten times in a row, then ten minutes. After three stops in a row the app says so, beside the chats and in Settings.
 
 ### Google Messages and RCS
 
 Google Messages is a special case, because it is how RCS reaches Uplink. The helper pairs with Google Messages on the phone as messages.google.com does, and brings over its conversations whole: RCS and SMS, history, pictures, reactions, and delivered and read marks.
 
 - **On the phone itself**, the helper runs beside the app, kept alive by the notification listener Android keeps running, and what it hears goes into the same store the phone's other texts feed. So everything downstream (the list, Uplink's notifications, replies, a paired computer) works the same, with more in it.
-- **On a Mac or a Windows PC**, the computer can pair its own helper. Where a conversation the phone also has turns up from both, it is shown once.
+- **On a Mac, a Windows PC or a Linux computer**, the computer can pair its own helper. Where a conversation the phone also has turns up from both, it is shown once.
 
 Google Messages allows only one web session at a time. The phone's helper takes it back whenever a computer or messages.google.com takes it, and a computer paired with the phone then defers to the phone's, seeing those conversations through the phone (Part One covers that path).
 
@@ -102,9 +135,11 @@ Every helper keeps what it needs in the folder the app gives it, inside the app'
 | Linked-device | A SQLite store of the device's own encryption keys (Signal, WhatsApp, Matrix, Messenger's encrypted chats), readable by the person's user alone |
 | All | A log, which never records what a message says at the normal level, and small cached pictures of people and chats |
 
-The app itself keeps each network's chats and the newest 400 messages of each, so the list draws at once. Nothing a helper holds is sent to Uplink's servers.[^4]
+On a computer, the key a session file is sealed with is made by the app, one for each network, and kept in the computer's secret store: the Keychain on a Mac, and a file only the person can read on Windows and Linux. The app hands it to the helper as the first line on its standard input, so it is never on the command line or in the environment. The seal covers the file's name too, so one file can't stand in for another. If the key can't be read (a locked keychain, say), no new one is made in its place and the sealed session is left as it was. Matrix's session file is sealed the same way.
 
-> **Key idea.** A bridge's sign-in is a credential to someone else's service. It lives on the device that made it, in a file only the person's user can read, and is used only to talk to that service.
+The app itself keeps each network's chats and the newest 400 messages of each, so the list draws at once. Nothing a helper holds is sent to Uplink's servers, except the sealed sign-ins described below.[^4]
+
+> **Key idea.** A bridge's sign-in is a credential to someone else's service. It lives on the device that made it, in a place only the person's user can read, and is used only to talk to that service.
 
 ### Signing in once, on every device
 
@@ -112,7 +147,21 @@ The browser-session sign-ins (Messenger, Instagram, Discord, X, Slack, and Googl
 
 The linked-device networks don't travel this way. Each device links for itself, since each is a separate device as far as Signal, WhatsApp or Matrix is concerned, with its own keys.
 
+Only the cookies a helper uses are kept and synced, not everything the site has set: for Discord its token alone, for X and Slack a short list of names.
+
+Signing out of one of these networks in Uplink takes its sign-in out of the sealed slot too, leaving only a note of when. The person's other devices stay signed in, and Uplink on them doesn't put the old sign-in back; one made later is kept as any other. If the relay can't be reached, or the helper isn't running, the sign-out waits and is done when it can. Signing out also deletes the files the network brought down to that device, the copies of what was sent through it, and the names, numbers and pictures it left in Uplink. What the network itself holds is untouched.
+
 > **Careful.** A shared sign-in is the same browser session used from several places. The network sees one session coming from several devices, which is exactly the kind of thing that can prompt a check or a sign-out.
+
+### Files that arrive from a network
+
+Anyone who can write to a person on one of these networks can send them a file, and the sender chooses its name. So the app treats what comes from a network as a browser treats a download:
+
+- **A program is never opened from Uplink.** A file whose ending would run something, or change how the computer is set up, is shown in its folder instead. The ending is read the way the operating system reads it, not as it looks on screen, and an Office file that can carry macros counts as a program. Where a name doesn't say what a file is, its first bytes are read.
+- **A video or a sound is looked into before it plays.** Players go by what is in a file, not by its name, and a file named like a film can be a list of addresses for the player to fetch, which would tell the sender where the reader is. So only a real video or sound file is given to the player, and the player may open nothing but files on this device and what the app itself serves.
+- **It is marked as from the internet**: the quarantine mark on a Mac, the internet zone on Windows. So the system's own checks (Gatekeeper, SmartScreen, Office's Protected View) look at it when it is opened. The mark stays on a copy saved to Downloads on Windows.
+
+Files from circles and Files spaces are held to the same rules about programs, videos and sounds.
 
 ## What is end-to-end, and what isn't
 
@@ -137,7 +186,7 @@ X locks X Chat after a few wrong passcodes, so the helper never retries one by i
 
 Most of these networks don't allow other apps. WhatsApp may suspend or ban accounts it finds using unofficial clients. Discord's terms forbid automating a user account and Discord can disable one that does. Meta may ask for a checkpoint, sign the session out, or restrict the account. X may lock or suspend. A Slack workspace's admins can see the session and sign it out.
 
-So each of these networks is a plugin that is off until switched on, and before anything is asked of the network the app says plainly that the network doesn't allow it, that Uplink signs in as the person, and what the network may do; the person must agree. The same words stand on each network's page in Settings. The documentation's advice for WhatsApp is the right instinct for all of them: only link an account you could live without.
+So every network is a plugin that is off until switched on. For those that don't allow other apps, before anything is asked of the network the app says plainly that the network doesn't allow it, that Uplink signs in as the person, and what the network may do; the person must agree. The same words stand on each such network's page in Settings. A Matrix server reached without encryption is asked about in the same way before anything is sent to it. The documentation's advice for WhatsApp is the right instinct for all of them: only link an account you could live without.
 
 > **Why it's built this way.** These networks are reached the way their own websites reach them, with the person's own session, not with a faked client or a stolen key. Nothing is exposed to the network that a normal browser sign-in doesn't already expose. But the network didn't agree to it, and a person deserves to know that before they risk an account.
 
@@ -168,19 +217,20 @@ A few details:
 - **One sign-in, chosen servers.** One Discord sign-in covers every server the account is in; the person picks which ones to sync.
 - **No voice.** A Discord server's voice channels aren't part of the workspace view, and Uplink has no other way into Discord voice.
 
-> **Not yet.** The Slack and Discord helpers, and the workspace views on top of them, were written from the client libraries' source and tested against stand-ins for Slack and Discord that answer as the libraries expect. They have not yet been run against a real Slack workspace or Discord account. The same is true of the Messenger, Instagram and X helpers. The first real sign-in on each is its test.
+> **Not yet.** The Slack and Discord helpers, and the workspace views on top of them, were written from the client libraries' source and tested against stand-ins for Slack and Discord that answer as the libraries expect. They have not yet been run against a real Slack workspace or Discord account. The same is true of the Messenger, Instagram and X helpers, and the short cookie lists for Discord, X and Slack haven't been tried against the real sites either. On Windows and Linux each published helper has been fetched, checked and started, but not signed in. The first real sign-in on each is its test.
 
 > **Why it's built this way.** Uplink once had a separate Discord bot, run on a server beside a relay, that showed a server's voice channels as spaces and carried sound and chat between a Discord voice channel and an Uplink space. It was retired on 2026-12-10 in favour of relying on the Discord helper above for everything. So Discord is reached one way only, from the person's own device with their own sign-in, with no Uplink server in the middle and no voice.
 
 ## In short
 
 - Other networks are reached from the device, never through Uplink's relays: by clients built into the app (Telegram, Teams, Google Chat), or by one Go helper per network, run beside the app and spoken to in JSON lines.
-- Helpers are separate processes built on the mautrix projects' client libraries, which keeps their AGPL code apart from the MIT app and a misbehaving helper contained. A Mac and an Android phone carry them all; Windows carries only Google Messages, and Linux none yet.
-- Sessions and device keys stay in the helper's folder on the device, readable only by the person's user; browser-session sign-ins can follow the account to its other devices, sealed so the relay can't read them.
+- Helpers are separate processes built on the mautrix projects' client libraries, which keeps their AGPL code apart from the MIT app and a misbehaving helper contained. An Android phone carries them all. A computer fetches each one when its network is first switched on and runs it only if it matches the SHA-256 built into the app: all of them on a Mac with Apple silicon, six on Windows and Linux.
+- Sessions and device keys stay in the helper's folder on the device, readable only by the person's user. Browser-session sign-ins can follow the account to its other devices, sealed so the relay can't read them.
+- A program sent in a chat is shown in its folder, never opened, and files from a network are marked as from the internet.
 - Where a network is end-to-end encrypted, the helper is a device with its own keys, and the far end of that encryption is now the person's device; where it isn't, the network could always read it.
 - Slack workspaces and Discord servers open as circles on the rail, but those helpers haven't yet met a real account. There is no Discord voice: the server-side voice bot was retired.
 
-[^1]: Telegram needs Uplink's own API id from Telegram, one per developer, passed in at build time; a build without it says Telegram isn't in it. Teams and Google Chat ask for new messages on a timer, since neither offers the app a push.
-[^2]: Each helper folder carries its own licence and the address where its source is published. The app has been MIT since December 2026; most of the bridges are AGPL because the libraries they're built on are. The public repositories are under github.com/UplinkMessenger.
+[^1]: Telegram needs Uplink's own API id from Telegram, one per developer, passed in at build time; a build without it says Telegram isn't in it. The library is under the Boost licence. Teams and Google Chat ask for new messages on a timer, since neither offers the app a push.
+[^2]: Each helper folder carries its own licence and the address where its source is published. The app has been MIT since December 2026; most of the bridges are AGPL because the libraries they're built on are. The Matrix and WhatsApp helpers are MIT, since theirs are MPL-2.0. The public repositories are under github.com/UplinkMessenger.
 [^3]: The shared protocol, and each helper's particulars and "Not yet" list, are documented beside the helpers in the bridges' repository.
 [^4]: Messenger's helper loads the site afresh with the cookies at each start, as opening messenger.com does, and again every 20 hours, then holds one live connection (and a second for encrypted chats).

@@ -1,6 +1,6 @@
-# 19. On a page: the web component, cards and the dashboard
+# 19. On a page: the web component, cards and Uplink Admin
 
-The libraries are for programs. Most communities, though, live on web pages and inside other apps. This chapter covers the three pieces built for that: a web component that puts a space's chat on any page with one tag, cards that let an app put its own things (a trade, an order, a match) into messages, and a static dashboard for whoever runs the space.
+The libraries are for programs. Most communities, though, live on web pages and inside other apps. This chapter covers the three pieces built for that: a web component that puts a space's chat on any page with one tag, cards that let an app put its own things (a trade, an order, a match) into messages, and Uplink Admin, an app for whoever runs the space.
 
 ## The shape of it
 
@@ -14,8 +14,8 @@ The libraries are for programs. Most communities, though, live on web pages and 
   |  +--------------------------------+  |                      |
   |  | TypeScript library:            |  |                      |
   |  |  visitor's key (site storage)  |  |                      |
-  |  |  seal / open with space key    |  |                      |
-  |  |  check the signed roster       |  |                      |
+  |  |  sign, seal / open, check      |  |                      |
+  |  |  the roster and the automod    |  |                      |
   |  +---------------+----------------+  |                      |
   +------------------|-------------------+                      |
                      | WebSocket: sealed packets only           |
@@ -23,16 +23,19 @@ The libraries are for programs. Most communities, though, live on web pages and 
               relay's hub  <------- same room, same key --------+
 ```
 
-> **Architecture.** The web component is the TypeScript library with a face. It is not a client for some Uplink web API: each visitor's browser is a full participant in the space, holding its own key, sealing and opening every message itself, and checking every roster. People in the Uplink app who have the same link are in the same chat.
+> **Architecture.** The web component is the TypeScript library with a face. It is not a client for some Uplink web API: each visitor's browser is a full participant in the space, holding its own key, signing, sealing and opening every message itself, and checking every signature and roster. People in the Uplink app who have the same link are in the same chat.
 
 ## The web component
 
 ### Two lines
 
 ```
-<script src="https://satellite.im/sdk/uplink-chat.js" defer></script>
+<script src="https://satellite.im/sdk/uplink-chat-<version>-<hash>.js"
+        integrity="sha384-..." crossorigin="anonymous" defer></script>
 <uplink-chat space="https://satellite.im/join/#..."></uplink-chat>
 ```
+
+The first line is pinned. It names one version of the script and that file's SHA-384 hash, so a visitor's browser runs that file or nothing, whatever the server it comes from is later made to send. The docs' page "Chat on a web page" has the line with today's version and hash to copy; to move to a newer version, take it from there again. `https://satellite.im/sdk/uplink-chat.js`, with no hash, is always the newest, and leaves the page trusting whoever can change that file.
 
 The element draws itself inside a shadow DOM, so the page's styles do not leak in, and fills whatever height the page gives it. A bundler can import it as a package instead of using the hosted script.
 
@@ -47,18 +50,18 @@ The element draws itself inside a shadow DOM, so the page's styles do not leak i
 | `theme` | `auto` (follow the visitor's system, the default), `dark` or `light` |
 | `header` | `off` leaves out the bar with the space's name, who is here and "Open in Uplink" |
 
-Every colour, the corner radii and the font are custom properties the page can set, and role colours from the roster show on names, with owners, admins and moderators tagged.
+Every colour, the corner radii and the font are custom properties the page can set, and role colours from the roster show on names, with owners, admins and moderators tagged. A tag says more than a name does, so it is honest about its proof: on a message its writer signed it reads "Owner"; on one that carries no signature the SDK reads, as with most written in the Uplink app, it reads "Owner · unverified", since who wrote it is then the relay's word. Signed and unsigned messages never share one name line.
 
 ### Events
 
 | Event | When | Carries |
 |---|---|---|
 | `uplink-ready` | Signed in and the chat is open | The visitor's id and the space's name |
-| `uplink-message` | A message arrives, new or caught up | The message |
+| `uplink-message` | A message from someone else arrives, new or caught up | The message |
 | `uplink-error` | Connecting or sending failed | What went wrong |
 | `uplink-embed` | A card, or one of its buttons, is clicked | The message, the card, its index, the button (or none) and the link that would open |
 
-From script, a page can also send as the visitor, hand in a key of its own, reach the underlying chat object for anything else the library can do, or reconnect.
+From script, a page can also send as the visitor, hand in a key of its own (the element never gives a key back), reach the underlying chat object for anything else the library can do, or reconnect.
 
 ### Where the sealing happens
 
@@ -66,16 +69,17 @@ Everything cryptographic runs in the visitor's browser:
 
 1. **The key.** The first time a visitor comes, their browser generates a P-256 key and keeps its secret in that site's local storage, so they come back as the same person. That is what makes a ban hold on them and keeps their messages theirs to edit.
 2. **Signing in.** The browser signs the hub's challenge with that key, under a device name made from the site's host and a short random mark for the tab.
-3. **Sealing.** Each message is sealed with the space's key, derived from the link in the page, before it leaves the browser. Messages from others are opened in the browser.
-4. **The roster.** The browser checks every roster's signatures against the owner in the link, and saves the newest signed one in local storage as a head start for next time.
+3. **Signing and sealing.** Each message is signed with the visitor's key, then sealed with the space's key, derived from the link in the page, before it leaves the browser. Messages from others are opened, and their signatures checked, in the browser.
+4. **The roster.** The browser checks every roster's signatures against the owner in the link, and keeps the newest signed one in local storage. A visitor who comes back starts from it, so somebody since removed as an admin cannot pass as one. A first-time visitor has nothing to start from until the owner's roster is heard, as the last chapter says.
+5. **The automod.** The browser reads each message by the space's rules before it shows it, and the visitor's own before it sends it.
 
 > **Tip.** A site with its own accounts can hand the element the key each user should write as, instead of letting the browser make one. Keep those keys per user, on the user's side; a server holding everyone's keys can write as anyone.
 
-> **Careful.** The link is in the page, so anyone who can read the page can read the chat. That is what a public site chat is for. Also remember who you are trusting: the sealing is only as good as the script doing it. A page loading the hosted script trusts whoever serves it; a page that wants to be sure serves its own build. And a key kept in a site's local storage can be read by any script running on that site.
+> **Careful.** The link is in the page, so anyone who can read the page can read the chat. That is what a public site chat is for. Also remember who you are trusting: the sealing is only as good as the script doing it. A page that loads the script without its hash trusts whoever serves it; one with the pinned line, or its own build, runs only the file it chose. And a key kept in a site's local storage can be read by any script running on that site, so put the chat on pages whose scripts you trust, and never hand in somebody's Uplink account key.
 
 ### What a visitor sees
 
-Before first writing, a visitor picks a name (up to 40 characters), unless the page gave one. Threads open over the list with a way back, in every mode but `live`. In a feed every message is a post and its thread is its comments; someone who may only comment sees "Open a post's comments to join in" in place of the box. Up to 300 messages are drawn at first, with "Show earlier" for more. If the connection drops the element retries, waiting longer each time up to 30 seconds; if it was replaced by the same key elsewhere (close code 4409), it stops and says so; if the visitor is removed or banned, it says that.
+Before first writing, a visitor picks a name (up to 40 characters), unless the page gave one. Threads open over the list with a way back, in every mode but `live`. In a feed every message is a post and its thread is its comments; someone who may only comment sees "Open a post's comments to join in" in place of the box. Up to 300 messages are drawn at first, with "Show earlier" for more. If the connection drops the element retries, waiting longer each time up to 30 seconds; if it was replaced by the same key elsewhere (close code 4409), it stops and says so; if the visitor is removed or banned, it says that. A message the automod would block is refused with the reason, and one it holds is marked "Held for review" for its writer alone.
 
 ## Cards in messages
 
@@ -104,7 +108,7 @@ A **card** is something an app puts under a message: a trade, an order, a match,
 | Title | 120 characters at most |
 | Words | 1,000 characters at most |
 | Footer | 120 characters at most |
-| Link | `https://` only, 1,024 characters at most, no spaces or control characters |
+| Link | `https://` and a host with no `@` in it, 1,024 characters at most, with no spaces, backslashes, control or invisible format characters |
 | Accent | `#rrggbb` |
 | Facts | Up to **8**, each a name (40 characters) and a value (200). A fact with no value is left off |
 | Buttons | Up to **3**, each a label (40 characters) and an `https://` link, an id the app acts on (letters, digits and `_ . : -`, 64 at most), or both |
@@ -113,13 +117,13 @@ A **card** is something an app puts under a message: a trade, an order, a match,
 
 A card needs at least a title, words, a fact or a link to count. Text is trimmed and cut where too long, as a message's is.
 
-> **Key idea.** Nothing on a card can start a program on the reader's device by itself. Links are `https://` only and handed to the system; there are no custom URL schemes, no scripts and no markup. An app's own data rides along sealed, but the reader's app never interprets it.
+> **Key idea.** Nothing on a card can start a program on the reader's device by itself. Links are `https://` only and handed to the system; there are no custom URL schemes, no scripts and no markup. The web component writes the host on the card and on any button that opens a link, since the words are the writer's and the host is where the click goes. An app's own data rides along sealed, but the reader's app never interprets it.
 
 ### Strict on the way out, forgiving on the way in
 
 Every library and the app read a card by the same rules, and the test vectors pin them. Writers are held to a stricter standard than readers:
 
-- **Sending**, a library refuses anything a reader would silently drop (a link that is not `https://`, a colour that is not `#rrggbb`, a button with neither link nor id, data too large, a bad kind) with a reason, so the developer hears of it rather than readers quietly seeing less. A message too big for one packet is refused too.
+- **Sending**, a library refuses anything a reader would silently drop (a link that is not `https://`, a colour that is not `#rrggbb`, a button with neither link nor id, data too large, a bad kind) with a reason, so the developer hears of it rather than readers quietly seeing less. A message too big for one packet is refused too, as is one whose words, or whose cards' words, the automod would block.
 - **Reading**, a device keeps what is valid and leaves off the rest: the first 8 facts with values, the first 3 buttons with a label and a link or id, the first 4 cards that read as cards.
 
 There is also a check-only call, for a server that builds cards from what a person typed.
@@ -178,39 +182,45 @@ uplink send "New position" \
   --embed '{"kind":"trade","title":"Long BTC-PERP","data":{"trade":42}}'
 ```
 
-## The dashboard
+## Uplink Admin
 
-The dashboard is a static web page for looking after a space from a browser, hosted at satellite.im/sdk/admin and also buildable to serve from anywhere.[^1]
+Uplink Admin is an app for looking after circles and spaces, spaces made with the SDK among them. It runs on a Mac, on Windows and on Linux, and in a browser at satellite.im/app/admin. It took the place of the SDK's hosted dashboard: satellite.im/sdk/admin now leads there.[^1] It is built from Uplink's own code and shows Uplink's own screens, so a change made in it is the same signed change made in the app.
 
-### What it does
+It signs in with your Uplink account, as a second computer does: by a code your phone scans, by username and password, or by recovery words. It never makes an account. It keeps a folder of its own, apart from Uplink's on the same computer, and starts only what looking after circles needs, so no friends' messages come to it.
+
+### What it does for an SDK space
 
 1. **Make a space.** It generates a new owner key and a space that key owns, and shows both: the link for your pages and the key to keep.
-2. **Open a space** with its link and the owner's key or an admin's. Another key opens it too, but can only read and write, and the dashboard says so.
-3. **Put it on your site**: the two lines for a page, with the layout and theme chosen.
-4. **Who can write**, one of three choices, each a signed roster change:
+2. **Add a space by its link** and its owner's key. It checks that the key is the one the link names.
+3. **People & roles**: who is in it, the roles and who holds each, and bans.
+4. **Posting**: who may post, and the lines that put the chat on a page, with the layout and theme chosen. The choice is one of three, each a signed roster change:
 
 | Choice | Roster change |
 |---|---|
 | Everyone | Newcomers are Members |
-| Leaders post, everyone comments | A Commenter role (invite, comment) becomes the newcomer role |
-| Only people given a role | A Viewer role (invite only) becomes the newcomer role; newcomers read along |
+| Comments only | A Commenter role (invite, comment) becomes the newcomer role: a feed |
+| Only roles | A Viewer role (invite only) becomes the newcomer role; newcomers read along |
 
-5. **People**: who is here, who holds a role and who wrote lately, with role, remove, ban and (for spaces with calls) mute. Someone absent can be given a role or banned by id. The banned have a list of their own, to unban.
-6. **Messages**: write as the team under a chosen name, and delete any of the newest for everyone.
+5. **Automod**: the level, each kind's own setting, the space's own words, and the list of held messages to let through or remove.
+6. **Chat**: read and write under a name of your choosing ("Team" to begin with), and delete messages for everyone.
+
+> **Not yet.** Uplink Admin reads and writes rosters in form 1, as the app does, so it cannot look after the roles of a space whose roster a library or the command line has already signed. Choose one before you begin: Uplink Admin for a space people will also use in the app, and the libraries follow it. The automod's rules and approvals are in one form everywhere. Nor does it sign its messages and deletions in a space's chat yet, so the web component marks its posts "unverified".
 
 ### Where the key goes
 
-The page has no server. The key is held in the tab's memory while it is open, signs in to the relay and signs rosters in the browser, and is sent nowhere. A key is open in one dashboard at a time: open it in a second tab and the first lets go and says why, because the second connection replaces the first on the hub.[^2]
+The space's key stays on your computer: in a file in Uplink Admin's own folder that only you can read, or, in a browser, sealed in that browser's storage for the site. It signs in to the relay and signs rosters there, and is sent nowhere. "Forget on this computer" takes it off; the space and everything in it go on.
 
 > **Careful.** Copy the owner's key somewhere safe, such as a password manager, before leaving the page that made it. Whoever holds it owns the space, and nobody can give it back.
 
+> **Tip.** The automod's rules and approvals took their present form with Uplink 0.13.62 and Uplink Admin 0.1.1. Uplink Admin does not update itself yet, so download it again if yours is 0.1.0.
+
 ## In short
 
-- The web component is the TypeScript library with a face: each visitor's browser holds its own key, seals and opens every message, and checks the roster.
+- The web component is the TypeScript library with a face: each visitor's browser holds its own key, signs, seals and opens every message, and checks the roster and the automod. Use the pinned script line.
 - Its attributes are `space`, `name`, `hub`, `mode` (chat, feed, live), `theme` and `header`; its events are `uplink-ready`, `uplink-message`, `uplink-error` and `uplink-embed`.
 - A card is up to 8 facts, 3 buttons, an `https://` link and 2,048 bytes of the app's data; a message holds up to 4, with a text fallback for older readers.
 - On a page, cancel `uplink-embed` to open the thing in place; in the Uplink app, a card opens through a link your app claims.
-- The dashboard is a serverless page that makes and runs a space with the owner's or an admin's key, held only in the tab.
+- A tag on an unsigned message reads "unverified": who wrote it is then the relay's word.
+- Uplink Admin makes and runs a space with its owner's key, kept on your computer, beside the circles and spaces of your own account.
 
-[^1]: The dashboard is two static files. The SDK's docs have a page for it ("The dashboard"), though at the time of writing that page lists two of the three choices for who can write; the dashboard itself also offers "Leaders post, everyone comments".
-[^2]: The dashboard signs in under its own device name, so it replaces another dashboard tab with the same key, not a bot running elsewhere under that key.
+[^1]: The SDK's repository still holds the dashboard as two static files to build and serve yourself. It is built on the TypeScript library, so it writes form 2 rosters for a new space, and it holds the key in the tab's memory alone.

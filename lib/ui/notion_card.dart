@@ -7,6 +7,7 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../backgrounds.dart' show lookCorner;
@@ -15,7 +16,6 @@ import '../notion/notion.dart';
 import '../plugins/notion.dart';
 import '../sms.dart';
 import '../voice/voice.dart' show VoiceChannel;
-import 'skeleton.dart';
 
 /// The cards for the Notion links in [text], written in [space]: none where the space's circle has no Notion, and
 /// none for words with no Notion link in them.
@@ -100,7 +100,11 @@ class _NotionLinkCardState extends State<NotionLinkCard> {
         Expanded(child: Text(error.words, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.35))),
       ]);
     } else {
-      inside = const SkeletonLines(label: 'Reading Notion…', most: 3, padding: EdgeInsets.zero, shrink: true);
+      // The card of a page, as most links are: its title, a couple of its facts and the start of its words.
+      inside = Boned(
+        label: 'Reading Notion…',
+        child: _page(t, NotionCard(title: boneWords(28), url: '', excerpt: boneWords(130, 2), facts: [for (var i = 0; i < 2; i++) NotionFact(boneWords(6, i), boneWords(9, i + 1))])),
+      );
     }
     return GlacierPressable(
       onPressed: _open,

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../ai/qwen.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
@@ -14,7 +15,7 @@ import '../inbox/inbox.dart' show InboxChat;
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
-import '../sms.dart' show Conversation;
+import '../sms.dart' show Conversation, Person;
 import '../summaries.dart';
 import '../tldr.dart';
 import '../voice/voice.dart' show VoiceChannel;
@@ -143,10 +144,21 @@ class _TldrDashboardState extends State<TldrDashboard> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const _Head(),
               SizedBox(height: t.space(5)),
-              _Tiles(cards: cards),
+              // Nothing missed is only said once the day is read.
+              bonedWhile(cards.isEmpty && day.reading, _Tiles(cards: cards)),
               SizedBox(height: t.space(6)),
-              if (cards.isEmpty)
-                _Empty(reading: day.reading)
+              if (cards.isEmpty && day.reading)
+                Boned(
+                  key: const ValueKey('tldr-reading'),
+                  label: 'Reading the last day…',
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _Heading(words: 'Missed'.t),
+                    SizedBox(height: t.space(3)),
+                    _Cards(cards: [for (var i = 0; i < 6; i++) _standIn(i)], day: day, columns: columns, gap: gap),
+                  ]),
+                )
+              else if (cards.isEmpty)
+                const _Empty()
               else ...[
                 if (missed.isNotEmpty) ...[
                   _Heading(words: 'Missed'.t),
@@ -289,10 +301,9 @@ class _Heading extends StatelessWidget {
   }
 }
 
-/// Nothing in the day, or nothing read yet.
+/// Nothing in the day.
 class _Empty extends StatelessWidget {
-  const _Empty({required this.reading});
-  final bool reading;
+  const _Empty();
 
   @override
   Widget build(BuildContext context) {
@@ -300,10 +311,10 @@ class _Empty extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.symmetric(vertical: t.space(8)),
       child: Column(children: [
-        AppIcon(reading ? Lucide.sparkles : Lucide.checkCheck, size: 28, strokeWidth: 2, wash: false, color: t.color('app-ink-3')),
+        AppIcon(Lucide.checkCheck, size: 28, strokeWidth: 2, wash: false, color: t.color('app-ink-3')),
         SizedBox(height: t.space(3)),
-        Text(reading ? 'Reading the last day…'.t : 'Nothing in the last 24 hours'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink-2'))),
-        if (!reading) ...[
+        Text('Nothing in the last 24 hours'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink-2'))),
+        ...[
           SizedBox(height: t.space(1)),
           Tr('What your circles, DMs and chats say will be summed up here.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
         ],
@@ -745,3 +756,16 @@ class _Rim extends CustomPainter {
   @override
   bool shouldRepaint(_Rim old) => old.ink != ink || old.rule != rule || old.corner != corner || old.rtl != rtl || old.run != run;
 }
+
+/// A conversation that isn't anyone's, for the cards drawn in bones while the day is read: its own number of lines, and
+/// its words as long as the others' are.
+TldrCard _standIn(int i) => TldrCard(
+      key: 'reading-$i',
+      kind: TldrKind.dm,
+      title: boneWords(12, i),
+      lines: [for (var l = 0; l < 3; l++) (who: boneWords(6, i + l), text: boneWords(30, i * 3 + l), at: DateTime(2026, 1, 1, 9, 41), mine: false)],
+      count: 12,
+      last: DateTime(2026, 1, 1, 9, 41),
+      opens: i,
+      people: [Person(address: '', name: boneWords(8, i))],
+    );

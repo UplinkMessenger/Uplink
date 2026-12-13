@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/svg_path.dart' show svgPath;
@@ -103,7 +104,7 @@ class ClaudeTag extends StatelessWidget {
 
 /// The Claude section of a circle's plugins: which device answers, its key, the model, who may ask, and taking Claude
 /// out.
-class ClaudeCircleSection extends StatelessWidget {
+class ClaudeCircleSection extends StatefulWidget {
   const ClaudeCircleSection({super.key, required this.circle, required this.edit});
   final Circle circle;
 
@@ -111,17 +112,56 @@ class ClaudeCircleSection extends StatelessWidget {
   final bool edit;
 
   @override
-  Widget build(BuildContext context) {
-    final host = ClaudeHost.instance;
-    return ListenableBuilder(
-      listenable: host,
-      builder: (context, _) => FutureBuilder<String?>(
-        // This device's own id read first, so it can be told apart from the account's other devices.
-        future: host.deviceId().then((_) => host.keyFor(circle.seed)),
-        builder: (context, snap) => _build(context, snap.data),
-      ),
-    );
+  State<ClaudeCircleSection> createState() => _ClaudeCircleSectionState();
+}
+
+class _ClaudeCircleSectionState extends State<ClaudeCircleSection> {
+  Circle get circle => widget.circle;
+  bool get edit => widget.edit;
+
+  String? _key;
+  bool _read = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ClaudeHost.instance.addListener(_look);
+    _look();
   }
+
+  @override
+  void didUpdateWidget(ClaudeCircleSection old) {
+    super.didUpdateWidget(old);
+    if (old.circle.seed == circle.seed) return;
+    _read = false;
+    _look();
+  }
+
+  @override
+  void dispose() {
+    ClaudeHost.instance.removeListener(_look);
+    super.dispose();
+  }
+
+  /// This device's own id read first, so it can be told apart from the account's other devices; then the key kept here.
+  /// Asked again only as the host changes, not each time the page is drawn.
+  Future<void> _look() async {
+    final host = ClaudeHost.instance;
+    final seed = circle.seed;
+    String? key;
+    try {
+      await host.deviceId();
+      key = await host.keyFor(seed);
+    } catch (_) {}
+    if (!mounted || seed != circle.seed) return;
+    setState(() {
+      _key = key;
+      _read = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => _build(context, _key);
 
   Widget _build(BuildContext context, String? key) {
     final c = Circles.instance.bySeed(circle.seed) ?? circle;
@@ -151,7 +191,7 @@ class ClaudeCircleSection extends StatelessWidget {
               : answerer != null
                   ? 'Kept on ${where.isEmpty ? 'the answering device' : where}. Give a key here to answer from this device instead.'
                   : 'From console.anthropic.com › API keys'),
-          value: Text(here ? 'Ends in ${ClaudeHost.endOf(key)}' : (answerer != null ? 'Elsewhere' : (edit ? 'Add' : 'None'))),
+          value: !_read && answerer == me && answerer != null ? const BonedText('Ends in abcd', label: null) : Text(here ? 'Ends in ${ClaudeHost.endOf(key)}' : (answerer != null ? 'Elsewhere' : (edit ? 'Add' : 'None'))),
           onPress: edit && !PlatformInfo.isWeb ? () => push<void>(context, (_) => ClaudeKeyScreen(seed: c.seed)) : null,
         ),
         if (answerer != null) ...[
@@ -490,7 +530,7 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
     return GhostPage(
       title: 'Fixes from chat',
       body: s == null || c == null
-          ? const SizedBox.shrink()
+          ? c == null ? const SizedBox.shrink() : PaneBody(children: [PaneSection(title: 'Fixes', children: BonedRow.many(3, icon: const AppIcon(Lucide.gitBranch, size: 18), label: 18, value: 8, press: true))])
           : SettingsPaneScope(
               finder: SettingsFinder(),
               child: ListView(padding: pad, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: [

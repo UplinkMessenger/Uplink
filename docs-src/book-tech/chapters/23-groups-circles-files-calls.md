@@ -95,6 +95,37 @@ A quiet circle gets no new key: nobody gains from one. If two admins make a key 
 
 The circle's own business (its manifest, joins, inboxes, boxes, requests for keys) stays under the seed's key on purpose, because a device that is behind must still be able to hear that it was removed, or ask for a key. So a removed member can still read the circle's name, spaces and roles, but not what is said in them.
 
+### What is signed, and what a reader checks
+
+The epoch key says a message came from someone in the circle. It can't say who, because every member holds it. Who it was comes from elsewhere:
+
+| What | Vouched for by |
+|---|---|
+| The circle's manifest (name, spaces, roles, bans, automod rules) | the signature of the owner, or of an admin the owner signed for |
+| An epoch's header | the owner's or an admin's signature |
+| An inbox | its member's signature, over the circle, the device and the key |
+| A "you are banned" statement | the owner's or an admin's signature, good for 10 minutes |
+| A moderator letting a held message through | the moderator's signature, over the message's id, its last edit and the SHA-256 of its words |
+| A chat message, an edit, a deletion, a reaction, a vote | its writer's signature (since 0.13.64), and the name the relay authenticated and stamped on the packet |
+
+A writer's signature covers the space's room, the writer, and everything the message says: its words, time, thread, files, reply and cards. Because the room is in it, nothing signed in one space can be passed off in another. Because the thread is in it, a message can't be moved into another thread. An edit, a deletion, a vote and a reaction each have a form of their own.[^2]
+
+> **Note.** Apps from before 0.13.64 sign nothing. What they say is still shown, on the relay's word for who sent it. A signature that doesn't check out is different: that message is taken out.
+
+Roles are held to on the reader's side too. Each device checks that the writer may post in that space, and drops what they may not say, whatever their own app allowed. The same goes for history. When one member's device hands another what was said, that member's own messages, votes and reactions are taken as they come. Anyone else's are taken only with their writer's signature, checked first. So a newcomer can learn the past from any member, and no member can make up words for somebody else. What was never signed comes only from its writer, or from what the relay kept.
+
+### The automod
+
+The relay can't read a circle's messages, so it can't filter them. Each reader's device does it instead, after opening a message and before showing it. The automod is a word list and rules, not a language model, and nothing leaves the device. (A moderator can have a model on their own computer take a second look at what was held.)
+
+- **Three answers**: shown, held for a moderator, or blocked. It is on at Standard unless the circle says otherwise: slurs, hate, death threats and urging self-harm are blocked, targeted abuse and scams are held, and swearing passes.
+- **The rules** travel in the circle's signed manifest, so every member's device follows the same ones. An owner can set a level (Off, Relaxed, Standard or Strict), each of eight kinds on its own, and up to 200 words of their own to block and 200 to hold. A space outside a circle has its own signed rules, where the owner's always stand over an admin's.
+- **The writer's app looks first**, and refuses to send what would be blocked. What it would hold is sent, and waits on everyone else's device.
+- **Letting one through** is a signed approval that covers those exact words. The same message edited later is looked at again.
+- **Names** are read too: one that isn't fit shows as "Member" and four letters of the id.
+
+The owner's and moderators' own messages aren't looked at.
+
 ### Post-quantum boxes
 
 Everything in a circle is symmetric except one step: handing an epoch key to each device, which used P-256. Someone who recorded the room could, on the day P-256 falls, open every box and read everything. So since 6 December 2026, each inbox carries an ML-KEM-768 key beside it (signed by the identity, so nobody can attach their own ML-KEM key to someone else's inbox), and boxes to it are hybrid.
@@ -114,6 +145,26 @@ A device on an older build or set to Standard gets a P-256 box in the same chang
 - Leaving doesn't change the key: leaving can't be told apart from going offline, and anyone with the link can come back.
 - A banned member can still see the circle's traffic (who is in its rooms, when and how much is said) and can rejoin under a new identity through an old link, openly; members see it and can ban again. Links can't be revoked yet.
 - Browser guests in a circle space don't know about epochs, so after the first new key they can't read the chat.
+
+### A space open to websites
+
+Since 0.13.65 the owner, or an admin who may manage spaces, can open one of a circle's texting spaces to websites, so that people read and write in it from a page with the SDK's chat (Part Five). It is off until somebody turns it on, and a paid circle's spaces can't be opened.
+
+The link a page holds is for this chat alone, so the space gets two kinds of words under two keys:
+
+| What | Sealed with | Who can read it |
+|---|---|---|
+| What is written in the chat while it is open, with its edits, votes and reactions, and any file posted there: its name, its thumbnail and the key that opens it | a key from the space's own seed | anyone with the space's link |
+| What members' apps tell each other there: names before they have written, profile pictures, statuses, typing | the circle's newest epoch key | the circle |
+
+Who is in the room isn't hidden from a page. It sees the id of every member whose app is in the space, whether they write or not.
+
+- **Opening starts again.** The space gets a new seed and an empty chat. The old seed would have opened what the relay still keeps, so a link to the open space gives nothing said before.
+- **Closing takes it all back.** Everything from then on goes under the circle's key, since the link is still out there. Opening it another time makes another new seed.
+- **Members are told.** A line over the chat says it is on a website. A visitor's messages are marked "From the website". Their name is whatever they typed, and they may type a member's.
+- **Bans and rules reach the page.** A page can't read the circle's manifest, so the owner's device says the circle's admins, moderators, bans and automod rules in the space as a signed roster the SDK checks.
+
+> **Careful.** Treat everything written in an open space as public, files included. Anyone with the link can read it, and keep it.
 
 ## Files
 
@@ -197,8 +248,10 @@ A different key arriving from someone already exchanged with puts the conversati
 
 - Groups of friends reuse friends' sealing, one envelope per member, so they are forward secret and post-quantum.
 - Circles share an epoch key, made anew at every removal and weekly where people talk, handed out in signed, boxed, post-quantum form; they heal after a copy but are not forward secret.
+- What governs a circle is signed (manifest, keys, inboxes, approvals), and so is each chat message by its writer. A texting space can be opened to websites under a key of its own. The automod reads each message on each reader's own device.
 - Files are sealed in 256 KiB chunks under their own key; the key lives in a description sealed wherever the file was shared.
 - Calls are DTLS-SRTP, start through the relay, and go direct only with a friend; their setup is sealed like a message.
 - The paired computer's link changes its key every connection; encrypted texts protect words, not who or when.
 
 [^1]: At 1,000 member devices a post-quantum key change is about 1.7 MB in some 35 messages the relay keeps, against about 250 KB on P-256 alone. Past 2,000 devices, post-quantum boxes for 10,000 would be about 17 MB, more than the relay keeps of a room.
+[^2]: It goes in the field `sl`: the writer's public key (33 bytes) and the signature (64), in base64. The SDK's signature, `sg`, is in another form over the same packet, and Part Five says where the app sends both.

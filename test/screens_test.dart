@@ -711,7 +711,7 @@ void main() {
       await _shoot(tester, sheet, const ThreadScreen(thread: 3, people: [Person(address: '+15551230005', name: 'Dad')]), '2-thread-picture-failed', dark: dark);
       expect(find.text('This picture couldn\'t be downloaded'), findsOneWidget);
       expect(find.text('Try again'), findsOneWidget);
-      expect(find.text('Downloading picture…'), findsOneWidget);
+      expect(find.byKey(const ValueKey('picture-downloading')), findsOneWidget, reason: 'the room the picture will have, in bones');
       // Encryption is on with someone whose texts have started coming without it: the conversation says so, with
       // Turn off beside it (Matt: "detect if a user is sending us unencrypted messages and let us know so we can
       // disable it"). Put away, it goes; turned off, the conversation is plain again.

@@ -18,6 +18,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -448,7 +449,14 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
                       if (others.isNotEmpty) _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'),
                       for (final c in others) _PersonRow(key: ValueKey('invite-${c.key}'), candidate: c, chosen: _chosen.contains(c.key), onPress: () => _toggle(c)),
                       if (all.isEmpty && _contacts != null && !friendless) _Empty(query: _query, noContacts: _contactsFailed),
-                      if (_contacts == null) const _Empty.loading(),
+                      if (_contacts == null) ...[
+                        if (others.isEmpty) _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'),
+                        BonedList(
+                          label: 'Reading your contacts…',
+                          count: 8,
+                          row: (context, i) => _PersonRow(candidate: InviteCandidate(key: 'bone-$i', name: boneWords(13, i), number: '+1 555 010 00${10 + i}'), chosen: false, onPress: () {}),
+                        ),
+                      ],
                     ];
                     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       _Top(target: target),
@@ -780,22 +788,16 @@ class _Check extends StatelessWidget {
   }
 }
 
-/// Said where the list has nobody: contacts still coming, nobody matching, or nobody at all.
+/// Said where the list has nobody: nobody matching, or nobody at all.
 class _Empty extends StatelessWidget {
-  const _Empty({required this.query, required this.noContacts}) : loading = false;
-  const _Empty.loading()
-      : query = '',
-        noContacts = false,
-        loading = true;
+  const _Empty({required this.query, required this.noContacts});
   final String query;
-  final bool noContacts, loading;
+  final bool noContacts;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final words = loading
-        ? 'Looking through your contacts…'
-        : query.trim().isNotEmpty
+    final words = query.trim().isNotEmpty
             ? 'Nobody called "${query.trim()}". Type a whole number to text an invite to it.'
             : noContacts
                 ? 'Your contacts can\'t be read here. Share the link, or add a friend by their username.'

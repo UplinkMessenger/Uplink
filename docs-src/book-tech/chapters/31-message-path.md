@@ -60,9 +60,11 @@ The switchboard seals every envelope unless it is told not to, and the only thin
 
 | Sealing | When | What it adds |
 |---|---|---|
-| The pair's key, AES-256-GCM | Answers, and any friend with a device that cannot do forward secrecy | a 12-byte nonce and a 16-byte tag |
+| The pair's shared secret, AES-256-GCM | Answers, and any friend with a device that cannot do forward secrecy | a 12-byte nonce and a 16-byte tag |
 | Forward secrecy | The friend's devices have offered fresh prekeys | a one-off key wrapped for each of their devices |
 | Forward secrecy, post-quantum hybrid | Both sides use it and every device has offered its ML-KEM key | about 1,088 bytes more for each device sealed for |
+
+The first form has a key for each direction: what Ana seals for Ben goes under one key, what Ben seals for Ana under another, so a packet handed back to its own sender does not open. It is used once every device of the friend has said it reads it.
 
 The switchboard chooses per message. The post-quantum form is used only if the result still fits the largest route that carries big packets. And where one of the friend's devices can only open the older sealing, it sends a second, older-sealed copy beside the forward-secret one; whichever arrives second is dropped by its name.[^2]
 
@@ -78,7 +80,9 @@ whole packet
   [16 bytes] sender's install name
   [rest]     the sealed envelope
 
-flags   1 sealed    2 a piece    4 forward-secret    8 passed on by a sibling device
+flags   1 sealed    2 a piece    4 forward-secret
+        8 on a forward-secret packet: passed on by a sibling device
+          on any other sealed one: under the key of its own direction
 ```
 
 The sender's name is the first 16 bytes of the SHA-256 of their public key. It is the only identifying thing on the outside of the packet, and it names a key, not a person or a number.
@@ -95,7 +99,7 @@ piece
   [rest]     a slice of the sealed envelope
 ```
 
-The receiver holds pieces until the last one arrives, in any order. It keeps at most 64 unfinished packets and drops pieces of one that has not finished in ten minutes. That limit exists because SMS is a route anyone can send to, and pieces must not be a way to fill a phone.
+The receiver holds pieces until the last one arrives, in any order. It keeps at most 64 unfinished packets and drops pieces of one that has not finished in ten minutes. That limit exists because SMS is a route anyone can send to, and pieces must not be a way to fill a phone. Nothing vouches for a piece until the whole is opened, so where two different pieces claim one place, both are kept (four at most) and the joining that opens is the one used.
 
 ## The relay frame
 
@@ -163,16 +167,16 @@ Each resend reuses the original name, words and time, and goes only to the insta
 
 ## Telling copies apart
 
-A message can arrive more than once: sent again after a lost answer, carried by two routes at once, passed on by a sibling device, handed over again when a device rejoins a room. Three layers of memory catch it:
+A message can arrive more than once: sent again after a lost answer, carried by two routes at once, passed on by a sibling device, handed over again when a device rejoins a room. Four layers of memory catch it:
 
 1. The switchboard remembers the last **2,000** envelope names it passed upward and drops repeats.
 2. Forward secrecy remembers what it opened, across restarts. A replayed forward-secret packet is answered but not passed on.
-3. The conversation layer keeps the names of the last **1,000** messages it stored, so a message that comes back after a restart is not stored twice.
-
+3. Every envelope someone wrote is remembered for **40 days**, across restarts, as a short tag of its sender and name. A forward-secret packet cannot be opened after that, since its prekey is gone by then. One sealed the older way could be, so it is held to its date: an envelope made more than 31 days ago, or dated more than a day ahead, is not taken.
+4. The conversation layer keeps the names of the last **1,000** messages it stored, so a message that comes back after a restart is not stored twice.
 
 ## Arrival, in order
 
-On the receiving side, everything every route brings goes through one queue, handled one at a time in arrival order, so a ring, its cancellation and an edit are never reordered. For each packet the switchboard checks the route's stamp against the sender's name, joins pieces, opens it, drops anything unsealed from someone a key is held for, answers it, drops it if its name was seen, and passes it up. If it cannot open a forward-secret packet, it asks the sender for a fresh try (at most every ten minutes per friend) and passes the still-sealed packet to its sibling devices, one of which may hold the right prekey. At most 128 arrivals from the Direct route may wait at once, so a flood from someone's device never holds up the relay's.[^6]
+On the receiving side, everything every route brings goes through one queue, handled one at a time in arrival order, so a ring, its cancellation and an edit are never reordered. For each packet the switchboard checks the route's stamp against the sender's name, joins pieces, opens it, drops anything unsealed from someone a key is held for (except a greeting whose sender the relay vouches for, so two people who ask each other at once both get through), answers it, drops it if its name was seen, and passes it up. If it cannot open a forward-secret packet, it asks the sender for a fresh try (at most every ten minutes per friend) and passes the still-sealed packet to its sibling devices, one of which may hold the right prekey. At most 128 arrivals from the Direct route may wait at once, so a flood from someone's device never holds up the relay's.[^6]
 
 ## What the person sees
 
@@ -184,7 +188,7 @@ The row shows a clock until a route takes the message, *sent* once one has, *del
 - Sealed, it becomes a packet: 1 byte of version and flags, the sender's 16-byte name, then the sealed bytes; long packets cross in pieces with 6 more bytes each.
 - The relay adds a 21-byte header, answers every packet within 8 seconds, and says whether it passed it on or kept it.
 - Delivered means the friend's app answered, not that the relay took it; the app resends from 20 seconds up to every 5 minutes, for three days.
-- The receiver answers every copy and stores one, through three layers of dedupe.
+- The receiver answers every copy and stores one, through four layers of dedupe, one of which lasts 40 days across restarts.
 
 [^1]: The *nobody wrote this* kinds are a friend's profile, what they are playing, a vouch, a home record, typing, an acknowledgement and a test ping. Anything else counts as written.
 [^2]: The forward-secrecy design, including the sizes, is in the repository's FORWARD_SECRECY and POST_QUANTUM design notes, and in Part Two.

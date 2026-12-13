@@ -40,36 +40,60 @@ To get there, the extension reimplements the app's account cryptography in the b
 
 The password is used the moment it is typed and never kept.
 
+Three checks are made on the way in:
+
+- **The password's settings.** The relay says how to stretch the password. Anything weaker than the app's own settings (Argon2id with 64 MiB and 3 passes) is refused before any proof is sent.
+- **The backup.** Its words must make the address of the account being signed in to, or it isn't taken.
+- **The hub.** The sign-in is signed over the host the extension dialled as well as the hub's random number, so it is good at that host and nowhere else. A hub that doesn't offer this form is not signed in to. All of Uplink's relays offer it.
+
 ### Reading the sign-ins
 
 The extension asks for three browser permissions and no more:
 
 | Permission | Why |
 |---|---|
-| Cookies, for the listed networks' domains only | To read their sign-in cookies, including the ones marked httpOnly, which a page's own scripts can't see |
+| Cookies, for the listed networks' domains and Google's only | To read their sign-in cookies, including the ones marked httpOnly, which a page's own scripts can't see |
 | Web requests | Discord and Slack keep their sign-in in a token sent with each request, not in a cookie |
 | Storage | To hold its own session |
 
-It reads nothing from other sites and nothing from the pages themselves. Discord and Slack need one of their pages opened after signing in, so the extension sees the token in a request. A few seconds after a network's cookies change (a new sign-in, or the site rotating them), the extension seals and syncs again by itself, so a fresh sign-in reaches the other devices without a click.
+It reads nothing from other sites and nothing from the pages themselves. Discord and Slack need one of their pages opened after signing in, so the extension sees the token in a request. It takes a token only from a request that one of the network's own pages began.
 
-Google Messages is set up apart. With the person's permission to run in Incognito, the extension opens a private window of its own on Google's sign-in, takes the Google sign-in from that window once the person has signed in, and closes it. It never reads the browser's own Google sign-in. On the device, the person then chooses to use the Google sign-in from the browser, and taps the emoji Google Messages on the phone asks for; that last tap is Google's and can't be skipped.
+It doesn't sync every cookie it can see, only those the helper for that network uses:
+
+| Network | What is synced |
+|---|---|
+| Messenger, Instagram | The sign-in cookies, and the few others their helpers take |
+| Discord | Its token, and no cookie |
+| X | `auth_token`, `ct0` and `twid` |
+| Slack | Its token, and `d`, `d-s` and `b` |
+
+Messenger spans two sites, and its cookies are always taken from one of them, so one account's are never mixed with another's. A few seconds after a network's cookies change (a new sign-in, or the site rotating them), the extension seals and syncs again by itself, so a fresh sign-in reaches the other devices without a click.
+
+Google Messages is set up apart. With the person's permission to run in Incognito, the extension opens a private window of its own on Google's sign-in, takes the Google sign-in from that window once the person has signed in, and closes it. It never reads the browser's own Google sign-in, and it keeps only the seven Google cookies the app needs. On the device, the person then chooses to use the Google sign-in from the browser, and taps the emoji Google Messages on the phone asks for; that last tap is Google's and can't be skipped.
 
 ### Sealing
 
 The sign-ins are sealed with AES-256-GCM, under a key derived with HKDF from a secret held in the account's backup, which only the account's devices can open: a fresh 12-byte nonce, then the ciphertext and its tag. The relay keeps one sealed blob per account, keyed by the account's shared identity. Last writer wins, so the extension, and each device that shares a sign-in, reads the blob, merges its change, and writes it back.
 
-> **Key idea.** The relay holds a sealed blob it can't open and can't forge, since AES-GCM is authenticated and the key comes from secrets the relay never has. The worst a relay can do is withhold the blob or keep an old one.
+Two rules keep that safe:
+
+- **A blob that doesn't open is never written over.** Taking it for an empty one would wipe what the other devices put there.
+- **Every write carries a counter**, sealed inside, one higher than any the writer has seen. The extension and the app each remember the highest they have met, and take nothing from a copy with a lower one. So a network a person stopped syncing doesn't come back because an old copy did.
+
+> **Key idea.** The relay holds a sealed blob it can't open and can't forge, since AES-GCM is authenticated and the key comes from secrets the relay never has. The worst a relay can do is withhold the blob, or hand an old one to a device that has not yet seen a newer.
 
 ### What the extension keeps
 
 | What | Where | For how long |
 |---|---|---|
-| The account's identity key and the seal key | In memory (the browser's session storage), by default | Until the browser closes. With "Stay signed in", on disk in the extension's own storage, which no page can read |
+| The account's identity key and the seal key | In memory (the browser's session storage) | Until the browser closes |
+| The same two keys, with "Stay signed in" on | On disk in the extension's own storage, which no page can read, sealed under a PIN | Until Sign out. The PIN is asked once each time the browser starts |
 | Discord's and Slack's tokens | In memory only | Until the browser closes, or Sign out, or that network's Forget |
 | A SHA-256 of each network's cookies | The extension's own storage | To notice when a sign-in changes, without keeping the cookies themselves |
-| The password | Nowhere | Used once and discarded |
+| The highest counter seen on the blob | The extension's own storage | Until Sign out |
+| The password, and the PIN | Nowhere | Used when typed and discarded |
 
-Earlier versions kept the tokens and the synced cookies' values on disk; version 0.2.3 removes them as it starts.[^2]
+The PIN is six characters or more, and letters count. It is stretched with the same Argon2id settings as the account's password, and the session is sealed with AES-256-GCM under the result.[^2]
 
 Forget, on a network, stops it syncing until its Sync is pressed again. Signing out of the extension, or removing it, stops everything; the devices keep the sign-ins they already have until the person signs out of those networks in Uplink.
 
@@ -79,9 +103,9 @@ The extension is convenient because it concentrates things. It is worth being ex
 
 ### It is a device of the account
 
-While signed in, the extension holds the account's identity key and the key that opens every synced sign-in. Anything that could read the extension's memory, or its storage with "Stay signed in" on, could connect to the relay as the account and open those sign-ins. That is the same power a stolen phone or computer of the account would give. Part Two's threat model applies to the browser exactly as it does to any other device.
+While signed in, the extension holds the account's identity key and the key that opens every synced sign-in. Anything that could read the extension's memory could connect to the relay as the account and open those sign-ins. That is the same power a stolen phone or computer of the account would give. Part Two's threat model applies to the browser exactly as it does to any other device.
 
-> **Careful.** "Stay signed in" moves those keys from memory to disk. It saves typing a password after each browser restart, at the cost of leaving a device's worth of keys in the browser profile. On a shared or lightly protected computer, leave it off.
+> **Careful.** "Stay signed in" puts those keys on disk, sealed under the PIN. It saves typing a password after each browser restart, and a copy of the browser profile is then worth only as much as the PIN is hard to guess. A short one can be guessed by someone with the copy and patience, so choose a long one, with letters. On a shared or lightly protected computer, leave it off.
 
 ### A synced sign-in is the account on that network
 
@@ -93,7 +117,7 @@ The extension adds no new exposure *to the networks*: it reads cookies the brows
 
 ### It isn't in a store
 
-The extension isn't in the Chrome Web Store yet. A person downloads a zip from Uplink's site and loads it unpacked in Developer mode. No store review stands between the build and the person, and there are no automatic updates: a fix arrives only when they load a new copy. Its relay is fixed when it is built, so someone running their own relay builds their own copy.
+The extension isn't in the Chrome Web Store yet. A person downloads a zip from Uplink's site and loads it unpacked in Developer mode. No store review stands between the build and the person, and there are no automatic updates: a fix arrives only when they load a new copy. Anyone with a version before 0.2.6 should download it again. Its relay is fixed when it is built, so someone running their own relay builds their own copy.
 
 > **Not yet.** A Chrome Web Store listing is prepared but not published, and the build has a Firefox target that isn't offered. The documentation page offers version 0.2.6, built from the source as it stands.
 
@@ -107,14 +131,15 @@ The extension isn't in the Chrome Web Store yet. A person downloads a zip from U
 | Each device of the account | Every synced sign-in |
 | Other extensions in the same profile | Whatever their own permissions allow. Cookie access to those domains reaches the same cookies |
 
-> **Why it's built this way.** The alternative was asking people to copy a request from developer tools onto every phone and computer. That is easy to get wrong, and the copied text sits in clipboards and notes apps in the clear. The extension trades that for one more device on the account, whose keys live in memory by default, and one sealed blob on a relay that can't read it.
+> **Why it's built this way.** The alternative was asking people to copy a request from developer tools onto every phone and computer. That is easy to get wrong, and the copied text sits in clipboards and notes apps in the clear. The extension trades that for one more device on the account, whose keys live in memory, or on disk under a PIN, and one sealed blob on a relay that can't read it.
 
 ## In short
 
 - The extension reads sign-ins to Messenger, Instagram, Discord, X and Slack in the browser (and a Google sign-in from a private window of its own), seals them with AES-256-GCM under a key only the account's devices can derive, and keeps them in one slot on the relay; every device of the account signs in from it.
 - It joins the account with the username and password, reimplementing the app's account cryptography, and while signed in it holds the account's identity key and seal key: it is a device of the account.
-- It asks only for cookie access to the listed domains, web requests (for Discord's and Slack's tokens) and storage. Keys and tokens live in memory unless "Stay signed in" is on.
-- The relay can't read or forge the blob; it can only withhold it or keep an old copy.
+- It asks only for cookie access to the listed domains, web requests (for Discord's and Slack's tokens) and storage, and syncs only the cookies each network's helper uses. Keys and tokens live in memory; with "Stay signed in", the keys are also on disk, sealed under a PIN asked at each browser start.
+- It signs in only to a hub that takes a sign-in bound to its own host, and refuses weaker password settings than the app's.
+- The relay can't read or forge the blob, and a device refuses a copy older than one it has seen.
 - It is loaded unpacked, outside any store, with no automatic updates, and the browser profile it lives in is its real security boundary.
 
 [^1]: The account's seed comes from its recovery words by BIP-39; the account key is secp256k1, the shared device identity P-256 by HKDF-SHA256; the password key is Argon2id. Part Two covers these keys. The extension's crypto is checked by tests against the same vectors, and was checked during development against the live relay, whose hub accepted the handshake.

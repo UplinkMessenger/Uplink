@@ -1,17 +1,17 @@
-<p>Until the libraries are published, each is added from the repository, <a href="https://github.com/UplinkMessenger/uplink-sdk">github.com/UplinkMessenger/uplink-sdk</a>. The command line is installed with Cargo.</p>
+<p>The Rust library is on <a href="https://crates.io/crates/uplink-core">crates.io</a>, the Dart one on <a href="https://pub.dev/packages/uplink_sdk">pub.dev</a>, and the Go module on <a href="https://pkg.go.dev/github.com/UplinkMessenger/uplink-sdk/go">pkg.go.dev</a>. The TypeScript library isn't on npm yet: build it from the repository, <a href="https://github.com/UplinkMessenger/uplink-sdk">github.com/UplinkMessenger/uplink-sdk</a>. The command line is installed with Cargo.</p>
 
 <h2 id="library">The library</h2>
 <sdk-code file="install"/>
 <table>
   <tr><th>Language</th><th>Needs</th><th>Then</th></tr>
-  <tr><td>TypeScript</td><td>Node 22 or later (for its WebSocket), or a browser, Deno or Bun</td><td><code>import { Keys, Space, Hub, SpaceChat } from '@satellite-im/uplink-sdk'</code>. On an older Node, pass a WebSocket in: <code>Hub.connect(url, keys, device, { WebSocket })</code> with the <code>ws</code> package's.</td></tr>
+  <tr><td>TypeScript</td><td>Node 22 or later (for its WebSocket), or a browser, Deno or Bun</td><td><code>import { Keys, Space, Hub, SpaceChat } from '@uplinkmessenger/uplink-sdk'</code>. On an older Node, pass a WebSocket in: <code>Hub.connect(url, keys, device, { WebSocket })</code> with the <code>ws</code> package's.</td></tr>
   <tr><td>Rust</td><td>A Tokio runtime</td><td><code>use uplink_core::{Keys, Space, Hub, SpaceChat};</code></td></tr>
   <tr><td>Go</td><td>Go 1.26</td><td><code>import uplink "github.com/UplinkMessenger/uplink-sdk/go"</code></td></tr>
   <tr><td>Dart</td><td>Dart 3.5, or Flutter</td><td><code>import 'package:uplink_sdk/uplink_sdk.dart';</code></td></tr>
 </table>
 
 <h2 id="cli">The command line</h2>
-<pre><code>cargo install --git https://github.com/UplinkMessenger/uplink-sdk uplink-cli</code></pre>
+<pre><code>cargo install uplink-cli</code></pre>
 <p>That puts <code>uplink</code> on your path. <a href="/docs/sdk/cli/">The command line</a> says what it does.</p>
 
 <h2 id="relay">A relay to try it against</h2>

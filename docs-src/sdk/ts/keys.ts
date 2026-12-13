@@ -1,4 +1,4 @@
-import { Keys } from '@satellite-im/uplink-sdk';
+import { Keys } from '@uplinkmessenger/uplink-sdk';
 
 // #region make
 const keys = Keys.generate();

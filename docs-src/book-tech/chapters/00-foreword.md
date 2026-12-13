@@ -49,5 +49,5 @@ Security writing tends to promise too much. This book tries not to. Where Uplink
 - Cards carry tips and key ideas; footnotes carry the detail.
 - Gaps and unfinished work are named as such.
 
-[^1]: Like this one. The app's documentation is at uplinkmessenger.com/docs, and every part of Uplink is open source under the MIT licence at github.com/UplinkMessenger.
-[^2]: Uplink 0.13.59, December 2026.
+[^1]: Like this one. The app's documentation is at uplinkmessenger.com/docs, and Uplink's source is open at github.com/UplinkMessenger. It is under the MIT licence, except most of the helpers that talk to other chat networks, which are built on AGPL projects and stay under that licence.
+[^2]: Uplink 0.13.65, December 2026.

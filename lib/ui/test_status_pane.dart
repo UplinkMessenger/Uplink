@@ -19,6 +19,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../dev/test_status.dart';
@@ -28,7 +29,7 @@ import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import 'common.dart';
-import 'settings.dart' show SettingsModel;
+import 'settings.dart' show SettingsModel, settingsWaiting;
 
 /// The section's colour, which the pages it opens keep (settings_panes.dart).
 const testStatusHue = 'green';
@@ -37,7 +38,7 @@ const testStatusHue = 'green';
 /// have been read.
 String testStatusSummary(SettingsModel m) {
   final status = (TestStatusStore.instance..load()).status;
-  if (status == null) return '';
+  if (status == null) return settingsWaiting;
   final suites = [?status.e2e, ?status.unit];
   if (suites.isEmpty) return 'Not run yet'.t;
   final failed = suites.fold(0, (n, s) => n + s.tally.failed), passed = suites.fold(0, (n, s) => n + s.tally.passed);
@@ -59,7 +60,7 @@ List<Widget> testStatusPane(BuildContext context, SettingsModel m) {
 
 Widget _lastRuns(TestStatusStore store) {
   final status = store.status;
-  if (status == null) return const SizedBox.shrink();
+  if (status == null) return PaneSection(title: 'Last runs', children: BonedRow.many(2, label: 16, hint: 30, said: 'Loading…'.t));
   return PaneSection(
     title: 'Last runs',
     footer: const Tr('The last run of each suite, by CI or as shipped with this build: a phone or a computer can\'t run them. Every mark on a bar is one test.'),

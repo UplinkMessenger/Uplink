@@ -61,10 +61,10 @@ Badges are separate: they are given by the Uplink team and never bought.
 
 ### Relays and uptime rewards, briefly
 
-Anyone can run a relay and link it with Uplink's network (Part Four covers hosting one). A relay that is up at least 90 percent of the day earns 20 Stardust a day, plus 1 for every 10 MB it carries, up to 200 a day. On top of that rule sit the defences added after the review of 8 December 2026[^1]:
+Anyone can run a relay and link it with Uplink's network (Part Four covers hosting one). A relay that is up at least 90 percent of the day earns 20 Stardust a day, plus 1 for every 10 MB it carries, up to 200 a day. On top of that rule sit the defences added on 8 December 2026[^1]:
 
 - **A fixed daily pool.** All relays' days close together and the pool is shared by weight, no relay getting more than its own weight. Twice as many fake relays make smaller shares, not more Stardust.
-- **A signed answer.** The relay proves it is the one claiming by signing a fresh challenge with its own federation key; a static file served from any web server no longer counts.
+- **A signed answer.** The relay proves it is the one claiming by signing a fresh challenge with its own federation key; a static file served from any web server does not count.
 - **Keepers are people.** Only someone whose username and phone are a month old may claim, and one person's relays count together: at most five, weighted 1, ½, ¼, ⅛ and 1/16.
 - **People carried, not bytes.** A day pays only if the relay carried packets for at least three established people, each counting for one relay a day and for at most 100 MB.
 - **One machine, one relay.** Relays on the same IPv4 /24 or IPv6 /48 count once, judged by the address the answer actually came from.
@@ -160,10 +160,15 @@ A relay's day waits its 30 days on the relay before any voucher is made, so taki
 
 1. The app asks the relay for the item, or to send an amount to a friend.
 2. The relay answers with the exact Spend or Transfer it wants signed.
-3. The app checks it before its key is used: the domain is the token's on the chain the app knows, it is from this device's own wallet, the amount is exactly what the person was shown, a send is for the send asked for, and it is not past its deadline. Anything else is refused and nothing is signed.
+3. The app checks it before its key is used: the domain is the token's on the chain the app knows, it is from this device's own wallet, the amount is exactly what the person was shown, a purchase names the very item asked for, a send goes to the friend's own wallet (below), and it is not past its deadline. Anything else is refused and nothing is signed.
 4. The app signs the digest with the built-in wallet and hands the signature back.
 5. The relay submits it from the payer key, which pays the gas. There is no fee sheet: what the person approved is what is spent.
 6. The item is theirs once the burn (or transfer) is three blocks deep, about a second.
+
+**Whose wallet is it?** A send goes to a wallet, so the sender's app needs to know that the wallet is the friend's. Each account says so itself. Once its built-in wallet is linked, the app signs a short statement with its identity key: the account, the chain, the wallet's address and the time. It tells each friend, sealed, and the newest statement stands.
+
+- **The friend has signed for a wallet.** A send that names any other wallet is refused, and nothing is signed.
+- **The friend's app hasn't yet.** The person is told, before they confirm, that Uplink has only the relay's word for where the Stardust goes.
 
 A send to someone with no wallet yet is a Spend whose purpose names the send. The relay keeps that amount for them, locked, until they link one.
 
@@ -179,7 +184,9 @@ On anything it did not make, the relay stops all Stardust activity at once and p
 
 ## Who pays the gas
 
-The relay's payer key pays for every mint, spend and send, so a person never needs MON to use Stardust. On Monad's testnet a claim used about 146,000 gas for a new holder, and the design measured spends at 54,000 to 72,000 gas and sends at 57,000 to 89,000[^2]. Because Monad bills the gas limit set rather than the gas used, those limits are set tightly. The payer is kept topped up from the testnet faucet.
+The relay's payer key pays for every mint, spend and send, so a person never needs MON to use Stardust. On Monad's testnet a claim used about 146,000 gas for a new holder, and the design measured spends at 54,000 to 72,000 gas and sends at 57,000 to 89,000[^2]. Because Monad bills the gas limit set rather than the gas used, the relay keeps its limits near those figures: 200,000 for a claim, 150,000 for a spend or a send. The payer is kept topped up from the testnet faucet.
+
+What it offers for each unit of gas is the middle of what the public servers say, and never more than a ceiling, 500 gwei unless the relay's settings say another. Above that nothing is sent until the price comes down. The payer sends one transaction at a time, so no two share a nonce, and if one is dropped before it reaches a block its nonce is used again two minutes on. Nothing is paid twice by that: a voucher, a spend and a send each work only once on the chain, whatever carries them.
 
 Paying for a paid circle is the exception: there the member's own wallet pays (the next chapter).
 
@@ -193,7 +200,7 @@ Stardust reached its present form in three steps over two days.
 | **8 December: v1** | Two layers. Earning and spending stayed in the relay's ledger; the chain came in only at the edges. *Withdraw* turned free Stardust into tokens through a voucher, and *deposit* burned tokens to credit the app. Stardust sat in three buckets: *bound* (gifts, welcome, invites, never withdrawable), *held* (earned, waiting 30 days) and *free* |
 | **9 December: v2** | The chain as the only ledger. Bound Stardust moves on chain too; earning mints, spending burns by signature, and the relay pays all gas |
 
-The first v1 contracts were deployed, reviewed adversarially the same day, and replaced twice before the day was out. The review found that the token's admin could grant itself the minting role and mint the whole cap at once; that permits let a signed message move tokens; that the UTC-day cap allowed two days' minting around midnight; and that the contract could not tell a cancelled voucher from a claimed one. A second replacement closed a path where taking the minter away and naming another skipped the seven-day wait[^3].
+The first v1 contracts were replaced twice before the day they were deployed was out[^3]. The rules this chapter describes come from those hours: one minter, with a wait before another can be named; no permits; a mint budget that refills rather than a calendar day; and a state for every voucher, open, claimed or cancelled.
 
 When v2 went live, v1's bridge was paused and every v1 balance (66,372 Stardust in all, most of it in two wallets) was moved across as the relay's own mints, once per holder.
 
@@ -209,7 +216,7 @@ It had passed its tests because the stand-in chain the relay's tests used had th
 
 | Weakness | Where it stands |
 |---|---|
-| **Not audited** | Reviewed in-house only. An outside audit is a condition of mainnet |
+| **Not audited from outside** | Reviewed in-house, by AI. An outside audit is a condition of mainnet |
 | **Hot keys on a relay** | On the testnet the signer and guardian keys are files on the relay. For mainnet the signer should live in a hardware security module or a small separate signing service; the relay's own arithmetic is fine for checking signatures but not constant-time for signing on a shared host |
 | **A stolen signer key** | Can mint at most what the budget holds, one day's cap, before the watcher sees a claim it never made and pauses everything |
 | **The relay reads the chain through public servers** | A server that lied could mislead the watcher; the v1 design required every server to agree before counting anything |
@@ -230,8 +237,9 @@ The VPN (Part Three covers it) uses Stardust in one way: extra data is bought wi
 - Stardust is Uplink's points, earned by joining, bounties, referrals and running a relay, and spent on cosmetics, VPN data and gifts.
 - Since 9 December 2026 the token on Monad's testnet is the only ledger: earnings are minted through the bridge, spends are burned and sends moved by the holder's EIP-712 signature.
 - The relay decides, signs vouchers and pays all gas from a payer key; it watches every event and pauses the contracts on any it did not make.
+- Each account signs for its own wallet, so Stardust sent to a friend goes to the wallet the friend named.
 - Two domains, ("Stardust", "2") for the token and ("Stardust Bridge", "2") for the bridge, pin every signature to one contract on one chain; signing under v1's domain by mistake taught that test fakes must check exactly as the contract does.
-- It is testnet-only, unaudited, worth nothing, and kept off the iPhone.
+- It is testnet-only, not audited from outside, worth nothing, and kept off the iPhone.
 
 [^1]: The pool is a relay setting; when none is set the relay uses 5,000 a day. The design suggested 20,000.
 [^2]: The spend and send figures come from Foundry's gas report, on Ethereum's schedule; the claim figure was measured on Monad's testnet for v1's bridge, which v2's matches.

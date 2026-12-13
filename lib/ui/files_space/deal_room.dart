@@ -10,6 +10,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../boned.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../files/deal_link.dart';
@@ -244,7 +245,7 @@ class _DealLinksScreenState extends State<DealLinksScreen> {
                   footer: const Tr('Links made on this device. Each one opens its files in a browser until it runs out or you turn it off.'),
                   children: [
                     if (_reading && links.isEmpty)
-                      SettingRowBox(child: const Tr('Looking up your links…'))
+                      ...BonedRow.many(3, icon: const AppIcon(Lucide.link, size: 18), label: 16, hint: 30, said: 'Looking up your links…'.t)
                     else if (_why != null)
                       SettingRowBox(child: Text(_why!))
                     else if (links.isEmpty)
@@ -357,7 +358,7 @@ class _DealLinkScreenState extends State<DealLinkScreen> {
                     if (_why != null)
                       SettingRowBox(child: Text(_why!))
                     else if (views == null)
-                      SettingRowBox(child: const Tr('Looking…'))
+                      ...BonedRow.many(2, icon: icon(Lucide.eye), label: 14, hint: 34, said: 'Looking…'.t)
                     else if (views.isEmpty)
                       SettingRowBox(child: const Tr('Nobody has opened it yet.'))
                     else

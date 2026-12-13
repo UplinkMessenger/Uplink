@@ -1,4 +1,4 @@
-import { Keys, Space } from '@satellite-im/uplink-sdk';
+import { Keys, Space } from '@uplinkmessenger/uplink-sdk';
 
 const owner = Keys.fromHex(process.env.UPLINK_KEY ?? '');
 const link = process.env.UPLINK_SPACE ?? '';

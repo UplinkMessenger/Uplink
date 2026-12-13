@@ -90,7 +90,7 @@ export const sections = [
       { slug: 'tldr', icon: 'layout-grid', title: 'TL;DR dashboard', summary: 'The last day of your circles, DMs and chats on one page, what you missed first.' },
       { slug: 'google-messages', icon: 'message-circle', title: 'Beside Google Messages', summary: 'Keep Google Messages for RCS and use Uplink for everything else.' },
       { slug: 'friends', icon: 'user-plus', title: 'Friends', summary: 'Add friends by username, and friends by number.' },
-      { slug: 'networks', icon: 'send', title: 'Telegram, Signal and more', summary: 'Your other chats in one inbox: linking Telegram, Signal, WhatsApp and Matrix.' },
+      { slug: 'networks', icon: 'send', title: 'Telegram, Signal and more', summary: 'Your other chats in one inbox: linking Telegram, Signal, WhatsApp, Discord and the rest, and which work on which device.' },
       { slug: 'encryption', icon: 'lock', title: 'Encrypted texts', summary: 'Seal texts with one person end to end, and check it is really them.' },
     ],
   },

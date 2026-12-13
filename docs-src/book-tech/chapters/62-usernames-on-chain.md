@@ -14,10 +14,10 @@ The contract is deployed on Monad's testnet at `0x012a2b1770c26b3134190013f3326D
      signed claim   │ (payer key = registrar)     │
             ┌───────┴──────┐                ┌─────┴─────────────────┐
             │ the holder's │                │ someone looking it up │
-            │ device       │                │ compares the two ─────┼──▶ Monad, direct,
-            └──────────────┘                └─────┬─────────────────┘    if they disagree
-                    │                             │ chain read
-                    ▼                             ▼
+            │ device       │                │ compares the two      │
+            └───────┬──────┘                └─────┬─────────────────┘
+                    │ own name, nonce             │ the record, read
+                    ▼ read straight               ▼ straight from Monad
             ┌────────────────── UplinkNames ─────────────────┐
             │ name hash → identity key, id, since            │
             │ checks every change with P-256 (P256VERIFY)    │
@@ -28,7 +28,7 @@ The contract is deployed on Monad's testnet at `0x012a2b1770c26b3134190013f3326D
 
 ## Before the chain
 
-The relay's directory keeps each username as a hash: SHA-256 of the words "ghost-name v1|" followed by the name. Against each hash it keeps the holder's hub id and P-256 identity key. Anyone connected can claim a free name, give it up, or ask who holds a name, at most 120 lookups an hour. When someone moves to new keys after a compromise, the name follows them[^1].
+The relay's directory keeps each username as a hash: SHA-256 of the words "ghost-name v1|" followed by the name. Against each hash it keeps the holder's hub id and P-256 identity key. Anyone connected can claim a free name, give it up, or ask who holds a name, at most 120 lookups an hour. A name is 3 to 20 letters, numbers, dots or underscores, and a few are reserved. Since December 2026 a claim is also read by Uplink's automod, the same one circles use: a name with a slur or hate in it, disguised or not, is refused, by the app before it asks and by the relay whatever app is asking. Names already held keep working. When someone moves to new keys after a compromise, the name follows them[^1].
 
 The weakness is simple. The relay alone said who `@matt` is. A relay that lied, or was broken into, could hand out its own key for `@matt`, and the person typing the name would seal their messages to it. Safety numbers catch that, but only for people who compare them.
 
@@ -89,7 +89,7 @@ If anyone could submit a claim, people could claim names on the chain straight a
 
 A release is different. It needs nothing but the holder's signature, so anyone may send it, and the relay cannot keep hold of a name its holder gave up.
 
-> **Why it's built this way.** Consider a stolen payer key. The thief can claim **free** names for keys they invent, which is squatting, and costs them only Uplink's gas. They cannot take, move or release anyone's name, because every one of those needs the holder's key. The guardian key can pause the contract while the payer key is replaced.
+> **Why it's built this way.** Consider a stolen payer key. The thief can claim **free** names for keys they invent, which is squatting, and costs them only Uplink's gas. They cannot take, move or release anyone's name, because every one of those needs the holder's key. The guardian key can pause the contract while the payer key is replaced. The relay can also be given a registrar key of its own, apart from the one that pays for Stardust. On the testnet the payer's key does both jobs; on Monad's main network the relay keeps names off the chain unless the registrar has its own.
 
 ### Moves and retired keys
 
@@ -111,21 +111,21 @@ On the testnet the owner is the same key that owns the Stardust contracts; on ma
 
 ## A name's way onto the chain
 
-Every username goes on the chain once it has been held for seven days. The delay keeps short-lived, throwaway names off a record where they would sit permanently. Putting a name on the chain is free to the person: the relay pays, within daily limits.
+Every username goes on the chain once it has been held for seven days. The delay keeps short-lived, throwaway names off a record where they would sit permanently. Putting a name on the chain is free to the person: the relay pays, within daily limits. One identity may have three changes sent a day, and everyone together 2,000. The count is kept on disk, so it carries on across a restart.
 
 1. **The relay says it is ready.** When the app asks which name it holds, the relay's answer includes the name's chain state: on the chain already, on its way, not old enough yet, or ready, with the identity's current nonce.
-2. **The app checks the contract.** It signs only for the contract and chain it already knows, whatever the relay names.
-3. **The app signs in the background.** No prompt is shown. The identity key signs the claim bytes, with a deadline an hour ahead, and the app sends the signature to the relay.
-4. **The relay checks and sends.** It checks the signature exactly as the contract will, tries the transaction as a read-only call first so it never sends one that would fail, then submits it from the payer key and watches for the receipt.
+2. **The app checks for itself.** It signs only for the contract and chain it already knows, and only for the hash of its own username, whatever the relay names. Then it asks Monad, straight, which name its key holds and what its next nonce is. If the key already holds another name there, or Monad can't be read, nothing is signed.
+3. **The app signs in the background.** No prompt is shown. The identity key signs the claim bytes, with Monad's nonce and a deadline an hour ahead, and the app sends the signature to the relay.
+4. **The relay checks and sends.** It checks the signature exactly as the contract will, tries the transaction as a read-only call first so it never sends one that would fail, then submits it from the payer key and watches for the receipt. Only one change for an identity is on its way at a time.
 5. **The app watches.** While the name is on its way, the app asks again every 30 seconds, up to 20 times, because the relay's word that it is done goes only to the identity's newest connection, which may be another of the person's devices.
 
 Settings shows the result as one of four states: waiting (not a week old), being put on Monad, on Monad, or failed (with a way to try again).
 
-> **Note.** Once a name is on the chain, the relay will not let it go, whether by a release or by the person claiming another name, without the holder's signed release. Otherwise the relay would hand out a name the chain still gives to someone else.
+> **Note.** Once a name is on the chain, the relay will not let it go, whether by a release or by the person claiming another name, without the holder's signed release. The app signs one only when its own username is being given up or changed, so saving the name it already has signs nothing. Otherwise the relay would hand out a name the chain still gives to someone else.
 
 ## Looking someone up
 
-When someone adds a friend by username, the app asks the relay as before, then reads the chain's record for the same name hash and compares.
+When someone adds a friend by username, the app asks the relay as before, then reads the chain's record for the same name hash straight from Monad and compares.
 
 ```
   relay says: @maya → id A, key K
@@ -147,7 +147,7 @@ The verdicts, and what each does:
 | **Differs** | The chain names another key and there is no valid move | Uses the chain's key and warns that the relay and Monad disagree |
 | **Unknown** | The chain could not be read within 6 seconds | Goes on with the relay's word |
 
-The direct read is the important step. A relay that forged its directory could also forge the chain's answer on its way through, so the app never asks the relay about a name's record: it asks Monad's own public server from the device. That read shows Monad's server the device's address and the name's hash.
+The direct read is the important step. A relay that forged its directory could also forge the chain's answer on its way through, so the app never asks the relay about a name's record: it asks Monad's own public server from the device. That read shows Monad's server the device's address and the name's hash; through Tor or the VPN it sees theirs instead.
 
 If the chain's holder is an identity the app knows has moved to new keys, the chain is not taken at its word, since that identity is no one now. Verdicts are remembered for ten minutes.
 
@@ -157,7 +157,7 @@ If the chain's holder is an identity the app knows has moved to new keys, the ch
 
 A person's profile card shows a **Verified on Monad** pill under their username when the chain says the name is held by that very identity. Pressing it opens the transaction that claimed the name on the block explorer. Settings shows the same for the person's own name, with Monad's logo.
 
-Finding that transaction is harder than it sounds. The usual way would be to search the contract's event logs for the name, but the relay's chain pass offers no log search, and Monad's public servers return logs for at most 100 blocks a request. With blocks arriving more than twice a second, 100 blocks is under a minute of history.
+Finding that transaction is harder than it sounds. The usual way would be to search the contract's event logs for the name, but Monad's public servers return logs for at most 100 blocks a request. With blocks arriving more than twice a second, 100 blocks is under a minute of history.
 
 So the app finds the claim from the record alone. The record's "since" is the claim block's timestamp. The app finds the first block with that timestamp, then reads that second's blocks in full.
 
@@ -177,9 +177,9 @@ So the app finds the claim from the record alone. The record's "since" is the cl
 3. **Read that second.** From the first block at the target time, read up to 16 blocks with their transactions, stopping when the timestamp changes. Look for a transaction to the contract whose input carries this name hash.
 4. **Check the receipt.** The transaction counts only if its receipt succeeded and holds the contract's claim event for this name and this id.
 
-The search reads at most 48 blocks and gives up after 40 seconds. For one real name it took about eleven reads[^4].
+Finding that first block takes at most 48 reads, and the whole search gives up after 40 seconds. For one real name it took about eleven reads[^4].
 
-The record is read afresh each time a profile is shown, while a found transaction is remembered against the record's holder and time. A name that moves is therefore shown for its new holder only. A name that came by a move has a "since" that is the statement's time, not a block's; its pill opens the contract's page instead, where every name's events are listed.
+The record is read afresh, straight from Monad, each time a profile is shown, while a found transaction is remembered against the record's holder and time. A name that moves is therefore shown for its new holder only. A name that came by a move has a "since" that is the statement's time, not a block's; its pill opens the contract's page instead, where every name's events are listed.
 
 > **Tip.** The pill asks nothing of a wallet or of Stardust, so it is the one part of this layer that also appears on an iPhone.
 
@@ -208,7 +208,9 @@ Because the relay's payer key submits every transaction, no person's wallet is e
 - UplinkNames maps a username's hash to the holder's P-256 identity key, on Monad's testnet at `0x012a2b1770c26b3134190013f3326D9935745407`.
 - Every change is signed by the holder's own identity key and checked by Monad's native P-256 precompile; the relay only sends and pays.
 - A name goes on the chain after seven days, signed in the background, for free.
-- Lookups compare the relay's answer with the chain; on a disagreement the app asks Monad directly, and the chain wins.
+- Before a claim, the app asks Monad itself what its key holds, and signs only for its own username.
+- Lookups compare the relay's answer with the record read straight from Monad; on a disagreement the chain wins.
+- Names with slurs or hate in them are refused when claimed.
 - The "Verified on Monad" pill finds its claim transaction from the record's timestamp alone, by galloping and interpolating to the right block.
 
 [^1]: Moving to new keys is Part Two's subject. On the relay, a contested move freezes the name until one claimant releases it.

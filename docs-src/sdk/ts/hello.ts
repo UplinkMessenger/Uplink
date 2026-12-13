@@ -1,4 +1,4 @@
-import { Hub, Keys, Space, SpaceChat } from '@satellite-im/uplink-sdk';
+import { Hub, Keys, Space, SpaceChat } from '@uplinkmessenger/uplink-sdk';
 
 const keys = Keys.generate(); // your platform's key: keep keys.scalarHex somewhere safe
 const space = Space.create('Lobby', keys); // a space that key owns

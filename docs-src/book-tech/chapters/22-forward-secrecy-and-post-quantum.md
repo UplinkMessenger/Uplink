@@ -52,9 +52,9 @@ At one prekey every 6 hours kept for 38 days, a device holds at most about 153 p
 
 ### How a prekey is offered
 
-No server hands out prekeys. Each device puts its newest one inside every envelope it seals: its device name, the prekey's id, the public key and the time it was made. Because the offer arrives inside an envelope only that friend could have sealed, it needs no signature and no directory. A relay that knows nothing of forward secrecy carries it unchanged.
+No server hands out prekeys. Each device puts its newest one inside every envelope it seals: its device name, the prekey's id, the public key, the time it was made, and which packet forms its build reads. Because the offer arrives inside an envelope only that friend could have sealed, it needs no signature and no directory. A relay that knows nothing of forward secrecy carries it unchanged.
 
-A new prekey is written to the secret store before it is used or offered. If the write fails, nothing changes.
+A new prekey is written to the secret store before it is used or offered. If the write fails, nothing changes. A friend's prekey is checked as it is taken in: one that is not a point on the curve is refused, and the one held before stays.
 
 > **Why it's built this way.** A server that hands out keys is a server that can hand out the wrong ones. Carrying prekeys inside messages the friend already authenticates means the relay never has a say in which key you seal to.
 
@@ -100,7 +100,7 @@ Some devices can't take part, and the rules make sure they are reached without w
 | A device on a build from before forward secrecy, beside newer devices | from 20 December 2026 (UTC), nothing new; until then a pair-sealed copy |
 | Data texts over SMS | always the pair seal, with nothing added, so a ring fits one text |
 
-Pair-sealed packets are always accepted on receipt, so one old device or a stale prekey never loses messages.
+Pair-sealed packets are always accepted on receipt while they are no more than 31 days old, a day longer than a relay holds one, so one old device or a stale prekey never loses messages.
 
 > **Careful.** While an account has a device that receives pair-sealed copies, anyone who later takes either side's long-term keys can read those copies. The cut-off on 20 December 2026 exists to end that: a device that old must update to read anything new.
 
@@ -128,15 +128,27 @@ Every key Uplink agrees comes from P-256. A large enough quantum computer runnin
 Post-quantum adds one thing to each device's entry in the forward-secret seal.
 
 - **Each prekey has an ML-KEM-768 key pair beside it**, made with it from a 64-byte seed kept beside the prekey's private half, and deleted with it.
-- **Sealing**: for each device, ML-KEM encapsulation to that device's key gives a 1,088-byte ciphertext and a 32-byte secret. The wrapping key is HKDF-SHA256 over the ECDH secret and the ML-KEM secret joined together, salted with the pair key, with the ciphertext's SHA-256 in the label.
+- **Sealing**: for each device, ML-KEM encapsulation to that device's key gives a 1,088-byte ciphertext and a 32-byte secret. The wrapping key is HKDF-SHA256 over the ECDH secret and the ML-KEM secret joined together, salted with the pair key, with the ciphertext's SHA-256 in the label. In scheme 2 the label also holds the SHA-256 of each of the two public keys the entry was made for.
 - **Opening**: decapsulation, then the same unwrapping. A changed ciphertext gives a wrong secret, never an error that could be told apart ("implicit rejection").
 - **A fresh encapsulation for every packet.** Nothing is reused, so the hundredth packet is as strong as the first, and nothing extra is kept on the sender's device.
 
 ```
-  [1: zero][1: scheme = 1, ML-KEM-768 with P-256][1: n][33: one-off public key]
+  [1: zero][1: scheme, 1 or 2][1: n][33: one-off public key]
   n x [16: device][4: prekey id][1,088: ML-KEM ciphertext][60: content key sealed]
   [the envelope sealed under the content key]
+
+  wrapping key = HKDF-SHA256(
+    salt: pair key
+    ikm:  ECDH(one-off, prekey) | ML-KEM secret
+    info: label | from | to | device | prekey id | one-off public key
+          | SHA-256(ciphertext)
+          | SHA-256(prekey's public key)     (scheme 2 only)
+          | SHA-256(ML-KEM public key)       (scheme 2 only) )
+
+  label: "ghost fs pq1 wrap" in scheme 1, "ghost fs pq2 wrap" in scheme 2
 ```
+
+Both schemes are ML-KEM-768 with P-256, and both have the same layout. Scheme 1 names the prekey by its four-byte id; scheme 2 ties each entry to the two public keys themselves. Scheme 2 goes to a friend whose devices have all said they read it, the same word that turns on the direction keys of the last chapter. Other friends, and your own devices' copies, get scheme 1.
 
 The packet starts with a zero, which no forward-secret packet from before can (it starts with a device count of at least one). An older build reads it as "no devices", drops it, and is never sent one anyway: its devices offer no ML-KEM key.
 
@@ -160,7 +172,7 @@ The app carries two implementations of ML-KEM-768, held byte for byte to each ot
 | Android, Mac, Windows, Linux | Cryspen's **libcrux**, in the app's Rust core; formally verified, constant-time | about 10 microseconds |
 | iPhone, browser, older cores | the app's own pure-Dart implementation | about 0.6 to 3 milliseconds |
 
-The Rust side wipes every secret it holds before letting go of it. The Dart side avoids branching on secrets where it can, but makes no constant-time promise; a local attacker timing it closely is outside the design.[^3]
+The Rust side wipes every secret it holds before letting go of it. The Dart side avoids branching on secrets where it can and reduces its numbers without a division, whose time can follow what is divided, but makes no constant-time promise; a local attacker timing it closely is outside the design.[^3]
 
 ### What it costs
 
@@ -186,7 +198,7 @@ All of it runs on the background worker, so nothing feels slower.
 - Each device makes a random prekey every 6 hours and deletes it at 38 days; recovery words can't recreate it.
 - Each packet gets a one-off key and a content key wrapped once per recipient device, with the pair key as salt to prove the sender.
 - Devices that can't open a packet ask for a resend and pass it to a sibling; old builds lose access after 20 December 2026 rather than weaken everyone.
-- Post-quantum adds an ML-KEM-768 secret beside every ECDH secret, on by default, at about 1.1 KB per device per message.
+- Post-quantum adds an ML-KEM-768 secret beside every ECDH secret, on by default, at about 1.1 KB per device per message; between up-to-date friends each entry is bound to both public keys it was made for.
 - Neither protects history stored on a device, metadata, or call media.
 
 [^1]: The full design, with its review findings, is in the repository's forward secrecy design note.

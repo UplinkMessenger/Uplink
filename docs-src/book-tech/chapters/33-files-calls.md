@@ -60,6 +60,7 @@ The upload queue is kept on disk, so a file half sent when the app closes contin
 2. Each lot is opened on its own core as it arrives, while others are still coming, and written in order.
 3. A cut connection is tried again twice per lot.
 4. The finished file is checked against the SHA-256 in its description.
+5. It is marked as having come from the internet (the quarantine mark on a Mac, the zone mark on Windows), so the system treats it as any download. A program, a script or anything else that would run when opened is shown in its folder, never opened from the app.
 
 The progress bar follows bytes as they arrive, not lots as they are written. A file already on this device (one it uploaded) is kept as if it had come down, so it opens at once.[^1]
 
@@ -71,7 +72,7 @@ The progress bar follows bytes as they arrive, not lots as they are written. A f
 | One Files space | 50 GB | 5 GB |
 | One request | 8 MB | 8 MB |
 
-A relay's keeper can change these. A member who hosts a relay for a circle adds room to its Files spaces.
+Uplink's relays keep Files in one place, the main server, so a space is the same from whichever of them a device is on. A relay's keeper can change these limits. A member who hosts a relay for a circle adds room to its Files spaces.
 
 ### My files and folder sync
 

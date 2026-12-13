@@ -22,8 +22,8 @@ async fn main() -> Result<(), uplink_core::Error> {
         while let Ok(e) = events.recv().await {
             match e {
                 ChatEvent::Message(m) => println!("{}: {}", m.name, m.text),
-                ChatEvent::Edited { id, text } => println!("{id} now says {text}"),
-                ChatEvent::Deleted { id } => println!("{id} was taken away"),
+                ChatEvent::Edited { id, text, .. } => println!("{id} now says {text}"),
+                ChatEvent::Deleted { id, .. } => println!("{id} was taken away"),
                 ChatEvent::Hello(p) => println!("{} is here", p.name),
                 ChatEvent::Left { id } => println!("{id} left"),
                 ChatEvent::Removed { banned } => println!("{}", if banned { "banned" } else { "removed" }),

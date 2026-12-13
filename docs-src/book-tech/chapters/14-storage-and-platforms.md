@@ -56,6 +56,7 @@ Everything that would open a message lives in the platform's secret store:
 | Circles' and spaces' keys | They open those groups' messages |
 | The Direct network's node key | It is how a device proves itself on the Direct network |
 | The per-device id | It must be one device's alone |
+| Network helpers' session keys, on a computer | Each opens one network's saved sign-in (Part Seven) |
 
 Which secret store depends on the platform:
 
@@ -74,7 +75,7 @@ Which secret store depends on the platform:
 
 Where conversations live is the clearest difference between platforms.
 
-- **On Android, texts live only in Android's own SMS and MMS database.** Uplink keeps no copy of them. That is why switching texting apps loses nothing, and why a paired computer has to ask the phone for every text.
+- **On Android, texts live only in Android's own SMS and MMS database.** Uplink keeps no copy of them. That is why switching texting apps loses nothing, and why a computer with a phone linked has to ask it for every text.
 - **Friends' chats by username, on every platform, and everything on an iPhone, a lone computer or a browser,** live in the app's own state: one JSON document holding the conversations, the choices, friends and the circles' and spaces' keys. On an iPhone or a computer it is a file in the app's folder, written beside itself and moved into place so it is never half written; in a browser it is a record in the page's database.
 
 If that state is there but can't be read, the app refuses to start rather than write over it, and keeps the unreadable copy aside.
@@ -97,7 +98,9 @@ What goes there:
 - **The relay ledger**: what went to each friend and came from them, without a word of any message, for comparing over Direct links to see whether the relay dropped anything (Part Three).
 - **Which route each conversation is on**, for a week.
 
-A paired computer's cache of what it read from the phone lives in its own folder, every file sealed with AES-256-GCM under a key made from the pairing key, which is in the Keychain. Unpairing deletes it.
+A paired computer's cache of what it read from the phone lives in its own folder, every file sealed with AES-256-GCM under a key made from the pairing key, which is in the secret store. Unpairing deletes it.
+
+A computer also keeps the **network helpers** it has fetched, in a folder of their own beside the app's other things. They are programs, not secrets, and the app checks each against the fingerprint built into it, once each run, before starting it. Switching a network off deletes its helper.
 
 ## The browser: a special case
 
@@ -118,7 +121,7 @@ So a browser keeps less. It never keeps the recovery words or the password's key
 
 | Never leaves | Except |
 |---|---|
-| The identity's private key | Inside the sealed backup on the relay; across a paired computer's sealed link when it takes on the phone's identity |
+| The identity's private key | Inside the sealed backup on the relay. Computers paired before 0.13.62 were handed it once, across the pairing's sealed link |
 | The recovery words | Inside the sealed backup; to a new device by scan-to-sign-in, sealed, behind the phone's lock |
 | The password | Never: it is stretched on the device and only a proof is sent |
 | Forward-secrecy keys | Never, not even in the backup |
@@ -127,6 +130,8 @@ So a browser keeps less. It never keeps the recovery words or the password's key
 | Texts on Android | Only to a paired computer, sealed, on request |
 
 > **Architecture.** The backup on the relay holds the identity, the words, the profile, friends and circles, sealed twice, and is brought up to date at most once a day as the app starts. It deliberately does not hold forward-secrecy keys: a new device restored from it makes its own, which is what forward secrecy requires.
+
+Beside the backup, the relay keeps one more sealed slot for the account: the sign-ins synced from a browser or a device, the list of plugins switched on, and the profile's words. Every write raises a counter sealed inside it, and a device takes nothing from a copy whose counter is lower than the highest it has seen. Part Seven covers what goes in it.
 
 What the relay itself holds, and can see, is Part Four's subject and Part Two's threat model. In short: sealed things it can't open, and usernames and linked handles as one-way hashes.[^3]
 
@@ -175,13 +180,13 @@ iOS stops an app's connections soon after it leaves the screen, so an iPhone is 
 
 ### Computers
 
-A Mac, Windows or Linux computer starts in one of three modes, decided before the first screen:
+A Mac, Windows or Linux computer stands on its own. It starts in one of three modes, decided before the first screen:
 
-1. **Of its own**: no phone paired. It is exactly an iPhone's answerer, with friends, circles, calls, files and the outside networks.
-2. **Paired, following the phone**: texts, friends and settings are all asked of the phone.
-3. **Paired, with the phone's identity**: texts from the phone, everything else its own (the previous chapter).
+1. **Of its own**: no phone linked. It is exactly an iPhone's answerer, with friends, circles, calls, files and the outside networks.
+2. **Of its own, with a phone's texts**: the same computer, with the linked phone's texts laid beside its own conversations.
+3. **Paired before 0.13.62, with the phone's identity**: texts from the phone, everything else its own under that identity (the previous chapter).
 
-Computers are where the helpers live: the Go bridges run as child processes, the Direct node stays up whenever the route is on, and the local network route runs whenever it is switched on. Some platform details differ: Signal and WhatsApp are on the Mac; live captions on Windows depend on its speech recognition for the language; Linux records voice messages through whichever recorder the desktop has, and has no title bar of Uplink's own. All three update themselves, checking every hour.
+Computers are where the helpers live: the Go bridges run as child processes, each fetched when its network is first switched on, the Direct node stays up whenever the route is on, and the local network route runs whenever it is switched on. Some platform details differ: Signal, WhatsApp, Matrix and Telegram are on a Mac with Apple silicon; live captions on Windows depend on its speech recognition for the language; Linux records voice messages through whichever recorder the desktop has, and has no title bar of Uplink's own. All three update themselves, checking every hour.
 
 ### The browser
 

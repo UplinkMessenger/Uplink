@@ -39,7 +39,7 @@ Three kinds of party take part:
 | On the chain | Never on the chain |
 |---|---|
 | A username's hash and the identity key that holds it | The username's letters |
-| Stardust balances, mints, spends and sends between wallets | Who a wallet belongs to in Uplink (the link is kept by the relay) |
+| Stardust balances, mints, spends and sends between wallets | Who a wallet belongs to in Uplink (the relay keeps the link, and your app tells your friends, sealed) |
 | A paid circle's terms, under a random tag | Which circle a tag is, or what is said in it |
 | That a member hash has paid, and until when | The member's Uplink id (only a hash of it with the tag) |
 | | Messages, files, calls, contacts, phone numbers, IP addresses |
@@ -76,7 +76,7 @@ The deciding points:
 - **P-256 built in.** Monad checks P-256 signatures natively (the P256VERIFY precompile, EIP-7951 / RIP-7212), at about 7,000 gas a check. Uplink identities already sign with P-256, so the username contract can check a person's own identity key with no new key and no wallet.
 - **A hedge.** The contracts are plain ERC-20 and EIP-712. They deploy unchanged on Base should Monad falter.
 
-> **Careful.** Monad charges for the **gas limit** a transaction sets, not the gas it ends up using. Every transaction the app or the relay makes therefore sets its limit close to what it needs: exactly 21,000 for sending MON to an address with no code, and a tenth above the estimate for a contract call.
+> **Careful.** Monad charges for the **gas limit** a transaction sets, not the gas it ends up using. So the app sets each limit close to what the transaction needs: exactly 21,000 for sending MON to an address with no code, and a tenth above the estimate for a contract call. The relay gives each kind of transaction a fixed limit of its own.
 
 ### Fees are paid for people
 
@@ -90,7 +90,7 @@ For most actions the person never needs MON, Monad's coin, to pay gas:
 | Buying into a paid circle, or putting Stardust aside for posts | The member's own wallet |
 | Sending MON or tokens from the built-in wallet | The person's own wallet |
 
-The relay pays from one key, kept apart from every other key it holds. On the testnet that MON comes from a faucet and costs nothing.
+The relay pays from one key, kept apart from every other key it holds. It asks several public servers for the price of gas and offers on the middle answer, never above a ceiling: 500 gwei a unit, unless the relay's settings say another. Where the chain's own price is over the ceiling nothing is sent, and it tries again later. On the testnet that MON comes from a faucet and costs nothing.
 
 ## Reading the chain without trusting the answer
 
@@ -110,13 +110,13 @@ The pass is deliberately narrow[^2]:
 - It forwards only to a fixed list of public chain servers, over HTTPS.
 - It forwards only the methods the app uses: reading a block, a balance, a contract's code, a transaction, a receipt, a call trace, a read-only contract call; and, for the built-in wallet, a nonce, fee and gas estimate, and a transaction already signed on the device.
 - It refuses anything that would sign on someone's behalf, and it does not offer log searches.
-- A request is at most 64 KB and an answer at most 512 KB, with at most 120 requests a minute and 32 at once.
+- A request is at most 64 KB and an answer at most 512 KB, with at most 120 requests a minute from one address, and 32 at once for everyone, 8 of them from one place.
 
 ### What an answer is worth
 
 The app runs no node of its own and checks no proofs. It believes the answer it is given. That has a consequence the design says plainly: a relay that forged a username's record could forge the chain's answer about it too, were both to come through the same relay.
 
-So the place where it matters most has a path of its own. A username's record is always read **straight from Monad's own public server**, from the device itself[^3]. Until December 2026 that happened only when the relay and the chain disagreed, which a relay lying in both places would never let show. The cost is that Monad's server sees the device's address and the name's hash.
+So the place where it matters most has a path of its own. A username's record is always read **straight from Monad's own public server**, from the device itself[^3]. So is what the app needs to know before it claims its own username there: which name its key holds on the chain, and its next nonce. The cost is that Monad's server sees the device's address and the name's hash.
 
 > **Tip.** Anything the app shows as confirmed on the chain also offers its page on the block explorer (Monadscan). A reader who doubts the app, or the relay it read through, can look again from any browser.
 
@@ -161,11 +161,11 @@ The wallet signs four kinds of thing, and nothing else:
 
 Every signature is deterministic (RFC 6979), uses the low form of *s*, and carries a recovery byte of 27 or 28, the same shape a wallet app returns.
 
-> **Careful.** The wallet never signs a digest handed to it from outside. Every typed message it signs is one the app rebuilt and checked first: from this device's own wallet, for the contract and chain the app already knows, for exactly the amount the person was shown, and not past its deadline. A relay that asked for something else gets a refusal and nothing is signed.
+> **Careful.** The wallet never signs a digest handed to it from outside. Every typed message it signs is one the app rebuilt and checked first: from this device's own wallet, for the contract and chain the app already knows, for the very thing the person asked for and exactly the amount they were shown, and not past its deadline. A relay that asked for something else gets a refusal and nothing is signed.
 
 ### Sending from it
 
-A transfer from the built-in wallet is worked out on the device: the next nonce, the base fee and tip, the gas, and whether the wallet holds enough MON for the amount and the highest fee it could cost. The maximum fee is set at twice the base fee plus the tip. An approval sheet then says to whom, how much, and the fee. Only once the person approves it is the transaction signed and handed to the relay's chain pass to send.
+The built-in wallet can send to any address. A transfer is worked out on the device: the next nonce, the base fee and tip, the gas, and whether the wallet holds enough MON for the amount and the highest fee it could cost. The maximum fee is set at twice the base fee plus the tip. An approval sheet then says to whom, how much, and the fee. Only once the person approves it is the transaction signed and handed to the relay's chain pass to send.
 
 ### Monad only
 
@@ -173,7 +173,7 @@ The built-in wallet holds MON and Stardust on Monad and nothing else. Today that
 
 There is also a separate **Wallet plugin** that connects a wallet the person already has, such as MetaMask, Rainbow or Trust Wallet, over WalletConnect, and sends MON or USDC on Monad's main network (chain 143) to a friend from a chat. Uplink holds no keys for it: each transfer is approved in the person's own wallet app. A payment card in the chat says coins were sent only once the chain shows that exact transfer three blocks deep[^4]. The plugin once also sent on Ethereum, Base and Solana; those were taken out on 10 December 2026 so that the app speaks of one network only.
 
-> **Not yet.** The Wallet plugin is unreleased, and has been tested only against stand-ins written from the WalletConnect specification, not against WalletConnect's real relay and a real wallet.
+> **Not yet.** The Wallet plugin is off until it is added in the Marketplace. Its WalletConnect side has been tested only against stand-ins written from the WalletConnect specification, not against WalletConnect's real relay and a real wallet.
 
 ## Where things stand
 
@@ -185,8 +185,8 @@ Every contract in this part is on Monad's testnet. The MON there comes from a fa
 
 - The contracts are written in Solidity 0.8.24 on OpenZeppelin 5.1 and tested with Foundry.
 - The app, the relay and the contracts' own tests are held to **shared test vectors**: the same inputs must produce the same hashes and the same signatures in all three, so a disagreement between them fails a test rather than a transaction.
-- Each contract was reviewed adversarially in-house before it was deployed, and redeployed where the review found something. None has had an outside audit.
-- The contracts are verified on Sourcify, the open contract-verification service, so anyone can check that the code at an address is the code in the public repository. The deployment record notes an exact match for the username contract, both paid-circle contracts and the first Stardust token and bridge[^6].
+- The contracts have been reviewed in-house, by AI. None has had an outside audit.
+- The contracts are verified on Sourcify, the open contract-verification service, so anyone can check which source the code at an address was built from. The deployment record notes an exact match for the username contract, both paid-circle contracts and the first Stardust token and bridge[^6].
 
 ### The iPhone
 
@@ -199,11 +199,11 @@ The iPhone app keeps Stardust as app points. Spending and sending Stardust, movi
 - Monad was chosen for cost per holder, sub-second finality, EVM compatibility and native P-256 checks.
 - The app reads the chain through the relay to hide its address, except for usernames, which it reads straight from Monad so a relay can't vouch for its own answer.
 - Every account has a built-in wallet derived from its recovery words at m/44'/60'/0'/0/1, which signs only what the app has checked.
-- It is all testnet, unaudited, and kept off the iPhone for now.
+- It is all testnet, not audited from outside, and kept off the iPhone for now.
 
 [^1]: Prices as of 7–8 December 2026, from the Stardust token design note: MON about $0.0104, SOL about $60, ETH about $1,450. Solana's figure is a token account's rent after the first steps of SIMD-0437.
 [^2]: The pass lives in the relay, which is public at github.com/UplinkMessenger. A relay operator can turn it off or replace the list of servers it forwards to.
-[^3]: This is Matt's choice of 10 December 2026: where the relay and the chain disagree about a username, the chain wins.
+[^3]: Where the relay and the chain disagree about a username, the chain wins. The next chapter covers how the two are compared.
 [^4]: Where a payment was made through a smart account (MetaMask sends this way on Monad), the coins move inside a call rather than in the transaction itself, so the app asks the chain's call tracer to find them.
 [^5]: The rollout is in the design note on Stardust as a token, which proposes a mainnet daily cap of 100,000 Stardust to start.
-[^6]: The contracts' licence changed to MIT on 10 December 2026, after they were deployed. Building them from today's source gives a partial match on Sourcify (the same code, with a different metadata hash at the end); Sourcify keeps the exact sources they were deployed from.
+[^6]: Read the source Sourcify shows beside an address rather than the repository's newest files: Sourcify keeps the exact sources a contract was deployed from, while the repository goes on changing.

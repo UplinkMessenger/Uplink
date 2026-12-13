@@ -1,5 +1,5 @@
 <p><code>uplink</code> makes a space for your platform and runs its chat from a terminal, a script or a server, with no code of your own. It is built on the Rust library and speaks to the same relays as the app.</p>
-<pre><code>cargo install --git https://github.com/UplinkMessenger/uplink-sdk uplink-cli</code></pre>
+<pre><code>cargo install uplink-cli</code></pre>
 
 <h2 id="start">Make a space</h2>
 <pre><code>$ uplink new "Acme Lobby"
@@ -33,10 +33,14 @@ UPLINK_SPACE=https://satellite.im/join/#…</code></pre>
 <h2 id="options">Options and the environment</h2>
 <table>
   <tr><th>Option</th><th>Or</th><th>What</th></tr>
-  <tr><td><code>--key &lt;hex&gt;</code></td><td><code>UPLINK_KEY</code></td><td>Your key: 64 hex digits.</td></tr>
+  <tr><td><code>--key-file &lt;path&gt;</code></td><td></td><td>Your key, in a file of its own: 64 hex digits, or a line <code>UPLINK_KEY=&lt;hex&gt;</code>. Otherwise <code>UPLINK_KEY</code>.</td></tr>
+  <tr><td><code>--key &lt;hex&gt;</code></td><td><code>UPLINK_KEY</code></td><td>Your key: 64 hex digits. Given as an option it stays in the shell's history and the list of running programs, so use a file or the environment.</td></tr>
+  <tr><td><code>--state &lt;dir&gt;</code></td><td><code>UPLINK_STATE</code></td><td>Where the space's roster is kept between runs. Otherwise beside the key file, or <code>~/.local/state/uplink</code>.</td></tr>
   <tr><td><code>--space &lt;link&gt;</code></td><td><code>UPLINK_SPACE</code></td><td>The space's link.</td></tr>
   <tr><td><code>--hub &lt;url&gt;</code></td><td><code>UPLINK_HUB</code></td><td>The relay's hub. Otherwise the relay the link names, or <code>wss://satellite.im/hub</code>.</td></tr>
   <tr><td><code>--name &lt;name&gt;</code></td><td><code>UPLINK_NAME</code></td><td>The name you write under. Otherwise the space's name.</td></tr>
+  <tr><td><code>--allow-v1</code></td><td><code>UPLINK_ALLOW_V1=1</code></td><td>Signs in to a hub that offers only the older sign-in, which names no hub: that hub could answer as you elsewhere.</td></tr>
+  <tr><td><code>--allow-insecure</code></td><td></td><td>Takes a <code>ws://</code> hub that isn't on this machine.</td></tr>
 </table>
 
 <h2 id="tail">Reading the chat from a script</h2>
