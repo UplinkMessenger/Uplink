@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -17,15 +18,16 @@ import 'common.dart';
 /// [thumb] shows at once while [file] comes ([coming]), so the picture is there the moment it is pressed. [more] is a
 /// button at the top for what else can be done with it (Save, Share, its details), done once the overlay has gone. Beside it, Copy and Save (Download
 /// on a computer) for the picture itself, wherever it was opened from (GMFB-92, Matt: "clicking should open fullscreen
-/// and give us options to copy, download, etc"); [name] is what it is saved as.
-Future<void> showPictureOverlay(BuildContext context, {Uint8List? bytes, String? path, Future<String?>? coming, Uint8List? thumb, String? title, String? name, VoidCallback? more}) {
+/// and give us options to copy, download, etc"); [name] is what it is saved as. One smaller than [least] is drawn that
+/// large, the window allowing: a profile picture, kept at a face's size (GMFB-170).
+Future<void> showPictureOverlay(BuildContext context, {Uint8List? bytes, String? path, Future<String?>? coming, Uint8List? thumb, String? title, String? name, VoidCallback? more, double least = 0}) {
   return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
     opaque: false,
     barrierDismissible: true,
     barrierColor: const Color(0xF2000000),
     transitionDuration: const Duration(milliseconds: 180),
     reverseTransitionDuration: const Duration(milliseconds: 140),
-    pageBuilder: (context, _, _) => PictureOverlay(bytes: bytes, path: path, coming: coming, thumb: thumb, title: title, name: name, more: more),
+    pageBuilder: (context, _, _) => PictureOverlay(bytes: bytes, path: path, coming: coming, thumb: thumb, title: title, name: name, more: more, least: least),
     // Grown a little into place over the darkening, as the texts' viewer always did.
     transitionsBuilder: (context, a, _, child) => FadeTransition(
       opacity: a,
@@ -36,7 +38,7 @@ Future<void> showPictureOverlay(BuildContext context, {Uint8List? bytes, String?
 
 /// The overlay's page ([showPictureOverlay] raises it): the picture from [bytes], or the file at [path] once there.
 class PictureOverlay extends StatefulWidget implements UsagePage {
-  const PictureOverlay({super.key, this.bytes, this.path, this.coming, this.thumb, this.title, this.name, this.more});
+  const PictureOverlay({super.key, this.bytes, this.path, this.coming, this.thumb, this.title, this.name, this.more, this.least = 0});
   final Uint8List? bytes;
   final String? path;
   final Future<String?>? coming;
@@ -47,6 +49,9 @@ class PictureOverlay extends StatefulWidget implements UsagePage {
   /// say.
   final String? name;
   final VoidCallback? more;
+
+  /// The least the picture is drawn across and down, where the window has the room.
+  final double least;
 
   /// What usage events call this page (lib/analytics).
   @override
@@ -95,6 +100,8 @@ class _PictureOverlayState extends State<PictureOverlay> {
     if (_path != null) return _path;
     final bytes = widget.bytes;
     if (bytes == null) return null;
+    // A browser has no files: the picture as an address of its own, which Save downloads (FilePlatform.save).
+    if (kIsWeb) return Uri.dataFromBytes(bytes, mimeType: 'application/octet-stream').toString();
     final file = File('${Directory.systemTemp.path}${PlatformInfo.pathSeparator}uplink-picture-${bytes.length}-${bytes.hashCode}.${pictureEnding(bytes)}');
     if (!file.existsSync()) await file.writeAsBytes(bytes, flush: true);
     return file.path;
@@ -135,11 +142,14 @@ class _PictureOverlayState extends State<PictureOverlay> {
     final shown = picture ?? small;
     // Copy and Save once the picture itself is here, not its small stand-in.
     final have = widget.bytes != null || _path != null;
-    return KeyboardListener(
+    return Focus(
       focusNode: _focus,
       autofocus: true,
-      onKeyEvent: (e) {
-        if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.escape) _close();
+      // Escape is taken here: passed on, the app's own Escape then closed what was under the picture too (a profile).
+      onKeyEvent: (_, e) {
+        if (e.logicalKey != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
+        if (e is KeyDownEvent && (ModalRoute.of(context)?.isCurrent ?? true)) _close();
+        return KeyEventResult.handled;
       },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -151,7 +161,7 @@ class _PictureOverlayState extends State<PictureOverlay> {
               maxScale: 6,
               child: Center(
                 child: Stack(alignment: Alignment.center, children: [
-                  ?shown,
+                  if (shown != null) ConstrainedBox(constraints: BoxConstraints(minWidth: widget.least, minHeight: widget.least), child: shown),
                   if (picture == null) const GhostSpinner(size: 24),
                 ]),
               ),

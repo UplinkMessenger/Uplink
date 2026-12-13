@@ -25,6 +25,7 @@ import 'username_friends.dart';
 import '../friends/buddies.dart';
 import '../l10n/words.dart';
 import 'notes_screen.dart';
+import 'profile_card.dart' show FaceToProfile;
 
 /// The address book (Matt, 2026-11-14: "add an address book icon"): the phone's contacts, searched by name or
 /// number, and a press on one opens the conversation with them. It is the phone's own list, asked of the phone: with
@@ -443,7 +444,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
                             child: Padding(
                               padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2) + 2),
                               child: Row(children: [
-                                Avatar(people: [person], size: t.lenOf('2.5rem')),
+                                // The face opens who it is (GMFB-170); the rest of the row, a way to write to them.
+                                FaceToProfile(address: person.address, name: someone.name, child: Avatar(people: [person], size: t.lenOf('2.5rem'))),
                                 SizedBox(width: t.space(3)),
                                 Expanded(
                                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
