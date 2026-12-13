@@ -28,11 +28,13 @@ class BlobSource implements FileSource {
 class BrowserFiles {
   BrowserFiles._();
 
-  /// Files chosen with the browser's own picker; none where it was put away.
-  static Future<List<FileSource>> pick() {
+  /// Files chosen with the browser's own picker; none where it was put away. [picture]: one picture alone, which a
+  /// phone's browser offers from its photos and its camera.
+  static Future<List<FileSource>> pick({bool picture = false}) {
     final input = web.HTMLInputElement()
       ..type = 'file'
-      ..multiple = true
+      ..multiple = !picture
+      ..accept = picture ? 'image/*' : ''
       ..style.display = 'none';
     final done = Completer<List<FileSource>>();
     void settle() {

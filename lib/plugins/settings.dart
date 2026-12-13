@@ -1,9 +1,9 @@
 /// Settings › Plugins: what was the Marketplace's ring from 2026-11-20 is a section of Settings again (Matt, 2026-12-04:
 /// "remove shop and rename it to plugins and place it under settings"), its page the Marketplace's list of sections
 /// (lib/ui/market/marketplace_screen.dart), each plugin's settings on its page in Discover. Its search page lists the
-/// kit's cards and rows ([pluginsPane]), every plugin with its switch, and each plugin keeps its own unlisted section
-/// ([pluginPages]), so Settings' search still finds a plugin, and a plugin's setting, by name, and a hit opens Discover
-/// at it (lib/ui/settings.dart, AppShellState.settings).
+/// kit's cards and rows ([pluginsPane]), every plugin with its switch, so Settings' search finds a plugin by name, and a
+/// hit opens Discover at it (lib/ui/settings.dart, AppShellState.settings). Each plugin that is on and has something to
+/// set has a page of its own in Settings too ([pluginPages]; GMFB-174), the same cards as its page in Discover.
 library;
 
 import '../platform_info.dart';
@@ -18,9 +18,10 @@ import '../art/lucide.g.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
 import '../market/market_state.dart';
-import '../ui/inbox_ui.dart' show networkPluginCard;
+import '../ui/inbox_ui.dart' show inboxMark, networkPluginCard, networkSummary;
 import '../ui/market/marketplace_screen.dart' show MarketplaceScreen;
 import '../ui/settings.dart';
+import '../ui/plugins_page/plugin_art.dart' show pluginPicture;
 import '../ui/plugins_page/plugins_page.dart';
 import '../ui/plugins_page/plugin_sync_row.dart';
 import 'networks.dart';
@@ -29,8 +30,8 @@ import 'registry.dart';
 import '../l10n/words.dart';
 
 /// The plugins' sections of Settings: Plugins itself, there once the app has a plugin to switch, and after it a
-/// section for each plugin that has one of its own ([GhostPlugin.settingsPage]), which Settings' list does not show
-/// (the Plugins page leads to its settings) but a link or a search still opens.
+/// section for each plugin with a page of its own ([pluginPages]), in a group of their own at the list's foot
+/// (SettingsSources.around).
 List<SettingsSection> pluginsSettings() => PluginRegistry.instance.isEmpty ? const [] : [pluginsSection(), ...pluginPages()];
 
 /// Settings › Plugins, for the app's own plugins or, in a test, for [registry]'s (Matt, 2026-12-04: "remove shop and
@@ -82,68 +83,81 @@ Widget marketPluginsScreen({String title = 'Discover', String? shelf, String? op
       summaryOf: (context, p) => _summaryOf(context, p, PluginRegistry.instance),
     );
 
-/// [plugin]'s own settings as the kit's cards, as its page draws them once it is on: a dev pack's own screen too.
-List<Widget> pluginOwnSettings(BuildContext context, GhostPlugin plugin, [PluginRegistry? registry]) => _ownOf(context, plugin, registry ?? PluginRegistry.instance);
+/// [plugin]'s own settings as the kit's cards, as its page in Plugins and its page in Settings ([pluginPages]) both draw
+/// them once it is on: a dev pack's own screen too.
+/// [app] where the page is read with no app round it (Settings' search).
+List<Widget> pluginOwnSettings(BuildContext context, GhostPlugin plugin, [PluginRegistry? registry, AppState? app]) => _ownOf(context, plugin, registry ?? PluginRegistry.instance, app);
 
-/// One plugin's page from the Plugins page on a screen of its own: its section of Settings ([pluginPages]).
-Widget pluginScreen(GhostPlugin plugin, [PluginRegistry? registry]) {
-  final r = registry ?? PluginRegistry.instance;
-  return PluginScreen(registry: r, plugin: plugin, settingsOf: (context, p) => _ownOf(context, p, r), summaryOf: (context, p) => _summaryOf(context, p, r));
-}
-
-List<Widget> _ownOf(BuildContext context, GhostPlugin p, PluginRegistry r) {
+List<Widget> _ownOf(BuildContext context, GhostPlugin p, PluginRegistry r, [AppState? app]) {
   final n = p is NetworkPlugin ? p.connection : null;
-  return [if (n != null) networkPluginCard(context, n), ..._own(context, p, r, AppStore(AppState.of(context)), title: null)];
+  return [if (n != null) networkPluginCard(context, n), ..._own(context, p, r, AppStore(app ?? AppState.of(context)), title: null)];
 }
 
 String? _summaryOf(BuildContext context, GhostPlugin p, PluginRegistry r) => p.settingsPage?.summary?.call(r.prefsOf(p, AppStore(AppState.of(context))));
 
-/// A section of Settings for each plugin that asks for one (Matt, 2026-11-14: "the plugins and all being able to
-/// make their own setting sections"): its row is under Plugins, on or off, and its page is its own switch, at the top
-/// (Matt, the same day: "Plugins should be able to be toggled on and off from the top of each plugin setting page"),
-/// then its own settings while it is on.
+/// The group of Settings' list the plugins' own pages are in, at its foot under its own heading (GMFB-174).
+const pluginPagesGroup = 'plugin-pages';
+
+/// The Wallet plugin's settings are Settings › Wallet already, there whether the plugin is on or not
+/// (lib/ui/settings_panes.dart): a second row of the same name would open the same thing.
+const _drawnByTheApp = {'wallet'};
+
+/// Whether [p] has a page of its own in Settings while it is on: anything to set ([PluginRegistry.hasSettings]), or a
+/// network to sign in to.
+bool hasPluginPage(GhostPlugin p, PluginRegistry r) => !_drawnByTheApp.contains(p.id) && (p is NetworkPlugin ? !(p.connection?.soon ?? true) : r.hasSettings(p));
+
+/// A page of Settings for each plugin that is on and has something to set, a row each under Plugins at the foot of
+/// Settings' list, by name (Matt, 2026-12-12, GMFB-174: "There should be a section in the settings for plugins in the
+/// sidebar. Plugins should be able to have their own pages in settings, you shouldn't have to go through the plugins page
+/// to get to the settings for a plugin like discord any more"). The app's own, the networks and the packs from other
+/// developers alike. The page is the plugin's switch at the top (Matt, 2026-11-14: "Plugins should be able to be toggled
+/// on and off from the top of each plugin setting page"), then the cards its page in Plugins has ([pluginOwnSettings]).
+/// Switched off, its row and its page go ([SettingsSection.when]), and a link to it opens the plugin in Discover, where
+/// it is added (AppShellState.settings).
 List<SettingsSection> pluginPages([PluginRegistry? registry]) {
   final r = registry ?? PluginRegistry.instance;
   return [
     for (final p in r.plugins)
-      if (p.settingsPage != null)
+      if (hasPluginPage(p, r))
         SettingsSection(
           id: 'plugin-${p.id}',
-          label: p.settingsPage!.label ?? p.name,
-          icon: AppIcon(p.icon, size: 18),
-          hue: p.settingsPage!.hue,
-          group: 'plugins',
-          // Not a row of Settings' list since the Plugins page (Matt, 2026-11-17): the plugin's page there leads to
-          // these settings. Still opened by its id, and still read by Settings' search.
-          listed: false,
+          label: p.settingsPage?.label ?? p.name,
+          icon: _icon(p),
+          hue: p.hue,
+          group: pluginPagesGroup,
+          when: (m) => r.isOn(p, AppStore(m.app)),
           summary: (m) {
-            final store = AppStore(m.app);
-            if (!r.isOn(p, store)) return 'Off';
-            return p.settingsPage!.summary?.call(r.prefsOf(p, store)) ?? p.description;
+            final n = p is NetworkPlugin ? p.connection : null;
+            return n != null ? networkSummary(n) : p.settingsPage?.summary?.call(r.prefsOf(p, AppStore(m.app))) ?? p.tagline;
           },
-          // Its page from the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated
-          // plugins page with a marketplace like look how ghostmd has"); [page] stays what Settings' search reads.
-          screen: (context, m) => pluginScreen(p, r),
           page: (context, m) {
-            final store = AppStore(m.app);
-            final on = r.isOn(p, store);
+            final on = r.isOn(p, AppStore(m.app));
             return [
               PaneSection(
-                description: p.settingsPage!.intro == null ? null : Text(p.settingsPage!.intro!),
+                description: p.settingsPage?.intro == null ? null : Text(p.settingsPage!.intro!),
                 children: [
                   SettingRow(
-                    icon: AppIcon(p.icon, size: 18),
+                    key: ValueKey('plugin-page-switch-${p.id}'),
+                    icon: _icon(p),
                     label: p.name,
                     hint: Text(on ? p.description : 'Off. ${p.description}'),
-                    control: GlacierSwitch(checked: on, onCheckedChange: (yes) => r.setOn(p, store, yes), ariaLabel: p.name),
+                    control: GlacierSwitch(checked: on, onCheckedChange: (yes) => switchPlugin(context, r, p, yes), ariaLabel: p.name),
                   ),
                 ],
               ),
-              if (on) ..._own(context, p, r, store, title: null),
+              if (on) ...pluginOwnSettings(context, p, r, m.app),
             ];
           },
         ),
   ];
+}
+
+/// [p]'s icon for its row: a network's own mark, as Settings › Connections draws it, a pack's own picture, or its icon.
+Widget _icon(GhostPlugin p) {
+  final n = p is NetworkPlugin ? p.connection : null;
+  if (n != null) return inboxMark(n);
+  final icon = AppIcon(p.icon, size: 18);
+  return p.iconPng == null ? icon : SizedBox.square(dimension: 18, child: ClipRRect(borderRadius: BorderRadius.circular(4), child: pluginPicture(p, 18, symbol: icon)));
 }
 
 /// Every plugin in one card with its switch, then a card of its own settings for each that is on and has no page of
@@ -154,7 +168,7 @@ List<Widget> pluginsPane(BuildContext context, AppState app, PluginRegistry regi
     PaneSection(
       title: 'Plugins',
       description: Text('Extra things the app can do with your messages. Each one works on this ${Sms.remote ? (PlatformInfo.isIOS ? 'iPhone' : 'computer') : 'phone'} alone, and does nothing while it is off.'),
-      footer: registry.plugins.any((p) => p.settingsPage != null) ? const Tr('Each plugin\'s settings are on its page in Plugins.') : null,
+      footer: registry.plugins.any((p) => hasPluginPage(p, registry)) ? const Tr('Each plugin\'s settings are on its page in Plugins.') : null,
       children: [
         for (final p in registry.plugins)
           SettingRow(
@@ -165,9 +179,9 @@ List<Widget> pluginsPane(BuildContext context, AppState app, PluginRegistry regi
           ),
       ],
     ),
-    // A card here for each plugin that is on and keeps its settings on this page.
+    // A card here for each plugin that is on and has no page of its own.
     for (final p in registry.plugins)
-      if (registry.isOn(p, store) && p.settingsPage == null) ..._own(context, p, registry, store, title: p.name),
+      if (registry.isOn(p, store) && !hasPluginPage(p, registry)) ..._own(context, p, registry, store, title: p.name),
     // Which are on, synced across the Uplink account's devices (GMFB-9): the app's own plugins', not a test's registry.
     if (identical(registry, PluginRegistry.instance)) pluginSyncSection(context, app),
   ];

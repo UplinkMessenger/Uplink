@@ -38,7 +38,8 @@ import '../notes/notes_doc.dart';
 import '../notes_to_self.dart';
 import '../sms.dart';
 import '../summaries.dart';
-import 'account_screens.dart' show ShowWordsScreen, wordsLater;
+import 'account_screens.dart' show ChangePasswordScreen, ShowWordsScreen;
+import 'secure_reminder.dart';
 import 'common.dart';
 import 'voice_screen.dart';
 import 'hangout_screen.dart';
@@ -78,6 +79,7 @@ import 'window_chrome.dart' show MacChrome;
 import '../kit/semantic_colors.dart';
 import '../l10n/words.dart';
 import '../store_build.dart';
+import 'username_friends.dart' show PaidRequests;
 
 /// Home: every conversation, the newest first, with a search over names, numbers and the last message.
 ///
@@ -1490,8 +1492,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final gutter = t.space(4);
     // Texts from people who use RCS may still be going to the app this one replaced: said until it is dismissed.
     final notice = !widget.archived && _query.isEmpty && !_selecting && _section == null && _arriving.rcsLikely && !_beside && app.flag('rcs_notice');
-    // The recovery words put off at sign-up (GMFB-3): a reminder until they are seen in Settings › Me.
-    final wordsDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && app.flag(wordsLater, fallback: false);
+    // An account with neither its recovery words backed up nor a password (lib/ui/secure_reminder.dart; Matt,
+    // 2026-12-12: "we can just ask them to back it up every 15 days or set a password"): reminded here when it is due.
+    final wordsDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && secureReminderDue(app);
     // The conversations another device handed over were cut short (Friends.historyKind's `e: 2`): said once, here.
     final partDue = !widget.archived && _query.isEmpty && !_selecting && _section == null && app.flag('history_partial', fallback: false);
     // The conversation open in the pane, and whether that is beside the list: its row is marked for it there.
@@ -1646,7 +1649,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                   ? 'Conversations you archive wait here.'
                   : rcs
                       ? 'There are no texts in Android\'s store. Chats that were RCS in ${_arriving.app} stay in that app, where no other app can read them: they are not deleted.'
-                      // Texts passed by in the walkthrough: the list is friends' chats alone until they are turned on.
+                      // Texts passed by (lib/first_start.dart): the list is friends' chats alone until they are turned on.
                       : Sms.textsOff && !Sms.remote && !Sms.standalone
                           ? 'Your texts are off, so chats with friends on Uplink show here. Turn texts on to see your texts too.'
                           // Beside the rail New is its plus, under the circles (Matt, 2026-12-10), and below the list
@@ -1683,7 +1686,18 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             return _RcsNotice(app: _arriving.app, onFix: () => _settings('android'), onDismiss: () => app.setFlag('rcs_notice', false));
           }
           if (wordsDue && i == (lead != null ? 1 : 0) + (notice ? 1 : 0)) {
-            return _WordsNotice(onShow: () => push(context, (_) => const ShowWordsScreen()), onDismiss: () => app.setFlag(wordsLater, false));
+            // Either way out, or Later, asks again in 15 days at the soonest: one done, it never asks again.
+            void then(Widget Function(BuildContext) page) {
+              secureReminderLater(app);
+              push(context, page).then((_) {
+                if (mounted) setState(() {});
+              });
+            }
+            return _SecureNotice(
+              onWords: () => then((_) => const ShowWordsScreen()),
+              onPassword: () => then((_) => const ChangePasswordScreen()),
+              onLater: () => secureReminderLater(app),
+            );
           }
           if (partDue && i == (lead != null ? 1 : 0) + (notice ? 1 : 0) + (wordsDue ? 1 : 0)) {
             return HistoryPartNotice(onDismiss: () => app.setFlag('history_partial', false));
@@ -1942,6 +1956,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                   context,
                   ListPlace(section: _section, shown: shown.length, counts: _plugins.counts, unread: _plugins.unreadSections, show: (section) => setState(() => _section = section)),
                 ),
+              // Requests paid to reach this account (GMFB-161): here, above the conversations, not in Contacts.
+              if (!widget.archived && !_selecting) const PaidRequests(),
               Expanded(
                 child: !dialup
                     ? _watched(body)
@@ -2035,37 +2051,43 @@ class HistoryPartNotice extends StatelessWidget {
 }
 
 /// The recovery words, put off at sign-up, still to be written down (GMFB-3): the way to them, or put away.
-class _WordsNotice extends StatelessWidget {
-  const _WordsNotice({required this.onShow, required this.onDismiss});
-  final VoidCallback onShow;
-  final VoidCallback onDismiss;
+/// The reminder to back up the account (lib/ui/secure_reminder.dart): its recovery words, or a password, or Later.
+class _SecureNotice extends StatelessWidget {
+  const _SecureNotice({required this.onWords, required this.onPassword, required this.onLater});
+  final VoidCallback onWords;
+  final VoidCallback onPassword;
+  final VoidCallback onLater;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    Widget link(String words, VoidCallback onPress, {bool quiet = false}) => GlacierPressable(
+          onPressed: onPress,
+          semanticLabel: words,
+          builder: (context, state) => Text(words, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(state.pressed || quiet ? 'app-ink-3' : 'app-ink')).copyWith(decoration: TextDecoration.underline)),
+        );
     return Padding(
-      key: const ValueKey('words-notice'),
+      key: const ValueKey('secure-notice'),
       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(2)),
       child: Container(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(1), t.space(3)),
+        padding: EdgeInsets.all(t.space(3)),
         decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg')), border: Border.all(color: t.color('app-rule'))),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(padding: const EdgeInsets.only(top: 2), child: AppIcon(Lucide.keyRound, size: 18, color: t.color('app-ink-2'))),
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text('Write down your recovery words', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
+              Text('Back up your account'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
               SizedBox(height: t.lenOf('0.15rem')),
-              Text('Your username and password sign you in on another device. The 12 words are for when the password is lost.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
+              Text('If you lose this device, your recovery words or a password bring your account back.'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
               SizedBox(height: t.space(2)),
-              GlacierPressable(
-                onPressed: onShow,
-                semanticLabel: 'Show my recovery words',
-                builder: (context, state) => Text('Show them', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(state.pressed ? 'app-ink-3' : 'app-ink')).copyWith(decoration: TextDecoration.underline)),
-              ),
+              Wrap(spacing: t.space(4), runSpacing: t.space(2), children: [
+                link('Back up your recovery words'.t, onWords),
+                link('Set a password'.t, onPassword),
+                link('Later'.t, onLater, quiet: true),
+              ]),
             ]),
           ),
-          IconTap(icon: Lucide.x, label: 'Dismiss', size: 16, box: t.lenOf('2.25rem'), onPressed: onDismiss),
         ]),
       ),
     );

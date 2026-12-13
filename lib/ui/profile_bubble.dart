@@ -551,14 +551,12 @@ class _PeekState extends State<_Peek> {
                       ),
               ]),
               group([
-                // Not in a browser, which can't choose a picture yet (Sms.browser).
-                if (!Sms.browser)
-                  _PeekRow(
-                    key: const ValueKey('profile-peek-picture'),
-                    icon: AppIcon(Lucide.image, size: 18, color: t.color('app-ink-2')),
-                    label: me.picture.isEmpty ? 'Choose a picture' : 'Change your picture',
-                    onPress: () => unawaited(_choosePicture()),
-                  ),
+                _PeekRow(
+                  key: const ValueKey('profile-peek-picture'),
+                  icon: AppIcon(Lucide.image, size: 18, color: t.color('app-ink-2')),
+                  label: me.picture.isEmpty ? 'Choose a picture' : 'Change your picture',
+                  onPress: () => unawaited(_choosePicture()),
+                ),
                 // No Stardust in the App Store build (lib/store_build.dart).
                 if (!StoreBuild.on)
                 _PeekRow(

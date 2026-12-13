@@ -107,7 +107,11 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
                 'step': _mb(r.step),
                 'most': '${r.most}',
               })),
-              footer: const Tr('What a relay carried is counted by Uplink\'s relay itself, from the messages it passes to it and takes from it. A relay sees which installs talk and when, never what they say.'),
+              footer: Text([
+                'What a relay carried is counted by Uplink\'s relay itself, from the messages it passes to it and takes from it. A relay sees which installs talk and when, never what they say.'.t,
+                // Relay proofs (docs/relay_proofs.md): no relay is paid on one relay's word.
+                if (r.proofs) 'Paid only where at least {n} of Uplink\'s relays saw it up, each signing what it saw. Each day\'s count goes on Monad, for anyone to check.'.tf({'n': '${r.quorum ?? 2}'}),
+              ].join(' ')),
               children: const [],
             ),
             PaneSection(
@@ -145,6 +149,7 @@ class _CommunityRelaysScreenState extends State<CommunityRelaysScreen> {
                       hint: Text([
                         if (x.uptime != null) 'Up {n}% today'.tf({'n': '${(x.uptime! * 100).round()}'}),
                         'Carried {n} today'.tf({'n': _mb(x.bytes)}),
+                        if (x.seen != null) 'Seen up by {n} relays yesterday'.tf({'n': '${x.seen}'}),
                       ].join(' · ')),
                       value: Text('${x.paid} ✨'),
                     ),

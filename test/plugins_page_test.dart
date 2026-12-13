@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:glacier/glacier.dart' show GlacierSwitch;
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow;
 import 'package:ghost_messaging/plugins/codes.dart';
 import 'package:ghost_messaging/plugins/embeds.dart';
 import 'package:ghost_messaging/plugins/networks.dart';
@@ -19,7 +19,6 @@ import 'package:ghost_messaging/plugins/translate.dart';
 import 'package:ghost_messaging/ui/me.dart' show NetworkMark;
 import 'package:ghost_messaging/ui/plugins_page/plugin_cards.dart';
 import 'package:ghost_messaging/ui/plugins_page/plugin_detail.dart';
-import 'package:ghost_messaging/ui/plugins_page/plugins_page.dart';
 import 'package:ghost_messaging/ui/translated_card.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 
@@ -223,7 +222,7 @@ void main() {
     expect(_key('plugins-detail-quiet'), findsOneWidget);
   });
 
-  test('Settings lists Plugins again, its page Plugins\' list of sections; each plugin\'s own section stays unlisted, for the search', () {
+  test('Settings lists Plugins again, its page Plugins\' list of sections; each plugin that is on and has something to set has a page of its own, listed', () {
     // Matt, 2026-12-04: "remove shop and rename it to plugins and place it under settings", the Marketplace's ring gone.
     final section = pluginsSection(registry);
     expect(section.listed, isTrue);
@@ -231,9 +230,13 @@ void main() {
     expect(section.group, 'plugins', reason: 'the group Settings\' list puts first (SettingsSources.around)');
     expect(section.entry, isNull, reason: 'a row like the others: the band is on its page');
     expect(section.screen, isNotNull, reason: 'its page is the Marketplace\'s list of sections, renamed');
-    final own = pluginPages(registry);
+    // Matt, 2026-12-12 (GMFB-174): "you shouldn't have to go through the plugins page to get to the settings for a plugin
+    // like discord any more".
+    final model = SettingsModel(state);
+    addTearDown(model.dispose);
+    final own = [for (final s in pluginPages(registry)) if (s.when!(model)) s];
     expect(own, isNotEmpty);
-    expect(own.every((s) => !s.listed), isTrue, reason: 'still opened by its id, and searched, but not listed');
+    expect(own.every((s) => s.listed && s.group == pluginPagesGroup && s.screen == null), isTrue);
   });
 
   testWidgets('Settings\' search finds a plugin by name, and the seek it carries opens the plugin\'s page', (tester) async {
@@ -275,25 +278,21 @@ void main() {
     expect(const TranslatePlugin().pitch.length, lessThan(80));
   });
 
-  testWidgets('a plugin\'s own section is its page from the Plugins page: Add or Remove under its colour, no second switch', (tester) async {
+  testWidgets('a plugin\'s page in Settings is its switch, then the very cards its page in Plugins has', (tester) async {
     registry = PluginRegistry([const TranslatePlugin(), ..._plugins]);
     final own = pluginPages(registry).firstWhere((s) => s.id == 'plugin-translate');
-    expect(own.screen, isNotNull, reason: 'it was a plain list of rows with the switch on a card at its top');
+    state.setFlag(PluginRegistry.switchKey(const TranslatePlugin()), true);
+    List<String> rows() => [for (final e in find.byType(SettingRow, skipOffstage: false).evaluate()) (e.widget as SettingRow).label];
     final sheet = await loadSheet(tester);
     final model = SettingsModel(state);
     addTearDown(model.dispose);
-    await pumpScreen(tester, sheet, Builder(builder: (context) => own.screen!(context, model)), state);
-    expect(find.byType(PluginScreen), findsOneWidget);
-    expect(_key('plugins-detail-translate'), findsOneWidget);
-    expect(_key('plugins-add-translate'), findsOneWidget);
-    expect(find.byType(GlacierSwitch), findsNothing, reason: 'not added: its settings wait for it');
-    await tester.tap(_key('plugins-add-translate'));
-    await settle(tester);
-    expect(state.flag(PluginRegistry.switchKey(const TranslatePlugin()), fallback: false), isTrue);
-    expect(_key('plugins-remove-translate'), findsOneWidget);
-    expect(_key('plugins-detail-settings'), findsOneWidget);
-    // Its own settings, the plugin's switch not among them: "Translate texts as they come" and "Wi-Fi only".
-    expect(find.text('Translate texts as they come'), findsOneWidget);
+    await pumpScreen(tester, sheet, SectionPage(section: own, model: model), state, size: const Size(412, 4000));
+    final here = rows();
+    expect(_key('plugin-page-switch-translate'), findsOneWidget);
+    expect(here.first, 'Translate', reason: 'its switch at the top');
+    await page(tester, open: 'translate', size: const Size(412, 4000));
+    expect(rows(), here.skip(1).toList());
+    expect(here, contains('Translate texts as they come'));
     expect(find.textContaining('Set to: Into'), findsOneWidget, reason: 'what its settings come to, named as such');
   });
 }

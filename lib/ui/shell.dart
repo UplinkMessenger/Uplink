@@ -1158,10 +1158,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// list of sections takes the list's place, and the section's page is the pane's: beside the list in a wide
   /// window, where the first section is opened if none is named, and over it on a phone.
   void settings([String? section, String? seek]) {
-    // A plugin's own section (`ui.openSettings('plugin-spam')`, an old link, a search's hit on it), or a plugin or one
-    // of its settings found on Plugins' (Settings' search reads every plugin's switch and cards there): Discover in
-    // Plugins, at that plugin's page with the setting lit, as the Marketplace opened them.
-    if (section?.startsWith('plugin-') ?? false) return plugins(plugin: section!.substring('plugin-'.length), seek: seek);
+    // A plugin's own page (`ui.openSettings('plugin-spam')`, a link, a search's hit on it) is a page of Settings while
+    // the plugin is on and has something to set (GMFB-174). One that is off, or has nothing to set, and a plugin found
+    // on Plugins' (Settings' search reads every plugin's switch there), is Discover in Plugins at that plugin's page.
+    if ((section?.startsWith('plugin-') ?? false) && !_settingsHas(section!)) return plugins(plugin: section.substring('plugin-'.length), seek: seek);
     if (section == 'plugins' && seek != null) return plugins(seek: seek);
     final side = _side.currentState;
     if (side == null) {
@@ -1181,6 +1181,14 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // On a phone, Settings asked for from one of its pages is its list.
       close();
     }
+  }
+
+  /// Whether [section] is in Settings now, as the person's choices stand.
+  bool _settingsHas(String section) {
+    final model = SettingsModel(AppState.of(context));
+    final here = settingsSections.any((s) => s.id == section && settingsHere(s, model));
+    model.dispose();
+    return here;
   }
 
   /// Puts Settings' list of sections in the list's place, where it is not there already; its page is [settings]'s
@@ -1339,7 +1347,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     }
   }
 
-  /// Takes the workspace [key] out of the list's place, where it is open (signed out of).
+  /// Takes the workspace [key] out of the list's place, where it is open (signed out of, or hidden).
   void closeWorkspace(String key) {
     if (_workspaceKey != key) return;
     _side.currentState?.popUntil((r) => r.isFirst);
@@ -1456,8 +1464,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   }
 
   /// The section in the pane is no longer one of Settings' (a plugin's page, and the plugin was switched off): the
-  /// page goes, and beside the list the first section takes its place (Settings' list sees to that).
+  /// page goes, and beside the list the first section takes its place (Settings' list sees to that). A plugin's gives
+  /// way to Plugins there, where it can be added again; on a phone the list is under it, Plugins at its head.
   void settingsGone() {
+    if (_wide && (settingsSection.value?.startsWith('plugin-') ?? false)) return settings('plugins');
     if (_showing == 'settings') close();
   }
 
@@ -1664,11 +1674,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               active: _activeRing == 'archive' ? 'messages' : (_activeRing == 'files:mine' ? 'files' : _activeRing),
               onSelect: (id) => id == 'files' ? _openMyFiles() : (id == 'wallet' ? openWallet() : _dockGo(id)),
               onCircle: _railCircle,
-              onCircleMenu: (c) => showCircleMenu(context, c),
+              onCircleMenu: (c, folders) => showCircleMenu(context, c, folders: folders),
               onAddCircle: _addCircle,
               // The networks' workspaces after the circles (lib/inbox/workspaces.dart; Matt, 2026-12-08).
               workspaces: [
-                for (final (n, ws) in allWorkspaces())
+                for (final (n, ws) in railWorkspaces())
                   () {
                     final counts = workspaceCounts(n, ws);
                     return RailWorkspace(network: n, workspace: ws, unread: counts.unread, mentions: counts.mentions);
@@ -1676,7 +1686,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               ],
               openWorkspace: _workspace != null ? _workspaceKey : null,
               onWorkspace: _railWorkspace,
-              onWorkspaceMenu: (w) => showWorkspaceMenu(context, w.network, w.workspace),
+              onWorkspaceMenu: (w, folders) => showWorkspaceMenu(context, w.network, w.workspace, folders: folders),
               // In the person's own order, in folders as they made them (Matt, 2026-12-10: "I'd like to be able to tap
               // hold and drag (or click and drag) servers and circles to re organize them in the navigation rail").
               order: RailOrder.of(AppState.of(context)),
@@ -1936,6 +1946,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // corner, with no strip: on a narrow screen every bit of width is the list's.
       // Dial-Up's taskbar is always a strip along the foot (NavPill), never stood up in a corner.
       final dialup = isBevelChrome(t);
+      // The body a card under the computer's title strip, beside the rail (UnderStrip).
+      final card = railed && !dialup && UnderStrip.of(context);
       final docked = !railed && !dialup && !wide && !Sms.computer && box.maxHeight - edges.vertical >= NavPill.railHeight(t, _rings) + t.lenOf('8rem');
       // A page that has finished sliding over the list covers all of it.
       final covered = !wide && _open != null && _open!.animation?.status == AnimationStatus.completed;
@@ -2322,6 +2334,33 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   height: edges.top,
                   child: IgnorePointer(child: _sideTone(const _StatusStrip())),
                 ),
+              // Under the computer's title strip, the body beside the rail is a card set into the rail's tone: its top
+              // corner rounded and its top edge drawn in the rail's line (UnderStrip, lib/ui/window_chrome.dart; Matt,
+              // 2026-12-12: "make the top corner of the app rounded so the main body of the app feels like it flows
+              // into a card like discord and slack do"). Over the list and the pane, drawn there rather than clipped.
+              if (card) ...[
+                PositionedDirectional(
+                  key: const ValueKey('shell-card-top'),
+                  start: railW + UnderStrip.corner,
+                  end: 0,
+                  top: 0,
+                  height: 1,
+                  child: IgnorePointer(child: _sideTone(rail: true, Builder(builder: (context) => ColoredBox(color: context.tokens.color('app-rail-rule'))))),
+                ),
+                PositionedDirectional(
+                  key: const ValueKey('shell-card-corner'),
+                  start: railW,
+                  top: 0,
+                  width: UnderStrip.corner,
+                  height: UnderStrip.corner,
+                  child: IgnorePointer(
+                    child: _sideTone(
+                      rail: true,
+                      Builder(builder: (context) => CustomPaint(painter: _CardCorner(ground: context.tokens.color('glacier-bg'), line: context.tokens.color('app-rail-rule'), rtl: Directionality.of(context) == TextDirection.rtl))),
+                    ),
+                  ),
+                ),
+              ],
               // The call's picture while its page is not on the screen (GMFB-64, lib/ui/call_float.dart): over the list
               // and the pane, under a call ringing.
               Positioned.fill(child: CallFloatLayer(onOpen: openCall)),
@@ -2575,4 +2614,31 @@ class _ProfileFade extends StatelessWidget {
       SizedBox(height: math.max(0.0, solid), child: ColoredBox(color: ground, child: const SizedBox.expand())),
     ]);
   }
+}
+
+/// The card's top corner beside the rail (UnderStrip): the rail's tone outside a quarter circle, and the rail's line
+/// round it, joining the line beside the rail to the card's top edge. Mirrored where the app reads right to left.
+class _CardCorner extends CustomPainter {
+  const _CardCorner({required this.ground, required this.line, required this.rtl});
+  final Color ground, line;
+  final bool rtl;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width;
+    if (rtl) {
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
+    final square = Path()..addRect(Offset.zero & size);
+    final round = Path()..addOval(Rect.fromCircle(center: Offset(r, r), radius: r));
+    canvas.drawPath(Path.combine(PathOperation.difference, square, round), Paint()..color = ground);
+    canvas.drawArc(Rect.fromCircle(center: Offset(r, r), radius: r - 0.5), math.pi, math.pi / 2, false, Paint()
+      ..color = line
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1);
+  }
+
+  @override
+  bool shouldRepaint(_CardCorner old) => old.ground != ground || old.line != line || old.rtl != rtl;
 }

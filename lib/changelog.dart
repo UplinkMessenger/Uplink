@@ -25,6 +25,22 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.13.67', '2026-12-13', [
+    'Tip stardust: thank someone for a message with a little Stardust, from beside its reactions, in chats by username and in circle spaces.',
+    'Pay to DM me: set a price in Settings › Privacy that someone new pays to reach you. Accept or decline and it goes back to them; block and you keep it.',
+    'Paid for the storage you give: hosts of a circle relay can earn Stardust for the files they keep, switched on in Settings › Host Relay.',
+    'Relay rewards anyone can check: the official relays watch each other and post each day on Monad, and a relay is paid only where several of them saw it up.',
+    'No walkthrough at sign-up: you go straight to your username, with no recovery words to write down first, and a reminder every 15 days to back up your words or set a password.',
+    'Opens sooner: the loading screen goes as soon as the app is ready.',
+    'A card on a computer: the title strip takes the rail\'s tone, and the app\'s body has a round top corner.',
+    'Rail folders on every device, and a Discord server can be hidden from the rail with its menu.',
+    'Profiles open from a face, with what they are doing, and a profile picture can be set from the browser app.',
+    'A Plugins group in Settings: each plugin that is on and has something to set has a row there.',
+    'Quieter summaries: TL;DR leaves out muted servers, muted chats and blocked people.',
+    'A sound when someone joins your call, in a browser too.',
+    'The web app catches up with your history as soon as another of your devices is online.',
+    'Toggles are easy to see in the light look, and Uplink says its own name where Ghost Messaging was left.',
+  ]),
   ReleaseNotes('0.13.66', '2026-12-12', [
     'Skeletons while things load: chats, contacts, Settings, the wallet, link previews and more are shown in grey in the shape they will have, so a page stays put when its words arrive.',
     'Quicker to open: the app reads more of what it needs at the same time as it starts.',

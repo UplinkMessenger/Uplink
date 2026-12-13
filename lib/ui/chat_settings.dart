@@ -20,6 +20,7 @@ import 'background_picker.dart';
 import 'blocking.dart' show askBlockGhost, askUnblockGhost;
 import 'common.dart';
 import 'encryption.dart';
+import 'profile_card.dart' show FaceToProfile;
 import 'safety_number_ui.dart';
 import '../friends/safety_number.dart';
 import 'export_ui.dart';
@@ -207,7 +208,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
               padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
               children: [
                 Column(mainAxisSize: MainAxisSize.min, children: [
-                  Avatar(people: people, size: t.lenOf('4.5rem')),
+                  if (people.length == 1) FaceToProfile(address: people.first.address, child: Avatar(people: people, size: t.lenOf('4.5rem'))) else Avatar(people: people, size: t.lenOf('4.5rem')),
                   SizedBox(height: t.space(3)),
                   Text(title, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink'))),
                   if (_e2e.on) ...[

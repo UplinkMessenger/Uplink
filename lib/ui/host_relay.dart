@@ -1030,6 +1030,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
           ),
         if (others.isNotEmpty) SettingRow(key: const ValueKey('host-offer-more'), icon: _icon(Lucide.plus), label: 'Offer it to another circle', hint: Text('{n} more you\'re in'.tf({'n': others.length})), onPress: () => _offerMore(context, others)),
         if (host.limits case final kept?) directWhenDownRow(kept.directWhenDown, (v) => host.setLimits(kept.copyWith(directWhenDown: v))),
+        if (host.limits case final kept?) storagePayRow(kept.storagePay, (v) => host.setLimits(kept.copyWith(storagePay: v))),
       ],
     );
   }
@@ -1480,6 +1481,16 @@ class _ChartPainter extends CustomPainter {
 
 /// A circle's room hash, short, for a row's key.
 String _short(String room) => room.length > 8 ? room.substring(0, 8) : room;
+
+/// The host's choice to be paid Stardust for the storage the relay gives its circles (docs/circle_storage_pay.md):
+/// off unless turned on, kept in limits.json; on, the app signs a keeper card naming them for the relay.
+Widget storagePayRow(bool on, ValueChanged<bool> onChanged) => SettingRow(
+      key: const ValueKey('host-storage-pay'),
+      icon: const AppIcon(Lucide.sparkles, size: 18),
+      label: 'Earn Stardust for the storage you give',
+      hint: const Tr('Paid once a day from Uplink\'s pool, for the files others in your circles keep on it. Uplink\'s relays will know this relay is yours.'),
+      control: GlacierSwitch(checked: on, ariaLabel: 'Earn Stardust for the storage you give'.t, onCheckedChange: onChanged),
+    );
 
 /// The host's choice to let its circles reach this device directly, seeing its IP address, while Uplink's relays are
 /// down (docs/CIRCLE_RELAYS.md, `direct`): off unless turned on, kept in limits.json, in the wizard's Circles step and

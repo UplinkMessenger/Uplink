@@ -28,6 +28,7 @@ import '../net/net.dart';
 import '../market/market_state.dart' show MarketState;
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/plugin.dart' show MessageFacts;
+import '../plugins/settings.dart' show pluginPagesGroup;
 import '../sms.dart';
 import 'common.dart';
 import 'nav_bar.dart';
@@ -257,10 +258,14 @@ abstract final class SettingsSources {
     here ??= Sms.remote ? SettingsWhere.computer : SettingsWhere.phone;
     final all = [for (final source in _first) ...source(), ...own, for (final source in _after) ...source()];
     // Plugins at the very top of the list, above even a computer's own sections (Matt, 2026-11-17: "move plugins to the
-    // very top of settings list"): the band to the Plugins page, and the plugins' own sections after it.
+    // very top of settings list"): the way to the Plugins page. The plugins' own pages are last of all, by name, from
+    // whichever source (GMFB-174): there are as many as the person has plugins on, and above the app's own they pushed
+    // Me and the rest off the list's first screen.
     bool plugin(SettingsSection s) => s.group == 'plugins';
+    bool page(SettingsSection s) => s.group == pluginPagesGroup;
+    final pages = all.where(page).toList()..sort((a, b) => fold(a.label).compareTo(fold(b.label)));
     return [
-      for (final s in [...all.where(plugin), ...all.where((s) => !plugin(s))])
+      for (final s in [...all.where(plugin), ...all.where((s) => !plugin(s) && !page(s)), ...pages])
         if ((s.where == SettingsWhere.everywhere || s.where == here) && !StoreBuild.leavesOutSection(s.id)) s,
     ];
   }
@@ -312,8 +317,8 @@ class SettingsSection {
   /// A screen of its own in place of a page of cards: Archived, the chat background.
   final Widget Function(BuildContext context, SettingsModel model)? screen;
 
-  /// Whether it has a row in Settings' list and the Settings ring's menu. One that is not (a plugin's own page, which
-  /// the Plugins page leads to now) is still opened by its id, and Settings' search still finds what is on it.
+  /// Whether it has a row in Settings' list and the Settings ring's menu. One that is not (a network's page, which
+  /// Connections leads to) is still opened by its id, and Settings' search still finds what is on it.
   final bool listed;
 
   /// What stands in Settings' list in place of its row, on a card of its own: the Plugins page's way in, a band in
@@ -328,7 +333,7 @@ class SettingsSection {
 /// settings list"), and has since it came back from the Marketplace's ring (Matt, 2026-12-04: "remove shop and rename
 /// it to plugins and place it under settings"); but what Settings is opened for is your own, so Me opens, as it has
 /// since 2026-11-20, and a computer's own sections where it has them (Your phone).
-SettingsSection? settingsFirst(Iterable<SettingsSection> sections) => sections.where((s) => s.listed && s.group != 'plugins').firstOrNull ?? sections.where((s) => s.listed).firstOrNull;
+SettingsSection? settingsFirst(Iterable<SettingsSection> sections) => sections.where((s) => s.listed && s.group != 'plugins' && s.group != pluginPagesGroup).firstOrNull ?? sections.where((s) => s.listed).firstOrNull;
 
 /// Whether [s] is in Settings on this device as [model] stands: for its kind of device, in this build, and its [when].
 bool settingsHere(SettingsSection s, SettingsModel model) {
@@ -490,10 +495,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     if (state == AppLifecycleState.resumed) _model?.refresh();
   }
 
-  /// Opens a section: in the frame's pane where there is a frame, over this page where there is none. A plugin's, or
-  /// one of its settings, is Discover in Plugins at that plugin, the setting lit (AppShellState.settings): a hit on
-  /// Plugins' own search page (Record call, Scribe, every pack's switch and cards are only there) carries its words as
-  /// the seek, which alone makes it Discover, on a phone as beside the list.
+  /// Opens a section: in the frame's pane where there is a frame, over this page where there is none. A hit on Plugins'
+  /// own search page (every plugin's switch, on or off) carries its words as the seek, which alone makes it Discover in
+  /// Plugins at that plugin (AppShellState.settings), on a phone as beside the list.
   void _open(SettingsSection s, {String? seek}) {
     (s, seek) = settingsOpenedAt(s, _model!, seek);
     final shell = AppShell.maybeOf(context);
@@ -738,7 +742,14 @@ class SettingsList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final group in groups.values) ...[
+        for (final MapEntry(key: name, value: group) in groups.entries) ...[
+          // The plugins' pages are under their heading, as a page's cards are under theirs (GMFB-174); the app's own
+          // groups need none.
+          if (name == pluginPagesGroup)
+            Padding(
+              padding: EdgeInsetsDirectional.only(start: t.space(flat ? 4 : 2), end: t.space(flat ? 4 : 2), bottom: t.space(2)),
+              child: PaneCaps(settingsGroupLabel(name), key: const ValueKey('settings-plugins-heading')),
+            ),
           // A section with an entry of its own (the Plugins page's band) stands on its own above its group's card.
           for (final section in group)
             if (section.entry != null) ...[
@@ -1040,7 +1051,11 @@ List<SettingsHit> searchSettings(BuildContext context, SettingsModel model, List
   // A section folded from parts (GMFB-112) is found by its name; what is on its page, by its parts', each found where
   // it is.
   final folded = {for (final s in sections) ?s.inside};
+  final ids = {for (final s in sections) s.id};
   for (final s in sections) {
+    // A network that is a plugin, on, has its page in Settings (GMFB-174): found there, not again at the page
+    // Connections leads to.
+    if (s.id.startsWith('inbox-') && ids.contains('plugin-net${s.id.substring(6)}')) continue;
     if (settingsMatch(query, '${s.label} ${s.summary?.call(model) ?? ''}')) found.add(SettingsHit(s));
     if (folded.contains(s.id)) continue;
     // A section with a screen of its own is searched by its page too, which is empty for most (Archived), and for

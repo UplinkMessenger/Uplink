@@ -424,9 +424,19 @@ void main() {
     expect(tester.widget<AnimatedOpacity>(opacity).opacity, 0);
   });
 
-  testWidgets('a plugin\'s own section opens Discover in Plugins at it, from a link or the API; Plugins its page', (tester) async {
+  testWidgets('a plugin\'s own section that is off opens Discover in Plugins at it, from a link or the API; on, its page in Settings', (tester) async {
     await frame(tester);
-    // ui.openSettings('plugin-spam'), and any old link to it.
+    // ui.openSettings('plugin-spam'), and any old link to it: a page of Settings while it is on (GMFB-174).
+    shell().settings('plugin-spam');
+    await settle(tester);
+    expect(shell().settingsSection.value, 'plugin-spam');
+    expect(_key('plugin-page-switch-spam'), findsOneWidget);
+    expect(_key('plugins-detail-spam'), findsNothing);
+    state.set('plugin_spam', 'off');
+    await settle(tester);
+    await settle(tester);
+    expect(shell().settingsSection.value, isNull, reason: 'off, its page is gone: the list is under it');
+    expect(find.byType(SettingsScreen), findsOneWidget);
     shell().settings('plugin-spam');
     await settle(tester);
     await settle(tester);
@@ -457,11 +467,11 @@ void main() {
     await settle(tester);
     await settle(tester);
     expect(shell().settingsOpen, isTrue);
-    expect(shell().settingsSection.value, 'plugins');
-    expect(_key('plugins-detail-spam'), findsOneWidget);
+    expect(shell().settingsSection.value, 'plugin-spam');
+    expect(_key('plugin-page-switch-spam'), findsOneWidget);
   });
 
-  testWidgets('a Settings search hit for a plugin\'s setting opens Discover in Plugins at it', (tester) async {
+  testWidgets('a Settings search hit for a plugin\'s name opens its page in Settings', (tester) async {
     await frame(tester, size: _wide);
     await tester.tap(_key('rail-settings'));
     await settle(tester);
@@ -471,8 +481,9 @@ void main() {
     await settle(tester);
     await settle(tester);
     expect(shell().settingsOpen, isTrue);
-    expect(shell().settingsSection.value, 'plugins');
-    expect(_key('plugins-detail-embeds'), findsOneWidget);
+    // Link previews is the plugin's own name: its page in Settings (GMFB-174).
+    expect(shell().settingsSection.value, 'plugin-embeds');
+    expect(_key('plugin-page-switch-embeds'), findsOneWidget);
   });
 
   testWidgets('at 412x892: a hit in Plugins\' own rows opens its plugin; a pack\'s setting opens its page with the row lit', (tester) async {
@@ -492,11 +503,12 @@ void main() {
     expect(_key('plugins-detail-watch'), findsOneWidget);
     shell().go('messages');
     await settle(tester);
-    // Bills, added from the Marketplace: its own settings are on Plugins' search page, which Settings' search reads.
+    // Bills, added from the Marketplace: its own settings are on its page in Settings, as a built-in's are (GMFB-174).
     await addStore(installed!, billsPack());
     await settle(tester);
     await search('more words for bills', 'More words for bills');
-    expect(_key('plugins-detail-xbills'), findsOneWidget);
+    expect(shell().settingsSection.value, 'plugin-xbills');
+    expect(_key('plugin-page-switch-xbills'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 100));
     final lit = [for (final e in find.byKey(SettingsFindableMark.lightKey).evaluate()) SettingsFindableMark.isLit(e.widget)];
     expect(lit, contains(true), reason: 'the row the search found is lit');
@@ -519,9 +531,8 @@ void main() {
       await tester.tap(find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == 'Signal and Telegram' && w.summary == 'Spam filter'));
       await settle(tester);
       await settle(tester);
-      expect(shell().settingsSection.value, 'plugins', reason: 'Kinds $kinds');
-      expect(_key('plugins-detail-spam'), findsOneWidget, reason: 'Kinds $kinds');
-      expect(_key('plugins-detail-kinds'), findsNothing, reason: 'Kinds $kinds');
+      expect(shell().settingsSection.value, 'plugin-spam', reason: 'Kinds $kinds');
+      expect(_key('plugin-page-switch-spam'), findsOneWidget, reason: 'Kinds $kinds');
       shell().go('messages');
       await settle(tester);
     }

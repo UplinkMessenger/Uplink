@@ -14,7 +14,6 @@ import '../games/game_activity.dart';
 import '../accent.dart';
 import '../account/account.dart';
 import '../app_lock/app_lock.dart';
-import '../art/logo_loop.dart';
 import '../app_state.dart';
 import '../kit/settings_css.dart';
 import '../looks.dart';
@@ -201,10 +200,6 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   await lock;
   final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
   runApp(_SplashApp(sheet: accents.of(state), state: state, step: step));
-  // The logo's film, listened to from its first frame: the splash goes only once it has played through once
-  // (lib/art/logo_loop.dart; Matt, 2026-11-28: "make it so that the splash screen loading plays at least once on loading
-  // all the way through"), however quick the loading. Still where the computer asks for less motion.
-  final logoLoop = LogoLoop.start(moving: !WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations);
   // The app's own updates, looked for before anything else, as Discord does: a version found is brought down and
   // restarted into from the splash. Offline, or with nothing new, the app opens as it is and goes on looking every few
   // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from satellite.im, silently; Linux swaps in the
@@ -294,9 +289,8 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   });
   // Loaded: the window its own size again, and the app in it; on its own with no username yet, the small window for
   // signing up or in (lib/desktop/window_size.dart; Matt, 2026-11-20: "make the sign up / sign in window smaller").
-  // The film through once first, or [LogoLoop.longest] more at most where it stalled.
-  await logoLoop.whole.timeout(LogoLoop.longest, onTimeout: () {});
-  logoLoop.cancel();
+  // As soon as it is loaded, however little of the logo's film has played (Matt, 2026-12-12: "let's only show the
+  // loading screen as long as it's needed so we can speed things up").
   await leaveSplashWindow(compact: alone && state.choice('me_username', '').isEmpty);
   usernamePromptLive = true;
   // The title strip bare from the first frame where the app opens on signing up, or on linking a phone again (DeskHome
@@ -538,7 +532,7 @@ class _DesktopAppState extends State<DesktopApp> {
                           // An overlay of the window's own over the strip and the pages, so what the strip's
                           // buttons open under themselves (the relay pill's map, lib/ui/relay_pill.dart) is drawn
                           // over the pages: the strip stands above the app's navigator and its overlay.
-                          ? Overlay.wrap(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [DeskTitleBar(navigator: _navigator), Expanded(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!)))]))
+                          ? Overlay.wrap(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [DeskTitleBar(navigator: _navigator), Expanded(child: UnderStrip(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!))))]))
                           : PerformanceUnder(navigator: _navigator, child: _recorded(child!)),
                     ),
                   ),

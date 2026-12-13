@@ -970,10 +970,10 @@ class PluginSetting {
 // SettingOption is in uplink_plugin_kit (manifest.dart) since 2026-12-10, where a pack's settings are read; exported
 // above.
 
-/// A section of its own in Settings for a plugin (Matt, 2026-11-14: "the plugins and all being able to make their
-/// own setting sections"), for one with more to set than a card on Settings › Plugins is the place for. While the
-/// plugin is on it is a row in Settings' list, under Plugins, that opens a page of the plugin's [GhostPlugin.settings]
-/// and of what it puts in [Slots.settings]; its card on Settings › Plugins gives way to it.
+/// What a plugin says of its page in Settings (Matt, 2026-11-14: "the plugins and all being able to make their own
+/// setting sections"): its name, its colour, its row's line and the line at its head. Every plugin that is on and has
+/// something to set has that page, with or without this (GMFB-174; lib/plugins/settings.dart, `pluginPages`): its
+/// [GhostPlugin.settings] and what it puts in [Slots.settings].
 @immutable
 class PluginSettingsPage {
   const PluginSettingsPage({this.label, this.hue = 'rose', this.summary, this.intro});
@@ -1100,7 +1100,7 @@ abstract class GhostPlugin {
   /// What it shows in place of a message's words ([TextRule]): the first plugin to answer has the bubble.
   List<TextRule> get text => const [];
 
-  /// A section of its own in Settings for those, in place of a card on Settings › Plugins; null for none.
+  /// What its page in Settings is called, its colour and its line; null for its name and the plain ones.
   PluginSettingsPage? get settingsPage => null;
 
   // What the Plugins page shows of it (lib/ui/plugins_page/; Matt, 2026-11-17: "redo how the plugins look with their

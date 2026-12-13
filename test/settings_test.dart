@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/backgrounds.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
+import 'package:ghost_messaging/plugins/settings.dart' show pluginPagesGroup;
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/network.dart' show routesPageIds;
@@ -108,7 +109,7 @@ void main() {
     test('fewer sections listed, the rest parts of their pages, opened there at their heading', () {
       final model = SettingsModel(AppState());
       addTearDown(model.dispose);
-      final listed = [for (final s in settingsSections) if (s.listed && settingsHere(s, model) && s.group != 'plugins') s.label];
+      final listed = [for (final s in settingsSections) if (s.listed && settingsHere(s, model) && s.group != 'plugins' && s.group != pluginPagesGroup) s.label];
       expect(listed, ['Me', 'Appearance', 'Keyboard shortcuts', 'Messages', 'Voice and video', 'Security', 'VPN', 'Wallet', 'Privacy', 'This phone', 'Routes', 'About']);
       SettingsSection byId(String id) => settingsSections.firstWhere((s) => s.id == id);
       (String, String?) opened(String id, [String? seek]) {
@@ -194,12 +195,15 @@ void main() {
       final ids = [for (final s in settingsSections) s.id];
       // Plugins first of all, even before a source's own (Matt, 2026-11-17: "move plugins to the very top of settings
       // list"), then the source's, the app's own and the source's after.
-      final plugins = [for (final id in own) if (id == 'plugins' || id.startsWith('plugin-')) id];
-      expect(ids.take(plugins.length).toList(), plugins);
-      expect(ids[plugins.length], 'before');
+      expect(ids.take(2), ['plugins', 'before']);
+      // The plugins' own pages last of all (GMFB-174), after a source's own.
+      final plugins = [for (final id in own) if (id.startsWith('plugin-')) id];
+      expect(plugins, isNotEmpty);
+      expect(ids.sublist(ids.length - plugins.length), plugins);
+      ids.removeRange(ids.length - plugins.length, ids.length);
       expect(ids.sublist(ids.length - 2), ['after', 'handset']);
       expect(ids, isNot(contains('mac')), reason: 'a computer\'s section is not on a phone');
-      expect(ids.sublist(plugins.length + 1, ids.length - 2), [for (final id in own) if (!plugins.contains(id)) id]);
+      expect(ids.sublist(2, ids.length - 2), [for (final id in own.skip(1)) if (!plugins.contains(id)) id]);
       // Added twice, it is there once.
       SettingsSources.add(after);
       expect([for (final s in settingsSections) s.id].where((id) => id == 'after').length, 1);

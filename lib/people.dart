@@ -29,6 +29,7 @@ import 'net/circle_fallback.dart';
 import 'net/name_watch.dart';
 import 'net/net.dart';
 import 'scheduled.dart';
+import 'ui/rail_sync.dart';
 import 'voice/channels.dart';
 
 /// The app's own network, started where it runs here rather than on a paired phone: on the Android phone, on an
@@ -44,6 +45,8 @@ import 'voice/channels.dart';
 void startOwnFriends(AppState app) {
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
+  // The rail's order and folders, the same on every device too (lib/ui/rail_sync.dart).
+  RailSync.startApp(app);
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // Friends' words go by the routes ([Friends]): a friend by username's, here; a number's, still by the phone's texts.
@@ -131,6 +134,8 @@ void _hearBuddies() {
 void startPeople(AppState app) {
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
+  // The rail's order and folders, the same on every device too (lib/ui/rail_sync.dart).
+  RailSync.startApp(app);
   // The Claude chat (lib/claude/claude_network.dart), the same on every device, run on a computer.
   ClaudeNetwork.startApp(app);
   // What checks the relay is started quietly: nothing it does can stop groups, voice and the circles starting after it.

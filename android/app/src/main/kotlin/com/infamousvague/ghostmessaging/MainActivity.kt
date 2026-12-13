@@ -248,8 +248,6 @@ open class MainActivity : FlutterActivity() {
         LiveCaptions.register(applicationContext, messenger)
         // The interface sounds (Sounds.kt, lib/sounds.dart).
         Sounds.register(this, messenger)
-        // The walkthrough's voice (GuideVoice.kt).
-        GuideVoice.register(this, messenger)
         // The direct network's core is handed the app's context when Dart starts its first node, and not before
         // (P2pCore.kt): registering the channel it asks through loads nothing.
         P2pCore.register(applicationContext, messenger)

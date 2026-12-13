@@ -1,9 +1,8 @@
 /// The banner that asks someone new to Uplink into the alpha testers' circle (Matt, 2026-11-29: "add a full width
 /// banner that pops up for new users inviting them to join the alpha circle").
 ///
-/// - **Whom it is for** ([alphaInviteKey]): an install that finished the walkthrough for the first time on a build
-///   with this in it (lib/onboarding/onboarding.dart), or one with no walkthrough that has never been told what's new
-///   (a computer's first run). An install that was here before is not new, and is never asked.
+/// - **Whom it is for** ([alphaInviteKey]): a phone marked as a new install at its first start
+///   (lib/first_start.dart), or any other install that has never been told what's new (a computer's first run). An install that was here before is not new, and is never asked.
 /// - **Which circle**: the one that holds the invite word [alphaInviteWord] (lib/circles/invite_word.dart), looked up
 ///   on the relay each time the app starts while the banner is due. So the circle is whichever its owner gives the word
 ///   to in Circle settings › Invite word, and no build carries a circle's key. No circle with the word, or no relay:
@@ -40,8 +39,8 @@ const alphaInviteKey = 'alpha_invite';
 const alphaInviteDue = 'due';
 const alphaInviteDone = 'done';
 
-/// Marks [app]'s install as new, to be asked into the alpha circle: said by the walkthrough as it is finished for the
-/// first time. One already asked, or already decided, stays as it is.
+/// Marks [app]'s install as new, to be asked into the alpha circle: said at a phone's first start
+/// (lib/first_start.dart startedFresh). One already asked, or already decided, stays as it is.
 void alphaInviteForNewInstall(AppState app) {
   if (app.choice(alphaInviteKey, '').isEmpty) app.set(alphaInviteKey, alphaInviteDue);
 }

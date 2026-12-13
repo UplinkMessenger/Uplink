@@ -102,6 +102,9 @@ import 'paste_images.dart';
 import '../analytics/analytics.dart';
 import '../typing.dart';
 import '../stardust/stardust_here.dart';
+import '../stardust/stardust_v2.dart' show StardustV2;
+import '../stardust/tips.dart';
+import 'tips_ui.dart';
 import '../store_build.dart';
 import 'text_select_gestures.dart';
 
@@ -230,6 +233,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// What [_messages] draws as: reaction texts folded onto their messages, your corrections onto your edits.
   Folded _folded = const Folded(messages: [], reactions: {});
+
+  /// The tips each message's chat says were made on it, by its key (GMFB-161; lib/stardust/tips.dart): counted on its
+  /// badge only once the relay says each was paid.
+  Map<String, List<TipSaid>> _tips = const {};
 
   /// Messages sent from here and not yet back from the phone, drawn at once as sending (Matt, 2026-11-15:
   /// "optimistically render a sent message bubble so it appears instantly"); each goes once the phone's own copy is
@@ -381,6 +388,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final handed = ComposerHandoff.take('text:${widget.thread}');
     if (handed != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _writeIn(handed) : null);
     _load(markRead: AppSeen.inFront);
+    TipBook.instance.addListener(_tipsChanged);
     _loadMms();
     if (_people.isEmpty) {
       Sms.instance.people(widget.thread).then((p) {
@@ -419,6 +427,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Sms.instance.setOpenThread(null);
+    TipBook.instance.removeListener(_tipsChanged);
     Friends.instance.removeListener(_friendsChanged);
     Groups.instance.removeListener(_groupsChanged);
     FriendDevices.instance?.removeListener(_devicesChanged);
@@ -698,7 +707,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final list = await Sms.instance.messages(widget.thread, limit: asked);
     if (!mounted) return;
     final edits = foldCorrections(list);
-    final folded = _foldOn ? foldReactions(edits.messages) : Folded(messages: edits.messages, reactions: const {});
+    // Tip lines first, onto the messages they name; only in a chat by username, where this app writes them.
+    final tipped = _foldOn && _byName ? foldTips(edits.messages) : (messages: edits.messages, tips: const <String, List<TipSaid>>{});
+    final folded = _foldOn ? foldReactions(tipped.messages) : Folded(messages: tipped.messages, reactions: const {});
     setState(() {
       _messages = list;
       // As many as were asked for: there may be more behind them.
@@ -707,6 +718,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final shown = _withMoveLines(_withDeviceLines(folded.messages, whole: !_older), whole: !_older);
       _folded = _pending.isEmpty ? Folded(messages: shown, reactions: folded.reactions) : Folded(messages: [..._pending, ...shown], reactions: folded.reactions);
       _corrected = edits.corrected;
+      _tips = tipped.tips;
     });
     _playReactions();
     // A message that came or went while the conversation is open sets off its effect, once.
@@ -1096,6 +1108,49 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     return _plugins.words(m, sent.text);
   }
 
+  void _tipsChanged() {
+    if (mounted && _tips.isNotEmpty) setState(() {});
+  }
+
+  /// This account's Uplink id, as the relay names tippers.
+  String get _myId => StardustV2.instance.api.me;
+
+  /// What [m]'s badge shows: the tips its chat said were made on it that the relay says were paid, from the one who
+  /// said each (you, or the friend), to its writer.
+  TipTally _tipsOn(Message m) {
+    final said = _tips[m.key];
+    final friend = _soulsFriend;
+    if (said == null || friend == null) return TipTally.none;
+    final me = _myId;
+    return TipBook.instance.tally([for (final s in said) TipSaid(id: s.id, by: s.by.isEmpty ? me : friend.id, n: s.n)], author: m.outgoing ? me : friend.id, hashOf: (id) => tipHashInChat(me, friend.id, id), me: me);
+  }
+
+  /// [m]'s tip badge, where it has any tips paid: pressed, who tipped what.
+  Widget? _tipBadge(Message m) {
+    final tally = _tipsOn(m);
+    if (tally.isEmpty) return null;
+    final friend = _soulsFriend;
+    return TipBadge(
+      key: ValueKey('tips-${m.key}'),
+      tally: tally,
+      onTap: () => showTippers(context, paid: [for (final s in _tips[m.key] ?? const <TipSaid>[]) ?TipBook.instance.paid(s.id)], nameOf: (id) => id == _myId ? 'You'.t : (friend?.shown ?? '')),
+    );
+  }
+
+  /// Whether [m] may be tipped from here: a friend's own message in a chat by username, where Stardust is spent on
+  /// the chain from this device.
+  bool _canTip(Message m) => !m.outgoing && m.notice == null && m.kind != 'pending' && _soulsFriend != null && !StoreBuild.on && StardustHere.spends && StardustV2.instance.on && !_notes;
+
+  /// Opens the tip page for [m] (lib/ui/tips_ui.dart); once paid, a tip line goes into the chat and folds onto [m].
+  Future<void> _tip(Message m) async {
+    final b = _soulsFriend;
+    if (b == null) return;
+    final address = _people.first.address;
+    final me = _myId;
+    await push<void>(context, (_) => TipScreen(to: b.id, name: b.shown, hashFor: (id) => tipHashInChat(me, b.id, id), said: (n, id) => Friends.instance.sendText(address, tipText(n, m, id))));
+    if (mounted) _load();
+  }
+
   /// A long press on [m]. [at] is where its bubble is on the screen: the reactions, the screen effects and what else
   /// can be done come up beside it (lib/ui/message_popover.dart). With no [at], a line that is no bubble (a key, a
   /// background), it is the sheet from the foot of the screen.
@@ -1107,6 +1162,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final choices = [
       // Answer it, as in circles (GMFB-93): its start quoted over what is written next.
       if (canReact && _people.isNotEmpty) Choice('Reply', LucideMore.reply, () => _startReply(m)),
+      // Beside the reactions, a Stardust tip (GMFB-161).
+      if (canReact && _canTip(m)) Choice('Tip stardust', Lucide.sparkles, () => _tip(m), hint: 'A tip for this message'),
       if (m.body.isNotEmpty)
         Choice('Copy text', Lucide.copy, () {
           Clipboard.setData(ClipboardData(text: m.body));
@@ -1469,6 +1526,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     await _voice(VoiceChannel.ofGroup(g.id, g.name));
   }
 
+  /// The face at the top of a conversation with one person, pressed for their profile.
+  Widget _headFace(Widget face) => _group || _people.length != 1 ? face : FaceToProfile(address: _people.first.address, child: face);
+
   /// Opens the conversation's own settings (lib/ui/chat_settings.dart): its people, its background and bubbles, its
   /// encryption, whether it is muted or pinned. From the cog at the top, and from a tap on the name. Reads the
   /// conversation again once they close.
@@ -1516,7 +1576,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             ? () => showPersonBlock(context, BlockTarget.number(_people.first.address, title, thread: widget.thread))
             : null,
         builder: (context, state) => Row(children: [
-          Avatar(people: _people, size: t.lenOf('2.1rem')),
+          // The face opens who it is (GMFB-170); the name beside it, the conversation's settings.
+          _headFace(Avatar(people: _people, size: t.lenOf('2.1rem'))),
           SizedBox(width: t.space(2)),
           Expanded(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1786,7 +1847,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final showStatus = m.outgoing && (m.key == lastOutgoingKey || failed || m.state == 'sending' || m.state == 'waiting');
       // Under the bubble (drawn first: the list is drawn bottom up), what the plugins put there: a link's card, things
       // to do with what it says.
-      final under = m.state == 'sending' || m.state == 'waiting' ? const <Widget>[] : _plugins.under(context, m);
+      final badge = _tipBadge(m);
+      final under = m.state == 'sending' || m.state == 'waiting' ? const <Widget>[] : [?badge, ..._plugins.under(context, m)];
       if (under.isNotEmpty) {
         items.add(Padding(
           padding: EdgeInsetsDirectional.only(start: m.outgoing ? t.lenOf('3rem') : t.space(3) + (_group ? t.lenOf('2.1rem') : 0), end: m.outgoing ? t.space(3) : t.lenOf('3rem'), top: t.space(1), bottom: t.space(1)),
@@ -1965,7 +2027,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           concealed: sent.bubble == BubbleEffect.invisibleInk && !_revealed.contains(m.key),
           onReveal: () => setState(() => _revealed.add(m.key)),
           media: media,
-          under: m.state == 'sending' || m.state == 'waiting' ? const <Widget>[] : _plugins.under(context, m),
+          under: m.state == 'sending' || m.state == 'waiting' ? const <Widget>[] : [?_tipBadge(m), ..._plugins.under(context, m)],
           status: showStatus ? _statusText(m) : (lastOfRun ? messageWhen(m.date) : null),
           failed: failed,
           onTapFailed: failed && _canRetry(m) ? () => _retry(m) : null,
@@ -2784,7 +2846,7 @@ class _Bubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               if (group && !out) ...[
-                SizedBox(width: faceSize, child: showFace && senderPerson != null ? Avatar(people: [senderPerson!], size: faceSize) : null),
+                SizedBox(width: faceSize, child: showFace && senderPerson != null ? FaceToProfile(address: senderPerson!.address, child: Avatar(people: [senderPerson!], size: faceSize)) : null),
                 SizedBox(width: t.space(2)),
               ],
               Flexible(child: bubble),

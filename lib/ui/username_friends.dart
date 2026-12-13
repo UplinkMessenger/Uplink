@@ -9,6 +9,8 @@ import '../me/me.dart';
 import '../sms.dart';
 import 'common.dart';
 import 'profile_card.dart' show ProfileSubject, showProfile;
+import '../l10n/words.dart';
+import '../stardust/pay_to_dm.dart';
 
 /// The line under a friend request: what they said of themselves, or what the relay's directory said of the username
 /// they gave where it hasn't said it is theirs (Buddy.check; found in review, 2026-11-23), which is all a request not
@@ -38,11 +40,12 @@ Future<void> acceptRequest(BuildContext context, Buddy r, {Buddies? buddies}) as
 /// is the drawer the Add button beside the search opens (lib/ui/add_friend_drawer.dart). Buddies
 /// (lib/friends/buddies.dart) does the asking.
 class UsernameFriends extends StatefulWidget {
-  const UsernameFriends({super.key, this.buddies, this.me});
+  const UsernameFriends({super.key, this.buddies, this.me, this.pay});
 
   /// For a test or a picture; the app's own otherwise.
   final Buddies? buddies;
   final Me? me;
+  final PayToDm? pay;
 
   @override
   State<UsernameFriends> createState() => _UsernameFriendsState();
@@ -51,23 +54,27 @@ class UsernameFriends extends StatefulWidget {
 class _UsernameFriendsState extends State<UsernameFriends> {
   Buddies get _buddies => widget.buddies ?? Buddies.instance;
   Me get _me => widget.me ?? Me.instance;
+  PayToDm get _pay => widget.pay ?? PayToDm.instance;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ListenableBuilder(
-      listenable: Listenable.merge([_buddies, _me]),
+      listenable: Listenable.merge([_buddies, _me, _pay]),
       builder: (context, _) {
         final b = _buddies;
+        // A request paid to reach this account is at the top of Messages instead ([PaidRequests]; GMFB-161).
+        final paid = _pay.paid(b.requests).toSet();
+        final unpaid = [for (final r in b.requests) if (!paid.contains(r)) r];
         Widget heading(String words) => Padding(
               padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(4), t.space(4), t.space(1)),
               child: Text(words, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),
             );
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           // Who asked: an answer on each, right there.
-          if (b.requests.isNotEmpty) ...[
-            heading(b.requests.length == 1 ? 'Friend request' : 'Friend requests · ${b.requests.length}'),
-            for (final r in b.requests)
+          if (unpaid.isNotEmpty) ...[
+            heading(unpaid.length == 1 ? 'Friend request' : 'Friend requests · ${unpaid.length}'),
+            for (final r in unpaid)
               _Row(
                 key: ValueKey('request-${r.username}'),
                 name: r.shown,
@@ -97,6 +104,51 @@ class _UsernameFriendsState extends State<UsernameFriends> {
                 ]),
               ),
           ],
+        ]);
+      },
+    );
+  }
+}
+
+/// Requests paid to reach this account (GMFB-161, "Pay to DM me"; lib/stardust/pay_to_dm.dart), at the top of
+/// Messages rather than in Contacts' requests: who, what they paid, and Block (it's kept) or Accept (it goes back to
+/// them). Nothing where there are none.
+class PaidRequests extends StatelessWidget {
+  const PaidRequests({super.key, this.buddies, this.pay});
+  final Buddies? buddies;
+  final PayToDm? pay;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final b = buddies ?? Buddies.instance;
+    final p = pay ?? PayToDm.instance;
+    return ListenableBuilder(
+      listenable: Listenable.merge([b, p]),
+      builder: (context, _) {
+        final paid = p.paid(b.requests);
+        if (paid.isEmpty) return const SizedBox.shrink();
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(1)),
+            child: Text('Paid to reach you'.t, key: const ValueKey('paid-requests'), style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),
+          ),
+          for (final r in paid)
+            _Row(
+              key: ValueKey('paid-${r.username}'),
+              name: r.shown,
+              title: r.shown,
+              sub: 'Paid {n} stardust to reach you'.tf({'n': '${p.paidFor(r)!.n}'}),
+              onMenu: () => showProfile(context, ProfileSubject.ghost(username: r.username, name: r.shown), more: [
+                Choice('Accept', Lucide.userCheck, () => acceptRequest(context, r, buddies: b)),
+                Choice('Decline', Lucide.x, () => b.decline(r)),
+                Choice('Block', Lucide.ban, () => b.block(r.id, username: r.username, key: r.key), danger: true),
+              ]),
+              trailing: Row(mainAxisSize: MainAxisSize.min, spacing: t.space(2), children: [
+                _Pill(key: ValueKey('block-${r.username}'), label: 'Block'.t, onPress: () => b.block(r.id, username: r.username, key: r.key)),
+                _Pill(key: ValueKey('accept-paid-${r.username}'), label: 'Accept'.t, filled: true, onPress: () => acceptRequest(context, r, buddies: b)),
+              ]),
+            ),
         ]);
       },
     );

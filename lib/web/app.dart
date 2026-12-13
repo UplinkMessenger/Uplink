@@ -21,6 +21,7 @@ import '../net/carrier.dart' show CarrierState;
 import '../net/hub_carrier.dart' show HubCarrier;
 import '../net/net.dart';
 import '../people.dart';
+import '../sounds.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins;
 import '../plugins/registry.dart' show PluginRegistry, logPluginError;
 import '../sms.dart';
@@ -216,6 +217,8 @@ Future<void> _start(Browser b) async {
   installSettingsStyles(accents.base);
   // Another emoji set is fetched when it is chosen (emoji.dart).
   state.addListener(() => loadEmojiFont(family()!));
+  // The app's sounds, the page's own to play (GMFB-168), from its first press on.
+  Sounds.instance.start(state);
   // The keyboard's commands (lib/keys.dart), and the app's own network: the routes, friends, groups, spaces and
   // circles, as a computer of its own runs them (lib/people.dart).
   Keys.instance.start(state);

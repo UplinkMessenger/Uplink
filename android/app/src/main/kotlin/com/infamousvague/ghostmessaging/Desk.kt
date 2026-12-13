@@ -196,7 +196,7 @@ object Desk : DeskHost {
     fun serviceName(): String {
         val p = prefs()
         p.getString("nsd", null)?.let { return it }
-        val name = "Ghost-" + DeskCrypto.hex(ByteArray(3).also { java.security.SecureRandom().nextBytes(it) })
+        val name = "Uplink-" + DeskCrypto.hex(ByteArray(3).also { java.security.SecureRandom().nextBytes(it) })
         p.edit().putString("nsd", name).apply()
         return name
     }

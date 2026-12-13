@@ -27,6 +27,9 @@ class RelayOffers {
 
   final Circles circles;
 
+  /// The time, for a keeper card's `at`.
+  DateTime Function() clock = DateTime.now;
+
   /// The relay's name and its address through the official relay it stays linked to, as its offers carry them; null
   /// while it has no name yet (never started) or names no official relay.
   static GhostRelayAddress? addressOf(ManagedRelay host) {
@@ -164,9 +167,32 @@ class RelayOffers {
         for (final r in relays.liveOf(c))
           if (r.relay == a.relay) r.grant,
     ];
-    if (host is RelayHosting) await host.setGrants(grants);
-    if (host is RemoteRelay) await host.setGrants(grants);
+    // With them, where the host chose to be paid for the storage (docs/circle_storage_pay.md), their keeper card: the
+    // official relay pays the Stardust it counts for this relay to whoever it names.
+    final keeper = host.limits!.storagePay && grants.isNotEmpty ? await keeperCard(a.relay) : null;
+    if (host is RelayHosting) await host.setGrants(grants, keeper: keeper);
+    if (host is RemoteRelay) await host.setGrants(grants, keeper: keeper);
     return done;
+  }
+
+  /// The keeper cards made, by relay: one is used again while under [keeperRenewDays] old, so the relay's file isn't
+  /// written again at every look.
+  final Map<String, Map<String, Object?>> _cards = {};
+
+  /// A card is made again when this old; the official relay takes one up to 90 days old.
+  static const keeperRenewDays = 30;
+
+  /// This device's word that [relay] is its keeper's, to be paid for the storage it gives (relay/lib/storage_pay.dart's
+  /// KeeperCard): `{"t":"relay-keeper","v":1,"relay":…,"at":…,"by","key","sig"}`, signed by the hub key as an offer is.
+  /// Null signed out.
+  Future<Map<String, Object?>?> keeperCard(String relay) async {
+    final s = circles.signer;
+    if (s == null) return null;
+    final now = clock().millisecondsSinceEpoch;
+    final had = _cards[relay];
+    final at = had?['at'];
+    if (had != null && had['by'] == s.id && at is int && now - at < const Duration(days: keeperRenewDays).inMilliseconds) return had;
+    return _cards[relay] = await RelayCanon.sign({'t': 'relay-keeper', 'v': 1, 'relay': relay, 'at': now}, s);
   }
 
   /// How the circle [room] stands with [host]: not offered yet, waiting for its owner or an admin, accepted, or

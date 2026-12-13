@@ -37,6 +37,8 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.67** (2026-12-13). Matt: "commit to main and do a release and pay bounties". Carries the feedback batch (GMFB-157, 166–174: rail folders on every device, Discord servers hidden from the rail, the toggle in the light look, quieter summaries, Plugins in Settings, join sounds in a browser, profiles from a face, pictures from the browser, the web app's history, Uplink's own name), no walkthrough and no recovery words at sign-up (a reminder every 15 days instead), the loading screen gone as soon as the app is ready, the computer's title strip and card, and the Monad work: tips and pay to DM me (GMFB-161), storage pay (GMFB-158) and relay proofs (GMFB-160), whose relay side has been live on all 20 relays since 2026-12-13 05:50 UTC (relay 2dd2a4b, RelayProofs 0xd649…8F70). Also the source guard knowing lib/web/page_sound.dart. Not tried before it went out: a phone, a Windows or a Linux computer.
+
 - **Uplink 0.13.66** (2026-12-12). Matt: "go through the whole app and prioritize faster loading by making every single
   thing that's async a skeletal loader", "make sure they maintain the same exact shape as the real thing", and "push to
   main and deploy". Every place that waits for its content draws the real widget with stand-in words as bones

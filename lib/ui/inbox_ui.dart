@@ -23,7 +23,7 @@ import '../inbox/alerts.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
 import '../inbox/helper_store.dart';
 import '../inbox/inbox.dart';
-import '../inbox/workspaces.dart' show WorkspaceFeature, workspacesOf;
+import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, workspacesOf;
 import '../inbox/mastodon.dart';
 import '../desktop/ui/qr.dart';
 import '../inbox/signal.dart';
@@ -494,7 +494,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
             child: Row(children: [
             SizedBox.square(
               dimension: t.lenOf('2.1rem'),
-              child: Avatar(people: [Person(address: '${_n.id}:${widget.chatId}', name: chat?.title ?? _n.name, photo: chat?.avatar)], size: t.lenOf('2.1rem'), badge: merged || _n is ClaudeNetwork ? null : inboxMark(_n, size: 14, badge: true)),
+              // Pressed for who it is, in a chat with one person (GMFB-170).
+              child: FaceToProfile(address: '${_n.id}:${widget.chatId}', name: chat?.title ?? '', child: Avatar(people: [Person(address: '${_n.id}:${widget.chatId}', name: chat?.title ?? _n.name, photo: chat?.avatar)], size: t.lenOf('2.1rem'), badge: merged || _n is ClaudeNetwork ? null : inboxMark(_n, size: 14, badge: true))),
             ),
             SizedBox(width: t.space(2)),
             Expanded(
@@ -1634,6 +1635,9 @@ String _summary(InboxNetwork n) => n.soon ? 'Coming soon' : n.fetching != null ?
       InboxState.unavailable => 'Not in this build',
     };
 
+/// [_summary] for a network's plugin: the line under its name in Settings' list (lib/plugins/settings.dart).
+String networkSummary(InboxNetwork n) => _summary(n);
+
 /// One network's own page ([_paneBody]), drawn again whenever the network or the plugins' switches change.
 List<Widget> _pane(BuildContext context, InboxNetwork n) => [
       ListenableBuilder(
@@ -1666,14 +1670,11 @@ void openInboxSignIn(BuildContext context, InboxNetwork n) {
 }
 
 List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
-  void signIn() => openInboxSignIn(context, n);
-
   // A plugin (every network) is off until switched on here, and not signed in to until it is. One not in this build
   // shows why instead of a switch it can't honour; one whose helper this computer would fetch first (n.wanting) is
   // not such a one, and keeps its switch.
   final plugin = !n.official && !n.soon;
-  final fetching = n.fetching;
-  final absent = n.state == InboxState.unavailable && !n.wanting && fetching == null;
+  final absent = n.state == InboxState.unavailable && !n.wanting && n.fetching == null;
   final showToggle = plugin && !absent;
   final showMain = !plugin || n.enabled || absent;
   return [
@@ -1695,10 +1696,20 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
           ),
         ],
       ),
-    if (showMain)
-    PaneSection(
-      title: n.name,
-      description: Text('Your ${n.name} chats among your texts in Messages, marked with its logo, read and answered here. They go between this device and ${n.name} only.'),
+    if (showMain) ...[
+      _accountCard(context, n, title: n.name, description: 'Your ${n.name} chats among your texts in Messages, marked with its logo, read and answered here. They go between this device and ${n.name} only.'),
+      ?workspacesSyncSection(n),
+    ],
+  ];
+}
+
+/// Who is signed in to a network, and signing in or out: on its own page here, and on its plugin's
+/// ([networkPluginCard]), which says what it is in other words.
+Widget _accountCard(BuildContext context, InboxNetwork n, {required String title, String? description}) {
+  final fetching = n.fetching;
+  return PaneSection(
+      title: title,
+      description: description == null ? null : Text(description),
       footer: n.error == null || (n.state == InboxState.ready && !n.troubled) ? null : Text(n.error!),
       children: [
         // WhatsApp allows no other apps (Matt, 2026-11-17: "warn the user that it's unsupported by whatsapp").
@@ -1729,23 +1740,24 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
         else if (n.state == InboxState.unavailable)
           SettingRow(icon: _icon(Lucide.info), label: 'Not in this build', hint: Text(n.error ?? '${n.name} isn\'t set up in this build of the app.'), disabled: true)
         else
-          SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Carry on signing in' : 'Sign in', onPress: signIn),
+          SettingRow(icon: _icon(Lucide.arrowRight), label: n.state == InboxState.signingIn ? 'Carry on signing in' : 'Sign in', onPress: () => openInboxSignIn(context, n)),
       ],
-    ),
-    if (showMain) ?workspacesSyncSection(n),
-  ];
+    );
 }
 
 /// Which of a network's workspaces are in Uplink, each with its switch (Matt, 2026-12-10: "allow picking and choosing
 /// which discord servers to sync in uplink from the plugin settings page"): on its plugin's page and its own page in
 /// Settings › Connections, for a network that offers it ([WorkspaceFeature.chooseSynced], Discord's servers) once it
 /// is signed in. One switched off is off the rail at once and nothing of it is loaded, counted or notified; switched on
-/// it is back. A server joined later is on.
+/// it is back. A server joined later is on. One hidden from the rail by its own menu (showWorkspaceMenu) says so, with
+/// the way to show it again beside its switch (GMFB-171).
 Widget? workspacesSyncSection(InboxNetwork n) {
   final w = workspacesOf(n);
   if (w == null || !w.offers(WorkspaceFeature.chooseSynced) || n.state != InboxState.ready) return null;
   final all = w.everyWorkspace;
   if (all.isEmpty) return null;
+  // One switched off is not on the rail whether hidden or not, so it offers no showing.
+  bool hiddenOn(InboxWorkspace ws) => w.synced(ws.id) && w.hidden(ws.id);
   return PaneSection(
     key: ValueKey('workspaces-sync-${n.id}'),
     title: 'Servers',
@@ -1756,37 +1768,30 @@ Widget? workspacesSyncSection(InboxNetwork n) {
           key: ValueKey('workspace-sync-${ws.key}'),
           icon: WorkspaceFace(workspace: ws, size: 22),
           label: ws.name,
-          control: GlacierSwitch(checked: w.synced(ws.id), ariaLabel: ws.name, onCheckedChange: (on) => w.setSynced(ws.id, on)),
+          hint: hiddenOn(ws) ? const Tr('Hidden from the navigation rail') : null,
+          control: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (hiddenOn(ws))
+              IconTap(key: ValueKey('workspace-show-${ws.key}'), icon: Lucide.eye, label: 'Show on the navigation rail', onPressed: () => w.setHidden(ws.id, false)),
+            GlacierSwitch(checked: w.synced(ws.id), ariaLabel: ws.name, onCheckedChange: (on) => w.setSynced(ws.id, on)),
+          ]),
         ),
     ],
   );
 }
 
-/// A network's card on its plugin's page in the Marketplace (lib/plugins/networks.dart): where it stands, and the way
-/// to its own page in Settings › Connections to sign in or out; and for Discord, which of its servers are in Uplink.
-Widget networkPluginCard(BuildContext context, InboxNetwork n) => ListenableBuilder(
+/// A network's settings on its plugin's page in the Marketplace and in Settings (lib/plugins/settings.dart): who is
+/// signed in, signing in or out (it was a row leading to the network's page in Settings › Connections until GMFB-174);
+/// and for Discord, which of its servers are in Uplink.
+Widget networkPluginCard(BuildContext context, InboxNetwork n) => PaneLive(
       listenable: Listenable.merge([Inbox.instance.switches, HelperStore.instance, n]),
-      builder: (context, _) {
+      cards: () {
+        final account = _accountCard(context, n, title: 'Connection');
         final servers = workspacesSyncSection(n);
-        if (servers == null) return _connectionCard(context, n);
+        if (servers == null) return account;
         // Apart as the page's own cards are (PaneBody's gap).
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [_connectionCard(context, n), SizedBox(height: context.tokens.space(4)), servers]);
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [account, SizedBox(height: context.tokens.space(4)), servers]);
       },
     );
-
-Widget _connectionCard(BuildContext context, InboxNetwork n) => PaneSection(
-        title: 'Connection',
-        children: [
-          SettingRow(
-            key: ValueKey('plugin-connection-${n.id}'),
-            icon: inboxMark(n),
-            label: switch (n.state) { InboxState.ready => n.account ?? 'Signed in', InboxState.signingIn => 'Carry on signing in', InboxState.unavailable => 'Not in this build', InboxState.signedOut => 'Sign in to ${n.name}' },
-            hint: Text(n.state == InboxState.unavailable ? (n.error ?? '${n.name} isn\'t set up in this build of the app.') : _summary(n)),
-            disabled: n.state == InboxState.unavailable,
-            onPress: n.state == InboxState.unavailable ? null : () => push<void>(context, (_) => SettingsSectionScreen('inbox-${n.id}')),
-          ),
-        ],
-      );
 
 /// Puts the networks' sections into Settings, and redraws it as they change.
 void addInboxSettings() => SettingsSources.add(inboxSettingsSections, watch: [Inbox.instance.switches, ...Inbox.instance.networks]);

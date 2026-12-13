@@ -78,12 +78,12 @@ class GmGuideScreen extends StatelessWidget implements UsagePage {
         para('Google has replaced Device pairing\'s QR code with this Google-account pairing where Google Messages is signed in to an account. If yours still offers a QR code scanner, Pair with a QR code instead is on the same page.'),
         heading('3. Keep it running'),
         para('The helper runs while Uplink is open. Closing the window quits it; minimise it instead.'),
-        box(Lucide.laptop, 'Windows: start with Windows', 'Press Windows+R, type shell:startup and press Enter. In the folder that opens, right-click, choose New › Shortcut, and point it at Ghost Messaging (in %LOCALAPPDATA%\\Programs\\Ghost Messaging). Ghost then opens when you sign in. In Power options, keep the PC from sleeping if it should answer all day.'),
+        box(Lucide.laptop, 'Windows: start with Windows', 'Press Windows+R, type shell:startup and press Enter. Press Windows+R again, type shell:AppsFolder and press Enter, and drag Uplink from that window into the first (yes to making a shortcut there). Uplink then opens when you sign in. In Power options, keep the PC from sleeping if it should answer all day.'),
         box(Lucide.laptop, 'Mac: open at login', 'Open System Settings › General › Login Items, press + under Open at Login, and choose Uplink from Applications. Keep the Mac awake (System Settings › Energy) if it should answer while you are away.'),
         heading('Good to know'),
         para('Google Messages keeps one web session at a time. If your phone runs its own connection, the phone holds it and the computer shows the same conversations through the phone. If messages.google.com is opened somewhere, it takes the session for a while; Uplink takes it back.'),
         para('Your phone needs to be on and online: Google Messages sends everything through it. The connection goes between the computer and Google only, never through Uplink\'s servers.'),
-        para('The helper is open source under the GNU AGPL, built on mautrix-gmessages: github.com/InfamousVague/ghost-gmessages-sidecar.'),
+        para('The helper is open source under the GNU AGPL, built on mautrix-gmessages: github.com/UplinkMessenger/uplink-bridges.'),
       ]),
     );
   }

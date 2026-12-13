@@ -29,7 +29,7 @@ void main() {
     await Circles.instance.clear();
   });
 
-  test('who is new: an install that has never been told what\'s new, or one the walkthrough marked; nobody twice', () {
+  test('who is new: an install that has never been told what\'s new, or one marked new at its first start; nobody twice', () {
     final fresh = AppState();
     expect(alphaInviteIsDue(fresh), isTrue);
     expect(fresh.choice(alphaInviteKey, ''), alphaInviteDue);
@@ -39,7 +39,7 @@ void main() {
     expect(old.choice(alphaInviteKey, ''), alphaInviteDone);
     alphaInviteForNewInstall(old);
     expect(alphaInviteIsDue(old), isFalse, reason: 'decided once');
-    // The walkthrough's mark holds though it then says the notes are seen.
+    // The first start's mark (lib/first_start.dart) holds though it then says the notes are seen.
     final walked = AppState();
     alphaInviteForNewInstall(walked);
     walked.set(changelogSeenKey, '0.12.68');

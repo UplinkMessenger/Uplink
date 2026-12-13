@@ -14,6 +14,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:ghost_relay/circle_grants.dart';
+import 'package:ghost_relay/storage_pay.dart' show KeeperCard;
 
 import 'support/hub_pair.dart';
 import 'support/relay_net.dart';
@@ -67,8 +68,12 @@ class _Hosted extends ChangeNotifier implements RelayHosting {
 
   /// The grants last written where the relay reads them.
   List<Map<String, Object?>> grants = const [];
+  Map<String, Object?>? keeper;
   @override
-  Future<void> setGrants(List<Map<String, Object?>> grants) async => this.grants = grants;
+  Future<void> setGrants(List<Map<String, Object?>> grants, {Map<String, Object?>? keeper}) async {
+    this.grants = grants;
+    this.keeper = keeper;
+  }
   @override
   Future<HostLimits?> loadLimits() async => limits;
   @override
@@ -391,6 +396,28 @@ void main() {
     expect(offers.stateOf(host, roomHashOf(c)), HostCircleState.accepted);
     await _until(() => sam.circles.relaysOf(c).length == 1, 'the grant never reached Sam');
     expect(sam.circles.relaysOf(c).single.host, ana.id);
+  });
+
+  test('paid for its storage only where the host chose it: then a keeper card the official relay believes goes with the grants', () async {
+    final (c, ana, _, _, _) = await bookClub();
+    final offers = RelayOffers(ana.circles);
+    final relay = _relayName(12);
+    final host = _Hosted(relay, chosen: {roomHashOf(c)});
+    await offers.sync(host);
+    expect(host.grants, hasLength(1));
+    expect(host.keeper, isNull, reason: 'off unless chosen');
+    host.limits = host.limits!.copyWith(storagePay: true);
+    await offers.sync(host);
+    expect(KeeperCard.keeperOf(host.keeper, relay, DateTime.now()), ana.id);
+    final first = host.keeper;
+    await offers.sync(host);
+    expect(host.keeper, same(first), reason: 'the same card while it is young');
+    offers.clock = () => DateTime.now().add(const Duration(days: RelayOffers.keeperRenewDays + 1));
+    await offers.sync(host);
+    expect(host.keeper?['at'], isNot(first?['at']), reason: 'made again once a month old');
+    host.limits = host.limits!.copyWith(storagePay: false);
+    await offers.sync(host);
+    expect(host.keeper, isNull);
   });
 
   test('the relay on this device offered and handed its grants with Host Relay never opened', () async {

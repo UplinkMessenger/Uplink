@@ -417,6 +417,43 @@ class _FolderRing extends StatelessWidget {
   }
 }
 
+/// What the menu of [key], a circle or a workspace on the rail, has for folders (GMFB-157, @kevin: "It would be great to
+/// be able to sort circles into folders especially if you have like slack and discord linked"), for whoever would not
+/// think to drop one onto another: moved into a folder there is, or into a new one with another of the things on the
+/// rail; and where it is in a folder, out of it.
+List<Choice> _folderChoices(BuildContext context, RailOrder order, List<String> present, String key, Map<String, _Thing> things) {
+  final folders = <(RailFolder, String)>[], loose = <String>[];
+  var inside = false;
+  for (final slot in order.arrange(present)) {
+    switch (slot) {
+      case RailFolderSlot(:final items) when items.contains(key):
+        inside = true;
+      case RailFolderSlot(:final folder, :final items):
+        folders.add((folder, folder.name.isNotEmpty ? folder.name : items.map((k) => things[k]!.name).join(', ')));
+      case RailItemSlot(key: final other) when other != key:
+        loose.add(other);
+      case RailItemSlot():
+    }
+  }
+  return [
+    if (folders.isNotEmpty || loose.isNotEmpty)
+      Choice(
+        'Move to folder',
+        Lucide.folder,
+        () => showChoices(
+          context,
+          title: 'Move to folder',
+          choices: [
+            for (final (f, name) in folders) Choice(name, Lucide.folder, () => order.place(present, key, folder: f.id)),
+            for (final other in loose)
+              Choice(things[other]!.name, Lucide.folder, () => order.combine(present, key, other), mark: _ThingFace(thing: things[other]!, size: 20), hint: 'New folder'),
+          ],
+        ),
+      ),
+    if (inside) Choice('Move out of folder', Lucide.folderOpen, () => order.takeOut(present, key)),
+  ];
+}
+
 /// A folder's menu: its circles all read, a name of its own, a colour, or the folder taken away, its things left on
 /// the rail where it was.
 void _showRailFolderMenu(BuildContext context, RailOrder order, RailFolder folder, List<_Thing> things) {

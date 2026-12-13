@@ -1,20 +1,18 @@
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/art/loading_logo.dart';
-import 'package:ghost_messaging/art/logo_loop.dart';
 import 'package:ghost_messaging/ui/launch_gate.dart';
 
 import 'support/drawn_ink.dart';
 
 /// A phone's loading splash (lib/ui/launch_gate.dart; Matt, 2026-11-27: "also on the phone add a loading splash
 /// screen using the same logo"): the logo turning from the app's first frame, the app put under it once what it
-/// starts with has been read (lib/main.dart), and the splash faded away over it when the logo has been seen for its
-/// least. Pictures in build/themes/launch-splash (phone-light, phone-dark).
+/// starts with has been read (lib/main.dart), and the splash faded away over it as soon as the app has drawn there
+/// (Matt, 2026-12-12: "let's only show the loading screen as long as it's needed"). Pictures in build/themes/launch-splash (phone-light, phone-dark).
 void main() {
   void phone(WidgetTester tester, {Size size = const Size(412, 892), bool dark = false}) {
     tester.view.physicalSize = size * 2.0;
@@ -31,13 +29,12 @@ void main() {
   double solid(WidgetTester tester) => tester.widget<FadeTransition>(find.ancestor(of: splash, matching: find.byType(FadeTransition)).first).opacity.value;
   bool whole(WidgetTester tester) => !tester.widget<IgnorePointer>(find.byKey(const ValueKey('launch-splash'))).ignoring;
 
-  /// The gate up, and the logo's first frame on the page: what the splash's time runs from.
-  Future<LaunchHandle> up(WidgetTester tester, {Duration least = LaunchGate.least}) async {
-    final (gate, launch) = LaunchGate.forTest(least: least);
+  /// The gate up, and the logo on the page.
+  Future<LaunchHandle> up(WidgetTester tester) async {
+    final (gate, launch) = LaunchGate.forTest();
     await tester.pumpWidget(gate);
     await filmShown(tester, find.byType(RawImage));
     await tester.pump();
-    expect(launch.seenAt, isNotNull);
     return launch;
   }
 
@@ -89,7 +86,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the app goes under it at once, and it comes off once the logo has been seen for its least', (tester) async {
+  testWidgets('the app goes under it at once, and it comes off as soon as the app has drawn there', (tester) async {
     phone(tester);
     final launch = await up(tester);
     // Read in a moment: the app is under the splash from the next frame, the whole screen, and can't be pressed.
@@ -104,12 +101,13 @@ void main() {
     await tester.tapAt(const Offset(206, 446));
     expect(_App.pressed, 0, reason: 'a press on the splash is not a press on what is under it');
     expect(launch.took, isNotNull);
-    // Still the logo most of a second on, though the app has been ready all along.
-    await tester.pump(const Duration(milliseconds: 700));
+    // The app's first frames are drawn under it, not through a fade.
+    await tester.pump(LaunchGate.settle - const Duration(milliseconds: 50));
     expect(launch.leaving, isFalse);
     expect(solid(tester), 1);
-    // Past its least: it fades away over the app, which can be pressed from the moment it starts to go.
-    await tester.pump(const Duration(milliseconds: 250));
+    // Then it fades away over the app, however little of the logo's film has played, and the app can be pressed from
+    // the moment it starts to go.
+    await tester.pump(const Duration(milliseconds: 60));
     await tester.pump();
     expect(launch.leaving, isTrue);
     expect(whole(tester), isFalse);
@@ -130,42 +128,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a start that took longer than the logo\'s least goes as soon as the app has settled under it', (tester) async {
+  testWidgets('it stays only while there is nothing under it to show', (tester) async {
     phone(tester);
     final launch = await up(tester);
-    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(seconds: 10));
     expect(launch.leaving, isFalse, reason: 'nothing to leave for until the app is there');
     launch.open(const _App());
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(launch.leaving, isFalse, reason: 'the app\'s first frames are drawn under it, not through a fade');
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(launch.leaving, isTrue);
-    await tester.pump(LaunchGate.fade);
-    await tester.pump(LaunchGate.fade);
-    expect(splash, findsNothing);
-  });
-
-  testWidgets('the logo\'s least runs from when it is seen, however long the app has been ready', (tester) async {
-    phone(tester);
-    // Android starts the app's Dart while it is still making the screen: the app can be ready, and the logo in a
-    // frame, before any frame has reached the screen.
-    final (gate, launch) = LaunchGate.forTest(drawn: false);
-    await tester.pumpWidget(gate);
-    launch.open(const _App());
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(launch.leaving, isFalse, reason: 'settled long since, but the logo has not been seen');
-    await filmShown(tester, find.byType(RawImage));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 1000));
-    expect(launch.seenAt, isNull, reason: 'in a frame, but no frame is on the screen yet');
-    expect(launch.leaving, isFalse);
-    launch.screenDrawn();
-    expect(launch.seenAt, isNotNull);
-    await tester.pump(const Duration(milliseconds: 700));
-    expect(launch.leaving, isFalse, reason: 'seen for 0.7 s of its 0.9');
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(LaunchGate.settle + const Duration(milliseconds: 10));
     expect(launch.leaving, isTrue);
     await tester.pump(LaunchGate.fade);
     await tester.pump(LaunchGate.fade);
@@ -173,114 +143,13 @@ void main() {
     expect(_App.made, 1);
   });
 
-  testWidgets('opened to show something, the app is not kept waiting for the logo', (tester) async {
-    phone(tester);
-    final launch = await up(tester);
-    launch.open(const _App());
-    await tester.pump();
-    launch.hurry();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(launch.leaving, isFalse);
-    await tester.pump(const Duration(milliseconds: 120));
-    expect(launch.leaving, isTrue, reason: 'a fifth of a second after the app was there, not most of a second');
-    await tester.pump(LaunchGate.fade);
-    await tester.pump(LaunchGate.fade);
-    expect(splash, findsNothing);
-    // Said before the app was there: the same.
-    final (gate, early) = LaunchGate.forTest();
-    await tester.pumpWidget(KeyedSubtree(key: const ValueKey('again'), child: gate));
-    early.hurry();
-    early.open(const _App());
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 220));
-    expect(early.leaving, isTrue);
-    await tester.pump(LaunchGate.fade);
-    await tester.pump(LaunchGate.fade);
-    expect(splash, findsNothing);
-    // And with no splash up there is nothing to hurry.
-    LaunchGate.hurry();
-  });
-
-  // The film through once whatever (Matt, 2026-11-28: "make it so that the splash screen loading plays at least once on
-  // loading all the way through"): the app ready, the logo's least long gone, even opened to show something, the splash
-  // stays until the last of the film's frames has been shown.
-  testWidgets('the splash stays until the logo\'s film has played through once', (tester) async {
-    phone(tester);
-    final film = _Film();
-    final loop = LogoLoop.listening(ImageStream()..setCompleter(film));
-    final (gate, launch) = LaunchGate.forTest(loop: loop);
-    await tester.pumpWidget(gate);
-    await filmShown(tester, find.byType(RawImage));
-    await tester.pump();
-    final frame = (await tester.runAsync(() => createTestImage(width: 4, height: 4)))!;
-    addTearDown(frame.dispose);
-    launch.open(const _App());
-    launch.hurry();
-    await tester.pump();
-    // All but the film's last frame shown, and its first not yet back: the app is ready and long past its least.
-    for (var i = 0; i < LogoLoop.frames; i++) {
-      film.show(frame);
-    }
-    await tester.pump(const Duration(seconds: 2));
-    expect(loop.shown, LogoLoop.frames);
-    expect(launch.leaving, isFalse, reason: 'not before the film has come round to its first frame again');
-    expect(whole(tester), isTrue);
-    // Round to its first frame: the whole film has been shown, and the splash goes.
-    film.show(frame);
-    await tester.pump();
-    await tester.pump();
-    expect(loop.isWhole, isTrue);
-    expect(launch.leaving, isTrue);
-    await tester.pump(LaunchGate.fade);
-    await tester.pump(LaunchGate.fade);
-    expect(splash, findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('a film that never plays through doesn\'t leave the splash up for good', (tester) async {
-    phone(tester);
-    final loop = LogoLoop.listening(ImageStream()..setCompleter(_Film()));
-    final (gate, launch) = LaunchGate.forTest(loop: loop);
-    await tester.pumpWidget(gate);
-    await filmShown(tester, find.byType(RawImage));
-    launch.open(const _App());
-    await tester.pump();
-    await tester.pump(LaunchGate.longest - const Duration(milliseconds: 200));
-    expect(launch.leaving, isFalse);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(launch.leaving, isTrue);
-    expect(loop.isWhole, isFalse);
-    await tester.pump(LaunchGate.fade);
-    await tester.pump(LaunchGate.fade);
-    expect(splash, findsNothing);
-  });
-
-  testWidgets('a logo that was never seen doesn\'t leave the splash up for good', (tester) async {
-    phone(tester);
-    final (gate, launch) = LaunchGate.forTest();
-    await tester.pumpWidget(gate);
-    launch.open(const _App());
-    await tester.pump();
-    await tester.pump(LaunchGate.longest - const Duration(milliseconds: 200));
-    expect(launch.seenAt, isNull);
-    expect(launch.leaving, isFalse);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(launch.leaving, isTrue, reason: 'LaunchGate.longest after the app was under it, whatever else');
-    await tester.pump(LaunchGate.fade);
-    await tester.pump(LaunchGate.fade);
-    expect(splash, findsNothing);
-  });
-
-  testWidgets('a build that can\'t read the logo has nothing to show, so nothing to wait for', (tester) async {
+  testWidgets('a build that can\'t read the logo goes just the same', (tester) async {
     phone(tester);
     final (gate, launch) = LaunchGate.forTest();
     await tester.pumpWidget(DefaultAssetBundle(bundle: _Nothing(), child: gate));
-    for (var i = 0; i < 5; i++) {
-      await tester.pump(const Duration(milliseconds: 20));
-    }
     launch.open(const _App());
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 220));
+    await tester.pump(LaunchGate.settle + const Duration(milliseconds: 10));
     expect(launch.leaving, isTrue);
     await tester.pump(LaunchGate.fade);
     await tester.pump(LaunchGate.fade);
@@ -317,9 +186,6 @@ void main() {
     expect(source.contains('runApp(GhostMessagingApp('), isFalse, reason: 'the app goes in under the splash');
     // A computer's start, and an iPhone paired as one, go off to their own splash before this one is put up.
     expect(source.lastIndexOf('return desktopMain();'), lessThan(up));
-    // And what the app is opened to show is not held up by it.
-    final opens = source.indexOf('Future<void> _open(OpenRequest req) async {');
-    expect(source.indexOf('LaunchGate.hurry();', opens), inExclusiveRange(opens, opens + 400));
   });
 }
 
@@ -347,14 +213,4 @@ class _AppState extends State<_App> {
 class _Nothing extends CachingAssetBundle {
   @override
   Future<ByteData> load(String key) async => throw FlutterError('no $key in this build');
-}
-
-/// A film the test shows frame by frame, as the pictures' cache would hand them out.
-class _Film extends ImageStreamCompleter {
-  /// Kept alive as the logo on the page keeps the real one: the loop leaving it doesn't let it go.
-  _Film() {
-    keepAlive();
-  }
-
-  void show(ui.Image image) => setImage(ImageInfo(image: image.clone()));
 }

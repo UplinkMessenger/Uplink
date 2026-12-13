@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'app_state.dart';
+import 'web/page_sound.dart';
 
 /// The app's interface sounds: the Satellite HUD set (Matt, 2026-11-30: "I'd like you to generate sounds with
 /// elevenlabs ... I want the sounds to have a similar prompt so they all maintain the same kind of themes and general
@@ -20,7 +20,7 @@ import 'app_state.dart';
 ///
 /// The files are WAV in assets/sounds/, scaled here to the loudness wanted and handed to the device's own player on
 /// "ghost/sound" (android Sounds.kt, macos Sounds.swift, windows sounds.cpp), so the phone, the Mac and Windows play
-/// them alike. On Android a notification's sound is its channel's (Notifier.kt, notify_message_hud.ogg, the new
+/// them alike. In a browser the page plays them itself (lib/web/page_sound.dart). On Android a notification's sound is its channel's (Notifier.kt, notify_message_hud.ogg, the new
 /// message sound).
 enum UiSound {
   // Calls
@@ -71,11 +71,15 @@ class Sounds {
   UiSound? _looping;
 
   /// Given the app's choices, once they are read. Until then every sound is on, at its defaults.
-  void start(AppState app) => _app = app;
+  void start(AppState app) {
+    _app = app;
+    _page?.ready();
+  }
 
-  // None in a browser (lib/web), which has nothing behind the sounds' channel yet: no file is fetched for one there,
-  // and Settings has no Sounds page.
-  bool get on => !kIsWeb && (_app?.flag('sounds', fallback: true) ?? true);
+  /// The page's own player, in a browser (GMFB-168), which has nothing behind the sounds' channel; null elsewhere.
+  final PageSound? _page = kIsWeb ? PageSound() : null;
+
+  bool get on => _app?.flag('sounds', fallback: true) ?? true;
   void setOn(bool v) => _app?.setFlag('sounds', v);
 
   /// The loudness of the quieter sounds, 0 to 100.
@@ -100,6 +104,8 @@ class Sounds {
   void stopLoop([UiSound? only]) {
     if (_looping == null || (only != null && _looping != only)) return;
     _looping = null;
+    final page = _page;
+    if (page != null) return page.stop();
     unawaited(_channel.invokeMethod<void>('stop').catchError((_) {}));
   }
 
@@ -113,7 +119,11 @@ class Sounds {
     if (volume <= 0) return;
     try {
       final wav = _files[name] ??= (await rootBundle.load('assets/sounds/$name.wav')).buffer.asUint8List();
-      await _channel.invokeMethod<void>('play', {'name': name, 'bytes': scaled(wav, volume), 'loop': loop, 'output': output});
+      // A ring stopped while its file was being read (in a browser, fetched): not started after all.
+      if (loop && _looping?.file != name) return;
+      final bytes = scaled(wav, volume), page = _page;
+      if (page != null) return await page.play(bytes, loop: loop, output: output);
+      await _channel.invokeMethod<void>('play', {'name': name, 'bytes': bytes, 'loop': loop, 'output': output});
     } catch (_) {
       // No player on this device, or no file: the app goes on quietly.
     }

@@ -752,10 +752,11 @@ class Voice extends ChangeNotifier {
     return out.values.toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt));
   }
 
-  /// How many of [c]'s messages from others came after this device last read it.
-  int unreadIn(VoiceChannel c) {
+  /// How many of [c]'s messages from others came after this device last read it; those from someone [but] names are
+  /// not counted.
+  int unreadIn(VoiceChannel c, {bool Function(String from)? but}) {
     final room = _hangouts[c.seed];
-    return room == null ? 0 : _since(c, room).where((m) => m.from != room.me).length;
+    return room == null ? 0 : _since(c, room).where((m) => m.from != room.me && !(but?.call(m.from) ?? false)).length;
   }
 
   /// [room]'s messages since this device last read it, the newest first: from the end of what it holds (oldest first)
@@ -770,9 +771,9 @@ class Voice extends ChangeNotifier {
 
   /// How many of [c]'s unread messages ([unreadIn]) mention this device (Matt, 2026-11-19: "Add mentions support to
   /// spaces and circles with the @user prefix"): what an "@" on its unread mark counts.
-  int mentionsIn(VoiceChannel c) {
+  int mentionsIn(VoiceChannel c, {bool Function(String from)? but}) {
     final room = _hangouts[c.seed];
-    return room == null ? 0 : _since(c, room).where((m) => m.from != room.me && room.mentionsMe(m)).length;
+    return room == null ? 0 : _since(c, room).where((m) => m.from != room.me && room.mentionsMe(m) && !(but?.call(m.from) ?? false)).length;
   }
 
   /// [c]'s chat is read to its newest message, its threads' replies with it ([_newestAt]), and this account's other

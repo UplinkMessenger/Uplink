@@ -19,6 +19,7 @@ import '../account/strangers.dart';
 import '../net/moves.dart';
 import '../app_state.dart';
 import '../account/account_crypto.dart';
+import 'secure_reminder.dart' show wordsBackedUp;
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -539,9 +540,9 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
   /// with what went wrong. Where the account is made already this only closes the screen.
   Future<void> _make({bool checked = true}) async {
     if (widget.made) {
-      // Seen and checked: nothing to remind of (GMFB-3).
+      // Written down: nothing to remind of (lib/ui/secure_reminder.dart).
       if (checked) Analytics.instance.capture(UsageEvent.recoveryWordsDone, {'checked': true, 'made': true});
-      AppState.of(context).setFlag(wordsLater, false);
+      wordsBackedUp(AppState.of(context));
       return Navigator.of(context).pop();
     }
     if (checked && !_confirmed) return setState(() => _problem = _typed ? 'Those aren\'t the words in those places. Look at what you wrote down.' : 'Tap all twelve in order.');
@@ -613,10 +614,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
               label: 'Skip, do this later',
               icon: Lucide.clock,
               quiet: true,
-              onPressed: () {
-                AppState.of(context).setFlag(wordsLater, true);
-                Navigator.of(context).pop();
-              },
+              // The list reminds when it is due (lib/ui/secure_reminder.dart).
+              onPressed: () => Navigator.of(context).pop(),
             ),
           ],
         ]);
@@ -1121,7 +1120,7 @@ class _ShowWordsScreenState extends State<ShowWordsScreen> {
         setState(() => _reading = false);
         if (words == null) return;
         setState(() => _words = words);
-        AppState.of(context).setFlag(wordsLater, false);
+        wordsBackedUp(AppState.of(context));
       }));
     }
   }
@@ -1141,8 +1140,8 @@ class _ShowWordsScreenState extends State<ShowWordsScreen> {
       final words = await Account.instance.revealWords(_password.text);
       if (mounted) {
         setState(() => _words = words);
-        // Seen: the list's reminder goes (GMFB-3).
-        AppState.of(context).setFlag(wordsLater, false);
+        // Seen: the list's reminder goes for good (lib/ui/secure_reminder.dart).
+        wordsBackedUp(AppState.of(context));
       }
     } catch (e) {
       if (mounted) setState(() => _problem = e is AccountError ? e.message : 'That did not work.');
@@ -1551,7 +1550,3 @@ class _UpdateBackupScreenState extends State<UpdateBackupScreen> {
       ]);
 }
 
-
-/// The pref that says the recovery words were put off at sign-up ("Later"), so the conversations list reminds of them
-/// until they are seen in Settings › Me (GMFB-3).
-const wordsLater = 'words_later';

@@ -73,10 +73,7 @@ import 'package:ghost_messaging/ui/souls.dart' show SoulFlame;
 import 'package:ghost_messaging/ui/nav_bar.dart';
 import 'package:ghost_messaging/ui/new_group.dart';
 import 'package:ghost_messaging/ui/network.dart' show inviteText;
-import 'package:ghost_messaging/onboarding/onboarding.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
-import 'package:ghost_messaging/account/account.dart';
-import 'package:ghost_messaging/account/account_crypto.dart';
 import 'package:ghost_messaging/ui/account_screens.dart';
 import 'package:ghost_messaging/ui/launch_gate.dart';
 import 'package:ghost_messaging/ui/shell.dart';
@@ -497,13 +494,11 @@ Future<void> _shoot(WidgetTester tester, TokenSheet sheet, Widget screen, String
   if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/$name-${dark ? 'dark' : 'light'}.png'));
 }
 
-/// The first-run flow's pictures, `flow-NN-…`, as it has been since 2026-11-30 (Matt: "there should only be two setups
-/// to entry"): the splash, the username page (empty, typed, and after this device was removed), the recovery words
-/// with Skip, then the other ways in from that page: signing in each way, and the page a device is left on when its
-/// account ends. No texts page: the app no longer starts on it (lib/onboarding/onboarding.dart passTextsBy).
+/// The first-run flow's pictures, `flow-NN-…`: the splash, the username page (empty, typed, and after this device was
+/// removed), then the other ways in from that page: signing in each way, and the page a device is left on when its
+/// account ends. No texts page (lib/first_start.dart passTextsBy) and, since 2026-12-12, no recovery words (Matt: "hid
+/// the seed phrase step too it's confusing users"; lib/ui/secure_reminder.dart).
 Future<void> _onboardingFlow(WidgetTester tester, TokenSheet sheet, {required bool dark}) async {
-  final words = AccountCrypto.wordsOf(List.generate(16, (i) => (i * 37 + 11) & 0xff));
-  final draft = AccountDraft(words, '0x9858EfFD232B4033E47d90003D41EC34EcaEda94');
   final was = _statusSaid;
   await _shoot(tester, sheet, const PhoneSplash(), 'flow-01-splash', dark: dark);
   _statusSaid = const {'isDefault': false, 'contacts': true, 'notifications': false, 'phone': true};
@@ -514,10 +509,6 @@ Future<void> _onboardingFlow(WidgetTester tester, TokenSheet sheet, {required bo
   await tester.enterText(field('welcome-username'), 'maya.chen');
   await _shootAgain(tester, 'flow-03-username-typed', dark: dark);
   await _shoot(tester, sheet, StandaloneWelcome(onDone: () {}), 'flow-04-username-after-removed', dark: dark, prefs: const {'acct_note': 'removed'});
-  // Step two: the recovery words, with Skip.
-  await _shoot(tester, sheet, CreateAccountScreen(draft: draft, step: CreateStep.words, made: true), 'flow-05-recovery-words', dark: dark);
-  expect(find.text('Skip, do this later'), findsOneWidget);
-  expect(find.byKey(const ValueKey('words-written')), findsOneWidget);
   // Signing in instead, from the first page.
   await _shoot(tester, sheet, const SignInScreen(), 'flow-06-sign-in', dark: dark);
   await _shoot(tester, sheet, const SignInScreen(needsCode: true), 'flow-07-sign-in-texted-code', dark: dark);
@@ -946,24 +937,22 @@ void main() {
       // A conversation's own, synced with someone who has the app: the shared one worn, and the switch on.
       await _shoot(tester, sheet, const BackgroundPicker(thread: 8, who: 'Riley Fox', people: [Person(address: '+15551230011', name: 'Riley Fox')]), '9-background-sync', dark: dark, prefs: const {'chat_bg_8': 'preset:rose', 'chat_bg_synced_8': 'preset:rose'});
       await _shoot(tester, sheet, const ThreadScreen(thread: 1, people: [Person(address: '+15551230001', name: 'Maya Chen')]), '9-background-dusk', dark: dark, prefs: const {'chat_bg': 'preset:dusk'});
-      // The walkthrough (Matt, 2026-11-15: "Look at how we do onboarding on Ghost KBD and Ghost Markdown with the
-      // optional voice guide through the elevenlabs key and the vibrant colors and iconography for each step, mimick
-      // this on the setup of Ghost Messaging"): since 2026-11-20 the texts page alone, which holds Continue until Uplink
-      // can send (Matt: "rework the onboarding flow to be very simple").
+      // Settings › Texts, texts passed by: the step that turns them on (lib/ui/setup.dart), the walkthrough's texts page
+      // until there was no walkthrough (Matt, 2026-12-12: "ship it with no walkthrough we don't need a walkthrough at
+      // all").
+      final textsWere = Sms.textsOff;
+      Sms.textsOff = true;
       _statusSaid = const {'isDefault': false, 'contacts': false, 'notifications': false, 'phone': true};
-      await _shoot(tester, sheet, const Onboarding(), '0-guide-2-texts', dark: dark);
+      await _shoot(tester, sheet, const SettingsSectionScreen('texts'), '5-settings-texts', dark: dark);
       expect(find.text('Set as default SMS app'), findsOneWidget);
-      expect(find.byKey(const ValueKey('guide-skip')), findsNothing, reason: 'nothing to skip to before Uplink can send texts');
-      await tester.tap(find.byKey(const ValueKey('guide-next')));
-      await _settle(tester);
-      expect(find.text('Start with your texts'), findsOneWidget, reason: 'Continue waits until Uplink can send texts');
       // Google Messages on the phone and texts allowed, notification access not yet: the way to keep it, and RCS
       // (Matt, 2026-11-15: "I'd like to have a way that people can reliably get text in and out of ghost without
       // needing to switch the default messaging app").
       _statusSaid = const {'isDefault': false, 'contacts': true, 'notifications': true, 'phone': true, 'gmInstalled': true, 'sms': true, 'bridge': false};
-      await _shoot(tester, sheet, const Onboarding(), '0-guide-2-texts-beside', dark: dark);
+      await _shoot(tester, sheet, const SettingsSectionScreen('texts'), '5-settings-texts-beside', dark: dark);
       expect(find.text('Or keep Google Messages, and RCS'), findsOneWidget);
       expect(find.text('Use beside Google Messages'), findsOneWidget);
+      Sms.textsOff = textsWere;
       // Setting up RCS from Settings › Messages (lib/ui/rcs_setup.dart; Matt, 2026-11-15: "add a button under messages
       // settings to setup RCS if on an android phone and walk the user through how to enable the rcs sidecar"): from
       // Uplink the default, Google Messages the next thing to make so; and part way, Google Messages the default.
@@ -1020,13 +1009,12 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       VideoEngine.make = VideoEngine.defaultEngine;
       _gmWeb = const {'available': true, 'running': true, 'paired': false, 'connected': false};
-      // Uplink is the texting app: the texts page says so, and Continue (the walkthrough is that page alone since
-      // 2026-11-20).
+      // Uplink is the texting app: Settings › Texts says so.
       _statusSaid = const {'isDefault': true, 'contacts': false, 'notifications': false, 'phone': true};
-      await _shoot(tester, sheet, const Onboarding(), '0-guide-2-texts-done', dark: dark);
-      expect(find.byKey(const ValueKey('guide-skip')), findsOneWidget);
+      Sms.textsOff = true;
+      await _shoot(tester, sheet, const SettingsSectionScreen('texts'), '5-settings-texts-done', dark: dark);
       expect(find.text('Uplink is your texting app.'), findsOneWidget);
-      expect(find.text('Continue'), findsOneWidget);
+      Sms.textsOff = textsWere;
       _statusSaid = const {'isDefault': true, 'contacts': true, 'notifications': false, 'phone': true};
       // Then the first page of one's own: the username alone (Matt, 2026-11-30), and signing in to an account one has
       // as a section on the same page (Matt, 2026-11-20).
@@ -1162,19 +1150,17 @@ void main() {
       expect(find.text('Mark as read when copied'), findsNothing);
       await _shoot(tester, sheet, const SettingsSectionScreen('plugin-codes'), '12-plugins-settings-codes', dark: dark);
       expect(find.text('Mark as read when copied'), findsOneWidget);
-      // Settings' list: no band and no Plugins row since the Marketplace has them; a plugin's own section is opened from
-      // its page there, or by its id, and is not a row of the list.
+      // Settings' list: no band since the Marketplace has it; and a row for each plugin that is on and has something to
+      // set, under Plugins at its foot (Matt, 2026-12-12, GMFB-174), one switched off not among them.
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list', dark: dark);
       expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
-      expect(find.text('Spam filter'), findsNothing);
-      expect(find.text('Kinds of text'), findsNothing);
+      Finder row(String label) => find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == label, skipOffstage: false);
+      expect(row('Spam filter'), findsOneWidget);
+      expect(row('Kinds of text'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list-off', dark: dark, prefs: const {'plugin_spam': 'off'});
       expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
-      // A plugin's page, from the Plugins page since 2026-11-17: off, it offers to add it, and its settings wait
-      // until it is added (in place of the switch at the top it had from 2026-11-14).
-      await _shoot(tester, sheet, const SettingsSectionScreen('plugin-spam'), '12-plugins-settings-off', dark: dark, prefs: const {'plugin_spam': 'off'});
-      expect(find.textContaining('Add to Uplink'), findsOneWidget);
-      expect(find.text('Mute conversations in Spam'), findsNothing);
+      expect(row('Spam filter'), findsNothing);
+      expect(row('Kinds of text'), findsOneWidget);
       // Kinds of text's own page: each kind, said in a line.
       await _shoot(tester, sheet, const SettingsSectionScreen('plugin-kinds'), '12-plugins-settings-kinds', dark: dark);
       expect(find.text('Sales & solicitors'), findsOneWidget);
@@ -1183,6 +1169,13 @@ void main() {
       expect(find.text('Mute conversations in Spam'), findsOneWidget);
       await tester.drag(find.text('Mute conversations in Spam'), const Offset(0, -520));
       await _shootAgain(tester, '12-plugins-settings-spam-rules', dark: dark);
+      // Last, as its page is pushed over the shelves on a phone, and taken away after. A plugin's page in Plugins: off,
+      // it offers to add it, and its settings wait until it is added.
+      await _shoot(tester, sheet, marketPluginsScreen(open: 'spam'), '12-plugins-settings-off', dark: dark, prefs: const {'plugin_spam': 'off'});
+      expect(find.textContaining('Add to Uplink'), findsOneWidget);
+      expect(find.text('Mute conversations in Spam'), findsNothing);
+      Navigator.of(tester.element(find.textContaining('Add to Uplink'))).pop();
+      await _settle(tester);
     }
   });
 

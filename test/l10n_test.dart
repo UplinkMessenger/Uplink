@@ -64,6 +64,17 @@ void main() {
     });
   }
 
+  // GMFB-167 (kevin: "We really need to scrub all mentions of ghost messaging"): Persian had called the app Ghost.
+  test('no translation calls the app by its old name where the English does not', () {
+    final en = _arb('en');
+    final old = RegExp('ghost', caseSensitive: false);
+    for (final lang in Words.languages.keys.where((l) => l != 'en')) {
+      for (final e in _arb(lang).entries) {
+        if (!old.hasMatch(en[e.key] ?? '')) expect(e.value, isNot(contains(old)), reason: '$lang: "${en[e.key]}" → "${e.value}"');
+      }
+    }
+  });
+
   test('a language written right to left draws the app right to left, and words someone wrote keep their own direction', () {
     for (final l in ['ar', 'fa', 'he', 'ur']) {
       Words.instance.setForTest(l, const {});

@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart' show GlacierContext;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/inbox/account_helper.dart';
+import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/art/lucide.g.dart';
@@ -17,6 +19,7 @@ import 'package:ghost_messaging/ui/nav_rail.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/rail_order.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show showWorkspaceMenu;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
@@ -252,6 +255,101 @@ void main() {
     expect(_drawn(tester), ['Night Owls', 'Alpha Testers', 'Book Club']);
   });
 
+  Future<void> rightClick(WidgetTester tester, Finder f) async {
+    final mouse = await tester.startGesture(tester.getCenter(f), kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
+    await mouse.up();
+    await settle(tester);
+  }
+
+  // GMFB-157, @kevin: "It would be great to be able to sort circles into folders especially if you have like slack and
+  // discord linked".
+  testWidgets('a circle\'s menu makes a folder with another, and moves it out again; a lone one is offered neither', (tester) async {
+    await frame(tester);
+    final order = RailOrder.of(state);
+    await rightClick(tester, _entry(_owls));
+    expect(find.text('Move out of folder'), findsNothing, reason: 'in none');
+    await tester.tap(find.text('Move to folder'));
+    await settle(tester);
+    expect(find.text('New folder'), findsNWidgets(2), reason: 'with either of the others');
+    await tester.tap(find.text('Book Club').last);
+    await settle(tester);
+    final f = order.folders.single;
+    expect(f.items, [_k(_book), _k(_owls)]);
+    // The third into the folder there is now, by its name.
+    order.rename(f.id, 'Evenings');
+    await settle(tester);
+    await rightClick(tester, _entry(_alpha));
+    await tester.tap(find.text('Move to folder'));
+    await settle(tester);
+    expect(find.text('New folder'), findsNothing, reason: 'nothing else is left loose');
+    await tester.tap(find.text('Evenings'));
+    await settle(tester);
+    expect(f.items, [_k(_book), _k(_owls), _k(_alpha)]);
+    order.toggle(f.id);
+    await settle(tester);
+    await rightClick(tester, _entry(_owls));
+    expect(find.text('Move to folder'), findsNothing, reason: 'everything is in this one');
+    await tester.tap(find.text('Move out of folder'));
+    await settle(tester);
+    expect(f.items, [_k(_book), _k(_alpha)]);
+    expect(_drawn(tester), ['Book Club', 'Alpha Testers', 'Night Owls']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Slack workspaces and Discord servers go in folders too, dropped or by their menu, beside circles', (tester) async {
+    const slack = InboxWorkspace(network: 'slack', id: 'T1', name: 'Acme'), discord = InboxWorkspace(network: 'discord', id: '100', name: 'Chess');
+    final workspaces = [
+      RailWorkspace(network: AccountHelper(slackService, link: () async => null), workspace: slack, unread: 2),
+      RailWorkspace(network: AccountHelper(discordService, link: () async => null), workspace: discord, unread: 1, mentions: 1),
+    ];
+    final order = RailOrder.of(state);
+    final sheet = await loadSheet(tester);
+    await pumpScreen(
+      tester,
+      sheet,
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Builder(
+          builder: (context) => SizedBox(
+            width: NavRail.width(context.tokens),
+            child: NavRail(
+              circles: [_owls],
+              openCircle: null,
+              home: const NavItem(id: 'messages', icon: Lucide.plus, label: 'Home'),
+              items: const [],
+              active: 'messages',
+              onSelect: (_) {},
+              onCircle: (_) {},
+              onCircleMenu: (_, _) {},
+              onAddCircle: () {},
+              workspaces: workspaces,
+              onWorkspaceMenu: (w, folders) => showWorkspaceMenu(context, w.network, w.workspace, folders: folders),
+              order: order,
+            ),
+          ),
+        ),
+      ),
+      state,
+      size: const Size(1000, 760),
+      platform: 'desktop',
+    );
+    final s = RailOrder.workspaceKey(slack.key), d = RailOrder.workspaceKey(discord.key);
+    await drag(tester, tester.getCenter(_key('rail-entry-$d')), tester.getCenter(_key('rail-entry-$s')));
+    final f = order.folders.single;
+    expect(f.items, [s, d]);
+    // Closed, it wears the mentions of the two, over what is only unread.
+    expect(find.descendant(of: _key('rail-folder-count-${f.id}'), matching: find.text('1')), findsOneWidget);
+    order.toggle(f.id);
+    await settle(tester);
+    await rightClick(tester, _key('rail-entry-$d'));
+    await tester.tap(find.text('Move to folder'));
+    await settle(tester);
+    await tester.tap(find.text('Night Owls'));
+    await settle(tester);
+    expect(order.folders.single.items, [_k(_owls), d], reason: 'a folder of the server and the circle; the first, of one, is none');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a keyboard and a screen reader move one too', (tester) async {
     final semantics = tester.ensureSemantics();
     // The rail alone: in the whole app a first-run card over the page holds the screen reader there.
@@ -273,7 +371,7 @@ void main() {
                 active: 'messages',
                 onSelect: (_) {},
                 onCircle: (_) {},
-                onCircleMenu: (_) {},
+                onCircleMenu: (_, _) {},
                 onAddCircle: () {},
                 order: RailOrder.of(state),
               ),

@@ -32,6 +32,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../circles/circles.dart';
+import '../../files/browser_files.dart';
 import '../../files/files_store.dart';
 import '../../l10n/words.dart';
 import '../../me/picture_make.dart';
@@ -264,14 +265,33 @@ Future<bool> chooseCircleBanner(BuildContext context, Circle c, {Future<List<Str
 
 // --- a person's own picture and banner (lib/ui/profile.dart), which are chosen the same way ---------------------------
 
+/// A picture chosen: its name and its bytes.
+typedef ChosenPicture = ({String name, Uint8List bytes});
+
+/// The device's own picker for one picture, and what was chosen read; null where none was. A page in a browser asks
+/// the browser's picker, whose file is no path (GMFB-169).
+Future<ChosenPicture?> _ownPicture() async {
+  if (Sms.browser) {
+    final file = (await BrowserFiles.pick(picture: true)).firstOrNull;
+    return file == null ? null : (name: file.name, bytes: await file.read(0, file.size));
+  }
+  final picked = await Sms.instance.pickImages();
+  if (picked.isEmpty) return null;
+  final path = await Sms.instance.cacheCopy(picked.first);
+  return (name: _nameOf(picked.first), bytes: await File(path).readAsBytes());
+}
+
 /// Asks for a picture and which part of it, and gives it back as a profile picture (lib/me/picture_make.dart); null
-/// where none was chosen or it couldn't be read (said in a toast).
-Future<ProfilePicture?> pickProfilePicture(BuildContext context) async {
+/// where none was chosen or it couldn't be read (said in a toast). [choose] stands in for the picker in a test.
+Future<ProfilePicture?> pickProfilePicture(BuildContext context, {Future<ChosenPicture?> Function()? choose}) async {
   try {
-    final picked = await Sms.instance.pickImages();
-    if (picked.isEmpty) return null;
-    final path = await Sms.instance.cacheCopy(picked.first);
-    final bytes = await File(path).readAsBytes();
+    final picked = await (choose ?? _ownPicture)();
+    if (picked == null) return null;
+    final bytes = picked.bytes;
+    if (await pictureSizeOf(bytes) == null) {
+      if (context.mounted) _say(context, '{name} isn\'t a picture this device can read. Try a JPEG or a PNG.'.tf({'name': picked.name}));
+      return null;
+    }
     if (!context.mounted) return null;
     // Which part of it (lib/ui/picture_crop.dart); nothing is changed where the person thinks better of it.
     final crop = await showPictureCrop(context, bytes);
@@ -288,12 +308,15 @@ Future<ProfilePicture?> pickProfilePicture(BuildContext context) async {
 /// Asks for a picture and which band of it, and gives it back as a profile's banner picture (GMFB-34;
 /// lib/me/picture_make.dart, bannerPictureOf): the cropper a profile picture has, with a window three wide to one
 /// high. Null where none was chosen or it couldn't be read (said in a toast).
-Future<String?> pickBannerPicture(BuildContext context) async {
+Future<String?> pickBannerPicture(BuildContext context, {Future<ChosenPicture?> Function()? choose}) async {
   try {
-    final picked = await Sms.instance.pickImages();
-    if (picked.isEmpty) return null;
-    final path = await Sms.instance.cacheCopy(picked.first);
-    final bytes = await File(path).readAsBytes();
+    final picked = await (choose ?? _ownPicture)();
+    if (picked == null) return null;
+    final bytes = picked.bytes;
+    if (await pictureSizeOf(bytes) == null) {
+      if (context.mounted) _say(context, '{name} isn\'t a picture this device can read. Try a JPEG or a PNG.'.tf({'name': picked.name}));
+      return null;
+    }
     if (!context.mounted) return null;
     final crop = await showPictureCrop(context, bytes, shape: ProfilePictures.bannerShape);
     if (crop == null) return null;

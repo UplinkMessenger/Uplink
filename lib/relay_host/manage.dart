@@ -362,7 +362,7 @@ abstract class ManagedRelay {
 
   /// Keeps the grants its circles signed for it (each as signed), which it shows the official relay it stays linked to
   /// (stage 4): nothing where a relay doesn't take them.
-  Future<void> setGrants(List<Map<String, Object?>> grants) async {}
+  Future<void> setGrants(List<Map<String, Object?>> grants, {Map<String, Object?>? keeper}) async {}
 
   /// Told of a device paired, or a request refused, for the console.
   void said(String line) {}
@@ -429,7 +429,10 @@ class ManageServer {
       case ManageOp.setGrants:
         final g = body['grants'];
         if (g is! List || g.length > 32) return _no(request, 'no grants');
-        await relay.setGrants([for (final x in g) if (x is Map) x.cast<String, Object?>()]);
+        // The keeper's card (docs/circle_storage_pay.md): passed on as it came, the official relay checking it.
+        final k = body['keeper'];
+        final keeper = k is Map && k['t'] == 'relay-keeper' && jsonEncode(k).length <= 1024 ? k.cast<String, Object?>() : null;
+        await relay.setGrants([for (final x in g) if (x is Map) x.cast<String, Object?>()], keeper: keeper);
         return _yes(request, const {});
     }
     return _no(request, 'unknown op');

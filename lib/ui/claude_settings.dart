@@ -27,6 +27,8 @@ import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../platform_info.dart';
+import '../plugins/settings.dart' show pluginPagesGroup;
+import 'claude_ui.dart' show ClaudeMark;
 import 'files_space/folder_sync_entry.dart' show pickSyncFolder;
 import 'common.dart';
 import 'settings.dart';
@@ -38,9 +40,9 @@ List<SettingsSection> claudeSettingsSections() => [
       SettingsSection(
         id: 'claude',
         label: 'Claude',
-        icon: _icon(Lucide.sparkles),
+        icon: const ClaudeMark(size: 18),
         hue: 'amber',
-        group: 'app',
+        group: pluginPagesGroup,
         when: (m) => ClaudeNetwork.on(m.app),
         summary: (_) {
           final n = ClaudeNetwork.instance;

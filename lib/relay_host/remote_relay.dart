@@ -266,11 +266,11 @@ class RemoteRelay extends ChangeNotifier implements ManagedRelay {
 
   /// Sends the grants its circles signed for it (each as signed) to keep and show the official relay it stays linked to
   /// (stage 4), where they changed since last sent; tried again next time where it wasn't reached.
-  Future<void> setGrants(List<Map<String, Object?>> grants) async {
-    final text = jsonEncode(grants);
+  Future<void> setGrants(List<Map<String, Object?>> grants, {Map<String, Object?>? keeper}) async {
+    final text = jsonEncode([grants, keeper]);
     if (text == _grantsSent) return;
     try {
-      await _ask('set-grants', {'grants': grants});
+      await _ask('set-grants', {'grants': grants, 'keeper': ?keeper});
       _grantsSent = text;
     } catch (_) {}
   }

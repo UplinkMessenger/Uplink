@@ -63,7 +63,8 @@ import 'gm/rcs_share.dart';
 import 'sms.dart';
 import 'ui/performance_row.dart';
 import 'ui/circles/circle_invite_card.dart' show openCircleLink;
-import 'ui/common.dart' show RightClick, toast;
+import 'ui/common.dart' show GhostPage, RightClick, toast;
+import 'ui/rcs_setup.dart' show RcsSteps;
 import 'ui/dialup/dialup.dart' show RetroSegment, isBevelChrome;
 import 'ui/account_screens.dart' show DevicesScreen, RestartScreen;
 import 'ui/add_me.dart' show askToAdd;
@@ -76,7 +77,7 @@ import 'ui/relay_host_section.dart' show askToUseRelay;
 import 'ui/computers.dart';
 import 'ui/files_space/share_in.dart';
 import 'ui/sign_in_asks.dart';
-import 'onboarding/onboarding.dart';
+import 'first_start.dart';
 import 'inbox/alerts.dart';
 import 'keep_running.dart';
 import 'plugins/human_check.dart' show startHumanCheck;
@@ -94,6 +95,7 @@ import 'store_build.dart';
 import 'net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
 import 'voice/space_history.dart';
 import 'stardust/stardust_v2.dart';
+import 'stardust/pay_to_dm.dart';
 import 'vpn/vpn.dart' show Vpn;
 
 /// What goes wrong on the screens' side goes in the app's own log (Settings › Developer; Matt, 2026-11-13: "a
@@ -164,7 +166,7 @@ Future<void> main() async {
   if (PlatformInfo.isIOS && !StoreBuild.on && File('${DeskStore.defaultDir().path}/pairing.json').existsSync()) return desktopMain();
   // The loading splash (lib/ui/launch_gate.dart; Matt, 2026-11-27: "on the phone add a loading splash screen using
   // the same logo"): the logo turning, up as the first frame and before anything below is read; the app goes under
-  // it at the end of this, and the splash comes off it once the logo has been seen for a moment.
+  // it at the end of this, and the splash comes off as soon as the app has drawn under it.
   final launch = LaunchGate.show();
   if (PlatformInfo.isIOS) {
     // What an iPhone deletes everything of the person's under, when it does (lib/account/account.dart): the folder its
@@ -218,6 +220,8 @@ Future<void> main() async {
   // Friends are told which wallet is this account's own, so what they send can't be sent elsewhere by the relay.
   StardustV2.instance.onLinkedHere = (chain, address) => unawaited(Buddies.instance.sayWallet(chain, address));
   StardustV2.instance.watch();
+  // Pay to DM me (GMFB-161): a paid request answered gives its Stardust back, or keeps it where it was blocked.
+  Buddies.onPaidAnswer = (b, keep) => unawaited(keep ? PayToDm.instance.kept(b) : PayToDm.instance.answered(b));
   // The app's lock (GMFB-46, lib/app_lock), read before the first page is drawn: with a PIN set the app opens locked.
   // An iPhone keeps the lock's record as a computer does (the Keychain, and a file that says it is set).
   // Asked for above, beside the language.
@@ -264,7 +268,7 @@ Future<void> main() async {
   // How the start went, in the log beside each frame's times for a performance pass (GHOST_FRAME_LOG, above): how
   // long the reading took, when the logo was first seen and when the splash was gone, each from when it went up.
   if (const bool.fromEnvironment('GHOST_FRAME_LOG')) {
-    unawaited(launch.left.then((_) => debugPrint('GLAUNCH read=${launch.took?.inMilliseconds} seen=${launch.seenAt?.inMilliseconds} left=${launch.leftAt?.inMilliseconds}')));
+    unawaited(launch.left.then((_) => debugPrint('GLAUNCH read=${launch.took?.inMilliseconds} left=${launch.leftAt?.inMilliseconds}')));
   }
 }
 
@@ -339,7 +343,7 @@ class GhostMessagingApp extends StatelessWidget {
   final TokenSheet sheet;
   final AppState state;
 
-  /// What the app shows: the walkthrough, then the conversations ([_Home]), where not given. A conversation's bubble
+  /// What the app shows: the username where it is due, then the conversations ([_Home]), where not given. A conversation's bubble
   /// gives its one conversation (lib/bubble.dart), in the same look and choices.
   final Widget? home;
 
@@ -401,9 +405,6 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
 
   /// Each page that opens in the pane asks for a look for a newer version, as each page of the app does.
   final _paneWatch = <NavigatorObserver>[if (!StoreBuild.on) UpdateWatch()];
-  /// The walkthrough is open (it opened because Uplink could not send texts), until it is finished.
-  bool _walking = false;
-
   /// Joins in circles, notified (once for the app's life).
   static StreamSubscription<CircleJoin>? _circleJoins;
 
@@ -487,20 +488,15 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     // see nothing, since a contact can't be told from a stranger (lib/plugins/pack/format.dart packSees).
     MessageFacts.heardStatus(s);
     if (!mounted) return;
-    // Texts may be passed by in the walkthrough (Matt, 2026-11-20: "rework the onboarding on mobile so that SMS is not
-    // required and you can 'skip this step'"): the app opens without them, and asks Android for none (Sms.textsOff).
+    // Texts may be passed by (Matt, 2026-11-20: "rework the onboarding on mobile so that SMS is not required and you
+    // can 'skip this step'"): the app opens without them, and asks Android for none (Sms.textsOff).
     final app = AppState.of(context);
-    var skipped = app.flag(textsSkippedKey, fallback: false);
     // The page that asked to be the phone's texting app is no longer shown as the app starts (Matt, 2026-11-29: "i
-    // don't want to show the text messaging section in the onboarding"): a phone that can't send texts has passed
-    // them by, and goes on to its username. Not part way through setting up RCS from Settings (lib/ui/rcs_setup.dart),
-    // whose steps carry on on that page.
-    if (!s.usable && !skipped && !app.flag('rcs_setup', fallback: false)) {
-      passTextsBy(app);
-      skipped = true;
-    }
+    // don't want to show the text messaging section in the onboarding"), and there is no walkthrough since 2026-12-12
+    // (Matt: "ship it with no walkthrough we don't need a walkthrough at all"): a phone that can't send texts has
+    // passed them by, and goes on to its username (lib/first_start.dart).
+    final allowed = appOpens(app, usable: s.usable);
     Sms.textsOff = !s.usable;
-    final allowed = s.usable || skipped;
     setState(() => _isDefault = allowed);
     if (first && allowed) {
       // The app's own updates: a look at most twice a day, as it opens. Never in the App Store build, nor as the app
@@ -609,11 +605,9 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   /// Opens what was asked for from outside the app, in the frame: a circle, a space, a network's chat, a pairing,
   /// a conversation by its thread or its people, or a new message.
   Future<void> _open(OpenRequest req) async {
-    // Somewhere to go: the loading splash, if it is still up, doesn't wait for its logo to have been seen.
-    LaunchGate.hurry();
     Analytics.instance.capture(UsageEvent.notificationOpened, {'kind': req.kind});
     // A circle's link opened before the app is set up: held, and the circle opened once it is (lib/circles/pending_link.dart).
-    if (req.circle != null && (_isDefault != true || _walking || (Sms.standalone && Me.instance.username == null))) {
+    if (req.circle != null && (_isDefault != true || usernameDue(AppState.of(context), named: Me.instance.username != null) || (Sms.standalone && Me.instance.username == null))) {
       if (!await PendingCircleLink.hold(req.circle!) && mounted) toast(context, 'That circle link isn\'t complete. Ask for it again.');
       return;
     }
@@ -697,29 +691,31 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (_isDefault == null) return ColoredBox(color: context.tokens.color('glacier-bg'));
-    // The walkthrough (lib/onboarding): from first launch, while Uplink cannot send texts, and on until it is
-    // finished, though the texts page makes it able to part way through.
-    if (!_isDefault! || _walking) {
-      _walking = true;
-      return Onboarding(onDone: () {
-        // Texts skipped a moment ago: the app opens now, not after _check has looked again (until then _isDefault is
-        // still false, and the walkthrough would be drawn again over the account's first page).
-        final skipped = AppState.of(context).flag(textsSkippedKey, fallback: false);
-        setState(() {
-          _walking = false;
-          if (skipped) _isDefault = true;
-        });
-        _check(first: true);
-      });
+    // Part way through setting up RCS from Settings (lib/ui/rcs_setup.dart `rcs_setup`): Google Messages was made the
+    // default, so Uplink can't send texts until it is beside it, and the same steps carry on here. Back passes texts by
+    // for now: the app opens, and Settings › Texts carries the steps on.
+    if (!_isDefault!) {
+      return GhostPage(
+        title: 'Set up RCS',
+        onBack: () {
+          passTextsBy(AppState.of(context));
+          setState(() => _isDefault = true);
+          _check(first: true);
+        },
+        body: ListView(
+          padding: EdgeInsetsDirectional.fromSTEB(context.tokens.space(4), 0, context.tokens.space(4), context.tokens.space(10)),
+          children: [RcsSteps(onDone: () => _check(first: true))],
+        ),
+      );
     }
     // An iPhone of its own starts with a username (lib/standalone/welcome.dart); it is never asked to be the
-    // default for texts, so the walkthrough above is not shown on one.
+    // default for texts.
     if (Sms.standalone && Account.instance.ended) return const RestartScreen();
     if (Sms.standalone && Me.instance.username == null) return StandaloneWelcome(onDone: () => setState(() {}));
-    // A new Android install, past the texts step: the username and password next (Matt, 2026-11-20: "Yes, replace
-    // it"). After the texts step, since the relay server is dialled only once the app has started (_check).
+    // A new Android install (lib/first_start.dart startedFresh): the username next (Matt, 2026-11-20: "Yes, replace
+    // it"). Once _check has run, since the relay server is dialled only once the app has started.
     final app = AppState.of(context);
-    if (app.flag(accountDueKey, fallback: false) && Me.instance.username == null) {
+    if (usernameDue(app, named: Me.instance.username != null)) {
       return StandaloneWelcome(onDone: () {
         app.setFlag(accountDueKey, false);
         setState(() {});

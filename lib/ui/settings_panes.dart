@@ -71,6 +71,7 @@ import 'settings_shortcuts.dart';
 import 'custom_css_editor.dart';
 import 'custom_theme_editor.dart';
 import 'nav_style.dart';
+import 'tips_ui.dart' show PayToDmPane, payToDmHere, payToDmSummary;
 import '../summaries.dart';
 import '../keep_running.dart';
 import '../net/net.dart' show Net;
@@ -97,6 +98,7 @@ String settingsGroupLabel(String group) => switch (group) {
       'look' => 'Look',
       'messages' => 'Conversations',
       'plugins' => 'Extras',
+      pluginPagesGroup => 'Plugins',
       'privacy' => 'Privacy',
       'phone' => 'This phone',
       'app' => Sms.remote ? 'This $computerWord' : 'App',
@@ -155,6 +157,7 @@ List<SettingsSection> _ownSections() {
     own('wallet'),
     settingsFolded(id: 'privacy', label: 'Privacy', icon: _icon(Lucide.lock), hue: 'green', group: 'messages', parts: [
       part('usage', 'privacy'),
+      part('pay-to-dm', 'privacy', apart: true),
       part('blocked', 'privacy', apart: true),
       part('reports', 'privacy', apart: true),
       part('archived', 'privacy', apart: true),
@@ -279,8 +282,6 @@ List<SettingsSection> _sectionsEach() => [
   ),
   SettingsSection(
     id: 'sounds',
-    // Played by the phone or the computer itself: a page in a browser plays none yet.
-    when: (m) => !Sms.browser,
     label: 'Sounds',
     icon: _icon(Lucide.audioLines),
     hue: 'mint',
@@ -445,6 +446,18 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) => _onOff(m.app.flag(Analytics.shareKey)),
     page: _usage,
   ),
+  // Pay to DM me (GMFB-161; lib/stardust/pay_to_dm.dart): a price someone new pays for their request to reach
+  // Messages. Matt, 2026-12-12, chose it here ("Settings › Privacy"). Not where Stardust isn't spent.
+  SettingsSection(
+    id: 'pay-to-dm',
+    label: 'Pay to DM me',
+    icon: _icon(Lucide.sparkles),
+    hue: 'amber',
+    group: 'privacy',
+    when: (m) => payToDmHere,
+    summary: (m) => payToDmSummary(),
+    page: (context, m) => const [PayToDmPane()],
+  ),
   // Reports you've made (GMFB-40): kept on this device alone (lib/ui/report_sheet.dart).
   SettingsSection(
     id: 'reports',
@@ -470,8 +483,8 @@ List<SettingsSection> _sectionsEach() => [
   ),
   // No "Your number" here: the phone's own number is Me › Number's, verified there and told to Android's side
   // (Matt, 2026-11-19: "remove the duplicate "your number" setting it's already handled under me").
-  // Settings › Texts, while texts are off: passed by in the walkthrough (Matt, 2026-11-20: "rework the onboarding on
-  // mobile so that SMS is not required and you can 'skip this step'"), turned on here when wanted.
+  // Settings › Texts, while texts are off: passed by as the app first started (lib/first_start.dart; Matt, 2026-11-20:
+  // "rework the onboarding on mobile so that SMS is not required and you can 'skip this step'"), turned on here.
   SettingsSection(
     id: 'texts',
     where: SettingsWhere.phone,
@@ -630,7 +643,7 @@ String sealedWords(String hubUrl) {
 /// The version this build is, where Android has not said (the screens drawn in tests). What's New is shown once this
 /// differs from the last version seen (lib/ui/whats_new.dart), so it goes with pubspec.yaml's version: a release
 /// refuses one where they differ (tool/lib/notes.mjs; 0.12.55 and 0.12.56 went out still saying 0.12.54).
-const appVersion = '0.13.66';
+const appVersion = '0.13.67';
 
 // --- Language ---------------------------------------------------------------------------------------------------------
 
@@ -892,14 +905,15 @@ List<Widget> _sounds(BuildContext context, SettingsModel m) {
       SettingRow(
         icon: _icon(Lucide.audioLines),
         label: 'Sounds',
-        hint: const Tr('Messages, invites, calls, muting and push to talk.'),
+        // A page in a browser says nothing of a new message.
+        hint: Sms.browser ? null : const Tr('Messages, invites, calls, muting and push to talk.'),
         control: GlacierSwitch(checked: s.on, onCheckedChange: s.setOn, ariaLabel: 'Sounds'),
       ),
     ]),
     PaneSection(
       description: const Tr('Tap one to hear it.'),
       children: [
-        SettingRow(icon: _icon(Lucide.messageSquare), label: 'New message', onPress: () => s.play(UiSound.messageIn)),
+        if (!Sms.browser) SettingRow(icon: _icon(Lucide.messageSquare), label: 'New message', onPress: () => s.play(UiSound.messageIn)),
         SettingRow(icon: _icon(Lucide.bell), label: 'Ringing', onPress: () => s.play(UiSound.ringIn)),
       ],
     ),
@@ -1405,7 +1419,7 @@ List<Widget> _usage(BuildContext context, SettingsModel m) {
 /// 12345 as 12,345.
 String _thousands(int n) => n.toString().replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');
 
-/// Texts off: what Uplink does without them, and the same step as the walkthrough's to turn them on.
+/// Texts off: what Uplink does without them, and the step to turn them on (lib/ui/setup.dart).
 List<Widget> _texts(BuildContext context, SettingsModel m) => [
       PaneSection(
         title: 'Texts are off',
@@ -1852,9 +1866,8 @@ List<Widget> _about(BuildContext context, SettingsModel m) {
         SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(m.update.current.isEmpty ? appVersion : m.update.current), onPress: () => versionTapped(context, m.app)),
         // The release notes again (lib/ui/whats_new.dart).
         if (!StoreBuild.on) SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
-        // No "Watch the walkthrough again": its one page asked to be the phone's texting app, which the app no longer
-        // opens on (Matt, 2026-11-29: "i don't want to show the text messaging section in the onboarding"). Texts are
-        // turned on in Settings › Texts.
+        // No walkthrough to watch again: there is none since 2026-12-12 (Matt: "ship it with no walkthrough we don't
+        // need a walkthrough at all"). Texts are turned on in Settings › Texts.
         // satellite.im/docs, in the browser.
         SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at satellite.im/docs.'), onPress: openDocs),
         // The privacy policy and the terms, which App Review asks an app with accounts and people's own words to show

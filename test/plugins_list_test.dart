@@ -330,7 +330,7 @@ void main() {
     expect(phone.asked, ['muted 2 true', 'muted 2 false']);
   });
 
-  testWidgets('Settings › Plugins: each plugin with its switch, and its own settings while it is on', (tester) async {
+  testWidgets('Settings › Plugins: each plugin with its switch, and its own settings on its page while it is on', (tester) async {
     final plugin = TicketsPlugin();
     final registry = PluginRegistry([plugin]);
     final phone = ListPhone(_phone())..install();
@@ -344,6 +344,11 @@ void main() {
     expect(section.summary!(model), 'Tickets');
     expect(find.text('Tickets'), findsOneWidget);
     expect(find.text('Texts with a ticket number get a section of their own.'), findsOneWidget);
+    expect(find.byType(GlacierSwitch), findsOneWidget);
+    expect(find.text('Mark tickets as read'), findsNothing, reason: 'on its own page (GMFB-174)');
+    final own = pluginPages(registry).single;
+    expect([own.label, own.id], ['Tickets', 'plugin-tickets'], reason: 'a page though it asks for none: it has something to set');
+    await pumpScreen(tester, sheet, SectionPage(section: own, model: model), state);
     // Its own card: the rows it describes in words, then what it put in the settings slot.
     expect(find.text('Mark tickets as read'), findsOneWidget);
     expect(find.text('What a ticket is'), findsOneWidget);
@@ -367,7 +372,7 @@ void main() {
     state.setFlag('plugin_tickets', true);
     await settle(tester);
     final context = tester.element(find.byType(SectionPage));
-    final found = [for (final h in searchSettings(context, model, [section], 'ticket')) h.setting ?? h.section.label];
+    final found = [for (final h in searchSettings(context, model, [section, own], 'ticket')) h.setting ?? h.section.label];
     expect(found, containsAll(['Tickets', 'Mark tickets as read', 'What a ticket is']));
   });
 
@@ -380,14 +385,12 @@ void main() {
     final state = AppState();
     final model = SettingsModel(state);
     addTearDown(model.dispose);
-    // One section, for the one that asked; a plugin that does not ask has none.
-    expect(pluginPages(PluginRegistry([TicketsPlugin()])), isEmpty);
     final pages = pluginPages(registry);
     expect([for (final s in pages) s.id], ['plugin-paged']);
     final own = pages.single;
     expect(own.label, 'Paged tickets');
-    expect(own.group, pluginsSection(registry).group, reason: 'its row is under Plugins, on the same card');
-    expect(own.when, isNull, reason: 'listed on or off, so it can be switched back on from its page');
+    expect(own.group, pluginPagesGroup);
+    expect(own.when!(model), isTrue);
     expect(own.summary!(model), 'Left unread');
 
     // Its page: what it says of itself, the rows it describes in words, and what it put in the settings slot.
@@ -417,15 +420,14 @@ void main() {
     // page"), which is Settings › Plugins (2026-12-04: "remove shop and rename it to plugins and place it under settings").
     expect(find.textContaining('settings are on its page in Plugins'), findsOneWidget);
 
-    // Switched off from the top of its own page: its settings go, its switch stays to turn it back on, and its row
-    // says Off.
+    // Switched off from the top of its own page: its settings go, and with them its place in Settings.
     await pumpScreen(tester, sheet, SectionPage(section: own, model: model), state);
     await tester.tap(find.byType(GlacierSwitch).first);
     await settle(tester);
     expect(state.flag(PluginRegistry.switchKey(plugin)), isFalse);
     expect(find.text('Mark tickets as read'), findsNothing);
     expect(find.byType(GlacierSwitch), findsOneWidget);
-    expect(own.summary!(model), 'Off');
+    expect(own.when!(model), isFalse, reason: 'off, it is no page of Settings (GMFB-174): Plugins is where it is added');
     await tester.tap(find.byType(GlacierSwitch));
     await settle(tester);
     expect(state.flag(PluginRegistry.switchKey(plugin)), isTrue);

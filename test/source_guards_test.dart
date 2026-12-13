@@ -67,6 +67,7 @@ void main() {
       'packages/uplink_voice/lib/call_sound.dart',
       'lib/web/browser.dart',
       'lib/web/http.dart',
+      'lib/web/page_sound.dart',
       'lib/net/p2p/node_ffi.dart',
       // ML-KEM-768 in the direct network's core where it is there (docs/POST_QUANTUM.md); Dart's own in a browser.
       'packages/uplink_crypto/lib/ml_kem_native.dart',

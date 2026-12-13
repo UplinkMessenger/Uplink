@@ -58,7 +58,12 @@ class DeskTitleBar extends StatelessWidget {
         listenable: Listenable.merge([MacChrome.covered, setup, MacChrome.onboarding]),
         // Nothing of it under a video at full screen, which is drawn over the pages below this strip alone. Bare over
         // a page of signing up that is open over the app too (the recovery words, MacChrome.onboarding).
-        builder: (context, _) => MacChrome.covered.value ? const SizedBox.shrink() : _strip(context, bare: setup.value || MacChrome.onboarding.value > 0),
+        builder: (context, _) => MacChrome.covered.value
+            ? const SizedBox.shrink()
+            // In the rail's tone (Matt, 2026-12-12: "make the top titlebar on mac the same color as the navigation
+            // rail"): the rail and the strip are one frame round the app's body (UnderStrip, lib/ui/window_chrome.dart).
+            // Only Uplink's own look gives the rail a tone of its own; under the others both are the page's.
+            : GlacierScope(classes: const {'app-side', 'app-rail'}, child: Builder(builder: (context) => _strip(context, bare: setup.value || MacChrome.onboarding.value > 0))),
       );
 
   /// Back and Forward: each lit only while it has somewhere to go; then the list's toggle.
@@ -170,14 +175,15 @@ class DeskTitleBar extends StatelessWidget {
     return Container(
       key: const ValueKey('desk-title-bar'),
       height: height,
-      decoration: BoxDecoration(color: ground, border: Border(bottom: BorderSide(color: t.color('app-rule')))),
+      // No line under it: the body's card draws its own edge (AppShell), and the Dial-Up eras' chrome keeps theirs.
+      decoration: BoxDecoration(color: ground, border: dialup ? Border(bottom: BorderSide(color: t.color('app-rule'))) : null),
       child: !buttons
           ? row
           : Stack(children: [
               Positioned.fill(
                 child: Row(children: [
                   Expanded(child: row),
-                  WindowsCaptionButtons(height: height - 1, ink: dialup ? DialupColors.of(t).onChrome : t.color('app-ink-2')),
+                  WindowsCaptionButtons(height: dialup ? height - 1 : height, ink: dialup ? DialupColors.of(t).onChrome : t.color('app-ink-2')),
                 ]),
               ),
               // The top edge resizes the window, over the buttons too, as Windows' title bar's did.

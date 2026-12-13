@@ -674,7 +674,7 @@ class Analytics {
   }
 
   /// What a layer's Navigator shows under everything opened on it, where that is a page drawn in place
-  /// ([UsageScreen]): the welcome, the walkthrough's step, the list of conversations' tab. It is the layer's page
+  /// ([UsageScreen]): the welcome, the list of conversations' tab. It is the layer's page
   /// while nothing is open over it, and may change with no route coming or going.
   final Map<UsageLayer, String> _floors = {};
 
@@ -958,7 +958,7 @@ abstract interface class UsagePage {
 }
 
 /// A page that is not a route of its own, named while it is drawn: the app's first page swapped for another in
-/// place (the welcome, the walkthrough, a computer's pairing), which no Navigator tells of.
+/// place (the welcome, a computer's pairing), which no Navigator tells of.
 class UsageScreen extends StatefulWidget {
   const UsageScreen(this.name, {super.key, required this.child});
   final String name;
