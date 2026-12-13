@@ -134,6 +134,9 @@ const ALL = [
   ['Sealed end to end,|so when it all goes|to shit *it’s your own|*fucking fault.', 'We were never in the room.', C('who told her', '>not me', 'not me', 'not Uplink, they can’t read it', '>…', 'THEO')],
   ['It’s private.|It’s free.|*What the fuck else|*do you want?', 'Group chat, voice and screen sharing. Go get your friends.', Z('lounge', ['headphones', 'They’re already in there', 'Hop on.'])],
 ];
+// "I feel like posting fuck is a bit too far, censor them with stars", "only one star like f*ck", "same with sh*t and
+// whatnot" (Matt, 2026-12-12): starred as it is drawn, after the headline's own stars are read. Damn, hell and crap stay.
+const starred = (html) => html.replace(/(f)u(ck)/gi, '$1*$2').replace(/(sh)i(t)/gi, '$1*$2').replace(/((?:dumb|half-|grown-|big-)a)s(s)/gi, '$1*$2').replace(/\b(b)a(stard)/gi, '$1*$2').replace(/\b(p)i(ssed)/gi, '$1*$2');
 const PAL = ['210,255,77', '255,122,61', '86,190,255', '255,122,217', '74,222,128', '176,140,255', '255,201,51', '64,224,208', '255,92,108'];
 const FACTS = {
   seal: ['lock', 'Sealed end to end', 'our relay can’t read a word'], free: ['wallet', 'No paid plan', 'nothing to subscribe to'], open: ['git-branch', 'Open source', 'MIT licensed'],
@@ -163,7 +166,7 @@ const only = new Set((process.env.ONLY || '').split(',').filter(Boolean).flatMap
   const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1.5 });
   fs.writeFileSync(tmp, `<!doctype html><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@1,900&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet"><style>${css}${more} h1 span:last-child { color: inherit; } h1 em { color: var(--a); font-style: inherit; }</style>` +
     ALL.map(([h, sub, right], i) => only.size && !only.has(i + 1) ? '' : `<div class="shot" id="n${i + 1}" style="--ac:${PAL[i % PAL.length]}"><div class="brand"><img src="${f('site/art/uplink-logo.webp')}"><i></i><span><b>Uplink</b><small>Private group chat and voice</small></span></div>
-      <div class="copy"><h1>${mark(h)}</h1><p class="sub">${sub}</p></div>${right}
+      <div class="copy"><h1>${starred(mark(h))}</h1><p class="sub">${starred(sub)}</p></div>${starred(right)}
       <div class="foot">${SETS[i % 4].map((k) => FACTS[k]).map(([a, n, t]) => `<div class="fact">${ic(a)}<span><b>${n}</b><small>${t}</small></span></div>`).join('')}<span class="url">uplinkmessenger.com</span></div></div>`).join(''));
   await page.goto('file://' + tmp);
   const bad = await page.evaluate(async () => {
