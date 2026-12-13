@@ -129,7 +129,7 @@ VoiceChannel discordCallChannel({required String guild, required String channel,
 }
 
 /// Whether [c] is a Discord voice channel's call ([discordCallChannel]).
-bool isDiscordCall(VoiceChannel c) => c.group?.startsWith('discord:') ?? false;
+bool isDiscordVoice(VoiceChannel c) => c.group?.startsWith('discord:') ?? false;
 
 /// The route a Discord voice channel's call goes by: the helper in the hub's place.
 ///

@@ -47,7 +47,7 @@ void main() {
       _ => null,
     };
     final c = discordCallChannel(guild: '100', channel: '300', name: 'Lounge');
-    expect(isDiscordCall(c), isTrue);
+    expect(isDiscordVoice(c), isTrue);
     expect(c.hangout, isFalse, reason: 'no room on the relay');
     expect(
       discordCallChannel(guild: '100', channel: '300', name: 'Lounge').seed,
