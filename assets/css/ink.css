@@ -343,15 +343,22 @@
  *   `--app-rail-marks: plain`    the rail's marks in the ink, each in its ring, the page shown a soft fill under its
  *                             mark (lib/ui/nav_bar.dart), and your face ringed only while its card is open.
  * A toggle's chosen tab is a tone, not the accent (`--app-on-segment`, InkOverrides in lib/main.dart): the accent,
- * the ink unless a bubble colour is chosen, stays on the one main action of a place (Send, Turn on).
+ * the ink unless a bubble colour is chosen, stays on the one main action of a place (Send, Turn on). On the light page
+ * the tone is white, brighter than any track it slides in (Matt, 2026-12-12, GMFB-172: "the segmented toggle handle
+ * should be bright like the white color but it's the same color as the track on light mode"): paper-3 was the track's
+ * own colour on a card, and darker than the track everywhere else. In the dark it is still the step up, paper-3.
  */
 :root:root:root:not([data-theme-preset]) {
   --app-rows: rule;
   --app-card-line: hairline;
   --app-rail-marks: plain;
   --app-card-rule: color-mix(in oklch, var(--app-gray-12) 9%, transparent);
-  --glacier-segment-thumb: var(--app-paper-3);
+  --glacier-segment-thumb: #FFFFFF;
   --app-on-segment: var(--app-ink);
+}
+
+:root:root:root:not([data-theme-preset])[data-theme='dark'] {
+  --glacier-segment-thumb: var(--app-paper-3);
 }
 
 /* Softer corners than the kit's own, where no rounding is chosen (`round` stamps none). */
@@ -381,7 +388,7 @@
   --glacier-active: var(--app-paper-3);
   --glacier-border-subtle: var(--app-rule);
   --glacier-segment-track: var(--app-paper-2);
-  --glacier-segment-thumb: var(--app-paper-3);
+  --glacier-segment-thumb: #FFFFFF;
   --glacier-glass-thin: color-mix(in oklch, var(--app-paper) 55%, transparent);
   --glacier-glass-regular: color-mix(in oklch, var(--app-paper) 75%, transparent);
   --glacier-glass-thick: color-mix(in oklch, var(--app-paper) 90%, transparent);
@@ -404,6 +411,7 @@
   --app-paper-2: oklch(0.212 0 0);
   --app-paper-3: oklch(0.247 0 0);
   --app-rule: oklch(0.217 0 0);
+  --glacier-segment-thumb: var(--app-paper-3);
 }
 
 [data-theme='dark']:not([data-theme-preset]) .app-side.app-rail {

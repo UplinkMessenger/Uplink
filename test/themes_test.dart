@@ -111,6 +111,53 @@ void main() {
     }
   });
 
+  // Matt, 2026-12-12 (GMFB-172): "the segmented toggle handle should be bright like the white color but it's the same
+  // color as the track on light mode". Asked everywhere a toggle's track is another tone: on the page, on a card of
+  // Settings, and on the side and a card there.
+  group('a toggle\'s handle stands out from its track', () {
+    const places = {
+      'the page': <Set<String>>[],
+      'a card': [{'setk__card'}],
+      'a group': [{'settingsScreen__group'}],
+      'the side': [{'app-side'}],
+      'a card on the side': [{'app-side'}, {'setk__card'}],
+      'the rail': [{'app-side', 'app-rail'}],
+    };
+    for (final look in Look.values) {
+      for (final b in brightnessesOf(look)) {
+        testWidgets('${look.name} $b', (tester) async {
+          for (final MapEntry(key: place, value: scopes) in places.entries) {
+            late Tokens t;
+            Widget child = Builder(builder: (context) {
+              t = context.tokens;
+              return const SizedBox.shrink();
+            });
+            for (final classes in scopes.reversed) {
+              child = GlacierScope(classes: classes, child: child);
+            }
+            await tester.pumpWidget(GlacierTheme(key: UniqueKey(), sheet: sheet, attrs: look.attrs(platform: 'desktop', theme: b), child: child));
+            final handle = t.color('glacier-segment-thumb');
+            // A see-through track, as it is seen: over the page.
+            final track = Color.alphaBlend(t.color('glacier-segment-track'), t.color('glacier-bg'));
+            final where = 'on $place, ${look.name} $b';
+            if (look == Look.ghost) {
+              if (b == 'light') {
+                expect(handle.toARGB32(), 0xFFFFFFFF, reason: 'white $where');
+                expect(_contrast(handle, track), greaterThanOrEqualTo(1.15), reason: where);
+              } else {
+                // The dark is as it was: the tone a step up from the page's, not the light's white.
+                expect(handle.toARGB32(), t.color('app-paper-3').toARGB32(), reason: where);
+              }
+            } else {
+              expect(_contrast(handle, track), greaterThanOrEqualTo(3), reason: where);
+            }
+            expect(_contrast(t.color('app-on-segment'), handle), greaterThanOrEqualTo(4.5), reason: 'the words on the handle $where');
+          }
+        });
+      }
+    }
+  });
+
   test('a look stamps its preset and its fixed brightness; Uplink stamps neither, and follows Theme', () {
     _answerChannel();
     final app = AppState();
