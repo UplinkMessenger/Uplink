@@ -26,11 +26,11 @@ const KEEP = ['ban', 'Block it, keep it', '95% of it is yours'], FRIENDS = ['use
 // [file, who it's for, accent, headline (| between lines, * for the accent), the line under it, right, facts]
 const G = '255,201,51', P = '176,140,255', L = '210,255,77', PK = '255,122,217', TL = '64,224,208';
 const ALL = [
-  ['inbox', 'For creators', G, 'Your DMs,|*by appointment.', 'Strangers pay your price to reach you. Accept them and they get it all back.', PAID(['Maya Ortiz', '@maya · just now', 50], ['Theo Brandt', '@theo · 2 h ago', 50], ['Jo Park', '@jopark · yesterday', 50]), [PRICE, BACK, KEEP]],
-  ['spam', 'Pay to DM me', P, 'Spam is free.|*Not here.', 'Put a price on reaching you. Bots don’t pay ✦50 to say hi.', S('✦ 50', 'what someone new pays to send you a request'), [PRICE, FRIENDS, BACK]],
-  ['fair', 'Fair both ways', L, 'Answer them and|they get|*every bit back.', 'You only keep it when you block them. Leave it a week and it goes home on its own.', R(['check', 'You accept', 'back to them'], ['x', 'You decline', 'back to them'], ['hourglass', 'No answer in 7 days', 'back to them'], ['ban', 'You block them', 'yours, less 5%']), [BACK, KEEP, FRIENDS]],
-  ['price', 'You set the price', PK, 'Friends are free.|*Everyone else|*pays to ask.', 'Pick a price from 5 to 1,000 Stardust in Settings › Privacy. Turn it off any time.', R(['shield', 'Pay to DM me', 'on'], ['circle-dollar-sign', 'Your price', '✦ 50'], ['users', 'Your friends', 'never pay'], ['user-plus', 'Everyone else', 'pays to ask']), [PRICE, FRIENDS, KEEP]],
-  ['reach', 'For reaching out', TL, 'Want their|attention?|*Mean it.', 'Pay what they ask to send a request. When they accept, it comes straight back.', D('Add @dana', 'Dana asks ✦50 to hear from someone new. You get all of it back when she accepts.', 'Cancel', 'Pay ✦50'), [BACK, PRICE, FRIENDS]],
+  ['paywall', 'Pay to DM me', G, 'Paywall|*your DMs.', 'Set a price. Anyone who isn’t your friend pays it to reach you.', PAID(['Maya Ortiz', '@maya · just now', 50], ['Theo Brandt', '@theo · 2 h ago', 50], ['Jo Park', '@jopark · yesterday', 50]), [PRICE, FRIENDS, BACK]],
+  ['pay-up', 'Pay to DM me', P, 'Want to DM me?|*Pay up.', 'Strangers pay your price before they reach your inbox. Bots won’t.', S('✦ 50', 'to get into your DMs'), [PRICE, FRIENDS, KEEP]],
+  ['your-price', 'Pay to DM me', PK, 'Your DMs.|*Your price.', 'Anywhere from 5 to 1,000 Stardust. Friends never pay. Off any time.', R(['shield', 'Pay to DM me', 'on'], ['users', 'Your friends', 'free'], ['user-plus', 'Everyone else', 'pays to ask'], ['circle-dollar-sign', 'Your price', '✦ 50']), [PRICE, FRIENDS, KEEP]],
+  ['no-pay', 'Pay to DM me', TL, 'No pay,|*no DM.', 'Your DMs are behind a paywall. Strangers pay to get through.', D('Message @dana', 'Dana’s DMs cost ✦50 for people she doesn’t know yet.', 'Cancel', 'Pay ✦50'), [PRICE, FRIENDS, BACK]],
+  ['refund', 'Pay to DM me', L, 'Paywall your DMs.|*Refund the|*good ones.', 'Accept them and they get it back. Block them and you keep it.', R(['check', 'You accept', 'back to them'], ['x', 'You decline', 'back to them'], ['hourglass', 'No answer in 7 days', 'back to them'], ['ban', 'You block them', 'yours, less 5%']), [BACK, KEEP, FRIENDS]],
 ];
 const more = `
   .right { left: 850px; top: 60px; width: 666px; height: 690px; display: flex; flex-direction: column; justify-content: center; z-index: 2; }
