@@ -452,14 +452,13 @@ void main() {
       final model = SettingsModel(AppState());
       final shown = [for (final s in settingsSections) if (s.when?.call(model) ?? true) s.id];
       expect(shown, contains('browser-about'));
-      // No calls, no sounds: nothing to set. And what is the phone's alone was never a computer's.
+      // No calls: nothing to set. And what is the phone's alone was never a computer's.
       expect(shown, isNot(contains('voice')));
-      expect(shown, isNot(contains('sounds')));
       for (final phones in ['notifications', 'receipts', 'android', 'keyboard', 'computers', 'network', 'updates', 'about', 'api']) {
         expect(shown, isNot(contains(phones)), reason: phones);
       }
       // What it does have.
-      expect(shown, containsAll(['me', 'appearance', 'emoji', 'messages', 'blocked']));
+      expect(shown, containsAll(['me', 'appearance', 'emoji', 'sounds', 'messages', 'blocked']));
       final about = settingsSections.firstWhere((s) => s.id == 'browser-about');
       expect(about.summary!(model), 'Uplink in a browser $appVersion');
       // Keyboard shortcuts with no push to talk, and none of the calls' commands.
