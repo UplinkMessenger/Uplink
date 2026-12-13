@@ -23,7 +23,7 @@ import '../inbox/alerts.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
 import '../inbox/helper_store.dart';
 import '../inbox/inbox.dart';
-import '../inbox/workspaces.dart' show WorkspaceFeature, workspacesOf;
+import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, workspacesOf;
 import '../inbox/mastodon.dart';
 import '../desktop/ui/qr.dart';
 import '../inbox/signal.dart';
@@ -1718,12 +1718,15 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
 /// which discord servers to sync in uplink from the plugin settings page"): on its plugin's page and its own page in
 /// Settings › Connections, for a network that offers it ([WorkspaceFeature.chooseSynced], Discord's servers) once it
 /// is signed in. One switched off is off the rail at once and nothing of it is loaded, counted or notified; switched on
-/// it is back. A server joined later is on.
+/// it is back. A server joined later is on. One hidden from the rail by its own menu (showWorkspaceMenu) says so, with
+/// the way to show it again beside its switch (GMFB-171).
 Widget? workspacesSyncSection(InboxNetwork n) {
   final w = workspacesOf(n);
   if (w == null || !w.offers(WorkspaceFeature.chooseSynced) || n.state != InboxState.ready) return null;
   final all = w.everyWorkspace;
   if (all.isEmpty) return null;
+  // One switched off is not on the rail whether hidden or not, so it offers no showing.
+  bool hiddenOn(InboxWorkspace ws) => w.synced(ws.id) && w.hidden(ws.id);
   return PaneSection(
     key: ValueKey('workspaces-sync-${n.id}'),
     title: 'Servers',
@@ -1734,7 +1737,12 @@ Widget? workspacesSyncSection(InboxNetwork n) {
           key: ValueKey('workspace-sync-${ws.key}'),
           icon: WorkspaceFace(workspace: ws, size: 22),
           label: ws.name,
-          control: GlacierSwitch(checked: w.synced(ws.id), ariaLabel: ws.name, onCheckedChange: (on) => w.setSynced(ws.id, on)),
+          hint: hiddenOn(ws) ? const Tr('Hidden from the navigation rail') : null,
+          control: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (hiddenOn(ws))
+              IconTap(key: ValueKey('workspace-show-${ws.key}'), icon: Lucide.eye, label: 'Show on the navigation rail', onPressed: () => w.setHidden(ws.id, false)),
+            GlacierSwitch(checked: w.synced(ws.id), ariaLabel: ws.name, onCheckedChange: (on) => w.setSynced(ws.id, on)),
+          ]),
         ),
     ],
   );

@@ -327,6 +327,60 @@ void main() {
       n.dispose();
     });
 
+    test('a server hidden is off the rail alone: still synced, counted and to be opened, and the helper is told nothing', () async {
+      final (n, helper, app) = await withApp(AppState());
+      Inbox.instance = Inbox.of([n]);
+      addTearDown(() => Inbox.instance = null);
+      List<String> rail() => [for (final (_, w) in railWorkspaces()) w.name];
+      expect(rail(), ['Chess', 'Book Club']);
+      final before = told(helper).length;
+      n.setHidden('100', true);
+      await settle();
+      expect(rail(), ['Chess']);
+      expect(app.choice('discord_workspaces_hidden', ''), '100', reason: 'kept with the app\'s choices');
+      expect(n.synced('100'), isTrue);
+      expect(app.choice('discord_workspaces_off', ''), isEmpty);
+      expect(told(helper).length, before, reason: 'nothing of it stops');
+      expect(n.workspaces.map((w) => w.name), ['Chess', 'Book Club']);
+      helper.event({'ev': 'chat', 'id': 'guild:100:4', 'title': 'Book Club › #sci-fi', 'group': true, 'team': '100', 'kind': 'channel', 'unread': 3});
+      await settle();
+      expect(n.shownChats.any((c) => c.id == 'guild:100:4' && c.unread == 3), isTrue);
+      expect(n.shownChats.where((c) => c.id.startsWith('guild:')).every(inAWorkspace), isTrue, reason: 'nor do its channels turn up among the conversations');
+      // Switched off and on again: hidden still, until shown.
+      n.setSynced('100', false);
+      n.setSynced('100', true);
+      expect(rail(), ['Chess']);
+      n.setHidden('100', false);
+      expect(rail(), ['Chess', 'Book Club']);
+      // Slack's have no list in the settings to come back from, so they are not hidden.
+      final slack = AccountHelper(slackService, link: () async => null)..setHidden('T1', true);
+      expect(slack.hidden('T1'), isFalse);
+      n.dispose();
+    });
+
+    testWidgets('a hidden server says so on the settings page, with the way to show it again beside its switch', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);
+      late AccountHelper n;
+      await tester.runAsync(() async => (n, _, _) = await withApp(AppState()));
+      n.setHidden('100', true);
+      await h.shoot(tester, Builder(builder: (context) => SingleChildScrollView(child: networkPluginCard(context, n))), 'discord-server-hidden', dir: '../build/shots');
+      const show = ValueKey('workspace-show-discord:100');
+      expect(find.text('Hidden from the navigation rail'), findsOneWidget);
+      expect(find.byKey(const ValueKey('workspace-show-discord:200')), findsNothing);
+      // Switched off, it is off the rail either way.
+      n.setSynced('100', false);
+      await tester.pump();
+      expect(find.byKey(show), findsNothing);
+      n.setSynced('100', true);
+      await tester.pump();
+      await tester.tap(find.byKey(show));
+      await tester.pump();
+      expect(n.hidden('100'), isFalse);
+      expect(find.text('Hidden from the navigation rail'), findsNothing);
+      n.dispose();
+    });
+
     testWidgets('the plugin\'s settings page lists the servers, each with its switch', (tester) async {
       final h = await SpaceHarness.load(tester);
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null);

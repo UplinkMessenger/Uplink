@@ -239,7 +239,7 @@ enum WorkspaceFeature {
   /// Choosing which workspaces are in Uplink, each switched on or off on the network's settings page (Discord's, whose
   /// one sign-in is every server; Matt, 2026-12-10: "allow picking and choosing which discord servers to sync in
   /// uplink from the plugin settings page"). One switched off is left out: not on the rail, nothing of it loaded,
-  /// counted or notified. A new one is on.
+  /// counted or notified. A new one is on. One left on can be hidden from the rail alone ([InboxWorkspaces.setHidden]).
   chooseSynced,
 }
 
@@ -312,6 +312,12 @@ abstract interface class InboxWorkspaces implements Listenable {
   /// Whether [workspace] is in Uplink (on unless switched off), and switching it on or off.
   bool synced(String workspace);
   void setSynced(String workspace, bool on);
+
+  /// Whether [workspace] is hidden from the navigation rail, and hiding it or showing it again, for a network that
+  /// offers [WorkspaceFeature.chooseSynced] (Matt, 2026-12-12, GMFB-171: "It'd be nice to be able to right click
+  /// discord servers and hide them"). Only its face goes: its chats are kept up to date, found and notified as before.
+  bool hidden(String workspace);
+  void setHidden(String workspace, bool hide);
 
   /// The workspace [chatId] is of; null for a chat of none.
   InboxWorkspace? workspaceOf(String chatId);
@@ -395,12 +401,14 @@ bool inAWorkspace(InboxChat c) {
   return n != null && workspacesOf(n)?.workspaceOf(c.id) != null;
 }
 
-/// Every workspace of every network that is on and signed in, in the networks' order.
-List<(InboxNetwork, InboxWorkspace)> allWorkspaces() => [
+/// The workspaces on the navigation rail: every one of every network that is on and signed in, in the networks' order,
+/// but those hidden from it ([InboxWorkspaces.hidden]).
+List<(InboxNetwork, InboxWorkspace)> railWorkspaces() => [
       for (final n in Inbox.instance.networks)
         if (n.enabled && n.state == InboxState.ready)
           if (workspacesOf(n) case final w?)
-            for (final ws in w.workspaces) (n, ws),
+            for (final ws in w.workspaces)
+              if (!w.hidden(ws.id)) (n, ws),
     ];
 
 /// How many of a workspace's chats wait unread, and how many of those name this account. A chat muted in the service
