@@ -160,5 +160,38 @@
       "at": "2026-12-10T21:09:43Z",
       "from": "0xb53c5610b320Aa6C87A31Dc698982FA5ab2A6528"
     }
+  },
+  "relayProofs": {
+    "address": "0xd6498684ACa291db64aF242a1A6F1A7Da0588F70",
+    "deployed": "2026-12-13",
+    "block": 87717622,
+    "tx": "0x23e6bcc615102e403cd743775f098151a0c9dfefc4642625cb1139ee317805ff",
+    "owner": "0xe988F13E2819251e7D45a15454f6666a3CDee815",
+    "keeper": "0xb53c5610b320Aa6C87A31Dc698982FA5ab2A6528",
+    "quorum": 5,
+    "watchers": [
+      "0x039226dfb88d1763d325f8c47f3cb70d497a9b79",
+      "0x05e889b145ac112ff95214417f0610228b7e3b52",
+      "0x05fab081297e1ef4205d35d6180d2f4d3ba42ee6",
+      "0x076ffd8739c4c4f75e441b06a2c4bd2e6eab93fe",
+      "0x16d8a1c7364cf240c4d9be7e07c4ad5de59442d5",
+      "0x1d4f6eff905810715fc16f5f9ca942f6cf312115",
+      "0x21a349cb2686d672ee32d156605cf8c5865c3ac8",
+      "0x224012d2fe8ff94074f27d55c5bc48fb1911c677",
+      "0x38c2dc21aa0d2532c4797eb74c8fff4549405967",
+      "0x5e2a1fe290964c5afb751a9245b160c6d404a67b",
+      "0x875166068148b59171b6aba80a8b0fd4a5d759d7",
+      "0x8a7a94ae98d123d809aa9918d98631f84d60d240",
+      "0x9a443d92ed4beedf30d4a3a44d22f8e71b903b5d",
+      "0x9afe15d30cc6c095a6cf29b82e027c5cd602c30b",
+      "0xa2baa999fdfdb7d314a1d039efc08435b38f71a1",
+      "0xe10f47a4b8eefdbfcac5b19445c9a991e4fe737f",
+      "0xe8d182948bc1a8cb697a3d1940abc048427d1b1e",
+      "0xecf51137e7c98f60c8b677ecef93e1df34829b39",
+      "0xfa396cba30dc668dc73a1df0e796faf51c75b785",
+      "0xfd02b35c602b666411f017b7ecaedc6ba190a8bf"
+    ],
+    "watchersAre": "the 20 official relays' own watcher keys (<data>/proofs/watcher.key), uplink-main 0xe10f…737f, read from each relay's start line",
+    "verified": "Sourcify, exact match"
   }
 }
