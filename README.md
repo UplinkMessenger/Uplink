@@ -35,7 +35,7 @@ texts. It is free, it keeps itself up to date, and all of its source is here.
 | **Android** | [Download the APK](https://satellite.im/uplink.apk) on your phone and open it. Allow your browser to install apps if Android asks. |
 | **Mac** | [Download the disk image](https://satellite.im/uplink-mac.dmg), open it and drag Uplink to Applications. Signed, and checked by Apple. |
 | **Windows** | [Download the installer](https://satellite.im/uplink-setup.exe) and run it. Then open Uplink from the Start menu. |
-| **Linux** | A [.deb](https://satellite.im/uplink-linux.deb) for Ubuntu, Debian and their family, or a [.tar.gz](https://satellite.im/uplink-linux-x64.tar.gz) for any other: unpack it and run `ghost-messaging`. |
+| **Linux** | A [.deb](https://satellite.im/uplink-linux.deb) for Ubuntu, Debian and their family, or a [.tar.gz](https://satellite.im/uplink-linux-x64.tar.gz) for any other: unpack it and run the program in its folder. |
 | **Browser** | [satellite.im/app](https://satellite.im/app/). Nothing to install. |
 | **iPhone** | Not out yet. |
 
@@ -44,8 +44,8 @@ pair it with your phone to have your texts there too: on the phone open **Settin
 computer shows. Every copy updates itself from then on, with no store in between. The
 [install guide](https://satellite.im/docs/install/) has each step.
 
-The downloads are still named `ghost-messaging`: Uplink was called Ghost Messaging until November 2026, and the files
-and the names inside the source kept theirs so that nothing already installed would break.
+A few names inside the source, and the program's own on Linux and Windows, are from before Uplink had its name: they
+stay as they are so that nothing already installed breaks.
 
 ## What it does
 

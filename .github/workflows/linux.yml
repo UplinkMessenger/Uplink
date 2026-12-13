@@ -141,8 +141,8 @@ jobs:
           Architecture: amd64
           Installed-Size: $SIZE
           Depends: libgtk-3-0, libgles2, libegl1, libmpv2 | libmpv1
-          Maintainer: Uplink <hello@gogho.st>
-          Homepage: https://gogho.st
+          Maintainer: Uplink <hello@satellite.im>
+          Homepage: https://satellite.im
           Description: Uplink
            Your texts, friends, circles and spaces, sealed end to end.
           CONTROL
