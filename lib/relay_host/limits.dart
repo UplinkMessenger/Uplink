@@ -15,7 +15,7 @@ import '../net/crypto.dart';
 /// bytes, rates in bytes a second, 0 meaning no cap.
 @immutable
 class HostLimits {
-  const HostLimits({required this.disk, this.up = 0, this.down = 0, this.month = 0, this.resetDay = 1, this.wifiOnly = false, this.drive = '', this.directWhenDown = false, this.public = false, this.shares = const {}});
+  const HostLimits({required this.disk, this.up = 0, this.down = 0, this.month = 0, this.resetDay = 1, this.wifiOnly = false, this.drive = '', this.directWhenDown = false, this.public = false, this.shares = const {}, this.storagePay = false});
 
   static const version = 1;
 
@@ -46,6 +46,11 @@ class HostLimits {
   /// Whether the host lets its circles reach this device directly, seeing its IP address, while Uplink's relays are
   /// down (docs/CIRCLE_RELAYS.md, `direct`); off unless chosen. Offers carry the device's Direct node id only when on.
   final bool directWhenDown;
+
+  /// Whether the host is paid Stardust for the storage the relay gives its circles (docs/circle_storage_pay.md): the
+  /// app then signs a keeper card naming them for the relay, which shows it to Uplink's relays, so they know the relay
+  /// is theirs. Off unless chosen.
+  final bool storagePay;
 
   /// Whether the host shares the relay with everyone on Uplink besides its circles (docs/CIRCLE_RELAYS.md, section 8,
   /// stage 7); off unless chosen.
@@ -90,7 +95,7 @@ class HostLimits {
   /// The most kept for history and for held DMs, however big the disk.
   static const historyMost = 100000000000, heldMost = 50000000000;
 
-  Map<String, Object?> toJson() => {'v': version, 'disk': disk, 'up': up, 'down': down, 'month': month, 'resetDay': resetDay, 'wifiOnly': wifiOnly, 'drive': drive, 'directWhenDown': directWhenDown, 'public': public, 'shares': {for (final k in shares.keys.toList()..sort()) k: shares[k]}};
+  Map<String, Object?> toJson() => {'v': version, 'disk': disk, 'up': up, 'down': down, 'month': month, 'resetDay': resetDay, 'wifiOnly': wifiOnly, 'drive': drive, 'directWhenDown': directWhenDown, 'public': public, 'shares': {for (final k in shares.keys.toList()..sort()) k: shares[k]}, if (storagePay) 'storagePay': true};
 
   String encode() => jsonEncode(toJson());
 
@@ -105,7 +110,7 @@ class HostLimits {
     final disk = n('disk'), up = n('up'), down = n('down'), month = n('month'), day = n('resetDay');
     if (disk < leastDisk || up < 0 || down < 0 || month < 0 || day < 1 || day > 28) return null;
     final drive = j['drive'];
-    return HostLimits(disk: disk, up: up, down: down, month: month, resetDay: day, wifiOnly: j['wifiOnly'] == true, drive: drive is String ? drive : '', directWhenDown: j['directWhenDown'] == true, public: j['public'] == true, shares: sharesOf(j['shares']));
+    return HostLimits(disk: disk, up: up, down: down, month: month, resetDay: day, wifiOnly: j['wifiOnly'] == true, drive: drive is String ? drive : '', directWhenDown: j['directWhenDown'] == true, public: j['public'] == true, shares: sharesOf(j['shares']), storagePay: j['storagePay'] == true);
   }
 
   static HostLimits? decode(String text) {
@@ -117,8 +122,8 @@ class HostLimits {
     }
   }
 
-  HostLimits copyWith({int? disk, int? up, int? down, int? month, int? resetDay, bool? wifiOnly, String? drive, bool? directWhenDown, bool? public, Map<String, int>? shares}) =>
-      HostLimits(disk: disk ?? this.disk, up: up ?? this.up, down: down ?? this.down, month: month ?? this.month, resetDay: resetDay ?? this.resetDay, wifiOnly: wifiOnly ?? this.wifiOnly, drive: drive ?? this.drive, directWhenDown: directWhenDown ?? this.directWhenDown, public: public ?? this.public, shares: shares ?? this.shares);
+  HostLimits copyWith({int? disk, int? up, int? down, int? month, int? resetDay, bool? wifiOnly, String? drive, bool? directWhenDown, bool? public, Map<String, int>? shares, bool? storagePay}) =>
+      HostLimits(disk: disk ?? this.disk, up: up ?? this.up, down: down ?? this.down, month: month ?? this.month, resetDay: resetDay ?? this.resetDay, wifiOnly: wifiOnly ?? this.wifiOnly, drive: drive ?? this.drive, directWhenDown: directWhenDown ?? this.directWhenDown, public: public ?? this.public, shares: shares ?? this.shares, storagePay: storagePay ?? this.storagePay);
 
   @override
   bool operator ==(Object other) => other is HostLimits && other.encode() == encode();

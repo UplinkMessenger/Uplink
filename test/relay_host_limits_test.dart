@@ -29,6 +29,10 @@ void main() {
     expect(roomHashOf(room), relay.roomHashOf(room));
     expect(l.shareBytes(['public', 'ab', 'cd']), r.shareBytes(['public', 'ab', 'cd']), reason: 'the disk divided alike');
     expect(l.shareBytes(['public', 'ab', 'cd']).values.fold<int>(0, (a, b) => a + b), l.disk);
+    // Paid for the storage (docs/circle_storage_pay.md): the app's own choice, written only when on, which the relay
+    // passes over; the keeper card it leads to goes in grants.json.
+    expect(HostLimits.decode(l.copyWith(storagePay: true).encode())!.storagePay, isTrue);
+    expect(l.encode(), isNot(contains('storagePay')));
     expect(HostLimits.decode(''), isNull);
     expect(HostLimits.decode('{"v":1,"disk":5}'), isNull, reason: 'less than a gigabyte');
   });

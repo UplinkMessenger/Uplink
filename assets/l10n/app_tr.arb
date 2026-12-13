@@ -3357,5 +3357,7 @@
   "w976ad61e": "Bağlantıya sahip herkes çevrede olmadan burada okuyup yazabilir. Bunu açmak yeni bir sohbet başlatır; bu yüzden daha önce söylenen hiçbir şey orada okunamaz.",
   "wd4de33f1": "Bu sohbet bir web sitesinde. Burada yazdıklarınızı herkes okuyabilir ve yanıtlayabilir.",
   "w1cf918f7": "Bu alan web sitelerine açılsın mı? Sohbeti herkes için boş başlar ve burada şimdiye kadar söylenenler çevreden silinir.",
-  "w680dfda3": "Web sitesinden"
+  "w680dfda3": "Web sitesinden",
+  "wf5704618": "Verdiğin depolama alanı için yıldız tozu kazan",
+  "w31ad75e1": "Çevrelerindeki diğer kişilerin üzerinde tuttuğu dosyalar için Uplink'in havuzundan günde bir kez ödenir. Uplink'in aktarma sunucuları bu aktarma sunucusunun senin olduğunu bilir."
 }

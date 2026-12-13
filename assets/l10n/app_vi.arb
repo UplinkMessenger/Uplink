@@ -3356,5 +3356,7 @@
   "w976ad61e": "Bất kỳ ai có liên kết đều có thể đọc và viết ở đây mà không cần ở trong vòng kết nối. Bật tùy chọn này sẽ bắt đầu cuộc trò chuyện mới, nên không thể đọc ở đó những gì đã nói trước đây.",
   "wd4de33f1": "Cuộc trò chuyện này nằm trên một trang web. Bất kỳ ai cũng có thể đọc những gì bạn viết ở đây và trả lời.",
   "w1cf918f7": "Mở không gian này cho trang web? Cuộc trò chuyện sẽ bắt đầu trống với mọi người, và những gì đã nói ở đây cho đến nay sẽ biến mất khỏi vòng kết nối.",
-  "w680dfda3": "Từ trang web"
+  "w680dfda3": "Từ trang web",
+  "wf5704618": "Nhận bụi sao cho dung lượng bạn chia sẻ",
+  "w31ad75e1": "Được trả mỗi ngày một lần từ quỹ của Uplink, cho các tệp mà người khác trong vòng kết nối của bạn lưu trên đó. Máy chủ chuyển tiếp của Uplink sẽ biết máy chủ chuyển tiếp này là của bạn."
 }

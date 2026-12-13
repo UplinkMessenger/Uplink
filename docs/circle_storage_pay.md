@@ -3,9 +3,9 @@
 The card (2026-12-10): "Pay people who give their drive to a circle (circle relay grants) per GB-month in Stardust, as
 relay uptime is paid today." Matt asked for it to be started on 2026-12-12.
 
-Status: **design, waiting on Matt's choice of who pays (section 2).** Nothing here is built until then, and nothing is
-deployed without his word: the relay change needs a deploy to uplink-main, and option B or C needs a contract and a
-security review first.
+Status: **Matt chose A on 2026-12-12 ("A: Uplink's pool"); built (section 7), not deployed.** Turning it on needs a
+relay deploy to uplink-main and `GHOST_STORAGE_PAY=1` in its env, each on Matt's word, and the app side ships with a
+release. No contract change.
 
 ## 1. What is already there
 
@@ -105,8 +105,10 @@ hosts' pay (B) on top of the pool, through CirclePass's treasury or a small escr
   `{"t":"relay-keeper","v":1,"relay":"<relay name>","by":"<host hub id>","key":"<host P-256 key hex>","at":…,"sig":…}`,
   signed by the host's hub key as an offer is (canonical JSON, docs/CIRCLE_RELAYS.md "Contracts between the stages").
   The box takes it where `idOf(key) == by`, `relay` is the name the link was authenticated by, and `at` is within 90
-  days. The host's app writes it into the relay's folder (`keeper.json`, next to `grants.json`) when the relay is set up,
-  and a paired headless relay gets it by a `set-keeper` manage request. No card, no pay.
+  days. The host's app writes it into the relay's `grants.json` as `keeper` (made again once a month old), and a paired
+  headless relay gets it in the `set-grants` manage request's body. It is the host's choice: Settings › Host Relay's
+  dashboard has "Earn Stardust for the storage you give", off unless turned on (kept in limits.json as
+  `"storagePay":true`), since the card tells Uplink's relays whose the relay is. No card, no pay.
 - **An established person.** The keeper must be one (`personOf`) on the day paid. A person's relays count together:
   1, ½, ¼, ⅛, 1/16 of each one's weight, best first, as `keeperShare`.
 - **Not the project's own** relays, by the same `unpaid` list.
@@ -126,9 +128,9 @@ hosts' pay (B) on top of the pool, through CirclePass's treasury or a small escr
 
 - `GET /rewards/storage` on the box: the day's rules and, for the relay that asks over its own link, its day so far
   (GB-days counted, checks passed, paid so far). Never per member.
-- **Settings › Host Relay**, dashboard: a "Stardust for storage" line: today's GB-days counted, the checks, what has been
-  paid and what is held. Turned on only where the keeper card is set; off on the iPhone (no Stardust there, as for
-  withdrawing).
+- **Settings › Host Relay**, dashboard: the switch above, in the Circles section. Not built yet: a line with today's
+  GB-days counted, the checks and what has been paid, read from `GET /rewards/storage?relay=`. Host Relay isn't on the
+  iPhone, so nothing there changes.
 
 ## 4. Ways to game it, and what stops each
 
@@ -165,3 +167,18 @@ What it can't stop: established people who really store real files on a friend's
 
 The figures above are proposals: the pool (2,000 a day), the rate (1 a GB-day), the cap (200 a day a person), 25 GB
 per writer per host, 3 people, 30 days held, three missed days before the chunks move.
+
+## 7. As built (2026-12-12)
+
+- **Relay** (`relay/` submodule, branch `storage-pay`, not pushed): `lib/storage_pay.dart` (`StoragePay`, `KeeperCard`,
+  `PlacedChunk`); `Files.eachPlacedChunk` and `Files.avoidPlacing` (a relay that missed a check three days running is
+  given no new file; what it holds stays); the keeper card in `CircleGrantsFile`, in the circle relay's hello and its
+  `grants` frames, and `Federation.onKeeper` on the official side (only for a link that stands as a circle relay's);
+  `GET /rewards/storage?relay=<name>`; `GHOST_STORAGE_PAY=1` and `GHOST_STARDUST_STORAGE_POOL` in `bin/relay.dart` and
+  the sample env. Only with `GHOST_FED_CIRCLES=on`. Tests: `test/storage_pay_test.dart` and one in
+  `test/circle_relays_test.dart`.
+- **App:** `HostLimits.storagePay`; `RelayOffers.keeperCard` and the card passed with the grants
+  (`ManagedRelay.setGrants(…, keeper:)`, the relay folder's `grants.json`, the `set-grants` request); the dashboard
+  switch, in all 28 languages. Tests in `test/circle_relays_test.dart` and `test/relay_host_limits_test.dart`.
+- **Not done:** moving chunks off a relay that keeps failing (only new files avoid it), and the dashboard's day-so-far
+  line.

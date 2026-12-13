@@ -1285,10 +1285,10 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
   static const grantsFileName = 'grants.json';
 
   @override
-  Future<void> setGrants(List<Map<String, Object?>> grants) async {
+  Future<void> setGrants(List<Map<String, Object?>> grants, {Map<String, Object?>? keeper}) async {
     final dir = await _folder();
     if (dir == null) return;
-    final text = jsonEncode({'grants': grants});
+    final text = jsonEncode({'grants': grants, 'keeper': ?keeper});
     try {
       final f = File('${dir.path}${PlatformInfo.pathSeparator}$grantsFileName');
       if (f.existsSync() && f.readAsStringSync() == text) return;
