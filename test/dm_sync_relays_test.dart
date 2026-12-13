@@ -124,8 +124,9 @@ void main() {
 
   /// The account's phone on New Jersey's relay and its computer on Toronto's, each with its Friends started, friends
   /// with Ben; [room] false sends to the account's own devices as the app did before the room. [hello] false: neither
-  /// device has said it is here yet, as on the first run with the room, so neither has heard of the other.
-  Future<({RelayPort phone, RelayPort mac, Friends onPhone, Friends onMac, AppState phoneApp, AppState macApp, OwnDevice phoneDev, OwnDevice macDev})> world({bool room = true, bool hello = true}) async {
+  /// device has said it is here yet, as on the first run with the room, so neither has heard of the other. [fresh]: the
+  /// computer has only just been signed in on, and has had none of the account's history yet.
+  Future<({RelayPort phone, RelayPort mac, Friends onPhone, Friends onMac, AppState phoneApp, AppState macApp, OwnDevice phoneDev, OwnDevice macDev})> world({bool room = true, bool hello = true, bool fresh = false}) async {
     final net = RelayNet();
     nets.add(net);
     net.relay('home.test', keep: all);
@@ -147,7 +148,7 @@ void main() {
       p.stand('@ben', friend: 'yes');
     }
     ben.other = phone;
-    final phoneApp = AppState()..setFlag('history_done', true), macApp = AppState()..setFlag('history_done', true);
+    final phoneApp = AppState()..setFlag('history_done', true), macApp = AppState()..setFlag('history_done', !fresh);
     final onPhone = Friends(phone), onMac = Friends(mac);
     friendsRunning.addAll([onPhone, onMac]);
     await onPhone.start(phoneApp);
@@ -229,6 +230,30 @@ void main() {
     w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'bring the keys'}));
     await soon(() => said(w.mac)['@ben']?.length == 3, 'the copy of what Ben wrote next, on the computer');
   });
+
+  // @kevin, GMFB-166: "When a user logs into the pwa the information does not seem to automatically sync". A browser is
+  // always on the relay its page names and the account's other devices on the one nearest to each, so its one asking for
+  // what they hold (GMFB-53), made before it had heard of any of them, waited in a mailbox none of them opens, and only
+  // the app started again asked by the room. What they had from the last month came by the catching up; the rest didn't.
+  test('a device just signed in on has its account\'s whole history once another says it is here, with no second start', () async {
+    final w = await world(hello: false, fresh: true);
+    const day = 24 * 60 * 60 * 1000;
+    final old = DateTime.now().millisecondsSinceEpoch - 60 * day;
+    w.phone.chats.textIn('@ben', 'from two months ago', old, fresh: false, mid: 'old-1');
+    w.phone.chats.threads.values.single.rows.single.kept = old;
+    await soon(() => w.macApp.choice('history_last', '').isNotEmpty, 'the computer never asked');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect([w.macDev.own.siblings, said(w.mac)], [false, isEmpty], reason: 'it asked by Toronto\'s relay alone, where the phone never looks');
+    await w.phoneDev.sayHere();
+    await soon(() => w.macApp.flag('history_done', fallback: false), 'the computer never had the history', ms: 6000);
+    expect(said(w.mac), said(w.phone));
+    expect(said(w.mac)['@ben'], [('from two months ago', false)]);
+    // Said again, as each device does once a week: asked and answered already, so neither happens twice.
+    final sent = [w.mac, w.phone].map((p) => p.mineSent.where((e) => e.kind == Friends.historyAsk || e.kind == Friends.historyKind).length).toList();
+    await w.phoneDev.sayHere();
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect([w.mac, w.phone].map((p) => p.mineSent.where((e) => e.kind == Friends.historyAsk || e.kind == Friends.historyKind).length).toList(), sent);
+   }, timeout: const Timeout(Duration(seconds: 90)));
 
   // Found in review, 2026-12-07: an asking the room kept was answered to whoever was in the room that moment, and done
   // with; the device that asked had gone away by then, and a phone and a computer are seldom open at the same time.
