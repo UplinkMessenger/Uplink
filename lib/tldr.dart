@@ -6,8 +6,10 @@ import 'ai/qwen.dart';
 import 'app_state.dart';
 import 'circles/circle.dart' show Circle;
 import 'circles/circles.dart' show Circles;
+import 'friends/buddies.dart' show Buddies;
 import 'inbox/inbox.dart';
 import 'inbox/scams.dart' show scamOf;
+import 'inbox/workspaces.dart' show workspacesOf;
 import 'l10n/words.dart';
 import 'local_ai.dart';
 import 'message_format.dart';
@@ -40,7 +42,6 @@ class TldrCard {
     this.where,
     this.unread = 0,
     this.mentioned = false,
-    this.muted = false,
     this.people = const [],
     this.network,
     this.circle,
@@ -67,9 +68,6 @@ class TldrCard {
   /// Something unread in it mentions the person (a space's, a circle's "@").
   final bool mentioned;
 
-  /// Muted: told of by no notification, so never missed, though its unread are counted.
-  final bool muted;
-
   /// When its newest message came.
   final DateTime last;
 
@@ -86,9 +84,9 @@ class TldrCard {
   /// The circle a circle's card is of.
   final Circle? circle;
 
-  /// Unread and not muted: missed. The dashboard puts these first, each lit (Matt, 2026-12-08: "anything missed in
-  /// circles dms and chats highlighted first").
-  bool get missed => unread > 0 && !muted;
+  /// Unread: missed (nothing muted has a card). The dashboard puts these first, each lit (Matt, 2026-12-08: "anything
+  /// missed in circles dms and chats highlighted first").
+  bool get missed => unread > 0;
 
   /// Who else wrote in it, the newest first, each once.
   List<String> get writers {
@@ -133,6 +131,11 @@ class TldrCard {
 ///   dashboard and nothing is marked read: a card is only read when it is opened.
 /// - Archived, blocked and snoozed conversations are left out, and so are chats the spam filter or the Human check
 ///   hold back ([InboxNetwork.shownChats]) and networks' own accounts and bots (sign-in codes).
+/// - Muted ones are left out whole, with no card, no count and no sentence (GMFB-173, Matt, 2026-12-12: "The summary bot
+///   summarizes muted discord servers it should ignore ignored messages"): a conversation muted here, and a chat muted
+///   on its network, with its channel, category or whole Discord server. One that mentions the person is too. A mute
+///   put on or ended while the dashboard is shown takes the card away or brings it back.
+/// - What blocked people wrote in a group, a space or a circle is left out of its card.
 /// - Each card is summed up in a sentence by the device's own model where it has one ([LocalAi]: nothing leaves the
 ///   device), one at a time and the missed first, unless the person turned summaries off (Settings › Messages ›
 ///   Summaries, [Summaries.chosen]). Without one, a card shows its newest lines.
@@ -196,6 +199,8 @@ class TldrDay extends ChangeNotifier {
   final Set<int> _changed = {};
   StreamSubscription<int>? _changes;
   Listenable? _inbox;
+  Buddies? _buddies;
+  String _blocked = '';
   Timer? _soonTimer, _textTimer, _tick;
   Future<void> _textWork = Future.value();
   String? _sign;
@@ -215,6 +220,8 @@ class TldrDay extends ChangeNotifier {
     Voice.instance.addListener(_soon);
     Circles.instance.addListener(_soon);
     _inbox = Inbox.instance.changes..addListener(_soon);
+    _buddies = Buddies.instance..addListener(_friendsChanged);
+    _blocked = _blockedNow();
     _tick = Timer.periodic(every, (_) => _count());
     // The device's Qwen fetched (lib/ai/qwen.dart): the cards are gone through by it.
     Qwen.instance.addListener(_modelChanged);
@@ -232,6 +239,7 @@ class TldrDay extends ChangeNotifier {
       Circles.instance.removeListener(_soon);
     }
     _inbox?.removeListener(_soon);
+    _buddies?.removeListener(_friendsChanged);
     _soonTimer?.cancel();
     _textTimer?.cancel();
     _tick?.cancel();
@@ -249,6 +257,18 @@ class TldrDay extends ChangeNotifier {
   void _soon() {
     if (_gone || (_soonTimer?.isActive ?? false)) return;
     _soonTimer = Timer(settle, _count);
+  }
+
+  String _blockedNow() => [for (final b in _buddies?.blocked ?? const []) b.id].join(',');
+
+  /// Someone blocked, or unblocked: what they wrote goes from every card, or comes back. Nothing else of a friend
+  /// changes a card.
+  void _friendsChanged() {
+    final now = _blockedNow();
+    if (_gone || now == _blocked) return;
+    _blocked = now;
+    _soon();
+    _queue(_readTexts);
   }
 
   /// A conversation of texts changed (a negative one: any): it is read again once the run of changes has settled.
@@ -325,7 +345,7 @@ class TldrDay extends ChangeNotifier {
 
   /// Whether [c] has a card: something in the day, or something missed however old, and not put away.
   static bool _wanted(Conversation c, DateTime from) =>
-      !c.archived && !c.blocked && ((c.unread && !c.muted) || !c.date.isBefore(from)) && !Snoozed.instance.hides(Snoozed.text(c.id));
+      !c.archived && !Summaries.ignored(c) && (c.unread || !c.date.isBefore(from)) && !Snoozed.instance.hides(Snoozed.text(c.id));
 
   /// [c]'s card: its messages of the day, or its unread ones where none came in the day; null where it has none.
   Future<TldrCard?> _textCard(Conversation c, DateTime from) async {
@@ -336,7 +356,10 @@ class TldrDay extends ChangeNotifier {
       return null;
     }
     // Newest first, as the store gives them; a key or a message that can't be opened is no one's words.
-    final shown = [for (final m in recent) if (m.notice == null) m];
+    final words = [for (final m in recent) if (m.notice == null) m];
+    final shown = [for (final m in words) if (m.outgoing || !Buddies.instance.isBlockedAddress(m.address)) m];
+    // Nothing said but by someone blocked: nor is the list's line of it.
+    if (words.isNotEmpty && shown.isEmpty) return null;
     // What is unread: those the store says are, or else everything since the person last wrote.
     final run = <Message>[];
     if (c.unread) {
@@ -346,15 +369,16 @@ class TldrDay extends ChangeNotifier {
       }
     }
     var unread = c.unread ? shown.where((m) => !m.outgoing && !m.read).length : 0;
-    if (c.unread && unread == 0) unread = run.isEmpty ? 1 : run.length;
+    // Where the store marks some unread and none of them is shown, they are all from someone blocked.
+    if (c.unread && unread == 0 && !words.any((m) => !m.outgoing && !m.read)) unread = run.isEmpty ? 1 : run.length;
     var day = [for (final m in shown) if (!m.date.isBefore(from)) m];
-    if (day.isEmpty) day = run.take(mostUnread).toList();
+    if (day.isEmpty && unread > 0) day = run.take(mostUnread).toList();
     String who(Message m) => m.outgoing ? 'You'.t : _nameIn(m.address, c.people);
     final lines = <TldrLine>[
       for (final m in day.reversed)
         if (_words(m) case final words when words.isNotEmpty) (who: who(m), text: words, at: m.date, mine: m.outgoing),
     ];
-    if (lines.isEmpty && c.unread && c.snippet.trim().isNotEmpty) {
+    if (lines.isEmpty && unread > 0 && c.snippet.trim().isNotEmpty) {
       lines.add((who: c.group ? '' : c.title, text: _line(MessageFormat.plain(ChatNotice.words(c.snippet))), at: c.date, mine: false));
     }
     if (lines.isEmpty) return null;
@@ -365,7 +389,6 @@ class TldrDay extends ChangeNotifier {
       lines: lines,
       count: day.isEmpty ? unread : day.length,
       unread: unread,
-      muted: c.muted,
       last: day.isEmpty ? c.date : day.first.date,
       opens: c,
       people: c.people,
@@ -376,15 +399,23 @@ class TldrDay extends ChangeNotifier {
   List<TldrCard> _netCards(DateTime from) => [
         for (final n in Inbox.instance.ready)
           for (final c in n.shownChats)
-            if (!c.service && ((c.unread > 0 && !c.muted) || !c.date.isBefore(from)) && scamOf(c) == null) ?_netCard(n, c, from),
+            if (!c.service && (c.unread > 0 || !c.date.isBefore(from)) && !_mutedOn(n, c) && scamOf(c) == null) ?_netCard(n, c, from),
       ];
 
+  /// Whether [c] is muted on its network now: by itself, or as its channel is listed (a Discord channel in a muted
+  /// category), as its row in the workspace shows it (lib/ui/workspace/workspace_screen.dart).
+  static bool _mutedOn(InboxNetwork n, InboxChat c) => c.muted || (workspacesOf(n)?.channelOf(c.id)?.muted ?? false);
+
   TldrCard? _netCard(InboxNetwork n, InboxChat c, DateTime from) {
-    final held = [for (final m in n.shownMessages(c.id)) if (!m.event) m];
+    final all = [for (final m in n.shownMessages(c.id)) if (!m.event) m];
+    // What someone blocked wrote in a group is no one's words, nor unread.
+    bool blocked(InboxMessage m) => !m.mine && m.senderId.isNotEmpty && n.isBlocked(m.senderId);
+    final held = [for (final m in all) if (!blocked(m)) m];
+    final unread = held.length == all.length ? c.unread : c.unread - all.reversed.where((m) => !m.mine).take(c.unread).where(blocked).length;
     var day = [for (final m in held) if (!m.date.isBefore(from)) m];
-    if (day.isEmpty && c.unread > 0) {
+    if (day.isEmpty && unread > 0) {
       final theirs = [for (final m in held) if (!m.mine) m];
-      final most = c.unread < mostUnread ? c.unread : mostUnread;
+      final most = unread < mostUnread ? unread : mostUnread;
       day = theirs.length > most ? theirs.sublist(theirs.length - most) : theirs;
     }
     final lines = <TldrLine>[
@@ -393,7 +424,7 @@ class TldrDay extends ChangeNotifier {
           (who: m.mine ? 'You'.t : (m.sender.isNotEmpty ? m.sender : (c.group ? '' : c.title)), text: words, at: m.date, mine: m.mine),
     ];
     // Nothing held of it yet (a network that brings a chat's messages when it is opened): its last line.
-    if (lines.isEmpty && c.snippet.trim().isNotEmpty) {
+    if (lines.isEmpty && held.length == all.length && c.snippet.trim().isNotEmpty) {
       lines.add((who: c.lastFromMe ? 'You'.t : (c.group ? '' : c.title), text: _line(MessageFormat.plain(c.snippet)), at: c.date, mine: c.lastFromMe));
     }
     if (lines.isEmpty) return null;
@@ -403,9 +434,8 @@ class TldrDay extends ChangeNotifier {
       title: c.title,
       where: n.name,
       lines: lines,
-      count: day.isNotEmpty ? day.length : (c.unread > 0 ? c.unread : 1),
-      unread: c.unread,
-      muted: c.muted,
+      count: day.isNotEmpty ? day.length : (unread > 0 ? unread : 1),
+      unread: unread,
       last: c.date,
       opens: c,
       network: n,
@@ -484,9 +514,10 @@ class TldrDay extends ChangeNotifier {
   /// What was said in the space [v]: its messages of the day, or its unread ones where none came in the day.
   ({List<TldrLine> lines, int count, int unread, bool mentioned, DateTime? last}) _space(VoiceChannel v, DateTime from) {
     final voice = Voice.instance;
-    final all = voice.messagesIn(v);
+    bool blocked(String from) => Buddies.instance.isBlocked(from);
+    final all = [for (final m in voice.messagesIn(v)) if (!blocked(m.from)) m];
     final me = voice.heldHangout(v)?.me;
-    final unread = voice.unreadIn(v);
+    final unread = voice.unreadIn(v, but: blocked);
     final since = from.millisecondsSinceEpoch;
     var day = [for (final m in all) if (m.at >= since) m];
     if (day.isEmpty && unread > 0) {
@@ -506,7 +537,7 @@ class TldrDay extends ChangeNotifier {
           ),
     ];
     final newest = day.map((m) => m.at).reduce((a, b) => a > b ? a : b);
-    return (lines: lines, count: day.length, unread: unread, mentioned: voice.mentionsIn(v) > 0, last: DateTime.fromMillisecondsSinceEpoch(newest));
+    return (lines: lines, count: day.length, unread: unread, mentioned: voice.mentionsIn(v, but: blocked) > 0, last: DateTime.fromMillisecondsSinceEpoch(newest));
   }
 
   /// The cards counted again from what is held; the dashboard is told only where something it shows changed.
@@ -520,7 +551,7 @@ class TldrDay extends ChangeNotifier {
       ..._spaceCards(from),
       ..._circleCards(from),
     ]).take(most).toList();
-    final sign = [for (final c in cards) '${c.key}|${c.last.millisecondsSinceEpoch}|${c.unread}|${c.count}|${c.mentioned}|${c.muted}|${c.lines.length}'].join('\n');
+    final sign = [for (final c in cards) '${c.key}|${c.last.millisecondsSinceEpoch}|${c.unread}|${c.count}|${c.mentioned}|${c.lines.length}'].join('\n');
     if (!force && sign == _sign) return;
     _sign = sign;
     _cards = cards;
@@ -600,7 +631,7 @@ class TldrDay extends ChangeNotifier {
   bool _needsReplies(TldrCard c) => _wantsReplies(c) && !_replies.containsKey(_summaryKey(c));
 
   /// Replies are suggested where someone else wrote last, in a conversation the person can write in from the card.
-  static bool _wantsReplies(TldrCard c) => c.lines.isNotEmpty && !c.lines.last.mine && !c.muted;
+  static bool _wantsReplies(TldrCard c) => c.lines.isNotEmpty && !c.lines.last.mine;
 
   /// Enough to sum up, as the list has it (lib/summaries.dart): a few lines, or one long one. Less is shown whole.
   static bool _worthSumming(TldrCard c) => c.lines.length >= Summaries.fewest || c.lines.any((l) => l.text.length >= Summaries.long);
