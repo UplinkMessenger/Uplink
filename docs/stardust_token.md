@@ -22,6 +22,7 @@ Code:
 | uplink-relay `lib/eip712.dart` | The relay's EIP-712 hashing and signing, held to the same vectors as the app's |
 | uplink-relay `lib/invite_rewards.dart` | Who invited whom, the milestones, the caps and taking back |
 | uplink-relay `lib/rewards.dart` | The signed `/reward` challenge, the daily pool for relays, and the per-network and per-keeper weights |
+| uplink-relay `lib/relay_proofs.dart` | Relay proofs: many relays sign what they saw of each claimed relay, and each day's rewards go on Monad ([relay_proofs.md](relay_proofs.md)) |
 
 ## v2: the chain as the only ledger (9 December 2026)
 

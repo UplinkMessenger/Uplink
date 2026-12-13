@@ -13,6 +13,8 @@ is built this way, is in [docs/stardust_token.md](../../docs/stardust_token.md).
 | `src/StardustBridge.sol` | Mints against the relay's EIP-712 vouchers: one claim per voucher id, before its deadline, within a per-claim limit and a mint budget that refills at the daily cap. Pausable. `statusOf(id)` says open, claimed or cancelled. |
 | `src/CirclePass.sol` | Paid circles (docs/paid_circles.md): a circle owner's terms; access bought for a number of days or for life, paid straight to the owner less Uplink's fee (5%, at most 10%); a balance for posts, paid out only against the member's own signed receipts and given back after a week's notice. Testnet: `0xA42dd249d9744c80C6354B27045BBae2b0662Cb5`. |
 | `test/Stardust.t.sol`, `test/StardustBridge.t.sol`, `test/CirclePass.t.sol` | Foundry tests. |
+| `src/RelayProofs.sol` | Relay proofs (GMFB-160, [docs/relay_proofs.md](../../docs/relay_proofs.md)): watchers' signed daily roots of what they saw of claimed relays, and the root of the day's relay rewards, posted once a day by the keeper; views to prove an observation, a payout and how many watchers saw a relay up. Not deployed. |
+| `test/RelayProofs.t.sol` | Its tests (17), the first held to a post the relay's own code made. |
 | `test/Vm.sol` | The few Foundry cheatcodes the tests use, and their asserts (forge-std is not vendored). |
 | `script/Deploy.s.sol` | Deploys both, names the bridge the token's minter, and checks them. |
 | `script/DeployCirclePass.s.sol` | Deploys the CirclePass on the token already deployed, and checks it. |

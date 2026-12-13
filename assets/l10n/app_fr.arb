@@ -3356,5 +3356,7 @@
   "w976ad61e": "Toute personne ayant le lien peut lire et écrire ici sans être dans le cercle. L’activer ouvre une nouvelle discussion : rien de ce qui a été dit avant ne peut y être lu.",
   "wd4de33f1": "Cette discussion est sur un site web. Tout le monde peut lire ce que vous écrivez ici et y répondre.",
   "w1cf918f7": "Ouvrir cet espace aux sites web ? Sa discussion repart de zéro pour tout le monde, et ce qui a été dit ici jusqu’à présent disparaît du cercle.",
-  "w680dfda3": "Depuis le site web"
+  "w680dfda3": "Depuis le site web",
+  "w7af61f02": "Vu en ligne hier par {n} relais",
+  "wab825f27": "Payé seulement si au moins {n} relais d'Uplink l'ont vu en ligne, chacun signant ce qu'il a vu. Le décompte de chaque jour va sur Monad, vérifiable par tous."
 }

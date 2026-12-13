@@ -3356,5 +3356,7 @@
   "w976ad61e": "Cualquiera que tenga el enlace puede leer y escribir aquí sin estar en el círculo. Al activarlo empieza un chat nuevo, así que allí no se puede leer nada de lo dicho antes.",
   "wd4de33f1": "Este chat está en un sitio web. Cualquiera puede leer lo que escribes aquí y responder.",
   "w1cf918f7": "¿Abrir este espacio a sitios web? Su chat empieza vacío para todos, y lo dicho aquí hasta ahora desaparece del círculo.",
-  "w680dfda3": "Desde el sitio web"
+  "w680dfda3": "Desde el sitio web",
+  "w7af61f02": "Visto activo ayer por {n} servidores de retransmisión",
+  "wab825f27": "Solo se paga si al menos {n} servidores de retransmisión de Uplink lo vieron activo, y cada uno firma lo que vio. El recuento de cada día va a Monad, para que cualquiera lo compruebe."
 }

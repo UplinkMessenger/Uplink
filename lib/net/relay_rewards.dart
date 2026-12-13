@@ -25,9 +25,14 @@ final Uri rewardsBase = Uri.parse('${kIsWeb ? siteUrl : backendUrl}/rewards');
 /// The day's rules, as the relay says them.
 @immutable
 class RewardRules {
-  const RewardRules({this.daily = 20, this.perStep = 1, this.step = 10 << 20, this.most = 200, this.up = 0.9, this.every = 10});
+  const RewardRules({this.daily = 20, this.perStep = 1, this.step = 10 << 20, this.most = 200, this.up = 0.9, this.every = 10, this.proofs = false, this.quorum});
   final int daily, perStep, step, most, every;
   final double up;
+
+  /// Whether a relay is paid only where several of Uplink's relays saw it up, each day posted on Monad
+  /// (relay/lib/relay_proofs.dart, docs/relay_proofs.md), and how many must have (null until a day was paid so).
+  final bool proofs;
+  final int? quorum;
 
   static RewardRules from(Object? j) => j is Map
       ? RewardRules(
@@ -37,6 +42,8 @@ class RewardRules {
           most: (j['most'] as num?)?.toInt() ?? 200,
           up: (j['up'] as num?)?.toDouble() ?? 0.9,
           every: (j['every'] as num?)?.toInt() ?? 10,
+          proofs: j['proofs'] == true,
+          quorum: (j['quorum'] as num?)?.toInt(),
         )
       : const RewardRules();
 }
@@ -44,10 +51,13 @@ class RewardRules {
 /// One claimed relay's day so far.
 @immutable
 class RewardedRelay {
-  const RewardedRelay({required this.relay, required this.host, this.linked = false, this.probes = 0, this.up = 0, this.bytes = 0, this.paid = 0, this.last = 0});
+  const RewardedRelay({required this.relay, required this.host, this.linked = false, this.probes = 0, this.up = 0, this.bytes = 0, this.paid = 0, this.last = 0, this.seen});
   final String relay, host;
   final bool linked;
   final int probes, up, bytes, paid, last;
+
+  /// How many of Uplink's relays saw it up on the last day paid ([RewardRules.proofs]); null before one.
+  final int? seen;
 
   /// Up for what share of today's looks; null before the first.
   double? get uptime => probes == 0 ? null : up / probes;
@@ -55,7 +65,7 @@ class RewardedRelay {
   static RewardedRelay? from(Object? j) {
     if (j is! Map || j['relay'] is! String || j['host'] is! String) return null;
     int n(String k) => (j[k] as num?)?.toInt() ?? 0;
-    return RewardedRelay(relay: j['relay'] as String, host: j['host'] as String, linked: j['linked'] == true, probes: n('probes'), up: n('up'), bytes: n('bytes'), paid: n('paid'), last: n('last'));
+    return RewardedRelay(relay: j['relay'] as String, host: j['host'] as String, linked: j['linked'] == true, probes: n('probes'), up: n('up'), bytes: n('bytes'), paid: n('paid'), last: n('last'), seen: (j['seen'] as num?)?.toInt());
   }
 }
 

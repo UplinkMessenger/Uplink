@@ -3357,5 +3357,7 @@
   "w976ad61e": "Qualquer pessoa com o link pode ler e escrever aqui sem estar no círculo. Ativar isto começa uma conversa nova, então nada do que foi dito antes pode ser lido lá.",
   "wd4de33f1": "Esta conversa está em um site. Qualquer pessoa pode ler o que você escreve aqui e responder.",
   "w1cf918f7": "Abrir este espaço a sites? A conversa começa vazia para todos, e o que foi dito aqui até agora some do círculo.",
-  "w680dfda3": "Do site"
+  "w680dfda3": "Do site",
+  "w7af61f02": "Visto ativo ontem por {n} retransmissões",
+  "wab825f27": "Só é pago quando pelo menos {n} retransmissões do Uplink o viram ativo, cada uma assinando o que viu. A contagem de cada dia vai para a Monad, para qualquer pessoa conferir."
 }

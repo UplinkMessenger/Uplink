@@ -3356,5 +3356,7 @@
   "w976ad61e": "Chiunque abbia il link può leggere e scrivere qui senza essere nella cerchia. Attivandolo inizia una nuova chat, quindi lì non si può leggere nulla di quanto detto prima.",
   "wd4de33f1": "Questa chat è su un sito web. Chiunque può leggere ciò che scrivi qui e rispondere.",
   "w1cf918f7": "Aprire questo spazio ai siti web? La chat riparte vuota per tutti e ciò che è stato detto qui finora sparisce dalla cerchia.",
-  "w680dfda3": "Dal sito web"
+  "w680dfda3": "Dal sito web",
+  "w7af61f02": "Visto attivo ieri da {n} relay",
+  "wab825f27": "Pagato solo se almeno {n} relay di Uplink l'hanno visto attivo, e ognuno firma ciò che ha visto. Il conteggio di ogni giorno va su Monad, perché chiunque possa verificarlo."
 }

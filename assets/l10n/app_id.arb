@@ -3357,5 +3357,7 @@
   "w976ad61e": "Siapa pun yang punya tautannya bisa membaca dan menulis di sini tanpa berada di lingkaran. Menyalakannya memulai obrolan baru, jadi yang dikatakan sebelumnya tidak bisa dibaca di sana.",
   "wd4de33f1": "Obrolan ini ada di situs web. Siapa pun bisa membaca yang Anda tulis di sini dan membalas.",
   "w1cf918f7": "Buka ruang ini untuk situs web? Obrolannya dimulai kosong untuk semua orang, dan yang dikatakan di sini sejauh ini hilang dari lingkaran.",
-  "w680dfda3": "Dari situs web"
+  "w680dfda3": "Dari situs web",
+  "w7af61f02": "Terlihat aktif kemarin oleh {n} relay",
+  "wab825f27": "Dibayar hanya jika setidaknya {n} relay Uplink melihatnya aktif, masing-masing menandatangani apa yang dilihatnya. Hitungan tiap hari masuk ke Monad, agar siapa pun bisa memeriksanya."
 }

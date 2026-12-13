@@ -3356,5 +3356,7 @@
   "w976ad61e": "Wer den Link hat, kann hier lesen und schreiben, ohne im Kreis zu sein. Beim Einschalten beginnt ein neuer Chat, sodass dort nichts von früher gelesen werden kann.",
   "wd4de33f1": "Dieser Chat ist auf einer Website. Jeder kann lesen, was du hier schreibst, und antworten.",
   "w1cf918f7": "Diesen Raum für Websites öffnen? Der Chat beginnt für alle leer, und was hier bisher gesagt wurde, verschwindet aus dem Kreis.",
-  "w680dfda3": "Von der Website"
+  "w680dfda3": "Von der Website",
+  "w7af61f02": "Gestern von {n} Relays als erreichbar gesehen",
+  "wab825f27": "Bezahlt nur, wo mindestens {n} Relays von Uplink es erreichbar sahen und jedes unterschreibt, was es sah. Die Zählung jedes Tages kommt auf Monad, für alle nachprüfbar."
 }
