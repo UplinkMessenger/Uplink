@@ -37,6 +37,17 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.68** (2026-12-13). Matt: "is there a more reliable way we can join voice chats in discord from our
+  app? the bot is kinda combersome it'd be better if we could just inspect how the web app does it and proxy through a
+  bridge", "Yes, build it", then "deploy the new code and release a version when the automod session is done". Discord
+  voice channels joined as the person, no bot (294aa28d): the Discord helper (uplink-bridges bff70be) speaks Discord's
+  voice gateway, its UDP transport and DAVE (dave-go, patched in sidecar/discord/third_party for a newcomer's welcome
+  under the channel's group id), and passes Opus to and from the app over loopback WebRTC, never re-encoded; the call is
+  the app's own VoiceSession over DiscordVoiceRoute (lib/inbox/discord_voice.dart), and a server's page lists its voice
+  channels with who is in each (lib/ui/workspace/discord_voice_rows.dart). The new Discord helper is published and pinned
+  for Apple silicon Macs and Linux (febd62bd); Windows' is carried in its installer until it is published from this
+  release's build. Not tried on Discord itself before it went out: no real account had joined a call through it.
+
 - **Uplink 0.13.67** (2026-12-13). Matt: "commit to main and do a release and pay bounties". Carries the feedback batch (GMFB-157, 166–174: rail folders on every device, Discord servers hidden from the rail, the toggle in the light look, quieter summaries, Plugins in Settings, join sounds in a browser, profiles from a face, pictures from the browser, the web app's history, Uplink's own name), no walkthrough and no recovery words at sign-up (a reminder every 15 days instead), the loading screen gone as soon as the app is ready, the computer's title strip and card, and the Monad work: tips and pay to DM me (GMFB-161), storage pay (GMFB-158) and relay proofs (GMFB-160), whose relay side has been live on all 20 relays since 2026-12-13 05:50 UTC (relay 2dd2a4b, RelayProofs 0xd649…8F70). Also the source guard knowing lib/web/page_sound.dart. Not tried before it went out: a phone, a Windows or a Linux computer.
 
 - **Uplink 0.13.66** (2026-12-12). Matt: "go through the whole app and prioritize faster loading by making every single

@@ -72,6 +72,8 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  // 0.13.68: Discord voice channels joined as the person, through the Discord helper (lib/inbox/discord_voice.dart).
+  (['talk in discord voice channels'], Lucide.volume2),
   // 0.13.67: tips and pay to DM me (lib/stardust/tips.dart, GMFB-161), storage pay (GMFB-158), relay proofs (GMFB-160),
   // no walkthrough, the quicker loading screen, the computer's card, and the feedback batch (GMFB-157, 166–174).
   (['tip stardust'], Lucide.wandSparkles),
