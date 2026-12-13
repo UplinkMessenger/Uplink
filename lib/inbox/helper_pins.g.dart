@@ -6,13 +6,13 @@
 import 'helper_store.dart' show HelperPin;
 
 const Map<String, HelperPin> helperPins = {
-  'linux-x64/discord': HelperPin(file: 'discord-sidecar', version: 'b4294694e64a', sha256: '102c7718c8e5b6e9b4577b9dc4c9536f3ef69013d49c10913abfad0e47daa301', bytes: 13144226),
+  'linux-x64/discord': HelperPin(file: 'discord-sidecar', version: '38706a031ae6', sha256: 'a35ed9883b7afa390b68bdc01ccc23e45160a2b74928268331ba2b2e32cdc819', bytes: 18948258),
   'linux-x64/gm': HelperPin(file: 'gmsidecar', version: '90c0e520a570', sha256: 'd815997a5a9c0d1ad9fd007a8caf4b22b16551c2904834c60530aa73ed630182', bytes: 9490594),
   'linux-x64/instagram': HelperPin(file: 'instagram-sidecar', version: 'd9fb6c885f2a', sha256: 'e038ff3411f25cb27db05e2daee73d3fbe9dd64c8c5f29148fa7b11ded3b79c8', bytes: 16470178),
   'linux-x64/messenger': HelperPin(file: 'messenger-sidecar', version: '2f20452c0b74', sha256: '755f2f3a99e20202cfc45bb047e25ecb100576ddbe1e07d983d8fb6bf88e0fb5', bytes: 26419362),
   'linux-x64/slack': HelperPin(file: 'slack-sidecar', version: '016def273298', sha256: '8d7120a95890220cdae84d26b12319ef893ffaeb1192a74580861495d37e21dc', bytes: 8016034),
   'linux-x64/twitter': HelperPin(file: 'twitter-sidecar', version: '442891082eb3', sha256: '3b527af6acc195a471b0e06bcf102e20cfb99254e3ca3a392df39d50bc1bb2a3', bytes: 14397602),
-  'mac-arm64/discord': HelperPin(file: 'discord-sidecar', version: 'b4294694e64a', sha256: '90e65556bbafabb5126c9b1dca207429b8389540ab53d04259d30ae0787d930c', bytes: 12556880),
+  'mac-arm64/discord': HelperPin(file: 'discord-sidecar', version: '38706a031ae6', sha256: '7f04e6428e6c090cf37057e60742d1a257d8c9842860d5031bd21ab3b326a4fd', bytes: 18033216),
   'mac-arm64/gm': HelperPin(file: 'gmsidecar', version: '90c0e520a570', sha256: '2d299a5fe916c4ca13f998d831e938fdab48b57b8b8d6e556640ad5f10549c6f', bytes: 9063152),
   'mac-arm64/instagram': HelperPin(file: 'instagram-sidecar', version: 'd9fb6c885f2a', sha256: 'e364b39455142e1ebe3f8ab1926f20d4846583e3ecd084a25a2dff1556ff42ca', bytes: 15876464),
   'mac-arm64/matrix': HelperPin(file: 'matrix-sidecar', version: '6d8c78617137', sha256: 'de5a88ec77dc96dc3e37f9afb7fe714d8a14217ac36aee41500cc024d18f2a45', bytes: 12465664),
