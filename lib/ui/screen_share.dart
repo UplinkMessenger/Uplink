@@ -20,6 +20,7 @@ import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
+import '../inbox/discord_voice.dart' show isDiscordCall;
 import '../kit/settings_type.dart';
 import '../platform_info.dart';
 import '../sms.dart';
@@ -48,7 +49,8 @@ Future<void> toggleScreenShare(BuildContext context, VoiceSession s) async {
     return;
   }
   if (s.videoLocked) {
-    toast(context, 'Your role in this space can\'t share video');
+    // A Discord voice channel's call carries sound alone (lib/inbox/discord_voice.dart).
+    toast(context, isDiscordCall(s.channel) ? 'Screen sharing isn\'t available in Discord calls yet.'.t : 'Your role in this space can\'t share video');
     return;
   }
   // Taken now: the menu this was pressed in may be gone by the time there is something to say.

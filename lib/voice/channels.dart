@@ -1177,8 +1177,9 @@ class Voice extends ChangeNotifier {
     if (s.videoLocked && s.screen) unawaited(s.setScreen(false));
   }
 
-  /// Hops into [c], leaving any other first.
-  Future<void> join(VoiceChannel c, {bool video = false}) async {
+  /// Hops into [c], leaving any other first. [via] is the route of a call that does not go through the relay (a
+  /// Discord voice channel's, through its helper: lib/inbox/discord_voice.dart); the relay's otherwise.
+  Future<void> join(VoiceChannel c, {bool video = false, VoiceRoute? via}) async {
     // Each way in that is refused is counted, with why: call_joined is said only once none was.
     Never no(String reason, String why) {
       Analytics.instance.capture(UsageEvent.callFailed, {'reason': reason, 'video': video});
@@ -1187,7 +1188,7 @@ class Voice extends ChangeNotifier {
 
     // Not in a browser yet (Sms.callsHere): the screens there offer no way in, and this holds whatever they miss.
     if (!Sms.callsHere) no('browser', 'Calls aren\'t in the browser yet.');
-    final route = _route;
+    final route = via ?? _route;
     if (route == null) no('no_relay', 'The relay server isn\'t connected.');
     // A texting or Files space has no call (SpaceKind).
     if (!c.hasVoice) no('no_voice', '${c.name} is a ${c.kind.label.toLowerCase()} space, with no voice.');
@@ -1207,7 +1208,7 @@ class Voice extends ChangeNotifier {
     joining = c;
     notifyListeners();
     try {
-      await _join(c, route, video: video);
+      await _join(c, route, video: video, own: via != null);
     } finally {
       if (identical(joining, c)) {
         joining = null;
@@ -1220,7 +1221,7 @@ class Voice extends ChangeNotifier {
   /// "Connecting…" for (lib/voice/call_wait.dart).
   VoiceChannel? joining;
 
-  Future<void> _join(VoiceChannel c, VoiceRoute route, {required bool video}) async {
+  Future<void> _join(VoiceChannel c, VoiceRoute route, {required bool video, bool own = false}) async {
     // Straight from another call into this one: no disconnected and connected, but the user moved sound as this one
     // is come into (lib/sounds.dart).
     final moving = session?.joined ?? false;
@@ -1259,7 +1260,9 @@ class Voice extends ChangeNotifier {
     final name = _deskName != null ? bareName(_deskName!) : Me.instance.shownName;
     final s = session = VoiceSession(channel: c, route: route, media: m, name: name, username: _deskName == null ? Me.instance.username : _deskUsername, kbps: settings.sendKbps, stereo: settings.sendStereo, adminsOnly: Circles.instance.adminsOnlyJoinFor(c),
         // Straight only to a friend's install while Direct is on; to anyone else through the relay alone (GMFB-123).
-        directWith: (id) => Net.instance.callDirectWith(id, isFriend: (id) => Friends.instance.isFriend(Friends.instance.addressOf(id) ?? '')));
+        // A call on a route of its own ([join]'s via) connects on this computer alone (its helper), never by a relay.
+        directWith: own ? (_) => true : (id) => Net.instance.callDirectWith(id, isFriend: (id) => Friends.instance.isFriend(Friends.instance.addressOf(id) ?? '')));
+    if (route is SessionRoute) (route as SessionRoute).attach(s);
     // Put out by the relay: no longer one of the circle's admins.
     s.onPutOut = () {
       if (identical(session, s)) unawaited(leave());
@@ -1460,6 +1463,8 @@ class Voice extends ChangeNotifier {
         await before;
       } catch (_) {}
       await s.leave();
+      final r = s.route;
+      if (r is SessionRoute) (r as SessionRoute).detach();
       if (room != null) await release(s.channel);
     }();
     try {

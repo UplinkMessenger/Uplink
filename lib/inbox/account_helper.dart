@@ -11,6 +11,7 @@ import '../app_state.dart';
 import '../desktop/store.dart';
 import '../sms.dart';
 import 'cookie_paste.dart';
+import 'discord_voice.dart';
 import 'helper_start.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
@@ -226,7 +227,7 @@ const slackService = HelperService(
 /// warning ([HelperService.warning]) is agreed to. The service lists the chats (`chat` events) and sends what is said
 /// from then on; older messages of a chat are asked for as it is opened and scrolled ([load]). What has come is kept
 /// here ([_file]), the newest [_mostKept] of a chat, so the list is there before the helper has connected.
-class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorkspaces, WorkspaceSwitch {
+class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorkspaces, WorkspaceSwitch, DiscordVoiceLink {
   AccountHelper(this.service, {this.soon = false, this.link, this.folder}) {
     if (service.sharesPresence) onlineInUplink.addListener(_sayOnline);
   }
@@ -643,6 +644,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _listed.clear();
     _workspaces.clear();
     _channelList.clear();
+    _voiceList.clear();
     _presence.clear();
     _typing.clear();
     _account = null;
@@ -663,6 +665,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     // Signed out of, and this helper not told yet: nothing it says of the account is taken.
     if (signOutWaits) {
       if (m['ev'] == 'linked') unawaited(_signOutAgain());
+      return;
+    }
+    // A Discord voice channel's call (lib/inbox/discord_voice.dart): what the helper says of it goes to its route.
+    final ev = m['ev'];
+    if (ev is String && ev.startsWith('voice_')) {
+      if (ev == 'voice_states') _voiceStatesChanged('${m['team'] ?? ''}');
+      if (!_voice.isClosed) _voice.add(m);
       return;
     }
     switch (m['ev']) {
@@ -1525,6 +1534,51 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     return all ? list : [for (final c in list) if (c.member) c];
   }
 
+  // --- Discord's voice channels (lib/inbox/discord_voice.dart) --------------------------------------------------------
+
+  /// Whether this service's servers have voice channels the person can be in from here.
+  bool get hasVoiceChannels => service.id == 'discord';
+
+  /// The person's own id at the service, once signed in.
+  String? get myServiceId => _me;
+
+  @override
+  Future<Object?> askVoice(String op, Map<String, Object?> args) => _ask(op, args);
+
+  final _voice = StreamController<Map<String, Object?>>.broadcast();
+
+  @override
+  Stream<Map<String, Object?>> get voiceEvents => _voice.stream;
+
+  // A server's voice channels and who is in them, as last read; read again as Discord says someone came, went or
+  // changed in one ([_voiceStatesChanged]).
+  final Map<String, List<DiscordVoiceChannel>> _voiceList = {};
+  final Map<String, Future<void>> _voiceReading = {};
+
+  /// [workspace]'s voice channels as last read: none until [readVoiceChannels] has been, or where it has none.
+  List<DiscordVoiceChannel> voiceChannels(String workspace) => _voiceList[workspace] ?? const [];
+
+  /// Reads [workspace]'s voice channels and who is in them (once at a time: a read under way is waited for).
+  Future<void> readVoiceChannels(String workspace) {
+    if (!hasVoiceChannels || !synced(workspace) || _state != InboxState.ready) return Future.value();
+    return _voiceReading[workspace] ??= () async {
+      try {
+        final r = await _ask('voice_channels', {'team': workspace});
+        _voiceList[workspace] = [for (final c in (r is List ? r : const [])) if (c is Map) DiscordVoiceChannel.fromJson(c.cast<String, Object?>())];
+        notifyListeners();
+      } catch (e) {
+        debugPrint('${service.id} voice_channels: $e');
+      } finally {
+        _voiceReading.remove(workspace);
+      }
+    }();
+  }
+
+  // Someone came, went or changed in one of [team]'s voice channels: read again where that server was read before.
+  void _voiceStatesChanged(String team) {
+    if (team.isNotEmpty && _voiceList.containsKey(team)) unawaited(readVoiceChannels(team));
+  }
+
   @override
   Future<({List<WorkspaceMember> members, String next})> channelMembers(String chatId, {String cursor = ''}) async {
     final a = await _ask('channel_members', {'to': chatId, if (cursor.isNotEmpty) 'cursor': cursor}) as Map? ?? const {};
@@ -2072,6 +2126,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_voice.close());
     helperDone();
     onlineInUplink.removeListener(_sayOnline);
     flush();

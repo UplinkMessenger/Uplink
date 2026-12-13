@@ -228,6 +228,14 @@ abstract class VoiceRoute {
   Stream<({String room, List<String> members})> get looks;
 }
 
+/// A route that follows the call it carries, not only its room: a Discord voice channel's (lib/inbox/discord_voice.dart),
+/// which tells Discord when the call mutes and ends the call when Discord does. [Voice] attaches the session as it is
+/// made and detaches it once it has left.
+abstract class SessionRoute {
+  void attach(VoiceSession session);
+  void detach();
+}
+
 /// A route that knows read-only rooms (relay/lib/hub.dart): joined with what binds the room to its circle owner's key and
 /// the circle's admin list (`ro`), and told when that list changes. The hub's route is one; a test's may be.
 abstract class ReadOnlyRoute {
