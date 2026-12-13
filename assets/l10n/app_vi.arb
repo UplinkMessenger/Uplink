@@ -3399,5 +3399,7 @@
   "wf677874a": "Bạn có {n} bụi sao. Boa cho {name} vì tin nhắn này.",
   "wf7f66a41": "Trả phí để nhắn riêng cho tôi",
   "wfb255bed": "{name} · {n} bụi sao",
-  "wfdba7c88": "Bạn có {n} bụi sao."
+  "wfdba7c88": "Bạn có {n} bụi sao.",
+  "wf5704618": "Nhận bụi sao cho dung lượng bạn chia sẻ",
+  "w31ad75e1": "Được trả mỗi ngày một lần từ quỹ của Uplink, cho các tệp mà người khác trong vòng kết nối của bạn lưu trên đó. Máy chủ chuyển tiếp của Uplink sẽ biết máy chủ chuyển tiếp này là của bạn."
 }

@@ -3399,5 +3399,7 @@
   "wf677874a": "Vous avez {n} poussière d'étoiles. Donnez un pourboire à {name} pour ce message.",
   "wf7f66a41": "Payer pour m'envoyer un message privé",
   "wfb255bed": "{name} · {n} poussière d'étoiles",
-  "wfdba7c88": "Vous avez {n} poussière d'étoiles."
+  "wfdba7c88": "Vous avez {n} poussière d'étoiles.",
+  "wf5704618": "Gagner de la poussière d'étoiles pour le stockage que vous offrez",
+  "w31ad75e1": "Versée une fois par jour depuis la réserve d'Uplink, pour les fichiers que d'autres membres de vos cercles y gardent. Les relais d'Uplink sauront que ce relais est le vôtre."
 }

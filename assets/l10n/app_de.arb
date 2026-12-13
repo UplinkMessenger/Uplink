@@ -3399,5 +3399,7 @@
   "wf677874a": "Du hast {n} Sternenstaub. Gib {name} Trinkgeld für diese Nachricht.",
   "wf7f66a41": "Zahlen für eine Direktnachricht an mich",
   "wfb255bed": "{name} · {n} Sternenstaub",
-  "wfdba7c88": "Du hast {n} Sternenstaub."
+  "wfdba7c88": "Du hast {n} Sternenstaub.",
+  "wf5704618": "Sternenstaub für den Speicher verdienen, den du gibst",
+  "w31ad75e1": "Einmal am Tag aus dem Topf von Uplink bezahlt, für die Dateien, die andere in deinen Kreisen darauf ablegen. Die Relays von Uplink wissen dann, dass dieses Relay dir gehört."
 }

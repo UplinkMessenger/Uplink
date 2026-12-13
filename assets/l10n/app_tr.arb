@@ -3399,5 +3399,7 @@
   "wf677874a": "{n} yıldız tozun var. Bu mesaj için {name} adlı kişiye bahşiş ver.",
   "wf7f66a41": "Bana özel mesaj ücretli",
   "wfb255bed": "{name} · {n} yıldız tozu",
-  "wfdba7c88": "{n} yıldız tozun var."
+  "wfdba7c88": "{n} yıldız tozun var.",
+  "wf5704618": "Verdiğin depolama alanı için yıldız tozu kazan",
+  "w31ad75e1": "Çevrelerindeki diğer kişilerin üzerinde tuttuğu dosyalar için Uplink'in havuzundan günde bir kez ödenir. Uplink'in aktarma sunucuları bu aktarma sunucusunun senin olduğunu bilir."
 }

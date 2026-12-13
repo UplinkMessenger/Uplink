@@ -3399,5 +3399,7 @@
   "wf677874a": "Masz {n} gwiezdnego pyłu. Daj {name} napiwek za tę wiadomość.",
   "wf7f66a41": "Płatne wiadomości prywatne do mnie",
   "wfb255bed": "{name} · {n} gwiezdnego pyłu",
-  "wfdba7c88": "Masz {n} gwiezdnego pyłu."
+  "wfdba7c88": "Masz {n} gwiezdnego pyłu.",
+  "wf5704618": "Zarabiaj gwiezdny pył za udostępnione miejsce",
+  "w31ad75e1": "Wypłacane raz dziennie z puli Uplink, za pliki, które inni z twoich kręgów na nim trzymają. Przekaźniki Uplink będą wiedzieć, że ten przekaźnik jest twój."
 }

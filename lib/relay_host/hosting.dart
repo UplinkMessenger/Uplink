@@ -139,8 +139,9 @@ abstract class RelayHosting implements ManagedRelay {
 
   /// Writes the grants its circles signed for it (each exactly as signed, lib/circles/circle_relays.dart's
   /// `CircleRelay.grant`) where the relay reads them: it shows them to the official relay it stays linked to, which
-  /// then places those circles' Files chunks on it. Unchanged ones aren't written again.
-  Future<void> setGrants(List<Map<String, Object?>> grants);
+  /// then places those circles' Files chunks on it. Unchanged ones aren't written again. With them, the host's keeper
+  /// card (docs/circle_storage_pay.md), where they chose to be paid Stardust for the storage it gives.
+  Future<void> setGrants(List<Map<String, Object?>> grants, {Map<String, Object?>? keeper});
 
   /// The public relay it stays linked to (`via`): Uplink's own, `wss://satellite.im/hub`, unless the person chose
   /// another ([setVia]).

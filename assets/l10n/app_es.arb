@@ -3399,5 +3399,7 @@
   "wf677874a": "Tienes {n} de polvo de estrellas. Da propina a {name} por este mensaje.",
   "wf7f66a41": "Pagar por enviarme un mensaje directo",
   "wfb255bed": "{name} · {n} de polvo de estrellas",
-  "wfdba7c88": "Tienes {n} de polvo de estrellas."
+  "wfdba7c88": "Tienes {n} de polvo de estrellas.",
+  "wf5704618": "Gana polvo de estrellas por el almacenamiento que das",
+  "w31ad75e1": "Se paga una vez al día del fondo de Uplink, por los archivos que otros de tus círculos guardan en él. Los servidores de retransmisión de Uplink sabrán que este servidor de retransmisión es tuyo."
 }
