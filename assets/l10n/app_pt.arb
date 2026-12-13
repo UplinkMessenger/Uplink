@@ -3343,7 +3343,7 @@
   "w0306e62c": "Se ninguém recusar, ela será liberada em {day}.",
   "w5a0c8be1": "Nenhum dispositivo entrou nesta conta para aprovar este. Sua senha vai entrar aqui depois de {day}, a menos que um dos seus dispositivos recuse antes. Ou entre agora com suas palavras de recuperação.",
   "w63890d31": "Mostrar na pasta",
-  "w6917f15b": "Um arquivo {ending} pode executar um programa, por isso não é aberto daqui. Abra por conta própria apenas se confiar em quem o enviou.",
+  "w6917f15b": "Um arquivo {ending} pode executar um programa, por isso não é aberto daqui. Abra você mesmo apenas se confiar em quem o enviou.",
   "w9726b942": "{name} para repetidamente neste dispositivo. O Uplink continuará tentando iniciá-lo.",
   "w98e3699c": "Este arquivo é um programa, por isso não é aberto daqui. Abra por conta própria apenas se confiar em quem o enviou.",
   "waea24e11": "Sua retransmissão não tem mais o que sua conta sincronizou",
@@ -3351,7 +3351,6 @@
   "w09dbb8fd": "Remover {name} da sua conta? Se foi perdido ou roubado, ou se você não confia nele, remover não basta: recomece também com novas chaves.",
   "w4e4ddb2f": "Perdido ou roubado, ou um dispositivo em que você não confia? Remover não basta: quem está com ele pode ter copiado suas chaves. Recomece também com novas chaves, em Configurações › Segurança.",
   "wc214f319": "este dispositivo",
-  "w6917f15b": "Um arquivo {ending} pode executar um programa, por isso não é aberto daqui. Abra você mesmo apenas se confiar em quem o enviou.",
   "w3013116a": "Site",
   "wd4666d84": "Aberto a sites",
   "wd932754f": "Qualquer pessoa na web pode ler e escrever aqui",
@@ -3362,5 +3361,9 @@
   "w680dfda3": "Do site",
   "w940905fd": "Faça backup da sua conta",
   "we412c127": "Se você perder este dispositivo, suas palavras de recuperação ou uma senha trazem sua conta de volta.",
-  "w5ada6bd8": "Faça backup das suas palavras de recuperação"
+  "w5ada6bd8": "Faça backup das suas palavras de recuperação",
+  "w51c9b498": "Mostrar minhas palavras de recuperação",
+  "wc6b13ea8": "Pular esta etapa",
+  "w7af61f02": "Visto ativo ontem por {n} retransmissões",
+  "wab825f27": "Só é pago quando pelo menos {n} retransmissões do Uplink o viram ativo, cada uma assinando o que viu. A contagem de cada dia vai para a Monad, para qualquer pessoa conferir."
 }

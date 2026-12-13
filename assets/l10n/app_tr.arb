@@ -3343,7 +3343,7 @@
   "w0306e62c": "Kimse reddetmezse şu tarihte içeri alınır: {day}.",
   "w5a0c8be1": "Bu hesapta, bu cihazı onaylayacak oturum açmış bir cihaz yok. Cihazlarınızdan biri daha önce reddetmezse şifreniz şu tarihten sonra burada oturum açar: {day}. Ya da şimdi kurtarma sözcüklerinizle oturum açın.",
   "w63890d31": "Klasörde göster",
-  "w6917f15b": "{ending} dosyası bir program çalıştırabilir, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsanız kendiniz açın.",
+  "w6917f15b": "{ending} dosyası bir program çalıştırabilir, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsan kendin aç.",
   "w9726b942": "{name} bu cihazda sürekli duruyor. Uplink onu başlatmayı denemeye devam edecek.",
   "w98e3699c": "Bu dosya bir program, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsanız kendiniz açın.",
   "waea24e11": "Aktarma sunucunuzda hesabınızın eşitlediği şeyler artık yok",
@@ -3351,7 +3351,6 @@
   "w09dbb8fd": "{name} hesabınızdan kaldırılsın mı? Kaybolduysa, çalındıysa ya da ona güvenmiyorsanız kaldırmak yetmez: ayrıca yeni anahtarlarla baştan başlayın.",
   "w4e4ddb2f": "Kayıp, çalıntı ya da güvenmediğiniz bir cihaz mı? Kaldırmak yetmez: cihaz kimdeyse anahtarlarınızı kopyalamış olabilir. Ayrıca Ayarlar › Güvenlik bölümünden yeni anahtarlarla baştan başlayın.",
   "wc214f319": "bu cihaz",
-  "w6917f15b": "{ending} dosyası bir program çalıştırabilir, bu yüzden buradan açılmaz. Yalnızca gönderene güveniyorsan kendin aç.",
   "w3013116a": "Web sitesi",
   "wd4666d84": "Web sitelerine açık",
   "wd932754f": "Web'deki herkes burada okuyup yazabilir",
@@ -3362,5 +3361,9 @@
   "w680dfda3": "Web sitesinden",
   "w940905fd": "Hesabınızı yedekleyin",
   "we412c127": "Bu cihazı kaybederseniz, kurtarma sözcükleriniz veya bir şifre hesabınızı geri getirir.",
-  "w5ada6bd8": "Kurtarma sözcüklerinizi yedekleyin"
+  "w5ada6bd8": "Kurtarma sözcüklerinizi yedekleyin",
+  "w51c9b498": "Kurtarma sözcüklerimi göster",
+  "wc6b13ea8": "Bu adımı atla",
+  "w7af61f02": "Dün {n} aktarma sunucusu çalışır gördü",
+  "wab825f27": "Yalnızca Uplink'in en az {n} aktarma sunucusu onu çalışır gördüyse ve her biri gördüğünü imzaladıysa ödenir. Her günün sayımı Monad'a yazılır, herkes kontrol edebilir."
 }

@@ -30,4 +30,19 @@ void main() {
     expect(await said(answering(502, '<html>Bad gateway</html>')), contains('said 502'));
     expect(await said(answering(429, '{"err":"Slow down."}')), contains('Slow down.'));
   });
+
+  test('with relay proofs, the rules say the quorum and each relay how many saw it up', () async {
+    final got = await answering(200, jsonEncode({
+      'rules': {'daily': 20, 'proofs': true, 'quorum': 3},
+      'relays': [
+        {'relay': 'aa', 'host': 'a.example', 'seen': 4},
+        {'relay': 'bb', 'host': 'b.example'},
+      ],
+    })).list();
+    expect(got.rules.proofs, isTrue);
+    expect(got.rules.quorum, 3);
+    expect([for (final r in got.relays) r.seen], [4, null]);
+    final before = await answering(200, jsonEncode({'rules': {'daily': 20}, 'relays': []})).list();
+    expect(before.rules.proofs, isFalse, reason: 'a relay from before proofs');
+  });
 }

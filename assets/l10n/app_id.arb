@@ -3343,7 +3343,7 @@
   "w0306e62c": "Jika tidak ada yang menolak, proses masuk ini diizinkan pada {day}.",
   "w5a0c8be1": "Tidak ada perangkat yang masuk ke akun ini untuk menyetujui perangkat ini. Sandi Anda akan masuk di sini setelah {day}, kecuali salah satu perangkat Anda menolak lebih dulu. Atau masuk sekarang dengan kata pemulihan Anda.",
   "w63890d31": "Tampilkan di folder",
-  "w6917f15b": "File {ending} dapat menjalankan program, jadi tidak dibuka dari sini. Buka sendiri hanya jika Anda memercayai pengirimnya.",
+  "w6917f15b": "File {ending} dapat menjalankan program, jadi tidak dibuka dari sini. Buka sendiri hanya jika kamu memercayai pengirimnya.",
   "w9726b942": "{name} terus berhenti di perangkat ini. Uplink akan terus mencoba memulainya.",
   "w98e3699c": "File ini adalah program, jadi tidak dibuka dari sini. Buka sendiri hanya jika Anda memercayai pengirimnya.",
   "waea24e11": "Relay Anda tidak lagi menyimpan apa yang disinkronkan akun Anda",
@@ -3351,7 +3351,6 @@
   "w09dbb8fd": "Hapus {name} dari akun Anda? Jika hilang atau dicuri, atau Anda tidak memercayainya, menghapusnya saja tidak cukup: mulai lagi juga dengan kunci baru.",
   "w4e4ddb2f": "Hilang atau dicuri, atau perangkat yang tidak Anda percayai? Menghapusnya saja tidak cukup: siapa pun yang memegangnya mungkin sudah menyalin kunci Anda. Mulai lagi juga dengan kunci baru, di Setelan › Keamanan.",
   "wc214f319": "perangkat ini",
-  "w6917f15b": "File {ending} dapat menjalankan program, jadi tidak dibuka dari sini. Buka sendiri hanya jika kamu memercayai pengirimnya.",
   "w3013116a": "Situs web",
   "wd4666d84": "Terbuka untuk situs web",
   "wd932754f": "Siapa pun di web bisa membaca dan menulis di sini",
@@ -3362,5 +3361,9 @@
   "w680dfda3": "Dari situs web",
   "w940905fd": "Cadangkan akun Anda",
   "we412c127": "Jika perangkat ini hilang, kata pemulihan atau sandi Anda mengembalikan akun Anda.",
-  "w5ada6bd8": "Cadangkan kata pemulihan Anda"
+  "w5ada6bd8": "Cadangkan kata pemulihan Anda",
+  "w51c9b498": "Tampilkan kata pemulihan saya",
+  "wc6b13ea8": "Lewati langkah ini",
+  "w7af61f02": "Terlihat aktif kemarin oleh {n} relay",
+  "wab825f27": "Dibayar hanya jika setidaknya {n} relay Uplink melihatnya aktif, masing-masing menandatangani apa yang dilihatnya. Hitungan tiap hari masuk ke Monad, agar siapa pun bisa memeriksanya."
 }

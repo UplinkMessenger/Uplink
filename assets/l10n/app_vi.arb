@@ -3361,5 +3361,9 @@
   "w680dfda3": "Từ trang web",
   "w940905fd": "Sao lưu tài khoản của bạn",
   "we412c127": "Nếu bạn mất thiết bị này, từ khôi phục hoặc mật khẩu sẽ đưa tài khoản trở lại.",
-  "w5ada6bd8": "Sao lưu từ khôi phục của bạn"
+  "w5ada6bd8": "Sao lưu từ khôi phục của bạn",
+  "w51c9b498": "Hiện từ khôi phục của tôi",
+  "wc6b13ea8": "Bỏ qua bước này",
+  "w7af61f02": "Hôm qua {n} máy chủ chuyển tiếp thấy đang chạy",
+  "wab825f27": "Chỉ được trả khi ít nhất {n} máy chủ chuyển tiếp của Uplink thấy nó đang chạy, mỗi máy ký vào những gì mình thấy. Số đếm mỗi ngày được ghi lên Monad để ai cũng kiểm tra được."
 }
