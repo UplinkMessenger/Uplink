@@ -1,4 +1,4 @@
-# What the eighty pictures lean on (checked 2026-12-12)
+# What the ninety pictures lean on (checked 2026-12-12)
 
 - **70,000 ID photos (02):** Discord's own figure, "approximately 70,000 users may have had government-ID photos exposed" at a
   support vendor, October 2025 (techcrunch.com/2025/10/09/discord-suffers-data-breach-impacting-at-least-70000-users). Keep "may have been".
@@ -22,3 +22,5 @@
   support.discord.com article 11635925354775, through a search's summary of it, 2026-12-12). Ours: "up to 510 kb/s stereo", as our home page
   says; it is less with more people in a call, so keep the "up to".
 - **Losing the banner or the sound when boosts stop (73, 76):** boosts are monthly and levels follow how many there are.
+- **Kyle's year (82):** 7 boosts a month for 12 months is 84. **The levels (88):** sound at 1 and 3, the banner at 2, as above; each level has
+  other perks too, so it is a joke and not a full list.
