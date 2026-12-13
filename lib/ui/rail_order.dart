@@ -5,8 +5,8 @@
 ///
 /// Each thing on the rail has a key: `c:` and a circle's seed, `w:` and a workspace's key ("w:slack:T0123"). The order
 /// is kept as a list of those keys and of folders, each a folder's id, name, colour, whether it is open, and its keys.
-/// It is kept with the app's choices (`rail_order`), so it stays across launches; it is not shared with the person's
-/// other devices.
+/// It is kept with the app's choices (`rail_order`), so it stays across launches, and goes to the person's other devices
+/// (lib/ui/rail_sync.dart), all but which folders are open: that is each device's own.
 ///
 /// What is on the rail is the rail's to say ([arrange]'s `present`): a key kept for something not there now (a
 /// workspace whose network is signed out for the moment) keeps its place for when it comes back, and anything new is
@@ -101,6 +101,29 @@ class RailOrder extends ChangeNotifier {
     }
   }
 
+  /// Told when the person changes the order or a folder here, for the account's other devices (lib/ui/rail_sync.dart).
+  /// Not when a folder is opened or closed, nor when another device's order is taken ([replaceWith]).
+  VoidCallback? onChanged;
+
+  /// The order as the account's other devices are given it: which folders are open left out.
+  String get shared => jsonEncode([for (final e in _entries) e is RailFolder ? (e.toJson()..remove('open')) : e]);
+
+  /// Takes [theirs], another device's order ([shared]), in place of the one here; a folder open here stays open.
+  void replaceWith(String theirs) {
+    final open = {
+      for (final f in folders)
+        if (f.open) f.id,
+    };
+    final next = decode(theirs);
+    for (final e in next) {
+      if (e is RailFolder) e.open = open.contains(e.id);
+    }
+    _entries
+      ..clear()
+      ..addAll(next);
+    _keep();
+  }
+
   String encode() => jsonEncode([for (final e in _entries) e is RailFolder ? e.toJson() : e]);
 
   /// The folders as they are kept (for tests, and the folder's menu).
@@ -171,9 +194,14 @@ class RailOrder extends ChangeNotifier {
     }
   }
 
-  void _save() {
+  void _keep() {
     _app.keep(pref, encode());
     notifyListeners();
+  }
+
+  void _save() {
+    _keep();
+    onChanged?.call();
   }
 
   /// Puts [id] (a key, or a folder's id) [before] or [after] another on the rail, or at the rail's end; into
@@ -249,7 +277,7 @@ class RailOrder extends ChangeNotifier {
     final f = folder(id);
     if (f == null) return;
     f.open = !f.open;
-    _save();
+    _keep();
   }
 
   void rename(String id, String name) {

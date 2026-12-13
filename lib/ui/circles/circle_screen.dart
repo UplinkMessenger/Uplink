@@ -295,7 +295,8 @@ CircleView circleView(BuildContext context, Circle c, {required VoidCallback onB
 }
 
 /// A circle's menu: mark as read, invite, new space, arranging, settings, leave.
-void showCircleMenu(BuildContext context, Circle c) {
+/// [folders]: asked for on the rail, what moves it into a folder there or out of one.
+void showCircleMenu(BuildContext context, Circle c, {List<Choice> folders = const []}) {
   final circles = Circles.instance;
   final canEdit = circles.can(c, CirclePerm.spaces);
   showChoices(context, title: c.name, choices: [
@@ -314,6 +315,7 @@ void showCircleMenu(BuildContext context, Circle c) {
     // Where a circle's settings are, the dock's cog being the app's (Matt, 2026-11-18: "to manage settings in a given
     // circle we shoould click the circle name and chevron in the top of the sidebar and replace "about this circle" with
     // "Circle Settings""). Someone who may change nothing still sees them, read only (circle_settings.dart).
+    ...folders,
     Choice('Circle settings', Lucide.settings, () => openCircleSettings(context, c)),
     Choice('Leave circle', Lucide.logOut, () => confirmLeaveCircle(context, c), danger: true),
   ]);

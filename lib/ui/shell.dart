@@ -1664,7 +1664,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               active: _activeRing == 'archive' ? 'messages' : (_activeRing == 'files:mine' ? 'files' : _activeRing),
               onSelect: (id) => id == 'files' ? _openMyFiles() : (id == 'wallet' ? openWallet() : _dockGo(id)),
               onCircle: _railCircle,
-              onCircleMenu: (c) => showCircleMenu(context, c),
+              onCircleMenu: (c, folders) => showCircleMenu(context, c, folders: folders),
               onAddCircle: _addCircle,
               // The networks' workspaces after the circles (lib/inbox/workspaces.dart; Matt, 2026-12-08).
               workspaces: [
@@ -1676,7 +1676,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               ],
               openWorkspace: _workspace != null ? _workspaceKey : null,
               onWorkspace: _railWorkspace,
-              onWorkspaceMenu: (w) => showWorkspaceMenu(context, w.network, w.workspace),
+              onWorkspaceMenu: (w, folders) => showWorkspaceMenu(context, w.network, w.workspace, folders: folders),
               // In the person's own order, in folders as they made them (Matt, 2026-12-10: "I'd like to be able to tap
               // hold and drag (or click and drag) servers and circles to re organize them in the navigation rail").
               order: RailOrder.of(AppState.of(context)),
