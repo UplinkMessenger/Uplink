@@ -165,7 +165,7 @@ Future<void> main() async {
   if (PlatformInfo.isIOS && !StoreBuild.on && File('${DeskStore.defaultDir().path}/pairing.json').existsSync()) return desktopMain();
   // The loading splash (lib/ui/launch_gate.dart; Matt, 2026-11-27: "on the phone add a loading splash screen using
   // the same logo"): the logo turning, up as the first frame and before anything below is read; the app goes under
-  // it at the end of this, and the splash comes off it once the logo has been seen for a moment.
+  // it at the end of this, and the splash comes off as soon as the app has drawn under it.
   final launch = LaunchGate.show();
   if (PlatformInfo.isIOS) {
     // What an iPhone deletes everything of the person's under, when it does (lib/account/account.dart): the folder its
@@ -265,7 +265,7 @@ Future<void> main() async {
   // How the start went, in the log beside each frame's times for a performance pass (GHOST_FRAME_LOG, above): how
   // long the reading took, when the logo was first seen and when the splash was gone, each from when it went up.
   if (const bool.fromEnvironment('GHOST_FRAME_LOG')) {
-    unawaited(launch.left.then((_) => debugPrint('GLAUNCH read=${launch.took?.inMilliseconds} seen=${launch.seenAt?.inMilliseconds} left=${launch.leftAt?.inMilliseconds}')));
+    unawaited(launch.left.then((_) => debugPrint('GLAUNCH read=${launch.took?.inMilliseconds} left=${launch.leftAt?.inMilliseconds}')));
   }
 }
 
@@ -602,8 +602,6 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   /// Opens what was asked for from outside the app, in the frame: a circle, a space, a network's chat, a pairing,
   /// a conversation by its thread or its people, or a new message.
   Future<void> _open(OpenRequest req) async {
-    // Somewhere to go: the loading splash, if it is still up, doesn't wait for its logo to have been seen.
-    LaunchGate.hurry();
     Analytics.instance.capture(UsageEvent.notificationOpened, {'kind': req.kind});
     // A circle's link opened before the app is set up: held, and the circle opened once it is (lib/circles/pending_link.dart).
     if (req.circle != null && (_isDefault != true || usernameDue(AppState.of(context), named: Me.instance.username != null) || (Sms.standalone && Me.instance.username == null))) {
