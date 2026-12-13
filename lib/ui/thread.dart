@@ -1468,6 +1468,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     await _voice(VoiceChannel.ofGroup(g.id, g.name));
   }
 
+  /// The face at the top of a conversation with one person, pressed for their profile.
+  Widget _headFace(Widget face) => _group || _people.length != 1 ? face : FaceToProfile(address: _people.first.address, child: face);
+
   /// Opens the conversation's own settings (lib/ui/chat_settings.dart): its people, its background and bubbles, its
   /// encryption, whether it is muted or pinned. From the cog at the top, and from a tap on the name. Reads the
   /// conversation again once they close.
@@ -1515,7 +1518,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             ? () => showPersonBlock(context, BlockTarget.number(_people.first.address, title, thread: widget.thread))
             : null,
         builder: (context, state) => Row(children: [
-          Avatar(people: _people, size: t.lenOf('2.1rem')),
+          // The face opens who it is (GMFB-170); the name beside it, the conversation's settings.
+          _headFace(Avatar(people: _people, size: t.lenOf('2.1rem'))),
           SizedBox(width: t.space(2)),
           Expanded(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2763,7 +2767,7 @@ class _Bubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               if (group && !out) ...[
-                SizedBox(width: faceSize, child: showFace && senderPerson != null ? Avatar(people: [senderPerson!], size: faceSize) : null),
+                SizedBox(width: faceSize, child: showFace && senderPerson != null ? FaceToProfile(address: senderPerson!.address, child: Avatar(people: [senderPerson!], size: faceSize)) : null),
                 SizedBox(width: t.space(2)),
               ],
               Flexible(child: bubble),

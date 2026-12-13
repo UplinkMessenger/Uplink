@@ -482,7 +482,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
             child: Row(children: [
             SizedBox.square(
               dimension: t.lenOf('2.1rem'),
-              child: Avatar(people: [Person(address: '${_n.id}:${widget.chatId}', name: chat?.title ?? _n.name, photo: chat?.avatar)], size: t.lenOf('2.1rem'), badge: merged || _n is ClaudeNetwork ? null : inboxMark(_n, size: 14, badge: true)),
+              // Pressed for who it is, in a chat with one person (GMFB-170).
+              child: FaceToProfile(address: '${_n.id}:${widget.chatId}', name: chat?.title ?? '', child: Avatar(people: [Person(address: '${_n.id}:${widget.chatId}', name: chat?.title ?? _n.name, photo: chat?.avatar)], size: t.lenOf('2.1rem'), badge: merged || _n is ClaudeNetwork ? null : inboxMark(_n, size: 14, badge: true))),
             ),
             SizedBox(width: t.space(2)),
             Expanded(

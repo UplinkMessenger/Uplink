@@ -15,6 +15,7 @@ import '../games/game_activity.dart';
 import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
+import '../inbox/merged_chats.dart' show MergedChats;
 import '../kit/settings_type.dart';
 import '../me/cosmetics.dart';
 import '../me/identity.dart';
@@ -41,6 +42,7 @@ import 'username_friends.dart' show acceptRequest;
 import 'identity_ui.dart' show theirDidWords, didWords;
 import 'name_on_monad.dart' show NameOnMonadPill;
 import 'own_links_ui.dart';
+import 'picture_overlay.dart' show pictureEnding, showPictureOverlay;
 import 'vouches_ui.dart';
 import 'verified_badge.dart';
 import 'name_watch_words.dart';
@@ -93,6 +95,54 @@ ProfileSubject subjectOfMention(String id, {String words = '', InboxNetwork? net
   return ProfileSubject.ghost(id: id, name: name, room: room, onMention: onMention);
 }
 
+/// Whose profile a press on the face drawn for [address] opens (GMFB-170), where the face is a person's in a conversation
+/// or in Contacts: a friend by username (`@name`; never someone blocked or not yet a friend, whose picture those places
+/// don't draw), or someone of a network that says something of its people (`telegram:123`), the first such of a merged
+/// chat. Null for anyone else: their face does what is round it.
+ProfileSubject? subjectOfAddress(String address, {String name = ''}) {
+  if (address.startsWith('text:')) return subjectOfAddress(address.substring(5), name: name);
+  if (address.startsWith('@')) {
+    final b = Buddies.instance.standingFor(address);
+    return b == null ? null : ProfileSubject.ghost(id: b.id, username: b.username, name: b.shown);
+  }
+  final colon = address.indexOf(':');
+  if (colon <= 0 || colon == address.length - 1) return null;
+  final network = address.substring(0, colon), id = address.substring(colon + 1);
+  if (network == MergedChats.networkId) {
+    final of = [for (final m in MergedChats.instance.membersOf(id)) ?subjectOfAddress(m.address, name: name)];
+    return of.where((s) => s.network == null).firstOrNull ?? of.firstOrNull;
+  }
+  final n = Inbox.instance.named(network);
+  if (n == null || !n.hasProfiles || n.state != InboxState.ready) return null;
+  final chat = n.chats.where((c) => c.id == id).firstOrNull;
+  return chat != null && (chat.group || chat.service) ? null : ProfileSubject.on(n, id: id, name: name);
+}
+
+/// [child], the face of whoever [address] is, pressed for their profile (GMFB-170, @davidb: "When clicking on a users
+/// profile picture, would be nice to view their activity"), as a face in a circle's chat is. Where [address] has none
+/// ([subjectOfAddress]), the press is left to what the face stands in.
+class FaceToProfile extends StatelessWidget {
+  const FaceToProfile({super.key, required this.address, this.name = '', required this.child});
+  final String address;
+  final String name;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final who = subjectOfAddress(address, name: name);
+    if (who == null) return child;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        key: ValueKey('face-$address'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => showProfile(context, who),
+        child: Semantics(button: true, label: who.name, child: child),
+      ),
+    );
+  }
+}
+
 /// Opens [who]'s profile: their picture, name, username, status and line, what can be done with them from here, and
 /// for someone on Uplink a small field to write to them straight away.
 Future<void> showProfile(BuildContext context, ProfileSubject who, {List<Choice> more = const []}) {
@@ -123,10 +173,13 @@ Future<void> showProfile(BuildContext context, ProfileSubject who, {List<Choice>
   return showChoices(context, header: _ProfileCard(who: who, ghost: ghost), choices: choices, frame: dress.effect.isEmpty && dress.frame.isEmpty ? null : dressed);
 }
 
+/// What [id] is playing or listening to, as last said: to this person as a friend, or to the space [who] was opened from.
+GameActivity? _gameOf(ProfileSubject who, String id, {required bool me}) => me ? GameActivities.instance.mine : (GameActivities.instance.of(id) ?? who.room?.present[id]?.game);
+
 /// What is known here of someone on Uplink: a friend's own profile, else what they said in the space, else their
 /// username alone.
 class _Ghost {
-  _Ghost({required this.id, required this.username, required this.name, this.buddy, this.status = '', this.pictureHash = '', this.me = false, this.game, this.cosmetics = Cosmetics.none});
+  _Ghost({required this.id, required this.username, required this.name, this.buddy, this.status = '', this.pictureHash = '', this.me = false, this.cosmetics = Cosmetics.none});
   final String id;
   final String username;
   final String name;
@@ -134,10 +187,6 @@ class _Ghost {
   final String status;
   final String pictureHash;
   final bool me;
-
-  /// What they are playing, where they said so lately (lib/games/game_activity.dart): to this person as a friend, or
-  /// to the space this was opened from.
-  final GameActivity? game;
 
   /// What their profile wears (lib/me/cosmetics.dart): their own as a friend said, or as their greeting in the space did.
   final Cosmetics cosmetics;
@@ -163,7 +212,6 @@ _Ghost _ghostOf(ProfileSubject who) {
     status: me ? Me.instance.status : (buddy?.status.isNotEmpty == true ? buddy!.status : (here?.status ?? '')),
     pictureHash: here?.pictureHash ?? '',
     me: me,
-    game: me ? GameActivities.instance.mine : (GameActivities.instance.of(buddy?.id ?? who.id) ?? here?.game),
     cosmetics: me ? Me.instance.cosmetics : (buddy != null && !buddy.cosmetics.isEmpty ? buddy.cosmetics : (who.id.isNotEmpty ? who.room?.wornBy(who.id) : null) ?? Cosmetics.none),
   );
 }
@@ -356,6 +404,37 @@ class _ProfileCardState extends State<_ProfileCard> {
     }
   }
 
+  /// Whether the picture opens large: yours, a friend's, one a space or circle shows already, or a network's own. Never
+  /// that of someone blocked, nor of someone who only asked to be friends: theirs stays the size it is on the card.
+  bool get _mayEnlarge {
+    final who = widget.who, g = widget.ghost;
+    if (g == null || g.me || g.friend) return true;
+    return g.buddy?.state != 'blocked' && (who.room != null || who.circle != null);
+  }
+
+  /// [face], pressed for the picture in it large, over everything (GMFB-170, @davidb: "expand their profile picture.
+  /// (i.e. how discord does.)"); with no picture to show, the face alone. [file] is a network's, where there is none of
+  /// Uplink's, as [ProfileFace] chooses.
+  Widget _toLarge(String? file, String name, String username, Widget face) {
+    final own = _picture ?? '';
+    final kept = own.isEmpty ? null : pictureBytes(own);
+    if (!_mayEnlarge || (kept == null && (file == null || file.isEmpty || !File(file).existsSync()))) return face;
+    void open() {
+      final Uint8List bytes;
+      try {
+        bytes = kept ?? File(file!).readAsBytesSync();
+      } catch (_) {
+        return;
+      }
+      unawaited(showPictureOverlay(context, bytes: bytes, title: name, name: '${username.isEmpty ? 'Picture' : username}.${pictureEnding(bytes)}', least: context.tokens.lenOf('22rem')));
+    }
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(key: const ValueKey('profile-face-open'), behavior: HitTestBehavior.opaque, onTap: open, child: Semantics(button: true, image: true, label: name, child: face)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -482,7 +561,7 @@ class _ProfileCardState extends State<_ProfileCard> {
               key: const ValueKey('profile-face'),
               padding: EdgeInsets.all(ringW),
               decoration: BoxDecoration(color: card, shape: BoxShape.circle),
-              child: DressedFace(size: face, cosmetics: dress, face: ProfileFace(name: name, picture: _picture, file: n?.avatar, size: face)),
+              child: _toLarge(n?.avatar, name, username, DressedFace(size: face, cosmetics: dress, face: ProfileFace(name: name, picture: _picture, file: n?.avatar, size: face))),
             ),
           ),
           if (known)
@@ -534,11 +613,15 @@ class _ProfileCardState extends State<_ProfileCard> {
               child: Text(status, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink'))),
             ),
           ],
-          if (g?.game != null) ...[
-            SizedBox(height: t.space(2)),
-            // What they are playing, or listening to (lib/ui/activity_card.dart).
-            ActivityCard(activity: g!.game!),
-          ],
+          // What they are playing, or listening to (lib/ui/activity_card.dart), as they say it while the card is open.
+          if (g != null)
+            ListenableBuilder(
+              listenable: GameActivities.instance,
+              builder: (context, _) {
+                final game = _gameOf(who, g.id, me: g.me);
+                return game == null ? const SizedBox.shrink() : Padding(padding: EdgeInsets.only(top: t.space(2)), child: ActivityCard(activity: game));
+              },
+            ),
           ListenableBuilder(
             listenable: Listenable.merge([SpecialBadges.instance, Me.instance]),
             builder: (context, _) {
