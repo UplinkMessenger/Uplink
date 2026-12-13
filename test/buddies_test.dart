@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart';
@@ -9,11 +12,18 @@ import 'package:ghost_messaging/games/game_activity.dart';
 import 'package:ghost_messaging/me/lookup_budget.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show NetSigner;
 import 'package:ghost_messaging/net/packet.dart';
 import 'package:ghost_messaging/presence.dart';
 import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/ui/add_friend_drawer.dart';
 import 'package:ghost_messaging/ui/username_friends.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/l10n/words.dart';
+import 'package:ghost_messaging/stardust/pay_to_dm.dart';
+import 'package:ghost_messaging/stardust/stardust_bridge_api.dart';
+import 'package:ghost_messaging/ui/tips_ui.dart' show PayToDmPane;
+import 'support/list_harness.dart' show loadSheet, pumpScreen;
 
 /// Friends by username (lib/friends/buddies.dart). Matt, 2026-11-14: "create a profile and username under "me" to
 /// register a username and add friends on the platform".
@@ -687,4 +697,159 @@ void main() {
       expect(find.byType(EditableText), findsNothing);
     });
   });
+
+  // Pay to DM me (GMFB-161; lib/stardust/pay_to_dm.dart): a request paid to reach someone carries the payment's id;
+  // answering it gives the Stardust back, blocking keeps it; only a payment the relay holds, from them to this account,
+  // lifts it into Messages.
+  group('paid to reach you', () {
+    final pay1 = 'e5' * 16;
+    setUpAll(() async {
+      final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
+      await loader.load();
+    });
+    tearDown(() {
+      Buddies.onPaidAnswer = null;
+      Words.instance.setForTest('en', const {});
+    });
+
+    test('the request carries the payment, and accepting, declining or blocking says which way it goes', () async {
+      final heard = <(String, bool)>[];
+      Buddies.onPaidAnswer = (b, keep) => heard.add((b.username, keep));
+      final world = _World();
+      final sam = Buddies(_Port(world, 'sam'));
+      await sam.start();
+      for (final (name, answer) in [('maya', 'accept'), ('lee', 'decline'), ('kim', 'block'), ('ana', 'free')]) {
+        final them = Buddies(_Port(world, name));
+        await them.start();
+        await them.add('sam', pay: name == 'ana' ? '' : pay1);
+        await _settle();
+        final r = sam.requests.firstWhere((b) => b.username == name);
+        expect(r.pay, name == 'ana' ? '' : pay1);
+        switch (answer) {
+          case 'accept' || 'free':
+            await sam.accept(r);
+          case 'decline':
+            await sam.decline(r);
+          case 'block':
+            await sam.block(r.id, username: r.username, key: r.key);
+        }
+        await _settle();
+      }
+      expect(heard, [('maya', false), ('lee', false), ('kim', true)], reason: 'an unpaid request says nothing');
+      // Kept with the friend, read back the same.
+      final kept = Buddy.fromJson(jsonDecode(jsonEncode(Buddy(id: 'x', username: 'x', key: 'k', state: 'invited', pay: pay1).toJson())) as Map);
+      expect(kept?.pay, pay1);
+    });
+
+    test('a payment counts only from the one who asked, to this account, while held', () async {
+      final world = _World();
+      final sam = Buddies(_Port(world, 'sam'));
+      final maya = Buddies(_Port(world, 'maya'));
+      await sam.start();
+      await maya.start();
+      await maya.add('sam', pay: pay1);
+      await _settle();
+      final r = sam.requests.single;
+      final me = (await world.byName['sam']!.me()).id;
+      StardustDm dm({String? from, String? to, String state = 'held'}) => StardustDm(id: pay1, from: from ?? r.id, to: to ?? me, n: 25, state: state, until: 0);
+      for (final (d, shown) in [(dm(), true), (dm(state: 'back'), false)]) {
+        final p = PayToDm(api: () => _payRelay(me, d));
+        expect(p.paidFor(r), isNull, reason: 'not asked yet');
+        await Future<void>.delayed(Duration.zero);
+        await _settle();
+        expect(p.paidFor(r) != null, shown);
+      }
+      for (final d in [dm(from: 'f' * 64), dm(to: 'f' * 64)]) {
+        final p = PayToDm(api: () => _payRelay(me, d));
+        p.paidFor(r);
+        await _settle();
+        expect(p.paidFor(r), isNull, reason: 'another\'s payment named in a request');
+      }
+    });
+
+    for (final way in TextDirection.values) {
+      testWidgets('drawn at the top of Messages, Accept at the end of its line (${way.name})', (tester) async {
+        final world = _World();
+        final sam = Buddies(_Port(world, 'sam')), maya = Buddies(_Port(world, 'maya', display: 'Maya Chen'));
+        late StardustDm d;
+        await tester.runAsync(() async {
+          await sam.start();
+          await maya.start();
+          await maya.add('sam', pay: pay1);
+          await _settle();
+          d = StardustDm(id: pay1, from: sam.requests.single.id, to: 'me', n: 25, state: 'held', until: 0);
+        });
+        final p = PayToDm()..seed(sam.requests.single.id, d);
+        final sheet = await loadSheet(tester);
+        if (way == TextDirection.rtl) Words.instance.setForTest('ar', _wordsOf('ar'));
+        await pumpScreen(tester, sheet, Align(alignment: Alignment.topCenter, child: PaidRequests(buddies: sam, pay: p)), AppState(), direction: way);
+        expect(find.byKey(const ValueKey('paid-requests')), findsOneWidget);
+        expect(find.byKey(const ValueKey('paid-maya')), findsOneWidget);
+        if (way == TextDirection.ltr) expect(find.text('Paid 25 stardust to reach you'), findsOneWidget);
+        final block = tester.getCenter(find.byKey(const ValueKey('block-maya'))).dx, accept = tester.getCenter(find.byKey(const ValueKey('accept-paid-maya'))).dx;
+        expect(way == TextDirection.ltr ? block < accept : block > accept, isTrue, reason: 'Accept last in the reading order');
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/tips/paid-requests-${way.name}.png'));
+      });
+
+      testWidgets('Settings › Privacy › Pay to DM me: the prices, and choosing one (${way.name})', (tester) async {
+        final set = <int>[];
+        final p = PayToDm(api: () => _payRelay('me', null, price: 0, setTo: set));
+        final sheet = await loadSheet(tester);
+        if (way == TextDirection.rtl) Words.instance.setForTest('ar', _wordsOf('ar'));
+        await pumpScreen(tester, sheet, ListView(children: [PayToDmPane(pay: p)]), AppState(), direction: way);
+        await tester.runAsync(_settle);
+        await tester.pump();
+        expect(find.byKey(const ValueKey('pay-to-dm-price')), findsOneWidget);
+        if (way == TextDirection.ltr) {
+          await tester.tap(find.text('25'));
+          await tester.runAsync(_settle);
+          await tester.pump();
+          expect(set, [25]);
+          expect(p.price, 25);
+        }
+        await tester.pump(const Duration(seconds: 1));
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/tips/pay-to-dm-setting-${way.name}.png'));
+      });
+    }
+  });
+}
+
+Map<String, String> _wordsOf(String lang) {
+  final en = Words.parseArb(File('assets/l10n/app_en.arb').readAsStringSync());
+  final there = Words.parseArb(File('assets/l10n/app_$lang.arb').readAsStringSync());
+  return {
+    for (final e in there.entries)
+      if (en[e.key] case final english? when e.value.trim().isNotEmpty) english: e.value,
+  };
+}
+
+class _PaySigner implements NetSigner {
+  _PaySigner(this.id);
+  @override
+  final String id;
+  @override
+  Uint8List get publicKey => Uint8List(33)..[0] = 2;
+  @override
+  Future<Uint8List> sign(List<int> message) async => Uint8List(64);
+}
+
+/// The relay's `/stardust/dm` and `/stardust/dm-price`, as far as Pay to DM me goes: [d] for any payment looked at.
+StardustBridgeApi _payRelay(String me, StardustDm? d, {int price = 0, List<int>? setTo}) {
+  var n = price;
+  ({int status, Map<String, String> headers, Uint8List body}) json(Object j) => (status: 200, headers: const <String, String>{}, body: Uint8List.fromList(utf8.encode(jsonEncode(j))));
+  return StardustBridgeApi(
+    hubUrl: 'wss://satellite.im/hub',
+    signer: _PaySigner(me),
+    transport: (method, url, headers, body, {required most}) async {
+      final last = url.pathSegments.last;
+      if (method == 'POST' && last == 'dm-price') {
+        n = (jsonDecode(utf8.decode(body)) as Map)['n'] as int;
+        setTo?.add(n);
+        return json({'ok': true, 'n': n});
+      }
+      if (url.pathSegments.contains('dm-price')) return json({'ok': true, 'n': n});
+      if (last == 'dm' && d != null) return json({'ok': true, 'id': d.id, 'from': d.from, 'to': d.to, 'n': d.n, 'state': d.state, 'until': d.until});
+      return json({'ok': false, 'error': 'not_found'});
+    },
+  );
 }

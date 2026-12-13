@@ -16,7 +16,10 @@ import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/me.dart';
+import '../stardust/pay_to_dm.dart';
 import '../stardust/stardust_bridge_api.dart' show StardustHoldInfo, StardustTipPaid;
+import '../stardust/stardust_here.dart';
+import '../store_build.dart';
 import '../stardust/stardust_v2.dart';
 import '../stardust/tips.dart';
 import 'common.dart';
@@ -281,4 +284,82 @@ Future<void> showTippers(BuildContext context, {required List<StardustTipPaid> p
   return showChoices(context, title: 'Tips'.t, choices: [
     for (final r in rows) Choice('{name} · {n} stardust'.tf({'name': nameOf(r.key), 'n': soulsCount(r.value)}), Lucide.sparkles, () {}),
   ]);
+}
+
+/// The prices someone may ask of someone new (Settings › Privacy › Pay to DM me); the relay takes 5 to 1,000.
+const payToDmChoices = [0, 5, 25, 100, 250];
+
+/// Whether Pay to DM me is offered on this device: not on an iPhone, nor in a store build.
+bool get payToDmHere => StardustHere.spends && !StoreBuild.on;
+
+/// What Settings' list says of Pay to DM me.
+String payToDmSummary() {
+  final n = PayToDm.instance.price;
+  return n <= 0 ? 'Off'.t : '{n} stardust'.tf({'n': '$n'});
+}
+
+/// Settings › Privacy › Pay to DM me (GMFB-161): a price someone new pays for their request to reach Messages, back
+/// to them if it is answered, kept (less Uplink's 5%) if they are blocked, back by itself after 7 days.
+class PayToDmPane extends StatefulWidget {
+  const PayToDmPane({super.key, this.pay});
+
+  /// For a test or a picture; the app's own otherwise.
+  final PayToDm? pay;
+
+  @override
+  State<PayToDmPane> createState() => _PayToDmPaneState();
+}
+
+class _PayToDmPaneState extends State<PayToDmPane> {
+  PayToDm get _pay => widget.pay ?? PayToDm.instance;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_pay.priceRead) unawaited(_pay.readPrice());
+  }
+
+  Future<void> _set(int n) async {
+    setState(() => _saving = true);
+    try {
+      await _pay.setPrice(n);
+    } catch (e) {
+      if (mounted) toast(context, n <= 0 ? 'Couldn\'t turn it off. Try again.'.t : 'Couldn\'t set the price. Try again.'.t, tone: GlacierToastTone.danger);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: _pay,
+        builder: (context, _) {
+          final price = _pay.price;
+          final shown = payToDmChoices.contains(price) ? price : payToDmChoices.reduce((a, b) => (a - price).abs() <= (b - price).abs() ? a : b);
+          return PaneSection(
+            footer: const Tr('Friend requests from someone new come as before. One who pays your price lands at the top of Messages instead. Answer it and the stardust goes back to them; block them and you keep it, less Uplink\'s 5%. Unanswered, it goes back after 7 days.'),
+            children: [
+              SettingRow(
+                key: const ValueKey('pay-to-dm'),
+                icon: AppIcon(Lucide.sparkles, size: 18),
+                label: 'Pay to DM me',
+                hint: const Tr('What someone who isn\'t your friend pays for their request to reach Messages.'),
+                layout: SettingRowLayout.stacked,
+                disabled: _saving || !_pay.priceRead,
+                control: GlacierSegmentedControl(
+                  key: const ValueKey('pay-to-dm-price'),
+                  fullWidth: true,
+                  value: '$shown',
+                  onValueChange: (v) => unawaited(_set(int.tryParse(v) ?? 0)),
+                  ariaLabel: 'Pay to DM me',
+                  options: [
+                    for (final n in payToDmChoices) GlacierSegmentedOption(value: '$n', label: n == 0 ? const Tr('Off') : Text('$n')),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      );
 }

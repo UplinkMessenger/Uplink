@@ -78,6 +78,7 @@ import 'window_chrome.dart' show MacChrome;
 import '../kit/semantic_colors.dart';
 import '../l10n/words.dart';
 import '../store_build.dart';
+import 'username_friends.dart' show PaidRequests;
 
 /// Home: every conversation, the newest first, with a search over names, numbers and the last message.
 ///
@@ -1942,6 +1943,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                   context,
                   ListPlace(section: _section, shown: shown.length, counts: _plugins.counts, unread: _plugins.unreadSections, show: (section) => setState(() => _section = section)),
                 ),
+              // Requests paid to reach this account (GMFB-161): here, above the conversations, not in Contacts.
+              if (!widget.archived && !_selecting) const PaidRequests(),
               Expanded(
                 child: !dialup
                     ? _watched(body)

@@ -4,7 +4,9 @@ Board item: "Monad: tips on messages and pay-to-DM for strangers" (GMFB-161, rai
 site's Built on Monad section). Two features, both paid in Stardust v2 on Monad testnet, both off on iPhone like the
 rest of Stardust spending (docs/stardust_token.md §8).
 
-Status: **design, waiting on Matt's choices** (the questions at the end). Nothing here is deployed.
+Status: **built on branch `claude/gmfb-161-tips-paydm-3a19b0` (app) and `gmfb-161-tips-paydm` (relay), not deployed.**
+Matt answered the four questions on 2026-12-12 (at the end); §5 says what was built and where it differs from the
+design below, and §6 what a deploy needs.
 
 ## What is there to build on
 
@@ -102,23 +104,71 @@ relay didn't make stops Stardust as an unknown spend does now.
 
 ## 3. What it costs, and limits
 
-Recommended: no fee from Uplink on either while on testnet. Tips: 1 to 1,000 a tip, inside the send limits. DM price:
+Recommended: no fee from Uplink on either while on testnet (Matt chose 5%: see his answers and §5). Tips: 1 to 1,000 a tip, inside the send limits. DM price:
 5 to 1,000.
 
 ## 4. Where the code goes
 
-- App: lib/stardust/stardust_tips.dart (tip spend, receipts asked of the relay, the badge's sums),
+- (As planned; §5 has where it went.) App: lib/stardust/stardust_tips.dart (tip spend, receipts asked of the relay, the badge's sums),
   lib/stardust/pay_to_dm.dart (price, paid requests, answer and keep), lib/ui/tip_sheet.dart, the badge beside
   reactions in lib/ui/thread.dart and lib/ui/hangout_screen.dart, the paid request's line in the chat, the setting.
 - Relay: kinds `tip` and `dm` in relay/lib/stardust_v2.dart's StardustKindsOf; tip receipts and the dm holds in a
   new relay/lib/stardust_tips.dart; the routes under `/stardust`.
 - No contract for now (B). D would be a new `StardustV3`/`DmEscrow` with its own review, after the contracts move.
 
-## Questions for Matt
+## Questions for Matt, and his answers (2026-12-12)
 
 1. **Who holds a stranger's Stardust until you reply?** Recommended: the relay, in a hold wallet of its own, now;
-   an escrow contract before mainnet.
+   an escrow contract before mainnet. — Matt: "Relay now".
 2. **What happens to a payment nobody answers, and when?** Recommended: back to the stranger after 7 days (blocking
-   or marking spam is what keeps it).
-3. **Where does the setting live?** Recommended: Settings › Privacy, beside who may send friend requests.
-4. **Fee and limits?** Recommended: no fee on testnet; tips 1–1,000; a DM price 5–1,000.
+   or marking spam is what keeps it). — Matt: "Refund after 7 days".
+3. **Where does the setting live?** Recommended: Settings › Privacy, beside who may send friend requests. — Matt:
+   "Settings › Privacy".
+4. **Fee and limits?** Recommended: no fee on testnet; tips 1–1,000; a DM price 5–1,000. — Matt: "5% fee like
+   CirclePass". Uplink keeps 5% of each tip and of each payment kept by a block; nothing of a refund.
+
+## 5. As built
+
+**The fee moves tips through the hold wallet too.** A 5% cut can't be taken from a `transferWithSig` straight to the
+author, so a tip is a signed `Transfer` to the relay's hold wallet, as a paid request is, and the relay pays on with
+an ordinary ERC-20 `transfer`: 95% to the author's wallet, 5% to the treasury (`GHOST_STARDUST_TREASURY`). A paid
+request kept by a block goes the same way to the receiver; one answered, declined or unanswered for 7 days goes back
+whole to the wallet it came from.
+
+- **Relay** (relay/lib/stardust_hold.dart, hooked into stardust_v2.dart and stardust_bridge.dart): kinds `tip` and
+  `dm` quoted as spends whose `to` is the hold wallet (`SpendQuote.toWallet`); limits 1–1,000 a tip, 100 tips and
+  5,000 Stardust of tips a day, a DM price 5–1,000, 20 paid requests a day. Payouts go waiting → sending → sent → done,
+  one at a time with the hold key's nonce; one with no receipt after an hour is marked stuck and never sent twice.
+  The v2 watcher alarms on any transfer out of the hold wallet the relay didn't record. Routes: `GET /stardust/tips?m=`
+  (by message hash) and `?id=` (by tip id), `GET /stardust/dm-price/<id>`, `POST /stardust/dm-price {n}`,
+  `POST /stardust/dm {op: look|answer|keep, id}`; GET /stardust says the hold wallet, fee and limits under `hold`.
+  Kept in stardust_hold.json. Tests: relay/test/stardust_hold_test.dart.
+- **Tips in a chat by username** (lib/stardust/tips.dart, lib/ui/tips_ui.dart, lib/ui/thread.dart): "Tip stardust" in
+  the message's menu opens the Tip page (5, 25, 100, 500 or another amount, and what reaches them after the 5%). Once
+  paid, a line `Tipped ✦25 to “…” · tip <id>` is sent and folded onto the message as reactions are. A DM's messages have
+  no shared id, so its badge is confirmed **by tip id** (`?id=`): the relay must say the tip was paid from the one who
+  sent the line to the message's writer, or it adds nothing.
+- **Tips in circle spaces** (lib/voice/hangout.dart, lib/ui/hangout_screen.dart): a `{"t":"tip"}` packet kept by the
+  relay like a reaction, confirmed the same way.
+- **Pay to DM me** (lib/stardust/pay_to_dm.dart, lib/friends/buddies.dart, lib/ui/username_friends.dart,
+  lib/ui/add_friend_drawer.dart, Settings › Privacy › Pay to DM me in lib/ui/tips_ui.dart): the add-friend drawer shows
+  someone's price under them with "Pay {n}"; the request then carries the payment's id (`pay`). The receiver's app asks
+  the relay of it, and a request whose payment the relay holds, from its sender to this account, is drawn at the top
+  of Messages under "Paid to reach you" with Block and Accept, and left out of Contacts › Requests. Accept or Decline
+  sends `answer` (back to them), Block sends `keep`.
+- **Differences from the design above.** A paid request carries **no first message**: requests go in the clear (and
+  on Android its keys are native), so a sealed note can't ride on one; words for someone new are for the sealed first
+  message that stranger DMs will bring (a separate piece of work Matt asked for on 2026-12-12: DMs from non-friends on
+  by default, with a switch in Settings). Declining refunds at once, as accepting does. "Stranger" is anyone not
+  already a friend; a circle in common isn't checked. The Spam tab doesn't take paid requests.
+- **Not on iPhone or in store builds**: no Tip, no Pay, no setting (`StardustHere.spends`, `StoreBuild.on`); badges
+  are still drawn.
+
+## 6. To deploy (each needs Matt's go-ahead; testnet only)
+
+1. A new key for the hold wallet, made on uplink-main and kept beside the payer's (never the payer's, the signer's or
+   the treasury's; the relay refuses to start it so), with a little MON for gas.
+2. `GHOST_STARDUST_HOLD_KEY_FILE` and `GHOST_STARDUST_TREASURY` added to the relay's env by hand (appended, as the
+   other Stardust lines were; `deploy-relay --env` would wipe them).
+3. The relay branch merged into relay main and deployed, then the app released.
+4. Before mainnet: an escrow contract (D above) in place of the relay's hold wallet, with its own review and audit.
