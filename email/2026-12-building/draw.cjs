@@ -68,7 +68,7 @@ const css = `
   .foot { left: 84px; right: 84px; bottom: 44px; padding-top: 26px; border-top: 1.5px solid rgba(255,255,255,.13); display: flex; align-items: center; gap: 46px; z-index: 5; }
   .fact { display: flex; align-items: center; gap: 13px; } .fact svg { width: 36px; height: 36px; color: var(--a); } .fact b { display: block; font-size: 20px; } .fact small { display: block; margin-top: 2px; font-size: 16.5px; color: rgba(255,255,255,.64); } .url { margin-left: auto; font-size: 25px; font-weight: 750; }`;
 const only = (process.env.ONLY || '').split(',').filter(Boolean).map(Number);
-(async () => {
+if (require.main === module) (async () => {
   const tmp = path.join(__dirname, '.draw.html');
   fs.writeFileSync(tmp, `<!doctype html><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@1,900&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet"><style>${css}</style>` +
     SHOTS.map(([, ac, h, sub, right, facts]) => `<div class="shot" style="--ac:${ac}"><div class="brand"><img src="${f('site/art/uplink-logo.webp')}"><i></i><span><b>Uplink</b><small>Private group chat and voice</small></span></div>
@@ -84,3 +84,4 @@ const only = (process.env.ONLY || '').split(',').filter(Boolean).map(Number);
   fs.unlinkSync(tmp);
   await browser.close();
 })();
+module.exports = { css, ic, pin, win, f, hex, rnd, chromium };
