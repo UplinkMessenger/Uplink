@@ -16,7 +16,9 @@ import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart' show AppIcon;
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
@@ -129,6 +131,54 @@ class _Telegram extends InboxNetwork {
   Future<void> start(AppState app) async {}
   @override
   Future<void> signOut() async {}
+}
+
+/// A Discord with the server Book Club (its #general, and #mods in a category) and a direct message with Ann. What is
+/// muted there is set by the test, which then has it said ([said]).
+class _Discord extends _Telegram implements InboxWorkspaces {
+  bool server = false, general = false, category = false, dm = false;
+  DateTime? serverUntil;
+
+  void said() => notifyListeners();
+
+  InboxWorkspace get _club => InboxWorkspace(network: 'discord', id: '100', name: 'Book Club', muted: server, mutedUntil: serverUntil);
+
+  @override
+  String get id => 'discord';
+  @override
+  String get name => 'Discord';
+  @override
+  List<InboxWorkspace> get workspaces => [_club];
+  @override
+  InboxWorkspace? workspaceOf(String chatId) => chatId == 'ann' ? null : _club;
+  @override
+  WorkspaceChatKind kindOf(String chatId) => chatId == 'ann' ? WorkspaceChatKind.dm : WorkspaceChatKind.channel;
+  @override
+  WorkspaceChannel? channelOf(String chatId) => chatId == 'mods' ? WorkspaceChannel(chatId: 'mods', name: 'mods', category: 'Clubs', muted: category) : null;
+
+  InboxChat _chat(String id, String title, bool muted) => InboxChat(
+      network: 'discord', id: id, title: title, date: DateTime.fromMillisecondsSinceEpoch(_ago(const Duration(minutes: 4))), snippet: '$id last', unread: 2, group: id != 'ann', muted: muted);
+
+  @override
+  List<InboxChat> get chats => [
+        _chat('general', 'Book Club › #general', general || _club.mutedNow),
+        _chat('mods', 'Book Club › #mods', _club.mutedNow),
+        _chat('ann', 'Ann Lee', dm),
+      ];
+  @override
+  List<InboxMessage> messagesOf(String chatId) => [
+        InboxMessage(id: '1', text: '$chatId first', sender: 'Bo', senderId: 'bo', date: DateTime.fromMillisecondsSinceEpoch(_ago(const Duration(minutes: 6))), mine: false),
+        InboxMessage(id: '2', text: '$chatId last', sender: 'Cy', senderId: 'cy', date: DateTime.fromMillisecondsSinceEpoch(_ago(const Duration(minutes: 4))), mine: false),
+      ];
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+/// Friends with nothing kept and no way out.
+class _NoPort implements BuddiesPort {
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 class _NoRoute implements VoiceRoute {
@@ -272,18 +322,19 @@ void main() {
     expect(find.byKey(const ValueKey('tldr-reading')), findsNothing, reason: 'every conversation read');
 
     // The missed, newest first: the circle's (a minute ago), Ana's on Telegram (three), Maya's texts (five), and Jo's
-    // from yesterday morning, older than the day but still unread. Then the rest of the day: the muted group with
-    // its unread, the group read two hours ago, the space read this morning. The old friend's, read, is not there.
+    // from yesterday morning, older than the day but still unread. Then the rest of the day: the group read two hours
+    // ago, the space read this morning. The old friend's, read, is not there, nor the muted group, unread as it is
+    // (GMFB-173).
     expect(_order(tester), [
       'circle:${_circle.seed}',
       'net:telegram:ana',
       'text:1',
       'text:4',
-      'text:5',
       'text:2',
       'space:${Voice.instance.own.single.seed}',
     ]);
     expect(_card('text:3'), findsNothing);
+    expect(_card('text:5'), findsNothing);
     expect(tester.getRect(find.text('Missed')).bottom, lessThan(tester.getRect(_card('circle:${_circle.seed}')).top));
     expect(tester.getRect(find.text('Also in the last 24 hours')).top, greaterThan(tester.getRect(_card('text:4')).bottom));
 
@@ -293,10 +344,8 @@ void main() {
       expect(_rim(tester, key).color, t.color('app-ink'), reason: key);
       expect(_rim(tester, key).width, 2, reason: key);
     }
-    for (final key in ['text:5', 'text:2']) {
-      expect(_rim(tester, key).color, t.color('app-rule'), reason: key);
-      expect(_rim(tester, key).width, 1, reason: key);
-    }
+    expect(_rim(tester, 'text:2').color, t.color('app-rule'));
+    expect(_rim(tester, 'text:2').width, 1);
 
     // A row's cards are as tall as each other, the shorter one's count at its foot level with the taller one's.
     expect(tester.getRect(_card('text:1')).height, tester.getRect(_card('text:4')).height);
@@ -312,9 +361,8 @@ void main() {
     expect(find.descendant(of: _card('circle:${_circle.seed}'), matching: find.text('Circle · #general')), findsOneWidget, reason: 'the spaces of it that spoke');
     expect(find.descendant(of: _card('text:2'), matching: find.text('Chat')), findsOneWidget);
     expect(find.descendant(of: _card('text:2'), matching: find.text('4 messages · Sam Rivera, Jo Park')), findsOneWidget);
-    // How many are unread, on each that has some; the muted group's in the faint ink.
+    // How many are unread, on each that has some.
     expect(find.byKey(const ValueKey('tldr-unread-text:1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('tldr-unread-text:5')), findsOneWidget);
     expect(find.byKey(const ValueKey('tldr-unread-text:2')), findsNothing);
 
     // The tiles: what each kind missed, and how many messages came.
@@ -324,7 +372,7 @@ void main() {
     expect(inTile('dm', '4 missed'), findsOneWidget, reason: 'Maya\'s two, Ana\'s one, Jo\'s one');
     expect(inTile('dm', '6 messages'), findsOneWidget, reason: 'Maya\'s three, Ana\'s two today, Jo\'s one unread');
     expect(inTile('chat', 'Nothing missed'), findsOneWidget, reason: 'the muted group\'s unread are not missed');
-    expect(inTile('chat', '8 messages'), findsOneWidget);
+    expect(inTile('chat', '6 messages'), findsOneWidget);
 
     // Pictures, light and dark.
     final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
@@ -385,7 +433,7 @@ void main() {
     // As the model reads a conversation, the missed before the rest of the day.
     final maya = asked.indexOf('You: Dinner tonight? 🍜\nMaya Chen: I found a place near the station\nMaya Chen: Still on for 7?');
     expect(maya, greaterThanOrEqualTo(0), reason: '$asked');
-    expect(asked.indexWhere((t) => t.contains('Practice moved')), greaterThan(maya));
+    expect(asked.where((t) => t.contains('Practice moved')), isEmpty, reason: 'a muted group is never read by the model (GMFB-173)');
     expect(asked.indexWhere((t) => t.contains('I booked the cabin')), greaterThan(maya));
     expect(asked.where((t) => t.contains('Call me when you can')), isEmpty, reason: 'one line alone is shown, not summed up');
     expect(tester.takeException(), isNull);
@@ -670,6 +718,110 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // GMFB-173 (Matt, 2026-12-12, Mac 0.13.65): "The summary bot summarizes muted discord servers it should ignore ignored
+  // messages". Each is read into a card and summed up until it is muted; then its card and its sentence go, and the
+  // model is given none of its words. Unmuted, or its mute run out, it is back.
+  testWidgets('what is muted on Discord is left out: a server, a channel, a category, a direct message, a mute for a while', (tester) async {
+    final asked = <String>[];
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'status') return 'available';
+      if (method == 'summarize') asked.add(args['text'] as String);
+      return method == 'summarize' ? 'A sentence.' : null;
+    };
+    final discord = _Discord()..server = true;
+    Inbox.instance = Inbox.of([discord]);
+    await open(tester, choices: {tldrChoice: 'on'});
+    List<String> shown() => [for (final k in _order(tester)) if (k.startsWith('net:')) k.substring('net:discord:'.length)]..sort();
+    Future<void> said() async {
+      discord.said();
+      await tester.pump(TldrDay.settle);
+      await settle(tester);
+    }
+
+    // Muted before the dashboard is opened, with unread (a mention among them or not): none of the server's.
+    expect(shown(), ['ann']);
+    expect(asked.where((t) => t.contains('general') || t.contains('mods')), isEmpty, reason: 'not a word of it given to the model');
+
+    discord.server = false;
+    await said();
+    expect(shown(), ['ann', 'general', 'mods']);
+    expect(find.byKey(const ValueKey('tldr-summary-net:discord:general')), findsOneWidget);
+
+    // Muted after its sentence was made: the card goes, and the sentence with it.
+    discord.general = true;
+    await said();
+    expect(shown(), ['ann', 'mods']);
+    expect(find.byKey(const ValueKey('tldr-summary-net:discord:general')), findsNothing);
+
+    // The category muted: the channel as it is listed says so.
+    discord.category = true;
+    await said();
+    expect(shown(), ['ann']);
+    discord.dm = true;
+    await said();
+    expect(shown(), isEmpty);
+
+    // A mute for a while that has run out is none.
+    discord
+      ..general = discord.category = discord.dm = false
+      ..server = true
+      ..serverUntil = DateTime.now().add(const Duration(hours: 1));
+    await said();
+    expect(shown(), ['ann']);
+    discord.serverUntil = DateTime.now().subtract(const Duration(seconds: 1));
+    await said();
+    expect(shown(), ['ann', 'general', 'mods']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a conversation muted while the dashboard is shown: its card goes, and comes back unmuted', (tester) async {
+    await open(tester, choices: {tldrChoice: 'on'});
+    expect(_card('text:1'), findsOneWidget);
+    for (final on in [true, false]) {
+      await Sms.instance.threadFlag('muted', 1, on);
+      Sms.instance.changes.add(1);
+      await tester.pump(TldrDay.settle);
+      await settle(tester);
+      expect(_card('text:1'), on ? findsNothing : findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('what blocked people wrote is left out: a friend\'s conversation, a space, a circle, a network\'s group', (tester) async {
+    final buddies = Buddies(_NoPort());
+    Buddies.instance = buddies;
+    addTearDown(() => Buddies.instance = null);
+    _seedSpaces();
+    phone.conversations.add(_conversation(6, [ListPhone.person('@kit', 'Kit')], 'Let me back in', const Duration(minutes: 6), unread: true));
+    phone.messages[6] = [_text(61, '@kit', 'Let me back in', const Duration(minutes: 6), read: false)];
+    final discord = _Discord()..listStore = AppState();
+    Inbox.instance = Inbox.of([discord]);
+    await open(tester, choices: {tldrChoice: 'on'});
+    final hang = 'space:${Voice.instance.own.single.seed}', circle = 'circle:${_circle.seed}';
+    expect(_order(tester), containsAll(['text:6', hang, circle, 'net:discord:general']));
+    Iterable<String> who(String key) => tester.widgetList<TldrCardView>(find.byType(TldrCardView)).firstWhere((v) => v.card.key == key).card.writers;
+    expect(who(hang), ['Sam Rivera']);
+
+    // Kit, Maya (all of #general's) and Sam blocked; on Discord, Cy.
+    buddies.all = [
+      const Buddy(username: 'Kit', id: 'k', key: '', state: 'blocked'),
+      const Buddy(username: 'maya', id: 'a', key: '', state: 'blocked'),
+      const Buddy(username: 'sam', id: 'b', key: '', state: 'blocked'),
+    ];
+    buddies.notifyListeners();
+    discord.keepBlocked('cy', name: 'Cy');
+    discord.said();
+    await tester.pump(TldrDay.settle);
+    await settle(tester);
+    expect(_card('text:6'), findsNothing);
+    expect(_card(circle), findsNothing, reason: 'nobody else wrote in it');
+    expect(who(hang), isEmpty, reason: 'only the person\'s own words are left');
+    expect(who('net:discord:general'), ['Bo']);
+    final general = tester.widgetList<TldrCardView>(find.byType(TldrCardView)).firstWhere((v) => v.card.key == 'net:discord:general').card;
+    expect((general.count, general.unread), (1, 1));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('nothing in the day: it says so', (tester) async {
     ListPhone(const []).install();
     Inbox.instance = Inbox.of(const []);
@@ -700,7 +852,7 @@ void main() {
 
   test('the missed first, those that mention the person first among them, the newest first within each', () {
     final at = DateTime(2026, 12, 8, 12);
-    TldrCard card(String key, {int unread = 0, bool mentioned = false, bool muted = false, int minutes = 0}) => TldrCard(
+    TldrCard card(String key, {int unread = 0, bool mentioned = false, int minutes = 0}) => TldrCard(
           key: key,
           kind: TldrKind.dm,
           title: key,
@@ -710,17 +862,15 @@ void main() {
           opens: key,
           unread: unread,
           mentioned: mentioned,
-          muted: muted,
         );
     final ordered = TldrCard.order([
       card('read new', minutes: 1),
       card('missed old', unread: 1, minutes: 50),
-      card('muted unread', unread: 4, muted: true, minutes: 2),
       card('missed new', unread: 2, minutes: 5),
       card('mentioned old', unread: 1, mentioned: true, minutes: 90),
       card('read old', minutes: 60),
     ]);
-    expect([for (final c in ordered) c.key], ['mentioned old', 'missed new', 'missed old', 'read new', 'muted unread', 'read old']);
+    expect([for (final c in ordered) c.key], ['mentioned old', 'missed new', 'missed old', 'read new', 'read old']);
   });
 
   test('a card\'s writers and the lines its model reads', () {

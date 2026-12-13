@@ -331,6 +331,14 @@ class Buddies extends ChangeNotifier {
 
   bool isBlocked(String id) => byId(id)?.state == 'blocked';
 
+  /// Whether [address], an `@username`, is someone blocked: no friend has the name now ([byAddress]), and one blocked
+  /// does.
+  bool isBlockedAddress(String address) {
+    if (!address.startsWith('@')) return false;
+    final name = address.substring(1).toLowerCase();
+    return all.any((b) => b.state == 'blocked' && b.username.toLowerCase() == name) && byAddress(address) == null;
+  }
+
   /// Blocks the Uplink person [id] ([username], [key] where known): no longer friends (they are told, as removing a
   /// friend tells them), and their friend requests and messages are dropped here from now on. Asking them to be friends
   /// again ([add]) takes the block away.

@@ -404,8 +404,7 @@ class TldrCardView extends StatelessWidget {
                 Text(listWhen(c.last), style: pageText(t, t.fontSize('xs'), weight: missed ? 'semibold' : 'regular', color: t.color(missed ? 'app-ink' : 'app-ink-3'))),
                 if (c.unread > 0) ...[
                   SizedBox(height: t.space(1)),
-                  // A muted one's in the faint ink: counted, not missed.
-                  UnreadBadge(key: ValueKey('tldr-unread-${c.key}'), count: c.unread, mentioned: c.mentioned, color: c.muted ? t.color('app-ink-4') : t.unread),
+                  UnreadBadge(key: ValueKey('tldr-unread-${c.key}'), count: c.unread, mentioned: c.mentioned, color: t.unread),
                 ],
               ]),
             ]),

@@ -97,5 +97,21 @@ void main() {
       app.setFlag('summaries', false);
       expect(Summaries.instance.of(next), isNull);
     });
+
+    // GMFB-173 (Matt, 2026-12-12): "it should ignore ignored messages".
+    test('one muted or blocked is never summed up, and a sentence made before it was muted is not shown', () async {
+      await Summaries.instance.start(AppState());
+      Conversation c({bool muted = false, bool blocked = false}) => Conversation.from({'id': 8, 'date': 3000, 'people': [{'address': '+15551230001', 'name': 'Maya Chen'}], 'snippet': 'bring the cable', 'unread': true, 'muted': muted, 'blocked': blocked});
+      for (final out in [c(muted: true), c(blocked: true)]) {
+        Summaries.instance.want(out);
+        await pumpEventQueue();
+        expect(asked.where((m) => m == 'messages'), isEmpty, reason: 'not even read');
+        expect(Summaries.instance.of(out), isNull);
+      }
+      Summaries.instance.want(c());
+      await pumpEventQueue();
+      expect(Summaries.instance.of(c()), isNotNull);
+      expect(Summaries.instance.of(c(muted: true)), isNull);
+    });
   });
 }

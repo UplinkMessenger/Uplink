@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'ai/qwen.dart';
 import 'app_state.dart';
+import 'friends/buddies.dart' show Buddies;
 import 'local_ai.dart';
 import 'sms.dart';
 
@@ -48,6 +49,10 @@ class Summaries extends ChangeNotifier {
   /// The person's choice, on unless they turned it off.
   static bool chosen(AppState app) => app.flag('summaries', fallback: true);
 
+  /// [c] is never summed up unasked, in the list or on TL;DR: muted, or with someone blocked (GMFB-173, Matt,
+  /// 2026-12-12: "it should ignore ignored messages"). Summarize pressed in the conversation itself still works.
+  static bool ignored(Conversation c) => c.muted || c.blocked || (c.people.length == 1 && Buddies.instance.isBlockedAddress(c.people.first.address));
+
   /// Asks the phone where its model stands, and asks for it where it can be had.
   Future<void> start(AppState app) async {
     _app = app;
@@ -64,10 +69,11 @@ class Summaries extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The summary of [c]'s unread texts as they stand, or null: none yet, none worth making, or none to be had.
+  /// The summary of [c]'s unread texts as they stand, or null: none yet, none worth making, none to be had, or [c] is
+  /// muted or with someone blocked ([ignored]), though one was made before.
   String? of(Conversation c) {
     final app = _app;
-    if (app == null || !c.unread || !chosen(app)) return null;
+    if (app == null || !c.unread || ignored(c) || !chosen(app)) return null;
     final at = c.date.millisecondsSinceEpoch;
     final made = _made[c.id] ?? _kept(app, c.id);
     return made != null && made.at == at ? made.text : null;
@@ -88,7 +94,7 @@ class Summaries extends ChangeNotifier {
   /// [c] is on the screen: its summary is made, in turn, where it has none for its newest text.
   void want(Conversation c) {
     final app = _app;
-    if (app == null || status != 'available' || !c.unread || !chosen(app)) return;
+    if (app == null || status != 'available' || !c.unread || ignored(c) || !chosen(app)) return;
     final at = c.date.millisecondsSinceEpoch;
     final made = _made[c.id] ?? _kept(app, c.id);
     if (made != null && made.at == at) return;
