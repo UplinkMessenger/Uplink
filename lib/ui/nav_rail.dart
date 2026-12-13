@@ -101,7 +101,9 @@ class NavRail extends StatelessWidget {
   /// The key of the workspace open ("slack:T0123"), or null.
   final String? openWorkspace;
   final ValueChanged<RailWorkspace>? onWorkspace;
-  final ValueChanged<RailWorkspace>? onWorkspaceMenu;
+
+  /// A workspace's menu, with what it is given for the rail's folders ([onCircleMenu]).
+  final void Function(RailWorkspace w, List<Choice> folders)? onWorkspaceMenu;
 
   /// The circles, in the order the list has them.
   final List<Circle> circles;
@@ -120,7 +122,10 @@ class NavRail extends StatelessWidget {
   final String active;
   final ValueChanged<String> onSelect;
   final ValueChanged<Circle> onCircle;
-  final ValueChanged<Circle> onCircleMenu;
+
+  /// A circle's menu, and the choices that move it into a folder or out of one, to go among the menu's own
+  /// (GMFB-157; lib/ui/rail_folders.dart's _folderChoices).
+  final void Function(Circle c, List<Choice> folders) onCircleMenu;
   final VoidCallback onAddCircle;
 
   /// Share feedback, as a ring just above Settings (Matt, 2026-11-20: "on mobile move the share feedback button just
@@ -146,20 +151,22 @@ class NavRail extends StatelessWidget {
     final t = context.tokens;
     final ring = t.len('app-rail-ring');
     final present = _present;
-    final byKey = <String, _Thing>{
+    late final Map<String, _Thing> byKey;
+    List<Choice> choices(String key) => _folderChoices(context, order, present, key, byKey);
+    byKey = {
       for (final c in circles)
         RailOrder.circleKey(c.seed): _Thing(
           name: c.name,
           open: c.seed == openCircle,
           circle: c,
-          menu: () => onCircleMenu(c),
+          menu: () => onCircleMenu(c, choices(RailOrder.circleKey(c.seed))),
         ),
       for (final w in workspaces)
         RailOrder.workspaceKey(w.workspace.key): _Thing(
           name: w.workspace.name,
           open: w.workspace.key == openWorkspace,
           workspace: w,
-          menu: () => onWorkspaceMenu?.call(w),
+          menu: () => onWorkspaceMenu?.call(w, choices(RailOrder.workspaceKey(w.workspace.key))),
         ),
     };
 
@@ -342,7 +349,7 @@ class NavRail extends StatelessWidget {
                           Padding(
                             // Each a little apart: the halo's room round each face is most of the gap already.
                             padding: EdgeInsets.only(bottom: t.space(1)),
-                            child: _CircleRing(key: ValueKey('rail-circle-${c.seed}'), circle: c, open: c.seed == openCircle, onPress: () => onCircle(c), onMenu: () => onCircleMenu(c)),
+                            child: _CircleRing(key: ValueKey('rail-circle-${c.seed}'), circle: c, open: c.seed == openCircle, onPress: () => onCircle(c), onMenu: () => onCircleMenu(c, const [])),
                           ),
                         for (final w in workspaces)
                           Padding(
@@ -352,7 +359,7 @@ class NavRail extends StatelessWidget {
                               rail: w,
                               open: w.workspace.key == openWorkspace,
                               onPress: () => onWorkspace?.call(w),
-                              onMenu: () => onWorkspaceMenu?.call(w),
+                              onMenu: () => onWorkspaceMenu?.call(w, const []),
                             ),
                           ),
                         ..._places(context),

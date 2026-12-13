@@ -478,7 +478,8 @@ class WorkspaceChatTile extends StatelessWidget {
 
 /// The workspace's own menu, from its name or its face on the rail: its pages, a new channel, its address, plugins'
 /// lines (Slots.workspaceMenu), another workspace, and signing this one out.
-void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws) {
+/// [folders]: asked for on the rail, what moves it into a folder there or out of one.
+void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, {List<Choice> folders = const []}) {
   final w = workspacesOf(n);
   if (w == null) return;
   final app = AppState.of(context);
@@ -491,6 +492,7 @@ void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws) 
     if (w.offers(WorkspaceFeature.people)) Choice('People', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws.id), 'people:${ws.key}')),
     if (w.offers(WorkspaceFeature.search)) Choice('Search', Lucide.search, () => openWorkspacePage(context, WorkspaceSearchPage(network: n, workspace: ws.id), 'search:${ws.key}')),
     if (w.offers(WorkspaceFeature.emoji)) Choice('Custom emoji', LucideMore.smile, () => openWorkspacePage(context, WorkspaceEmojiPage(network: n, workspace: ws.id), 'emoji:${ws.key}')),
+    ...folders,
     if (ws.url.isNotEmpty) Choice('Open in the browser', Lucide.externalLink, () => Sms.instance.openLink(ws.url)),
     if (ws.url.isNotEmpty) Choice('Copy its address', Lucide.link, () => copyText(context, ws.url, 'Address copied')),
     for (final b in reg.actionsIn(Slots.workspaceMenu, place, AppStore(app)))

@@ -60,7 +60,7 @@ void main() {
                     active: 'messages',
                     onSelect: (_) {},
                     onCircle: (_) {},
-                    onCircleMenu: (_) {},
+                    onCircleMenu: (_, _) {},
                     onAddCircle: () {},
                     order: ordered ? RailOrder.of(state) : null,
                   ),
