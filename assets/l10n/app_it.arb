@@ -3362,8 +3362,6 @@
   "w940905fd": "Fai il backup del tuo account",
   "we412c127": "Se perdi questo dispositivo, le tue parole di recupero o una password ti restituiscono l'account.",
   "w5ada6bd8": "Fai il backup delle parole di recupero",
-  "w51c9b498": "Mostra le mie parole di recupero",
-  "wc6b13ea8": "Salta questo passaggio",
   "w7af61f02": "Visto attivo ieri da {n} relay",
   "wab825f27": "Pagato solo se almeno {n} relay di Uplink l'hanno visto attivo, e ognuno firma ciò che ha visto. Il conteggio di ogni giorno va su Monad, perché chiunque possa verificarlo.",
   "w0672d2ca": "Non accetta primi messaggi a pagamento.",
