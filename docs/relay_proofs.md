@@ -71,7 +71,9 @@ A **watcher** is a relay the contract names (`watchers[address]`), at first Upli
 
   One look ends within 30 seconds in all (the name's lookup to the last byte), and a round within eight minutes, the
   rest left for the next round: a relay that answers slowly, or a byte at a time, costs one look and holds up nothing
-  else (security review of 2026-12-13, H1).
+  else (security review of 2026-12-13, H1). A relay whose look took more than 5 seconds sits out the next 1, 2, 4 …
+  rounds, at most six hours, until a look at it is quick again: however many relays are made to answer slowly, they
+  take a few looks a round between them and can't crowd out the rest (second review).
 - **Its day.** When the UTC day ends it makes one leaf a relay, in rising order of relay name:
 
   `leaf = keccak256(keccak256(abi.encode(OBSERVATION_LEAF, day, watcher, relay, looks, up, linked, carried)))`
@@ -122,7 +124,7 @@ Stardust v2's payer). The contract names its payer address as the only one that 
 
 Where the watchers can't be had for six days (the chain down, say) the day closes paying nothing, so it can still be
 posted inside the contract's seven. Where `GHOST_PROOFS=1` is set but the keeper can't start (no payer, no watchers
-listed) the relay says so at start, and every day closes paying nothing, saying so, until it is fixed or
+listed, or the proofs settings don't read: the contract not an address, the list not https) the relay says so at start, and every day closes paying nothing, saying so, until it is fixed or
 `GHOST_PROOFS` is taken out: on, it never pays on its own count alone (review L4).
 
 ## 5. What a checker does
@@ -235,7 +237,7 @@ Nothing here is deployed. In order:
    - *a week later*: deploy with no watchers, then set the env, then `proposeWatcher` each address: watchers from the
      eighth day.
 5. **Deploy `RelayProofs` on Monad testnet** with owner = the owner of the other contracts, keeper = the payer
-   (`0xb53c…6528`), the quorum, and the watchers; record it in `contracts/stardust/deployments/monad-testnet.json`
+   (`0xb53c…6528`), the quorum, and the watchers, by `script/DeployProofs.s.sol` (its head says how); record it in `contracts/stardust/deployments/monad-testnet.json`
    and verify it on Sourcify. Testnet only.
 6. **The relays.** Before deploying, check nothing live is unmerged (the relay audit's rule). Deploy relay main to all
    20, env edited in place, never `deploy-relay --env`:
