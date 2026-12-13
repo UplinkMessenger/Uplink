@@ -56,16 +56,22 @@ whether a relay paid was up, and a fault (or a lie) in that one relay's view pai
 A **watcher** is a relay the contract names (`watchers[address]`), at first Uplink's 20 official relays
 (`GHOST_PROOFS_WATCH=1` on each).
 
-- **Its own key.** On first start a watcher makes a secp256k1 key in `<data>/proofs/watcher.key` (mode 600). It never
+- **Its own key.** On first start a watcher makes a secp256k1 key in `<data>/proofs/watcher.key` (made mode 600 before the key is written into
+  it; where that can't be done the watcher doesn't start). It never
   leaves the machine and is never printed; the relay prints only its address. It is not the relay's federation key
   (P-256, which Monad can't check cheaply), the payer key or any Stardust key: one key, one job.
 - **What it looks at.** Every claimed relay, from the list the keeper serves at `GET /rewards` (relay names and hosts,
-  already public; never keepers). Every ten minutes, sixteen at a time, it asks each one `GET /reward?c=<a fresh
+  already public; never keepers), and every relay that list has named in the last 40 days, whether it still does or
+  not (kept in `watch-today.json`). Every ten minutes, sixteen at a time and in a new order each time, it asks each one `GET /reward?c=<a fresh
   number>` over https to a public address only (the same rule as rewards.dart's, audit L17), and counts:
   - `looks`, the times it asked;
   - `up`, the answers signed by that relay's own key over that number (`RewardCard.check`) and naming that relay;
   - `linked`, the looks at which that relay was linked to the watcher (federation.dart's mesh);
   - `carried`, the bytes their link carried that day.
+
+  One look ends within 30 seconds in all (the name's lookup to the last byte), and a round within eight minutes, the
+  rest left for the next round: a relay that answers slowly, or a byte at a time, costs one look and holds up nothing
+  else (security review of 2026-12-13, H1).
 - **Its day.** When the UTC day ends it makes one leaf a relay, in rising order of relay name:
 
   `leaf = keccak256(keccak256(abi.encode(OBSERVATION_LEAF, day, watcher, relay, looks, up, linked, carried)))`
@@ -103,14 +109,21 @@ Stardust v2's payer). The contract names its payer address as the only one that 
    roots in rising order of address. The contract checks each signature and that each is a watcher that day, folds them
    into one `watchersRoot` (a tree of `WatcherRoot` leaves), and keeps the day: `{watchersRoot, payoutRoot, watchers,
    payouts, total, postedAt}`. Days go on in order, each once, at most seven days late. A day that paid anything must
-   have at least `quorum` watchers' roots in it.
+   have at least `quorum` watchers' roots in it, and the payout figures must agree: no rows means no root and a total
+   of 0; rows mean a root.
 6. **Served** at `GET /proofs/<day>` (every watcher's day as posted, the payouts, the transaction), and `GET /proofs`
-   lists the days. Posting is tried again until it is on the chain; a day the chain already holds with *another*
-   payouts' root is said on stderr and never posted over.
+   lists the days. A day counts as posted once a send of it has a receipt that went through (a read of the root may
+   come from an RPC behind the others, and a day that paid nothing has no root); only a send that reverted counts
+   against it, and five of those give it up. Just before each send the day is gathered again against the watchers and
+   the quorum the chain has *then*: a watcher removed since it was gathered is left out and named under `dropped`
+   (and the checker then shows those relays' `seen` against the smaller set); where too few are left for a day that
+   paid, the day waits, unsent, with `blocked` saying why, until the quorum allows it or the seven days pass. A day the
+   chain already holds with *another* payouts' root is said on stderr and never posted over.
 
 Where the watchers can't be had for six days (the chain down, say) the day closes paying nothing, so it can still be
-posted inside the contract's seven. Where the keeper's settings are incomplete (no payer, no watchers listed) the relay
-says so at start and pays as before.
+posted inside the contract's seven. Where `GHOST_PROOFS=1` is set but the keeper can't start (no payer, no watchers
+listed) the relay says so at start, and every day closes paying nothing, saying so, until it is fixed or
+`GHOST_PROOFS` is taken out: on, it never pays on its own count alone (review L4).
 
 ## 5. What a checker does
 
@@ -123,6 +136,7 @@ sends nothing. It reads `/proofs/<day>` and the contract, and shows each of thes
 - nothing was paid to a relay fewer than the quorum saw up;
 - nothing was paid more than `Rewards.due` gives the keeper's own published count;
 - the rows add up to the total, and the total is within the pool;
+- no relay a quorum of watchers saw up is missing from the payouts;
 - with `--watchers`, each watcher's own `/proofs/watch/<day>` is the one the keeper posted for it, so a watcher left
   out, or a root swapped, shows.
 
@@ -148,7 +162,10 @@ removes it at once (`removeWatcher`), which voids it for every day not yet poste
 **Watchers colluding.** A quorum of watchers saying a down relay was up gets it paid. Today the watchers are all
 Uplink's own relays, so this design does not make the project trustless: it makes it **accountable**. No payout can go
 out without a quorum of separately keyed relays having signed for it, on the chain, for good; and no relay can be
-starved without the watchers' own signed leaves showing it was seen. The way past this is community watchers (later:
+starved without the watchers' own signed leaves showing it was seen, *once the keeper has listed it*: watchers go on
+looking at every relay the keeper's list has ever named (for 40 days after), the keeper never lets a claimed relay go,
+and the checker flags a relay a quorum saw up that the payouts leave out. A claim the keeper never lists at all is not
+seen by the watchers; its keeper sees that in the public `GET /rewards` list (and in the app) the same day. The way past this is community watchers (later:
 named by the owner, with a stake to lose, and enough of them that a quorum is out of any one hand).
 
 **The keeper lying.** It can't put a root in that a watcher didn't sign, a watcher the contract doesn't name that
@@ -162,7 +179,9 @@ watchers, or with a payouts' root that isn't what was paid; both show, and the o
 (`dropKeeper`). It mints nothing: Stardust is minted by the bridge against the signer's vouchers, never by this
 contract.
 
-**A watcher's key stolen.** The owner removes it; its roots for every day not yet posted are void.
+**A watcher's key stolen.** The owner removes it; its roots for every day not yet posted are void. An address is a
+watcher once, ever: it can't be named again or removed twice, so the days it was one never change (`activeOn` for a
+posted day stays true). A watcher back after removal signs with a new key.
 
 **The owner.** A multisig on mainnet (the contracts audit's choice). Everything that makes paying easier waits seven
 days and is public before it takes effect (a new watcher, a new keeper, a lower quorum); everything that makes it

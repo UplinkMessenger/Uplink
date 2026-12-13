@@ -391,14 +391,65 @@ contract RelayProofsTest is TestBase {
 
         // Named again while it is one, it would be left out for a week: refused.
         vm.prank(OWNER);
-        vm.expectRevert(abi.encodeWithSelector(RelayProofs.AlreadyWatcher.selector, w2));
+        vm.expectRevert(abi.encodeWithSelector(RelayProofs.NamedBefore.selector, w2));
         proofs.proposeWatcher(w2);
-        // Removed, it may be named again, and waits like any other.
+        // Nor named again while it waits.
         vm.prank(OWNER);
-        proofs.removeWatcher(w2);
+        vm.expectRevert(abi.encodeWithSelector(RelayProofs.NamedBefore.selector, w));
+        proofs.proposeWatcher(w);
+    }
+
+    function test_aWatchersDaysAreNeverRewritten() public {
+        vm.warp(DAY_START + 1 days + 1);
+        _post(_roots(_keys(2, 3), DAY), DAY, 0);
         vm.prank(OWNER);
-        proofs.proposeWatcher(w2);
-        assertTrue(!proofs.activeOn(w2, today + 1), "waits again");
+        proofs.removeWatcher(w3);
+        assertTrue(proofs.activeOn(w3, DAY), "a watcher on the day posted");
+
+        // Named again, it would lose the day it was one: refused, for ever.
+        vm.prank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(RelayProofs.NamedBefore.selector, w3));
+        proofs.proposeWatcher(w3);
+
+        // Removed again later, its end would move: refused.
+        vm.warp(DAY_START + 3 days);
+        uint256[] memory two = new uint256[](1);
+        two[0] = 2;
+        _post(_roots(two, DAY + 1), DAY + 1, 0);
+        vm.prank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(RelayProofs.NotNamed.selector, w3));
+        proofs.removeWatcher(w3);
+        assertTrue(proofs.activeOn(w3, DAY), "still a watcher on the day posted");
+        assertTrue(!proofs.activeOn(w3, DAY + 1), "and on no day after");
+
+        // Nor can an address never named be removed (and so kept from ever being named).
+        vm.prank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(RelayProofs.NotNamed.selector, STRANGER));
+        proofs.removeWatcher(STRANGER);
+
+        // The first watchers are each named once too.
+        address[] memory twice = new address[](2);
+        twice[0] = w2;
+        twice[1] = w2;
+        vm.expectRevert(abi.encodeWithSelector(RelayProofs.NamedBefore.selector, w2));
+        new RelayProofs(OWNER, KEEPER, 2, twice);
+    }
+
+    function test_payoutsTotalAndRootAgree() public {
+        vm.warp(DAY_START + 1 days + 1);
+        RelayProofs.SignedRoot[] memory roots = _roots(_keys(2, 3), DAY);
+        vm.startPrank(KEEPER);
+        // No rows, but something paid, or a root.
+        vm.expectRevert(abi.encodeWithSelector(RelayProofs.PayoutsDontAgree.selector, 0, 5, bytes32(0)));
+        proofs.postDay(DAY, roots, bytes32(0), 0, 5);
+        vm.expectRevert(abi.encodeWithSelector(RelayProofs.PayoutsDontAgree.selector, 0, 0, keccak256("x")));
+        proofs.postDay(DAY, roots, keccak256("x"), 0, 0);
+        // Rows, but no root.
+        vm.expectRevert(abi.encodeWithSelector(RelayProofs.PayoutsDontAgree.selector, 3, 5, bytes32(0)));
+        proofs.postDay(DAY, roots, bytes32(0), 3, 5);
+        // Rows that paid nothing are fine; so is a day of no rows at all.
+        proofs.postDay(DAY, roots, keccak256("rows"), 3, 0);
+        vm.stopPrank();
     }
 
     function test_aRemovedWatcherCountsForNoDayNotPosted() public {

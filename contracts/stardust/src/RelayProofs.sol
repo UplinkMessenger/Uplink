@@ -159,7 +159,9 @@ contract RelayProofs is EIP712, Ownable2Step {
     error NotReady(uint256 at);
     error Expired(uint256 at);
     error OwnerRequired();
-    error AlreadyWatcher(address watcher);
+    error NamedBefore(address watcher);
+    error NotNamed(address watcher);
+    error PayoutsDontAgree(uint32 payouts, uint64 total, bytes32 payoutRoot);
 
     /// @param owner_ The multisig.
     /// @param keeper_ The keeper's payer key, posting days.
@@ -176,6 +178,7 @@ contract RelayProofs is EIP712, Ownable2Step {
         uint32 today = _today();
         for (uint256 i = 0; i < watchers_.length; i++) {
             if (watchers_[i] == address(0)) revert ZeroAddress();
+            if (watchers[watchers_[i]].fromDay != 0) revert NamedBefore(watchers_[i]);
             watchers[watchers_[i]] = Watcher({fromDay: today, untilDay: 0});
             emit WatcherProposed(watchers_[i], today);
         }
@@ -207,6 +210,10 @@ contract RelayProofs is EIP712, Ownable2Step {
             if (e != ECDSA.RecoverError.NoError || got != r.watcher) revert BadSignature(r.watcher);
             leaves[i] = watcherLeaf(day, r.watcher, r.root, r.leaves);
             emit RootPosted(day, r.watcher, r.root, r.leaves);
+        }
+        // A day with no payout rows pays nothing and has no root; a day with rows has their root.
+        if (payouts == 0 ? (total != 0 || payoutRoot != bytes32(0)) : payoutRoot == bytes32(0)) {
+            revert PayoutsDontAgree(payouts, total, payoutRoot);
         }
         bytes32 watchersRoot = rootOf(leaves);
         _days[day] = Day({
@@ -332,19 +339,22 @@ contract RelayProofs is EIP712, Ownable2Step {
 
     // --- the owner ---------------------------------------------------------------------------------------------------
 
-    /// @notice Names a watcher, a watcher from `ROLE_DELAY` from now (a removed one may be named again, the same way).
-    /// One that is a watcher today is refused: naming it again would leave it out for a week.
+    /// @notice Names a watcher, a watcher from `ROLE_DELAY` from now. An address is named once, ever: naming it again
+    /// would rewrite the days it was one (and `activeOn` for days already posted). A watcher back after removal signs
+    /// with a new key.
     function proposeWatcher(address watcher) external onlyOwner {
         if (watcher == address(0)) revert ZeroAddress();
-        if (activeOn(watcher, _today())) revert AlreadyWatcher(watcher);
+        if (watchers[watcher].fromDay != 0) revert NamedBefore(watcher);
         uint32 from = uint32((block.timestamp + ROLE_DELAY) / 1 days) + 1;
         watchers[watcher] = Watcher({fromDay: from, untilDay: 0});
         emit WatcherProposed(watcher, from);
     }
 
-    /// @notice A watcher no longer, at once: for every day not yet posted. Days posted keep their roots.
+    /// @notice A watcher no longer, at once: for every day not yet posted. Days posted keep their roots. Once: a second
+    /// removal would move the end of its days.
     function removeWatcher(address watcher) external onlyOwner {
         Watcher storage w = watchers[watcher];
+        if (w.fromDay == 0 || w.untilDay != 0) revert NotNamed(watcher);
         uint32 until = lastDay + 1;
         if (w.fromDay >= until) until = w.fromDay; // never was one: never is
         w.untilDay = until;
