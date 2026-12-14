@@ -79,6 +79,10 @@ class Summaries extends ChangeNotifier {
     return made != null && made.at == at ? made.text : null;
   }
 
+  /// The person has not turned summaries off: a chat's map may name its topics (lib/chat_topics.dart), which the same
+  /// switch covers.
+  bool get topicsChosen => _app == null || chosen(_app!);
+
   /// The summary kept across the app being closed (`summary_<thread>`: the time, a tab, the words), read into
   /// memory; null where none is kept.
   ({int at, String? text})? _kept(AppState app, int thread) {

@@ -107,6 +107,9 @@ type request struct {
 	Deaf      bool            `json:"deaf"`
 	SDP       string          `json:"sdp"`
 	Candidate json.RawMessage `json:"candidate"`
+
+	// clone_messages (clone.go): nothing older than this, in ms. It starts before `before_ts` where `before` is none.
+	AfterTS int64 `json:"after_ts"`
 }
 
 // whoArg is a request's `who`: one person's id (who, profile, open) or several (presence).
@@ -637,6 +640,10 @@ func (a *account) do(ctx context.Context, r request) (any, error) {
 		return a.voiceJoin(r)
 	case "voice_leave", "voice_mute", "voice_offer", "voice_connect", "voice_answer", "voice_ice":
 		return a.voiceOp(r)
+	case "clone_layout":
+		return a.cloneLayout(r.Team)
+	case "clone_messages":
+		return a.cloneMessages(ctx, r)
 	}
 	return nil, fmt.Errorf("the Discord helper does not know %q", r.Op)
 }
@@ -1252,6 +1259,8 @@ func (a *account) onEvent(raw any) {
 		a.onPresence(ev)
 	case *discordgo.VoiceStateUpdate:
 		a.onVoiceState(ev)
+	case *discordgo.Event:
+		a.onRawEvent(ev)
 	case *discordgo.VoiceServerUpdate:
 		a.onVoiceServer(ev)
 	case *discordgo.TypingStart:
@@ -1303,6 +1312,8 @@ func (a *account) onEvent(raw any) {
 		}
 	case *discordgo.MessageAck:
 		a.onAck(ev)
+	case *discordgo.RateLimit:
+		cloneWait(ev)
 	}
 }
 

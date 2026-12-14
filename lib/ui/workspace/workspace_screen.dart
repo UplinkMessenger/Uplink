@@ -20,19 +20,23 @@ import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
 import '../../kit/semantic_colors.dart';
 import '../../inbox/account_helper.dart';
+import '../../inbox/discord_voice.dart' show DiscordVoiceChannel;
 import '../../inbox/inbox.dart';
+import '../../inbox/workspace_layout.dart';
 import '../../inbox/workspaces.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../plugins/plugin.dart';
 import '../../plugins/registry.dart';
 import '../../sms.dart' show Person, Sms;
-import '../circles/new_circle.dart' show circleHueInk;
+import '../circles/circle_drag.dart';
+import '../circles/new_circle.dart' show askCircleWords, circleHueInk;
 import '../common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../inbox_ui.dart' show inboxMark, openInboxChat, openInboxSignIn;
 import '../shell.dart';
 import '../../voice/channels.dart' show Voice;
+import 'arrange_channels.dart';
 import 'discord_voice_rows.dart';
 import 'workspace_pages.dart';
 
@@ -171,7 +175,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([_n, Inbox.instance.changes, AppShell.paneShown, if (_voiceHelper != null) Voice.instance]),
+      listenable: Listenable.merge([_n, Inbox.instance.changes, AppShell.paneShown, WorkspaceLayouts.of(AppState.of(context)), if (_voiceHelper != null) Voice.instance]),
       builder: (context, _) {
         final ws = _ws;
         if (ws == null) {
@@ -216,6 +220,38 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       channels.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     }
     final listed = {for (final c in channels) c.id};
+    // Arranged as the person put them, over the service's order (lib/inbox/workspace_layout.dart): a thread stays under
+    // its channel, so it is not arranged itself where its channel is listed.
+    final threads = <String, List<_Chan>>{};
+    final arranged = <String, _Chan>{};
+    for (final c in channels) {
+      if (c.ch?.thread == true && listed.contains(c.ch!.parent)) {
+        threads.putIfAbsent(c.ch!.parent, () => []).add(c);
+      } else {
+        arranged[c.id] = c;
+      }
+    }
+    final voice = {for (final v in _voiceHelper?.voiceChannels(ws.id) ?? const <DiscordVoiceChannel>[]) v.id: v};
+    final layouts = WorkspaceLayouts.of(AppState.of(context));
+    final layout = layouts.layoutOf(ws.key);
+    final items = [
+      for (final c in arranged.values)
+        LayoutItem(id: c.id, group: categorised ? (c.ch?.categoryId ?? '') : '', groupName: c.ch?.category ?? '', groupPosition: c.ch?.categoryPosition ?? -1, position: c.ch?.position ?? (1 << 30), name: c.name),
+      for (final v in voice.values) LayoutItem(id: v.id, group: v.categoryId, groupName: v.category, groupPosition: v.categoryPosition, position: v.position, name: v.name),
+    ];
+    final drawn = layout.arrange(items);
+    final arrange = _Arrangement(
+      items: items,
+      workspace: ws.key,
+      network: _n.id,
+      layouts: layouts,
+      drawn: drawn,
+      names: {for (final c in arranged.values) c.id: c.name, for (final v in voice.values) v.id: v.name},
+      icons: {
+        for (final c in arranged.values) c.id: c.ch?.thread == true ? Lucide.messageSquare : (c.private ? Lucide.lock : (c.ch?.announce == true ? Lucide.megaphone : Lucide.hash)),
+        for (final v in voice.values) v.id: v.stage ? Lucide.megaphone : Lucide.volume2,
+      },
+    );
     final dms = [
       for (final c in chats)
         if (_w.kindOf(c.id) == WorkspaceChatKind.dm || _w.kindOf(c.id) == WorkspaceChatKind.group) c,
@@ -230,7 +266,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       // Muted as a whole in the service (a Discord server muted there).
       if (ws.mutedNow) 'Muted'.t,
     ].join(' · ');
-    void menu() => showWorkspaceMenu(context, _n, ws);
+    void menu() => showWorkspaceMenu(context, _n, ws, arrange: () => arrange.openPage(context));
     return GhostPage(
       title: ws.name,
       subtitle: line,
@@ -285,38 +321,57 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               onFold: () => setState(() => _folded.contains('channels') ? _folded.remove('channels') : _folded.add('channels')),
               onAdd: _w.offers(WorkspaceFeature.newChannel) ? () => askNewChannel(context, _n, ws.id) : null,
               addLabel: 'New channel'.t,
+              onMenu: () => arrange.listMenu(context),
             ),
-            if (!_folded.contains('channels'))
-              for (final (i, c) in channels.indexed) ...[
-                // Discord's categories: a heading where one begins, folding its channels (but those unread or open).
-                if (categorised && (c.ch?.categoryId ?? '').isNotEmpty && (i == 0 || channels[i - 1].ch?.categoryId != c.ch?.categoryId))
-                  _Heading(
-                    key: ValueKey('workspace-category-${c.ch!.categoryId}'),
-                    name: c.ch!.category,
-                    small: true,
-                    folded: _folded.contains('category:${c.ch!.categoryId}'),
-                    onFold: () => setState(() {
-                      final k = 'category:${c.ch!.categoryId}';
-                      _folded.contains(k) ? _folded.remove(k) : _folded.add(k);
-                    }),
-                  ),
-                if (!_folded.contains('category:${c.ch?.categoryId ?? ''}') || (c.unread > 0 && !c.muted) || selected(c.id))
-                  WorkspaceChatTile(
-                    key: ValueKey('workspace-chat-${c.id}'),
-                    network: _n.id,
-                    // A thread is set in under its channel; a forum's post (its forum is not listed) says which forum.
-                    icon: c.ch?.thread == true ? Lucide.messageSquare : (c.private ? Lucide.lock : (c.ch?.announce == true ? Lucide.megaphone : Lucide.hash)),
-                    name: c.name,
-                    line: c.ch?.thread == true && c.ch!.parentName.isNotEmpty && !listed.contains(c.ch!.parent) ? '#${c.ch!.parentName}' : '',
-                    inset: c.ch?.thread == true && listed.contains(c.ch!.parent),
-                    unread: c.unread,
-                    mentions: c.mentions,
-                    muted: c.muted,
-                    selected: selected(c.id),
-                    onPress: () => openWorkspaceChat(context, _n, c.id, title: c.ch?.thread == true ? c.name : '#${c.name}'),
-                    onMenu: () => showWorkspaceChannelMenu(context, _n, c.id),
-                  ),
-              ],
+            if (!_folded.contains('channels')) ...[
+              // The list's top, where a channel dropped goes first in no group.
+              CircleDropZone(
+                key: const ValueKey('workspace-drop-top'),
+                halves: false,
+                takes: (d) => d is CircleSpaceDrag && d.grouping == 'text',
+                onDrop: (d, {required after}) => arrange.move((d as CircleSpaceDrag).seed, '', before: drawn.where((g) => g.id == '').firstOrNull?.items.where((i) => i != d.seed).firstOrNull),
+                child: SizedBox(height: t.space(1)),
+              ),
+              for (final g in drawn)
+                if (g.items.any(arranged.containsKey) || (g.own && g.items.every((i) => !voice.containsKey(i)))) ...[
+                  // A group's heading (Discord's category, a section of one's own): a press folds its channels (but those
+                  // unread or open); dragged with a mouse, it moves with them; its menu has the rest.
+                  if (g.id.isNotEmpty) arrange.heading(context, g, folded: _folded.contains('category:${g.id}'), onFold: () => _fold('category:${g.id}'), kind: 'text'),
+                  for (final id in g.items)
+                    if (arranged[id] case final c?)
+                      if (!_folded.contains('category:${g.id}') || (c.unread > 0 && !c.muted) || selected(c.id)) ...[
+                        arrange.row(g, c.id, 'text', WorkspaceChatTile(
+                          key: ValueKey('workspace-chat-${c.id}'),
+                          network: _n.id,
+                          // A thread is set in under its channel; a forum's post (its forum is not listed) says which forum.
+                          icon: arrange.icons[c.id],
+                          name: c.name,
+                          line: c.ch?.thread == true && c.ch!.parentName.isNotEmpty ? '#${c.ch!.parentName}' : '',
+                          unread: c.unread,
+                          mentions: c.mentions,
+                          muted: c.muted,
+                          selected: selected(c.id),
+                          onPress: () => openWorkspaceChat(context, _n, c.id, title: c.ch?.thread == true ? c.name : '#${c.name}'),
+                          onMenu: () => showWorkspaceChannelMenu(context, _n, c.id, more: [arrange.moveChoice(context, c.id)]),
+                        )),
+                        for (final th in threads[c.id] ?? const <_Chan>[])
+                          if (!_folded.contains('category:${g.id}') || (th.unread > 0 && !th.muted) || selected(th.id))
+                            WorkspaceChatTile(
+                              key: ValueKey('workspace-chat-${th.id}'),
+                              network: _n.id,
+                              icon: Lucide.messageSquare,
+                              name: th.name,
+                              inset: true,
+                              unread: th.unread,
+                              mentions: th.mentions,
+                              muted: th.muted,
+                              selected: selected(th.id),
+                              onPress: () => openWorkspaceChat(context, _n, th.id, title: th.name),
+                              onMenu: () => showWorkspaceChannelMenu(context, _n, th.id),
+                            ),
+                      ],
+                ],
+            ],
             if (!_folded.contains('channels') && channels.isEmpty && !_read)
               BonedList(label: 'Loading', count: 8, row: (context, i) => WorkspaceChatTile(network: _n.id, icon: Lucide.hash, name: boneWords(12, i), onPress: () {}))
             else if (!_folded.contains('channels') && channels.isEmpty && _joined.isEmpty)
@@ -324,7 +379,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
                 child: Text(_w.offers(WorkspaceFeature.browse) ? 'Not in any channels yet. Browse them to join one.'.t : 'No channels you can read here.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
               ),
-            ..._voiceRows(context, ws),
+            ..._voiceRows(context, ws, arrange),
             if (_w.offers(WorkspaceFeature.dms)) ...[
             _Heading(
               key: const ValueKey('workspace-heading-dms'),
@@ -354,31 +409,166 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 }
 
+/// One of the workspace's channels as listed.
+typedef _Chan = ({String id, String name, bool private, int unread, int mentions, bool muted, WorkspaceChannel? ch});
+
 extension on _WorkspaceScreenState {
-  /// A Discord server's voice channels under their own heading, in Discord's order under their categories, each with
-  /// who is in it (discord_voice_rows.dart). None for a network without them.
-  List<Widget> _voiceRows(BuildContext context, InboxWorkspace ws) {
+  /// A Discord server's voice channels under their own heading, in their groups as arranged (Discord's categories and
+  /// order, with the person's changes: [arrange]), each with who is in it (discord_voice_rows.dart). None for a network
+  /// without them.
+  List<Widget> _voiceRows(BuildContext context, InboxWorkspace ws, _Arrangement arrange) {
     final helper = _voiceHelper;
     if (helper == null) return const [];
-    final list = [...helper.voiceChannels(ws.id)];
-    if (list.isEmpty) return const [];
-    list.sort((a, b) => a.categoryPosition != b.categoryPosition ? a.categoryPosition.compareTo(b.categoryPosition) : a.position.compareTo(b.position));
-    final categorised = list.any((c) => c.categoryId.isNotEmpty);
+    final voice = {for (final v in helper.voiceChannels(ws.id)) v.id: v};
+    if (voice.isEmpty) return const [];
     void fold(String k) => _fold(k);
     return [
-      _Heading(key: const ValueKey('workspace-heading-voice'), name: 'Voice channels'.t, folded: _folded.contains('voice'), onFold: () => fold('voice')),
+      _Heading(key: const ValueKey('workspace-heading-voice'), name: 'Voice channels'.t, folded: _folded.contains('voice'), onFold: () => fold('voice'), onMenu: () => arrange.listMenu(context)),
       if (!_folded.contains('voice'))
-        for (final (i, c) in list.indexed) ...[
-          if (categorised && c.categoryId.isNotEmpty && (i == 0 || list[i - 1].categoryId != c.categoryId))
-            _Heading(key: ValueKey('workspace-voice-category-${c.categoryId}'), name: c.category, small: true, folded: _folded.contains('voice:${c.categoryId}'), onFold: () => fold('voice:${c.categoryId}')),
-          // A folded category still shows a channel with people in it, as Discord's own list does.
-          if (!_folded.contains('voice:${c.categoryId}') || c.people.isNotEmpty || discordCallIn(ws.id, c.id) != null) ...[
-            DiscordVoiceTile(channel: c, here: discordCallIn(ws.id, c.id) != null, onPress: () => joinDiscordVoice(context, helper, ws.id, c)),
-            if (c.people.isNotEmpty) DiscordVoicePeople(channel: c, network: _n.id, session: discordCallIn(ws.id, c.id), onPress: () => joinDiscordVoice(context, helper, ws.id, c)),
+        for (final g in arrange.drawn)
+          if (g.items.any(voice.containsKey)) ...[
+            if (g.id.isNotEmpty) arrange.heading(context, g, folded: _folded.contains('voice:${g.id}'), onFold: () => fold('voice:${g.id}'), kind: 'voice'),
+            for (final id in g.items)
+              if (voice[id] case final c?)
+                // A folded category still shows a channel with people in it, as Discord's own list does.
+                if (!_folded.contains('voice:${g.id}') || c.people.isNotEmpty || discordCallIn(ws.id, c.id) != null)
+                  arrange.row(g, c.id, 'voice', Column(key: ValueKey('workspace-voice-${c.id}'), mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onSecondaryTap: () => showChoices(context, title: c.name, choices: [arrange.moveChoice(context, c.id)]),
+                      onLongPress: () => showChoices(context, title: c.name, choices: [arrange.moveChoice(context, c.id)]),
+                      child: DiscordVoiceTile(channel: c, here: discordCallIn(ws.id, c.id) != null, onPress: () => joinDiscordVoice(context, helper, ws.id, c)),
+                    ),
+                    if (c.people.isNotEmpty) DiscordVoicePeople(channel: c, network: _n.id, session: discordCallIn(ws.id, c.id), onPress: () => joinDiscordVoice(context, helper, ws.id, c)),
+                  ])),
           ],
-        ],
     ];
   }
+}
+
+/// The workspace's channels as arranged in Uplink ([WorkspaceLayout]) and what changes it: rows and headings a mouse
+/// drags (circle_drag.dart, as a circle's list is arranged), a channel's Move to, a heading's menu and the Arrange
+/// channels page (arrange_channels.dart) for a finger. A channel dragged is a [CircleSpaceDrag] whose `grouping` says
+/// which list it is of (`text` or `voice`), so it lands only among its own; a group dragged is a [CircleGroupingDrag]
+/// with the group's id.
+class _Arrangement {
+  _Arrangement({required this.items, required this.workspace, required this.network, required this.layouts, required this.drawn, required this.names, required this.icons});
+  final String workspace;
+  final String network;
+  final WorkspaceLayouts layouts;
+  final List<LayoutGroup> drawn;
+
+  /// The channels as the service places them, which [drawn] is arranged from.
+  final List<LayoutItem> items;
+  final Map<String, String> names;
+  final Map<String, LucideIcon> icons;
+
+  WorkspaceLayout get _layout => layouts.layoutOf(workspace);
+
+  /// What a group is called here: none ('') is "No category" in Discord, "No section" in Slack.
+  String nameOf(LayoutGroup g) => g.id.isEmpty ? (network == 'discord' ? 'No category'.t : 'No section'.t) : g.name;
+
+  void move(String id, String group, {String? before}) {
+    _layout.move(drawn, id, group, before: before);
+    layouts.save(workspace);
+  }
+
+  void moveGroup(String group, int index) {
+    _layout.moveGroup(drawn, group, index);
+    layouts.save(workspace);
+  }
+
+  /// Channel [id]'s row in group [g] of the [kind] list ([child]), dragged and dropped on with a mouse.
+  Widget row(LayoutGroup g, String id, String kind, Widget child) => CircleDraggable(
+        data: CircleSpaceDrag(id, kind),
+        label: names[id] ?? id,
+        child: CircleDropZone(
+          takes: (d) => d is CircleSpaceDrag && d.grouping == kind && d.seed != id,
+          onDrop: (d, {required after}) {
+            final moved = (d as CircleSpaceDrag).seed;
+            final rest = [for (final i in g.items) if (i != moved) i];
+            final at = rest.indexOf(id);
+            move(moved, g.id, before: after ? (at + 1 < rest.length ? rest[at + 1] : null) : id);
+          },
+          child: child,
+        ),
+      );
+
+  /// Group [g]'s heading in the [kind] list: dragged with a mouse it moves the group; a channel dropped on it goes in
+  /// at its top; a group dropped on it goes above or below it.
+  Widget heading(BuildContext context, LayoutGroup g, {required bool folded, required VoidCallback onFold, required String kind}) => CircleDraggable(
+        data: CircleGroupingDrag(g.id),
+        label: nameOf(g),
+        child: CircleDropZone(
+          takes: (d) => (d is CircleSpaceDrag && d.grouping == kind) || (d is CircleGroupingDrag && d.name != g.id),
+          afterFor: (d, lower) => d is CircleSpaceDrag || lower,
+          onDrop: (d, {required after}) {
+            switch (d) {
+              case CircleSpaceDrag():
+                move(d.seed, g.id, before: g.items.where((i) => i != d.seed).firstOrNull);
+              case CircleGroupingDrag():
+                final rest = [for (final x in drawn) if (x.id != d.name) x.id];
+                final at = rest.indexOf(g.id);
+                if (at >= 0) moveGroup(d.name, at + (after ? 1 : 0));
+            }
+          },
+          child: _Heading(
+            key: ValueKey(kind == 'voice' ? 'workspace-voice-category-${g.id}' : 'workspace-category-${g.id}'),
+            name: nameOf(g),
+            small: true,
+            folded: folded,
+            onFold: onFold,
+            onMenu: () => groupMenu(context, g),
+          ),
+        ),
+      );
+
+  /// Move to: the groups it may go into, and a new section for it.
+  Choice moveChoice(BuildContext context, String id) => Choice('Move to…'.t, Lucide.folderInput, () {
+        final now = drawn.where((g) => g.items.contains(id)).firstOrNull?.id;
+        showChoices(context, title: 'Move {name} to'.tf({'name': names[id] ?? id}), choices: [
+          for (final g in drawn)
+            if (g.id != now) Choice(nameOf(g), g.own ? Lucide.folder : Lucide.listTree, () => move(id, g.id)),
+          if (now != '' && !drawn.any((g) => g.id == '')) Choice(nameOf(const LayoutGroup(id: '', name: '', items: [])), Lucide.listTree, () => move(id, '')),
+          Choice('New section…'.t, Lucide.plus, () => newSection(context, then: (g) => move(id, g))),
+        ]);
+      });
+
+  /// Makes a section of the person's own, then [then] with its id.
+  void newSection(BuildContext context, {void Function(String group)? then}) => askCircleWords(context, title: 'New section'.t, hint: 'Its name'.t, then: (name) {
+        if (name.trim().isEmpty) return;
+        final id = _layout.addGroup(drawn, name.trim());
+        layouts.save(workspace);
+        then?.call(id);
+      });
+
+  void groupMenu(BuildContext context, LayoutGroup g) => showChoices(context, title: nameOf(g), choices: [
+        if (g.own) Choice('Rename'.t, Lucide.pencil, () => askCircleWords(context, title: 'Rename {name}'.tf({'name': g.name}), initial: g.name, then: (name) {
+              if (name.trim().isEmpty) return;
+              _layout.renameGroup(g.id, name.trim());
+              layouts.save(workspace);
+            })),
+        if (g.own) Choice('Remove section'.t, Lucide.trash2, () {
+          _layout.removeGroup(g.id);
+          layouts.save(workspace);
+        }, danger: true),
+        ...listChoices(context),
+      ]);
+
+  /// The list's own choices: arrange it, a new section, back to the service's order.
+  List<Choice> listChoices(BuildContext context) => [
+        Choice('Arrange channels'.t, Lucide.gripVertical, () => openPage(context)),
+        Choice('New section'.t, Lucide.plus, () => newSection(context)),
+        if (!_layout.isEmpty)
+          Choice(network == 'discord' ? 'Use Discord\'s order'.t : 'Use Slack\'s order'.t, Lucide.rotateCcw, () {
+            _layout.reset();
+            layouts.save(workspace);
+          }),
+      ];
+
+  void listMenu(BuildContext context) => showChoices(context, title: 'Channels'.t, choices: listChoices(context));
+
+  void openPage(BuildContext context) => push<void>(context, (_) => ArrangeChannelsScreen(workspace: workspace, network: network, layouts: layouts, items: items, names: names, icons: icons, nameOf: nameOf));
 }
 
 /// The banner behind the workspace's header: its colour, washed, set in from the edges as a circle's is.
@@ -407,8 +597,11 @@ class _WorkspaceBanner extends StatelessWidget {
 
 /// A heading of the workspace's list: a press folds what is under it; a + makes something new there.
 class _Heading extends StatelessWidget {
-  const _Heading({super.key, required this.name, required this.folded, required this.onFold, this.onAdd, this.addLabel = '', this.small = false});
+  const _Heading({super.key, required this.name, required this.folded, required this.onFold, this.onAdd, this.addLabel = '', this.small = false, this.onMenu});
   final String name;
+
+  /// Its menu, from the mouse's other button or a held press.
+  final VoidCallback? onMenu;
 
   /// A category's heading among the channels (Discord's), set closer to them than a section's.
   final bool small;
@@ -420,12 +613,13 @@ class _Heading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Padding(
+    final row = Padding(
       padding: EdgeInsetsDirectional.fromSTEB(small ? t.space(3) : t.space(2), small ? t.space(2) : t.space(3), t.space(2), small ? 0 : t.space(1)),
       child: Row(children: [
         Expanded(
           child: GlacierPressable(
             onPressed: onFold,
+            onLongPress: onMenu,
             semanticLabel: '$name, ${folded ? 'folded' : 'open'}',
             builder: (context, _) => Padding(
               padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
@@ -440,6 +634,7 @@ class _Heading extends StatelessWidget {
         if (onAdd != null) IconTap(icon: Lucide.plus, label: addLabel, size: 16, onPressed: onAdd!),
       ]),
     );
+    return onMenu == null ? row : GestureDetector(behavior: HitTestBehavior.translucent, onSecondaryTap: onMenu, child: row);
   }
 }
 
@@ -536,7 +731,8 @@ class WorkspaceChatTile extends StatelessWidget {
 /// The workspace's own menu, from its name or its face on the rail: its pages, a new channel, its address, plugins'
 /// lines (Slots.workspaceMenu), another workspace, and signing this one out.
 /// [folders]: asked for on the rail, what moves it into a folder there or out of one.
-void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, {List<Choice> folders = const []}) {
+/// [arrange]: asked for from the workspace's own page, what opens Arrange channels.
+void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, {List<Choice> folders = const [], VoidCallback? arrange}) {
   final w = workspacesOf(n);
   if (w == null) return;
   final app = AppState.of(context);
@@ -548,6 +744,7 @@ void showWorkspaceMenu(BuildContext context, InboxNetwork n, InboxWorkspace ws, 
     if (w.offers(WorkspaceFeature.newChannel)) Choice('New channel', Lucide.plus, () => askNewChannel(context, n, ws.id)),
     if (w.offers(WorkspaceFeature.people)) Choice('People', Lucide.users, () => openWorkspacePage(context, WorkspaceMembersPage(network: n, workspace: ws.id), 'people:${ws.key}')),
     if (w.offers(WorkspaceFeature.search)) Choice('Search', Lucide.search, () => openWorkspacePage(context, WorkspaceSearchPage(network: n, workspace: ws.id), 'search:${ws.key}')),
+    if (arrange != null) Choice('Arrange channels', Lucide.gripVertical, arrange),
     if (w.offers(WorkspaceFeature.emoji)) Choice('Custom emoji', LucideMore.smile, () => openWorkspacePage(context, WorkspaceEmojiPage(network: n, workspace: ws.id), 'emoji:${ws.key}')),
     ...folders,
     if (ws.url.isNotEmpty) Choice('Open in the browser', Lucide.externalLink, () => Sms.instance.openLink(ws.url)),

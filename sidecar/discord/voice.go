@@ -362,6 +362,13 @@ func (a *account) onVoiceState(ev *discordgo.VoiceStateUpdate) {
 	if ev.BeforeUpdate != nil {
 		before = ev.BeforeUpdate.ChannelID
 	}
+	a.voiceChanged(vs, before)
+	event("voice_states", map[string]any{"team": vs.GuildID})
+}
+
+// voiceChanged is one person's voice state come, changed or gone ([vs] with no channel), [before] the channel they
+// were in: the call is told when it is its own channel.
+func (a *account) voiceChanged(vs *discordgo.VoiceState, before string) {
 	if c := currentCall(); c != nil && c.guild == vs.GuildID {
 		if vs.UserID == a.me {
 			c.ownState(vs)
@@ -375,7 +382,6 @@ func (a *account) onVoiceState(ev *discordgo.VoiceStateUpdate) {
 			}
 		}
 	}
-	event("voice_states", map[string]any{"team": vs.GuildID})
 }
 
 // ownState is the person's own voice state: the voice session's id the first time; later, put out of the channel or

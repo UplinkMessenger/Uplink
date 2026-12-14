@@ -72,6 +72,12 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  // 0.13.69: chat map topics (lib/chat_topics.dart), moving channels (lib/inbox/workspace_layout.dart), who is in a
+  // Discord voice channel (the helper's fix), and the Discord cloner (lib/discord_clone/).
+  (['chat map topics'], Lucide.listTree),
+  (['move channels'], Lucide.gripVertical),
+  (['who is in discord voice'], Lucide.users),
+  (['discord cloner'], Lucide.copy),
   // 0.13.68: Discord voice channels joined as the person, through the Discord helper (lib/inbox/discord_voice.dart).
   (['talk in discord voice channels'], Lucide.volume2),
   // 0.13.67: tips and pay to DM me (lib/stardust/tips.dart, GMFB-161), storage pay (GMFB-158), relay proofs (GMFB-160),

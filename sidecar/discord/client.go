@@ -82,6 +82,9 @@ type client interface {
 	// has said, and a voice gateway opened as the website opens one.
 	SendVoiceState(guild, channel string, mute, deaf bool) error
 	VoiceStates(guild string) []*discordgo.VoiceState
+	// TakeVoiceStates puts voice states the library does not read itself (voice_states.go) into its list: [replace]
+	// the server's whole list with [set], else [set] changed and [gone] (user ids) left.
+	TakeVoiceStates(guild string, replace bool, set []*discordgo.VoiceState, gone []string)
 	DialVoice(ctx context.Context, url string) (*websocket.Conn, error)
 }
 
@@ -189,6 +192,16 @@ func (c *discordClient) VoiceStates(guild string) []*discordgo.VoiceState {
 		}
 	}
 	return nil
+}
+
+func (c *discordClient) TakeVoiceStates(guild string, replace bool, set []*discordgo.VoiceState, gone []string) {
+	g, err := c.s.State.Guild(guild)
+	if err != nil {
+		return
+	}
+	c.s.State.Lock()
+	defer c.s.State.Unlock()
+	g.VoiceStates = mergeVoiceStates(g.VoiceStates, replace, set, gone)
 }
 
 func (c *discordClient) DialVoice(ctx context.Context, url string) (*websocket.Conn, error) {

@@ -21,6 +21,8 @@ import '../../l10n/words.dart';
 import '../../sms.dart' show Person;
 import '../../voice/channels.dart' show Voice;
 import '../../voice/voice.dart';
+import '../circles/circle_face.dart' show SpaceKindBadge, spaceKindIcon;
+import '../circles/circle_list.dart' show talkingAlone;
 import '../common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../dialup/parts.dart' show voiceCorner;
@@ -66,8 +68,10 @@ Future<void> joinDiscordVoice(BuildContext context, AccountHelper helper, String
   show();
 }
 
-/// One voice channel's row: a speaker (a megaphone for a stage), its name, and how many are in it; who they are under
-/// it ([DiscordVoicePeople]).
+/// One voice channel's row, drawn as a circle's voice space is in its list (circle_list.dart CircleSpaceTile; Matt,
+/// 2026-12-14: "the UI didn't match Uplink's own circles UI for showing users"): the voice kind's mark (lit while
+/// anyone is in it), its name, who is talking in green under it, and a speaker and how many after it. Who they are is
+/// under it ([DiscordVoicePeople]).
 class DiscordVoiceTile extends StatelessWidget {
   const DiscordVoiceTile({super.key, required this.channel, required this.here, required this.onPress});
   final DiscordVoiceChannel channel;
@@ -81,36 +85,87 @@ class DiscordVoiceTile extends StatelessWidget {
     final t = context.tokens;
     final bevel = isBevelChrome(t);
     final count = channel.people.length;
+    final live = count > 0;
     final ink = t.color(here ? 'app-ink' : 'app-ink-2');
+    final mark = bevel ? 28.0 : t.lenOf('1.875rem');
+    // As a circle's space says it: who talks where one is in it, how many where more are listed under it.
+    final talking = [
+      for (final p in channel.people)
+        if (p.speaking) p.name,
+    ];
+    final sub = !live
+        ? (channel.limit > 0 ? '0/${channel.limit}' : null)
+        : talking.length == 1
+        ? talkingAlone(talking.single)
+        : channel.stage
+        ? 'Stage · $count in it'
+        : '$count in voice';
     final limit = channel.limit > 0 ? '$count/${channel.limit}' : '$count';
     return GlacierPressable(
       key: ValueKey('workspace-voice-${channel.id}'),
       onPressed: onPress,
       semanticLabel: [channel.name, channel.stage ? 'Stage channel'.t : 'Voice channel'.t, if (count > 0) '$count in it', if (here) 'You are in this call'.t].join(', '),
       builder: (context, state) => Container(
-        margin: bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
-        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
+        margin: bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
+        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
           color: here ? t.color('app-paper-3') : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
         child: Row(
           children: [
-            AppIcon(channel.stage ? Lucide.megaphone : Lucide.volume2, size: 16, color: count > 0 ? t.online : t.color('app-ink-3'), wash: false),
-            SizedBox(width: t.space(2)),
+            if (channel.stage)
+              SizedBox.square(
+                dimension: mark,
+                child: Center(
+                  child: AppIcon(Lucide.megaphone, size: mark * 0.56, color: live ? t.online : t.color('app-ink-3'), wash: false),
+                ),
+              )
+            else
+              SpaceKindBadge(kind: SpaceKind.voice, live: live, size: mark),
+            SizedBox(width: t.space(3) + 2),
             Expanded(
-              child: Text(
-                channel.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: pageText(t, t.fontSize('md'), weight: here ? 'semibold' : 'medium', color: ink),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    channel.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: pageText(t, t.fontSize('md'), weight: here ? 'semibold' : 'medium', color: ink),
+                  ),
+                  if (sub != null)
+                    Row(
+                      children: [
+                        if (live) ...[
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(color: t.online, shape: bevel ? BoxShape.rectangle : BoxShape.circle),
+                          ),
+                          SizedBox(width: t.space(1) + 2),
+                        ],
+                        Flexible(
+                          child: Text(
+                            sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: pageText(t, t.fontSize('xs'), color: live ? t.online : t.color('app-ink-3')),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
               ),
             ),
-            if (count > 0 || channel.limit > 0) ...[
+            if (live) ...[
               SizedBox(width: t.space(2)),
+              AppIcon(spaceKindIcon(SpaceKind.voice), size: 14, color: t.online, wash: false),
+              SizedBox(width: t.space(1)),
               Text(
                 limit,
-                style: pageText(t, t.fontSize('xs'), weight: 'bold', color: count > 0 ? t.online : t.color('app-ink-3')),
+                style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.online),
               ),
             ],
           ],
@@ -132,7 +187,7 @@ class DiscordVoicePeople extends StatelessWidget {
   final VoidCallback onPress;
 
   static const most = 12;
-  static const _face = 26.0, _ring = 3.0;
+  static const _face = 32.0, _ring = 3.0;
 
   @override
   Widget build(BuildContext context) {
@@ -140,7 +195,10 @@ class DiscordVoicePeople extends StatelessWidget {
     final corner = voiceCorner(t, _face);
     final shown = channel.people.take(most).toList();
     final rest = channel.people.length - shown.length;
-    final indent = t.space(2) + t.space(3) + 16 + t.space(2) - _ring;
+    final bevel = isBevelChrome(t);
+    // Under the channel's name, as a circle's list has those in a space's call (CircleVoicePeople).
+    final mark = bevel ? 28.0 : t.lenOf('1.875rem');
+    final indent = (bevel ? 0 : t.space(2)) + t.space(3) + mark + t.space(3) + 2 - _ring;
     Widget rows(Map<String, double> levels) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -156,14 +214,14 @@ class DiscordVoicePeople extends StatelessWidget {
             );
             return Padding(
               key: ValueKey('workspace-voice-${channel.id}-${p.id}'),
-              padding: EdgeInsetsDirectional.fromSTEB(indent, 2, t.space(4), 2),
+              padding: EdgeInsetsDirectional.fromSTEB(indent, 3, t.space(4), 3),
               child: Row(
                 children: [
                   Padding(
                     padding: const EdgeInsets.all(_ring),
                     child: VoiceRipples(
                       level: level,
-                      reach: 8,
+                      reach: 9,
                       corner: corner,
                       builder: (context, strength) {
                         if (strength <= 0.05) return picture;
@@ -186,7 +244,7 @@ class DiscordVoicePeople extends StatelessWidget {
                       p.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: pageText(t, t.fontSize('sm'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2')),
+                      style: pageText(t, t.fontSize('md'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2')),
                     ),
                   ),
                   if (p.deafened || p.muted) ...[
@@ -196,20 +254,20 @@ class DiscordVoicePeople extends StatelessWidget {
                       child: AppIcon(
                         p.deafened ? LucideMore.headphoneOff : LucideMore.micOff,
                         key: ValueKey('workspace-voice-${channel.id}-${p.id}-${p.deafened ? 'deaf' : 'muted'}'),
-                        size: 13,
+                        size: 14,
                         color: t.color('app-ink-3'),
                         wash: false,
                       ),
                     ),
                   ],
-                  if (p.streaming || p.video) ...[SizedBox(width: t.space(1)), AppIcon(Lucide.video, size: 13, color: t.color('app-ink-3'), wash: false)],
+                  if (p.streaming || p.video) ...[SizedBox(width: t.space(1)), AppIcon(Lucide.video, size: 14, color: t.color('app-ink-3'), wash: false)],
                 ],
               ),
             );
           }(),
         if (rest > 0)
           Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(indent + _ring, 2, t.space(4), 2),
+            padding: EdgeInsetsDirectional.fromSTEB(indent + _ring, 3, t.space(4), 3),
             child: Text('and $rest more', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
           ),
         SizedBox(height: t.space(1)),

@@ -125,7 +125,10 @@ time; joining another leaves the first.
   (`maxaveragebitrate`, `usedtx`); packets of three bytes or less count as silence, and after 200 ms of it the
   helper says the person stopped speaking.
 - Events: `voice_states` (`team`): someone came, went or changed in one of the server's voice channels, for
-  `voice_channels` to be asked again. `voice_member` (`person`, and `gone` true when they left): in the call's own
+  `voice_channels` to be asked again. Who is in each channel is taken from VOICE_STATE_UPDATE and also
+  from what Discord says a person's client in their place (voice_states.go): READY_SUPPLEMENTAL's `voice_states` at
+  each connection (READY has none), and PASSIVE_UPDATE_V1 and V2 for a server not subscribed to, which is sent no
+  VOICE_STATE_UPDATE. `voice_member` (`person`, and `gone` true when they left): in the call's own
   channel. `voice_speaking` (`who`, `speaking`). `voice_link` (`who`, `state`): a WebRTC connection's state.
   `voice_ended` (`team`, `channel`, `error`): the call ended other than by `voice_leave` (moved out, disconnected,
   the voice server lost), with words saying why.
@@ -137,6 +140,42 @@ end-to-end encryption, through [dave-go](https://github.com/thomas-vilte/dave-go
 [mls-go](https://github.com/thomas-vilte/mls-go) (MIT); the WebRTC side is [pion](https://github.com/pion/webrtc)
 (MIT). dave-go is a patched copy in `third_party/dave-go` (see its PATCHES.md). Discord's website itself uses WebRTC
 to the voice server; the helper uses UDP, as Discord's desktop app does.
+
+## The Discord cloner (clone.go)
+
+Two read-only ops Uplink's Discord cloner (lib/discord_clone/) uses to copy a server the person is in into a new
+circle. Neither changes anything on Discord.
+
+- `clone_layout` with `team` (a server's id, needed) → `{"id", "name", "icon", "description", "owner", "roles",
+  "channels"}`. `icon` is the server's picture's address on Discord's servers ("" for none), which `download` fetches
+  as `{"url": …}`; `owner` its owner's user id.
+  - `roles`: `[{"id", "name", "color", "position", "permissions", "hoist", "managed", "everyone"}]`, highest first.
+    `color` is Discord's (0xRRGGBB; 0 for none); `permissions` Discord's bit field as a decimal string, as Discord
+    writes it (bits as discord.com/developers/docs/topics/permissions lists them); `managed` a role Discord gives by
+    itself (a bot's, a booster's, an integration's); `everyone` the server's @everyone (its id is the server's).
+  - `channels`: `[{"id", "chat", "name", "type", "raw_type", "position", "parent", "topic", "nsfw", "overwrites",
+    "visible", "private", "archived"}]`: categories first, then the channels, then the threads READY and the events
+    since know of, each by `position`. `type` is `category`, `text`, `announce`, `forum`, `media`, `voice`, `stage`,
+    `thread` or `other` (`raw_type` is Discord's number); `chat` the chat id `clone_messages` takes ("" for a
+    category); `parent` a channel's category or a thread's channel; `overwrites` `[{"id", "type": "role"|"member",
+    "allow", "deny"}]`, bit fields as decimal strings, an @everyone overwrite under the server's id; `visible` whether
+    the person may see it (worked out as `channels` works it out); `private` closed to @everyone; `archived` a thread
+    archived (only those Discord has said; archived threads are not asked for).
+- `clone_messages` with `chat` (a server channel's or thread's chat id), optional `before` (a message id: where the
+  last page ended), `before_ts` (ms: the range's end, used where `before` is none) and `after_ts` (ms: the range's
+  start; 0 for none) → `{"messages": [<archived>], "more": bool, "next": "<message id>"}`: one page of up to 100,
+  oldest first. Ask again with `next` as `before` while `more`. Discord's own notes (a pin, someone joined) are left
+  out, as `history` leaves them. A direct message or a group is refused.
+  - `<archived>` is `{"id", "ts", "author": {"id", "name", "handle", "avatar", "bot"}, "text", "edited", "reply_to",
+    "reply", "attachments", "reactions", "pinned", "cards"}`: `text` as a `message`'s; `edited` when its words last
+    changed (ms; left out for never); `reply_to` the id it answers and `reply` what Discord sent of that message (as a
+    `message`'s `quote`); `attachments` its files and stickers as a `message`'s `media` (each `pointer` goes to
+    `download`); `reactions` `[{"emoji", "count"}]`, every emoji with how many gave it (a server's own as `:name:`);
+    `pinned` whether it is pinned in the channel. `avatar` is the picture's address, for `download`.
+  - Each page waits 0.4 s before asking Discord, and the library waits out a 429 itself for as long as Discord's
+    Retry-After says. While it does, a `clone_wait` event says so: `{"ev": "clone_wait", "seconds": <float>,
+    "channel": "<channel id>"}` (`channel` where the request's address names one). A page that waits past the request's
+    minute is answered with an error; ask for it again.
 
 ## Ids
 

@@ -25,6 +25,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.13.69', '2026-12-14', [
+    'Chat map topics: the map beside a chat names what it\'s about, stretch by stretch, with your device\'s own model, and a press on a topic goes to where it begins. Nothing leaves your device.',
+    'Move channels and their groups in Discord servers and Slack workspaces, by dragging or from a channel\'s menu. The order is kept in Uplink only.',
+    'See who is in Discord voice channels, listed under each one as a circle\'s voice spaces are.',
+    'Discord cloner, a plugin: copy a Discord server into a circle, with its channels, roles and the messages from a time you pick.',
+  ]),
   ReleaseNotes('0.13.68', '2026-12-13', [
     'Talk in Discord voice channels: a server\'s page lists its voice channels with who is in each and who is talking, and a press joins as you, on Uplink\'s own call screen. Sound only for now.',
   ]),

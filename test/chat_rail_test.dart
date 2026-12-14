@@ -6,10 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/chat_topics.dart';
+import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart';
 import 'package:ghost_messaging/ui/chat_rows.dart';
 
 import 'support/list_harness.dart';
+import 'support/topic_chat.dart';
 
 // Matt, 2026-11-25: "in the right hand of the chat gutter add this same style of chat scrolling to show frequency of
 // messages and who differently sent messages etc". Then, the same day: "Lets remove the popover for the summarized
@@ -720,6 +723,103 @@ void main() {
       expect(tester.getSize(rail), size);
       await pull.up();
       await settle(tester);
+    });
+
+    // Asked 2026-12-13: the map understands topics (lib/chat_topics.dart). A group moves from a new game to Maya's dog
+    // to being broke and back to the game: four stretches on the map, the game's two in one colour, each named, and a
+    // press on a name goes to where that stretch begins.
+    group('topics', () {
+      late List<String> asked;
+      setUp(() {
+        asked = [];
+        ChatTopics.instance.debugReset();
+        ChatTopics.debugOn = () => true;
+        LocalAi.debugCalls = (method, args) async {
+          if (method != 'topic') return null;
+          asked.add(args['text'] as String);
+          return nameTopic(args['text'] as String, (args['earlier'] as List).cast<String>());
+        };
+      });
+      tearDown(() {
+        ChatTopics.debugOn = null;
+        LocalAi.debugCalls = null;
+        ChatTopics.instance.debugReset();
+      });
+
+      /// The chat open, and its pieces named by the time the model has answered.
+      Future<(ScrollController, List<RailMark>)> openNamed(WidgetTester tester) async {
+        final marks = topicMarks(_now);
+        final c = await open(tester, marks);
+        expect(painter(tester).topics, isEmpty, reason: 'nothing until the model has answered: the chat never waits');
+        await tester.pump(ChatTopics.settle + const Duration(milliseconds: 50));
+        for (var k = 0; k < 20; k++) {
+          await tester.pump();
+        }
+        return (c, marks);
+      }
+
+      Future<void> hover(WidgetTester tester) async {
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: tester.getRect(rail).center);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(tester.getRect(rail).center + const Offset(0, 1));
+        await settle(tester);
+      }
+
+      testWidgets('four stretches as bands on the map, the game twice in one colour, each named beside the map under a pointer', (tester) async {
+        final (_, marks) = await openNamed(tester);
+        final topics = painter(tester).topics;
+        expect(topics.map((t) => t.label), ['New game', "Maya's dog", 'Being broke', 'New game']);
+        expect(topics.map((t) => t.group), [0, 1, 2, 0]);
+        expect([for (final t in topics) marks.length - 1 - t.oldest], topicStarts);
+        // Each band from its stretch's first line to its last, the oldest at the top.
+        for (final t in topics) {
+          final band = painter(tester).bandOf(t)!;
+          expect(band.top, lessThan(painter(tester).yOf(t.oldest)));
+          expect(band.foot, greaterThan(painter(tester).yOf(t.newest)));
+        }
+        // No names until a pointer is over the map: they stand over the chat.
+        expect(find.text('Being broke'), findsNothing);
+        await hover(tester);
+        expect(find.text("Maya's dog"), findsOneWidget);
+        expect(find.text('Being broke'), findsOneWidget);
+        expect(find.text('New game'), findsNWidgets(2));
+        // Beside the map, level with where each stretch begins.
+        final box = tester.getRect(rail);
+        final dog = tester.getRect(find.byKey(ValueKey('topic-${topics[1].oldest}')));
+        expect(dog.right, lessThanOrEqualTo(box.left));
+        expect(dog.top, closeTo(box.top + painter(tester).bandOf(topics[1])!.top, 4));
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/topics.png'));
+      });
+
+      testWidgets('a press on a name goes to where its stretch begins', (tester) async {
+        final (c, marks) = await openNamed(tester);
+        final topics = painter(tester).topics;
+        await hover(tester);
+        for (final k in [1, 2, 0]) {
+          await tester.tap(find.byKey(ValueKey('topic-${topics[k].oldest}')));
+          await settle(tester);
+          final row = find.byKey(ValueKey('row-${marks.length - topics[k].oldest}'));
+          expect(row, findsOneWidget);
+          if (k == 0) {
+            // The chat's very first message: as far up as the chat goes.
+            expect(c.offset, closeTo(c.position.maxScrollExtent, 1));
+            expect(tester.getRect(row).top, closeTo(0, 1));
+          } else {
+            expect(tester.getRect(row).center.dy, closeTo(300, 1), reason: '${topics[k].label}: its first message in the middle of the screen');
+          }
+          expect(tester.widget<Text>(find.descendant(of: row, matching: find.byType(Text))).data, topicTalk[topicStarts[k]].$2);
+        }
+      });
+
+      testWidgets('with no model the map is as it was: no bands, no names, nothing asked', (tester) async {
+        ChatTopics.debugOn = () => false;
+        await openNamed(tester);
+        expect(asked, isEmpty);
+        expect(painter(tester).topics, isEmpty);
+        await hover(tester);
+        expect(find.text('Being broke'), findsNothing);
+      });
     });
   });
 }

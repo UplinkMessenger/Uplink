@@ -63,6 +63,15 @@ func (f *fake) VoiceStates(guild string) []*discordgo.VoiceState {
 	return append([]*discordgo.VoiceState(nil), f.voiceStates[guild]...)
 }
 
+func (f *fake) TakeVoiceStates(guild string, replace bool, set []*discordgo.VoiceState, gone []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.voiceStates == nil {
+		f.voiceStates = map[string][]*discordgo.VoiceState{}
+	}
+	f.voiceStates[guild] = mergeVoiceStates(f.voiceStates[guild], replace, set, gone)
+}
+
 func (f *fake) DialVoice(ctx context.Context, url string) (*websocket.Conn, error) {
 	f.note("dial_voice %s", url)
 	ws, _, err := websocket.Dial(ctx, strings.Replace(url, "wss://", "ws://", 1), nil)

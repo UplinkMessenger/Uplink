@@ -37,6 +37,15 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.69** (2026-12-14). Matt: "once this is all done, merge the PR and do a new release". Carries the chat
+  map's topics (2511f50a, 833c622e: the device's own model names stretches of a chat; bands and names on the map, a press
+  goes to a stretch's start; nothing leaves the device), the Discord cloner plugin (f16c86ba), channels and their groups
+  moved in Discord servers and Slack workspaces, kept in Uplink only (19226fe7, UplinkMessenger/Uplink#2001), who is in a
+  Discord voice channel (the helper reads READY_SUPPLEMENTAL and the passive updates: uplink-bridges f7b30ca, pinned for
+  Apple silicon Macs and Linux; Windows carries its own until its helper is published) drawn as a circle's voice spaces
+  are (7e0eaf81), and the plugin kit with the cloner's name reserved (e3af631). Not tried before it went out: a real
+  Discord server, a phone, or Qwen for the topics.
+
 - **Uplink 0.13.68** (2026-12-13). Matt: "is there a more reliable way we can join voice chats in discord from our
   app? the bot is kinda combersome it'd be better if we could just inspect how the web app does it and proxy through a
   bridge", "Yes, build it", then "deploy the new code and release a version when the automod session is done". Discord

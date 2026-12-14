@@ -1,0 +1,26 @@
+# The plugin kit's own tests and analysis, on every push and pull request (Matt, 2026-12-12: "I'd like to have CI
+# process run tests on every repo").
+# The actions are named by commit, so a tag moved later cannot change what runs here; the comment says which tag.
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1
+        with:
+          sdk: 3.11.6
+      - run: dart pub get
+      - run: dart analyze
+      - run: dart test

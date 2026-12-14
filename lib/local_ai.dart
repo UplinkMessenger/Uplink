@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'ai/qwen.dart';
+import 'chat_topics.dart' show topicFromSummary;
 import 'sms.dart';
 
 /// One text of a conversation as the device's model reads it: the person's own or not, whose, the words, when.
@@ -51,9 +52,13 @@ class LocalAi {
             for (final m in (args['messages'] as List).cast<Map>()) '${m['mine'] == true ? 'You' : (m['who'] as String? ?? '').isEmpty ? 'Them' : m['who']}: ${m['text']}',
           ].join('\n')),
         'summarize' => qwen.summarize(args['text'] as String, message: args['kind'] == 'message'),
+        'topic' => qwen.topic(args['text'] as String, earlier: (args['earlier'] as List).cast<String>()),
         _ => 'available',
       };
     }
+    // A phone whose own model only sums up (Gemini Nano): the topic is drawn from its summary. (A Mac's or an iPhone's
+    // Apple Intelligence is asked for it itself, below.)
+    if (method == 'topic' && !Sms.remote) return _topicFromSummary(args);
     if (method == 'status' && Qwen.deviceRunsIt && qwen.state == QwenState.downloading) return 'downloading';
     if (!Sms.remote) {
       // The Android phone's own channel.
@@ -69,11 +74,19 @@ class LocalAi {
       _here = true;
       return r;
     } on MissingPluginException {
+      // A Mac's or an iPhone's side from before it named topics answers the rest still.
+      if (method == 'topic') return _topicFromSummary(args);
       _here = false;
       return null;
     } catch (_) {
       return null;
     }
+  }
+
+  Future<String?> _topicFromSummary(Map<String, Object?> args) async {
+    final text = args['text'] as String;
+    final said = await _call('summarize', {'text': text, 'kind': 'conversation'}) as String?;
+    return said == null ? null : topicFromSummary(said, text, earlier: (args['earlier'] as List).cast<String>());
   }
 
   /// Where the model for summaries stands here: "available", "downloading", "downloadable" or "unavailable".
@@ -103,6 +116,20 @@ class LocalAi {
       final s = (r as String?)?.trim();
       return s == null || s.isEmpty ? null : s;
     });
+  }
+
+  /// What a part of a conversation ([text], its lines as [summarize] reads them) is about, in one to three words, for
+  /// the chat's map (lib/chat_topics.dart): one of [earlier] (the chat's topics so far, oldest first) where it is back
+  /// on one of them. Null where the device has no model or it can't say. Not kept here: the map keeps its own.
+  Future<String?> topic(String text, {List<String> earlier = const []}) async {
+    if (text.trim().isEmpty) return null;
+    try {
+      final r = await _call('topic', {'text': text, 'earlier': earlier});
+      final s = (r as String?)?.trim();
+      return s == null || s.isEmpty ? null : s;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// [make]'s answer kept under [key]; a failed one is dropped so it can be asked again.

@@ -58,6 +58,7 @@ abstract final class StoreBuild {
     'notion': 'Notion link cards and Claude\'s Notion tools: a token shared with every member of a circle; left out with Claude.',
     'humancheck': 'Human check: a challenge sent from the person\'s account on another network, which this build has none of.',
     'voicechanger': 'Voice changer: your recordings sent to ElevenLabs, an outside AI (5.1.2(i)).',
+    'discordcloner': 'Discord cloner: a Discord server read through the person\'s own account, which Discord doesn\'t allow other apps on, with no Discord in this build to read it from.',
     // Texts' own, with nothing to work on in a build with no texts and no other networks: listed, they would be
     // features that do nothing (2.1, 4.2).
     'codes': 'Codes: sign-in codes read from texts.',
