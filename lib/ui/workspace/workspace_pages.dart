@@ -72,7 +72,8 @@ String slackChannelName(String words) {
 }
 
 /// A channel's menu, from its row or its name: its details, members and pins, its topic and purpose, leaving it.
-void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatId) {
+/// [more]: the list's own lines for it (Move to, lib/ui/workspace/workspace_screen.dart).
+void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatId, {List<Choice> more = const []}) {
   final w = workspacesOf(n);
   final ch = w?.channelOf(chatId);
   if (w == null || ch == null) return;
@@ -87,6 +88,7 @@ void showWorkspaceChannelMenu(BuildContext context, InboxNetwork n, String chatI
           if (context.mounted) toast(context, _plain(e), tone: GlacierToastTone.danger);
         }))),
     // Discord's channels have no joining: a channel is the server's, there to read where it may be seen.
+    ...more,
     if (ws != null && ws.url.isNotEmpty && n.id == 'discord') Choice('Open in Discord', Lucide.externalLink, () => Sms.instance.openLink('${ws.url}/${chatId.split(':').last}')),
     if (w.offers(WorkspaceFeature.browse) && ch.member)
       Choice('Leave #${ch.name}', Lucide.logOut, () async {
