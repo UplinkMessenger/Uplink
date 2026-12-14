@@ -121,7 +121,7 @@ void main() {
       final topics = ChatTopics.topicsOf(marks, chunks, (c) => names[c.key]);
       expect(topics.map((t) => t.group), [0, 1, 2, 0]);
       expect(topics.first.label, 'Starfall');
-      expect(topics.last.label, 'Starfall', reason: 'the topic keeps the name it was first given');
+      expect(gameNames, contains(topics.last.label), reason: 'each stretch is named by its own first piece, in its topic\'s colour');
       expect([for (final t in topics) marks.length - 1 - t.oldest], topicStarts);
     });
 
@@ -156,11 +156,12 @@ void main() {
     setUp(() {
       asked = [];
       ChatTopics.instance.debugReset();
+      LocalAi.instance.debugReset();
       ChatTopics.debugOn = () => true;
       LocalAi.debugCalls = (method, args) async {
-        if (method != 'topic') return null;
+        if (method != 'summarize') return null;
         asked.add(args['text'] as String);
-        return nameTopic(args['text'] as String, (args['earlier'] as List).cast<String>());
+        return nameTopic(args['text'] as String, const []);
       };
     });
     tearDown(() {
@@ -216,5 +217,15 @@ void main() {
         expect(ChatTopics.instance.topicsFor('group', marks), isEmpty);
       });
     });
+  });
+
+  test('a summary as the map shows it: its first sentence, no "Summary:", at most a line and a bit', () {
+    expect(ChatTopics.brief('Summary: Maya asks what everyone is working on today. Sam says a website.'), 'Maya asks what everyone is working on today.');
+    expect(ChatTopics.brief('  "the group plans a game night on friday"  '), 'The group plans a game night on friday');
+    final long = ChatTopics.brief('Maya and Sam talk through the new game, the ice boss on level four, the patch that fixed it, and who brings the controllers to game night');
+    expect(long!.length, lessThanOrEqualTo(ChatTopics.briefMost));
+    expect(long, endsWith('…'));
+    expect(ChatTopics.brief('  '), isNull);
+    expect(ChatTopics.brief(null), isNull);
   });
 }

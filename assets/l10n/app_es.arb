@@ -3503,5 +3503,8 @@
   "wa9057095": "Ordenar canales",
   "wc44a9e3a": "Usar el orden de Discord",
   "wd9b5d582": "Quitar sección",
-  "wdeeafe1e": "Mover {name} a"
+  "wdeeafe1e": "Mover {name} a",
+  "w8c7fa545": "Resúmenes en el mapa del chat",
+  "w37e7586a": "Todavía en desarrollo. El mapa junto a un chat resume cada parte en una línea.",
+  "w794015a7": "Necesita los resúmenes activados"
 }

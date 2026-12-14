@@ -72,6 +72,8 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  // 0.13.70: the chat map's summaries, TL;DR's, off unless chosen (lib/chat_topics.dart).
+  (['summaries on the chat map'], Lucide.listTree),
   // 0.13.69: chat map topics (lib/chat_topics.dart), moving channels (lib/inbox/workspace_layout.dart), who is in a
   // Discord voice channel (the helper's fix), and the Discord cloner (lib/discord_clone/).
   (['chat map topics'], Lucide.listTree),

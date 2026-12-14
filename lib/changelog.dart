@@ -25,6 +25,9 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.13.70', '2026-12-14', [
+    'Summaries on the chat map: each part of a chat summed up in a line, as TL;DR does, in place of guessed topic names. Off unless you turn it on in Settings › Summaries, as it is still being worked on.',
+  ]),
   ReleaseNotes('0.13.69', '2026-12-14', [
     'Chat map topics: the map beside a chat names what it\'s about, stretch by stretch, with your device\'s own model, and a press on a topic goes to where it begins. Nothing leaves your device.',
     'Move channels and their groups in Discord servers and Slack workspaces, by dragging or from a channel\'s menu. The order is kept in Uplink only.',

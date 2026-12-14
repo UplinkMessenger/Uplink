@@ -643,7 +643,7 @@ String sealedWords(String hubUrl) {
 /// The version this build is, where Android has not said (the screens drawn in tests). What's New is shown once this
 /// differs from the last version seen (lib/ui/whats_new.dart), so it goes with pubspec.yaml's version: a release
 /// refuses one where they differ (tool/lib/notes.mjs; 0.12.55 and 0.12.56 went out still saying 0.12.54).
-const appVersion = '0.13.69';
+const appVersion = '0.13.70';
 
 // --- Language ---------------------------------------------------------------------------------------------------------
 
@@ -1011,6 +1011,16 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           label: 'Summarize unread conversations',
           disabledReason: const {'available', 'downloading', 'downloadable', 'unknown'}.contains(Summaries.instance.status) ? null : Sms.remote ? 'Not on this device' : 'Not on this phone',
           control: GlacierSwitch(checked: Summaries.chosen(app), onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
+        ),
+        // The chat map's summaries of each stretch of a chat (lib/chat_topics.dart): off unless turned on, still being
+        // worked on (Matt, 2026-12-14).
+        SettingRow(
+          key: const ValueKey('settings-map-summaries'),
+          icon: _icon(Lucide.listTree),
+          label: 'Summaries on the chat map',
+          hint: const Tr('Still being worked on. The map beside a chat sums up each part of it in a line.'),
+          disabledReason: Summaries.chosen(app) && const {'available', 'downloading', 'downloadable', 'unknown'}.contains(Summaries.instance.status) ? null : 'Needs summaries on',
+          control: GlacierSwitch(checked: Summaries.chosen(app) && Summaries.mapChosen(app), onCheckedChange: (v) => app.setFlag('chat_map_summaries', v), ariaLabel: 'Summaries on the chat map'),
         ),
         // The device's own Qwen (lib/ai/qwen.dart; Matt, 2026-12-09: "Qwen everywhere"): fetched, stopped or deleted
         // here, as from TL;DR's bar.

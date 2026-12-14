@@ -37,6 +37,12 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.70** (2026-12-14). Matt: "the chat map summaries are very cursed and not accurate ... instead make
+  small summaries of the blocks like we do on the tl;dr page", "make the chat map summaries off by default make it a
+  setting to turn them on", then "Yes, release it". The chat map names each stretch with LocalAi.summarize, TL;DR's
+  call, cut to its first sentence (4ead34b5), and is off unless Settings › Summaries › Summaries on the chat map is on.
+  Not tried before it went out: the summaries against a real model in the app.
+
 - **Uplink 0.13.69** (2026-12-14). Matt: "once this is all done, merge the PR and do a new release". Carries the chat
   map's topics (2511f50a, 833c622e: the device's own model names stretches of a chat; bands and names on the map, a press
   goes to a stretch's start; nothing leaves the device), the Discord cloner plugin (f16c86ba), channels and their groups

@@ -9,16 +9,17 @@
 ///    [ChatTopics.pause], and otherwise where a message's own fingerprint says (content-defined, as a backup tool cuts
 ///    a file): the same messages are cut the same way whether older ones are read in above them or new ones come
 ///    below, so a piece named once is never asked about again. Only the newest piece is open, still growing.
-///  * Each piece is named by the device's model in one to three words (LocalAi.topic: Qwen where it is here, else the
-///    phone's or the Mac's own model, from its summary), told the chat's topics so far so a return to one is named as
-///    it was. One piece at a time, oldest first, a moment after the chat last changed, off the chat's way: the chat
+///  * Each piece is summed up in a line by the device's model, as TL;DR sums up a conversation (LocalAi.summarize:
+///    Qwen where it is here, else the phone's or the Mac's own model; 2026-12-14, after one-to-three-word names came
+///    out as guesses like "Sun position"). One piece at a time, oldest first, a moment after the chat last changed, off the chat's way: the chat
 ///    never waits for it.
-///  * Pieces in a row with the same topic are one stretch; a stretch whose name is an earlier one's ([sameTopic]) is
-///    that topic again, with its name and colour. Between two stretches the cut is then moved to where the words
+///  * Pieces in a row with the same topic are one stretch, named by its first piece's summary; a stretch that says
+///    mostly what an earlier one said is that topic again, in its colour. Between two stretches the cut is then moved to where the words
 ///    change ([refine]), as a piece's edges fall where they fall.
 ///
 /// Nothing leaves the device: the model is the device's own, and the names are kept only in memory, a chat's for as
-/// long as the app runs. Where there is no model, it is still loading, the person turned summaries off, or the chat
+/// long as the app runs. Off unless the person turns it on in Settings › Summaries (Summaries.topicsChosen). Where
+/// there is no model, it is still loading, the person turned summaries off, or the chat
 /// has fewer than two stretches, the map is as it was.
 library;
 
@@ -250,6 +251,24 @@ class ChatTopics extends ChangeNotifier {
     return s[0].toUpperCase() + s.substring(1);
   }
 
+  /// A model's summary as the map shows it: its first sentence, without "Summary:" or quotes, at most [briefMost]
+  /// characters, cut at a word with an ellipsis. Null where nothing is left.
+  static const briefMost = 90;
+  static String? brief(String? said) {
+    if (said == null) return null;
+    var s = said.trim().split('\n').first.trim();
+    s = s.replaceAll(RegExp(r'^(summary|tl;?dr)\s*:\s*', caseSensitive: false), '');
+    s = s.replaceAll(RegExp(r'''^["'“”‘’*_\s]+|["'“”‘’*_\s]+$'''), '').trim();
+    final stop = RegExp(r'[.!?](\s|$)').firstMatch(s);
+    if (stop != null && stop.start > 20) s = s.substring(0, stop.start + 1);
+    if (s.isEmpty) return null;
+    if (s.length > briefMost) {
+      final cut = s.lastIndexOf(' ', briefMost - 1);
+      s = '${s.substring(0, cut > 40 ? cut : briefMost - 1).trimRight()}…';
+    }
+    return s[0].toUpperCase() + s.substring(1);
+  }
+
   /// Two names are one topic: the same words that say something, or one's words all among the other's ("Dog" and
   /// "Sam's dog", "Game" and "New game").
   static bool sameTopic(String a, String b) {
@@ -266,7 +285,7 @@ class ChatTopics extends ChangeNotifier {
   static List<RailTopic> topicsOf(List<RailMark> marks, List<TopicChunk> chunks, String? Function(TopicChunk) labelOf) {
     final groups = <String>[]; // each topic's name, as first given
     final bags = <Map<String, int>>[]; // and what its pieces said
-    final runs = <({List<int> said, int group})>[];
+    final runs = <({List<int> said, int group, String label})>[];
     var broken = true;
     for (final c in chunks) {
       final name = labelOf(c);
@@ -294,7 +313,7 @@ class ChatTopics extends ChangeNotifier {
       if (!broken && runs.isNotEmpty && runs.last.group == g) {
         runs.last.said.addAll(c.said);
       } else {
-        runs.add((said: [...c.said], group: g));
+        runs.add((said: [...c.said], group: g, label: name));
       }
       broken = false;
     }
@@ -308,8 +327,8 @@ class ChatTopics extends ChangeNotifier {
         if (moved != 0) {
           final all = [...a.said, ...b.said];
           final at = a.said.length + moved;
-          runs[k] = (said: all.sublist(0, at), group: a.group);
-          runs[k + 1] = (said: all.sublist(at), group: b.group);
+          runs[k] = (said: all.sublist(0, at), group: a.group, label: a.label);
+          runs[k + 1] = (said: all.sublist(at), group: b.group, label: b.label);
         }
       }
     }
@@ -321,7 +340,7 @@ class ChatTopics extends ChangeNotifier {
       // happened between them (a join, a pin).
       final next = k + 1 < runs.length ? runs[k + 1] : null;
       final upTo = next != null && _adjacent(chunks, newest, next.said.first) ? next.said.first + 1 : newest;
-      out.add(RailTopic(newest: upTo, oldest: oldest, label: groups[r.group], group: r.group));
+      out.add(RailTopic(newest: upTo, oldest: oldest, label: r.label, group: r.group));
     }
     return out;
   }
@@ -499,16 +518,10 @@ class ChatTopics extends ChangeNotifier {
         final n = entry.value;
         final c = n.waiting.removeAt(0);
         if (!_due(n, c)) continue;
-        // The chat's topics before this piece, each once, the latest few.
-        final earlier = <String>[];
-        for (final x in n.chunks) {
-          if (identical(x, c) || x.key == c.key) break;
-          final name = labelOf(entry.key, x);
-          if (name != null && !earlier.any((e) => sameTopic(e, name))) earlier.add(name);
-        }
-        final said = tidy(await LocalAi.instance.topic(c.lines, earlier: earlier.length > 6 ? earlier.sublist(earlier.length - 6) : earlier));
-        // Named as an earlier topic was, where it is one.
-        final name = said == null ? null : (earlier.where((e) => sameTopic(e, said)).firstOrNull ?? said);
+        // Summed up in a line as TL;DR sums up a conversation (LocalAi.summarize; Matt, 2026-12-14: "the chat map
+        // summaries are very cursed and not accurate ... instead make small summaries of the blocks like we do on the
+        // tl;dr page"): a model asked for a name in one to three words guessed ("DM test", "Sun position").
+        final name = brief(await LocalAi.instance.summarize(c.lines));
         if (c.open) {
           n.open[c.key] = (label: name, size: c.size);
         } else {

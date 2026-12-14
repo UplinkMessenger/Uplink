@@ -144,7 +144,7 @@ class ChatRail extends StatefulWidget {
   final Widget child;
 
   /// The room beside the map for its topics' names, and a name's height.
-  static const double namesWidth = 150, nameTall = 20;
+  static const double namesWidth = 230, nameTall = 34;
 
   /// Fewer messages than this have no map: there is nothing to find one's way in.
   static const fewest = 12;
@@ -567,7 +567,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                     Semantics(
                       key: ValueKey('topic-${topic.oldest}'),
                       button: true,
-                      label: 'Go to where the chat is about ${topic.label}',
+                      label: 'Go to: ${topic.label}',
                       excludeSemantics: true,
                       child: MouseRegion(
                         cursor: SystemMouseCursors.click,
@@ -575,11 +575,11 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                           onTap: () => _goTo(topic.oldest.toDouble()),
                           child: Container(
                             height: ChatRail.nameTall,
-                            padding: const EdgeInsets.symmetric(horizontal: 7),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
                               color: t.color('app-paper-2'),
-                              borderRadius: BorderRadius.circular(ChatRail.nameTall / 2),
+                              borderRadius: BorderRadius.circular(9),
                               border: Border.all(color: hues[topic.group % hues.length].withValues(alpha: 0.75)),
                               boxShadow: t.shadow('glacier-shadow-2'),
                             ),
@@ -587,7 +587,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                               Container(width: 6, height: 6, decoration: BoxDecoration(color: hues[topic.group % hues.length], shape: BoxShape.circle)),
                               const SizedBox(width: 5),
                               Flexible(
-                                child: Text(topic.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, weight: 'medium', color: t.color('app-ink'), height: 1.1)),
+                                child: Text(topic.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, weight: 'medium', color: t.color('app-ink'), height: 1.15)),
                               ),
                             ]),
                           ),

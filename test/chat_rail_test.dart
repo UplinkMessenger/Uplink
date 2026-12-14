@@ -733,11 +733,12 @@ void main() {
       setUp(() {
         asked = [];
         ChatTopics.instance.debugReset();
+        LocalAi.instance.debugReset();
         ChatTopics.debugOn = () => true;
         LocalAi.debugCalls = (method, args) async {
-          if (method != 'topic') return null;
+          if (method != 'summarize') return null;
           asked.add(args['text'] as String);
-          return nameTopic(args['text'] as String, (args['earlier'] as List).cast<String>());
+          return nameTopic(args['text'] as String, const []);
         };
       });
       tearDown(() {
