@@ -24,21 +24,23 @@ The Uplink SDK is one public repository holding a written protocol, four librari
                  |  names, signatures, sign-in, a space's    |
                  |  room/token/key, sealed and signed        |
                  |  packets, rosters, feeds, cards, the      |
-                 |  automod, and what must be refused        |
+                 |  automod, threads, reactions, pins,       |
+                 |  groups, member lists, push hints, and    |
+                 |  what must be refused                     |
                  +-------------------------------------------+
    from a shell     command line (built on the Rust core)
 ```
 
 | Layer | What it is | Built on |
 |---|---|---|
-| Rust core | The reference implementation of the protocol: identity, the relay's hub, spaces, the chat, rosters, cards, the automod | The RustCrypto crates for P-256, SHA-256, HMAC and AES-GCM; Tokio for networking |
+| Rust core | The reference implementation of the protocol: identity, the relay's hub, spaces, the chat, rosters, cards, the automod, member lists, groups and push hints | The RustCrypto crates for P-256, SHA-256, HMAC and AES-GCM; Tokio for networking |
 | TypeScript library | The same protocol for browsers, Node 22 and later, Deno and Bun | The audited `@noble` cryptography libraries |
 | Go library | The same, for Go services | Go's standard library cryptography |
 | Dart library | The same, for Dart and Flutter (the web too) | The cryptography library the app itself uses |
 | Command line | Make a space, write in it, moderate it and keep it, with no code of your own | The Rust core |
 | Web component and dashboard | A space's chat on any web page, and a static page for its owner to host. The dashboard Uplink itself offers is now Uplink Admin, an app of its own | The TypeScript library |
 | Protocol | `PROTOCOL.md`: the rules a space's chat is read by, in words, the same for every library | Held by the vectors |
-| Test vectors | Fixed inputs, the exact bytes every library must produce from them, and what every library must refuse | The core's are written by the Rust core |
+| Test vectors | Fixed inputs, the exact bytes every library must produce from them, and what every library must refuse | The core's and the pushes' are written by the Rust core; the rest by scripts beside the TypeScript library |
 
 > **Why it's built this way.** Each language has a native library rather than a thin wrapper around the Rust core. A Go service gets a Go library with Go's own idioms and no foreign code to ship; a web page gets plain JavaScript with no WebAssembly. The price is four implementations of the same protocol, which is why the vectors exist: they turn "four libraries that agree" from a hope into a test.
 
@@ -46,7 +48,7 @@ The Uplink SDK is one public repository holding a written protocol, four librari
 
 ### What it covers today
 
-The SDK does spaces: making them, joining them from a link, their chat (messages, replies, threads, edits, deletions, typing, presence), their signed roles and moderation, the automod, and cards in messages. It does not yet do calls, files, direct messages or a whole circle at once; the last chapter of this part lists what is planned.[^2]
+The SDK does spaces: making them, joining them from a link or, for a members-only space, from an invite to your key, and their chat (messages, replies, comments three levels deep, reactions, pinned messages, comments turned off, edits, deletions, typing, presence). It does their signed roles and moderation, the automod, cards in messages, members-only spaces whose keys turn when someone is removed, groups made of channels with a public profile, and the device's side of push notifications. It does not yet do calls, files, direct messages or a whole circle at once, and the relay's side of pushes and of members-only spaces is specified but not built; the last chapter of this part lists what is planned.[^2]
 
 ## Keys: identity for an app or a bot
 
@@ -59,10 +61,10 @@ A key is an ECDSA key pair on the NIST P-256 curve, the same as the app's. Three
 | What | Size | Where it shows |
 |---|---|---|
 | The secret (the scalar) | 32 bytes, written as 64 hex digits | Nowhere. It is all there is to the key: save it and the same identity loads anywhere |
-| The public key | 33 bytes compressed, 66 hex digits | In a space's link, naming the space's owner |
+| The public key | 33 bytes compressed, 66 hex digits | In a space's link, naming the space's owner, and in a member list, naming each member |
 | The id | The first 16 bytes of the SHA-256 of the public key, 32 hex digits | Everywhere others see you: who wrote a message, who is here, who holds which role, who is banned |
 
-Signatures are ECDSA over SHA-256, written as 64 raw bytes (r then s), and deterministic as RFC 6979 makes them, which is what lets the test vectors pin exact signature bytes.[^3] A key signs more than its way in to a relay: a library signs every message, edit, deletion and kick with it, and every roster and automod rule. Keys are read strictly, and the same way in every library: a secret is exactly 64 hex digits and a number on the curve, and a public key is 33 bytes starting `02` or `03`.
+Signatures are ECDSA over SHA-256, written as 64 raw bytes (r then s), and deterministic as RFC 6979 makes them, which is what lets the test vectors pin exact signature bytes.[^3] A key signs more than its way in to a relay: a library signs every message, edit, deletion, kick, reaction, pin list and comment switch with it, and every roster, automod rule, member list, channel list, group profile and push hint. Keys are read strictly, and the same way in every library: a secret is exactly 64 hex digits and a number on the curve, and a public key is 33 bytes starting `02` or `03`.
 
 > **Key idea.** The id is a hash of the public key, so anyone can check that a public key belongs to an id without asking anyone. This is what lets every reader verify a roster on its own: the space's link carries the owner's public key, and a roster's signer carries theirs.
 
@@ -111,7 +113,7 @@ The device name is a label of the program's choosing, up to 64 characters (`lobb
 
 ### What travels over it
 
-Everything after sign-in is either a small JSON control frame (join a room, leave it, watch who comes and goes, look up a username) or a binary frame whose first byte says what it is.
+Everything after sign-in is either a small JSON control frame (join a room, leave it, watch who comes and goes, look up a username, and, where the relay takes them, hand it a member list or register for pushes) or a binary frame whose first byte says what it is.
 
 | Frame | Carries |
 |---|---|

@@ -633,8 +633,8 @@ List<SettingsSection> _sectionsEach() => [
 /// whatever relay the app used (GMFB-25).
 String sealedWords(String hubUrl) {
   final u = Uri.tryParse(hubUrl);
-  final host = hubUrl == Net.defaultHub || u == null || u.host.isEmpty ? 'satellite.im' : u.host;
-  final through = hubUrl == Net.defaultHub ? 'satellite.im\'s relay' : 'the relay you chose ($host)';
+  final host = hubUrl == Net.defaultHub || u == null || u.host.isEmpty ? 'uplinkmessenger.com' : u.host;
+  final through = hubUrl == Net.defaultHub ? 'Uplink\'s relay' : 'the relay you chose ($host)';
   // The App Store build has no texts (lib/store_build.dart).
   if (StoreBuild.on) return 'Friends, circles and spaces go through $through, sealed so it can\'t read them.';
   return 'Your texts stay on this phone. Friends, circles and spaces go through $through, sealed so it can\'t read them.';
@@ -643,7 +643,7 @@ String sealedWords(String hubUrl) {
 /// The version this build is, where Android has not said (the screens drawn in tests). What's New is shown once this
 /// differs from the last version seen (lib/ui/whats_new.dart), so it goes with pubspec.yaml's version: a release
 /// refuses one where they differ (tool/lib/notes.mjs; 0.12.55 and 0.12.56 went out still saying 0.12.54).
-const appVersion = '0.13.70';
+const appVersion = '0.13.71';
 
 // --- Language ---------------------------------------------------------------------------------------------------------
 
@@ -1659,7 +1659,7 @@ List<Widget> _keyboard(BuildContext context, SettingsModel m) {
 
 // --- Updates ----------------------------------------------------------------------------------------------------------
 
-String _host(UpdateState u) => u.source.isEmpty ? 'satellite.im' : u.source.replaceFirst('https://', '');
+String _host(UpdateState u) => u.source.isEmpty ? 'uplinkmessenger.com' : u.source.replaceFirst('https://', '');
 
 /// Whether the look for an update failed because the site is not there to ask: no certificate, no such name, nothing
 /// answering, or no release published (Updater.kt says `notServing`; the words are what a copy before 0.4.0's
@@ -1879,12 +1879,12 @@ List<Widget> _about(BuildContext context, SettingsModel m) {
         // No walkthrough to watch again: there is none since 2026-12-12 (Matt: "ship it with no walkthrough we don't
         // need a walkthrough at all"). Texts are turned on in Settings › Texts.
         // satellite.im/docs, in the browser.
-        SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at satellite.im/docs.'), onPress: openDocs),
+        SettingRow(icon: _icon(Lucide.bookOpen), label: 'Help and docs', hint: const Tr('How everything works, step by step, at uplinkmessenger.com/docs.'), onPress: openDocs),
         // The privacy policy and the terms, which App Review asks an app with accounts and people's own words to show
         // (5.1.1, 1.2): in the App Store build, where About is the iPhone's too.
         if (StoreBuild.on) ...[
-          SettingRow(icon: _icon(Lucide.shieldCheck), label: 'Privacy policy', hint: const Tr('What is sealed, what the server sees, and how to report and block, at satellite.im/docs/privacy.'), onPress: () => openDocs('privacy')),
-          SettingRow(icon: _icon(Lucide.fileText), label: 'Terms of use', hint: const Tr('What you agree to by using Uplink, at satellite.im/docs/terms.'), onPress: () => openDocs('terms')),
+          SettingRow(icon: _icon(Lucide.shieldCheck), label: 'Privacy policy', hint: const Tr('What is sealed, what the server sees, and how to report and block, at uplinkmessenger.com/docs/privacy.'), onPress: () => openDocs('privacy')),
+          SettingRow(icon: _icon(Lucide.fileText), label: 'Terms of use', hint: const Tr('What you agree to by using Uplink, at uplinkmessenger.com/docs/terms.'), onPress: () => openDocs('terms')),
         ],
         if (!StoreBuild.on)
         SettingRow(

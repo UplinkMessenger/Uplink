@@ -14,6 +14,18 @@
   <tr><td><code>open</code></td><td>A floor people walk around on, hearing who is near.</td><td>The chat.</td></tr>
 </table>
 
+<h2 id="members-only">A members-only space has no link</h2>
+<sdk-code file="spaces" region="members-only"/>
+<p>A members-only space is read only by the people on its signed member list, and its owner lets each one in by their public key (<a href="/docs/sdk/members-only/">Members-only spaces</a>). So it has no link to share. Asking for one is told so differently in each language:</p>
+<table>
+  <tr><th>Language</th><th>Its link</th></tr>
+  <tr><td>TypeScript</td><td>Throws an <code>Error</code>: "a members-only space has no link".</td></tr>
+  <tr><td>Dart</td><td>Throws a <code>StateError</code> with the same words.</td></tr>
+  <tr><td>Rust</td><td>An empty string.</td></tr>
+  <tr><td>Go</td><td>An empty string.</td></tr>
+</table>
+<p>Check <code>membersOnly</code> (<code>members_only</code> in Rust, <code>MembersOnly</code> in Go) before asking for a link where a space may be either.</p>
+
 <h2 id="from-link">Open a space from its link</h2>
 <sdk-code file="spaces" region="from-link"/>
 <p>Any space's link works, whether it was made with the SDK or shared from the app.</p>

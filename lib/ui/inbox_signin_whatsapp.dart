@@ -142,7 +142,7 @@ class _WhatsAppLinkScreenState extends State<WhatsAppLinkScreen> {
                     padding: EdgeInsets.all(t.space(3)),
                     child: Center(
                       child: n.qr == null
-                          ? Boned(label: 'Asking WhatsApp for a code…', child: Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: const QrView(data: 'https://satellite.im', size: 220)))
+                          ? Boned(label: 'Asking WhatsApp for a code…', child: Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: const QrView(data: 'https://uplinkmessenger.com', size: 220)))
                           : Container(color: const Color(0xFFFFFFFF), padding: EdgeInsets.all(t.space(2)), child: QrView(data: n.qr!, size: 220)),
                     ),
                   ),

@@ -1,6 +1,6 @@
 # 18. Spaces, rosters and the chat
 
-A space is where everything in the SDK happens. This chapter covers what a space is made of, how its link carries everything needed to join it, how its chat works when there is no server keeping the conversation, how each message proves who wrote it, how a signed roster decides who may do what, including the `comment` permission that turns a space into a leader's feed, and how the automod reads what is said. The rules are written down in the repository's `PROTOCOL.md`, and every library is held to them.
+A space is where everything in the SDK happens. This chapter covers what a space is made of, how its link carries everything needed to join it, how its chat works when there is no server keeping the conversation, how each message proves who wrote it, how a signed roster decides who may do what, including the `comment` permission that turns a space into a feed of posts with talk under each, and how the automod reads what is said. Chapters 20 and 21 build on all of it. The rules are written down in the repository's `PROTOCOL.md`, and every library is held to them.
 
 ## The shape of a space
 
@@ -55,9 +55,9 @@ https://satellite.im/join/#<seed>.<name>.<owner>.<kind>@<relay>
 
 Everything sits after the `#`, which a browser never sends to a server. Opening the link on the website tells the website nothing about the space; the page reads the fragment locally and joins in the browser.[^2]
 
-> **Careful.** A link is a key. Anyone who has it can read everything said in the space, and a ban does not change that: it keeps a person's words out, but they still hold the seed. To start again without someone reading, make a new space and share the new link. For anything private, use a space whose link you do not publish.
+> **Careful.** A link is a key. Anyone who has it can read everything said in the space, and a ban does not change that: it keeps a person's words out, but they still hold the seed. To start again without someone reading, make a new space and share the new link. For anything private, use a members-only space (Chapter 20), which has no link and turns its key when someone is removed.
 
-> **Note.** Every message in a space is sealed with the one key derived from the seed. There is no per-message ratchet in a space, so a seed that leaks opens what the relay still keeps, past as well as future. Part Two compares this with the forward secrecy of direct messages.
+> **Note.** Every message in a space is sealed with the one key derived from the seed. There is no per-message ratchet in a space, so a seed that leaks opens what the relay still keeps, past as well as future. Part Two compares this with the forward secrecy of direct messages, and Chapter 20 describes the members-only space, whose keys change by epoch.
 
 ## The chat without a server
 
@@ -70,7 +70,7 @@ Every packet in a space's room is a small JSON document sealed with AES-256-GCM:
 | Kind | Kept by the relay? | Signed? | What it says |
 |---|---|---|---|
 | Hello | No | No | "I'm here, and this is my name"; may ask the others to say hello back |
-| Message | Yes | By its writer | A new message: its id (16 hex digits), words, time, the writer's chosen name, and optionally a reply, a thread and cards |
+| Message | Yes | By its writer | A new message: its id (16 hex digits), words, time, the writer's chosen name, and optionally a reply, a thread (and the comment it answers), cards, and comments off |
 | Edit | Yes | By its writer | New words for one of the writer's own messages |
 | Delete | Yes | By whoever deletes | Take a message away |
 | Typing | No | No | Started or stopped typing |
@@ -80,6 +80,8 @@ Every packet in a space's room is a small JSON document sealed with AES-256-GCM:
 | Automod approval | Yes | By a moderator | "Let this held message through" |
 | Sync request | No | No | "I have messages up to this time, and the roster of this epoch and version; what did I miss?" |
 | History | No | Each entry by its writer | An answer to a sync request, to one asker |
+
+Chapter 21 adds reactions, pin lists, comment switches, and a group's channels and profile, each signed and kept. In a members-only space, Chapter 20 adds the member list, its pages, and the boxes that carry its keys.
 
 ### Who said it
 
@@ -94,11 +96,11 @@ A reader takes a signed packet only where the signature checks out over the exac
 
 A message carries a `signed` flag for a program to look at: true where its writer's signature was checked, false where its writer is the id the relay says sent it.
 
-> **Not yet.** The libraries don't check the app's own signature. Since 0.13.64 the app signs what is written in it, in a form of its own (Chapter 23), and the libraries read such a message as unsigned: it shows, and who wrote it is the relay's word, which the relay checked when that id signed in. Two things from the app do carry the libraries' form as well: every deletion, and, in a circle's space opened to websites (since 0.13.65), every message and edit written there. Apps from before 0.13.64 send deletions unsigned. An unsigned deletion of a signed message counts only where the relay says it came from the owner, or from someone above the writer who may manage messages, and never against a message signed by the owner, an admin or a moderator. While older apps are about, a dishonest relay could use that to hide visitors' messages from those reading through it. It cannot change what anyone signed.
+> **Not yet.** The libraries don't check the app's own signature. Since 0.13.64 the app signs what is written in it, in a form of its own (Chapter 7), and the libraries read such a message as unsigned: it shows, and who wrote it is the relay's word, which the relay checked when that id signed in. Two things from the app do carry the libraries' form as well: every deletion, and, in a circle's space opened to websites (since 0.13.65), every message and edit written there. Apps from before 0.13.64 send deletions unsigned. An unsigned deletion of a signed message counts only where the relay says it came from the owner, or from someone above the writer who may manage messages, and never against a message signed by the owner, an admin or a moderator. While older apps are about, a dishonest relay could use that to hide visitors' messages from those reading through it. It cannot change what anyone signed.
 
 ### Read the same way everywhere
 
-Two devices that read the same bytes must reach the same answer, so the protocol is strict where languages differ. A number counts only as a plain whole number in its range. Trimming and the list of invisible characters are spelled out, not left to each language's version of Unicode. A message nests at most 48 objects and lists deep. Words are cut at 4,000 characters and names at 64. A message dated more than 5 minutes ahead of the reader's clock is dropped, and so is one whose thread hangs from a comment instead of a post.
+Two devices that read the same bytes must reach the same answer, so the protocol is strict where languages differ. A number counts only as a plain whole number in its range. Trimming and the list of invisible characters are spelled out, not left to each language's version of Unicode. A message nests at most 48 objects and lists deep. Words are cut at 4,000 characters and names at 64. A message dated more than 5 minutes ahead of the reader's clock is dropped, and so is a reply that would sit more than three levels under its post (Chapter 21).
 
 ### Joining and catching up
 
@@ -118,9 +120,9 @@ Two devices that read the same bytes must reach the same answer, so the protocol
 1. The newcomer listens first, then joins the room with its token. The relay answers with who is there and replays the newest of the room's kept packets, 300 of them.[^4]
 2. It says hello and asks the others to say hello back, each to it alone, so it learns who is present.
 3. It sends a sync request naming the newest message it holds and its roster's epoch and version.
-4. Of those present, only the device with the lowest id answers, so one copy of the history comes back instead of one from everyone. The answer lists up to 1,000 missed messages, cut into lots that each fit one packet, sent to the asker alone, with the moderators' approvals of any the automod held. Whoever holds a newer signed roster or newer automod rules sends those too. One asker's catching up is answered at most 3 times in 30 seconds.
+4. Of those present, only the device with the lowest id answers, so one copy of the history comes back instead of one from everyone. The answer lists up to 1,000 missed messages, cut into lots that each fit one packet, sent to the asker alone, with the moderators' approvals of any the automod held, then the reactions, pins and other marks on what it sent. Whoever holds a newer signed roster or newer automod rules sends those too. One asker's catching up is answered at most 3 times in 30 seconds.
 
-Each library keeps up to 5,000 messages in memory and hands them to a program in time order. It holds at most 1,000 people as present, and at most 1,000 comments waiting for a post that has not come yet.
+Each library keeps up to 5,000 messages in memory and hands them to a program in time order. It holds at most 1,000 people as present, and at most 1,000 comments and replies waiting for a parent that has not come yet. In a members-only space, a history answer starts where the asker's history policy lets it (Chapter 20).
 
 > **Why it's built this way.** With no server holding the conversation, history has to come from somewhere. The relay's kept packets cover a quiet space; members answering each other cover a busy one. Picking the lowest id as the single answerer is a rule every device can apply on its own, with no coordination.
 
@@ -199,26 +201,41 @@ Every moderating action works only on someone ranked below the actor.
 
 > **Tip.** Change the roster from the newest one you have heard. A change made from an older roster carries a version everyone else is already past, and they will ignore it.
 
+### What else the roster decides
+
+The features of Chapters 20 and 21 added no field to the roster. Each reads what was already there:
+
+| In the roster | Also decides |
+|---|---|
+| `comment` | Commenting and replying at every depth, and reacting |
+| Send messages | Posting, which covers commenting |
+| Manage messages | Pinning, and turning comments off or on for the posts of those ranked below |
+| A role ranked above the newcomer role, with send messages | Being a **host**: posting in a group's channels for posts, and having a post shown as a notification on members' phones |
+| The owner | Signing a group's channels and profile, and naming who may sign a member list |
+
+A group's channels share the group's one roster, so a role given in any channel is given in all of them.
+
 ### Keeping the roster findable
 
 A newcomer learns the roster from the relay's kept packets or from someone present. In a busy space the roster can fall out of the 300 packets a newcomer is handed, and a newcomer alone in the room would not know who the moderators are. A **keeper** fixes this: a program that stays in the space, answers history requests, and says the same signed roster again now and then. Re-sending it changes nothing, since it is the same signed document. The command line's keeper does this after every 150 messages, edits or deletions, or every six hours, whichever comes first. Libraries can also open a space with a roster saved from before, which is believed if its signatures check out.[^6]
 
-## The `comment` permission and the leader's feed
+## The `comment` permission and feeds
 
-A **feed** is a space where a few people post and everyone else talks underneath each post, in its thread. It is built entirely from the roster; the relay knows nothing of it.
+A **feed** is a space where a few people post and everyone else talks underneath each post, in its thread: a creator's updates, a newsroom's stories, a teacher's notices, a team lead's announcements, an analyst's calls. It is built entirely from the roster; the relay knows nothing of it.
 
-The `comment` permission means: write in a thread, under a post, and nowhere else. "Send messages" covers it, so anyone who may send messages may also comment. To make a feed:
+The `comment` permission means: write in a thread, under a post, at any of its three levels, and nowhere else. "Send messages" covers it, so anyone who may send messages may also comment. To make a feed:
 
 1. Add a role whose permissions include `comment` but not "send messages" (Uplink Admin calls it Commenter, rank 5, with invite and comment).
 2. Make it the newcomer role.
-3. Give the leaders Member or higher.
+3. Give those who post Member or higher.
 
 ```
-                 post (by a leader: needs "send messages")
+                 post (by a host: needs "send messages")
                   |
                   +-- comment  (anyone with "comment")
+                  |    +-- reply
+                  |         +-- reply to the reply
                   +-- comment
-                  +-- reply in the comments
                  post
                   +-- ...
 ```
@@ -226,13 +243,13 @@ The `comment` permission means: write in a thread, under a post, and nowhere els
 Every reader holds writers to it: a top-level message from someone who may only comment is dropped, and a library refuses to send one with "this space's roles let you comment, not post".
 
 ```
-// a commenter role for newcomers, leaders as members
+// a commenter role for newcomers, hosts as members
 chat.updateRoster((r) => {
   r.roles.push(new Role({ id: 'commenter', name: 'Commenter',
                           rank: 5, perms: ['invite', 'comment'] }));
   r.newcomer = 'commenter';
 });
-chat.setRole(leaderId, 'member');
+chat.setRole(hostId, 'member');
 await chat.send('In with you.', { thread: post.id });   // a comment
 ```
 
@@ -242,7 +259,7 @@ The Uplink app knows `comment` too. A commenter's box in the chat says they can 
 
 > **Tip.** For a feed that people will also read in the Uplink app, choose "Comments only" under Who may post in Uplink Admin, instead of running the code above on a new space. The app reads the roster Uplink Admin writes (form 1), and so does every library.
 
-A common pattern is two spaces: a feed where leaders post, and a second space where newcomers write as members, as the room anyone can talk in.
+A common pattern is a feed beside a room anyone can talk in. That used to take two spaces, each with a roster; a group now does it with one roster and two channels, one for posts and one for chat (Chapter 21).
 
 ## The automod
 
@@ -281,7 +298,7 @@ In the Uplink app a circle sets the rules once for all its spaces. The app can a
 - A library signs every message, edit, deletion and kick, and checks every one it hears, live or in a history. It reads the app's messages as unsigned, except in a circle's space opened to websites, so for those who wrote them is the relay's word.
 - The roster is a signed document every device checks against the owner key in the link; the relay enforces nothing. In the form the libraries write, it names its space and the owner's newest always wins.
 - The app reads rosters in form 1 only: for a space shared with app users, set the roles up in Uplink Admin first.
-- The `comment` permission makes a leader's feed, in the libraries, the web component and the app.
+- The `comment` permission makes a feed, in the libraries, the web component and the app. The same roster decides pins, comments off, who hosts a group's channels, and whose posts wake phones.
 - The automod runs on each reader's device from one shared lexicon: shown, held or blocked, with rules and approvals that are signed.
 
 [^1]: Each value is HMAC-SHA256 under the seed of the words "ghost-net" and the label, followed by a byte 1; rooms take the first 16 bytes of the result. The labels are the app's own, which is why a space made with the SDK opens in the app.

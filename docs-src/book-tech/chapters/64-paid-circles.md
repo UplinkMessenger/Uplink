@@ -1,4 +1,4 @@
-# 24. Paid circles
+# 26. Paid circles
 
 A circle is Uplink's home for a group: chat spaces, files, voice rooms, sealed end to end under a key the members share (Part Two covers circle keys). A **paid circle** charges for reading it. The first use in mind was a trader who shares trades with people who pay to see them, but nothing about it is specific to trading.
 

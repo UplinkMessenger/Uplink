@@ -4,13 +4,14 @@ import 'dart:io';
 import '../platform_info.dart';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../files/media_inside.dart';
 import 'desk_player.dart';
 import 'desk_voice.dart' show m4aMillis, isOgg, oggMillis;
 import 'linux_voice.dart';
+import 'system_vault.dart';
 import 'link/link.dart';
 import '../sms.dart' show Sms;
 
@@ -25,6 +26,9 @@ String get desktopName => Sms.browser ? 'a browser' : PlatformInfo.isWindows ? '
 /// DeskChannels.swift): opening a link, the computer's name, the Keychain, and recording and playing voice
 /// messages. Each answers quietly (null, false, nothing) where the system has no such thing.
 class MacPlatform {
+  /// Where the Keychain's calls go to the computer's own vault instead: Windows and Linux.
+  static bool get _vaulted => !kIsWeb && (PlatformInfo.isWindows || PlatformInfo.isLinux);
+
   /// Opens a web address in this device's own browser, and says whether it could (Matt, 2026-11-20: "when clicking sign
   /// up with discord it says "no browser could be opened""): `open` on a Mac, `explorer` on Windows, the iPhone's own
   /// browser through iOS (DeskChannels.swift). Only http and https addresses with a host, handed over alone.
@@ -113,6 +117,8 @@ class MacPlatform {
 
   /// The Keychain: what is kept under [account], or null; and [value] kept there, true where the Keychain took it.
   static Future<String?> keyRead(String account) async {
+    // Windows and Linux: the computer's own vault (system_vault.dart), where the Keychain's calls have nothing to answer.
+    if (_vaulted) return SystemVault.read(account);
     try {
       return await _system.invokeMethod<String>('keyRead', {'account': account});
     } catch (_) {
@@ -121,6 +127,7 @@ class MacPlatform {
   }
 
   static Future<bool> keyWrite(String account, String value) async {
+    if (_vaulted) return SystemVault.write(account, value);
     try {
       return await _system.invokeMethod<bool>('keyWrite', {'account': account, 'value': value}) ?? false;
     } catch (_) {
@@ -328,6 +335,10 @@ class MacPlatform {
   }
 
   static Future<void> keyDelete(String account) async {
+    if (_vaulted) {
+      await SystemVault.delete(account);
+      return;
+    }
     try {
       await _system.invokeMethod<bool>('keyDelete', {'account': account});
     } catch (_) {}

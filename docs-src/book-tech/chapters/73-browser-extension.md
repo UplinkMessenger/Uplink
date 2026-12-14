@@ -1,6 +1,6 @@
-# 27. The browser extension and what it implies for trust
+# 29. The browser extension and what it implies for trust
 
-Five of the networks in Chapter 72 (Messenger, Instagram, Discord, X and Slack) have no way in for other apps, so Uplink signs in to them with a browser's own session. Doing that by hand means opening the site in a private window, copying a request out of the browser's developer tools, and pasting it into Uplink, on every device. The Uplink keys extension does it once, in the browser, for every device on the account. Google Messages' Google-account setup uses it too.
+Five of the networks in Chapter 28 (Messenger, Instagram, Discord, X and Slack) have no way in for other apps, so Uplink signs in to them with a browser's own session. Doing that by hand means opening the site in a private window, copying a request out of the browser's developer tools, and pasting it into Uplink, on every device. The Uplink keys extension does it once, in the browser, for every device on the account. Google Messages' Google-account setup uses it too.
 
 The extension is small, but it holds more than its size suggests, and the second half of this chapter is about what trusting it means.
 
@@ -24,7 +24,7 @@ The extension is small, but it holds more than its size suggests, and the second
         Uplink relay hub: keeps the sealed slot, can't open it -+
 ```
 
-The extension signs in to the person's Uplink account, watches for sign-ins to the listed networks in the same browser, seals them, and keeps them in one slot on the relay. Every device of the account reads that slot back when it connects and, for each network it isn't signed in to yet, switches that network's plugin on and signs in with the cookies: exactly what a pasted sign-in does. The same slot carries sign-ins made in the app on one device, for the others, and the plugins sync of Chapter 71.
+The extension signs in to the person's Uplink account, watches for sign-ins to the listed networks in the same browser, seals them, and keeps them in one slot on the relay. Every device of the account reads that slot back when it connects and, for each network it isn't signed in to yet, switches that network's plugin on and signs in with the cookies: exactly what a pasted sign-in does. The same slot carries sign-ins made in the app on one device, for the others, and the plugins sync of Chapter 27.
 
 ## How it works
 

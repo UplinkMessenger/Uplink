@@ -42,7 +42,7 @@ String referralErrorWords(String? code) => switch (code) {
 };
 
 /// What a friend's code is shared with.
-String referralShareWords(String code) => 'Join me on Uplink, the private messenger: https://satellite.im. When you sign up, enter my invite code: {code}'.tf({'code': code});
+String referralShareWords(String code) => 'Join me on Uplink, the private messenger: https://uplinkmessenger.com. When you sign up, enter my invite code: {code}'.tf({'code': code});
 
 class ReferralPage extends StatefulWidget {
   const ReferralPage({super.key});

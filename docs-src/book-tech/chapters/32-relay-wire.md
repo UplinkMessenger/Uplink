@@ -74,7 +74,7 @@ The app holds a packet to at most **60 KiB**; the relay accepts up to 64 KiB wit
 |---|---|
 | `watch`: tell me when these names come and go | `here`, `came`, `went`: who of those watched is connected, then each change |
 | `away`, `mode`: put away or in use; Busy or Invisible | `away`, `busy`: the same about a watched person |
-| `push`: how to wake this device (an iPhone's token) | `ack`, `nak`: the answer to a packet (chapter 31) |
+| `push`: how to wake this device (an iPhone's token) | `ack`, `nak`: the answer to a packet (chapter 9) |
 | `join`, `leave`, `look`, `unlook`: rooms | room words: members on joining, comings and goings, put out |
 | `ping` | `pong` |
 | `dir`, `home`: usernames, where accounts live | `moved`: someone you wrote to started over with new keys |
@@ -111,7 +111,7 @@ When the connection is lost, packets awaiting an answer fail at once (so the swi
 | 4th | 24 seconds |
 | after | every 30 seconds |
 
-Coming back to the screen skips the wait, and changing the way out (chapter 34) redials at once. A relay that refuses the pass phrase is not dialled again until one is given, or after "too many wrong guesses", once the time it names has passed (a minute to an hour).
+Coming back to the screen skips the wait, and changing the way out (chapter 12) redials at once. A relay that refuses the pass phrase is not dialled again until one is given, or after "too many wrong guesses", once the time it names has passed (a minute to an hour).
 
 ## Delivery when someone is away
 
@@ -127,7 +127,7 @@ A closed app has no connection, so it cannot be handed anything. Each platform g
 |---|---|
 | Android | A scheduled check, about every 15 minutes |
 | Android, "Ring when the app is closed" | The app is kept running, so it stays connected |
-| Android, friend by phone number | A data text can wake it (chapter 34) |
+| Android, friend by phone number | A data text can wake it (chapter 12) |
 | iPhone | Apple's push service, through the relay |
 | Mac, Windows, Linux | Nothing: a computer hears only while Uplink is open, and catches up when it next opens (the Mac app quits with its window) |
 
@@ -183,7 +183,7 @@ Both mechanisms assumed one relay. But each device now picks its nearest relay, 
 - **A frame in the room** is a marker byte, the sending device's name with its length, and an ordinary packet.
 - **Answers go back the way the question came**, and each device says it is here as it joins, so the others know to ask it what it holds.
 
-Friends on other relays need one more thing. A relay takes a packet passed to it from another relay only if the sender's home record names that relay (chapter 43). So each device signs a record that names its own relay first and the relays of the account's other devices after it, three in all, and a phone and a computer on two relays can both write to the same friend.
+Friends on other relays need one more thing. A relay takes a packet passed to it from another relay only if the sender's home record names that relay (chapter 15). So each device signs a record that names its own relay first and the relays of the account's other devices after it, three in all, and a phone and a computer on two relays can both write to the same friend.
 
 > **Not yet.** One device's word that it has a copy lets the sender stop resending it, even if the room did not keep it, so a third device gets that message only by catching up. Devices split between Uplink's relays and a self-hosted relay keep their rooms in two places and still do not meet. Both of a person's devices need version 0.13.39 or later for the room to help.
 

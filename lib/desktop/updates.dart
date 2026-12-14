@@ -823,7 +823,7 @@ class LinuxUpdateHost implements UpdateHost {
         }
         return 'manual: It came from the .deb, which only an administrator can replace. To install it, run $command in a terminal, then open Uplink again.';
       case LinuxInstall.readOnly:
-        return 'manual: Its folder ($_folder) isn\'t yours to change. Download the new one from satellite.im and unpack it where you can write.';
+        return 'manual: Its folder ($_folder) isn\'t yours to change. Download the new one from uplinkmessenger.com and unpack it where you can write.';
       case LinuxInstall.folder:
         final stage = Directory('${File(_folder).parent.path}/.ghost-messaging-update');
         try {

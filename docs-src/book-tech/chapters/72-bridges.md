@@ -1,4 +1,4 @@
-# 26. Bridges to other chat networks
+# 28. Bridges to other chat networks
 
 Uplink can show a person's other chats in the same list as their texts and their Uplink conversations: Signal, WhatsApp, Telegram, Matrix, Messenger, Instagram, Discord, X, Slack, Google Messages, Microsoft Teams and Google Chat. None of them goes through Uplink's relays. Each is reached from the device itself, either by a client built into the app or by a small helper program that runs beside it. This chapter describes those helpers, where their sessions and keys live, what stays end-to-end encrypted and what never was, and how Slack workspaces and Discord servers become places on the rail.
 
@@ -112,7 +112,7 @@ A released app runs only a helper that came inside it or one that passed this ch
 
 A phone can't work this way. Android refuses to run a program from an app's own data folder, so the Android app carries its helpers inside. The App Store build has none of these networks.
 
-> **Why it's built this way.** The on-device model (Chapter 74) is fetched the same way, and for the same reason: a large file not everyone wants, from a place the app needn't trust, because the app already knows exactly what the file must be.
+> **Why it's built this way.** The on-device model (Chapter 30) is fetched the same way, and for the same reason: a large file not everyone wants, from a place the app needn't trust, because the app already knows exactly what the file must be.
 
 A helper that stops while its network is on is started again, after a wait that grows each time: a minute at most for the first ten times in a row, then ten minutes. After three stops in a row the app says so, beside the chats and in Settings.
 
@@ -143,7 +143,7 @@ The app itself keeps each network's chats and the newest 400 messages of each, s
 
 ### Signing in once, on every device
 
-The browser-session sign-ins (Messenger, Instagram, Discord, X, Slack, and Google's for Google Messages) can follow a person to their other devices. When a device signs in, or the browser extension captures a sign-in (Chapter 73), the cookies are sealed with a key that only the account's devices can derive from its recovery words, and kept in one slot on the relay. Every other device reads it back as it reaches the relay and, for each network it isn't already signed in to, switches that plugin on and signs in. A device that was off, or whose first try failed, tries again after 5 minutes, 30 minutes, 3 hours and 20 hours. A network switched off on purpose stays off, and one the person signed out of isn't signed in again behind their back.
+The browser-session sign-ins (Messenger, Instagram, Discord, X, Slack, and Google's for Google Messages) can follow a person to their other devices. When a device signs in, or the browser extension captures a sign-in (Chapter 29), the cookies are sealed with a key that only the account's devices can derive from its recovery words, and kept in one slot on the relay. Every other device reads it back as it reaches the relay and, for each network it isn't already signed in to, switches that plugin on and signs in. A device that was off, or whose first try failed, tries again after 5 minutes, 30 minutes, 3 hours and 20 hours. A network switched off on purpose stays off, and one the person signed out of isn't signed in again behind their back.
 
 The linked-device networks don't travel this way. Each device links for itself, since each is a separate device as far as Signal, WhatsApp or Matrix is concerned, with its own keys.
 
@@ -180,7 +180,7 @@ Bridging changes what "end-to-end" means. On these networks, the far end of the 
 
 X locks X Chat after a few wrong passcodes, so the helper never retries one by itself. Signal keeps no history for a new linked device, so only messages from linking onward arrive.
 
-> **Note.** Third-party plugins never see any of these chats (Chapter 71). A sorting plugin from the Marketplace reads strangers' texts only.
+> **Note.** Third-party plugins never see any of these chats (Chapter 27). A sorting plugin from the Marketplace reads strangers' texts only.
 
 ## The warnings are part of the design
 

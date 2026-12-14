@@ -4,6 +4,7 @@ import '../platform_info.dart';
 
 import 'link/link.dart';
 import 'platform.dart';
+import 'private_files.dart' show VaultFiles;
 
 /// Where the Mac keeps what it must between runs: the pairing (who the phone is, how the two connect, and the
 /// pairing's key) and the person's choices (the theme, the relay's address). What was read from the phone is kept
@@ -92,7 +93,7 @@ class DeskStore implements LinkStore {
       if (key == null) return null;
       // The key connections are made under now (D7), where the two have changed it: beside the pairing's.
       final link = (o['link'] as String?) ?? (keychain && o['linked'] == true ? await MacPlatform.keyRead(_linkAccount) : null);
-      return PairedPhone(
+      final phone = PairedPhone(
         id: o['id'] as String,
         name: (o['name'] as String?) ?? 'Your phone',
         key: base64.decode(key),
@@ -103,6 +104,9 @@ class DeskStore implements LinkStore {
         port: (o['port'] as num?)?.toInt(),
         link: link == null || link.isEmpty ? null : base64.decode(link),
       );
+      // Kept in the file before Windows and Linux had a vault of their own (system_vault.dart): moved in now.
+      if (keychain && (o['key'] != null || o['link'] != null) && VaultFiles.marking) await save(phone);
+      return phone;
     } catch (_) {
       return null;
     }

@@ -2,7 +2,7 @@
 // keeps the ready ones synced to the account so every device signs in. The popup drives sign-in and manual captures;
 // this also re-syncs on its own a few seconds after a service's cookies change, so a fresh sign-in in the browser
 // reaches the other devices without another click.
-import { BlobOlder, BlobUnreadable, GhostAccount, NeedsCode, type CaptureEntry } from './ghost/account.ts';
+import { BlobOlder, BlobUnreadable, GhostAccount, NeedsApproval, NeedsCode, NeedsLater, type CaptureEntry } from './ghost/account.ts';
 import { capture } from './ghost/cookies.ts';
 import { hex, randomIdentity, unhex } from './ghost/crypto.ts';
 import { dropAll, dropOld, dropTokens, fingerprint, forgetSynced, keepToken, rememberSynced, resume, stop, stopped, syncedPrints } from './ghost/held.ts';
@@ -17,10 +17,14 @@ type Reply = Record<string, unknown>;
 void dropOld().catch(() => undefined);
 
 /** The identity a password sign-in asks for a texted code under and then signs in with (the relay keeps a code for
- *  whoever asked: GhostAccount.textCode). Kept for the browser session, so a worker restart between the two keeps it. */
+ *  whoever asked: GhostAccount.textCode), and the one a device of the account approves (the relay's approval is for
+ *  the identity that asked). Kept for the browser session, so a worker restart between the two keeps it. */
 async function signInIdentity(): Promise<Uint8Array> {
   const held = (await chrome.storage.session.get('signin-identity'))['signin-identity'] as string | undefined;
   if (held) return unhex(held);
+  // One a sign-in is waiting out its days under (NeedsLater): kept past the browser's closing, until it signs in.
+  const waiting = (await chrome.storage.local.get('signin-identity-waiting'))['signin-identity-waiting'] as string | undefined;
+  if (waiting) return unhex(waiting);
   const fresh = randomIdentity();
   await chrome.storage.session.set({ 'signin-identity': hex(fresh) });
   return fresh;
@@ -247,15 +251,18 @@ chrome.runtime.onMessage.addListener((msg: { type: string; [k: string]: unknown 
           const acct = await GhostAccount.signInWithPassword(msg.username as string, msg.password as string, {
             number: msg.number as string | undefined,
             code: msg.code as string | undefined,
-            identity: msg.code ? await signInIdentity() : undefined,
+            identity: await signInIdentity(),
           });
           await chrome.storage.session.remove('signin-identity');
           await Keeper.save({ ...acct.session, stay: !!msg.stay }, msg.stay ? `${msg.pin}` : undefined);
+          await chrome.storage.local.remove('signin-identity-waiting');
           account = acct;
           loaded = true;
           return captureAndSync();
         } catch (e) {
-          return { error: (e as Error).message, needsCode: e instanceof NeedsCode };
+          // The wait is for the identity that asked: kept, so the same one asks again in three days.
+          if (e instanceof NeedsLater) await chrome.storage.local.set({ 'signin-identity-waiting': hex(await signInIdentity()) });
+          return { error: (e as Error).message, needsCode: e instanceof NeedsCode, approvalCode: e instanceof NeedsApproval ? e.code : undefined };
         }
       }
       case 'signOut':

@@ -15,7 +15,7 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
-import 'package:ghost_messaging/site.dart' show siteUrl;
+import 'package:ghost_messaging/site.dart' show siteUrl, webAppHost;
 import 'package:ghost_messaging/souls/souls_send.dart';
 import 'package:ghost_messaging/ui/report_sheet.dart' show reportsGoFromHere;
 import 'package:ghost_messaging/voice/voice.dart' show HubVoiceRoute;
@@ -65,8 +65,8 @@ void main() {
       if (reportsGoFromHere(browser: true, hub: Net.instance.hubUrl)) 'a report to the review': marketUrlFor(MarketApi.live().hubUrl, const ['abuse']),
       'usage events': Analytics.usageUrl!,
       // relay_rewards.dart rewardsBase: siteUrl's in a browser (kIsWeb, which a test can't set), held below.
-      'relay rewards': Uri.parse('$siteUrl/rewards'),
-      'relay rewards\' claims': Uri.parse('$siteUrl/rewards/claim'),
+      'relay rewards': Uri.parse('https://$webAppHost/rewards'),
+      'relay rewards\' claims': Uri.parse('https://$webAppHost/rewards/claim'),
       'souls sent to a friend': soulsUrlFor(souls, 'send'),
       'a souls receipt': soulsUrlFor(souls, 'receipt'),
       // Not here: Stardust's bridge (StardustBridgeApi), asked only with the built-in wallet, which a page hasn't
@@ -86,7 +86,7 @@ void main() {
   });
 
   test('the page at satellite.im/app/ may reach everything the app asks', () {
-    expect(File('lib/net/relay_rewards.dart').readAsStringSync(), contains("Uri.parse('\${kIsWeb ? siteUrl : backendUrl}/rewards')"));
+    expect(File('lib/net/relay_rewards.dart').readAsStringSync(), contains("Uri.parse('\${kIsWeb ? 'https://\$webAppHost' : backendUrl}/rewards')"));
     final page = Uri.parse('$siteUrl/app/');
     final src = appConnectSrc();
     final blocked = {for (final e in asked().entries) if (!allows(src, e.value, page)) e.key: '${e.value}'};

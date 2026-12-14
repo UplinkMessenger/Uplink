@@ -32,7 +32,7 @@ Four layers stand between the composer and the network. Each knows only the one 
 4. **The relay answers within moments**: passed on, or kept for someone away.
 5. **The friend's app opens it**, stores it once, and answers with an acknowledgement.
 6. **The acknowledgement comes back**; the tick turns from sent to delivered.
-7. **A copy goes to the sender's other devices** (chapter 32).
+7. **A copy goes to the sender's other devices** (chapter 10).
 
 ## The envelope
 
@@ -143,7 +143,7 @@ The receiving side answers **every** copy it gets, even one it has seen before, 
 
 ## Trying the next route
 
-When a route fails, refuses, or cannot hold the packet, the switchboard tries the next in order (relay, Direct, local network, SMS, LoRa). Two cases change that walk: an urgent message such as a ringing call keeps going after the relay only *kept* it, so a route that wakes a closed phone gets its turn; and once a route has only kept a packet, Direct is used only over a link already open. Chapter 34 gives the full rules.
+When a route fails, refuses, or cannot hold the packet, the switchboard tries the next in order (relay, Direct, local network, SMS, LoRa). Two cases change that walk: an urgent message such as a ringing call keeps going after the relay only *kept* it, so a route that wakes a closed phone gets its turn; and once a route has only kept a packet, Direct is used only over a link already open. Chapter 12 gives the full rules.
 
 ## Sending again until answered
 
@@ -192,7 +192,7 @@ The row shows a clock until a route takes the message, *sent* once one has, *del
 
 [^1]: The *nobody wrote this* kinds are a friend's profile, what they are playing, a vouch, a home record, typing, an acknowledgement and a test ping. Anything else counts as written.
 [^2]: The forward-secrecy design, including the sizes, is in the repository's FORWARD_SECRECY and POST_QUANTUM design notes, and in Part Two.
-[^3]: The relay checks a signature when a device signs in (chapter 32), so it can vouch for which key is on each connection. That is what makes its stamp worth checking.
+[^3]: The relay checks a signature when a device signs in (chapter 10), so it can vouch for which key is on each connection. That is what makes its stamp worth checking.
 [^4]: Reasons such as "their relay can't be reached from yours" only arise between relays that pass messages to each other. Part Four describes that network.
 [^5]: The relay keeps a packet for someone who is away for up to 30 days, so a resend is not what gets a message to a phone that was off for a week. It is what covers the cases where the relay's own word was wrong or lost.
 [^6]: A message that matters is sent again until answered, so dropping an arrival under a flood costs time, not the message.

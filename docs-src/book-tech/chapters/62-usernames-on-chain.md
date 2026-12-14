@@ -1,4 +1,4 @@
-# 22. Usernames as public records
+# 24. Usernames as public records
 
 A username is how people find each other on Uplink: type `@maya`, and the app learns which identity key to seal messages for. Until December 2026 one directory on Uplink's main server answered that question, and nobody could check its answer. This chapter covers **UplinkNames**, the contract on Monad that keeps the same record where anyone can read it and nobody can change it without the holder's own key.
 

@@ -18,4 +18,13 @@ const lobby = Space.fromLink(link);
 console.log(lobby.name, lobby.kind, lobby.relay, lobby.ownerId);
 // #endregion
 
+// #region members-only
+const paid = Space.createMembersOnly('Acme Pro', owner);
+try {
+  console.log(paid.link);
+} catch (e) {
+  console.log((e as Error).message); // a members-only space has no link: …
+}
+// #endregion
+
 console.log(voice, ours);

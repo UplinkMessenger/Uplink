@@ -67,7 +67,7 @@ void main() {
     expect(((said['f'] as List).single as Map)['k'], base64Encode(file.key), reason: 'the viewer gets each file\'s key from the link alone');
 
     expect(link.id, relay.lastId);
-    expect(link.url, startsWith('https://satellite.im/d/#${link.id}.'));
+    expect(link.url, startsWith('https://uplinkmessenger.com/d/#${link.id}.'));
     expect(link.expires!.millisecondsSinceEpoch, now.add(const Duration(days: 7)).millisecondsSinceEpoch);
     expect(rooms.links!.single.id, link.id);
     // Its key is kept on this device, in the vault, by the link's id.

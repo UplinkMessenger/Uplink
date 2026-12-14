@@ -166,6 +166,14 @@ export const identityPublicOf = (scalar: Bytes): Bytes => p256.getPublicKey(scal
 /** The id the hub knows an identity by: first 16 bytes of SHA-256 of its 33-byte public key, hex. Matches idOf. */
 export const idOf = (publicKey: Bytes): string => hex(sha256(publicKey).slice(0, 16));
 
+/** The six digits a sign-in waiting for a device's approval shows here and on the approving device (the relay's
+ *  Accounts.checkCode, the app's SignInAsk.codeOf): from the request's name and the asking identity's hub name. */
+export function approvalCode(req: string, by: string): string {
+  const h = sha256(utf8(`ghost-account ask v1|${req}|${by}`));
+  const d = String((h[0] * 16777216 + h[1] * 65536 + h[2] * 256 + h[3]) % 1000000).padStart(6, '0');
+  return `${d.slice(0, 3)} ${d.slice(3)}`;
+}
+
 /** The key the seed's copy of the backup is sealed with. Matches AccountCrypto.seedSealKey. */
 export const seedSealKey = (seed: Bytes): Bytes => hkdf(seed, ACCOUNT_SALT, 'ghost backup seal v1');
 

@@ -37,6 +37,14 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.71** (2026-12-14). Matt: "update all the links to share files from satellite.im to uplinkmessenger.com
+  we shouldn't have satellite.im anywhere in the app", "after the audit agent is done please deploy everything to a new
+  version", "Yes, include it" (the vault fix through glyph) and "make sure all code from the UI and the relays is up to
+  date". Links and words say uplinkmessenger.com (5fad5bd5); Windows' DPAPI and Linux's Secret Service keep the
+  account's secrets (Audits' 3b888ac3, with fcb221b5 for the browser build's rules); every submodule at its own main,
+  the relay at 5b82294 (/peek), the bridges' main moved up to f7b30ca. Not tried before it went out: DPAPI and the
+  Secret Service on a real Windows or Linux machine.
+
 - **Uplink 0.13.70** (2026-12-14). Matt: "the chat map summaries are very cursed and not accurate ... instead make
   small summaries of the blocks like we do on the tl;dr page", "make the chat map summaries off by default make it a
   setting to turn them on", then "Yes, release it". The chat map names each stretch with LocalAi.summarize, TL;DR's

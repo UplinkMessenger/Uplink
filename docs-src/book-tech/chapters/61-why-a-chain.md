@@ -1,4 +1,4 @@
-# 21. Why a chain, and the wallet in every account
+# 23. Why a chain, and the wallet in every account
 
 Most of Uplink is built so that no server has to be trusted with anything that matters. A relay carries sealed packets it cannot open. Keys live on devices. But some facts are not secrets, and the problem with them is the opposite one: everybody needs to agree on them, and nobody should be able to change them quietly. Who holds `@matt`? How much Stardust does this person have? Has this member paid for this circle? Until December 2026 the relay alone answered all three. This chapter explains what changed, why Monad was chosen, and the two pieces every later chapter relies on: the way the app reads the chain, and the wallet that is built into every Uplink account.
 

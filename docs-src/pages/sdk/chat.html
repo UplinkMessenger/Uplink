@@ -19,7 +19,11 @@
   <tr><td><code>left</code></td><td>Someone left.</td><td>Their id.</td></tr>
   <tr><td><code>typing</code></td><td>Someone started or stopped typing.</td><td>Their id, and whether.</td></tr>
   <tr><td><code>roster</code></td><td>A newer signed roster was heard: roles, bans or mutes changed.</td><td>The roster.</td></tr>
-  <tr><td><code>removed</code></td><td>You were removed, or banned.</td><td>Whether it was a ban.</td></tr>
+  <tr><td><code>reaction</code></td><td>Someone reacted to a message, or took their reaction back (<a href="#reactions">Reactions</a>).</td><td>The message's id, who, the emoji, and whether it is on.</td></tr>
+  <tr><td><code>pins</code></td><td>The pinned messages changed (<a href="#pins">Pinned messages</a>).</td><td>Their ids, pinned message #1 first.</td></tr>
+  <tr><td><code>comments</code></td><td>Comments on a post were turned on or off (<a href="#comments">Comments turned off</a>).</td><td>The post's id, and whether they are open.</td></tr>
+  <tr><td><code>members</code></td><td>A members-only space's member list changed (<a href="/docs/sdk/members-only/">Members-only spaces</a>).</td><td>The list.</td></tr>
+  <tr><td><code>removed</code></td><td>You were removed, or banned, or left off a members-only space's list.</td><td>Whether it was a ban.</td></tr>
   <tr><td><code>closed</code></td><td>The connection closed (<a href="/docs/sdk/hub/#stay">Staying connected</a>).</td><td></td></tr>
 </table>
 <p>In Go, a listener runs on the connection's own goroutine: do anything slow, sending included, in a goroutine of its own (<code>go chat.Send(…)</code>), or the connection waits for it.</p>
@@ -34,14 +38,63 @@
   <tr><td><code>at</code></td><td>When, in milliseconds since 1970.</td></tr>
   <tr><td><code>edited</code></td><td>When it was last changed, or none.</td></tr>
   <tr><td><code>replyTo</code></td><td>The id of the message it answers, or none.</td></tr>
-  <tr><td><code>thread</code></td><td>The id of the message whose thread it is in, or none.</td></tr>
+  <tr><td><code>thread</code></td><td>The id of the post whose thread it is in, at every depth, or none.</td></tr>
+  <tr><td><code>parent</code></td><td>What it answers in the thread: the post for a comment, the comment or reply for a reply. None for a post.</td></tr>
+  <tr><td><code>depth</code></td><td>0 a post, 1 a comment, 2 a reply, 3 a reply to a reply.</td></tr>
   <tr><td><code>embeds</code></td><td>Its cards, or none (<a href="/docs/sdk/embeds/">Cards in messages</a>).</td></tr>
+  <tr><td><code>noComments</code></td><td>Whether it is a post sent with comments off (<a href="#comments">Comments turned off</a>).</td></tr>
 </table>
 <p>Names are chosen by whoever writes, so two people can share one. Act on <code>from</code>, never on <code>name</code>.</p>
 
 <h2 id="send">Send, reply and thread</h2>
 <sdk-code file="chat" region="send"/>
 <p>Sending answers the message as sent, with its id. Cards go under a message the same way (<a href="/docs/sdk/embeds/">Cards in messages</a>). A reply shows the message it answers above it, in the app as here; a thread's messages hang from their first. Your role must have <code>chat</code> (<a href="/docs/sdk/moderation/">Roles and moderation</a>), or in a thread <code>comment</code> (<a href="/docs/sdk/moderation/#feed">a feed</a>); without it, sending fails.</p>
+
+<h2 id="threads">Threads, three levels deep</h2>
+<sdk-code file="chat" region="threads"/>
+<p>A thread hangs from a post. <code>thread</code> takes a post, a comment or a reply, and the new message goes one level under it: a comment on a post is 1 deep, a reply to the comment 2, a reply to that 3. The message's <code>thread</code> is always the post, and its <code>parent</code> is what it answers.</p>
+<p>Three is the deepest. Sending under a message at depth 3 fails before anything is said, with "too deep: replies nest 3 levels at most": an <code>Error</code> in TypeScript, <code>Error::Other</code> in Rust, an <code>error</code> in Go, and an <code>ArgumentError</code> in Dart. Every reader drops a message deeper than that, so one made by hand is never shown. The deepest level is a named constant in each library: <code>THREAD_DEPTH_MOST</code>, <code>ThreadDepthMost</code> in Go, <code>threadDepthMost</code> in Dart.</p>
+<p>A message whose parent hasn't come yet waits for it, at every depth, and is shown once it has. Its writer's role is checked then.</p>
+<note kind="warn" title="Older readers">
+<p>The Uplink app, and the libraries before this, show a reply as a plain comment on its post until they are updated: flattened, not lost. They pass over reactions.</p>
+</note>
+
+<h2 id="tree">Reading a thread</h2>
+<sdk-code file="chat" region="tree"/>
+<table>
+  <tr><th>Call</th><th>Answers</th></tr>
+  <tr><td><code>tree(id)</code></td><td>The post, comment or reply <code>id</code> and everything under it, as nodes: an id, a depth, the message, and its children. None where <code>id</code> isn't here.</td></tr>
+  <tr><td><code>children(id)</code></td><td>The messages right under <code>id</code>.</td></tr>
+  <tr><td><code>childCount(id)</code></td><td>How many messages are right under <code>id</code>.</td></tr>
+  <tr><td><code>replyCount(id)</code></td><td>How many messages are under <code>id</code>, at every depth.</td></tr>
+</table>
+<p>Each level is oldest first, by when it was written and then by id, the same order in every library, so two programs show one thread alike.</p>
+
+<h2 id="deleted">A deleted message with replies</h2>
+<sdk-code file="chat" region="deleted"/>
+<p>When a post, comment or reply with replies under it is deleted, its words and writer go, and its replies stay where they were. In <code>tree</code> it is a node with no message: show a placeholder there. A deleted message with nothing under it goes, as before. The <code>deleted</code> event is the same either way, so check <code>childCount</code> to know which. A reply that comes late for a deleted parent is still taken, and the chat keeps up to 5,000 placeholders.</p>
+
+<h2 id="reactions">Reactions</h2>
+<sdk-code file="chat" region="reactions"/>
+<p>Anyone whose role may <code>comment</code> (which <code>chat</code> covers) can react to a post, a comment or a reply. A reaction is signed, as a message is, so nobody can react in your name. Each person has one of each emoji on a message, and 20 emoji on one message at most; reacting again with the same one changes nothing, and taking it back is kept, so an older reaction said again doesn't bring it back.</p>
+<p><code>reactions(id)</code> answers each emoji on a message, the most used first: how many, who, in the order they reacted, and whether you are among them. An emoji is 1 to 16 characters with no spaces; anything else fails at once. A reaction from a banned writer isn't counted. Each change comes as a <code>reaction</code> event.</p>
+
+<h2 id="pins">Pinned messages</h2>
+<sdk-code file="chat" region="pins"/>
+<p>A space has one list of pinned messages, up to 20, in order: the first is pinned message #1. <code>pin(id)</code> puts a message first and moves the rest down, the 21st going; <code>unpin(id)</code> takes one out; <code>setPins(ids)</code> sets the whole list at once, in the order given, and an empty list unpins everything. The list is signed, and every change says the whole list again, so nobody can pin in your name.</p>
+<p><code>pins</code> answers the ids, #1 first, and <code>pinned</code> the messages held, in the same order, leaving out any not here yet. So a banner reads "2 pinned messages" from <code>pins</code>, and a message's place in it is its number: "Pinned message #2". Each change comes as a <code>pins</code> event, with the ids.</p>
+<p>The owner pins, and so does anyone not banned whose role has <code>manageMessages</code> (<a href="/docs/sdk/moderation/#pins">Roles and moderation</a>); <code>mayPin</code> says whether you may. Pinning without it fails at once and says nothing to the space, and so does pinning a message that isn't here. Every reader holds the newest list from someone the roster held now lets pin, so everyone sees the same list, and a list from someone who has since lost <code>manageMessages</code> stops counting.</p>
+<p>Someone joining gets the pins with the history, from whoever hands it over, each list read by its own signature.</p>
+
+<h2 id="comments">Comments turned off</h2>
+<sdk-code file="chat" region="comments"/>
+<p>A post's comments can be off from the start, and turned off or on again later. To send a post with them off: <code>{ comments: false }</code> in TypeScript, <code>comments: false</code> in Dart, <code>SendOptions { comments_off: true, .. }</code> with <code>send_options</code> in Rust, and <code>uplink.SendOptions{CommentsOff: true}</code> in Go. <code>setComments(id, open)</code> turns them on or off for everyone, signed. It covers the whole thread under the post, at every depth, and only a post takes it.</p>
+<p><code>commentsOpen(id)</code> says whether they are on (true for a post that isn't here). Each change comes as a <code>comments</code> event, with the post's id and whether they are open. The post's writer turns them on or off, and so do the owner and anyone above the writer whose role has <code>manageMessages</code>, as for deleting it; <code>mayTurnComments(id)</code> says whether you may.</p>
+<p>Sending under a post whose comments are off fails before anything is said, with "not allowed: comments are turned off on this post": an <code>Error</code> in TypeScript, <code>Error::NotAllowed</code> in Rust, <code>uplink.ErrNotAllowed</code> in Go, and <code>NotAllowed</code> in Dart. A comment someone else writes while they are off isn't shown: every reader sets it aside, up to 1,000, and shows it if they are turned on again. Turning them off takes what was written after that out of sight, and leaves no placeholder; what was written before stays.</p>
+<p>Someone joining gets each post's switches with the history, as for pins. A comment is dated by its writer, so one whose clock is behind can still slip one in: turning comments off stops comments from then on, and a moderator deletes the rest.</p>
+<note kind="warn" title="Older readers">
+<p>An Uplink app or library from before pins and comment switches passes over them: it shows no pinned messages, and shows comments under a post whose comments are off.</p>
+</note>
 
 <h2 id="edit">Edit and delete</h2>
 <sdk-code file="chat" region="edit"/>

@@ -72,6 +72,9 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  // 0.13.71: uplinkmessenger.com in links (lib/site.dart); the computer's own vault for secrets (lib/desktop/system_vault.dart).
+  (['links say uplinkmessenger.com'], Lucide.link),
+  (['safer keys on windows and linux'], Lucide.shieldCheck),
   // 0.13.70: the chat map's summaries, TL;DR's, off unless chosen (lib/chat_topics.dart).
   (['summaries on the chat map'], Lucide.listTree),
   // 0.13.69: chat map topics (lib/chat_topics.dart), moving channels (lib/inbox/workspace_layout.dart), who is in a
@@ -387,7 +390,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   // 0.13.15: Tor and the relay hop, the leaks closed, satellite.im, call views, Mac call sound, headsets, Plugins, the hover bar.
   (['hide from your relay'], Lucide.eyeOff),
   (['fewer leaks'], Lucide.lock),
-  (['satellite.im'], Lucide.globe),
+  (['satellite.im', 'uplinkmessenger.com'], Lucide.globe),
   (['call views'], Lucide.layoutGrid),
   (['clearer mac calls'], Lucide.audioLines),
   (['plugins in settings'], Lucide.puzzle),
@@ -431,7 +434,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['stardust', 'souls', 'flame'], Lucide.wandSparkles),
   (['badge'], LucideMore.badgeCheck),
   // The docs at satellite.im/docs, gogho.st/docs before (Matt, 2026-11-19: "Spend time creating a /docs/ page on ghost messaging").
-  (['help and docs', 'satellite.im/docs', 'gogho.st/docs'], Lucide.bookOpen),
+  (['help and docs', 'uplinkmessenger.com/docs', 'satellite.im/docs', 'gogho.st/docs'], Lucide.bookOpen),
   // Another network's sign-in reaching the account's other devices (0.12.56, GMFB-69): a link, as linked accounts are.
   // Before 'signed', which is a signed installer's.
   (['sign-in', 'signed in on one'], Lucide.link),

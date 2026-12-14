@@ -22,7 +22,7 @@ import 'package:ghost_messaging/ui/shell.dart' show AppShell;
 import 'support/list_harness.dart';
 import 'support/space_call_harness.dart';
 
-/// The add-me link (GMFB-34: "A satellite.im/add/<username> link and QR code that opens a friend request").
+/// The add-me link (GMFB-34: "A uplinkmessenger.com/add/<username> link and QR code that opens a friend request").
 class _Friends implements BuddiesPort {
   final asked = <String>[];
   @override
@@ -92,14 +92,14 @@ void main() {
     final maya = NetKeys.generate(), mallory = NetKeys.generate();
     final link = addMeLink('maya', id: maya.id);
     // All 32 hex digits (the review, S3): eight were 32 bits, which a relay could search out a key to match.
-    expect(link, 'https://satellite.im/add/maya#${maya.id}');
+    expect(link, 'https://uplinkmessenger.com/add/maya#${maya.id}');
     expect(keyDigits, 32);
     expect([addLinkUsername(link), addLinkKey(link)], ['maya', maya.id]);
     expect(addLinkKey('ghostmsg://add/maya#${maya.id.toUpperCase()}'), maya.id, reason: 'the page passes it on as it is');
     // A link from before, with eight, is still taken as it says.
-    expect(addLinkKey('https://satellite.im/add/maya#${maya.id.substring(0, 8)}'), maya.id.substring(0, 8));
-    expect([addLinkKey('https://satellite.im/add/maya'), addLinkKey('https://satellite.im/add/maya#1234'), addLinkKey('https://satellite.im/add/maya#not-a-key'), addLinkKey('https://evil.example/add/maya#${maya.id.substring(0, 8)}')], [isNull, isNull, isNull, isNull]);
-    expect(addMeLink('maya'), 'https://satellite.im/add/maya', reason: 'with no account name, a link from before');
+    expect(addLinkKey('https://uplinkmessenger.com/add/maya#${maya.id.substring(0, 8)}'), maya.id.substring(0, 8));
+    expect([addLinkKey('https://uplinkmessenger.com/add/maya'), addLinkKey('https://uplinkmessenger.com/add/maya#1234'), addLinkKey('https://uplinkmessenger.com/add/maya#not-a-key'), addLinkKey('https://evil.example/add/maya#${maya.id.substring(0, 8)}')], [isNull, isNull, isNull, isNull]);
+    expect(addMeLink('maya'), 'https://uplinkmessenger.com/add/maya', reason: 'with no account name, a link from before');
 
     final port = _Keyed()..names['maya'] = mallory;
     final b = Buddies(port);
@@ -120,7 +120,7 @@ void main() {
 
   test('on a computer an add-me link is known for one, not taken for a circle\'s (GMFB-34)', () {
     expect(DeskLinks.isAddLink('ghostmsg://add/maya#0123456789abcdef0123456789abcdef'), isTrue);
-    expect(DeskLinks.isAddLink(' https://satellite.im/add/maya '), isTrue);
+    expect(DeskLinks.isAddLink(' https://uplinkmessenger.com/add/maya '), isTrue);
     expect(DeskLinks.isAddLink('ghostmsg://join/#c.abc'), isFalse);
     expect(DeskLinks.isAddLink('ghostmsg://relay?a=x'), isFalse);
     expect(DeskLinks.isAddLink('ghostmsg://add/'), isFalse);
@@ -158,32 +158,32 @@ void main() {
   });
 
   test('the link and the names it can carry', () {
-    expect(addMeLink('maya'), 'https://satellite.im/add/maya');
-    expect(addLinkUsername('https://satellite.im/add/maya'), 'maya');
-    expect(addLinkUsername('https://satellite.im/add/@Maya.Chen/'), 'maya.chen');
+    expect(addMeLink('maya'), 'https://uplinkmessenger.com/add/maya');
+    expect(addLinkUsername('https://uplinkmessenger.com/add/maya'), 'maya');
+    expect(addLinkUsername('https://uplinkmessenger.com/add/@Maya.Chen/'), 'maya.chen');
     expect(addLinkUsername('ghostmsg://add/maya_c'), 'maya_c', reason: 'the page\'s Open in Uplink');
-    expect(addLinkUsername('https://satellite.im/add/ab'), isNull, reason: 'too short to be a username');
+    expect(addLinkUsername('https://uplinkmessenger.com/add/ab'), isNull, reason: 'too short to be a username');
     expect(addLinkUsername('https://evil.example/add/maya'), isNull);
-    expect(addLinkUsername('https://satellite.im/c/maya'), isNull, reason: 'a circle\'s invite word');
+    expect(addLinkUsername('https://uplinkmessenger.com/c/maya'), isNull, reason: 'a circle\'s invite word');
   });
 
   // GMFB-25: a username is a name on one relay, and a link named none, so on a relay of one's own it found whoever held
   // the name there, or nobody.
   test('a link from someone on a relay of their own says which, after the key; one that names none is Uplink\'s', () {
     final id = 'ab' * 16;
-    expect(addMeLink('maya', id: id), 'https://satellite.im/add/maya#$id');
-    expect(addMeLink('maya', id: id, relay: 'Relay.Example.com'), 'https://satellite.im/add/maya#$id@relay.example.com');
-    expect(addMeLink('maya', id: id, relay: 'relay.example.com:8443'), 'https://satellite.im/add/maya#$id@relay.example.com:8443');
-    expect(addMeLink('maya', id: id, relay: 'not a host'), 'https://satellite.im/add/maya#$id', reason: 'nothing that could not be a host');
-    expect(addMeLink('maya', relay: 'relay.example.com'), 'https://satellite.im/add/maya', reason: 'never a relay without the key that holds its answer');
+    expect(addMeLink('maya', id: id), 'https://uplinkmessenger.com/add/maya#$id');
+    expect(addMeLink('maya', id: id, relay: 'Relay.Example.com'), 'https://uplinkmessenger.com/add/maya#$id@relay.example.com');
+    expect(addMeLink('maya', id: id, relay: 'relay.example.com:8443'), 'https://uplinkmessenger.com/add/maya#$id@relay.example.com:8443');
+    expect(addMeLink('maya', id: id, relay: 'not a host'), 'https://uplinkmessenger.com/add/maya#$id', reason: 'nothing that could not be a host');
+    expect(addMeLink('maya', relay: 'relay.example.com'), 'https://uplinkmessenger.com/add/maya', reason: 'never a relay without the key that holds its answer');
     final link = addMeLink('maya', id: id, relay: 'relay.example.com');
     expect([addLinkUsername(link), addLinkKey(link), addLinkRelay(link)], ['maya', id, 'relay.example.com']);
     expect([addLinkKey('ghostmsg://add/maya#$id@Relay.Example.com:8443'), addLinkRelay('ghostmsg://add/maya#$id@Relay.Example.com:8443')], [id, 'relay.example.com:8443'], reason: 'as the page hands it to the app');
-    expect([addLinkKey('https://satellite.im/add/maya#$id'), addLinkRelay('https://satellite.im/add/maya#$id')], [id, null]);
-    expect(addLinkRelay('https://satellite.im/add/maya#@relay.example.com'), isNull, reason: 'no key, no relay');
-    expect([addLinkKey('https://satellite.im/add/maya#$id@'), addLinkRelay('https://satellite.im/add/maya#$id@')], [id, null]);
-    expect(addLinkRelay('https://satellite.im/add/maya#$id@localhost'), isNull);
-    expect(addLinkRelay('https://satellite.im/add/maya#$id@relay.example.com/../x'), isNull);
+    expect([addLinkKey('https://uplinkmessenger.com/add/maya#$id'), addLinkRelay('https://uplinkmessenger.com/add/maya#$id')], [id, null]);
+    expect(addLinkRelay('https://uplinkmessenger.com/add/maya#@relay.example.com'), isNull, reason: 'no key, no relay');
+    expect([addLinkKey('https://uplinkmessenger.com/add/maya#$id@'), addLinkRelay('https://uplinkmessenger.com/add/maya#$id@')], [id, null]);
+    expect(addLinkRelay('https://uplinkmessenger.com/add/maya#$id@localhost'), isNull);
+    expect(addLinkRelay('https://uplinkmessenger.com/add/maya#$id@relay.example.com/../x'), isNull);
     // The relay in use, as a link names it.
     expect(relayHostForLinks('wss://satellite.im/hub'), isNull);
     expect(relayHostForLinks('wss://relay.example.com/hub'), 'relay.example.com');
@@ -250,7 +250,7 @@ void main() {
       await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'matt'), ValueNotifier(0), () => null));
       addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
       await h.shoot(tester, const GhostPage(title: 'Messages', body: SizedBox()), 'add-me-ask');
-      askToAdd(tester.element(find.text('Messages')), 'https://satellite.im/add/maya');
+      askToAdd(tester.element(find.text('Messages')), 'https://uplinkmessenger.com/add/maya');
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Send @maya a friend request?'), findsOneWidget);
       expect(friends.asked, isEmpty, reason: 'nothing sent before the yes');
@@ -282,7 +282,7 @@ void main() {
       await tester.runAsync(() => Me.instance.start(MemoryMeStore()..set('me_username', 'matt'), ValueNotifier(0), () => null));
       addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
       await h.shoot(tester, const ProfileScreen(), 'add-me-profile', size: const Size(412, 3400));
-      expect(find.text('satellite.im/add/matt'), findsOneWidget);
+      expect(find.text('uplinkmessenger.com/add/matt'), findsOneWidget);
       await tester.ensureVisible(find.byKey(const ValueKey('add-me-qr')));
       await tester.tap(find.byKey(const ValueKey('add-me-qr')));
       await tester.pump(const Duration(milliseconds: 400));

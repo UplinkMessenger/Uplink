@@ -217,8 +217,8 @@ class _ReportFormState extends State<ReportForm> {
             SettingRow(
               key: const ValueKey('report-not-here'),
               icon: AppIcon(Lucide.flag, size: 18),
-              label: 'Report from the app or satellite.im/app',
-              hint: Text('Reports go to the Uplink reviewer, which this page can\'t reach: it was made for ${host.isEmpty ? 'another server' : host}. Report ${_t.shown} from satellite.im/app, or from Uplink on your phone or computer.'),
+              label: 'Report from the app or uplinkmessenger.com/app',
+              hint: Text('Reports go to the Uplink reviewer, which this page can\'t reach: it was made for ${host.isEmpty ? 'another server' : host}. Report ${_t.shown} from uplinkmessenger.com/app, or from Uplink on your phone or computer.'),
             ),
           ]),
           if (_canBlock) ...[

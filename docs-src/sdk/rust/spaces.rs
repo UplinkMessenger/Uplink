@@ -19,6 +19,11 @@ fn main() -> Result<(), uplink_core::Error> {
     println!("{} {:?} {:?} {:?}", lobby.name, lobby.kind, lobby.relay, lobby.owner_id());
     // #endregion
 
+    // #region members-only
+    let paid = Space::create_members_only("Acme Pro", &owner);
+    println!("{}", paid.link().is_empty()); // true: a members-only space has no link
+    // #endregion
+
     println!("{voice:?} {ours:?}");
     Ok(())
 }

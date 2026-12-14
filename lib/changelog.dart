@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.13.71', '2026-12-14', [
+    'Links say uplinkmessenger.com: files, invites, add-me links, circle words, pairing and the docs. Links made before, under satellite.im, still open.',
+    'Safer keys on Windows and Linux: your recovery words and keys are kept in the computer\'s own protected store (Windows\' Data Protection, Linux\'s keyring), as a Mac keeps them in its Keychain, in place of a plain file.',
+  ]),
   ReleaseNotes('0.13.70', '2026-12-14', [
     'Summaries on the chat map: each part of a chat summed up in a line, as TL;DR does, in place of guessed topic names. Off unless you turn it on in Settings › Summaries, as it is still being worked on.',
   ]),

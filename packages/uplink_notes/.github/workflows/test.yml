@@ -1,0 +1,51 @@
+# The notes' own tests, on every push and pull request (Matt, 2026-12-12: "I'd like to have CI process run tests on
+# every repo"). pubspec.yaml reads two packages from the folders beside this one (../glacier, ../uplink_icons), as the
+# app keeps them, so both are checked out there from their own repositories' main. The Flutter is the app's.
+# On a Mac, which the tests are written on: on Linux the page's measured rows come out a point or two away.
+# Five files compare pictures (test/**/shots) drawn on the Mac the notes are written on, and a runner's Mac draws them
+# 0.05% to 0.2% of their points differently (2026-12-12), so those five are left out here and run on that Mac alone:
+# code_shots_test, maths_shots_test, numbers_test, and the marks' reference_test and effects_test.
+# The actions are named by commit, so a tag moved later cannot change what runs here; the comment says which tag.
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          path: uplink_notes
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: UplinkMessenger/glacier-flutter
+          path: glacier
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          repository: UplinkMessenger/uplink-icons
+          path: uplink_icons
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: 3.47.6
+          channel: stable
+      - run: flutter pub get
+        working-directory: uplink_notes
+      - name: Every test but the five that compare pictures
+        working-directory: uplink_notes
+        run: |
+          flutter test $(find test -name '*_test.dart' \
+            ! -path test/editor/code/code_shots_test.dart \
+            ! -path test/editor/maths/maths_shots_test.dart \
+            ! -path test/editor/maths/numbers_test.dart \
+            ! -path test/editor/marks/reference_test.dart \
+            ! -path test/editor/marks/effects_test.dart | sort)

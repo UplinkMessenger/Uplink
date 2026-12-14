@@ -17,7 +17,7 @@ Invoke-ArtifactSigning `
   -TimestampRfc3161 'http://timestamp.acs.microsoft.com' `
   -TimestampDigest SHA256 `
   -Description 'Uplink' `
-  -DescriptionUrl 'https://satellite.im'
+  -DescriptionUrl 'https://uplinkmessenger.com'
 $sig = Get-AuthenticodeSignature -FilePath $File
 if ($sig.Status -ne 'Valid') { throw "$File is not signed ($($sig.Status): $($sig.StatusMessage))" }
 Write-Host "signed $File by $($sig.SignerCertificate.Subject)"

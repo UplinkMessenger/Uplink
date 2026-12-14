@@ -72,7 +72,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	chat.SendWith("Stop under the 4h low.", uplink.SendOptions{Thread: post.ID}) // a comment, under the post
+	// A comment, under the post.
+	comment, err := chat.SendWith("Stop under the 4h low?", uplink.SendOptions{Thread: post.ID})
+	if err != nil {
+		log.Fatal(err)
+	}
+	// A reply, under the comment, and a reaction: whoever may comment does all three, at every depth.
+	chat.SendWith("Yes, and out at 66k.", uplink.SendOptions{Thread: comment.ID})
+	chat.React(post.ID, "🔥")
 	// #endregion
 
 	// #region announce

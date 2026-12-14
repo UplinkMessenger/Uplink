@@ -6,7 +6,7 @@ It is written for engineers, security reviewers, developers who want to build on
 
 ## How the book is laid out
 
-There are seven parts. Each is meant to be read in a sitting, somewhere between half an hour and an hour.
+There are seven parts. Each is meant to be read in a sitting: most take between half an hour and an hour, and Part Five, the longest, about an hour and a half.
 
 | Part | What it covers |
 |---|---|
@@ -14,7 +14,7 @@ There are seven parts. Each is meant to be read in a sitting, somewhere between 
 | Two: How security works | The cryptography, how a message is sealed, forward secrecy, the post-quantum layer, groups, calls, recovery, and what each party can see |
 | Three: How data travels | A message's path end to end, delivery to a phone that's asleep, devices kept in step, files, calls, and the other routes besides the relays |
 | Four: The relays | The servers in the middle: what they keep, how they link into one network, and how to run your own |
-| Five: Building on Uplink | The SDK: putting Uplink's chat into your own app, bots, cards in messages, and the dashboard |
+| Five: Building on Uplink | The SDK: putting Uplink's chat into your own app, bots, cards in messages, Uplink Admin, members-only spaces, threads, groups of channels, and pushes that carry no words |
 | Six: On Monad | The parts that touch a blockchain: usernames anyone can check, Stardust, paid circles and the wallet |
 | Seven: Extending Uplink | Plugins and their sandbox, bridges to other chat networks, the browser extension, and AI on your device and beside it |
 
@@ -44,7 +44,7 @@ Security writing tends to promise too much. This book tries not to. Where Uplink
 
 ## In short
 
-- Seven parts, each a sitting of half an hour to an hour.
+- Seven parts, each a sitting: most half an hour to an hour, Part Five an hour and a half.
 - No code needed: the book explains the design, not the source.
 - Cards carry tips and key ideas; footnotes carry the detail.
 - Gaps and unfinished work are named as such.

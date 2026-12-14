@@ -1,4 +1,4 @@
-# 25. Plugins and their sandbox
+# 27. Plugins and their sandbox
 
 Most of what Uplink does beyond sending and receiving is a plugin: the Codes tab, the spam filter, recording a call, live captions, the wallet in a chat, Claude in a circle, even the other chat networks. A person can also add plugins written by other developers, from a Marketplace inside the app. This chapter explains the one contract all of them meet, and then the much tighter box that a stranger's plugin is put in: what it is made of, what it may see, what it may do, how it is reviewed, and why a reviewed plugin can't be faked by a server.
 
@@ -59,7 +59,7 @@ The built-in plugins are compiled into the app and meet the same contract as eve
 | Yourself | Voice changer, Wallet, Game activity, Music activity, Performance | Off |
 | Other networks | Telegram, Signal, WhatsApp, Matrix, Microsoft Teams, Google Chat, Messenger, Instagram, Discord, X, Slack | Off |
 
-Built-in plugins are asked first, in that order, so a sign-in code is in Codes whatever the spam filter thinks; plugins from other developers come after. The network plugins are cards in the Marketplace whose switch is the network's own connection (Chapter 72). Telegram and Signal are among them since 0.13.62; before that they were built in and always started. On a computer, switching a network on for the first time fetches the helper program or library it runs on, which the app holds to a fingerprint built into it.
+Built-in plugins are asked first, in that order, so a sign-in code is in Codes whatever the spam filter thinks; plugins from other developers come after. The network plugins are cards in the Marketplace whose switch is the network's own connection (Chapter 28). Telegram and Signal are among them since 0.13.62; before that they were built in and always started. On a computer, switching a network on for the first time fetches the helper program or library it runs on, which the app holds to a fingerprint built into it.
 
 ### For a whole circle
 
@@ -68,13 +68,13 @@ Some built-ins can be switched on for everyone in a circle at once: Record call,
 Two of those circle plugins show the trade-off between convenience and secrecy in opposite directions:
 
 - **Notion** keeps the circle's Notion integration token *in* the circle's page, so every member's device reads Notion itself and nobody else has to set anything up. The cost is that every member, and anyone given the invite, holds that token. Its settings say so, and say to share with the integration only what the whole circle may see.
-- **Claude** keeps the Anthropic API key *out* of the circle's page, on the one device of the admin who set it up, because anyone holding the key could spend it. The cost is that Claude only answers while that device is running. Chapter 74 covers it.
+- **Claude** keeps the Anthropic API key *out* of the circle's page, on the one device of the admin who set it up, because anyone holding the key could spend it. The cost is that Claude only answers while that device is running. Chapter 30 covers it.
 
 > **Why it's built this way.** A circle's page is readable by everyone in it. A secret put there is shared with every member. Each circle plugin that needs a credential has to choose whether that is acceptable.
 
 ### Which plugins are on, on every device
 
-Which plugins a person has switched on is synced across their devices, in the account's one sealed slot on the relay beside the browser extension's sign-ins (Chapter 73).[^2] The slot carries a counter, so a device doesn't go back to an older list than one it has seen. It carries only what the person did (a switch pressed, a pack added or removed), never a plugin's settings, a plugin in development, or a sign-in. The newer change wins; on a tie, "on" wins.
+Which plugins a person has switched on is synced across their devices, in the account's one sealed slot on the relay beside the browser extension's sign-ins (Chapter 29).[^2] The slot carries a counter, so a device doesn't go back to an older list than one it has seen. It carries only what the person did (a switch pressed, a pack added or removed), never a plugin's settings, a plugin in development, or a sign-in. The newer change wins; on a tie, "on" wins.
 
 ## Plugins from other developers: data, not code
 

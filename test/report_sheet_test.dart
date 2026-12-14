@@ -156,7 +156,7 @@ void main() {
     final sent = <AbuseReport>[], blocked = <String>[];
     await h.shoot(tester, ReportForm(target: _target, send: (r) async => (sent..add(r)).isEmpty ? '' : 'x', block: (t) async => blocked.add(t.id)), 'report-not-here');
     expect(find.byKey(const ValueKey('report-not-here')), findsOneWidget);
-    expect(find.textContaining('which this page can\'t reach: it was made for relay.example.com. Report @pest from satellite.im/app, or from Uplink on your phone or computer.'), findsOneWidget);
+    expect(find.textContaining('which this page can\'t reach: it was made for relay.example.com. Report @pest from uplinkmessenger.com/app, or from Uplink on your phone or computer.'), findsOneWidget);
     expect(find.byKey(const ValueKey('report-send')), findsNothing);
     await _press(tester, 'report-block-only');
     await tester.pump();

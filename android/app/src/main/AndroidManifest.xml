@@ -136,6 +136,9 @@
                 <data android:scheme="https" android:host="satellite.im" android:pathPrefix="/c/" />
                 <!-- Someone's add-me link (https://satellite.im/add/maya; lib/friends/add_link.dart, GMFB-34). -->
                 <data android:scheme="https" android:host="satellite.im" android:pathPrefix="/add/" />
+                <data android:scheme="https" android:host="uplinkmessenger.com" android:pathPrefix="/join" />
+                <data android:scheme="https" android:host="uplinkmessenger.com" android:pathPrefix="/c/" />
+                <data android:scheme="https" android:host="uplinkmessenger.com" android:pathPrefix="/add/" />
                 <data android:scheme="https" android:host="gogho.st" android:pathPrefix="/join" />
                 <data android:scheme="https" android:host="gogho.st" android:pathPrefix="/c/" />
                 <data android:scheme="https" android:host="gogho.st" android:pathPrefix="/add/" />

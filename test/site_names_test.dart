@@ -31,7 +31,7 @@ void main() {
     for (final h in ['', 'satellite.im.example.com', 'evilsatellite.im', 'gogho.st.example', 'relay.example.com', 'app.satellite.im']) {
       expect(isSiteHost(h), isFalse, reason: h);
     }
-    expect(siteUrl, 'https://satellite.im');
+    expect(siteUrl, 'https://uplinkmessenger.com');
     // The backend's name since 2026-12-05 is the same box's: its own and its sea. name, but not the other relays'.
     expect([isSiteHost('deepspaceshipping.co'), isSiteHost('sea.deepspaceshipping.co'), isSiteHost('fra.deepspaceshipping.co')], [true, true, false]);
     expect(backendUrl, 'https://deepspaceshipping.co');
@@ -52,7 +52,7 @@ void main() {
       expect(relayHostForLinks(u), isNull, reason: 'a link names no relay for Uplink\'s own ($u)');
     }
     expect(isOwnRelay('wss://relay.example.com/hub'), isFalse);
-    expect(relayInUseWords(Net.defaultHub), 'Uplink\'s relay (satellite.im)');
+    expect(relayInUseWords(Net.defaultHub), 'Uplink\'s relay');
     expect(relayInUseWords('wss://gogho.st/hub'), 'Uplink\'s relay (gogho.st)');
     // A v2 sign-in names the host dialled: the relay must have deepspaceshipping.co among its names (GHOST_HUB_NAMES).
     expect(HubCarrier.hostOf(Net.defaultHub), 'deepspaceshipping.co');
@@ -60,16 +60,16 @@ void main() {
 
   test('the links the app makes are satellite.im\'s', () {
     final circle = Circle.fromLink('https://gogho.st/join/#c.$seed.$name')!;
-    expect(circle.link, 'https://satellite.im/join/#c.$seed.$name');
+    expect(circle.link, 'https://uplinkmessenger.com/join/#c.$seed.$name');
     final space = VoiceChannel.fromLink('https://gogho.st/join/#$seed.$name.text')!;
-    expect(space.link, startsWith('https://satellite.im/join/#$seed.'));
+    expect(space.link, startsWith('https://uplinkmessenger.com/join/#$seed.'));
     final owner = NetKeys.generate();
     final blend = BlendInvite(seed: seed, secret: '8' * 64, hostOwner: NetCrypto.hex(owner.public), hostName: 'Night Owls', hostHue: 'purple', name: 'Lounge', kind: SpaceKind.text);
-    expect(blend.link, startsWith('https://satellite.im/join/#b.'));
-    expect(addMeLink('maya'), 'https://satellite.im/add/maya');
-    expect(addMeLink('maya', id: 'a' * 32), 'https://satellite.im/add/maya#${'a' * 32}');
-    expect(inviteWordLink('bookclub'), 'https://satellite.im/c/bookclub');
-    expect(dealUrl('a' * 32, List.filled(32, 1), ''), startsWith('https://satellite.im/d/#${'a' * 32}.'));
+    expect(blend.link, startsWith('https://uplinkmessenger.com/join/#b.'));
+    expect(addMeLink('maya'), 'https://uplinkmessenger.com/add/maya');
+    expect(addMeLink('maya', id: 'a' * 32), 'https://uplinkmessenger.com/add/maya#${'a' * 32}');
+    expect(inviteWordLink('bookclub'), 'https://uplinkmessenger.com/c/bookclub');
+    expect(dealUrl('a' * 32, List.filled(32, 1), ''), startsWith('https://uplinkmessenger.com/d/#${'a' * 32}.'));
     // Updates come from the backend's name (the same box, which still answers them under satellite.im for builds from before).
     expect([macFeed, windowsFeed, linuxFeed], ['https://deepspaceshipping.co/mac.json', 'https://deepspaceshipping.co/windows.json', 'https://deepspaceshipping.co/linux.json']);
   });
@@ -100,7 +100,7 @@ void main() {
     expect(reservedInviteWords, contains('satellite'));
   });
 
-  test('the phone app: satellite.im\'s relay and updates, and its links under both names open the app', () {
+  test('the phone app: Uplink\'s relay and updates, and its links under both names open the app', () {
     const kt = 'android/app/src/main/kotlin/com/infamousvague/ghostmessaging';
     expect(File('$kt/HubPeek.kt').readAsStringSync(), contains('const val DEFAULT_HUB = "${Net.defaultHub}"'));
     expect(File('$kt/Updater.kt').readAsStringSync(), contains('const val BASE = "$backendUrl"'));

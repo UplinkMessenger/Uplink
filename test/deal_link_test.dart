@@ -28,7 +28,7 @@ void main() {
 
   test('the link: the viewer on satellite.im, the key after the #, the relay named only where it isn\'t satellite.im\'s', () {
     final id = 'a' * 32;
-    expect(dealUrl(id, key, ''), matches(RegExp(r'^https://satellite\.im/d/#a{32}\.[A-Za-z0-9_-]{43}$')));
+    expect(dealUrl(id, key, ''), matches(RegExp(r'^https://uplinkmessenger\.com/d/#a{32}\.[A-Za-z0-9_-]{43}$')));
     expect(dealUrl(id, key, 'relay.example.org'), endsWith('@relay.example.org'));
     expect(dealBase(Uri.parse('https://satellite.im/files')).toString(), 'https://satellite.im/share');
     expect(dealHost(Uri.parse('https://satellite.im/share')), '');

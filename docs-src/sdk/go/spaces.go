@@ -33,5 +33,10 @@ func main() {
 	fmt.Println(lobby.Name, lobby.Kind, lobby.Relay, lobby.OwnerID())
 	// #endregion
 
+	// #region members-only
+	paid := uplink.CreateMembersOnlySpace("Acme Pro", owner)
+	fmt.Println(paid.Link() == "") // true: a members-only space has no link
+	// #endregion
+
 	fmt.Println(voice, ours)
 }

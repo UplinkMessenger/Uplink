@@ -82,32 +82,19 @@ class StandaloneFiles implements StandaloneStore {
 
   @override
   Future<String?> readIdentity() async {
-    String? kept = keychain ? await MacPlatform.keyRead(_account) : null;
-    if (kept == null && _keyFile.existsSync()) kept = _keyFile.readAsStringSync().trim();
-    return kept;
+    return (await VaultFiles.read(_keyFile, _account, vault: keychain))?.trim();
   }
 
   @override
   Future<void> writeIdentity(String hex, {bool imported = false}) async {
-    if (!imported) {
-      // The Keychain where it takes it; else the app's own folder, in a file only this account can read.
-      if (!keychain || !await MacPlatform.keyWrite(_account, hex)) PrivateFiles.writeSync(_keyFile, hex);
-      return;
-    }
-    if (!keychain || !await MacPlatform.keyWrite(_account, hex)) {
-      PrivateFiles.writeSync(_keyFile, hex);
-    } else if (_keyFile.existsSync()) {
-      // The Keychain took it: a key left in the folder from before would be read first on a build without it.
-      _keyFile.deleteSync();
-    }
+    // The Keychain, or Windows' or Linux's own vault, where it takes it; else the app's own folder, in a file only this
+    // account can read. A key left in the folder from before is not left to be read in its place.
+    await VaultFiles.keep(_keyFile, _account, hex, vault: keychain);
   }
 
   @override
   Future<String?> readSecret(String name) async {
-    final kept = keychain ? await MacPlatform.keyRead('standalone-secret-$name') : null;
-    if (kept != null) return kept;
-    final file = _secretFile(name);
-    return file.existsSync() ? file.readAsStringSync() : null;
+    return VaultFiles.read(_secretFile(name), 'standalone-secret-$name', vault: keychain);
   }
 
   @override
@@ -119,14 +106,12 @@ class StandaloneFiles implements StandaloneStore {
       } catch (_) {}
     }
     // The Keychain where it takes it; else the app's own folder, as the identity's key itself is kept then.
-    if (!keychain || !await MacPlatform.keyWrite('standalone-secret-$name', value)) PrivateFiles.writeSync(_secretFile(name), value);
+    await VaultFiles.keep(_secretFile(name), 'standalone-secret-$name', value, vault: keychain);
   }
 
   @override
   Future<void> deleteSecret(String name) async {
-    final file = _secretFile(name);
-    if (keychain) await MacPlatform.keyDelete('standalone-secret-$name');
-    if (file.existsSync()) file.deleteSync();
+    await VaultFiles.forget(_secretFile(name), 'standalone-secret-$name', vault: keychain);
   }
 
   @override

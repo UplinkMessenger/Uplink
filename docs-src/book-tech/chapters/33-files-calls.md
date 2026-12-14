@@ -122,7 +122,7 @@ Many devices sit behind routers that will not let a stranger's packets in. The r
 3. **Then direct, only to friends.** If that fails, the side that offered starts over trying every path at once, direct included. But a connection goes direct only to a friend's device, only while Direct is on and "only through link helpers" is off. Anyone else in a call (a stranger in a circle's voice space) always connects through the relay, so they never learn this device's network address.
 4. **Only the relay's own STUN.** For finding its public address, a device asks only the STUN service on the relay's TURN server. Public STUN servers were removed on 2026-12-04, because they told a third party the address of every device in every call that might go direct.[^2]
 
-> **Careful.** The Tor, relay-hop and VPN options (chapter 34) do not carry call media: WebRTC makes its own sockets, and Tor cannot carry live sound well. The relay's TURN server sees the device's address for any call it carries. With any of those options on, Direct is off and calls go through the relay alone.
+> **Careful.** The Tor, relay-hop and VPN options (chapter 12) do not carry call media: WebRTC makes its own sockets, and Tor cannot carry live sound well. The relay's TURN server sees the device's address for any call it carries. With any of those options on, Direct is off and calls go through the relay alone.
 
 ### Keeping a call alive
 

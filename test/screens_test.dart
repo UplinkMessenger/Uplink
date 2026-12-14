@@ -905,7 +905,7 @@ void main() {
       expect(find.text('Invite someone by text'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsSectionScreen('routes-lately'), '5-settings-network-lately', dark: dark);
       expect(find.textContaining('A test was sent to Riley Fox'), findsOneWidget);
-      expect(inviteText, contains('https://satellite.im'));
+      expect(inviteText, contains('https://uplinkmessenger.com'));
       expect(hub.carried, 1, reason: 'the test went by the route that is up');
       expect(sms.carried, 0);
       await tester.runAsync(Net.instance.shutdown);

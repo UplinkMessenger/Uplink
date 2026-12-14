@@ -26,6 +26,7 @@ interface Status {
   needsCode?: boolean;
   /** A session kept under a PIN, not yet opened since the browser started. */
   locked?: { address: string; username: string } | null;
+  approvalCode?: string;
 }
 type Said = { text: string; tone: 'danger' | 'success' | 'info' } | null;
 
@@ -105,6 +106,8 @@ function SignIn({ busy, act, say }: { busy: boolean; act: Act; say: (s: Said) =>
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [needsCode, setNeedsCode] = useState(false);
+  // The code of a sign-in waiting for a device of the account to approve it (the app's docs/DEVICE_APPROVAL.md).
+  const [approval, setApproval] = useState<string | null>(null);
   const [number, setNumber] = useState('');
   const [code, setCode] = useState('');
   const [stay, setStay] = useState(false);
@@ -118,6 +121,7 @@ function SignIn({ busy, act, say }: { busy: boolean; act: Act; say: (s: Said) =>
       send({ type: 'signInPassword', username: username.trim(), password, code: code.trim() || undefined, number: number.trim() || undefined, stay, pin: stay ? pin : undefined }),
     );
     if (s?.needsCode) setNeedsCode(true);
+    setApproval(s?.approvalCode ?? null);
   }
 
   function textCode() {
@@ -153,6 +157,18 @@ function SignIn({ busy, act, say }: { busy: boolean; act: Act; say: (s: Said) =>
               <Field label="Code texted to you">
                 <Input value={code} onChange={(e) => setCode(e.currentTarget.value)} inputMode="numeric" autoComplete="one-time-code" />
               </Field>
+            </Stack>
+          </Card>
+        )}
+        {approval && (
+          <Card elevation={0} variant="wash">
+            <Stack gap={2}>
+              <Text size="sm" tone="muted">
+                Open Uplink on a device already signed in to this account and approve this sign-in there. It shows the same code. Then press Sign in here again.
+              </Text>
+              <Text size="lg" weight="semibold">
+                {approval}
+              </Text>
             </Stack>
           </Card>
         )}

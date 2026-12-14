@@ -1,0 +1,23 @@
+# voicefx's own tests, on every push and pull request (Matt, 2026-12-12: "I'd like to have CI process run tests on
+# every repo"): test/run.sh (noise down, gain, the limiter) and test/run_pack.sh (the music's packing, read back bit
+# for bit and by the Mac's own FLAC decoder). On a Mac, which both scripts are written for.
+# The actions are named by commit, so a tag moved later cannot change what runs here; the comment says which tag.
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: sh test/run.sh
+      - run: sh test/run_pack.sh

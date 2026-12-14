@@ -534,7 +534,7 @@ class ClaudeHost extends ChangeNotifier {
 
   /// What Claude knows of Uplink, the app it is in, for any question (and for fixes, claude_fix.dart's own).
   static const uplinkAbout = 'Uplink is the app this chat is in: a private messenger for Android, Mac, Windows, Linux and the browser, in alpha and released often, '
-      'by Matt (InfamousVague) and the Satellite team; its source is at github.com/Satellite-im/Uplink and its site is satellite.im. '
+      'by Matt (InfamousVague) and the Satellite team; its source is at github.com/Satellite-im/Uplink and its site is uplinkmessenger.com. '
       'It starts as a texting app (SMS and MMS) and adds chats and calls with friends sealed end to end, circles (groups, like a Discord server) with spaces '
       '(chat, voice, open and files spaces) and roles, other apps\' chats (WhatsApp, Telegram, Signal, Discord and more) in the same list, plugins (Settings › Plugins, with a Marketplace of them from other developers), '
       'a Stardust shop of name effects and decorations, and its own relay servers. It is built with Flutter. '

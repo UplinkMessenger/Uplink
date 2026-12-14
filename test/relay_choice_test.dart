@@ -71,7 +71,7 @@ void main() {
       expect(Net.instance.onDefaultHub, isTrue);
       expect(Net.instance.hub!.url, Net.defaultHub);
       expect(app.choice('net_hub', 'unset'), 'unset', reason: 'nothing is written until someone chooses');
-      expect(relayInUseWords(Net.defaultHub), 'Uplink\'s relay (satellite.im)');
+      expect(relayInUseWords(Net.defaultHub), 'Uplink\'s relay');
     });
 
     test('ours kept as a choice under a name it had before (gogho.st, ghost-sms.com) is ours as it is now', () async {
@@ -237,7 +237,7 @@ void main() {
 
     testWidgets('shows ours in use, with no way "back" to it', (tester) async {
       await open(tester, AppState());
-      expect(inUse(tester), 'Uplink\'s relay (satellite.im)');
+      expect(inUse(tester), 'Uplink\'s relay');
       expect(find.byKey(const ValueKey('relay-use-default')), findsNothing);
       expect(find.text(relayLimitsWords), findsOneWidget, reason: 'what a relay of your own does not reach is said');
       await tester.pumpWidget(const SizedBox());
@@ -263,7 +263,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(milliseconds: 50));
       expect(Net.instance.hubUrl, Net.defaultHub);
-      expect(inUse(tester), 'Uplink\'s relay (satellite.im)');
+      expect(inUse(tester), 'Uplink\'s relay');
       expect(find.byKey(const ValueKey('relay-use-default')), findsNothing);
       expect(tester.widget<EditableText>(find.descendant(of: find.byKey(const ValueKey('relay-address')), matching: find.byType(EditableText))).controller.text, '', reason: 'the field follows: ours is shown as empty');
       await tester.pumpWidget(const SizedBox());

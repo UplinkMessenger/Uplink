@@ -132,8 +132,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
       _buddyJson = '[]';
     }
     keepBuddies(_buddyJson);
-    String? kept = keychain ? await MacPlatform.keyRead(_account) : null;
-    if (kept == null && _keyFile.existsSync()) kept = _keyFile.readAsStringSync().trim();
+    final kept = (await VaultFiles.read(_keyFile, _account, vault: keychain))?.trim();
     if (kept != null && kept.length == 64) {
       try {
         _keys = NetKeys.fromScalar(NetCrypto.unhex(kept));
@@ -147,7 +146,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     dir.createSync(recursive: true);
     final scalar = '${handover['scalar'] ?? ''}';
     final keys = NetKeys.fromScalar(NetCrypto.unhex(scalar));
-    if (!keychain || !await MacPlatform.keyWrite(_account, scalar)) PrivateFiles.writeSync(File('${dir.path}/identity.key'), scalar);
+    await VaultFiles.keep(File('${dir.path}/identity.key'), _account, scalar, vault: keychain);
     keepPhoneAccount(dir, handover['account']);
     File('${dir.path}/buddies.json').writeAsStringSync('${handover['buddies'] ?? '[]'}');
     final chats = handover['chats'];
@@ -211,12 +210,8 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
       case 'identityImport':
         final made = NetKeys.fromScalar((a['scalar'] as List).cast<int>());
         final hex = NetCrypto.hex(made.scalar);
-        if (!keychain || !await MacPlatform.keyWrite(_account, hex)) {
-          PrivateFiles.writeSync(_keyFile, hex);
-        } else if (_keyFile.existsSync()) {
-          // The Keychain took it: a key left in the folder from before would be read in its place by a build without it.
-          _keyFile.deleteSync();
-        }
+        // The Keychain, or Windows' or Linux's vault; a key left in the folder from before is not read in its place.
+        await VaultFiles.keep(_keyFile, _account, hex, vault: keychain);
         _keys = made;
         return null;
       case 'identityForget':
@@ -226,18 +221,14 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         final name = '${a['name']}', value = '${a['value'] ?? ''}';
         final file = _secretFile(name);
         if (value.isEmpty) {
-          if (keychain) await MacPlatform.keyDelete('desk-own-secret-$name');
-          if (file.existsSync()) file.deleteSync();
+          await VaultFiles.forget(file, 'desk-own-secret-$name', vault: keychain);
           return null;
         }
-        if (!keychain || !await MacPlatform.keyWrite('desk-own-secret-$name', value)) PrivateFiles.writeSync(file, value);
+        await VaultFiles.keep(file, 'desk-own-secret-$name', value, vault: keychain);
         return null;
       case 'secretRead':
         final name = '${a['name']}';
-        final kept = keychain ? await MacPlatform.keyRead('desk-own-secret-$name') : null;
-        if (kept != null) return kept;
-        final file = _secretFile(name);
-        return file.existsSync() ? file.readAsStringSync() : null;
+        return VaultFiles.read(_secretFile(name), 'desk-own-secret-$name', vault: keychain);
       case 'restartApp':
         // What an account changes here (the identity, the friends' list) is written as it is changed, before this.
         return restart();

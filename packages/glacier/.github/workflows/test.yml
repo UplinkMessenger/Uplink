@@ -1,0 +1,28 @@
+# This package's own tests and analysis, on every push and pull request (Matt, 2026-12-12: "I'd like to have CI
+# process run tests on every repo"). The Flutter is the one the app is built with.
+# The analysis fails on a warning or an error; a note (one stands in the kit's own code, which is edited upstream) does not fail it.
+# The actions are named by commit, so a tag moved later cannot change what runs here; the comment says which tag.
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: 3.47.6
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test

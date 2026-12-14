@@ -28,7 +28,7 @@ void main() {
     expect(soulsRelayWords(Net.defaultHub), isNull);
     expect(soulsRelayWords('wss://relay.example.com/hub'), startsWith('Each relay counts stardust apart. This is your count on relay.example.com, and stardust goes only between people on it.'));
     expect(soulsRelayWords('wss://relay.example.com/hub'), contains('still yours there'));
-    expect(sealedWords(Net.defaultHub), 'Your texts stay on this phone. Friends, circles and spaces go through satellite.im\'s relay, sealed so it can\'t read them.');
+    expect(sealedWords(Net.defaultHub), 'Your texts stay on this phone. Friends, circles and spaces go through Uplink\'s relay, sealed so it can\'t read them.');
     expect(sealedWords('wss://relay.example.com/hub'), 'Your texts stay on this phone. Friends, circles and spaces go through the relay you chose (relay.example.com), sealed so it can\'t read them.');
   });
 

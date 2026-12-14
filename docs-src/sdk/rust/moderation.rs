@@ -51,7 +51,9 @@ async fn main() -> Result<(), uplink_core::Error> {
     })?;
     chat.set_role(id, Role::MEMBER)?; // a leader: posts, and comments too
     let post = chat.send("Long BTC into the close.").await?;
-    chat.send_with("Stop under the 4h low.", None, Some(&post.id)).await?; // a comment, under the post
+    let comment = chat.send_with("Stop under the 4h low?", None, Some(&post.id)).await?; // a comment, under the post
+    chat.send_with("Yes, and out at 66k.", None, Some(&comment.id)).await?; // a reply, under the comment
+    chat.react(&post.id, "🔥")?; // whoever may comment does all three, at every depth
     // #endregion
 
     // #region announce

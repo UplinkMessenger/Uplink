@@ -42,7 +42,7 @@ String? relayHostForLinks(String hubUrl) {
 
 /// The relay in use, in a line for Settings › Routes.
 String relayInUseWords(String hubUrl) {
-  if (hubUrl == Net.defaultHub) return 'Uplink\'s relay (satellite.im)';
+  if (hubUrl == Net.defaultHub) return 'Uplink\'s relay';
   // One of Uplink's other official relays (official_relays.dart), by its city.
   final official = officialRelayAt(hubUrl);
   if (official != null && !official.home) return 'Uplink\'s relay in ${official.city}';

@@ -14,10 +14,10 @@
 <table>
   <tr><th>Permission</th><th>Lets them</th></tr>
   <tr><td><code>chat</code></td><td>Write in the chat: posts, and comments under them.</td></tr>
-  <tr><td><code>comment</code></td><td>Write in a thread, under a post, and nowhere else (<a href="#feed">a feed</a>). Whoever has <code>chat</code> may comment too, so a role with <code>chat</code> need not name it.</td></tr>
+  <tr><td><code>comment</code></td><td>Write in a thread, under a post, at every depth, and nowhere else; and react (<a href="#feed">a feed</a>). Whoever has <code>chat</code> may comment too, so a role with <code>chat</code> need not name it.</td></tr>
   <tr><td><code>speak</code>, <code>video</code></td><td>Talk and show their camera in the space's calls.</td></tr>
   <tr><td><code>invite</code></td><td>Share the space with others, in the app.</td></tr>
-  <tr><td><code>manageMessages</code></td><td>Delete the messages of people ranked below them.</td></tr>
+  <tr><td><code>manageMessages</code></td><td>Delete the messages of people ranked below them, turn comments on their posts off and on, and pin messages.</td></tr>
   <tr><td><code>removeMembers</code></td><td>Remove people ranked below them.</td></tr>
   <tr><td><code>muteOthers</code></td><td>Mute people ranked below them in calls.</td></tr>
   <tr><td><code>ban</code></td><td>Ban people ranked below them.</td></tr>
@@ -39,6 +39,14 @@
 </table>
 <p>Each acts only on someone ranked below you. A call that isn't allowed fails at once and says nothing to the space.</p>
 
+<h2 id="pins">Pins and comments turned off</h2>
+<table>
+  <tr><th>Call</th><th>What happens</th><th>Who may</th></tr>
+  <tr><td>Pin</td><td>The space's list of pinned messages, up to 20 in order, changes for everyone (<a href="/docs/sdk/chat/#pins">Pinned messages</a>).</td><td>The owner; anyone not banned with <code>manageMessages</code>: moderators up.</td></tr>
+  <tr><td>Turn comments off or on</td><td>Comments under one post are set aside, or shown again, for everyone (<a href="/docs/sdk/chat/#comments">Comments turned off</a>).</td><td>The post's writer; the owner; those with <code>manageMessages</code> ranked above the writer.</td></tr>
+</table>
+<p><code>mayPin</code> and <code>mayTurnComments(id)</code> say whether you may, so an app shows the button only to those who may use it. Every reader holds these to the roster it holds now, not to the one when they were said: the list that counts is the newest from someone the roster now lets pin, so taking <code>manageMessages</code> from a moderator takes their pins with it, and a switch from someone the roster no longer lets turn comments stops counting.</p>
+
 <h2 id="newcomers">Roles of your own, and readers</h2>
 <sdk-code file="moderation" region="newcomers"/>
 <p>Change the roster with a function: it is handed a copy of the one held, and what it leaves is signed and said to the space. Here a Reader role without <code>chat</code> is added, and made what newcomers are: people can read, and write once a moderator gives them Member.</p>
@@ -46,9 +54,11 @@
 <h2 id="feed">A feed: leaders post, everyone comments</h2>
 <sdk-code file="moderation" region="feed"/>
 <p>A feed is a space where a few post and everyone else answers under a post, in its thread: a trading desk's calls, a channel of announcements with talk under each. The <code>comment</code> permission is that. Whoever has it without <code>chat</code> writes in a thread and nowhere else; Member and up post and comment both. So give newcomers a role with <code>comment</code>, and your leaders Member.</p>
+<p>A leader may turn comments off on a post of their own, as they send it or later (<a href="/docs/sdk/chat/#comments">Comments turned off</a>). The owner and moderators pin the posts that matter at the top (<a href="/docs/sdk/chat/#pins">Pinned messages</a>); a leader whose role has <code>manageMessages</code> pins too, and deletes what those ranked below write.</p>
+<p>A commenter writes at every depth of a thread: a comment on a post, a reply to a comment, and a reply to that (<a href="/docs/sdk/chat/#threads">Threads, three levels deep</a>). They react too (<a href="/docs/sdk/chat/#reactions">Reactions</a>). Only a post takes <code>chat</code>.</p>
 <p>Every reader holds writers to it. Posting with only <code>comment</code> fails at once ("this space's roles let you comment, not post"), and a post from such a writer is dropped by every app and library. <a href="/docs/sdk/web/#feed"><code>&lt;uplink-chat mode="feed"&gt;</code></a> lays a space out as posts with their comments, and <a href="/docs/sdk/dashboard/#write">the dashboard</a> sets the roster up in one choice. For the room anyone talks in beside it, use a second space where newcomers write as members.</p>
 <note kind="warn" title="Older Uplink apps">
-<p>An Uplink app from before <code>comment</code> leaves out what someone who may only comment writes, until it is updated. Members' posts and comments show everywhere.</p>
+<p>An Uplink app from before <code>comment</code> leaves out what someone who may only comment writes, until it is updated. Members' posts and comments show everywhere. An app that doesn't know replies yet shows them as comments on their post.</p>
 </note>
 
 <h2 id="announce">Keep the roster where newcomers find it</h2>

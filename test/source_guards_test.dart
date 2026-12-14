@@ -63,6 +63,8 @@ void main() {
       'packages/uplink_crypto/lib/argon2_browser.dart',
       'lib/inbox/td_json.dart',
       'lib/files/apple_sha.dart',
+      // The account's secrets in Windows' DPAPI and Linux's Secret Service (the audit of 2026-12-14).
+      'lib/desktop/system_vault.dart',
       'lib/voice/mpv_property.dart',
       'packages/uplink_voice/lib/call_sound.dart',
       'lib/web/browser.dart',
@@ -128,6 +130,7 @@ void main() {
     // Each is the `_io` half of a pair chosen by a conditional export; its `_web` half is what a browser gets.
     const allowed = {
       'lib/inbox/td_json_io.dart': 'TDLib (lib/inbox/td_json.dart)',
+      'lib/desktop/system_vault_io.dart': 'Windows\' DPAPI and Linux\'s Secret Service, for the account\'s secrets (lib/desktop/system_vault.dart)',
       'lib/files/apple_sha_io.dart': 'CommonCrypto\'s SHA-256 (lib/files/apple_sha.dart)',
       'lib/net/p2p/node_ffi_io.dart': 'the direct network\'s core (lib/net/p2p/node_ffi.dart)',
       'lib/perf/cpu_source_io.dart': 'the system\'s count of the processor time the app has used, for the Performance plugin (lib/perf/cpu_source.dart)',

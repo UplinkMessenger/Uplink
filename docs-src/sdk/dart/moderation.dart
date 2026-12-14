@@ -43,7 +43,9 @@ Future<void> main(List<String> args) async {
   });
   chat.setRole(id, Role.member); // a leader: posts, and comments too
   final post = await chat.send('Long BTC into the close.');
-  await chat.send('Stop under the 4h low.', thread: post.id); // a comment, under the post
+  final comment = await chat.send('Stop under the 4h low?', thread: post.id); // a comment, under the post
+  await chat.send('Yes, and out at 66k.', thread: comment.id); // a reply, under the comment
+  chat.react(post.id, '🔥'); // whoever may comment does all three, at every depth
   // #endregion
 
   // #region announce

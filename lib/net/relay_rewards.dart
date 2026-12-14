@@ -20,7 +20,7 @@ typedef RewardsTransport = Future<({int status, Map<String, String> headers, Uin
 
 /// Where rewards are kept and paid: Uplink's own relay, whichever relay this app uses (Stardust lives there). At
 /// [backendHost]; in a browser at [siteHost], the one name the page's policy lets it speak to (tool/deploy-site.mjs).
-final Uri rewardsBase = Uri.parse('${kIsWeb ? siteUrl : backendUrl}/rewards');
+final Uri rewardsBase = Uri.parse('${kIsWeb ? 'https://$webAppHost' : backendUrl}/rewards');
 
 /// The day's rules, as the relay says them.
 @immutable

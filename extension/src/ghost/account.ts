@@ -6,6 +6,7 @@
 import {
   accountKeyOf,
   addressOf,
+  approvalCode,
   b64,
   checksummed,
   curlKeyOf,
@@ -33,6 +34,23 @@ import { type Session } from './keeper.ts';
 export class NeedsCode extends Error {
   constructor() {
     super('This account has a verified phone number. Enter the code it was sent.');
+  }
+}
+
+/** The password was taken, and the relay holds the account's backup until a device already signed in approves this
+ *  sign-in (the app's docs/DEVICE_APPROVAL.md). [code] is shown here and on that device, to tell this request from any
+ *  other. Approved, the next sign-in under the same identity is handed the backup. */
+export class NeedsApproval extends Error {
+  constructor(readonly code: string) {
+    super(`Approve this sign-in in Uplink on a device already signed in to your account (it shows the code ${code}), then sign in here again.`);
+  }
+}
+
+/** The password was taken, and no device is signed in to the account to approve this sign-in: the password alone
+ *  signs in after [until] (three days), under the same identity, unless a device of the account refuses first. */
+export class NeedsLater extends Error {
+  constructor(readonly until: number) {
+    super(`No device is signed in to this account to approve this sign-in. Your password will sign in here after ${new Date(until).toLocaleString()}, unless one of your devices refuses first. Keep this browser's extension as it is until then.`);
   }
 }
 
@@ -123,7 +141,8 @@ export class GhostAccount {
   }
 
   /** In with a username + password (account.dart signInWithPassword): connect under a throwaway identity, stretch the
-   *  password with the relay's settings, fetch and open the password-sealed backup. */
+   *  password with the relay's settings, fetch and open the password-sealed backup. Where the relay asks the account's
+   *  devices to approve a new one, the approval is for the identity that asked: pass the same [identity] each time. */
   static async signInWithPassword(username: string, password: string, opts: { number?: string; code?: string; identity?: Uint8Array } = {}, hubUrl: string = HUB_URL): Promise<GhostAccount> {
     const name = tidyHandle(username);
     // A texted code is the relay's for the identity that asked for it (relay/lib/handles.dart checkCode): the same one
@@ -136,8 +155,13 @@ export class GhostAccount {
       const kdf = found.kdf;
       if (!kdfUsable(kdf)) throw new Error('That account could not be read.');
       const pwKey = passwordKey(password, unb64(kdf.s), kdf.m, kdf.t, kdf.p);
-      const got = await hub.ask('acct-get', { name, number: opts.number, code: opts.code, auth: hex(passwordAuth(pwKey)) });
+      // A relay that asks the account's devices to approve a new one (`approve`): this one can be told to wait, and
+      // says what it is for the prompt there. One from before approvals is asked as it always was.
+      const waits = found.approve === true ? { wait: true, ask: { n: DEVICE, p: 'extension' } } : {};
+      const got = await hub.ask('acct-get', { name, number: opts.number, code: opts.code, auth: hex(passwordAuth(pwKey)), ...waits });
       if (got.phone === true) throw new NeedsCode();
+      if (got.wait === true && typeof got.until === 'number') throw new NeedsLater(got.until);
+      if (got.wait === true && typeof got.req === 'string') throw new NeedsApproval(approvalCode(got.req, hub.id));
       if (typeof got.blob !== 'string' || typeof got.a !== 'string') throw new Error('That account could not be read.');
       const address = checksummed(got.a);
       const backup = await openPasswordBackup(got.blob, pwKey, address);

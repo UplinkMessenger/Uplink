@@ -3,6 +3,7 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import {
   accountKeyOf,
   addressOf,
+  approvalCode,
   checksummed,
   curlKeyOf,
   hex,
@@ -87,5 +88,12 @@ describe('sealing round-trips with the seed-derived cURL key', () => {
 describe('tidyHandle', () => {
   it('lowercases, trims, strips @', () => {
     expect(tidyHandle('  @Matt ')).toBe('matt');
+  });
+});
+
+describe('a sign-in waiting for a device to approve it', () => {
+  it('shows the code the relay and the app make for the same request and asker', () => {
+    // relay/lib/accounts.dart, Accounts.checkCode, for these two: 296919.
+    expect(approvalCode('00112233445566778899aabbccddeeff', 'ffeeddccbbaa99887766554433221100')).toBe('296 919');
   });
 });

@@ -21,5 +21,14 @@ void main() {
   print('${lobby.name} ${lobby.kind} ${lobby.relay} ${lobby.ownerId}');
   // #endregion
 
+  // #region members-only
+  final paid = Space.createMembersOnly('Acme Pro', owner);
+  try {
+    print(paid.link);
+  } on StateError catch (e) {
+    print(e.message); // a members-only space has no link: …
+  }
+  // #endregion
+
   print('$voice $ours');
 }

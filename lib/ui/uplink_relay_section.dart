@@ -14,8 +14,8 @@ import '../sms.dart';
 
 /// Where Uplink Relay is downloaded, and the page saying how to run the relay on a server (docs-src/pages/host-relay.html;
 /// tool/release-relay-apps.mjs --publish puts the files there).
-const uplinkRelayDownload = 'https://satellite.im/uplink-relay-mac.dmg';
-const uplinkRelayServerDocs = 'https://satellite.im/docs/host-relay/#server';
+const uplinkRelayDownload = 'https://uplinkmessenger.com/uplink-relay-mac.dmg';
+const uplinkRelayServerDocs = 'https://uplinkmessenger.com/docs/host-relay/#server';
 
 /// Settings › Host Relay › Uplink Relay (Matt, 2026-12-06: "make it available to run from in the app via the Relay
 /// section in the settings"): the relay on this computer moved to Uplink Relay, which keeps it running with Uplink

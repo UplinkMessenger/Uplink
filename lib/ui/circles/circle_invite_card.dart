@@ -102,7 +102,7 @@ Future<void> _openWord(AppShellState shell, String word) async {
   try {
     link = await InviteWords().resolve(word);
   } catch (e) {
-    if (shell.mounted) toast(shell.context, 'Couldn\'t look up satellite.im/c/$word: ${e is InviteRelayError ? e.message : e}', tone: GlacierToastTone.danger);
+    if (shell.mounted) toast(shell.context, 'Couldn\'t look up uplinkmessenger.com/c/$word: ${e is InviteRelayError ? e.message : e}', tone: GlacierToastTone.danger);
     return;
   }
   if (!shell.mounted) return;

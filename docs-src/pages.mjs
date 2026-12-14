@@ -185,16 +185,18 @@ export const sdk = [
       { slug: 'sdk/keys', icon: 'key-round', title: 'Keys', summary: 'Who you are to everyone else: make a key, keep it, load it, and the id it gives you.' },
       { slug: 'sdk/spaces', icon: 'link', title: 'Spaces and links', summary: 'Make a space, the kinds there are, and the link that lets people in.' },
       { slug: 'sdk/hub', icon: 'globe', title: 'Connecting', summary: 'Sign in to a relay\'s hub, on Uplink\'s relays or your own, and stay connected.' },
-      { slug: 'sdk/chat', icon: 'message-square', title: 'Chat', summary: 'Open a space\'s chat: its history, what happens in it, sending, replying, threads, editing and typing.' },
+      { slug: 'sdk/chat', icon: 'message-square', title: 'Chat', summary: 'Open a space\'s chat: its history, what happens in it, sending, replying, threads three levels deep, reactions, pinned messages, comments turned off, editing and typing.' },
       { slug: 'sdk/embeds', icon: 'square-arrow-out-up-right', title: 'Cards in messages', summary: 'Put a card under a message, a trade or an order with its facts and buttons, that opens the thing in your app when tapped.' },
-      { slug: 'sdk/moderation', icon: 'shield', title: 'Roles and moderation', summary: 'The signed roster: roles, permissions, banning, removing, muting, read-only newcomers, and feeds where newcomers comment.' },
+      { slug: 'sdk/moderation', icon: 'shield', title: 'Roles and moderation', summary: 'The signed roster: roles, permissions, banning, removing, muting, who pins and turns comments off, read-only newcomers, and feeds where newcomers comment.' },
+      { slug: 'sdk/members-only', icon: 'lock', title: 'Members-only spaces', summary: 'Paid spaces with no link: a signed member list, keys that change when anyone is removed, what newcomers can read, and running it from your server.' },
+      { slug: 'sdk/push', icon: 'bell', title: 'Push notifications', summary: 'Wake a phone when a leader posts or someone answers it, with no words in the push: registering, opening a hint, and what the relay learns.' },
       { slug: 'sdk/reference', icon: 'languages', title: 'Names in each language', summary: 'Every call and event, side by side in TypeScript, Rust, Go and Dart.' },
     ],
   },
   {
     title: 'Coming',
     pages: [
-      { slug: 'sdk/roadmap', icon: 'rocket', title: 'What comes next', summary: 'What the SDK does not do yet: a circle\'s spaces, UI kits, calls, files and direct messages.', soon: true },
+      { slug: 'sdk/roadmap', icon: 'rocket', title: 'What comes next', summary: 'What the SDK does not do yet: groups of spaces with channels, media, mentions, reports, search, follows, the relay\'s pushes and member checks, UI kits, calls, files and direct messages.', soon: true },
     ],
   },
 ];

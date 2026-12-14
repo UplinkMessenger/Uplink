@@ -7,8 +7,14 @@
 /// and takes any of the names for Uplink's own relay.
 library;
 
-/// The site's host.
-const siteHost = 'satellite.im';
+/// The site's host (Matt, 2026-12-14: "update all the links to share files from satellite.im to uplinkmessenger.com
+/// we shouldn't have satellite.im anywhere in the app it's confusing"). satellite.im still answers on the same box
+/// (tool/deploy-site.mjs), and the app still reads links made under it ([formerSiteHosts], [linkHostPattern]).
+const siteHost = 'uplinkmessenger.com';
+
+/// Where the app in a browser is served (tool/deploy-site.mjs): its page's policy, and the account a browser keeps,
+/// are this name's, so what it asks of the site in a browser goes here.
+const webAppHost = 'satellite.im';
 
 /// The site's address, with no slash after it.
 const siteUrl = 'https://$siteHost';
@@ -24,7 +30,7 @@ const backendHost = 'deepspaceshipping.co';
 const backendUrl = 'https://$backendHost';
 
 /// The names the site had before, newest first.
-const formerSiteHosts = ['gogho.st', 'ghost-sms.com'];
+const formerSiteHosts = ['satellite.im', 'gogho.st', 'ghost-sms.com'];
 
 /// Whether [host] is one of Uplink's own names for this box, now or before ([backendHost] too), with `www.` or without,
 /// in any case.
@@ -34,6 +40,6 @@ bool isSiteHost(String host) {
   return h == siteHost || h == backendHost || h == 'sea.$backendHost' || formerSiteHosts.contains(h);
 }
 
-/// The hosts a link the app reads may be under, as part of a pattern: satellite.im, and gogho.st for links made
-/// before the move. Links under ghost-sms.com were never read by the app, and still aren't.
-const linkHostPattern = r'(?:satellite\.im|gogho\.st)';
+/// The hosts a link the app reads may be under, as part of a pattern: uplinkmessenger.com, and satellite.im and
+/// gogho.st for links made before. Links under ghost-sms.com were never read by the app, and still aren't.
+const linkHostPattern = r'(?:uplinkmessenger\.com|satellite\.im|gogho\.st)';

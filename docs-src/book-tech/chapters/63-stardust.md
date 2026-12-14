@@ -1,4 +1,4 @@
-# 23. Stardust
+# 25. Stardust
 
 Stardust is Uplink's own points. People are given some when they join, earn more for finding bugs, bringing friends or running a relay, send it to friends as thanks, and spend it on how their profile looks or on extra VPN data. It cannot be bought with money.
 
