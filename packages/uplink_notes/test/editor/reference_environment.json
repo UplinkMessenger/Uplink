@@ -1,0 +1,360 @@
+{
+  "schemaVersion": 1,
+  "package": "uplink_notes",
+  "referenceBaseline": {
+    "flutterSdk": "3.47.6",
+    "dartSdk": "3.13.5",
+    "os": "macOS",
+    "ciRunner": "macos-26",
+    "renderer": {
+      "flutterTests": "flutter_tester (Skia + macOS CoreText text shaping/rasterization)",
+      "webFixtures": "Chromium (Blink layout + Skia + macOS CoreText)",
+      "deviceFixtures": "Android WebView / Chrome 133 emulator (2448x1848 @ 420 dpi, DPR 2.625)"
+    },
+    "goldenToleranceNote": "Local runs compare exact PNGs; tool/ci/parts.mjs uses 0.5% diff tolerance across macOS runner versions."
+  },
+  "testTags": {
+    "golden": "Flutter golden PNG screenshot tests (matchesGoldenFile / shot)",
+    "pixel": "Pixel-level ink-row and filter-parity tests against Chromium PNGs",
+    "geometry": "Sub-pixel layout/wrapping/coordsAtPos/posAtCoords tests against Chromium JSON fixtures"
+  },
+  "referenceSets": [
+    {
+      "name": "view_reference",
+      "path": "test/editor/view/fixtures",
+      "format": "Chromium JSON rects/coords/hits + 2x PNG screenshots",
+      "tags": [
+        "geometry",
+        "pixel"
+      ],
+      "baselineOs": "macOS"
+    },
+    {
+      "name": "view_device_reference",
+      "path": "test/editor/view/fixtures/device",
+      "format": "Chromium at DPR 2.625 JSON + PNG screenshots",
+      "tags": [
+        "pixel"
+      ],
+      "baselineOs": "macOS / Android WebView DPR 2.625"
+    },
+    {
+      "name": "tables_reference",
+      "path": "test/editor/tables/fixtures",
+      "format": "Chromium JSON table/cell/word rects + 2x PNG screenshots",
+      "tags": [
+        "geometry",
+        "pixel"
+      ],
+      "baselineOs": "macOS"
+    },
+    {
+      "name": "marks_reference",
+      "path": "test/editor/marks/fixtures",
+      "format": "Chromium JSON marks/keyframes + 2x PNG screenshots",
+      "tags": [
+        "geometry",
+        "pixel"
+      ],
+      "baselineOs": "macOS"
+    },
+    {
+      "name": "flutter_goldens",
+      "paths": [
+        "test/editor/code/shots",
+        "test/editor/marks/shots",
+        "test/editor/maths/shots",
+        "test/editor/tables/shots",
+        "test/editor/view/shots"
+      ],
+      "format": "Flutter matchesGoldenFile PNGs",
+      "tags": [
+        "golden"
+      ],
+      "baselineOs": "macOS",
+      "baselineFlutterSdk": "3.47.6"
+    }
+  ],
+  "fonts": {
+    "manifest": "test/assets/fonts.yaml",
+    "bundledTestFonts": [
+      {
+        "path": "test/assets/fonts/AtkinsonHyperlegibleNextVariable-latin-Italic.ttf",
+        "bytes": 88060,
+        "sha256": "e2a01a58c9dcebe5e113568aca3f61c133dac0bed7dcd71e9017523d38e8d64b"
+      },
+      {
+        "path": "test/assets/fonts/AtkinsonHyperlegibleNextVariable-latin.ttf",
+        "bytes": 79444,
+        "sha256": "df802a7d59ef4dffdcd259773037fafe59fbde089fba391d1cf49d3d1930e33c"
+      },
+      {
+        "path": "test/assets/fonts/FiraCodeVariable-latin-ext.ttf",
+        "bytes": 26664,
+        "sha256": "a5c42a6a2d3697e3483ebb72c6084bef644ec57b378ccf9364ef28ea8d117c8e"
+      },
+      {
+        "path": "test/assets/fonts/FiraCodeVariable-latin.ttf",
+        "bytes": 80680,
+        "sha256": "a0ac9f13561f4a8763c4d103d3956bc3066f84999e18ae299801bb2bab660625"
+      },
+      {
+        "path": "test/assets/fonts/FiraCodeVariable-symbols2.ttf",
+        "bytes": 15324,
+        "sha256": "f525a854dabc53f54caef4a7c4d5e1ab1a1a68c047857b36b6dc15c7b6e6de33"
+      },
+      {
+        "path": "test/assets/fonts/IBMPlexSans-latin-400.ttf",
+        "bytes": 56724,
+        "sha256": "cf7f47ea3d4eca0614b52f26adcf3a51700ae392ae757891641c1b1f0c2cc7ee"
+      },
+      {
+        "path": "test/assets/fonts/IBMPlexSans-latin-ext-400.ttf",
+        "bytes": 37512,
+        "sha256": "8b1627b4ad20d73e6e064792f027fb7b3da2b80afbfcd3c925f8de4878dd2c8e"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-cyrillic-Italic.ttf",
+        "bytes": 54532,
+        "sha256": "e016539498aa734e08e9142caa42a68293ee05b65858e01c89b13f449bb80d43"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-cyrillic-ext-Italic.ttf",
+        "bytes": 74124,
+        "sha256": "a30abc236a4c4ed7d81f370a7979b6d58c54a8765507f2428b9a32c77faa024d"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-cyrillic-ext.ttf",
+        "bytes": 71456,
+        "sha256": "bdd9e072941e0c9c5ec3d45c9fa3427b365963a24d003bb16b4be32c8a8ddfe1"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-cyrillic.ttf",
+        "bytes": 52612,
+        "sha256": "f8645eb067356e08ac4d8c9a7da2484c7e1c8bcc46cb6a78b95f18a19068cae5"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-greek-Italic.ttf",
+        "bytes": 55376,
+        "sha256": "c04a942b617f2520c722d496b4a991d4c2a279642a0bef4b461b6a24b4277570"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-greek-ext-Italic.ttf",
+        "bytes": 46456,
+        "sha256": "83a7aeb126dc37033d4ae7122fea17f9cc08ac91a6c316549fb7d6b7d9058b2c"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-greek-ext.ttf",
+        "bytes": 45148,
+        "sha256": "a9a913fc964fef858cd8062c2dc9f3ef989f7a3810e7d4c2267ff8bd2b695a7e"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-greek.ttf",
+        "bytes": 53424,
+        "sha256": "fb726ec374514d6b324560ce96caf0d04275599193e299dad2dac578e4f5a4d2"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-latin-Italic.ttf",
+        "bytes": 174344,
+        "sha256": "0a573bc9cf8a28ad51e92ed8d1a7bd7d40aaf83d48036f2bf3f4dc5229671306"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-latin-ext-Italic.ttf",
+        "bytes": 298140,
+        "sha256": "55b36a2b4dc1875b7a8782a3c20b658ea63182104cde806841ca6569006dbdef"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-latin-ext.ttf",
+        "bytes": 286184,
+        "sha256": "6b19c85e57aee3e194aa510007b51691d2675f3b137db33ddcae3a9329afe5c1"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-latin.ttf",
+        "bytes": 168596,
+        "sha256": "3aebbb48cde06009ad4b399c423a8f1108fa851e539b789057a36a5247f264e3"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-vietnamese-Italic.ttf",
+        "bytes": 36960,
+        "sha256": "16a4077f046f7985512b817ded87f28b666be200c9529f4ffb9756b079f9d32d"
+      },
+      {
+        "path": "test/assets/fonts/InterVariable-vietnamese.ttf",
+        "bytes": 35524,
+        "sha256": "e8486d56fbe25721bfa7719e0ebcd2a6754a7f92c7d8269b3fccee45f6dfbc0b"
+      },
+      {
+        "path": "test/assets/fonts/JetBrainsMonoVariable-latin-Italic.ttf",
+        "bytes": 98860,
+        "sha256": "5fb77b0c945358dc2d427e353a1bda324856f37f0c20e5a76cbc98deb9a1d566"
+      },
+      {
+        "path": "test/assets/fonts/JetBrainsMonoVariable-latin.ttf",
+        "bytes": 96940,
+        "sha256": "0647c37710e43995e1f4012d8cee1e5ed8a8cf161a1e3d4d4ded71bcff960d9f"
+      },
+      {
+        "path": "test/assets/fonts/LoraVariable-latin-Italic.ttf",
+        "bytes": 78988,
+        "sha256": "7bb6bd497b91e8d068b6710db980dcf71f0919c394c5e6c73e14c9fde9458ac9"
+      },
+      {
+        "path": "test/assets/fonts/LoraVariable-latin.ttf",
+        "bytes": 76152,
+        "sha256": "c9bbb16e92e13e5dee0128b59871f26c471c100d29cc229a3025ba04ebc0a48c"
+      },
+      {
+        "path": "test/assets/fonts/MapleMono-400-Italic.ttf",
+        "bytes": 288656,
+        "sha256": "31690e43cbf7b373d9fbc0c10e02ca8bb75ab76af4743b97209ae8c6ee6e677f"
+      },
+      {
+        "path": "test/assets/fonts/MapleMono-400.ttf",
+        "bytes": 262760,
+        "sha256": "64306681f9e5e8248208c3dd304503f603714a7f6ceee11a8785e207f22ad554"
+      },
+      {
+        "path": "test/assets/fonts/MapleMono-500.ttf",
+        "bytes": 263396,
+        "sha256": "98396a4c526c128ce597b1faaa81ff58ddd32d7fb71b9e18eef4843167242f5a"
+      },
+      {
+        "path": "test/assets/fonts/MapleMono-600.ttf",
+        "bytes": 263408,
+        "sha256": "c20f4e6e602fc37d9f91da637879b93e5aa022a699561576924815c61e1803e4"
+      },
+      {
+        "path": "test/assets/fonts/MapleMono-700-Italic.ttf",
+        "bytes": 288980,
+        "sha256": "fc6d066f055d6383757c1ac153a56ba87176a61361fbb82189463f18e3c334f4"
+      },
+      {
+        "path": "test/assets/fonts/MapleMono-700.ttf",
+        "bytes": 263248,
+        "sha256": "a83f8f17cbcd6f59a3d46752299a1fad0f7844bc3dd4f7701e1198c093002cd3"
+      },
+      {
+        "path": "test/assets/fonts/NotoSansVariable-latin-Italic.ttf",
+        "bytes": 72660,
+        "sha256": "0b7ccd5a23cdad24e63c95193694464ef6ae482745a3c97171494823c30a4a88"
+      },
+      {
+        "path": "test/assets/fonts/NotoSansVariable-latin-ext-Italic.ttf",
+        "bytes": 403328,
+        "sha256": "07f06f2711eb40c4a173cf225220df37bf7b7142eb918226cb8356a8372b8408"
+      },
+      {
+        "path": "test/assets/fonts/NotoSansVariable-latin-ext.ttf",
+        "bytes": 350264,
+        "sha256": "94a9b62512f6f60011a8e3eb22ae30db22f481c7dca3c933a77adecad97b5fa1"
+      },
+      {
+        "path": "test/assets/fonts/NotoSansVariable-latin.ttf",
+        "bytes": 64040,
+        "sha256": "9171759d4e3fa02641789e3bf31b44672cda72c04d4f4537bcb7d4817665b47a"
+      }
+    ],
+    "katexPackageFonts": [
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_AMS-Regular.ttf",
+        "bytes": 63632,
+        "sha256": "68534840bcfdd2bffb6f0e8deb48684dd01e7f04ea2813267577afb906de1d13"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Caligraphic-Bold.ttf",
+        "bytes": 12368,
+        "sha256": "07d8e303ce4fc12b4bb54f1004170dd190a1f3db45d400fe68060df3e0897268"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Caligraphic-Regular.ttf",
+        "bytes": 12344,
+        "sha256": "ed0b74372feefcbb9c0666b2e210da37b7e49fa7fbbf3eeb11db5f693dacfbb7"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Fraktur-Bold.ttf",
+        "bytes": 19584,
+        "sha256": "9163df9c7122432e6495b4229fa9071cf9ae86a758ae5efc4924ec2e1a6dbce1"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Fraktur-Regular.ttf",
+        "bytes": 19572,
+        "sha256": "1e6f9579e90e2cac37f8f60a597c436e075c114385652b7cbeb0dec0421291b3"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Main-Bold.ttf",
+        "bytes": 51336,
+        "sha256": "138ac28d1663b3037e9c5f52371fa5c63d8324f4a38d22cd573e6ea3a3fd0cf8"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Main-BoldItalic.ttf",
+        "bytes": 32968,
+        "sha256": "70ee1f64a20f2048c21940ef46d0144fd215baa953ca69afd1e31e98544f708f"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Main-Italic.ttf",
+        "bytes": 33580,
+        "sha256": "0d85ae7cc30f23790a7f1a58c4a112fdca8aae769b6ba11429af1d98b1b6cb3a"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Main-Regular.ttf",
+        "bytes": 53580,
+        "sha256": "d0332f52868370fd83ae7fa46470f90c8f2eab2fcf12bc4f88080b340c95a830"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Math-BoldItalic.ttf",
+        "bytes": 31196,
+        "sha256": "f9377ab0271cda59af24bcffbd46a4d0c8a3572ffafdbb38de2ad5ea7b0d5ee5"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Math-Italic.ttf",
+        "bytes": 31308,
+        "sha256": "08ce98e51b04d58945a301e639e02b6998af29fdfd61a7b8afdd07bbfc479d4a"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_SansSerif-Bold.ttf",
+        "bytes": 24504,
+        "sha256": "1ece03f79f95277d57dc7f6b435a74e1379b0d46104a8530286b60ff49369ea0"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_SansSerif-Italic.ttf",
+        "bytes": 22364,
+        "sha256": "3931dd81faed86ba021bb2bbdc36f5bed9a38d6b4f4077aca59b265aa1b02083"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_SansSerif-Regular.ttf",
+        "bytes": 19436,
+        "sha256": "f36ea897e19f4a2e571d1e900e4e3710e438deb05a842486045ba0a3e616a4ad"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Script-Regular.ttf",
+        "bytes": 16648,
+        "sha256": "1c67f068fea8bb09bf099c088b1cf64bd27516a6e07f4684344873564bb66a67"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Size1-Regular.ttf",
+        "bytes": 12228,
+        "sha256": "95b6d2f1a50173bfedb8c63e1d1c99b10427d0a4df4201cb44513b226951a22b"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Size2-Regular.ttf",
+        "bytes": 11508,
+        "sha256": "a6b2099fb555c60e3a0db3a08842ebf1d732c6eb4e4bf44913613bed4fc4e39b"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Size3-Regular.ttf",
+        "bytes": 7588,
+        "sha256": "500e04d54f0d51666332c9d2089aa803be22aa878eca539e59fa53c6e522b082"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Size4-Regular.ttf",
+        "bytes": 10364,
+        "sha256": "c647367d1dd4e162468717d020e1fc0f1dc5c26ebfdffbe55261713bf88c5877"
+      },
+      {
+        "path": "third_party/flutter_math_fork/lib/katex_fonts/fonts/KaTeX_Typewriter-Regular.ttf",
+        "bytes": 27556,
+        "sha256": "f01f3e87d9c6a61c0c081ceb577abd864eb00a612f7ac1620dd6915fad2ef5aa"
+      }
+    ]
+  }
+}

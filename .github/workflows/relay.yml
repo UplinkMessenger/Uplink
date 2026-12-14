@@ -35,9 +35,7 @@ on:
       - '.github/workflows/relay.yml'
   workflow_dispatch:
 
-permissions:
-  contents: write
-  packages: write
+permissions: {}
 
 concurrency:
   group: relay
@@ -47,14 +45,19 @@ jobs:
   check:
     name: Check
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       image: ${{ steps.version.outputs.image }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dart-lang/setup-dart@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sdk: '3.11'
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: '3.11.6'
       - name: The version, and the image's name
         id: version
         run: |
@@ -67,17 +70,27 @@ jobs:
       - name: Analyze
         working-directory: relay
         run: |
-          dart pub get
-          dart analyze lib bin
-      # The relay started as anyone would start it, with nothing set, and every setting it reads listed in
-      # deploy/relay.env.example (relay/test/self_host_test.dart).
-      - name: It runs with nothing set
+          dart pub get --enforce-lockfile
+          dart analyze lib bin test
+      # Full relay test suite in UTC (including self_host_test.dart with an empty environment),
+      # followed by an explicit non-UTC timezone regression check on date/age handling.
+      - name: Relay test suite (UTC)
         working-directory: relay
-        run: dart test test/self_host_test.dart
+        env:
+          TZ: UTC
+        run: dart test -j 2 --timeout 4x
+      - name: Relay timezone regression (Europe/Rome)
+        working-directory: relay
+        env:
+          TZ: Europe/Rome
+        run: dart test test/stardust_locks_test.dart test/handles_utc_date_test.dart
 
   program:
     name: Program (${{ matrix.arch }})
     needs: check
+    timeout-minutes: 30
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -88,10 +101,12 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dart-lang/setup-dart@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sdk: '3.11'
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: '3.11.6'
       - name: Build
         working-directory: relay
         run: |
@@ -100,7 +115,9 @@ jobs:
           rm -f pubspec.lock
           dart pub get --offline
           dart compile exe bin/relay.dart -o ghost-relay
-          ./ghost-relay --help > /dev/null
+          bin="$PWD/ghost-relay"
+          smoke_dir="$(mktemp -d "$RUNNER_TEMP/relay-smoke.XXXXXX")"
+          (cd "$smoke_dir" && timeout 10 "$bin" --help > /dev/null)
       - name: Pack
         env:
           VERSION: ${{ needs.check.outputs.version }}
@@ -114,7 +131,7 @@ jobs:
           tar -C out -czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           cat "$name.tar.gz.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: program-${{ matrix.arch }}
           path: |
@@ -126,8 +143,11 @@ jobs:
     name: Release
     needs: [check, program]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: program-*
           merge-multiple: true
@@ -149,18 +169,22 @@ jobs:
           sed -i 's/^          //' notes.md
           # Where this repository holds the app's own releases too (v<version>, tool/release-github.mjs), the latest
           # release stays the app's: a relay's is never marked the latest there.
-          latest=""
-          if gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '.[].tagName' | grep -q '^v[0-9]'; then latest="--latest=false"; fi
+          latest=()
+          if gh release list --repo "$GITHUB_REPOSITORY" --limit 50 --json tagName --jq '.[].tagName' | grep -q '^v[0-9]'; then latest=(--latest=false); fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file notes.md $latest
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file notes.md "${latest[@]}"
           else
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Relay $VERSION" --notes-file notes.md $latest
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Relay $VERSION" --notes-file notes.md "${latest[@]}"
           fi
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber ghost-relay-*.tar.gz ghost-relay-*.tar.gz.sha256
 
   image:
     name: Image (${{ matrix.platform }})
     needs: check
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -173,9 +197,11 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -183,7 +209,7 @@ jobs:
       # Each machine's image goes up by its digest alone; the next job gives the two one name.
       - name: Build and push
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: relay
           platforms: ${{ matrix.platform }}
@@ -202,7 +228,7 @@ jobs:
         run: |
           mkdir -p digests
           touch "digests/${DIGEST#sha256:}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: digest-${{ matrix.arch }}
           path: digests/*
@@ -212,14 +238,17 @@ jobs:
     name: Image names
     needs: [check, image]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: digest-*
           path: digests
           merge-multiple: true
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -230,7 +259,11 @@ jobs:
           IMAGE: ${{ needs.check.outputs.image }}
           VERSION: ${{ needs.check.outputs.version }}
         run: |
-          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" $(printf "$IMAGE@sha256:%s " *)
+          sources=()
+          for digest in *; do
+            sources+=("$IMAGE@sha256:$digest")
+          done
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" "${sources[@]}"
           docker buildx imagetools inspect "$IMAGE:$VERSION"
       # Run once as anyone would pull it: it starts, and says what it is.
       - name: It runs
@@ -239,7 +272,7 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           docker run -d --name relay -p 127.0.0.1:8787:8787 "$IMAGE:$VERSION"
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8787/ > said.txt 2> /dev/null; then break; fi
             sleep 1
           done

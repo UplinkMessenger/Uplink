@@ -67,8 +67,6 @@ class _Route implements VoiceRoute {
   return (room: HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(keys), store: store), route: route);
 }
 
-Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 20));
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (_) async => null));

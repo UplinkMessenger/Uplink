@@ -35,15 +35,16 @@ concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
 
-# The OIDC token, for signing in to Azure without a client secret.
-permissions:
-  contents: read
-  id-token: write
+# Least privilege at workflow level; the installer job requests id-token: write for Azure OIDC signing.
+permissions: {}
 
 jobs:
   installer:
     runs-on: windows-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
     env:
       # All three, the profile last: it exists only once Microsoft has checked who signs.
       SIGNING: ${{ secrets.AZURE_SIGNING_ACCOUNT != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_SIGNING_PROFILE != '' }}
@@ -51,11 +52,15 @@ jobs:
       AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
       AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
       AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+      APP_VERSION: ${{ inputs.version }}
+      APP_BUILD: ${{ inputs.build }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs).
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: 3.47.6
           channel: stable
@@ -70,7 +75,12 @@ jobs:
         run: cargo build --release
 
       - name: Build the app
-        run: flutter build windows --release --build-name=${{ inputs.version }} --build-number=${{ inputs.build }} --dart-define=GHOST_BUILD=${{ inputs.build }} --dart-define=GHOST_VERSION=${{ inputs.version }} --dart-define=KLIPY_APP_KEY=${{ secrets.KLIPY_APP_KEY }} --dart-define=POSTHOG_KEY=${{ secrets.POSTHOG_KEY }} --dart-define=WALLETCONNECT_PROJECT_ID=${{ secrets.WALLETCONNECT_PROJECT_ID }}
+        shell: pwsh
+        env:
+          KLIPY_APP_KEY: ${{ secrets.KLIPY_APP_KEY }}
+          POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
+          WALLETCONNECT_PROJECT_ID: ${{ secrets.WALLETCONNECT_PROJECT_ID }}
+        run: flutter build windows --release --build-name="$env:APP_VERSION" --build-number="$env:APP_BUILD" --dart-define="GHOST_BUILD=$env:APP_BUILD" --dart-define="GHOST_VERSION=$env:APP_VERSION" --dart-define="KLIPY_APP_KEY=$env:KLIPY_APP_KEY" --dart-define="POSTHOG_KEY=$env:POSTHOG_KEY" --dart-define="WALLETCONNECT_PROJECT_ID=$env:WALLETCONNECT_PROJECT_ID"
 
       # The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), from nothing but
       # what its Cargo.lock names, with the Rust its rust-toolchain.toml names (rustup, on the runner, installs it):
@@ -97,7 +107,7 @@ jobs:
 
       # The Google Messages sidecar (sidecar/gmessages, AGPL-3.0): beside the app, and so in the installer,
       # only once its source is public (sidecar/gmessages/SOURCE_URL).
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         if: hashFiles('sidecar/gmessages/SOURCE_URL') != ''
         with:
           go-version: '1.26'
@@ -136,7 +146,7 @@ jobs:
       # installer and its uninstaller as Inno Setup writes them (windows/installer.iss, windows/sign.ps1).
       - name: Sign in to Azure (OIDC)
         if: env.SIGNING == 'true' && env.CLIENT_SECRET_SET != 'true'
-        uses: azure/login@v2
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -144,7 +154,7 @@ jobs:
 
       - name: Sign the app
         if: env.SIGNING == 'true'
-        uses: Azure/artifact-signing-action@v2.0.0
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -201,7 +211,7 @@ jobs:
           # git's own answer where it could not say is not this step's.
           $global:LASTEXITCODE = 0
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ghost-messaging-windows-helpers-${{ inputs.version }}
           path: |
@@ -227,7 +237,7 @@ jobs:
             $script = Join-Path $PWD 'windows\sign.ps1'
             $sign = @('/DSign', ("/Sghost=pwsh -NoProfile -ExecutionPolicy Bypass -File $script " + '$f'))
           }
-          iscc /DAppVersion=${{ inputs.version }} /DSource=build\windows\x64\runner\Release @sign windows\installer.iss
+          iscc /DAppVersion=$env:APP_VERSION /DSource=build\windows\x64\runner\Release @sign windows\installer.iss
           if ($LASTEXITCODE -ne 0) { throw "iscc failed (exit $LASTEXITCODE)" }
           Get-Item build\windows-installer\ghost-messaging-setup.exe | Format-List Name, Length
 
@@ -256,7 +266,7 @@ jobs:
           Write-Host "running, window '$($p.MainWindowTitle)'"
           Stop-Process -Id $p.Id
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ghost-messaging-windows-${{ inputs.version }}
           path: build/windows-installer/ghost-messaging-setup.exe

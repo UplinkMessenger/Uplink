@@ -162,7 +162,7 @@ class HelperStore extends ChangeNotifier {
         // to. Changed, it goes, and is fetched again.
         if (await _sha256(path) != p.sha256) {
           await File(path).delete();
-          return _ensure(name);
+          return await _ensure(name);
         }
         await _mayRun(path);
       }

@@ -10,7 +10,8 @@ with the run before. It shows as better or worse on the run's page, and as a bad
 - [`tool/ci/quality/`](../tool/ci/quality) pins the tools and holds the small scripts the workflow runs.
 
 It runs when a release is pushed to glyph's `main`, or by hand. Nothing leaves GitHub: there is no account, no upload and no
-key but the run's own.
+key but the run's own. For the repository-local PR CI matrix, pinned toolchains, and workflow security model in
+`.github/workflows/`, see [`docs/CI.md`](CI.md).
 
 ## What is measured
 

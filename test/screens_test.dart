@@ -421,8 +421,9 @@ void _answerChannel() {
         return 1;
       // The phone's own player (lib/ui/video_screen.dart) opens the video as a file.
       case 'videoFile':
-        _videosPlayed.add((args['part'] as num).toInt());
-        return '/tmp/video-${args['part']}.mp4';
+        final part = (args['part'] as num).toInt();
+        _videosPlayed.add(part);
+        return part == 922 ? 'test/fixtures/media/true.webm' : 'test/fixtures/media/true.mp4';
       // Voice messages: how long each runs, and a recording that hears a voice rise and fall.
       case 'voiceLength':
         return switch ((args['part'] as num).toInt()) { 911 => 7400, 913 => 41000, _ => 23000 };
@@ -520,6 +521,22 @@ Future<void> _onboardingFlow(WidgetTester tester, TokenSheet sheet, {required bo
 Future<void> _settle(WidgetTester tester) async {
   for (var i = 0; i < 12; i++) {
     await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+/// Runs [run] with [FakeVideoPlayer] and [VideoPlayerEngine] installed so desktop hosts (Linux/macOS/Windows) don't
+/// fall through to media_kit, restoring both globals reliably afterwards.
+Future<void> _withFakeVideoPlayer(Future<void> Function(FakeVideoPlayer player) run) async {
+  final previousPlatform = VideoPlayerPlatform.instance;
+  final previousMake = VideoEngine.make;
+  final fake = FakeVideoPlayer();
+  VideoPlayerPlatform.instance = fake;
+  VideoEngine.make = VideoPlayerEngine.new;
+  try {
+    await run(fake);
+  } finally {
+    VideoEngine.make = previousMake;
+    VideoPlayerPlatform.instance = previousPlatform;
   }
 }
 
@@ -739,15 +756,19 @@ void main() {
       // One no picture can be made of is still named, and can still be tried.
       expect(find.text('9864ade8-2512-4c3f-83b2-8d46dbb76b14.webm'), findsOneWidget);
       // Each opens Uplink's own player (Matt: "id like a video player built with glacier UI"), closed again by its back button.
-      VideoPlayerPlatform.instance = FakeVideoPlayer();
-      for (final p in [players.first, players.last]) {
-        await tester.tap(p);
-        await _settle(tester);
-        expect(find.byType(VideoScreen), findsOneWidget);
-        await tester.tap(find.byWidgetPredicate((w) => w is GlacierPressable && w.semanticLabel == 'Back').last);
-        await _settle(tester);
-        expect(find.byType(VideoScreen), findsNothing);
-      }
+      await _withFakeVideoPlayer((fake) async {
+        for (final p in [players.first, players.last]) {
+          await tester.tap(p);
+          await _settle(tester);
+          expect(find.byType(VideoScreen), findsOneWidget);
+          expect(find.text('2:40'), findsOneWidget);
+          await tester.tap(find.byWidgetPredicate((w) => w is GlacierPressable && w.semanticLabel == 'Back').last);
+          await _settle(tester);
+          expect(find.byType(VideoScreen), findsNothing);
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+        expect(fake.calls.where((c) => c == 'play'), hasLength(2));
+      });
       expect(_videosPlayed.toSet(), {921, 922});
       // Voice messages: each drawn as a player that says how long it runs; the microphone stands where Send would.
       await _shoot(tester, sheet, const ThreadScreen(thread: 4, people: [Person(address: '+15551230001', name: 'Maya Chen')]), '2-thread-voice', dark: dark);
@@ -1001,13 +1022,13 @@ void main() {
       // glacier UI right now it looks like a very old android core system player"), the stand-in engine at 0:42 of 2:40.
       // The stand-in plays through video_player, so the engine is pinned to it: on a computer (this test's host) the app
       // would pick media_kit (lib/ui/video_engine.dart), which the stand-in doesn't reach.
-      VideoPlayerPlatform.instance = FakeVideoPlayer();
-      VideoEngine.make = VideoPlayerEngine.new;
-      await _shoot(tester, sheet, const VideoScreen(path: 'test/fixtures/media/true.mp4', title: 'Maya Chen'), '21-video', dark: dark);
-      expect(find.text('2:40'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 4));
-      VideoEngine.make = VideoEngine.defaultEngine;
+      await _withFakeVideoPlayer((fake) async {
+        await _shoot(tester, sheet, const VideoScreen(path: 'test/fixtures/media/true.mp4', title: 'Maya Chen'), '21-video', dark: dark);
+        expect(find.text('2:40'), findsOneWidget);
+        expect(fake.calls, contains('play'));
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 4));
+      });
       _gmWeb = const {'available': true, 'running': true, 'paired': false, 'connected': false};
       // Uplink is the texting app: Settings › Texts says so.
       _statusSaid = const {'isDefault': true, 'contacts': false, 'notifications': false, 'phone': true};
@@ -2605,9 +2626,6 @@ class _NoMedia implements VoiceMedia {
   @override
   void setPeerMuted(String id, bool muted) {}
 }
-
-/// The tokens the screen on show is drawn with.
-Tokens _tokensOf(WidgetTester tester) => tester.element(find.byType(HangoutChat).first).tokens;
 
 /// Friends by username as kept, for a picture: nothing reaches anyone.
 class _KeptBuddies implements BuddiesPort {

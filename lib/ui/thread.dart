@@ -17,7 +17,6 @@ import '../art/app_icon.dart';
 import '../app_state.dart';
 import '../mentions.dart';
 import 'circles/blend_invite.dart' show BlendLinkCard, blendLinkIn, blendLinkLabel, openBlendInvite;
-import '../desktop/platform.dart' show MacPlatform;
 import '../art/lucide.g.dart';
 import '../art/pixel_emoji.dart';
 import '../art/lucide_more.dart';

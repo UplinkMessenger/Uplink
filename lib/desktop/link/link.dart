@@ -182,7 +182,14 @@ class PhoneLink extends ChangeNotifier {
   /// One look at a time: a look asked for during another runs straight after it.
   bool _looking = false;
   bool _lookAgain = false;
+  bool _started = false;
   bool _disposed = false;
+
+  /// The pairing currently being unpaired or forgotten; while set for [phone], background looks do not open new
+  /// connections or tear down the existing relay socket before `store.clear()` finishes.
+  PairedPhone? _unpairing;
+  Future<void>? _unpairOp;
+  bool get _isUnpairing => _unpairing != null && identical(phone, _unpairing);
 
   /// The mode was changed here while the phone was away, and it has not been told yet.
   bool _modeDirty = false;
@@ -192,8 +199,67 @@ class PhoneLink extends ChangeNotifier {
   DateTime _relayRetryAt = DateTime.fromMillisecondsSinceEpoch(0);
   int _relayFailures = 0;
 
+  /// Serializes pairing persistence (`store.save` / `store.clear`) and tracks the pairing generation so stale saves
+  /// from an earlier pairing can never overwrite a clear or a newer pairing.
+  Future<void> _storeOp = Future.value();
+  int _pairingGen = 0;
+
+  /// The most recent persistence error from saving or clearing the pairing, if any.
+  Object? lastStoreError;
+
+  Future<void> _savePairing(PairedPhone p, int gen, {bool rethrowError = false}) {
+    final next = _storeOp.catchError((_) {}).then((_) async {
+      if (gen != _pairingGen || !identical(phone, p)) return;
+      await store.save(p);
+      if (gen == _pairingGen) lastStoreError = null;
+    });
+    _storeOp = next.then<void>((_) {}, onError: (_) {});
+    if (rethrowError) {
+      return next.catchError((Object e, StackTrace st) {
+        if (gen == _pairingGen) {
+          lastStoreError = e;
+          _changed();
+        }
+        Error.throwWithStackTrace(e, st);
+      });
+    }
+    return next.catchError((Object e) {
+      if (gen == _pairingGen) {
+        lastStoreError = e;
+        _changed();
+      }
+    });
+  }
+
+  Future<bool> _clearStore(int gen, {bool rethrowError = true}) {
+    final next = _storeOp.catchError((_) {}).then((_) async {
+      if (gen != _pairingGen) return false;
+      await store.clear();
+      if (gen == _pairingGen) lastStoreError = null;
+      return true;
+    });
+    _storeOp = next.then<void>((_) {}, onError: (_) {});
+    if (rethrowError) {
+      return next.catchError((Object e, StackTrace st) {
+        if (gen == _pairingGen) {
+          lastStoreError = e;
+          _changed();
+        }
+        Error.throwWithStackTrace(e, st);
+      });
+    }
+    return next.catchError((Object e) {
+      if (gen == _pairingGen) {
+        lastStoreError = e;
+        _changed();
+      }
+      return false;
+    });
+  }
+
   /// Reads the pairing kept and starts looking for the phone, on a timer and whenever Bonjour finds something.
   Future<void> start() async {
+    _started = true;
     phone = await store.load();
     finder?.onChange = look;
     finder?.start();
@@ -210,8 +276,12 @@ class PhoneLink extends ChangeNotifier {
     _pinger?.cancel();
     finder?.onChange = null;
     finder?.stop();
-    _session?.close();
-    _relay?.close();
+    final session = _session;
+    final relay = _relay;
+    _session = null;
+    _relay = null;
+    session?.close();
+    relay?.close();
     events.close();
     connected.close();
     super.dispose();
@@ -228,8 +298,14 @@ class PhoneLink extends ChangeNotifier {
   bool get _pairing => attempt != null && (attempt!.phase == 'showing' || attempt!.phase == 'code');
   String get _mode => _pairing ? attempt!.offer.mode : (phone?.mode ?? 'both');
   String get _relayBase => (_pairing ? attempt!.offer.relay : (phone?.relay ?? '')).trim();
-  bool get _wantLocal => (_pairing || phone != null) && _mode != 'relay';
-  bool get _wantRelay => (_pairing || phone != null) && _mode != 'local' && _relayBase.isNotEmpty;
+  bool get _wantLocal => (_pairing || (phone != null && !refused)) && _mode != 'relay';
+  bool get _wantRelay => (_pairing || (phone != null && !refused)) && _mode != 'local' && _relayBase.isNotEmpty;
+
+  static String? _pairedRelayUrl(PairedPhone p) {
+    final base = p.relay.trim();
+    if (p.mode == 'local' || base.isEmpty) return null;
+    return '${base.replaceAll(RegExp(r'/+$'), '')}/${DeskCrypto.relayChannel(p.key)}';
+  }
 
   /// The relay's address with this pairing's channel at its end; null where the relay is not to be used.
   String? get _relayUrl {
@@ -261,6 +337,7 @@ class PhoneLink extends ChangeNotifier {
         a.error = 'The code ran out. Show a new one.';
         _changed();
       }
+      if (!_pairing && _isUnpairing) return;
       _holdRelay();
       if (!_pairing && phone == null) return;
       final live = _session?.live == true;
@@ -294,13 +371,15 @@ class PhoneLink extends ChangeNotifier {
         final wait = Duration(seconds: (2 << (_relayFailures.clamp(1, 5) - 1)).clamp(2, 60));
         _relayRetryAt = DateTime.now().add(lookEvery < const Duration(seconds: 1) ? lookEvery : wait);
       }
-      had.close();
       _relay = null;
+      had.close();
     }
     if (url == null || _relay != null || DateTime.now().isBefore(_relayRetryAt)) return;
     final token = _pairing ? DeskCrypto.pairingToken(attempt!.offer.secret) : DeskCrypto.relayToken(phone!.key);
-    final socket = RelaySocket(url: url, token: token, temp: _pairing, onChange: () {
-      if (_relay?.joined == true) _relayFailures = 0;
+    late final RelaySocket socket;
+    socket = RelaySocket(url: url, token: token, temp: _pairing, onChange: () {
+      if (_disposed || !identical(_relay, socket)) return;
+      if (socket.joined) _relayFailures = 0;
       look();
     });
     _relay = socket;
@@ -316,14 +395,16 @@ class PhoneLink extends ChangeNotifier {
       await session.open(id: DeskCrypto.pairingId(a!.offer.secret), pairing: a.keyPair, secret: a.offer.secret, name: name, app: app, timeout: helloTimeout);
     } else {
       final p = phone!;
+      final gen = _pairingGen;
       await session.open(
         id: p.id,
         pairKey: p.key,
         link: p.link,
         // The next connection's key, kept before the phone is told it was.
         onNext: (next) async {
+          if (_disposed || _isUnpairing || gen != _pairingGen || !identical(phone, p)) throw const LinkDown();
           p.link = next;
-          await store.save(p);
+          await _savePairing(p, gen, rethrowError: true);
         },
         name: name,
         app: app,
@@ -337,8 +418,15 @@ class PhoneLink extends ChangeNotifier {
   Future<bool> _tryLocal() async {
     for (final peer in _candidates) {
       if (_disposed || (!_pairing && phone == null)) return false;
+      final gen = _pairingGen;
+      final wasPairing = _pairing;
+      final expectedPhone = phone;
       try {
         final session = await _open(await TcpTransport.connect(peer.host, peer.port, timeout: connectTimeout));
+        if (_disposed || (!wasPairing && _isUnpairing) || gen != _pairingGen || wasPairing != _pairing || (!wasPairing && !identical(phone, expectedPhone))) {
+          await session.close();
+          return false;
+        }
         _adopt(session, peer);
         return true;
       } catch (_) {
@@ -352,13 +440,20 @@ class PhoneLink extends ChangeNotifier {
   Future<bool> _tryRelay() async {
     final relay = _relay;
     if (relay == null || !relay.joined || !relay.peer) return false;
+    final gen = _pairingGen;
+    final wasPairing = _pairing;
+    final expectedPhone = phone;
     try {
       final session = await _open(relay.transport());
+      if (_disposed || (!wasPairing && _isUnpairing) || gen != _pairingGen || wasPairing != _pairing || (!wasPairing && !identical(phone, expectedPhone))) {
+        await session.close();
+        return false;
+      }
       _adopt(session, null);
       return true;
     } on LinkRefused catch (e) {
       // Only the phone holds the channel's token with this Mac: it is the phone saying the pairing is gone.
-      if (e.why == 'unknown' && !_pairing && !refused) {
+      if (!_disposed && gen == _pairingGen && !wasPairing && !_pairing && !_isUnpairing && identical(phone, expectedPhone) && e.why == 'unknown' && !refused) {
         refused = true;
         _changed();
       }
@@ -407,7 +502,7 @@ class PhoneLink extends ChangeNotifier {
       } else if (mode is String && DeskOffer.modes.contains(mode)) {
         p.mode = mode;
       }
-      store.save(p);
+      unawaited(_savePairing(p, _pairingGen));
       connected.add(null);
     }
     _changed();
@@ -465,13 +560,13 @@ class PhoneLink extends ChangeNotifier {
     }
     switch (name) {
       case 'unpaired':
-        _forget();
+        if (!_isUnpairing) unawaited(_forget());
       case 'mode':
         final mode = args['mode'];
         final p = phone;
-        if (p != null && mode is String && DeskOffer.modes.contains(mode)) {
+        if (p != null && !_isUnpairing && mode is String && DeskOffer.modes.contains(mode)) {
           p.mode = mode;
-          store.save(p);
+          unawaited(_savePairing(p, _pairingGen));
           _changed();
           look();
         }
@@ -542,9 +637,13 @@ class PhoneLink extends ChangeNotifier {
     if (a == null || a.phase != 'code' || !a.mine || !a.theirs || session == null) return;
     final key = session.key!;
     final p = PairedPhone(id: DeskCrypto.id(key), name: a.phoneName, key: key, mode: a.mode, relay: a.offer.relay, since: DateTime.now(), host: _sessionPeer?.host, port: _sessionPeer?.port);
+    _pairingGen++;
     phone = p;
+    refused = false;
+    _modeDirty = false;
+    _unpairing = null;
     a.phase = 'done';
-    store.save(p);
+    unawaited(_savePairing(p, _pairingGen));
     Analytics.instance.capture(UsageEvent.devicePaired, {'mode': p.mode, 'via': session.transport.via});
     if (session.transport.via == 'local' && p.mode != 'relay') {
       // Made over the local network: the connection goes on as the paired phone's, as the phone takes it to.
@@ -555,10 +654,11 @@ class PhoneLink extends ChangeNotifier {
     // Made through the relay, on a channel that lasts ten minutes (or made locally for a pairing that is to use
     // the relay alone): the connection is let go, a moment after "They match" has gone out on it, and the phone is
     // connected to again as the paired phone it now is, on the pairing's own channel.
+    final gen = _pairingGen;
     _session = null;
     Timer(const Duration(milliseconds: 250), () async {
       await session.close();
-      look();
+      if (!_disposed && gen == _pairingGen) look();
     });
   }
 
@@ -567,9 +667,11 @@ class PhoneLink extends ChangeNotifier {
   /// How the two connect: both, local, relay. The phone is told, now or when it is next reached.
   Future<void> setMode(String mode) async {
     final p = phone;
-    if (p == null || !DeskOffer.modes.contains(mode) || (mode != 'local' && p.relay.isEmpty)) return;
+    if (p == null || _isUnpairing || !DeskOffer.modes.contains(mode) || (mode != 'local' && p.relay.isEmpty)) return;
+    final gen = _pairingGen;
     p.mode = mode;
-    await store.save(p);
+    await _savePairing(p, gen, rethrowError: true);
+    if (_disposed || _isUnpairing || gen != _pairingGen || !identical(phone, p)) return;
     final session = _session;
     if (session != null && session.live) {
       session.event('mode', {'mode': mode});
@@ -584,34 +686,93 @@ class PhoneLink extends ChangeNotifier {
 
   /// Unpairs from this side: the phone is told if it is reachable, the relay is told to forget the channel, and the
   /// key is deleted here.
-  Future<void> unpair() async {
-    if (phone == null) return;
-    // Nothing is looked for from here on: the connections are taken aside, used to say goodbye, and closed.
-    final session = _session;
-    final relay = _relay;
-    _session = null;
-    _relay = null;
-    phone = null;
-    refused = false;
-    _modeDirty = false;
-    await store.clear();
-    if (session != null && session.live) session.event('unpaired');
-    if (relay != null && relay.joined) relay.forget();
-    _changed();
-    await Future<void>.delayed(const Duration(milliseconds: 150));
-    await session?.close();
-    await relay?.close();
+  Future<void> unpair() {
+    final p = phone;
+    if (p == null) return Future.value();
+    if (identical(_unpairing, p) && _unpairOp != null) return _unpairOp!;
+    final op = _doUnpair(p);
+    _unpairOp = op;
+    return op.whenComplete(() {
+      if (identical(_unpairOp, op)) _unpairOp = null;
+    });
+  }
+
+  Future<void> _doUnpair(PairedPhone p) async {
+    final gen = ++_pairingGen;
+    _unpairing = p;
+    var cleared = false;
+    try {
+      cleared = await _clearStore(gen, rethrowError: true);
+      if (!cleared || _disposed || gen != _pairingGen || !identical(phone, p)) return;
+      // Nothing is looked for from here on: the connections are taken aside, used to say goodbye, and closed.
+      _pairingGen++;
+      final session = _session;
+      final relay = _relay;
+      _session = null;
+      _sessionPeer = null;
+      _relay = null;
+      phone = null;
+      refused = false;
+      _modeDirty = false;
+      _unpairing = null;
+      _changed();
+
+      // Tell the phone first so an over-relay goodbye is queued ahead of the relay's channel delete.
+      if (session != null && session.live) session.event('unpaired');
+      final closing = <Future<void>>[];
+      if (relay != null) {
+        if (!relay.temp && !relay.closed && relay.url == _pairedRelayUrl(p)) {
+          closing.add(relay.forgetAndClose(timeout: helloTimeout));
+        } else {
+          closing.add(relay.close());
+        }
+      }
+      if (session != null) {
+        closing.add(() async {
+          if (session.live) {
+            await session.done.timeout(const Duration(milliseconds: 150), onTimeout: () {});
+          }
+          await session.close();
+        }());
+      }
+      await Future.wait(closing);
+    } finally {
+      if (identical(_unpairing, p)) _unpairing = null;
+      if (!cleared && _started && !_disposed && identical(phone, p)) {
+        look();
+      }
+    }
   }
 
   /// The phone said it has unpaired: the pairing is deleted here and the connections closed, with nothing said back.
   Future<void> _forget() async {
-    phone = null;
-    refused = false;
-    _modeDirty = false;
-    await store.clear();
-    await _session?.close();
-    await _relay?.close();
+    final p = phone;
+    if (p == null) return;
+    final gen = ++_pairingGen;
+    _unpairing = p;
+    final session = _session;
+    final relay = _relay;
+    _session = null;
+    _sessionPeer = null;
     _relay = null;
+    _changed();
+    await Future.wait([
+      if (session != null) session.close(),
+      if (relay != null) relay.close(),
+    ]);
+    final cleared = await _clearStore(gen, rethrowError: false);
+    if (identical(_unpairing, p)) _unpairing = null;
+    if (_disposed || gen != _pairingGen || !identical(phone, p)) return;
+    if (cleared) {
+      _pairingGen++;
+      phone = null;
+      refused = false;
+      _modeDirty = false;
+    } else {
+      // Persistence failed: do not pretend the pairing is gone, and stay refused so channels are never reopened.
+      refused = true;
+      _modeDirty = false;
+    }
     _changed();
   }
 }

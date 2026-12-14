@@ -635,7 +635,7 @@ class RenderEditorLine extends RenderBox with ContainerRenderObjectMixin<RenderB
       } else if (look.painter != null && !look.painter!.drawsWords) {
         style = style.copyWith(color: const Color(0x00000000), decorationColor: const Color(0x00000000));
       }
-      final text = paint.text.substring(a, b);
+      final text = wellFormedUtf16(paint.text.substring(a, b));
       if ((style.letterSpacing ?? 0) != 0 && _zeroWidth.hasMatch(text)) {
         // A zero-width space is a glyph to the paragraph, and would take a letter's spacing: it is set without.
         final bare = style.copyWith(letterSpacing: 0);
@@ -855,7 +855,7 @@ class RenderEditorLine extends RenderBox with ContainerRenderObjectMixin<RenderB
       for (final line in lines) {
         final from = math.max(a - _base, line.start), to = math.min(b - _base, line.end);
         if (to <= from) continue;
-        final painter = TextPainter(text: TextSpan(text: paint.text.substring(from + _base, to + _base), style: run.style), textDirection: TextDirection.ltr)..layout();
+        final painter = TextPainter(text: TextSpan(text: wellFormedUtf16(paint.text.substring(from + _base, to + _base)), style: run.style), textDirection: TextDirection.ltr)..layout();
         final x = words.getOffsetForCaret(TextPosition(offset: from), Rect.zero).dx;
         raised.add(_Raised(painter, Offset(_contentLeft + x, line.baseline - run.shift - inkBaseline(painter.computeDistanceToActualBaseline(TextBaseline.alphabetic)))));
       }

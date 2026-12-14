@@ -80,17 +80,17 @@ For a computer that stays on, such as a home server or a NAS. Nothing listens on
 ```
 tar xzf uplink-relay-server-linux-x64.tar.gz
 cd uplink-relay-server-linux-x64
-bin/uplink_relay run        # prints a pairing code and its QR code
 bin/uplink_relay install    # runs it as a service from now on
+bin/uplink_relay pair       # prints a pairing code and its QR code locally
 ```
 
-`install` writes a systemd user unit on Linux (run `loginctl enable-linger` once, so it runs with nobody logged in) or a LaunchAgent on a Mac; `install --system` writes a system service instead. `bin/uplink_relay help` lists everything else: `pair` for a new code, `status`, `managers` and `unpair`.
+`install` writes a systemd user unit on Linux (run `loginctl enable-linger` once, so it runs with nobody logged in) or a LaunchAgent on a Mac; `install --system` writes a system service instead. You can also run it in the foreground with `bin/uplink_relay run`. `bin/uplink_relay help` lists everything else: `pair` for a new code, `status`, `managers` and `unpair`.
 
 ## Manage it from Uplink
 
 1. **Get a code**
 
-   A new relay prints a pairing code when it first runs; `bin/uplink_relay pair` prints another. Each lasts 30 minutes.
+   Once the relay is running, run `bin/uplink_relay pair` in a local terminal to generate a pairing code and QR code. The relay does not write pairing codes to service logs. Each code is single-use and lasts 30 minutes.
 2. **Pair**
 
    In Uplink, **Settings › Host Relay › Manage a relay on another device**. Paste the **Link** line the relay printed, or type its relay name and code, or scan its QR code, and press **Pair**. Pairing goes through Uplink's relays, so the relay can be anywhere.

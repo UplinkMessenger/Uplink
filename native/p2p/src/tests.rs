@@ -955,29 +955,48 @@ fn port_of(hint: &Hint) -> u16 {
     hint.addresses[0].rsplit(':').next().unwrap().parse().unwrap()
 }
 
+/// Whether `port` can be bound on IPv4 and (where this machine has IPv6) on IPv6.
+fn port_free_for_node(port: u16, has_ipv6: bool) -> bool {
+    std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)).is_ok()
+        && (!has_ipv6 || std::net::UdpSocket::bind((Ipv6Addr::UNSPECIFIED, port)).is_ok())
+}
+
+/// Picks a key byte in `range` whose `first_port` on every network in `networks` is free on IPv4 (and IPv6 if
+/// available), preferring ports >= 61000 (above Linux's default ephemeral range 32768..=60999 so parallel tests
+/// binding port 0 cannot steal them).
+fn pick_free_key(mut range: std::ops::RangeInclusive<u8>, networks: &[&[u8]], has_ipv6: bool, avoid: Option<u16>) -> u8 {
+    let ok = |n: u8, high_only: bool| {
+        networks.iter().all(|net| {
+            let port = first_port(&[n; 32], net);
+            avoid != Some(port) && (!high_only || port >= 61000) && port_free_for_node(port, has_ipv6)
+        })
+    };
+    range.clone().find(|&n| ok(n, true)).or_else(|| range.find(|&n| ok(n, false))).expect("a key whose port is free")
+}
+
 /// Where a node was last said to be is where it is after a stop and a start, and after the app has closed and
 /// opened: it asks for the port its key makes for the network it is on the first time, and for the port it had there
 /// every time after. A port that something else has taken is not waited for: it starts on another, which is then its
 /// port on that network.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_node_keeps_its_port_and_takes_another_where_it_is_taken() {
-    let home = b"192.168.1.0/24".to_vec();
+    // Distinct RFC 5737 test network and disjoint key range so parallel tests on this machine's real LAN
+    // (often 192.168.1.0/24) never derive the same first_port.
+    let home = b"192.0.2.0/24".to_vec();
     // The port a key makes: the same every time, its own, and never one a service is given.
     assert_eq!(first_port(&[81; 32], &home), first_port(&[81; 32], &home));
     let made: std::collections::HashSet<u16> = (0..=255u8).map(|n| first_port(&[n; 32], &home)).collect();
     assert!(made.len() > 240, "256 keys made {} ports between them", made.len());
     assert!(made.iter().all(|port| *port >= 49152));
 
-    // A key whose port nothing on this machine has just now (another run of these tests may have the first tried).
-    let free = |port: u16| std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)).is_ok();
-    let n = (81..=120u8).find(|n| free(first_port(&[*n; 32], &home))).expect("a key whose port is free");
+    let has_ipv6 = std::net::UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).is_ok();
+    let n = pick_free_key(92..=123, &[&home], has_ipv6, None);
     let mut a = Dev::new(n);
     a.up_on(&home).await;
     let port = port_of(&a.here().await);
     assert_eq!(port, first_port(&a.secret, &home), "its first port is not the one its key makes");
     // Both kinds of address on the one port (where this machine has IPv6 at all): asking for a port loses neither.
     let sockets = a.node.sockets();
-    let has_ipv6 = std::net::UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).is_ok();
     assert!(sockets.iter().any(|at| at.is_ipv4() && at.port() == port), "{sockets:?}");
     assert!(!has_ipv6 || sockets.iter().any(|at| at.is_ipv6() && at.port() == port), "no IPv6 socket on its port: {sockets:?}");
 
@@ -1014,12 +1033,12 @@ async fn a_node_keeps_its_port_and_takes_another_where_it_is_taken() {
 /// told apart by the networks of the interface the route to the internet goes by; the test names them.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_node_asks_for_another_port_on_another_network() {
-    let (home, cafe) = (b"192.168.1.0/24".to_vec(), b"10.20.0.0/22,2001:db8:5:6::/64".to_vec());
+    let (home, cafe) = (b"198.51.100.0/24".to_vec(), b"203.0.113.0/24,2001:db8:5:6::/64".to_vec());
     assert_ne!(first_port(&[90; 32], &home), first_port(&[90; 32], &cafe), "one key made one port for two networks");
     let spread: std::collections::HashSet<u16> = (0..64u8).map(|n| first_port(&[90; 32], format!("10.{n}.0.0/16").as_bytes())).collect();
     assert!(spread.len() > 56, "64 networks made {} ports between them", spread.len());
-    let free = |port: u16| std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)).is_ok();
-    let n = (90..=130u8).find(|n| free(first_port(&[*n; 32], &home)) && free(first_port(&[*n; 32], &cafe))).expect("a key whose ports are free");
+    let has_ipv6 = std::net::UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).is_ok();
+    let n = pick_free_key(125..=149, &[&home, &cafe], has_ipv6, None);
     let mut a = Dev::new(n);
     a.up_on(&home).await;
     let at_home = port_of(&a.here().await);
@@ -1833,28 +1852,234 @@ fn the_node_key_is_written_over_when_its_config_goes() {
     assert_eq!(config.secret, [0u8; 32]);
 }
 
+/// Whether a QUIC v1 UDP datagram contains a 0-RTT long-header packet (standalone or coalesced after Initial).
+fn has_quic_0rtt(buf: &[u8]) -> bool {
+    fn varint(buf: &[u8], off: &mut usize) -> Option<usize> {
+        let first = *buf.get(*off)?;
+        let len = 1usize << (first >> 6);
+        let slice = buf.get(*off..*off + len)?;
+        *off += len;
+        let mut val = (first & 0x3f) as u64;
+        for &b in &slice[1..] {
+            val = (val << 8) | b as u64;
+        }
+        usize::try_from(val).ok()
+    }
+    fn walk(buf: &[u8]) -> Option<bool> {
+        let mut off = 0;
+        while let Some(&first) = buf.get(off) {
+            if (first & 0x80) == 0 {
+                break;
+            }
+            let ptype = (first & 0x30) >> 4;
+            if ptype == 1 {
+                return Some(true);
+            }
+            if ptype == 3 {
+                break;
+            }
+            off += 5;
+            let dcid_len = *buf.get(off)? as usize;
+            off += 1 + dcid_len;
+            let scid_len = *buf.get(off)? as usize;
+            off += 1 + scid_len;
+            if ptype == 0 {
+                let token_len = varint(buf, &mut off)?;
+                off += token_len;
+            }
+            let pkt_len = varint(buf, &mut off)?;
+            off = off.checked_add(pkt_len)?;
+        }
+        Some(false)
+    }
+    walk(buf).unwrap_or(false)
+}
+
+/// A loopback UDP gate in front of `victim` that separates QUIC flight 1 (Initial + 0-RTT) from flight 2:
+/// - `PASS`: forwards both directions transparently (for the initial ticket-acquiring handshake and final 1-RTT check).
+/// - `HOLD_SERVER`: forwards `peer -> victim` (watching for any 0-RTT packet, standalone or coalesced) and buffers
+///   `victim -> peer` so the client cannot complete 1-RTT before opening and sending its 0-RTT stream.
+/// - `FLUSH_SERVER`: drops further `peer -> victim` (so Client Finished cannot race ahead of `admit()`) while flushing
+///   and forwarding `victim -> peer` (ServerHello + `victim`'s CONNECTION_CLOSE).
+struct EarlyGate {
+    addr: SocketAddr,
+    mode: Arc<std::sync::atomic::AtomicU8>,
+    saw_0rtt: Arc<tokio::sync::Notify>,
+    saw_0rtt_flag: Arc<std::sync::atomic::AtomicBool>,
+    mode_changed: Arc<tokio::sync::Notify>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl EarlyGate {
+    const PASS: u8 = 0;
+    const HOLD_SERVER: u8 = 1;
+    const FLUSH_SERVER: u8 = 2;
+
+    async fn start(peer_bind: SocketAddr, victim: SocketAddr) -> EarlyGate {
+        use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+        let peer_sock = Arc::new(tokio::net::UdpSocket::bind(peer_bind).await.expect("peer-side socket"));
+        let victim_sock = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.expect("victim-side socket"));
+        let addr = peer_sock.local_addr().expect("its address");
+        let mode = Arc::new(AtomicU8::new(Self::PASS));
+        let saw_0rtt = Arc::new(tokio::sync::Notify::new());
+        let saw_0rtt_flag = Arc::new(AtomicBool::new(false));
+        let mode_changed = Arc::new(tokio::sync::Notify::new());
+        let (mode_t, saw_t, saw_f, chg_t) = (mode.clone(), saw_0rtt.clone(), saw_0rtt_flag.clone(), mode_changed.clone());
+        let task = tokio::spawn(async move {
+            let mut caller: Option<SocketAddr> = None;
+            let mut held: Vec<Vec<u8>> = Vec::new();
+            let mut pbuf = vec![0u8; 65536];
+            let mut vbuf = vec![0u8; 65536];
+            loop {
+                if !held.is_empty()
+                    && mode_t.load(Ordering::Acquire) != Self::HOLD_SERVER
+                    && let Some(peer) = caller
+                {
+                    for pkt in held.drain(..) {
+                        let _ = peer_sock.send_to(&pkt, peer).await;
+                    }
+                }
+                let notified = chg_t.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                if !held.is_empty() && mode_t.load(Ordering::Acquire) != Self::HOLD_SERVER {
+                    continue;
+                }
+                tokio::select! {
+                    _ = &mut notified => {}
+                    res = peer_sock.recv_from(&mut pbuf) => {
+                        let Ok((n, from)) = res else { return };
+                        caller = Some(from);
+                        let cur = mode_t.load(Ordering::Acquire);
+                        if cur != Self::FLUSH_SERVER {
+                            let _ = victim_sock.send_to(&pbuf[..n], victim).await;
+                            if cur == Self::HOLD_SERVER && has_quic_0rtt(&pbuf[..n]) {
+                                saw_f.store(true, Ordering::Release);
+                                saw_t.notify_waiters();
+                            }
+                        }
+                    }
+                    res = victim_sock.recv_from(&mut vbuf) => {
+                        let Ok((n, from)) = res else { return };
+                        if from != victim {
+                            continue;
+                        }
+                        if mode_t.load(Ordering::Acquire) == Self::HOLD_SERVER {
+                            held.push(vbuf[..n].to_vec());
+                        } else if let Some(peer) = caller {
+                            for pkt in held.drain(..) {
+                                let _ = peer_sock.send_to(&pkt, peer).await;
+                            }
+                            let _ = peer_sock.send_to(&vbuf[..n], peer).await;
+                        }
+                    }
+                }
+            }
+        });
+        EarlyGate { addr, mode, saw_0rtt, saw_0rtt_flag, mode_changed, task }
+    }
+
+    fn set_mode(&self, next: u8) {
+        use std::sync::atomic::Ordering;
+        if next == Self::HOLD_SERVER {
+            self.saw_0rtt_flag.store(false, Ordering::Release);
+        }
+        self.mode.store(next, Ordering::Release);
+        self.mode_changed.notify_waiters();
+    }
+
+    async fn wait_0rtt(&self) {
+        use std::sync::atomic::Ordering;
+        while !self.saw_0rtt_flag.load(Ordering::Acquire) {
+            let notified = self.saw_0rtt.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.saw_0rtt_flag.load(Ordering::Acquire) {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+
+impl Drop for EarlyGate {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_stream_opened_in_early_data_is_never_taken() {
     // A peer that has linked once holds a ticket to link again with early data (QUIC's 0-RTT, which anyone who saw it
     // could send again, and which iroh's TLS takes). A stream it opens in that early data is never taken: the link is
     // closed for it, and the app hears nothing. Linking again without early data, it is taken.
+    let has_ipv6 = std::net::UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)).is_ok();
     let mut b = Dev::new(88);
-    b.up().await;
+    let config = b.config();
+    // Put `b` on IPv4-only and `peer` on IPv6-only (`[::1]`) bridged solely by `EarlyGate` (where IPv6 loopback is
+    // available): hole-punching probes during the first link can then never teach `peer` a direct path to `b` that
+    // bypasses `EarlyGate`.
+    b.node.start_with(config, TestSetup { no_ipv6: has_ipv6, ..TestSetup::default() });
+    b.came_up().await;
     let hint = b.here().await;
-    let peer = by_hand(89).await;
+    let peer = if has_ipv6 {
+        Endpoint::builder(presets::Minimal)
+            .secret_key(SecretKey::from_bytes(&[89; 32]))
+            .clear_ip_transports()
+            .bind_addr((Ipv6Addr::LOCALHOST, 0))
+            .expect("an IPv6 loopback address")
+            .bind()
+            .await
+            .expect("an endpoint")
+    } else {
+        by_hand_from(89, Ipv4Addr::LOCALHOST).await
+    };
     b.node.allow(*peer.id().as_bytes(), only(&[0]));
-    let first = soon("a link", peer.connect(at(b.id, &hint), ALPN)).await.expect("a link");
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let victim: SocketAddr = hint.addresses[0].parse().unwrap();
+    let peer_bind: SocketAddr = if has_ipv6 { (Ipv6Addr::LOCALHOST, 0).into() } else { (Ipv4Addr::LOCALHOST, 0).into() };
+    let gate = EarlyGate::start(peer_bind, victim).await;
+    let gate_hint = Hint { helper: None, addresses: vec![gate.addr.to_string()] };
+
+    // Complete a first link and round-trip one stream so the server has sent its TLS session ticket.
+    let mut answer = [0u8; 1];
+    let first = soon("a link", peer.connect(at(b.id, &gate_hint), ALPN)).await.expect("a link");
+    let (mut send, mut recv) = soon("a first stream", first.open_bi()).await.unwrap();
+    send.write_all(&[0]).await.unwrap();
+    soon("first answer", recv.read_exact(&mut answer)).await.unwrap();
+    let (first_stream, ..) = b.incoming().await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
     first.close(0u32.into(), b"");
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let connecting = peer.connect_with_opts(at(b.id, &hint), ALPN, Default::default()).await.expect("a dial");
-    let early = match connecting.into_0rtt() {
-        Ok(early) => early,
-        Err(_) => panic!("no ticket for early data: the test shows nothing"),
+    b.closed(first_stream).await;
+
+    // Hold server responses while the client dials with 0-RTT and writes its early stream, then flush server
+    // packets while holding Client Finished so loopback speed under parallel load cannot mask `is_0rtt()`.
+    let early = {
+        let mut got = None;
+        for _ in 0..5 {
+            gate.set_mode(EarlyGate::HOLD_SERVER);
+            let connecting = soon("a dial", peer.connect_with_opts(at(b.id, &gate_hint), ALPN, Default::default())).await.expect("a dial");
+            match connecting.into_0rtt() {
+                Ok(early) => {
+                    got = Some(early);
+                    break;
+                }
+                Err(connecting) => {
+                    gate.set_mode(EarlyGate::PASS);
+                    let warm = soon("a warm link", connecting).await.expect("a warm link");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    warm.close(0u32.into(), b"");
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+        }
+        got.expect("no ticket for early data: the test shows nothing")
     };
     let (mut send, mut recv) = early.open_bi().await.expect("a stream in early data");
+    assert!(recv.is_0rtt(), "the client stream was not opened in 0-RTT early data");
     send.write_all(&[0, 0, 0, 0, 3, b'e', b'a', b'r']).await.unwrap();
-    let mut answer = [0u8; 1];
+    soon("the 0-RTT packet to reach the node", gate.wait_0rtt()).await;
+    gate.set_mode(EarlyGate::FLUSH_SERVER);
+
     let answered = soon("an answer to the early stream", recv.read_exact(&mut answer)).await;
     assert!(answered.is_err(), "a stream opened in early data was answered");
     // (Closed while its handshake was still under way, where QUIC carries no reason of the app's own.)
@@ -1866,7 +2091,8 @@ async fn a_stream_opened_in_early_data_is_never_taken() {
     );
     assert!(!b.comes(Duration::from_millis(500), |e| matches!(e, Event::Incoming { .. })).await, "a stream opened in early data was taken");
     // Without early data, the same peer is taken.
-    let again = soon("a link", peer.connect(at(b.id, &hint), ALPN)).await.expect("a link");
+    gate.set_mode(EarlyGate::PASS);
+    let again = soon("a link", peer.connect(at(b.id, &gate_hint), ALPN)).await.expect("a link");
     let (mut send, mut recv) = soon("a stream", again.open_bi()).await.unwrap();
     send.write_all(&[0]).await.unwrap();
     soon("its answer", recv.read_exact(&mut answer)).await.expect("taken without early data");
@@ -1975,6 +2201,14 @@ async fn an_open_under_way_when_its_node_is_disallowed_fails_and_hands_nothing_o
         a.node.close(ours);
         a.closed(ours).await;
         b.closed(theirs).await;
+        // Close the link before the next round so each round genuinely tests a dial under way, not a fast
+        // stream open on an already-live loopback link that can complete before `disallow` is called.
+        a.path(b.id, PathKind::Direct).await;
+        b.path(a.id, PathKind::Direct).await;
+        b.node.disallow(a.id);
+        a.path(b.id, PathKind::None).await;
+        b.path(a.id, PathKind::None).await;
+        b.node.allow(a.id, only(&[0]));
     }
 }
 
@@ -1983,12 +2217,10 @@ async fn an_open_under_way_when_its_node_is_disallowed_fails_and_hands_nothing_o
 /// second was on the same device. Now each key asks for its own, and the first has its own back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn another_node_key_on_the_same_node_never_takes_the_port_the_first_had() {
-    let home = b"192.168.40.0/24".to_vec();
-    let free = |port: u16| std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)).is_ok();
-    let first = (140..=185u8).find(|n| free(first_port(&[*n; 32], &home))).expect("a key whose port is free");
-    let second = (186..=229u8)
-        .find(|n| free(first_port(&[*n; 32], &home)) && first_port(&[*n; 32], &home) != first_port(&[first; 32], &home))
-        .expect("another key whose port is free");
+    let home = b"203.0.113.128/25".to_vec();
+    let has_ipv6 = std::net::UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).is_ok();
+    let first = pick_free_key(170..=184, &[&home], has_ipv6, None);
+    let second = pick_free_key(185..=199, &[&home], has_ipv6, Some(first_port(&[first; 32], &home)));
     let mut a = Dev::new(first);
     a.up_on(&home).await;
     let had = port_of(&a.here().await);

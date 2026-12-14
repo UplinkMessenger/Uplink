@@ -30,7 +30,45 @@ void main() {
   final only = Platform.environment['EDITOR_CASE'];
   for (final name in Fixture.names()) {
     if (only != null && only.isNotEmpty && !name.contains(only)) continue;
-    testWidgets('$name: lines, runs, coordsAtPos and posAtCoords as the page has them', skip: _notHeld.containsKey(name), (tester) async {
+
+    testWidgets('$name: line structure, classes, hangs and runs match the page', skip: _notHeld.containsKey(name), (tester) async {
+      final fixture = Fixture.read(name);
+      await pumpFixture(tester, fixture);
+      final lines = drawnLines(tester);
+      final problems = <String>[];
+
+      expect(lines.length, fixture.lines.length, reason: 'as many lines as the page drew');
+      for (var i = 0; i < lines.length; i++) {
+        final want = fixture.lines[i], line = lines[i];
+        final label = '${want['from']} ${(want['text'] as String).length > 24 ? (want['text'] as String).substring(0, 24) : want['text']}';
+        expect(line.from, want['from'], reason: 'line $i starts where the page\'s does');
+        final classes = line.spec.projection.className.split(' ').where((c) => c.isNotEmpty).toSet();
+        final wantClasses = (want['classes'] as List).cast<String>().toSet();
+        if (!(classes.length == wantClasses.length && classes.containsAll(wantClasses))) problems.add('[$label] classes $classes, the page $wantClasses');
+        final hang = RegExp(r'--hang: ([\d.]+)px').firstMatch(want['style'] as String)?.group(1);
+        final ownHang = RegExp(r'--hang: ([\d.]+)px').firstMatch(line.spec.projection.attributes['style'] ?? '')?.group(1);
+        if ((hang == null) != (ownHang == null) || (hang != null && (double.parse(hang) - double.parse(ownHang!)).abs() > 0.2)) problems.add('[$label] hang $ownHang, the page $hang');
+        final runs = runsOf(line);
+        final wantRuns = <(String, Set<String>)>[];
+        for (final run in (want['runs'] as List).cast<Map<String, dynamic>>()) {
+          final own = (run['classes'] as List).cast<String>().where((c) => !wantClasses.contains(c) && c != 'cm-line' && c != 'cm-content').toSet();
+          if (wantRuns.isNotEmpty && wantRuns.last.$2.length == own.length && wantRuns.last.$2.containsAll(own)) {
+            wantRuns[wantRuns.length - 1] = (wantRuns.last.$1 + (run['text'] as String), own);
+          } else {
+            wantRuns.add((run['text'] as String, own));
+          }
+        }
+        final said = runs.map((r) => '${r.$1}|${(r.$2.toList()..sort()).join(',')}').join(' ¦ ');
+        final wanted = wantRuns.map((r) => '${r.$1}|${(r.$2.toList()..sort()).join(',')}').join(' ¦ ');
+        if (said != wanted) problems.add('[$label] runs\n      $said\n  the page\n      $wanted');
+      }
+      final blocks = tester.renderObjectList<RenderEditorBlock>(find.byType(EditorBlock)).toList()..sort((a, b) => a.spec.from - b.spec.from);
+      expect(blocks.length, fixture.blocks.length, reason: 'as many block widgets as the page drew');
+      debugDisableShadows = true;
+      expect(problems, isEmpty, reason: problems.take(8).join('\n'));
+    });
+
+    testWidgets('$name: lines, runs, coordsAtPos and posAtCoords as the page has them', skip: _notHeld.containsKey(name), tags: const <String>['geometry'], (tester) async {
       final fixture = Fixture.read(name);
       final view = await pumpFixture(tester, fixture);
       final lines = drawnLines(tester);
@@ -165,7 +203,7 @@ void main() {
           ..createSync(recursive: true)
           ..writeAsStringSync(problems.join('\n'));
       }
-      expect(problems, isEmpty, reason: problems.take(8).join('\n'));
+      expect(problems, isEmpty, reason: '${lastTestEnvironment?.summary() ?? ''}\n${problems.take(8).join('\n')}');
     });
   }
 }

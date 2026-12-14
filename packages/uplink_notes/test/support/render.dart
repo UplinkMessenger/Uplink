@@ -7,19 +7,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart';
 
 import 'ghost_app.dart';
+import 'reference_env.dart';
 
 export 'ghost_app.dart' show AppPreferences, GhostApp, preferences;
+export 'reference_env.dart';
+
+TestEnvironmentInfo? _lastTestEnvironment;
+
+/// The environment captured the last time [loadAppFonts] ran in this test isolate.
+TestEnvironmentInfo? get lastTestEnvironment => _lastTestEnvironment;
 
 /// A test draws text as boxes unless the faces are loaded by hand. This loads Ghost.md's own (test/assets/fonts.yaml,
 /// as its pubspec.yaml lists them), so a picture taken here is the picture Ghost.md's tests took. (The icons are
 /// drawn from their paths, uplink_icons, and need no face.)
 Future<void> loadAppFonts() async {
+  final loadedFamilies = <String>[];
   Future<void> family(String name, Iterable<String> files) async {
     final loader = FontLoader(name);
     for (final file in files) {
       loader.addFont(File(file).readAsBytes().then((bytes) => ByteData.view(Uint8List.fromList(bytes).buffer)));
     }
     await loader.load();
+    loadedFamilies.add(name);
   }
 
   Future<void> pubspec(String path, {String prefix = '', String root = ''}) async {
@@ -47,6 +56,7 @@ Future<void> loadAppFonts() async {
     if (!root.endsWith('/')) root = '$root/';
     await pubspec('${root}pubspec.yaml', prefix: 'packages/flutter_math_fork/', root: root);
   }
+  _lastTestEnvironment = currentTestEnvironment(loadedFontFamilies: loadedFamilies);
 }
 
 /// The app on a phone's screen (or [size]), ready for a picture: real fonts, real shadows, the token sheets the app
@@ -74,6 +84,13 @@ Future<void> pumpApp(WidgetTester tester, {Size size = const Size(390, 844), App
   await tester.pump();
 }
 
+/// Restores the test binding's shadow flag and disposes any running animations/tickers started by [pumpApp].
+Future<void> teardownApp(WidgetTester tester) async {
+  debugDisableShadows = true;
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump(const Duration(seconds: 1));
+}
+
 /// Writes or checks `test/shots/<name>.png` (`flutter test --update-goldens` writes). Call it last: it puts back the
 /// test binding's own switch for shadows, which [pumpApp] turned on and the binding checks as a test ends.
 Future<void> shot(WidgetTester tester, String name, {Duration settle = const Duration(seconds: 1)}) async {
@@ -82,7 +99,5 @@ Future<void> shot(WidgetTester tester, String name, {Duration settle = const Dur
     await tester.pump(settle ~/ 4);
   }
   await expectLater(find.byType(GhostApp), matchesGoldenFile('shots/$name.png'));
-  debugDisableShadows = true;
-  await tester.pumpWidget(const SizedBox.shrink());
-  await tester.pump(const Duration(seconds: 1));
+  await teardownApp(tester);
 }

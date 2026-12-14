@@ -5,7 +5,6 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/official_relays.dart';
 
-import 'support/hub_pair.dart';
 import 'support/relay_net.dart';
 
 // Matt, 2026-12-06: "messages are still getting lost on circles, I sent a hello to two users the joined in alpha testers

@@ -274,7 +274,8 @@ class Recovery extends ChangeNotifier {
       // Signed in to something else since (another account, by its words): what was started is let go.
       if (NetKeys.fromScalar(await account.port.identityExport()).id != mv.n) {
         s['problem'] = 'other';
-        return _finish();
+        await _finish();
+        return;
       }
       if (!await _relay(s, mv)) return;
       // This device's own move, as every reader keeps it: the old id is no one here now either, and its circles fold it.

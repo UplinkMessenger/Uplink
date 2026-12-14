@@ -19,7 +19,6 @@ import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/circles/circle_view.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/voice/channels.dart';
-import 'package:ghost_messaging/voice/rtc.dart' show VoiceMedia, VoicePeer;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 

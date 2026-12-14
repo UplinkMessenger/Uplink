@@ -128,7 +128,7 @@ void main() {
     });
   });
 
-  testWidgets('each number stands at the right of its row\'s line', (tester) async {
+  Future<void> pumpNumberedNote(WidgetTester tester) async {
     final note =
         '${block(r'\begin{align} a &= b + c \\ d &= \frac{e}{f} \nonumber \\ g &= h \tag{x} \\ i &= j \end{align}')}'
         'Words between.\n\n'
@@ -150,6 +150,10 @@ void main() {
     tester.view.padding = FakeViewPadding.zero;
     tester.view.viewPadding = FakeViewPadding.zero;
     await tester.pump();
+  }
+
+  testWidgets('each number stands at the right of its row\'s line', (tester) async {
+    await pumpNumberedNote(tester);
     expect(tester.takeException(), isNull);
     final drawn = find.byType(DrawnMaths);
     expect(drawn, findsNWidgets(3));
@@ -170,6 +174,11 @@ void main() {
     expect(second, hasLength(2));
     expect(second[1].right, closeTo(first[1].right, 0.01));
     expect(boxes(2), hasLength(1));
+    debugDisableShadows = true;
+  });
+
+  testWidgets('numbered equations golden screenshot', tags: const <String>['golden'], (tester) async {
+    await pumpNumberedNote(tester);
     await shot(tester, 'maths-numbers');
   });
 }

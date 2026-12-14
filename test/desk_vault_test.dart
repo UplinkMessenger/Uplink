@@ -1,27 +1,56 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/desktop/platform.dart';
 import 'package:ghost_messaging/desktop/private_files.dart';
 import 'package:ghost_messaging/desktop/store.dart';
+import 'package:ghost_messaging/desktop/system_vault.dart';
 import 'package:ghost_messaging/standalone/store_files.dart';
 
 /// Secrets on Windows and Linux go to the computer's own vault (lib/desktop/system_vault.dart), and the plain files a
 /// build before it left are moved in (the audit of 2026-12-14, Matt's finding: the recovery words were a plain file
-/// there). A test on a Mac can't be Windows: the vault is the Keychain's channel answered here, and
-/// [VaultFiles.markersForTest] says "Windows or Linux".
+/// there). Tests mock both [SystemVault] (for Windows/Linux) and the `ghost_desktop/system` channel (for macOS) so
+/// Linux test runs never touch the host's real keyring.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
   late Map<String, String> vault;
+  var usable = true;
   var refuse = false;
+  var failDelete = false;
+  Future<void> Function(String op, String account)? vaultHook;
 
   setUp(() {
+    PrivateFiles.resetOverrides();
+    SystemVault.resetForTest();
     dir = Directory.systemTemp.createTempSync('ghost-vault');
     vault = {};
+    usable = true;
     refuse = false;
+    failDelete = false;
+    vaultHook = null;
     VaultFiles.markersForTest = true;
+    MacPlatform.useSystemVaultForTest = true;
+    SystemVault.usableForTest = () async => usable;
+    SystemVault.readForTest = (account) async {
+      if (vaultHook != null) await vaultHook!('read', account);
+      return vault[account];
+    };
+    SystemVault.writeForTest = (account, value) async {
+      if (vaultHook != null) await vaultHook!('write', account);
+      if (refuse) return false;
+      vault[account] = value;
+      return true;
+    };
+    SystemVault.deleteForTest = (account) async {
+      if (vaultHook != null) await vaultHook!('delete', account);
+      if (failDelete) return false;
+      vault.remove(account);
+      return true;
+    };
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/system'), (call) async {
       final a = Map<String, Object?>.from(call.arguments as Map);
       final account = a['account'] as String;
@@ -33,6 +62,7 @@ void main() {
         case 'keyRead':
           return vault[account];
         case 'keyDelete':
+          if (failDelete) return false;
           vault.remove(account);
           return true;
       }
@@ -41,9 +71,12 @@ void main() {
   });
 
   tearDown(() {
+    PrivateFiles.resetOverrides();
     VaultFiles.markersForTest = null;
+    MacPlatform.useSystemVaultForTest = null;
+    SystemVault.resetForTest();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/system'), null);
-    dir.deleteSync(recursive: true);
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
   });
 
   const words = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
@@ -100,6 +133,7 @@ void main() {
   });
 
   test('a Mac (no markers): the Keychain takes it and the folder\'s copy goes', () async {
+    MacPlatform.useSystemVaultForTest = false;
     VaultFiles.markersForTest = false;
     final f = File('${dir.path}/secret-account_words.key')..writeAsStringSync('older');
     final files = StandaloneFiles(dir, keychain: true);
@@ -119,5 +153,83 @@ void main() {
     expect(kept.containsKey('key'), isFalse, reason: 'the key out of the file');
     expect(vault.values, contains(key));
     expect(base64.encode((await DeskStore(dir, keychain: true).load())!.key), key);
+  });
+
+  test('plaintext pairing with both key and link migrates into the system vault and clears from vault', () async {
+    final key = base64.encode(List.generate(32, (i) => i + 1));
+    final link = base64.encode(List.generate(32, (i) => 200 - i));
+    File('${dir.path}/pairing.json').writeAsStringSync(
+      jsonEncode({'id': 'p2', 'name': 'Pixel', 'mode': 'both', 'relay': 'wss://r', 'since': 42, 'key': key, 'link': link}),
+    );
+    final store = DeskStore(dir, keychain: true);
+    final loaded = await store.load();
+    expect(loaded, isNotNull);
+    expect(base64.encode(loaded!.key), key);
+    expect(base64.encode(loaded.link!), link);
+
+    final kept = jsonDecode(File('${dir.path}/pairing.json').readAsStringSync()) as Map;
+    expect(kept.containsKey('key'), isFalse);
+    expect(kept.containsKey('link'), isFalse);
+    expect(kept['linked'], isTrue);
+    expect(vault, {'pairing-key': key, 'pairing-link': link});
+
+    await store.clear();
+    expect(vault, isEmpty);
+    expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+    expect(await DeskStore(dir, keychain: true).load(), isNull);
+  });
+
+  test('clear overlapping a slow load migration does not deadlock or resurrect the pairing', () async {
+    final key = base64.encode(List.filled(32, 7));
+    File('${dir.path}/pairing.json').writeAsStringSync(jsonEncode({'id': 'p3', 'name': 'Phone', 'mode': 'both', 'relay': '', 'since': 0, 'key': key}));
+
+    final writeStarted = Completer<void>();
+    final releaseWrite = Completer<void>();
+    vaultHook = (op, account) async {
+      if (op == 'write' && account == 'pairing-key' && !writeStarted.isCompleted) {
+        writeStarted.complete();
+        await releaseWrite.future;
+      }
+    };
+
+    final store = DeskStore(dir, keychain: true);
+    final loading = store.load();
+    await writeStarted.future;
+    final clearing = store.clear();
+    releaseWrite.complete();
+    await Future.wait([loading, clearing]);
+
+    expect(vault, isEmpty);
+    expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+    expect(await DeskStore(dir, keychain: true).load(), isNull);
+  });
+
+  test('DeskStore.clear surfaces system vault deletion failures while still removing pairing.json', () async {
+    final key = base64.encode(List.filled(32, 5));
+    File('${dir.path}/pairing.json').writeAsStringSync(jsonEncode({'id': 'p4', 'name': 'Phone', 'mode': 'both', 'relay': '', 'since': 0, 'key': key}));
+    final store = DeskStore(dir, keychain: true);
+    await store.load();
+    expect(vault['pairing-key'], key);
+
+    failDelete = true;
+    await expectLater(store.clear(), throwsA(isA<DeskStoreException>()));
+    expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+  });
+
+  test('unavailable system vault preserves legacy plaintext pairing and clears quietly', () async {
+    usable = false;
+    final key = base64.encode(List.filled(32, 11));
+    File('${dir.path}/pairing.json').writeAsStringSync(jsonEncode({'id': 'p5', 'name': 'Phone', 'mode': 'both', 'relay': '', 'since': 0, 'key': key}));
+    final store = DeskStore(dir, keychain: true);
+    final loaded = await store.load();
+    expect(loaded, isNotNull);
+    expect(base64.encode(loaded!.key), key);
+    final kept = jsonDecode(File('${dir.path}/pairing.json').readAsStringSync()) as Map;
+    expect(kept['key'], key);
+    expect(vault, isEmpty);
+
+    await store.clear();
+    expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+    expect(await store.load(), isNull);
   });
 }

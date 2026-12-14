@@ -142,7 +142,13 @@ whole to the wallet it came from.
   The v2 watcher alarms on any transfer out of the hold wallet the relay didn't record. Routes: `GET /stardust/tips?m=`
   (by message hash) and `?id=` (by tip id), `GET /stardust/dm-price/<id>`, `POST /stardust/dm-price {n}`,
   `POST /stardust/dm {op: look|answer|keep, id}`; GET /stardust says the hold wallet, fee and limits under `hold`.
-  Kept in stardust_hold.json. Tests: relay/test/stardust_hold_test.dart.
+  Kept split in the data folder (owner-only: mode `0600` on POSIX and owner-only NTFS ACL on Windows via
+  `PrivateFile`, never following symlinks): active payouts, first messages, and an outbox (`pendingTips`) of tip
+  receipts awaiting append in `stardust_hold.json`, historical tip receipts in `stardust_hold_tips.jsonl` (indexed by
+  id in memory, appended idempotently after state commit, lazily removed from `stardust_hold.json` on the next
+  snapshot, crash-truncated EOF tails repaired on load while interior corruption fails closed, and compacted on
+  expiry), and DM prices in `stardust_hold_prices.json`. Legacy single-file `stardust_hold.json` archives are loaded
+  and migrated automatically. Tests: relay/test/stardust_hold_test.dart.
 - **Tips in a chat by username** (lib/stardust/tips.dart, lib/ui/tips_ui.dart, lib/ui/thread.dart): "Tip stardust" in
   the message's menu opens the Tip page (5, 25, 100, 500 or another amount, and what reaches them after the 5%). Once
   paid, a line `Tipped ✦25 to “…” · tip <id>` is sent and folded onto the message as reactions are. A DM's messages have
@@ -186,16 +192,32 @@ its data folder holding the payout's key, one a line, which it reads within ten 
 A reverted payout (the hold wallet short of Stardust, or out of MON for gas): top the wallet up first, then
 `stardust-hold-retry`.
 
-Payments into the hold wallet the relay couldn't book (its record unreadable, or a save failing) are appended to
-`stardust_hold_unbooked.jsonl` in the data folder, and counted under `hold.unbooked` / `hold.unsaved`. A failed save
-also writes there, at once, every payout not yet landed and every first message held. Those are paid on by putting
-the records right in `stardust_hold.json` while the relay is stopped, never by a hand-made transfer.
+Payments into the hold wallet the relay couldn't book (its record unreadable, or a save failing) are appended to a
+private (owner-only, mode `0600` on POSIX), flushed emergency recovery journal (`stardust_hold_unbooked.jsonl`), and
+counted under `hold.unbooked` / `hold.unsaved`. A failed save also writes there, at once, every payout not yet landed
+and every first message held. **Reconciliation payloads (account IDs, wallet addresses, amounts, message hashes, raw
+transactions) are never written to stdout or stderr**; ordinary logs record only the non-sensitive summary and recovery
+file path.
+
+To survive primary disk exhaustion, set `GHOST_STARDUST_HOLD_RECOVERY_DIR` to a dedicated directory on a separate
+volume/mount: emergency recovery records are then mirrored there (mode `0700` directory, mode `0600` file on POSIX;
+owner-only NTFS ACLs on Windows) and still succeed even when the primary data directory is full or unwritable. A
+non-existent recovery directory is created as `0700`; a pre-existing directory must already be owner-only and its
+permissions are never mutated automatically (and symlinks are refused). When `GHOST_STARDUST_HOLD_RECOVERY_DIR` is not
+set and the primary data directory cannot be written, the relay falls back to a private (`0700`) temporary directory
+and logs its path. If no private recovery target can be written durably, the relay logs a `CRITICAL` error on stderr
+(without sensitive payload data), sets `hold.recoveryFailed: true` and increments `hold.recoveryFailures` on
+`GET /stardust`, and retries flushing pending records once storage recovers.
+
+Those unbooked/unsaved payments are paid on by putting the records right in `stardust_hold.json` while the relay is
+stopped, never by a hand-made transfer.
 
 ## 6. To deploy (each needs Matt's go-ahead; testnet only)
 
 1. A new key for the hold wallet, made on uplink-main and kept beside the payer's (never the payer's, the signer's or
    the treasury's; the relay refuses to start it so), with a little MON for gas.
-2. `GHOST_STARDUST_HOLD_KEY_FILE` and `GHOST_STARDUST_TREASURY` added to the relay's env by hand (appended, as the
-   other Stardust lines were; `deploy-relay --env` would wipe them).
+2. `GHOST_STARDUST_HOLD_KEY_FILE`, `GHOST_STARDUST_TREASURY`, and optionally `GHOST_STARDUST_HOLD_RECOVERY_DIR` (on a
+   separate volume for emergency recovery) added to the relay's env by hand (appended, as the other Stardust lines
+   were; `deploy-relay --env` would wipe them).
 3. The relay branch merged into relay main and deployed, then the app released.
 4. Before mainnet: an escrow contract (D above) in place of the relay's hold wallet, with its own review and audit.

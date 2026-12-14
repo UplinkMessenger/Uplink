@@ -417,7 +417,7 @@ class LetterGlyph {
       final oldest = _kept.keys.first;
       _kept.remove(oldest)!._dispose();
     }
-    final painter = TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr)..layout();
+    final painter = TextPainter(text: TextSpan(text: wellFormedUtf16(text), style: style), textDirection: TextDirection.ltr)..layout();
     return _kept[key] = LetterGlyph._(painter);
   }
 

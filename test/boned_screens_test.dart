@@ -16,7 +16,6 @@ import 'package:ghost_messaging/ui/sticker_picker.dart';
 import 'package:ghost_messaging/ui/tldr_dashboard.dart';
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
-import 'package:ghost_messaging/wallet/eth_tx.dart';
 import 'package:ghost_messaging/wallet/rpc.dart';
 import 'package:ghost_messaging/wallet/wallet.dart';
 

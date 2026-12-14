@@ -217,4 +217,20 @@ void main() {
     expect(s.error('signal'), contains('not the file'));
     expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
   });
+
+  test('a tampered kept helper whose re-fetch fails reports the error and clears in-flight state after completion', () async {
+    final s = store();
+    final path = (await s.ensure('signal'))!;
+    await File(path).writeAsBytes([...helper]..[5] ^= 0xff);
+    // Re-fetch fails with a mismatched payload: error is preserved and returns null.
+    served = [...helper]..[10] ^= 1;
+    expect(await s.ensure('signal'), isNull);
+    expect(s.error('signal'), contains('not the file'));
+    expect(s.progress('signal'), isNull);
+    expect(s.kept('signal'), isNull);
+    // And a subsequent attempt once the server serves the valid binary succeeds cleanly.
+    served = helper;
+    expect(await s.ensure('signal'), path);
+    expect(s.error('signal'), isNull);
+  });
 }

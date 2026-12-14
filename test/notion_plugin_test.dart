@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/notion/notion.dart';
 import 'package:ghost_messaging/plugins/notion.dart';
 import 'package:ghost_messaging/plugins/pack/format.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';

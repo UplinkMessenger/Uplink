@@ -251,7 +251,7 @@ class HeadlessRelay extends ManagedRelay {
     _fed = null;
     _files = null;
     _traffic = null;
-    hub?.stop();
+    await hub?.stopAsync();
     files?.stop();
     traffic?.close();
     await handover.release();
@@ -278,8 +278,8 @@ class HeadlessRelay extends ManagedRelay {
   static const grantsFileName = 'grants.json';
 
   @override
-  Future<void> setGrants(List<Map<String, Object?>> grants) async {
-    final text = jsonEncode({'grants': grants});
+  Future<void> setGrants(List<Map<String, Object?>> grants, {Map<String, Object?>? keeper}) async {
+    final text = jsonEncode({'grants': grants, 'keeper': ?keeper});
     final f = _at(grantsFileName);
     try {
       if (f.existsSync() && f.readAsStringSync() == text) return;

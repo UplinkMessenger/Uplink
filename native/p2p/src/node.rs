@@ -370,6 +370,7 @@ pub(crate) struct TestSetup {
     pub limits: Option<Limits>,
     pub network: Option<Vec<u8>>,
     pub from: Option<Ipv4Addr>,
+    pub no_ipv6: bool,
 }
 #[cfg(not(test))]
 pub(crate) type TestSetup = std::convert::Infallible;
@@ -1141,8 +1142,9 @@ enum Admitted {
     /// A node this one let in by name: its link is iroh's, which tells it where this node is; and the streams it
     /// opened in the moment between the handshake's end and iroh's taking the link.
     Friend(Connection, Vec<(SendStream, RecvStream)>),
-    /// A node let in only because a channel is open to all, and who it said it is.
-    Stranger(IncomingZeroRttConnection, EndpointId),
+    /// A node let in only because a channel is open to all, who it said it is, and any non-early-data streams
+    /// accepted in the moment the handshake ended.
+    Stranger(IncomingZeroRttConnection, EndpointId, Vec<(SendStream, RecvStream)>),
 }
 
 /// The node while it is up: an endpoint, its links and their streams. A start makes one, a stop ends it.
@@ -1537,9 +1539,9 @@ impl Run {
             return Err("Only through link helpers was chosen, and there is no link helper.".into());
         }
         #[cfg(test)]
-        let (test_helper, limits, test_network, test_from) = match setup {
-            Some(s) => (s.helper, s.limits.unwrap_or(Limits::USUAL), s.network, s.from),
-            None => (None, Limits::USUAL, None, None),
+        let (test_helper, limits, test_network, test_from, test_no_ipv6) = match setup {
+            Some(s) => (s.helper, s.limits.unwrap_or(Limits::USUAL), s.network, s.from, s.no_ipv6),
+            None => (None, Limits::USUAL, None, None, false),
         };
         #[cfg(not(test))]
         let limits = match setup {
@@ -1571,19 +1573,28 @@ impl Run {
             if config.helpers_only {
                 // No socket of this node's own at all: every packet goes through a link helper.
                 builder = builder.clear_ip_transports();
-            } else if let Some(port) = port {
-                // The same port for both kinds of address. IPv4 must have it; where IPv6 cannot, the node goes
-                // without IPv6 this once rather than give up the port.
-                let unusable = |e| format!("The direct network could not start: {e:#}");
-                #[cfg(not(test))]
-                let from = Ipv4Addr::UNSPECIFIED;
+            } else {
                 #[cfg(test)]
-                let from = test_from.unwrap_or(Ipv4Addr::UNSPECIFIED);
-                builder = builder
-                    .bind_addr((from, port))
-                    .map_err(unusable)?
-                    .bind_addr_with_opts((Ipv6Addr::UNSPECIFIED, port), BindOpts::default().set_is_required(false))
-                    .map_err(unusable)?;
+                if test_no_ipv6 {
+                    let unusable = |e| format!("The direct network could not start: {e:#}");
+                    let from = test_from.unwrap_or(Ipv4Addr::UNSPECIFIED);
+                    builder = builder.clear_ip_transports().bind_addr((from, port.unwrap_or(0))).map_err(unusable)?;
+                    return Ok(builder);
+                }
+                if let Some(port) = port {
+                    // The same port for both kinds of address. IPv4 must have it; where IPv6 cannot, the node goes
+                    // without IPv6 this once rather than give up the port.
+                    let unusable = |e| format!("The direct network could not start: {e:#}");
+                    #[cfg(not(test))]
+                    let from = Ipv4Addr::UNSPECIFIED;
+                    #[cfg(test)]
+                    let from = test_from.unwrap_or(Ipv4Addr::UNSPECIFIED);
+                    builder = builder
+                        .bind_addr((from, port))
+                        .map_err(unusable)?
+                        .bind_addr_with_opts((Ipv6Addr::UNSPECIFIED, port), BindOpts::default().set_is_required(false))
+                        .map_err(unusable)?;
+                }
             }
             Ok(builder)
         };
@@ -1747,15 +1758,9 @@ impl Run {
                 Some(Admitted::Friend(conn, before)) => {
                     let peer = conn.remote_id();
                     let link = run.linked(LinkConn::Full(conn), peer, true, None);
-                    for (mut send, mut recv) in before {
-                        if lock(&link.opens).take().is_err() {
-                            turn_back(&mut send, &mut recv, code::BUSY);
-                            continue;
-                        }
-                        run.tasks.spawn(run.clone().taken_in(link.clone(), send, recv));
-                    }
+                    run.take_before(&link, before);
                 }
-                Some(Admitted::Stranger(early, caller)) => run.stranger(early, caller, source),
+                Some(Admitted::Stranger(early, caller, before)) => run.stranger(early, caller, source, before),
                 None => {}
             }
         });
@@ -1778,8 +1783,10 @@ impl Run {
     async fn admit(&self, incoming: Incoming, source: Source) -> Option<Admitted> {
         let began = Instant::now();
         let early = incoming.accept().ok()?.into_0rtt();
+        let mut before = Vec::new();
         // iroh has nothing to wait on for "the handshake has said who it is", so it is looked for: after one
-        // millisecond, then two, and so on to twenty; for no longer than a caller has to say it.
+        // millisecond, then two, and so on to twenty; for no longer than a caller has to say it. Watching
+        // `accept_bi` meanwhile rejects any 0-RTT stream immediately instead of sleeping while the handshake ends.
         let said = timeout(self.limits.identity, async {
             let mut pause = Duration::from_millis(1);
             loop {
@@ -1787,7 +1794,16 @@ impl Run {
                     return early.remote_id().ok();
                 }
                 tokio::select! {
+                    biased;
                     _ = early.closed() => return None,
+                    stream = early.accept_bi() => match stream {
+                        Ok((_, recv)) if recv.is_0rtt() => {
+                            early.close(VarInt::from_u32(code::REFUSED), b"no early data");
+                            return None;
+                        }
+                        Ok(halves) => before.push(halves),
+                        Err(_) => return None,
+                    },
                     _ = tokio::time::sleep(pause) => {}
                 }
                 pause = (pause * 2).min(Duration::from_millis(20));
@@ -1808,7 +1824,6 @@ impl Run {
             // early data, and is carried with the link like any other.)
             let left = self.limits.handshake.saturating_sub(began.elapsed());
             let rest = async {
-                let mut before = Vec::new();
                 loop {
                     tokio::select! {
                         biased;
@@ -1827,18 +1842,29 @@ impl Run {
             return timeout(left, rest).await.ok().flatten();
         }
         if open {
-            return Some(Admitted::Stranger(early, caller));
+            return Some(Admitted::Stranger(early, caller, before));
         }
         early.close(VarInt::from_u32(code::NOT_ALLOWED), b"not allowed");
         self.refusals.note(&source);
         None
     }
 
+    /// Hands over any non-early-data streams accepted between handshake completion and `carry` taking the link.
+    fn take_before(self: &Arc<Self>, link: &Arc<Link>, before: Vec<(SendStream, RecvStream)>) {
+        for (mut send, mut recv) in before {
+            if lock(&link.opens).take().is_err() {
+                turn_back(&mut send, &mut recv, code::BUSY);
+                continue;
+            }
+            self.tasks.spawn(self.clone().taken_in(link.clone(), send, recv));
+        }
+    }
+
     /// A node let in only because a channel is open to all: linked on the connection the handshake left, which iroh
     /// is never handed (so nothing tells it where this node is), within a window of its own that the budget counts
     /// while it is up, and only while there are not already as many of those as the budget lets be, or as many from
     /// `source` as one source may have, or, for one through a link helper, as many as may come that way.
-    fn stranger(self: &Arc<Self>, early: IncomingZeroRttConnection, caller: EndpointId, source: Source) {
+    fn stranger(self: &Arc<Self>, early: IncomingZeroRttConnection, caller: EndpointId, source: Source, before: Vec<(SendStream, RecvStream)>) {
         let mut strangers = lock(&self.strangers);
         let from_here = strangers.get(&source).copied().unwrap_or(0);
         let by_helper = || strangers.iter().filter(|(s, _)| matches!(s, Source::Node(_))).map(|(_, n)| n).sum::<usize>();
@@ -1853,7 +1879,8 @@ impl Run {
         }
         strangers.insert(source, from_here + 1);
         drop(strangers);
-        self.linked(LinkConn::Early(early), caller, true, Some(source));
+        let link = self.linked(LinkConn::Early(early), caller, true, Some(source));
+        self.take_before(&link, before);
     }
 
     /// A link is up: it is listed, and a task carries it until it ends.

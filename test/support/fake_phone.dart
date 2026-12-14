@@ -142,11 +142,13 @@ class FakePhone {
   Future<void> joinRelay(String base, String channel, String token, {bool temp = false}) async {
     final ws = await WebSocket.connect('$base/$channel');
     _relays.add(ws);
+    final joined = Completer<void>();
     ws.add(jsonEncode({'auth': token, 'role': 'phone', if (temp) 'temp': true}));
     _Session? session;
     ws.listen((data) {
       if (data is String) {
         final said = jsonDecode(data) as Map;
+        if (said.containsKey('ok') && !joined.isCompleted) joined.complete();
         if (said.containsKey('peer') && said['peer'] != true) session?.close();
         return;
       }
@@ -156,7 +158,14 @@ class FakePhone {
         session = _Session(this, 'relay', ws.add, () {});
       }
       session?.receive(frame);
-    }, onDone: () => session?.close());
+    }, onDone: () {
+      if (!joined.isCompleted) joined.complete();
+      session?.close();
+    }, onError: (_) {
+      if (!joined.isCompleted) joined.complete();
+      session?.close();
+    });
+    await joined.future;
   }
 
   Future<void> joinPairingRelay() => joinRelay(pending!.offer.relay, DeskCrypto.pairingChannel(pending!.offer.secret), DeskCrypto.pairingToken(pending!.offer.secret), temp: true);

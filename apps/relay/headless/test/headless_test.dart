@@ -8,8 +8,10 @@ import 'package:ghost_messaging/relay_host/manage.dart';
 import 'package:ghost_messaging/relay_host/relay_stats.dart';
 import 'package:ghost_relay/fed_dial.dart' show DialRefused;
 import 'package:test/test.dart';
+import 'package:uplink_relay_headless/cli.dart';
 import 'package:uplink_relay_headless/headless_relay.dart';
 import 'package:uplink_relay_headless/prefs.dart';
+import 'package:uplink_relay_headless/private_file.dart';
 import 'package:uplink_relay_headless/service.dart';
 
 /// Uplink Relay with no window (docs/CIRCLE_RELAYS.md, section 9): the relay run as a service on a server, paired with a
@@ -269,6 +271,11 @@ void main() {
       expect(given['ok'], isTrue, reason: '${given['err']}');
       final kept = jsonDecode(File('${relayDir.path}/grants.json').readAsStringSync()) as Map;
       expect(kept['grants'], [grant]);
+      expect(kept.containsKey('keeper'), isFalse);
+      final keeper = {'t': 'relay-keeper', 'v': 1, 'relay': name};
+      expect((await ask(ManageOp.setGrants, {'grants': [grant], 'keeper': keeper}))['ok'], isTrue);
+      final updated = jsonDecode(File('${relayDir.path}/grants.json').readAsStringSync()) as Map;
+      expect(updated['keeper'], keeper);
       expect(_log.last, contains('Holds 1 circle grant'));
       expect((await ask(ManageOp.setGrants, {'grants': 'none'}))['err'], 'no grants');
     });
@@ -337,6 +344,343 @@ void main() {
       expect(mac.text, contains('<string>run</string>'));
       expect(mac.text, contains('<key>KeepAlive</key>'));
       expect(RelayService(exe: 'x', args: const [], user: 'matt', home: '/Users/matt', system: true, mac: true).text, contains('<key>UserName</key>'));
+    });
+  });
+
+  group('headless CLI pairing & log hygiene', () {
+    final codePattern = RegExp(r'[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}');
+
+    test('run never emits pairing codes, links, QR or passphrases to stdout/stderr, and pair emits them explicitly', () async {
+      final storeDir = Directory('${root.path}/Ghost Messaging');
+      final ownDir = Directory('${root.path}/Uplink Relay');
+      const sentinelPass = 'SENTINEL-PASS-9f4e2a1c';
+      final initialPrefs = await RelayPrefs.open(ownDir);
+      await initialPrefs.secretKeep(HeadlessRelay.passKey, sentinelPass);
+      await initialPrefs.flush();
+
+      final out = <String>[], err = <String>[];
+      final stop = Completer<void>();
+      final runFuture = runHeadlessCli(
+        ['run', '--store', storeDir.path, '--own', ownDir.path],
+        out: out.add,
+        err: err.add,
+        viaDial: (_) => Future.error(const DialRefused('a test dials no relay')),
+        stopSignal: stop.future,
+      );
+      await waitFor(() => out.any((l) => l.contains(unpairedNotice)), 'logs unpaired setup notice');
+      stop.complete();
+      expect(await runFuture, 0);
+
+      final allOut = out.join('\n'), allErr = err.join('\n');
+      expect(allErr, isEmpty);
+      expect(allOut, contains(unpairedNotice));
+      expect(allOut, isNot(contains('ghostmsg://relay-pair')));
+      expect(allOut, isNot(contains('Link')));
+      expect(allOut, isNot(contains('█')));
+      expect(codePattern.hasMatch(allOut), isFalse, reason: 'no automatic pairing code in run stdout');
+      expect(codePattern.hasMatch(allErr), isFalse, reason: 'no automatic pairing code in run stderr');
+      expect(allOut, isNot(contains(sentinelPass)));
+      expect(allErr, isNot(contains(sentinelPass)));
+      expect(File('${relayDir.path}/pairing.json').existsSync(), isFalse, reason: 'run does not open a pairing slot automatically');
+
+      if (!Platform.isWindows) {
+        expect((await storeDir.stat()).mode & 0x1FF, 0x1C0);
+        expect((await relayDir.stat()).mode & 0x1FF, 0x1C0);
+        expect((await ownDir.stat()).mode & 0x1FF, 0x1C0);
+        expect((await File('${ownDir.path}/secrets.json').stat()).mode & 0x1FF, 0x180);
+        expect((await File('${ownDir.path}/choices.json').stat()).mode & 0x1FF, 0x180);
+      }
+
+      // Explicit local `pair` generates and displays a valid one-time pairing code.
+      final pairOut = <String>[], pairErr = <String>[];
+      final pairCode = await runHeadlessCli(
+        ['pair', '--store', storeDir.path, '--own', ownDir.path],
+        out: pairOut.add,
+        err: pairErr.add,
+      );
+      expect(pairCode, 0);
+      expect(pairErr, isEmpty);
+      final pairText = pairOut.join('\n');
+      expect(pairText, contains('ghostmsg://relay-pair?r='));
+      expect(pairText, contains('  Relay  '));
+      expect(pairText, contains('  Code   '));
+      expect(pairText, contains('  Link   '));
+      final match = RegExp(r'  Code   ([0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4})').firstMatch(pairText);
+      expect(match, isNotNull);
+      final printedCode = match!.group(1)!;
+      expect(File('${relayDir.path}/pairing.json').readAsStringSync(), isNot(contains(RelayPairing.normal(printedCode))));
+      expect(await PairingSlot(relayDir).take(printedCode), isTrue);
+      expect(await PairingSlot(relayDir).take(printedCode), isFalse);
+    });
+
+    test('run stays quiet about pairing once a manager is already paired', () async {
+      final storeDir = Directory('${root.path}/Ghost Messaging');
+      final ownDir = Directory('${root.path}/Uplink Relay');
+      final device = NetKeys.generate();
+      await ManagersBook(relayDir).add(RelayManager(id: device.id, key: NetCrypto.hex(device.public), name: 'Phone', since: DateTime.now()));
+
+      final out = <String>[], err = <String>[];
+      final stop = Completer<void>();
+      final runFuture = runHeadlessCli(
+        ['run', '--store', storeDir.path, '--own', ownDir.path],
+        out: out.add,
+        err: err.add,
+        viaDial: (_) => Future.error(const DialRefused('a test dials no relay')),
+        stopSignal: stop.future,
+      );
+      await waitFor(() => out.any((l) => l.contains('running, linked')), 'started');
+      stop.complete();
+      expect(await runFuture, 0);
+
+      expect(err, isEmpty);
+      expect(out.join('\n'), isNot(contains(unpairedNotice)));
+      expect(out.join('\n'), isNot(contains('ghostmsg://relay-pair')));
+    });
+
+    test('pair fails clearly before the relay has ever started', () async {
+      final storeDir = Directory('${root.path}/NeverStarted');
+      final ownDir = Directory('${root.path}/OwnNever');
+      final out = <String>[], err = <String>[];
+      final code = await runHeadlessCli(['pair', '--store', storeDir.path, '--own', ownDir.path], out: out.add, err: err.add);
+      expect(code, 1);
+      expect(out, isEmpty);
+      expect(err.join('\n'), contains('hasn\'t run here yet'));
+    });
+
+    test('run refuses to start when secret directories cannot be secured', () async {
+      final storeDir = Directory('${root.path}/Unsecured');
+      final ownDir = Directory('${root.path}/UnsecuredOwn');
+      final out = <String>[], err = <String>[];
+      final failingWriter = PrivateFileWriter(
+        isWindows: false,
+        runProcess: (_, _) async => ProcessResult(0, 1, '', 'operation not permitted'),
+      );
+      final code = await runHeadlessCli(
+        ['run', '--store', storeDir.path, '--own', ownDir.path],
+        out: out.add,
+        err: err.add,
+        privateFiles: failingWriter,
+        viaDial: (_) => Future.error(const DialRefused('a test dials no relay')),
+      );
+      expect(code, 1);
+      expect(out, isEmpty);
+      expect(err.join('\n'), contains('Could not secure Uplink Relay folders'));
+    });
+  });
+
+  group('private prefs file enforcement', () {
+    test('preserves previous secrets on disk and in memory when chmod fails', () async {
+      final ownDir = Directory('${root.path}/PrivateOwn');
+      final good = await RelayPrefs.open(ownDir);
+      await good.secretKeep(HeadlessRelay.passKey, 'initial-secret');
+      await good.flush();
+      final secretsFile = File('${ownDir.path}/secrets.json');
+      final beforeDisk = secretsFile.readAsStringSync();
+      if (!Platform.isWindows) {
+        expect((await ownDir.stat()).mode & 0x1FF, 0x1C0);
+        expect((await secretsFile.stat()).mode & 0x1FF, 0x180);
+      }
+
+      final badChmod = PrivateFileWriter(
+        isWindows: false,
+        runProcess: (_, args) async {
+          if (args.first == '600') return ProcessResult(0, 1, '', 'chmod denied');
+          return Process.run('chmod', args);
+        },
+      );
+      final prefs = await RelayPrefs.open(ownDir, writer: badChmod);
+      await expectLater(prefs.secretKeep(HeadlessRelay.passKey, 'NEVER-WRITE-THIS'), throwsA(isA<FileSystemException>()));
+      expect(await prefs.secretRead(HeadlessRelay.passKey), 'initial-secret');
+      expect(secretsFile.readAsStringSync(), beforeDisk);
+      expect(secretsFile.readAsStringSync(), isNot(contains('NEVER-WRITE-THIS')));
+      expect(ownDir.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
+    });
+
+    test('preserves previous secrets when verified stat mode is too permissive', () async {
+      final ownDir = Directory('${root.path}/BroadStatOwn');
+      final good = await RelayPrefs.open(ownDir);
+      await good.secretKeep(HeadlessRelay.passKey, 'kept-secret');
+      await good.flush();
+      final secretsFile = File('${ownDir.path}/secrets.json');
+      final beforeDisk = secretsFile.readAsStringSync();
+
+      // Simulate a filesystem where chmod exits 0 but leaves 0644 on files (e.g. FAT/mounted share).
+      final broadFile = File('${root.path}/mode-0644.txt')..writeAsStringSync('');
+      if (!Platform.isWindows) Process.runSync('chmod', ['644', broadFile.path]);
+      final broadStat = broadFile.statSync();
+
+      final badVerify = PrivateFileWriter(
+        isWindows: false,
+        runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
+        stat: (path) async => path.endsWith('.tmp') ? broadStat : FileStat.statSync(path),
+      );
+      final prefs = await RelayPrefs.open(ownDir, writer: badVerify);
+      await expectLater(prefs.secretKeep(HeadlessRelay.passKey, 'LEAK-SENTINEL'), throwsA(isA<FileSystemException>()));
+      expect(await prefs.secretRead(HeadlessRelay.passKey), 'kept-secret');
+      expect(secretsFile.readAsStringSync(), beforeDisk);
+      expect(ownDir.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
+    });
+
+    test('enforces and verifies Windows ACL on Windows without calling chmod and fails closed on ACL error', () async {
+      final ownDir = Directory('${root.path}/WindowsSimOwn');
+      final secretsFile = File('${ownDir.path}/secrets.json');
+      const account = r'RELAYWIN\svc';
+      const sid = 'S-1-5-21-9-8-7-1001';
+      final acls = <String, List<String>>{
+        secretsFile.path: ['$account:(F)'],
+      };
+      var chmodCalls = 0;
+      var icaclsCalls = 0;
+
+      Future<ProcessResult> fakeWin(String exe, List<String> args, {String? leaveExtra}) async {
+        if (exe.contains('chmod')) chmodCalls++;
+        if (exe == 'whoami') return ProcessResult(0, 0, '"$account","$sid"\r\n', '');
+        if (exe != 'icacls') return ProcessResult(0, 1, '', 'unexpected $exe');
+        icaclsCalls++;
+        final path = args.first;
+        if (args.length == 1) {
+          final entries = acls[path] ?? [r'BUILTIN\Users:(I)(R)'];
+          final buf = StringBuffer('$path ${entries.first}\r\n');
+          for (final e in entries.skip(1)) {
+            buf.write('    $e\r\n');
+          }
+          buf.write('\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n');
+          return ProcessResult(0, 0, buf.toString(), '');
+        }
+        if (args.contains('/grant:r')) {
+          final grant = args[args.indexOf('/grant:r') + 1];
+          final rights = grant.substring(grant.indexOf(':') + 1);
+          acls[path] = ['$account:$rights', ?leaveExtra];
+          return ProcessResult(0, 0, 'processed file: $path\r\n', '');
+        }
+        if (args.contains('/remove')) {
+          if (leaveExtra == null) {
+            acls[path] = (acls[path] ?? const []).where((e) => e.startsWith('$account:')).toList();
+          }
+          return ProcessResult(0, 0, 'processed file: $path\r\n', '');
+        }
+        return ProcessResult(0, 1, '', 'unexpected icacls args $args');
+      }
+
+      final winWriter = PrivateFileWriter(isWindows: true, runProcess: fakeWin);
+      final prefs = await RelayPrefs.open(ownDir, writer: winWriter);
+      await prefs.secretKeep(HeadlessRelay.passKey, 'windows-secret');
+      await prefs.flush();
+      expect(chmodCalls, 0);
+      expect(icaclsCalls, greaterThan(0));
+      expect(await (await RelayPrefs.open(ownDir, writer: winWriter)).secretRead(HeadlessRelay.passKey), 'windows-secret');
+
+      // When Windows ACL enforcement leaves Everyone:(F), fail closed and preserve prior secret.
+      final leakyWriter = PrivateFileWriter(
+        isWindows: true,
+        runProcess: (exe, args) => fakeWin(exe, args, leaveExtra: 'Everyone:(F)'),
+      );
+      final leakyPrefs = await RelayPrefs.open(ownDir, writer: leakyWriter);
+      await expectLater(leakyPrefs.secretKeep(HeadlessRelay.passKey, 'NEVER-WIN-LEAK'), throwsA(isA<PrivateFileException>()));
+      expect(await leakyPrefs.secretRead(HeadlessRelay.passKey), 'windows-secret');
+      expect(secretsFile.readAsStringSync(), isNot(contains('NEVER-WIN-LEAK')));
+      expect(ownDir.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
+    });
+
+    test('rejects symlink secrets.json target without modifying link target', () async {
+      if (Platform.isWindows) return;
+      final ownDir = Directory('${root.path}/SymlinkOwn')..createSync(recursive: true);
+      final victim = File('${root.path}/victim.json')..writeAsStringSync('{"untouched":true}');
+      Link('${ownDir.path}/secrets.json').createSync(victim.path);
+
+      final prefs = await RelayPrefs.open(ownDir);
+      await expectLater(prefs.secretKeep(HeadlessRelay.passKey, 'NEVER-FOLLOW'), throwsA(isA<PrivateFileException>()));
+      expect(await prefs.secretRead(HeadlessRelay.passKey), isNull);
+      expect(victim.readAsStringSync(), '{"untouched":true}');
+      expect(ownDir.listSync(followLinks: false).where((e) => e.path.endsWith('.tmp')), isEmpty);
+    });
+
+    test('parallel secretKeep serializes mutations so a failed first call never leaks into or rolls back a second call', () async {
+      final ownDir = Directory('${root.path}/RaceOwn');
+      final initPrefs = await RelayPrefs.open(ownDir);
+      await initPrefs.secretKeep(HeadlessRelay.passKey, 'initial-pass');
+      await initPrefs.flush();
+
+      // Case 1: different keys — first fails while second is queued; failed first secret must NOT be saved by second.
+      final firstGate = Completer<void>();
+      var chmod600Count = 0;
+      final racingWriter1 = PrivateFileWriter(
+        isWindows: false,
+        runProcess: (exe, args) async {
+          if (args.first == '600') {
+            chmod600Count++;
+            if (chmod600Count == 1) {
+              await firstGate.future;
+              return ProcessResult(0, 1, '', 'first write failed');
+            }
+          }
+          return Process.run(File('/bin/chmod').existsSync() ? '/bin/chmod' : 'chmod', args);
+        },
+      );
+      final prefs1 = await RelayPrefs.open(ownDir, writer: racingWriter1);
+      final failFirst = prefs1.secretKeep('failed_key', 'MUST-NOT-PERSIST');
+      final okSecond = prefs1.secretKeep('second_key', 'PERSISTED-OK');
+      firstGate.complete();
+
+      await expectLater(failFirst, throwsA(isA<FileSystemException>()));
+      await okSecond;
+      expect(await prefs1.secretRead('failed_key'), isNull);
+      expect(await prefs1.secretRead('second_key'), 'PERSISTED-OK');
+      expect(await prefs1.secretRead(HeadlessRelay.passKey), 'initial-pass');
+      final reloaded1 = await RelayPrefs.open(ownDir);
+      expect(await reloaded1.secretRead('failed_key'), isNull);
+      expect(await reloaded1.secretRead('second_key'), 'PERSISTED-OK');
+      expect(File('${ownDir.path}/secrets.json').readAsStringSync(), isNot(contains('MUST-NOT-PERSIST')));
+
+      // Case 2: same key — first fails while second succeeds; first must NOT roll back second's committed value.
+      final sameKeyGate = Completer<void>();
+      var sameKeyAttempt = 0;
+      final racingWriter2 = PrivateFileWriter(
+        isWindows: false,
+        runProcess: (exe, args) async {
+          if (args.first == '600') {
+            sameKeyAttempt++;
+            if (sameKeyAttempt == 1) {
+              await sameKeyGate.future;
+              return ProcessResult(0, 1, '', 'first update failed');
+            }
+          }
+          return Process.run(File('/bin/chmod').existsSync() ? '/bin/chmod' : 'chmod', args);
+        },
+      );
+      final prefs2 = await RelayPrefs.open(ownDir, writer: racingWriter2);
+      final failSame1 = prefs2.secretKeep(HeadlessRelay.passKey, 'failed-v1');
+      final okSame2 = prefs2.secretKeep(HeadlessRelay.passKey, 'committed-v2');
+      sameKeyGate.complete();
+
+      await expectLater(failSame1, throwsA(isA<FileSystemException>()));
+      await okSame2;
+      expect(await prefs2.secretRead(HeadlessRelay.passKey), 'committed-v2');
+      expect(await (await RelayPrefs.open(ownDir)).secretRead(HeadlessRelay.passKey), 'committed-v2');
+
+      // Case 3: same key — both fail; memory and disk must keep 'committed-v2' (never commit 'bad-v1').
+      final bothFailGate = Completer<void>();
+      var bothFailAttempt = 0;
+      final racingWriter3 = PrivateFileWriter(
+        isWindows: false,
+        runProcess: (exe, args) async {
+          if (args.first == '600') {
+            bothFailAttempt++;
+            if (bothFailAttempt == 1) await bothFailGate.future;
+            return ProcessResult(0, 1, '', 'denied');
+          }
+          return Process.run(File('/bin/chmod').existsSync() ? '/bin/chmod' : 'chmod', args);
+        },
+      );
+      final prefs3 = await RelayPrefs.open(ownDir, writer: racingWriter3);
+      final failA = prefs3.secretKeep(HeadlessRelay.passKey, 'bad-v1');
+      final failB = prefs3.secretKeep(HeadlessRelay.passKey, 'bad-v2');
+      bothFailGate.complete();
+
+      await expectLater(failA, throwsA(isA<FileSystemException>()));
+      await expectLater(failB, throwsA(isA<FileSystemException>()));
+      expect(await prefs3.secretRead(HeadlessRelay.passKey), 'committed-v2');
+      expect(await (await RelayPrefs.open(ownDir)).secretRead(HeadlessRelay.passKey), 'committed-v2');
     });
   });
 }

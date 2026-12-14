@@ -1,11 +1,11 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/link/link.dart' show Peer;
 import 'package:ghost_messaging/desktop/linux_voice.dart' show linuxVoiceBytesPerSecond, wavFile;
 import 'package:ghost_messaging/desktop/platform.dart';
+import 'package:ghost_messaging/desktop/system_vault.dart';
 import 'package:ghost_messaging/platform_info.dart';
 import 'package:image/image.dart' as img;
 
@@ -34,7 +34,16 @@ void main() {
     await messenger.handlePlatformMessage(system.name, const StandardMethodCodec().encodeMethodCall(MethodCall(method, args)), (_) {});
   }
 
-  tearDown(() => native(null));
+  setUp(() {
+    SystemVault.resetForTest();
+    MacPlatform.useSystemVaultForTest = false;
+  });
+
+  tearDown(() {
+    MacPlatform.useSystemVaultForTest = null;
+    SystemVault.resetForTest();
+    native(null);
+  });
 
   group('quiet where the system has none', () {
     test('a build whose native side has no such call answers nothing, false or empty, and never throws', () async {
@@ -237,5 +246,105 @@ void main() {
     for (final bad in ['file:///etc/passwd', 'javascript:alert(1)', ' https://example.com', 'https://', 'not a link']) {
       expect(await MacPlatform.openLink(bad), isFalse, reason: bad);
     }
+  });
+
+  group('system vault and keyDeleteOrThrow', () {
+    test('routes keyRead, keyWrite, keyDelete, and keyDeleteOrThrow through SystemVault on Linux/Windows', () async {
+      MacPlatform.useSystemVaultForTest = true;
+      final vault = <String, String>{};
+      SystemVault.usableForTest = () async => true;
+      SystemVault.readForTest = (account) async => vault[account];
+      SystemVault.writeForTest = (account, value) async {
+        vault[account] = value;
+        return true;
+      };
+      SystemVault.deleteForTest = (account) async {
+        vault.remove(account);
+        return true;
+      };
+      native((_) => throw StateError('method channel must not be called when vaulted'));
+
+      expect(await MacPlatform.keyWrite('pairing-key', 'secret-1'), isTrue);
+      expect(await MacPlatform.keyRead('pairing-key'), 'secret-1');
+      await MacPlatform.keyDeleteOrThrow('pairing-key');
+      expect(vault, isEmpty);
+      expect(await MacPlatform.keyRead('pairing-key'), isNull);
+      // Deleting an already-absent account succeeds quietly.
+      await MacPlatform.keyDeleteOrThrow('pairing-key');
+      expect(asked, isEmpty);
+    });
+
+    test('returns quietly when SystemVault is unavailable', () async {
+      MacPlatform.useSystemVaultForTest = true;
+      SystemVault.usableForTest = () async => false;
+      native((_) => throw StateError('method channel must not be called when vaulted'));
+
+      expect(await MacPlatform.keyWrite('pairing-key', 'secret-1'), isFalse);
+      expect(await MacPlatform.keyRead('pairing-key'), isNull);
+      await MacPlatform.keyDelete('pairing-key');
+      await MacPlatform.keyDeleteOrThrow('pairing-key');
+      expect(asked, isEmpty);
+    });
+
+    test('keyDeleteOrThrow throws when SystemVault deletion fails even if read returns null', () async {
+      MacPlatform.useSystemVaultForTest = true;
+      SystemVault.usableForTest = () async => true;
+      SystemVault.readForTest = (_) async => null;
+      SystemVault.deleteForTest = (_) async => false;
+
+      await expectLater(
+        MacPlatform.keyDeleteOrThrow('pairing-key'),
+        throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'keychain_delete_failed')),
+      );
+      // Non-throwing keyDelete still swallows vault errors quietly.
+      await MacPlatform.keyDelete('pairing-key');
+    });
+
+    test('SystemVault exceptions stay quiet in keyRead/keyWrite/keyDelete but propagate in keyDeleteOrThrow', () async {
+      MacPlatform.useSystemVaultForTest = true;
+      SystemVault.usableForTest = () async => true;
+      SystemVault.readForTest = (_) async => throw StateError('locked');
+      SystemVault.writeForTest = (_, _) async => throw StateError('locked');
+      SystemVault.deleteForTest = (_) async => throw PlatformException(code: 'locked', message: 'Keyring locked');
+
+      expect(await MacPlatform.keyRead('pairing-key'), isNull);
+      expect(await MacPlatform.keyWrite('pairing-key', 'v'), isFalse);
+      await MacPlatform.keyDelete('pairing-key');
+      await expectLater(
+        MacPlatform.keyDeleteOrThrow('pairing-key'),
+        throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'locked')),
+      );
+    });
+
+    test('keyDeleteOrThrow uses the Keychain channel when not vaulted', () async {
+      MacPlatform.useSystemVaultForTest = false;
+      final kept = <String, String>{'pairing-key': 'secret'};
+
+      // MissingPluginException returns quietly.
+      native(null);
+      await MacPlatform.keyDeleteOrThrow('pairing-key');
+
+      // Returns quietly when delete returns false and keyRead confirms item is absent.
+      native((c) => switch (c.method) {
+            'keyDelete' => false,
+            'keyRead' => null,
+            _ => null,
+          });
+      await MacPlatform.keyDeleteOrThrow('pairing-key');
+
+      // Throws when delete returns false and keyRead still exposes the secret.
+      native((c) {
+        final a = c.arguments as Map;
+        return switch (c.method) {
+          'keyDelete' => false,
+          'keyRead' => kept[a['account']],
+          _ => null,
+        };
+      });
+      await expectLater(
+        MacPlatform.keyDeleteOrThrow('pairing-key'),
+        throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'keychain_delete_failed')),
+      );
+    });
   });
 }

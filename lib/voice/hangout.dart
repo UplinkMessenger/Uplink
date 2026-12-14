@@ -27,12 +27,13 @@ import 'message_card.dart';
 import 'plugin_note.dart';
 import 'space_reactions.dart';
 import 'space_history.dart';
-import 'seal_check.dart' show sealsAtOnce, signSeal;
 import 'space_seals.dart';
 import 'polls.dart';
+import 'space_votes.dart';
+import 'hangout_outbox.dart';
+import 'space_moderation.dart';
 import '../analytics/analytics.dart';
 import '../typing.dart';
-import '../l10n/words.dart';
 import '../automod/automod.dart';
 import '../automod/automod_signed.dart';
 import '../stardust/tips.dart';
@@ -40,6 +41,7 @@ import '../stardust/tips.dart';
 export 'plugin_note.dart';
 export 'space_reactions.dart';
 export 'polls.dart';
+export 'space_votes.dart';
 
 /// A hangout's chat, and its roles kept and enforced (Matt, 2026-11-15: "Implement a permissions system similar to
 /// discord for hangouts and add a chat to hangouts so the whole group can send messages to the hangout as well as
@@ -112,6 +114,21 @@ class HangoutRoom extends ChangeNotifier {
   HangoutRoom({required this.channel, required VoiceRoute route, required this.name, this.username, this.signer, HangoutStore? store, this.bare = false})
       : _route = route,
         store = store ?? MemoryHangoutStore() {
+    _outbox = HangoutOutbox(
+      room: channel.chatRoom,
+      readKey: _readRoomKey,
+      writeKey: _writeRoomKey,
+      sealer: () => _sealer,
+      bytesOf: _bytesOf,
+      needsSdkSeal: _sdkToo,
+      onSealed: _sealedOwn,
+      onDeliver: (what, {required keep, required reaction}) => reaction ? _sendReaction(what, signed: true) : _say(what, keep: keep, signed: true),
+    );
+    _moderation = SpaceModeration(
+      room: channel.chatRoom,
+      readPart: _automodPart,
+      writePart: _keepAutomodPart,
+    );
     roster = this.store.roster(channel.chatRoom) ?? Roster.first(channel.owner, kind: channel.kind);
     // A kept roster for another owner is not this space's: start from the first.
     if (roster.owner != channel.owner) roster = Roster.first(channel.owner, kind: channel.kind);
@@ -122,13 +139,25 @@ class HangoutRoom extends ChangeNotifier {
     _loadVotes();
     _loadReactions();
     _loadTips();
-    _loadUnsaid();
-    _loadUnsent();
+    _outbox.loadQueues();
     _loadUsernames();
     _loadWorn();
     _loadTombs();
-    _loadSigning();
+    _outbox.loadSigning();
     if (channel.web != null) _insideIds;
+  }
+
+  late final HangoutOutbox _outbox;
+  late final SpaceModeration _moderation;
+
+  String? _readRoomKey(String suffix) {
+    final st = store;
+    return st is HangoutVotesStore ? (st as HangoutVotesStore).votesOf('${channel.chatRoom}:$suffix') : null;
+  }
+
+  void _writeRoomKey(String suffix, String value) {
+    final st = store;
+    if (st is HangoutVotesStore) (st as HangoutVotesStore).keepVotes('${channel.chatRoom}:$suffix', value);
   }
 
   /// The most messages a device keeps of one space's chat: a month of it, as the relay keeps (relay/lib/hub.dart
@@ -427,7 +456,7 @@ class HangoutRoom extends ChangeNotifier {
         _say({'t': 'roster', 'r': next.json}, keep: true);
       }
       if (!owns) return;
-      final am = _automod;
+      final am = _moderation.ownAutomod;
       if (jsonEncode((am?.rules ?? AutomodRules.defaults).toJson()) != jsonEncode(rules.toJson())) {
         await _publishAutomod(rules);
       } else if (old && am != null) {
@@ -515,11 +544,10 @@ class HangoutRoom extends ChangeNotifier {
       final o = blendKeys.open(channel.seed, channel.key, 'space', bytes);
       if (o.stale) return null;
       if (o.clear == null && o.unknown) {
-        _unread.add((from: from, bytes: bytes, reaction: reaction));
-        if (_unread.length > 200) _unread.removeAt(0);
+        final first = _outbox.holdUnread(from: from, bytes: bytes, reaction: reaction);
         onBlendKeyMissing?.call();
         // The screen says it waits ([waitingForKey]).
-        if (_unread.length == 1) notifyListeners();
+        if (first) notifyListeners();
       }
       _plain = o.plain;
       return o.clear;
@@ -550,91 +578,37 @@ class HangoutRoom extends ChangeNotifier {
     // key when this device asks for what it missed.
     if (o.stale) return null;
     if (o.clear == null && o.unknown) {
-      _unread.add((from: from, bytes: bytes, reaction: reaction));
-      if (_unread.length > 200) _unread.removeAt(0);
+      final first = _outbox.holdUnread(from: from, bytes: bytes, reaction: reaction);
       k.missing(circle);
-      if (_unread.length == 1) notifyListeners();
+      if (first) notifyListeners();
     }
     return o.clear;
   }
 
-  /// What came under a key this device lacks, and what it would have said: both wait for the key.
-  final List<({String from, Uint8List bytes, bool reaction})> _unread = [];
-  final List<({Map<String, Object?> what, bool keep, bool reaction})> _unsaid = [];
+  /// The most kept to be said while waiting for a key: past it the oldest goes.
+  static const mostUnsaid = HangoutOutbox.mostUnsaid;
 
-  /// The most kept to be said: past it the oldest goes.
-  static const mostUnsaid = 100;
+  /// The most kept to go while disconnected: past it the oldest goes.
+  static const mostUnsent = HangoutOutbox.mostUnsent;
 
-  /// What waits is kept with the space's other things (`:u`), so a restart doesn't lose it (B5).
-  void _keepUnsaid() {
-    final st = store;
-    if (st is HangoutVotesStore) (st as HangoutVotesStore).keepVotes('${channel.chatRoom}:u', jsonEncode([for (final w in _unsaid) {'w': w.what, 'k': w.keep, 'r': w.reaction}]));
-  }
-
-  /// Reads back what was waiting to be said when the app last ran.
-  void _loadUnsaid() {
-    final st = store;
-    if (st is! HangoutVotesStore) return;
-    try {
-      for (final j in jsonDecode((st as HangoutVotesStore).votesOf('${channel.chatRoom}:u') ?? '[]') as List) {
-        if (j is Map && j['w'] is Map) _unsaid.add((what: (j['w'] as Map).cast<String, Object?>(), keep: j['k'] == true, reaction: j['r'] == true));
-      }
-    } catch (_) {}
-  }
-
-  /// What was said here while the relay couldn't take it (between connections, or the room not joined again yet), to go
-  /// as soon as the room is joined: it was dropped before, so a phone's messages written while its connection came back
-  /// never reached the others or its own computer (Matt, 2026-12-04: "a lot of messages we send on phone are lost on
-  /// desktop"). Kept with the space's other things (`:o`), so a restart doesn't lose it; a message going twice is taken
-  /// once (by its id).
-  final List<({Map<String, Object?> what, bool reaction})> _unsent = [];
-
-  /// The most kept to go: past it the oldest goes.
-  static const mostUnsent = 200;
-
-  void _keepUnsent() {
-    final st = store;
-    if (st is HangoutVotesStore) (st as HangoutVotesStore).keepVotes('${channel.chatRoom}:o', jsonEncode([for (final w in _unsent) {'w': w.what, 'r': w.reaction}]));
-  }
-
-  void _loadUnsent() {
-    final st = store;
-    if (st is! HangoutVotesStore) return;
-    try {
-      for (final j in jsonDecode((st as HangoutVotesStore).votesOf('${channel.chatRoom}:o') ?? '[]') as List) {
-        if (j is Map && j['w'] is Map) _unsent.add((what: (j['w'] as Map).cast<String, Object?>(), reaction: j['r'] == true));
-      }
-    } catch (_) {}
-  }
-
-  void _notSent(Map<String, Object?> what, {bool reaction = false}) {
-    _unsent.add((what: what, reaction: reaction));
-    if (_unsent.length > mostUnsent) _unsent.removeAt(0);
-    _keepUnsent();
-  }
+  void _notSent(Map<String, Object?> what, {bool reaction = false}) => _outbox.holdUnsent(what, reaction: reaction);
 
   /// What couldn't go before goes now, in the order it was said.
   void _sendUnsent() {
-    if (_unsent.isEmpty) return;
-    final waiting = [..._unsent];
-    _unsent.clear();
-    _keepUnsent();
-    for (final w in waiting) {
+    for (final w in _outbox.takeUnsent()) {
       w.reaction ? _sendReaction(w.what) : _say(w.what, keep: true);
     }
   }
 
-  /// How many of what was said here wait to go, for a test: those being signed first ([_signing]) among them, since
+  /// How many of what was said here wait to go, for a test: those being signed first among them, since
   /// what is said while the relay can't be reached is found so only once it is signed and tried (the live suite's
   /// "written by Sam offline", counted the moment it was written).
   @visibleForTesting
-  int get unsent => _unsent.length + _signing.where((w) => w.keep || w.reaction).length;
+  int get unsent => _outbox.unsentCount;
 
   /// Queues [what] until the circle's key comes.
   void _wait(Map<String, Object?> what, {bool keep = false, bool reaction = false}) {
-    _unsaid.add((what: what, keep: keep, reaction: reaction));
-    if (_unsaid.length > mostUnsaid) _unsaid.removeAt(0);
-    _keepUnsaid();
+    _outbox.holdUnsaid(what, keep: keep, reaction: reaction);
     final circle = channel.circle;
     if (channel.blend) {
       onBlendKeyMissing?.call();
@@ -645,7 +619,7 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// Whether what is said here waits for the circle's new key: the screen says so.
-  bool get waitingForKey => !outOfBlend && (_unsaid.isNotEmpty || (channel.blend ? !blendKeys.has(channel.seed) : (channel.circle != null && !channel.webOpen && (circleKeys?.lacking(channel.circle!) ?? false))));
+  bool get waitingForKey => !outOfBlend && (_outbox.hasUnsaid || (channel.blend ? !blendKeys.has(channel.seed) : (channel.circle != null && !channel.webOpen && (circleKeys?.lacking(channel.circle!) ?? false))));
 
   /// The circle's key came: what waited is said, and what couldn't be read is read.
   void _keyCame() {
@@ -653,15 +627,10 @@ class HangoutRoom extends ChangeNotifier {
     // With no circle keys (switched off, or a space of no circle), what a build with them on left waiting goes now,
     // under the seed's key, rather than wait for a key that never comes (third review, item 4).
     if (channel.blend ? !blendKeys.has(channel.seed) : (circle != null && k != null && k.lacking(circle))) return;
-    final said = [..._unsaid];
-    _unsaid.clear();
-    _keepUnsaid();
-    for (final w in said) {
+    for (final w in _outbox.takeUnsaid()) {
       w.reaction ? _sendReaction(w.what) : _say(w.what, keep: w.keep);
     }
-    final unread = [..._unread];
-    _unread.clear();
-    for (final u in unread) {
+    for (final u in _outbox.takeUnread()) {
       u.reaction ? _heardReaction(u.from, u.bytes) : _heard(u.from, u.bytes);
     }
     notifyListeners();
@@ -847,7 +816,7 @@ class HangoutRoom extends ChangeNotifier {
     _hi(ask: true);
     _askSync();
     // What waited from before a restart goes now, where the key is here, and what the relay couldn't take before.
-    if (_unsaid.isNotEmpty) _keyCame();
+    if (_outbox.hasUnsaid) _keyCame();
     _sendUnsent();
     if (channel.blend) _keySettled();
     notifyListeners();
@@ -898,7 +867,7 @@ class HangoutRoom extends ChangeNotifier {
       await s.cancel();
     }
     present.clear();
-    notifyListeners();
+    if (!_closedForPay) notifyListeners();
   }
 
   /// Said again when this device goes in or out of the call, or its name changes.
@@ -1120,118 +1089,20 @@ class HangoutRoom extends ChangeNotifier {
   Uint8List? _sealerKey;
   String? _sealerId;
 
-  /// What this device is signing as it goes, oldest first: each goes in the order it was said, once signed (a message,
-  /// then its edit). Signed as it goes rather than as it is said, so that what waits for the relay or the circle's key
-  /// waits as before ([_unsent], [_unsaid], with their limits) and is signed when it goes; and kept with the space's
-  /// other things (`:s`) until it has gone, so that the app closing meanwhile loses none of it: a restart signs it
-  /// again (circle_keys_test's restart with a hundred waiting caught both).
-  final List<({Map<String, Object?> what, bool keep, bool reaction})> _signing = [];
-  Future<void> _sealing = Future.value();
-  bool _signingNow = false;
-
   /// The most kept to be signed: past it the oldest goes unsigned at once.
-  static const mostSigning = 200;
+  static const mostSigning = HangoutOutbox.mostSigning;
 
   /// The longest one signature is waited for.
-  static const signingMost = Duration(seconds: 10);
+  static const signingMost = HangoutOutbox.signingMost;
 
   /// What this device signs as it goes: its own messages, edits, deletions, votes and reactions (lib/voice/space_seals.dart).
-  static const signedKinds = {'msg', 'edit', 'del', 'vote', 'react'};
-
-  /// Whether [what], about to go, is to be signed first: one of [signedKinds], not signed yet, where this device can
-  /// sign as itself.
-  bool _toSign(Map<String, Object?> what) => signedKinds.contains(what['t']) && what['sl'] == null && _sealer != null;
+  static const signedKinds = HangoutOutbox.signedKinds;
 
   /// Whether [what], sealed, goes with the SDK's signature too ([SpaceSeals.sdkPacket]): a deletion, which the SDK's
   /// chat takes of what was written with it only where it is signed its way (a site's chat went on showing what a
   /// moderator here had taken away: the live suite, 2026-12-12); and in a space open to websites, what is written and
   /// edited, so that a page shows it as its writer's own.
   bool _sdkToo(Map<String, Object?> what) => what['sl'] != null && (what['t'] == 'del' || (channel.webOpen && (what['t'] == 'msg' || what['t'] == 'edit')));
-
-  /// [what], about to go, signed first ([_signNext]), then said as [_say] or [_sendReaction] says it, with its seal
-  /// (`sl`), the seal kept with this device's copy ([_sealedOwn]); unsigned where the signing fails.
-  void _sign(Map<String, Object?> what, {bool keep = false, bool reaction = false}) {
-    // A key held in Dart (a computer's, a test's) signs at once, so what is said goes as it is said, in its order with
-    // everything else, as it did before it was signed; one kept elsewhere (a phone's keystore) is waited for, and any
-    // in a browser, which signs apart from the page (lib/voice/seal_check_web.dart).
-    final s = _sealer;
-    if (sealsAtOnce && s is KeysSigner && _signing.isEmpty) {
-      String? seal;
-      try {
-        final bytes = _bytesOf(what);
-        if (bytes != null) seal = SpaceSeals.pack(s.publicKey, NetCrypto.sign(s.keys, bytes));
-      } catch (_) {}
-      if (seal != null) _sealedOwn(what, seal);
-      var out = seal == null ? what : {...what, 'sl': seal};
-      if (_sdkToo(out)) {
-        try {
-          final f = SpaceSeals.sdkFields(out, s.publicKey);
-          out = SpaceSeals.sdkPacket(out, f, NetCrypto.sign(s.keys, SpaceSeals.sdkBytes(channel.chatRoom, '${out['t']}', f)));
-        } catch (_) {}
-      }
-      return reaction ? _sendReaction(out, signed: true) : _say(out, keep: keep, signed: true);
-    }
-    _signing.add((what: what, keep: keep, reaction: reaction));
-    while (_signing.length > mostSigning) {
-      final w = _signing.removeAt(0);
-      w.reaction ? _sendReaction(w.what, signed: true) : _say(w.what, keep: w.keep, signed: true);
-    }
-    _keepSigning();
-    _signNext();
-  }
-
-  void _signNext() {
-    if (_signingNow || _signing.isEmpty) return;
-    _signingNow = true;
-    _sealing = () async {
-      try {
-        while (_signing.isNotEmpty && !_closedForPay) {
-          final w = _signing.first;
-          final s = _sealer;
-          String? seal;
-          var out = w.what;
-          try {
-            final bytes = s == null ? null : _bytesOf(w.what);
-            // The device's key may be the system's (Android's keystore, by a platform call): one that doesn't answer
-            // has what was said go unsigned, as a build from before says it, rather than not at all.
-            if (bytes != null) {
-              seal = SpaceSeals.pack(s!.publicKey, await signSeal(s, bytes).timeout(signingMost));
-              out = {...w.what, 'sl': seal};
-              if (_sdkToo(out)) {
-                final f = SpaceSeals.sdkFields(out, s.publicKey);
-                out = SpaceSeals.sdkPacket(out, f, await signSeal(s, SpaceSeals.sdkBytes(channel.chatRoom, '${out['t']}', f)).timeout(signingMost));
-              }
-            }
-          } catch (_) {}
-          // Gone from the list only now: a restart before this signs it again.
-          if (_closedForPay || _signing.isEmpty || !identical(_signing.first, w)) continue;
-          _signing.removeAt(0);
-          _keepSigning();
-          if (seal != null) _sealedOwn(w.what, seal);
-          w.reaction ? _sendReaction(out, signed: true) : _say(out, keep: w.keep, signed: true);
-        }
-      } finally {
-        _signingNow = false;
-      }
-    }();
-  }
-
-  void _keepSigning() {
-    final st = store;
-    if (st is HangoutVotesStore) (st as HangoutVotesStore).keepVotes('${channel.chatRoom}:s', jsonEncode([for (final w in _signing) {'w': w.what, 'k': w.keep, 'r': w.reaction}]));
-  }
-
-  /// Reads back what was being signed when the app last ran, and signs it.
-  void _loadSigning() {
-    final st = store;
-    if (st is! HangoutVotesStore) return;
-    try {
-      for (final j in jsonDecode((st as HangoutVotesStore).votesOf('${channel.chatRoom}:s') ?? '[]') as List) {
-        if (j is Map && j['w'] is Map) _signing.add((what: (j['w'] as Map).cast<String, Object?>(), keep: j['k'] == true, reaction: j['r'] == true));
-      }
-    } catch (_) {}
-    _signNext();
-  }
 
   /// What this device signs for [what], one of its own frames, by its kind (lib/voice/space_seals.dart), as whoever
   /// gets it will read it: a message's words as HangoutMessage.fromJson reads them, an edit's as `edit` is heard.
@@ -1282,10 +1153,7 @@ class HangoutRoom extends ChangeNotifier {
         if (id is String) _keepTomb(id, me, seal);
       case 'vote':
         final p = what['p'];
-        if (p is String && _votes[p]?[me]?.at == at) {
-          (_voteSeals[p] ??= {})[me] = seal;
-          _keepVotes();
-        }
+        if (p is String && at is int && _votes.sealOn(p, me, at, seal)) _keepVotes();
       case 'react':
         final e = what['e'];
         if (id is String && e is String && at is int) {
@@ -1297,7 +1165,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// Done when everything this device has signed so far is said: for a test.
   @visibleForTesting
-  Future<void> get sealed => _sealing;
+  Future<void> get sealed => _outbox.sealed;
 
   /// The quote of the message [id], where it is held here.
   SpaceReply? _quoteOf(String id) {
@@ -1305,13 +1173,13 @@ class HangoutRoom extends ChangeNotifier {
     return m == null ? null : SpaceReply.of(m);
   }
 
-  // --- polls (Matt, 2026-11-19: "add Polls as a default feature"; lib/voice/polls.dart) --------------------------------
+  // --- polls (Matt, 2026-11-19: "add Polls as a default feature"; lib/voice/polls.dart, lib/voice/space_votes.dart) ----
 
-  /// Each poll's votes: by the poll's id, then by the voter's id.
-  final Map<String, Map<String, PollVote>> _votes = {};
+  /// Each poll's votes and author seals, owned by [SpaceVotes].
+  final SpaceVotes _votes = SpaceVotes();
 
   /// The most polls whose votes are kept, newest first ([_keepVotes]): older polls' votes go.
-  static const pollsKept = 200;
+  static const pollsKept = SpaceVotes.pollsKept;
 
   /// Asks [question] with [poll]'s answers; false where this device may not write here or it is not a poll.
   bool sendPoll(String question, PollSpec poll) {
@@ -1341,7 +1209,7 @@ class HangoutRoom extends ChangeNotifier {
     if (spec == null || !mayComment) return false;
     final chosen = PollVote.valid(spec, choices);
     final v = PollVote(chosen, DateTime.now().millisecondsSinceEpoch);
-    _takeVote(poll.id, me, v);
+    _votes.take(poll.id, me, v);
     _say({'t': 'vote', 'p': poll.id, 'c': chosen, 'at': v.at}, keep: true);
     _keepVotes();
     _said();
@@ -1349,34 +1217,13 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// [poll]'s answers counted, each person once (by their username, where they said it, across their devices).
-  PollTally tally(HangoutMessage poll) => tallyPoll(poll.poll!, _votes[poll.id] ?? const {}, personOf: _personOf, me: me);
+  PollTally tally(HangoutMessage poll) => _votes.tally(poll.id, poll.poll!, personOf: _personOf, me: me);
 
   /// What a vote by [id] is counted under: their username where they said one (`u:` and it, lowercase), so one
   /// person's devices count once; else the id itself.
   String _personOf(String id) {
     final u = id == me ? Me.instance.username : usernames[id];
     return u == null || u.isEmpty ? id : 'u:${u.toLowerCase()}';
-  }
-
-  /// Each vote's seal (lib/voice/space_seals.dart), by poll and voter, where the vote held came signed: what lets any
-  /// device hand it on (`vs` beside a `votes` answer's `v`).
-  final Map<String, Map<String, String>> _voteSeals = {};
-
-  /// [v] as [voter]'s vote in [poll], where it is later than the one had; with [seal], its voter's, where it came
-  /// signed.
-  bool _takeVote(String poll, String voter, PollVote v, {String? seal}) {
-    final of = _votes[poll] ??= {};
-    final had = of[voter];
-    // The same vote come again signed, where it was held unsigned: its seal kept.
-    if (had != null && had.at == v.at && seal != null && _voteSeals[poll]?[voter] == null && listEquals(had.choices, v.choices)) (_voteSeals[poll] ??= {})[voter] = seal;
-    if (had != null && had.at >= v.at) return false;
-    of[voter] = v;
-    if (seal != null) {
-      (_voteSeals[poll] ??= {})[voter] = seal;
-    } else {
-      _voteSeals[poll]?.remove(voter);
-    }
-    return true;
   }
 
   // --- reactions (Matt, 2026-11-20: "add reactions after done to spaces and circles"; space_reactions.dart) ---------
@@ -1413,8 +1260,8 @@ class HangoutRoom extends ChangeNotifier {
     if (opened && r is ReactionRoute && (r as ReactionRoute).takesReactions) {
       final sealed = _seal(utf8.encode(jsonEncode(what)), inside: _inside(what));
       if (sealed == null) return _wait(what, reaction: true);
-      // Signed as it goes ([_sign]): what waited for the key waited as it was said.
-      if (!signed && _toSign(what)) return _sign(what, reaction: true);
+      // Signed as it goes: what waited for the key waited as it was said.
+      if (!signed && _outbox.needsSigning(what)) return _outbox.signAndDeliver(what, reaction: true);
       try {
         (r as ReactionRoute).sendReaction(_inRoom ?? hubRoom, sealed);
       } catch (_) {
@@ -1559,18 +1406,14 @@ class HangoutRoom extends ChangeNotifier {
     final vote = PollVote([for (final x in c.take(PollSpec.most)) if (x is int) x], at);
     void take() {
       if (!roster.can(from, Perm.comment)) return;
-      if (_takeVote(poll, from, vote, seal: seal is String ? seal : null)) {
-        _keepVotes();
-        _said();
-      } else if (seal != null) {
-        _keepVotes();
-      }
+      final took = _votes.take(poll, from, vote, seal: seal is String ? seal : null);
+      if (took.dirty) _keepVotes();
+      if (took.changed) _said();
     }
 
     if (seal == null) return take();
     // Held already, or a newer one: nothing to check.
-    final had = _votes[poll]?[from];
-    if (had != null && (had.at > at || (had.at == at && _voteSeals[poll]?[from] != null))) return;
+    if (_votes.holds(poll, from, at, sealed: true)) return;
     final job = _voteJob(from, poll, vote, seal);
     if (job != null) _checkThen([job], take);
   }
@@ -1589,40 +1432,37 @@ class HangoutRoom extends ChangeNotifier {
   /// once the seal is found to be the voter's (Matt, 2026-12-11: "start on the per-message author signatures"). One
   /// unsigned with someone else's name on it would be [from]'s to make up.
   void _heardVotes(String from, Object? all, Object? seals) {
-    if (all is! Map) return;
-    var any = false;
+    var any = false, dirty = false;
     final checks = <({String poll, String who, PollVote vote, String seal, SealJob job})>[];
-    for (final p in all.entries.take(pollsKept)) {
-      if (p.key is! String || p.value is! Map) continue;
-      final poll = p.key as String, sealsOf = seals is Map ? seals[poll] : null;
-      for (final v in (p.value as Map).entries) {
-        final vote = PollVote.fromJson(v.value), who = v.key, seal = sealsOf is Map ? sealsOf[who] : null;
-        if (who is! String || vote == null || !_mayVote(who)) continue;
-        // Held already, as new or newer: nothing to check.
-        final had = _votes[poll]?[who];
-        if (had != null && had.at > vote.at) continue;
-        if (seal == null) {
-          if (samePerson(who, from)) any = _takeVote(poll, who, vote) || any;
-          continue;
+    for (final v in SpaceVotes.said(all, seals)) {
+      if (!_mayVote(v.voter)) continue;
+      if (_votes.holds(v.poll, v.voter, v.vote.at, sealed: v.seal != null)) continue;
+      if (v.seal == null) {
+        if (samePerson(v.voter, from)) {
+          final took = _votes.take(v.poll, v.voter, v.vote);
+          any = took.changed || any;
+          dirty = took.dirty || dirty;
         }
-        if (had != null && had.at == vote.at && _voteSeals[poll]?[who] != null) continue;
-        final job = _voteJob(who, poll, vote, seal);
-        if (job != null) checks.add((poll: poll, who: who, vote: vote, seal: seal as String, job: job));
+        continue;
       }
+      final job = _voteJob(v.voter, v.poll, v.vote, v.seal);
+      if (job != null) checks.add((poll: v.poll, who: v.voter, vote: v.vote, seal: v.seal!, job: job));
     }
-    if (any) {
-      _keepVotes();
-      _said();
-    }
+    if (dirty) _keepVotes();
+    if (any) _said();
     if (checks.isEmpty) return;
     unawaited(SpaceSeals.check([for (final c in checks) c.job]).then((ok) {
       if (_closedForPay) return;
-      var any = false;
+      var any = false, dirty = false;
       for (var i = 0; i < checks.length; i++) {
         final c = checks[i];
-        if (ok[i] && _mayVote(c.who)) any = _takeVote(c.poll, c.who, c.vote, seal: c.seal) || any;
+        if (ok[i] && _mayVote(c.who)) {
+          final took = _votes.take(c.poll, c.who, c.vote, seal: c.seal);
+          any = took.changed || any;
+          dirty = took.dirty || dirty;
+        }
       }
-      _keepVotes();
+      if (dirty) _keepVotes();
       if (any) _said();
     }));
   }
@@ -1633,57 +1473,28 @@ class HangoutRoom extends ChangeNotifier {
   /// The votes of the polls among [of], as a `votes` answer carries them: this device's own person's, and anyone
   /// else's that came signed, whose seals go beside them ([_voteSealsOf]); an unsigned vote of someone else's would be
   /// passed over by whoever got it.
-  Map<String, Object> _votesOf(Iterable<HangoutMessage> of) {
-    final out = <String, Object>{};
-    for (final m in of) {
-      if (m.poll == null) continue;
-      final votes = {
-        for (final e in (_votes[m.id] ?? const <String, PollVote>{}).entries)
-          if (samePerson(e.key, me) || _voteSeals[m.id]?[e.key] != null) e.key: e.value.toJson(),
-      };
-      if (votes.isNotEmpty) out[m.id] = votes;
-    }
-    return out;
-  }
+  Map<String, Object> _votesOf(Iterable<HangoutMessage> of) =>
+      _votes.toJsonFor([for (final m in of) if (m.poll != null) m.id], (voter, seal) => samePerson(voter, me) || seal != null);
 
   /// The seals of [votes] ([_votesOf]'s), in its shape.
-  Map<String, Object> _voteSealsOf(Map<String, Object> votes) => {
-        for (final p in votes.keys)
-          if (_voteSeals[p]?.isNotEmpty ?? false) p: {for (final e in _voteSeals[p]!.entries) if ((votes[p] as Map).containsKey(e.key)) e.key: e.value},
-      };
+  Map<String, Object> _voteSealsOf(Map<String, Object> votes) => _votes.sealsJson(votes);
 
   /// Saves the votes, where the store keeps them: those of at most [pollsKept] polls.
   void _keepVotes() {
     final s = store;
     if (s is! HangoutVotesStore) return;
-    // The newest polls' votes, those of polls still here first.
     final here = {for (final m in messages) if (m.poll != null) m.id};
-    final ids = [..._votes.keys.where(here.contains), ..._votes.keys.where((k) => !here.contains(k))].reversed.take(pollsKept);
-    final kept = ids.toList();
-    (s as HangoutVotesStore).keepVotes(channel.chatRoom, jsonEncode({for (final id in kept) id: {for (final e in _votes[id]!.entries) e.key: e.value.toJson()}}));
+    final encoded = _votes.encodeForStorage(activePolls: here);
+    (s as HangoutVotesStore).keepVotes(channel.chatRoom, encoded.votesJson);
     // Their seals under a key of their own (`:vs`), as they go beside them in a `votes` answer.
-    (s as HangoutVotesStore).keepVotes('${channel.chatRoom}:vs', jsonEncode({for (final id in kept) if (_voteSeals[id]?.isNotEmpty ?? false) id: _voteSeals[id]}));
+    (s as HangoutVotesStore).keepVotes('${channel.chatRoom}:vs', encoded.sealsJson);
   }
 
   void _loadVotes() {
     final s = store;
     if (s is! HangoutVotesStore) return;
-    try {
-      Object? seals;
-      try {
-        seals = jsonDecode((s as HangoutVotesStore).votesOf('${channel.chatRoom}:vs') ?? '{}');
-      } catch (_) {}
-      final all = jsonDecode((s as HangoutVotesStore).votesOf(channel.chatRoom) ?? '{}');
-      if (all is! Map) return;
-      for (final p in all.entries) {
-        if (p.value is! Map) continue;
-        final sealsOf = seals is Map ? seals[p.key] : null;
-        for (final v in (p.value as Map).entries) {
-          final vote = PollVote.fromJson(v.value), seal = sealsOf is Map ? sealsOf[v.key] : null;
-          if (vote != null) _takeVote('${p.key}', '${v.key}', vote, seal: seal is String ? seal : null);
-        }
-      }
-    } catch (_) {}
+    final vs = s as HangoutVotesStore;
+    _votes.loadFromStorage(votesJson: vs.votesOf(channel.chatRoom), sealsJson: vs.votesOf('${channel.chatRoom}:vs'));
   }
 
   /// The most of a message's sealed words that go in one of the hub's packets (60 KB), with room for the sealing.
@@ -1945,7 +1756,7 @@ class HangoutRoom extends ChangeNotifier {
   /// A deletion of [id] said by [by]: the message taken away where they may, held for it where it hasn't come. One the
   /// automod holds goes by its writer's word, or by anyone's who may let it through: it was shown to nobody else anyway.
   void _heardDelete(String by, String id, String? seal) {
-    final held = _held[id]?.message;
+    final held = _moderation.heldMessage(id);
     final msg = held ?? messages.where((x) => x.id == id).firstOrNull;
     if (msg == null) {
       // Taken away already (the relay hands its kept packets over at each coming): nothing to hold it for. Come signed
@@ -1977,7 +1788,7 @@ class HangoutRoom extends ChangeNotifier {
   /// later than what is here, held for the message where that hasn't come. Changed into what the automod holds, the
   /// message is out of sight until a moderator lets it through; a held one is let through where it is fine now.
   void _heardEdit(String from, String id, String words, List<Mention> mentions, int at, String? seal, {String? sealedWords}) {
-    final held = _held[id]?.message;
+    final held = _moderation.heldMessage(id);
     final msg = held ?? messages.where((x) => x.id == id).firstOrNull;
     if (msg == null) {
       // The newest of one person's: two signed ones are each checked before they come here, in whichever order.
@@ -2038,7 +1849,7 @@ class HangoutRoom extends ChangeNotifier {
       if (ok || _closedForPay) return;
       _refused.add('${msg.id}|${msg.from}');
       if (messages.any((x) => x.id == msg.id && x.from == msg.from)) _drop(msg.id);
-      if (_held[msg.id]?.message.from == msg.from) _unhold(msg.id);
+      if (_moderation.heldMessage(msg.id)?.from == msg.from) _unhold(msg.id);
     }));
   }
 
@@ -2101,64 +1912,33 @@ class HangoutRoom extends ChangeNotifier {
   /// Channels for a circle's space: they review what the automod holds there, and are never held themselves.
   bool Function(String id)? moderates;
 
-  /// The space's own rules, signed; null where none were set (so the default's, on at standard).
-  SpaceAutomod? _automod;
-
-  /// The rules let go when a roster no longer let their signer set them: what an admin sets next goes on from them,
-  /// so it wins on a device that still has them, and they come back with their signer.
-  SpaceAutomod? _automodGone;
-
-  /// Rules heard that the roster doesn't yet trust (their admin's roster not here yet): each signer's newest, a few
-  /// signers, the first heard going first, so nobody's own rules keep an admin's out.
-  final Map<String, SpaceAutomod> _waitingAutomod = {};
-
-  void _waitRules(SpaceAutomod a) {
-    final had = _waitingAutomod[a.by];
-    if (!a.newerThan(had)) return;
-    _waitingAutomod.remove(a.by);
-    _waitingAutomod[a.by] = a;
-    while (_waitingAutomod.length > signersMost) {
-      _waitingAutomod.remove(_waitingAutomod.keys.first);
-    }
-  }
-
   /// The rules in force: the circle's, else the space's own, else the default's.
-  AutomodRules get automod => circleAutomod?.call() ?? _automod?.rules ?? AutomodRules.defaults;
+  AutomodRules get automod => _moderation.rules(circleAutomod?.call());
 
   @visibleForTesting
-  SpaceAutomod? get ownAutomod => _automod;
-
-  /// The rules [automod] had when held messages were last looked at, to look at them again when they change.
-  AutomodRules? _rulesSeen;
-
-  /// What the automod held or blocked, by id, oldest first in [heldMessages].
-  final Map<String, HeldMessage> _held = {};
+  SpaceAutomod? get ownAutomod => _moderation.ownAutomod;
 
   /// The held, oldest first: for the review list. Told of every change, as the room is.
-  List<HeldMessage> get heldMessages => [..._held.values]..sort((a, b) => a.message.at != b.message.at ? a.message.at.compareTo(b.message.at) : a.message.id.compareTo(b.message.id));
+  List<HeldMessage> get heldMessages => _moderation.heldMessages;
 
   /// Those this device may review, as [heldMessages]; none where it may review none.
   List<HeldMessage> get reviewable => [for (final h in heldMessages) if (_letsThrough(me, h.message)) h];
 
   /// This device's own messages the automod held as they were sent: shown here marked, until let through.
-  final Set<String> heldOwn = {};
-
-  /// Approvals heard, by message id and then signer (each one's newest): a message may come after its approval, and
-  /// newcomers are handed them. One for each signer, so nobody stands in a moderator's way by approving first.
-  final Map<String, Map<String, AutomodApproval>> _approvals = {};
+  Set<String> get heldOwn => _moderation.heldOwn;
 
   /// The most messages whose approvals are kept of one space, signers kept of one message, and approvals handed on in
   /// one packet (each about 360 bytes as said, a hundred well under the relay's most).
-  static const approvalsKept = 2000, signersMost = 8, approvalsAtOnce = 100;
+  static const approvalsKept = SpaceModeration.approvalsKept, signersMost = SpaceModeration.signersMost, approvalsAtOnce = SpaceModeration.approvalsAtOnce;
 
   /// The most held messages kept of one space, the newest kept.
-  static const heldKept = 500;
+  static const heldKept = SpaceModeration.heldKept;
 
   /// Whether [id] is a moderator here: the owner, whoever may manage messages, a circle's moderators.
   bool _moderator(String id) => roster.isOwner(id) || roster.can(id, Perm.manageMessages) || (moderates?.call(id) ?? false);
 
   /// Whether this device may review what the automod holds here.
-  bool get mayReview => _moderator(me) || (channel.blend && _held.values.any((h) => _letsThrough(me, h.message)));
+  bool get mayReview => _moderator(me) || (channel.blend && _moderation.heldValues.any((h) => _letsThrough(me, h.message)));
 
   /// Whether [by] may let [m] through, or take it away while held: whoever could delete it ([canDelete]'s rule), and a
   /// circle's moderators.
@@ -2170,11 +1950,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// What the automod would do with words this device writes: null where they go as they are (or it doesn't look at
   /// this device's: a moderator's).
-  AutomodVerdict? _ownVerdict(String words) {
-    if (_moderator(me)) return null;
-    final v = automodCheck(words, automod);
-    return v.action == AutomodAction.allow ? null : v;
-  }
+  AutomodVerdict? _ownVerdict(String words) => _moderation.ownVerdict(words, isModerator: _moderator(me), activeRules: automod);
 
   /// Why [words] can't be sent here, where the automod would block them; null where they may go. The composer asks
   /// first, to say so and keep the words to change.
@@ -2184,48 +1960,18 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// Why [m] is held or blocked; null where it is shown: this person's own, a moderator's, let through, or fine.
-  AutomodVerdict? _verdict(HangoutMessage m) {
-    if (samePerson(m.from, me) || _moderator(m.from)) return null;
-    if (_letThrough(m)) return null;
-    final v = automodCheck(automodTextOf(m), automod);
-    return v.action == AutomodAction.allow ? null : v;
-  }
-
-  /// Whether a moderator let [m] through as it stands, words and all, who may under the roster held now.
-  bool _letThrough(HangoutMessage m) {
-    final all = _approvals[m.id];
-    if (all == null) return false;
-    final text = automodTextOf(m);
-    return all.values.any((a) => a.covers(m.edited ?? 0, text) && _letsThrough(a.by, m));
-  }
-
-  /// The stand-in for an unfit name ([automodStandIn]), in this device's language: "Member" and four letters of the id.
-  static String _standIn(String id) => 'Member {id}'.tf({'id': String.fromCharCodes(id.runes.take(4))});
+  AutomodVerdict? _verdict(HangoutMessage m) => _moderation.verdictFor(m, exempt: samePerson(m.from, me) || _moderator(m.from), activeRules: automod, canApprove: _letsThrough);
 
   /// [name] as this device shows [id]'s: a stand-in where the automod finds it unfit to show.
-  String _shownName(String id, String name) {
-    if (name.isEmpty || samePerson(id, me) || _moderator(id)) return name;
-    return automodCheckName(name, automod).ok ? name : _standIn(id);
-  }
+  String _shownName(String id, String name) => _moderation.shownName(id, name, exempt: samePerson(id, me) || _moderator(id), activeRules: automod);
 
-  /// [m] as this device shows it: a stand-in for a name unfit to show, and nothing unfit beside the words, which
-  /// [automodTextOf] leaves out (its writer may quote what was let through, and no approval of theirs covers it). A
-  /// quote's words go where they are unfit and not what the message it quotes says here; a plugin's card goes where its
-  /// own are, the message's words being the same news.
-  HangoutMessage _fit(HangoutMessage m) {
-    if (samePerson(m.from, me) || _moderator(m.from)) return m;
-    bool unfit(String words) => words.isNotEmpty && automodCheck(words, automod).action != AutomodAction.allow;
-    final name = _shownName(m.from, m.name);
-    var reply = m.reply, note = m.note;
-    if (reply case final r?) {
-      final quoted = messages.where((x) => x.id == r.id).firstOrNull;
-      final badName = r.name.isNotEmpty && r.name != quoted?.name && !automodCheckName(r.name, automod).ok;
-      final badWords = unfit(r.text) && (quoted == null || SpaceReply.of(quoted).text != r.text);
-      if (badName || badWords) reply = SpaceReply(id: r.id, from: r.from, name: badName ? _standIn(r.from) : r.name, text: badWords ? '…' : r.text);
-    }
-    if (note != null && unfit(note.details.values.join('\n'))) note = null;
-    return name == m.name && identical(reply, m.reply) && identical(note, m.note) ? m : m.fit(name: name, reply: reply, note: note);
-  }
+  /// [m] as this device shows it: a stand-in for a name unfit to show, and nothing unfit beside the words.
+  HangoutMessage _fit(HangoutMessage m) => _moderation.fitMessage(
+        m,
+        exempt: samePerson(m.from, me) || _moderator(m.from),
+        activeRules: automod,
+        findQuoted: (id) => messages.where((x) => x.id == id).firstOrNull,
+      );
 
   /// Messages heard or handed on: each shown, or held for review. Looked at as it stands once the edit heard before it
   /// is on it, and again where what is here already comes edited later (its writer's history).
@@ -2234,7 +1980,7 @@ class HangoutRoom extends ChangeNotifier {
     final shown = <HangoutMessage>[];
     for (final m in fresh) {
       if (_refused.contains('${m.id}|${m.from}') || _gone[m.id] == m.from) continue;
-      if (have.contains(m.id) || _held.containsKey(m.id)) {
+      if (have.contains(m.id) || _moderation.isHeld(m.id)) {
         if (m.edited case final at?) _heardEdit(m.from, m.id, m.text, m.mentions, at, m.editSeal, sealedWords: m.sealedWords);
         continue;
       }
@@ -2250,11 +1996,7 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   void _hold(HangoutMessage m, AutomodVerdict v) {
-    _held[m.id] = HeldMessage(m, v);
-    while (_held.length > heldKept) {
-      _held.remove(heldMessages.first.message.id);
-    }
-    _keepHeld();
+    _moderation.hold(m, v);
     notifyListeners();
   }
 
@@ -2262,32 +2004,24 @@ class HangoutRoom extends ChangeNotifier {
   void _reheld(HangoutMessage m) {
     final v = _verdict(m);
     if (v == null) return _release(m.id, edited: m);
-    _held[m.id] = HeldMessage(m, v);
-    _keepHeld();
+    _moderation.updateHeld(m, v);
     notifyListeners();
   }
 
   void _unhold(String id) {
-    if (_held.remove(id) == null) return;
-    _keepHeld();
+    if (_moderation.removeHeld(id) == null) return;
     notifyListeners();
   }
 
   /// Shows a held message: let through, or [edited] into what is fine.
   void _release(String id, {HangoutMessage? edited}) {
-    final h = _held.remove(id);
+    final h = _moderation.removeHeld(id);
     if (h == null) return;
-    _keepHeld();
     _add([edited ?? h.message]);
     notifyListeners();
   }
 
-  void _heldMine(String id) {
-    heldOwn.add(id);
-    while (heldOwn.length > heldKept) {
-      heldOwn.remove(heldOwn.first);
-    }
-  }
+  void _heldMine(String id) => _moderation.markOwnHeld(id);
 
   /// Lets [h] through, for everyone, signed; false where this device may not (or can't sign).
   Future<bool> approve(HeldMessage h) async {
@@ -2309,31 +2043,10 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   void _takeApproval(AutomodApproval a) {
-    // Where its message is here, only one that counts for its writer is kept, nor one of other words under the same id
-    // and time.
-    final m = _held[a.id]?.message ?? messages.where((x) => x.id == a.id).firstOrNull;
-    if (m != null && !_letsThrough(a.by, m)) return;
-    if (m != null && a.edited == (m.edited ?? 0) && !a.covers(a.edited, automodTextOf(m))) return;
-    final bySigner = _approvals.remove(a.id) ?? {};
-    _approvals[a.id] = bySigner;
-    final had = bySigner[a.by];
-    if (had != null && (had.edited > a.edited || (had.edited == a.edited && had.words == a.words))) return;
-    bySigner.remove(a.by);
-    bySigner[a.by] = a;
-    while (bySigner.length > signersMost) {
-      bySigner.remove(bySigner.keys.first);
-    }
-    while (_approvals.length > approvalsKept) {
-      _approvals.remove(_approvals.keys.first);
-    }
-    _keepApprovals();
-    final h = _held[a.id];
-    if (h != null && _verdict(h.message) == null) _release(a.id);
-    // Its writer's own, held as it went: shown as any other now.
-    if (m != null && heldOwn.contains(a.id) && _letThrough(m)) {
-      heldOwn.remove(a.id);
-      notifyListeners();
-    }
+    final m = _moderation.heldMessage(a.id) ?? messages.where((x) => x.id == a.id).firstOrNull;
+    final res = _moderation.takeApproval(a, existing: m, canApprove: _letsThrough, verdictOf: _verdict);
+    if (res.releaseHeld) _release(a.id);
+    if (res.ownCleared) notifyListeners();
   }
 
   /// Sets the space's own rules, for everyone in it; false where this device may not (only the owner and admins), or
@@ -2347,39 +2060,22 @@ class HangoutRoom extends ChangeNotifier {
   Future<bool> _publishAutomod(AutomodRules rules) async {
     final s = signer;
     if (s == null) return false;
-    final next = await SpaceAutomod.next(channel.chatRoom, rules, _automod ?? _automodGone, owner: roster.isOwner(me), now: DateTime.now().millisecondsSinceEpoch, by: me, publicKey: s.publicKey, sign: s.sign);
-    if (next == null || !next.trustedFor(channel.chatRoom, roster)) return false;
-    _takeAutomod(next);
+    final next = await _moderation.publishRules(rules, roster: roster, me: me, signer: s);
+    if (next == null) return false;
+    automodChanged();
     _say({'t': 'automod', 'a': next.toJson()}, keep: true);
     return true;
   }
 
   void _heardAutomod(Object? j) {
-    final a = SpaceAutomod.fromJson(j);
-    // Signed wrongly is nobody's: kept waiting under the name it gives, it would keep that admin's own out.
-    if (a == null || !a.newerThan(_automod) || !a.signedIn(channel.chatRoom, roster)) return;
-    if (roster.canManage(a.by)) {
-      _takeAutomod(a);
-    } else {
-      _waitRules(a);
-    }
-  }
-
-  void _takeAutomod(SpaceAutomod a) {
-    _automod = a;
-    _automodGone = null;
-    _waitingAutomod.removeWhere((_, w) => !w.newerThan(a));
-    _keepAutomodPart('r', jsonEncode(a.toJson()));
-    automodChanged();
+    if (_moderation.heardRules(j, roster: roster)) automodChanged();
   }
 
   /// The rules in force may have changed (the space's own, or its circle's list): what is held is looked at again, and
   /// what they let through now is shown.
   void automodChanged() {
-    final now = automod;
-    if (now == _rulesSeen) return;
-    _rulesSeen = now;
-    for (final h in [..._held.values]) {
+    if (!_moderation.markRulesChanged(automod)) return;
+    for (final h in [..._moderation.heldValues]) {
       _reheld(h.message);
     }
     notifyListeners();
@@ -2405,37 +2101,12 @@ class HangoutRoom extends ChangeNotifier {
     return null;
   }
 
-  void _keepHeld() => _keepAutomodPart('h', jsonEncode([for (final h in heldMessages) {...h.message.toJson(), 'f': h.message.from}]));
-  void _keepApprovals() => _keepAutomodPart('a', jsonEncode([for (final m in _approvals.values) for (final a in m.values) a.toJson()]));
-
-  void _loadAutomod() {
-    try {
-      final r = _automodPart('r');
-      if (r != null && r.isNotEmpty) {
-        final a = SpaceAutomod.fromJson(jsonDecode(r));
-        if (a != null && a.signedIn(channel.chatRoom, roster)) roster.canManage(a.by) ? _automod = a : _automodGone = a;
-      }
-      final a = _automodPart('a');
-      if (a != null && a.isNotEmpty) {
-        for (final j in jsonDecode(a) as List) {
-          final x = AutomodApproval.fromJson(j);
-          if (x != null && x.signedIn(channel.chatRoom)) (_approvals[x.id] ??= {})[x.by] = x;
-        }
-      }
-      final h = _automodPart('h');
-      if (h != null && h.isNotEmpty) {
-        final have = {for (final m in messages) m.id};
-        for (final j in jsonDecode(h) as List) {
-          if (j is! Map || j['f'] is! String) continue;
-          final m = HangoutMessage.fromJson(j.cast<String, dynamic>(), j['f'] as String);
-          if (m == null || have.contains(m.id)) continue;
-          final v = _verdict(m);
-          if (v != null) _held[m.id] = HeldMessage(m, v);
-        }
-      }
-    } catch (_) {}
-    _rulesSeen = automod;
-  }
+  void _loadAutomod() => _moderation.load(
+        roster: roster,
+        existingMessageIds: {for (final m in messages) m.id},
+        circleRules: circleAutomod?.call(),
+        verdictOf: _verdict,
+      );
 
   // --- roles and moderation -------------------------------------------------------------------------------------
 
@@ -2502,11 +2173,11 @@ class HangoutRoom extends ChangeNotifier {
   }
 
   /// Moderators' mutes, held on each device while it is in the hangout.
-  final Set<String> heldMutes = {};
+  Set<String> get heldMutes => _moderation.heldMutes;
 
   /// Holds or lifts a moderator's mute of [id], and has the call do it ([onRoster]).
   void _applyMute(String id, bool on) {
-    on ? heldMutes.add(id) : heldMutes.remove(id);
+    _moderation.setHeldMute(id, on);
     onRoster?.call(roster);
     notifyListeners();
   }
@@ -2681,23 +2352,7 @@ class HangoutRoom extends ChangeNotifier {
       _takePin(waitingPin);
     }
     // The automod's rules the same way; and a new roster may make a held message's writer a moderator.
-    final am = _automod;
-    if (am != null && !am.trustedFor(channel.chatRoom, r)) {
-      _automod = null;
-      _automodGone = am;
-    }
-    SpaceAutomod? best;
-    for (final w in [..._waitingAutomod.values, ?_automodGone]) {
-      if (w.newerThan(best) && w.trustedFor(channel.chatRoom, r)) best = w;
-    }
-    if (best != null && best.newerThan(_automod)) {
-      final taken = best;
-      _automod = taken;
-      _automodGone = null;
-      _waitingAutomod.removeWhere((_, w) => !w.newerThan(taken));
-      _keepAutomodPart('r', jsonEncode(taken.toJson()));
-    }
-    _rulesSeen = null;
+    _moderation.reconcileRoster(r);
     automodChanged();
     if (r.banned.contains(me)) {
       putOut = 'You were banned from this space.';
@@ -2890,7 +2545,7 @@ class HangoutRoom extends ChangeNotifier {
       _tellMutes(e.came!);
     } else if (e.went != null) {
       present.remove(e.went);
-      heldMutes.remove(e.went);
+      _moderation.clearHeldMute(e.went!);
     }
     notifyListeners();
   }
@@ -2909,9 +2564,9 @@ class HangoutRoom extends ChangeNotifier {
     try {
       final sealed = _seal(utf8.encode(jsonEncode(what)), inside: _inside(what));
       if (sealed == null) return _wait(what, keep: keep);
-      // This device's own words signed as they go ([_sign]; Matt, 2026-12-11: "start on the per-message author
+      // This device's own words signed as they go (Matt, 2026-12-11: "start on the per-message author
       // signatures"): what waited for the relay or the key waited as it was said, and is signed now.
-      if (!signed && to == null && _toSign(what)) return _sign(what, keep: keep);
+      if (!signed && to == null && _outbox.needsSigning(what)) return _outbox.signAndDeliver(what, keep: keep);
       final r = route;
       if (to != null && !keep && r is OneRoute && (r as OneRoute).takesOne) {
         (r as OneRoute).sendTo(_inRoom ?? hubRoom, to, sealed);
@@ -2943,7 +2598,7 @@ class HangoutRoom extends ChangeNotifier {
       if (x == null || !roster.can(x.from, Perm.toWrite(x.thread)) || roster.banned.contains(x.from) || (shut?.call(x.from) ?? false) || !_posts(x.from)) continue;
       // Refused before, or taken away here: nothing to check.
       if (_refused.contains('${x.id}|${x.from}') || _gone[x.id] == x.from) continue;
-      final held = _held[x.id]?.message ?? messages.where((h) => h.id == x.id).firstOrNull;
+      final held = _moderation.heldMessage(x.id) ?? messages.where((h) => h.id == x.id).firstOrNull;
       // Held already, and not edited since as this has it: nothing to take, nor check.
       if (held != null && !((x.edited ?? 0) > (held.edited ?? 0))) continue;
       final own = samePerson(x.from, from);
@@ -3083,14 +2738,14 @@ class HangoutRoom extends ChangeNotifier {
       'v': roster.version,
       'av': _about?.version ?? 0,
       'pv': _pin?.version ?? 0,
-      'amv': _automod?.version ?? 0,
-      'ame': _automod?.epoch ?? 0,
+      'amv': _moderation.ownAutomod?.version ?? 0,
+      'ame': _moderation.ownAutomod?.epoch ?? 0,
     });
   }
 
   /// The newest [askMost] of what is held: what a catching up says it has.
   List<HangoutMessage> get _asking {
-    final all = _held.isEmpty ? messages : ([...messages, for (final h in _held.values) h.message]..sort((a, b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id)));
+    final all = !_moderation.hasHeld ? messages : ([...messages, for (final h in _moderation.heldValues) h.message]..sort((a, b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id)));
     return all.length > askMost ? all.sublist(all.length - askMost) : all;
   }
 
@@ -3155,8 +2810,7 @@ class HangoutRoom extends ChangeNotifier {
       if (m['t'] == 'msg' && m['im'] != null) {
         final p = _proves(m['im'], '${m['id']}', from);
         if (p.unknown) {
-          _unread.add((from: from, bytes: bytes, reaction: false));
-          if (_unread.length > 200) _unread.removeAt(0);
+          _outbox.holdUnread(from: from, bytes: bytes, reaction: false);
           return circleKeys?.missing(channel.circle!);
         }
         member = p.good;
@@ -3244,7 +2898,7 @@ class HangoutRoom extends ChangeNotifier {
           if (m['sl'] != null && jobs == null) return;
           if (msg.circle != null) blendTags[from] = msg.circle!;
           void take() {
-            final fresh = !_held.containsKey(msg.id) && !messages.any((x) => x.id == msg.id);
+            final fresh = !_moderation.isHeld(msg.id) && !messages.any((x) => x.id == msg.id);
             _admit([msg]);
             _noteSaid();
             if (jobs != null && fresh) _vouch(msg, jobs);
@@ -3281,7 +2935,7 @@ class HangoutRoom extends ChangeNotifier {
         final mentions = Mention.checked(Mention.listFromJson(m['mn'], text), words);
         if (seal == null) return _heardEdit(from, id, words, mentions, at, null);
         // Held already as edited then or later (the relay hands its kept packets over again): nothing to check.
-        final held = _held[id]?.message ?? messages.where((x) => x.id == id).firstOrNull;
+        final held = _moderation.heldMessage(id) ?? messages.where((x) => x.id == id).firstOrNull;
         if (held != null && (held.edited ?? 0) >= at) return;
         final job = _editJob(from, id, at, words, mentions, seal);
         if (job != null) _checkThen([job], () => _heardEdit(from, id, words, mentions, at, seal as String));
@@ -3386,15 +3040,14 @@ class HangoutRoom extends ChangeNotifier {
     if (!_answeringWeb) _answerCard(from, m);
     // The automod's: its rules where newer, and every approval held (each signed by its moderator, whoever passes it on),
     // for the messages the relay hands a newcomer. An older build has no case for either and passes over them.
-    final am = _automod;
+    final am = _moderation.ownAutomod;
     final ame = m['ame'] is int ? m['ame'] as int : 0, amv = m['amv'] is int ? m['amv'] as int : 0;
     if (am != null && (am.epoch > ame || (am.epoch == ame && am.version > amv))) _say({'t': 'automod', 'to': from, 'a': am.toJson()});
-    if (_answers(from) && _approvals.isNotEmpty) {
+    if (_answers(from) && _moderation.hasApprovals) {
       // To a page, those of what it is handed alone: an approval names its message, and holds a hash of its words.
-      final ids = {for (final x in told) x.id};
-      final all = [for (final m in _approvals.values) for (final a in m.values) if (!_answeringWeb || ids.contains(a.id)) a.toJson()];
-      for (var i = 0; i < all.length; i += approvalsAtOnce) {
-        _say({'t': 'amoks', 'to': from, 'a': all.sublist(i, math.min(i + approvalsAtOnce, all.length))});
+      final ids = _answeringWeb ? {for (final x in told) x.id} : null;
+      for (final batch in _moderation.approvalSyncBatches(onlyMessageIds: ids)) {
+        _say({'t': 'amoks', 'to': from, 'a': batch});
       }
     }
   }
@@ -3419,6 +3072,7 @@ class HangoutRoom extends ChangeNotifier {
   @override
   void dispose() {
     _closedForPay = true;
+    _outbox.dispose();
     unawaited(close());
     super.dispose();
   }
