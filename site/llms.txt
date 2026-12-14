@@ -178,14 +178,16 @@ The facts in brief follow; [Uplink at a glance](https://uplinkmessenger.com/abou
 - [Keys](https://uplinkmessenger.com/docs/sdk/keys.md): Who you are to everyone else: make a key, keep it, load it, and the id it gives you.
 - [Spaces and links](https://uplinkmessenger.com/docs/sdk/spaces.md): Make a space, the kinds there are, and the link that lets people in.
 - [Connecting](https://uplinkmessenger.com/docs/sdk/hub.md): Sign in to a relay's hub, on Uplink's relays or your own, and stay connected.
-- [Chat](https://uplinkmessenger.com/docs/sdk/chat.md): Open a space's chat: its history, what happens in it, sending, replying, threads, editing and typing.
+- [Chat](https://uplinkmessenger.com/docs/sdk/chat.md): Open a space's chat: its history, what happens in it, sending, replying, threads three levels deep, reactions, pinned messages, comments turned off, editing and typing.
 - [Cards in messages](https://uplinkmessenger.com/docs/sdk/embeds.md): Put a card under a message, a trade or an order with its facts and buttons, that opens the thing in your app when tapped.
-- [Roles and moderation](https://uplinkmessenger.com/docs/sdk/moderation.md): The signed roster: roles, permissions, banning, removing, muting, read-only newcomers, and feeds where newcomers comment.
+- [Roles and moderation](https://uplinkmessenger.com/docs/sdk/moderation.md): The signed roster: roles, permissions, banning, removing, muting, who pins and turns comments off, read-only newcomers, and feeds where newcomers comment.
+- [Members-only spaces](https://uplinkmessenger.com/docs/sdk/members-only.md): Paid spaces with no link: a signed member list, keys that change when anyone is removed, what newcomers can read, and running it from your server.
+- [Push notifications](https://uplinkmessenger.com/docs/sdk/push.md): Wake a phone when a leader posts or someone answers it, with no words in the push: registering, opening a hint, and what the relay learns.
 - [Names in each language](https://uplinkmessenger.com/docs/sdk/reference.md): Every call and event, side by side in TypeScript, Rust, Go and Dart.
 
 ## SDK: Coming
 
-- [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap.md): What the SDK does not do yet: a circle's spaces, UI kits, calls, files and direct messages.
+- [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap.md): What the SDK does not do yet: groups of spaces with channels, media, mentions, reports, search, follows, the relay's pushes and member checks, UI kits, calls, files and direct messages.
 
 ## Optional
 

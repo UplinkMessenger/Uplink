@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Members-only spaces · Uplink SDK</title>
+<meta name="description" content="Paid spaces with no link: a signed member list, keys that change when anyone is removed, what newcomers can read, and running it from your server.">
+<link rel="canonical" href="https://uplinkmessenger.com/docs/sdk/members-only/">
+<link rel="alternate" type="text/markdown" href="/docs/sdk/members-only.md" title="This page as Markdown">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Uplink">
+<meta property="og:title" content="Members-only spaces · Uplink SDK">
+<meta property="og:description" content="Paid spaces with no link: a signed member list, keys that change when anyone is removed, what newcomers can read, and running it from your server.">
+<meta property="og:url" content="https://uplinkmessenger.com/docs/sdk/members-only/">
+<meta property="og:image" content="https://uplinkmessenger.com/art/space/og.jpg?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","@id":"https://uplinkmessenger.com/docs/sdk/members-only/#article","headline":"Members-only spaces","description":"Paid spaces with no link: a signed member list, keys that change when anyone is removed, what newcomers can read, and running it from your server.","url":"https://uplinkmessenger.com/docs/sdk/members-only/","inLanguage":"en","image":"https://uplinkmessenger.com/art/space/og.jpg?v=2","isPartOf":{"@type":"WebSite","@id":"https://uplinkmessenger.com/#website","name":"Uplink","url":"https://uplinkmessenger.com/"},"author":{"@type":"Organization","@id":"https://uplinkmessenger.com/#org","name":"Satellite.im","url":"https://uplinkmessenger.com/"},"publisher":{"@type":"Organization","@id":"https://uplinkmessenger.com/#org","name":"Satellite.im","url":"https://uplinkmessenger.com/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Uplink","item":"https://uplinkmessenger.com/"},{"@type":"ListItem","position":2,"name":"SDK","item":"https://uplinkmessenger.com/docs/sdk/"},{"@type":"ListItem","position":3,"name":"Members-only spaces","item":"https://uplinkmessenger.com/docs/sdk/members-only/"}]}]}</script>
+<meta name="theme-color" content="#040406">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,600;0,700;1,700;1,800;1,900&amp;display=swap">
+<link rel="stylesheet" href="/docs/glacier-tokens.css">
+<link rel="stylesheet" href="/docs/docs.css">
+<script>try{var t=localStorage.getItem('docs-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body data-search="/docs/sdk/search.json">
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top">
+  <button class="menu-btn" type="button" aria-label="Open the list of pages" aria-expanded="false" aria-controls="sidebar"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#menu"/></svg></button>
+  <a class="brand" href="/"><img src="/art/uplink-logo.webp" alt="Uplink" width="1200" height="918"></a>
+  <a class="brand-docs" href="/docs/sdk/">SDK</a>
+  <div class="search">
+    <svg class="i" aria-hidden="true"><use href="/docs/icons.svg#search"/></svg>
+    <input id="search" type="search" placeholder="Search the SDK" aria-label="Search the SDK" autocomplete="off">
+    <div class="results" id="results" role="listbox" hidden></div>
+  </div>
+  <button class="theme-btn" type="button" aria-label="Switch between light and dark"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#sun-moon"/></svg></button>
+  <a class="get" href="/#get"><span>Get Uplink</span></a>
+</header>
+<div class="frame">
+  <aside class="sidebar" id="sidebar"><div class="nav-group"><div class="nav-title">Start</div><a href="/docs/sdk/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#package"/></svg><span>Uplink SDK</span></a><a href="/docs/sdk/install/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#download"/></svg><span>Install</span></a><a href="/docs/sdk/global-chat/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#message-circle"/></svg><span>A global chat for your platform</span></a><a href="/docs/sdk/web/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#app-window"/></svg><span>Chat on a web page</span></a><a href="/docs/sdk/dashboard/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#layout-grid"/></svg><span>The dashboard</span></a><a href="/docs/sdk/cli/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#terminal"/></svg><span>The command line</span></a></div><div class="nav-group"><div class="nav-title">The library</div><a href="/docs/sdk/keys/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#key-round"/></svg><span>Keys</span></a><a href="/docs/sdk/spaces/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#link"/></svg><span>Spaces and links</span></a><a href="/docs/sdk/hub/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#globe"/></svg><span>Connecting</span></a><a href="/docs/sdk/chat/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#message-square"/></svg><span>Chat</span></a><a href="/docs/sdk/embeds/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#square-arrow-out-up-right"/></svg><span>Cards in messages</span></a><a href="/docs/sdk/moderation/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#shield"/></svg><span>Roles and moderation</span></a><a href="/docs/sdk/members-only/" aria-current="page"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#lock"/></svg><span>Members-only spaces</span></a><a href="/docs/sdk/push/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#bell"/></svg><span>Push notifications</span></a><a href="/docs/sdk/reference/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#languages"/></svg><span>Names in each language</span></a></div><div class="nav-group"><div class="nav-title">Coming</div><a href="/docs/sdk/roadmap/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#rocket"/></svg><span>What comes next</span> <span class="badge soon">Soon</span></a></div><a class="nav-other" href="/docs/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#arrow-left"/></svg><span>Back to the docs</span></a><a class="nav-other" href="/docs/developer/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#braces"/></svg><span>Developer docs</span></a></aside>
+  <main id="main" class="page">
+    <div class="crumb"><span class="needle" aria-hidden="true"></span>The library</div>
+    <h1>Members-only spaces</h1>
+    <p class="lede">Paid spaces with no link: a signed member list, keys that change when anyone is removed, what newcomers can read, and running it from your server.</p><div class="lang-pick" role="group" aria-label="The language of the examples"><span>Examples in</span><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button></div>
+    <p>A members-only space is read only by the people on its signed member list: a paid group, a course, a desk your customers subscribe to. It has no link. Its owner lets each member in by their public key, and whoever is removed can read nothing said after they leave.</p>
+
+<aside class="note alpha"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#flask-conical"/></svg><div><b>New, and in the SDK only</b>
+<p>The Uplink app doesn't open members-only spaces yet: today they open in the four libraries. The relay's part, which keeps a removed member out of the room, is written down but not yet built in Uplink's relay (<a href="#relay">What the relay must do</a>). What is said stays sealed from removed members without it.</p>
+</div></aside>
+
+<h2 id="how">How it works</h2>
+<ul>
+  <li><b>The member list</b> names everyone who may read. It is signed by the owner, or by an admin the owner named in it, and every library checks the signature before believing it.</li>
+  <li><b>Keys that change.</b> What people say is sealed with a key that only members hold, each given it sealed to their own public key. Each key starts an <b>epoch</b>. Removing anyone starts a new epoch, and its key goes to everyone left.</li>
+  <li><b>A history policy</b> says which earlier epochs a newcomer is given: all of them, none from before they joined, or those of the last few days.</li>
+  <li><b>Invites by key.</b> Adding a member sends them an invite to their name on the hub, sealed to their key: the space, the list, and the keys they are owed. Nothing anyone can forward opens the space.</li>
+</ul>
+<p>Spaces that aren't members-only, a global chat among them, work exactly as before.</p>
+
+<h2 id="create">Make one</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-k">const</span> space = <span class="t-t">Space</span>.createMembersOnly(<span class="t-s">'Acme Pro'</span>, owner);
+<span class="t-c">// No link: keep the space itself. It holds the space's secret, so keep it as safe as the key.</span>
+writeFileSync(<span class="t-s">'acme-pro.json'</span>, <span class="t-t">JSON</span>.stringify({ space: space.toInviteJson() }));
+<span class="t-k">const</span> chat = <span class="t-k">await</span> <span class="t-t">SpaceChat</span>.open(hub, space, <span class="t-s">'Acme'</span>);
+chat.setHistoryPolicy(<span class="t-s">'fromJoin'</span>); <span class="t-c">// the first change signs the first list and makes the first key</span></code></pre><pre data-lang="rust" hidden><code><span class="t-k">let</span> space = <span class="t-t">Space</span>::create_members_only(<span class="t-s">"Acme Pro"</span>, &amp;owner);
+<span class="t-c">// No link: keep the space itself. It holds the space's secret, so keep it as safe as the key.</span>
+<span class="t-k">let</span> _ = std::fs::write(<span class="t-s">"acme-pro.json"</span>, json!({<span class="t-s">"space"</span>: space.to_invite_json()}).to_string());
+<span class="t-k">let</span> hub = <span class="t-t">Hub</span>::connect(<span class="t-s">"wss://satellite.im/hub"</span>, owner, <span class="t-s">"acme-server"</span>).<span class="t-k">await</span>?;
+<span class="t-k">let</span> chat = <span class="t-t">SpaceChat</span>::open(&amp;hub, space.clone(), <span class="t-s">"Acme"</span>).<span class="t-k">await</span>?;
+<span class="t-c">// The first change signs the first list and makes the first key.</span>
+chat.set_history_policy(<span class="t-t">HistoryPolicy</span>::<span class="t-t">FromJoin</span>)?;</code></pre><pre data-lang="go" hidden><code>space := uplink.CreateMembersOnlySpace(<span class="t-s">"Acme Pro"</span>, owner)
+<span class="t-c">// No link: keep the space itself. It holds the space's secret, so keep it as safe as the key.</span>
+os.WriteFile(<span class="t-s">"acme-pro.json"</span>, uplink.JSON(uplink.Obj{{<span class="t-t">Key</span>: <span class="t-s">"space"</span>, <span class="t-t">Value</span>: space.InviteJSON()}}), 0o600)
+chat, err := uplink.OpenChat(ctx, hub, space, <span class="t-s">"Acme"</span>)
+<span class="t-k">if</span> err != <span class="t-k">nil</span> {
+	log.Fatal(err)
+}
+<span class="t-c">// The first change signs the first list and makes the first key.</span>
+chat.SetHistoryPolicy(uplink.HistoryPolicy{<span class="t-t">Kind</span>: <span class="t-s">"fromJoin"</span>})</code></pre><pre data-lang="dart" hidden><code><span class="t-k">final</span> space = <span class="t-t">Space</span>.createMembersOnly(<span class="t-s">'Acme Pro'</span>, owner);
+<span class="t-c">// No link: keep the space itself. It holds the space's secret, so keep it as safe as the key.</span>
+File(<span class="t-s">'acme-pro.json'</span>).writeAsStringSync(jsonEncode({<span class="t-s">'space'</span>: space.toInviteJson()}));
+<span class="t-k">final</span> chat = <span class="t-k">await</span> <span class="t-t">SpaceChat</span>.open(hub, space, <span class="t-s">'Acme'</span>);
+chat.setHistoryPolicy(<span class="t-t">HistoryPolicy</span>.fromJoin); <span class="t-c">// the first change signs the first list and makes the first key</span></code></pre></div>
+<p>The space is owned by the key that made it, and is a text space. Since it has no link (<a href="/docs/sdk/spaces/#members-only">Spaces and links</a>), keep the space itself: the invite form of it (<code>toInviteJson</code>, <code>to_invite_json</code> in Rust, <code>InviteJSON</code> in Go) holds its name, owner and secret seed, and <code>fromInviteJson</code> reads it back. Keep it as safe as your key.</p>
+<p>Nothing can be said in the space until it has a list and a key. The first change to the list makes both: setting the history policy, or adding the first members.</p>
+
+<h2 id="add">Let people in by their key</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code>chat.addMember(alice); <span class="t-c">// signed, and an invite goes to her on the hub</span>
+chat.addMembers([alice, bob]); <span class="t-c">// many in one signed update; whoever is already a member is passed over</span></code></pre><pre data-lang="rust" hidden><code>chat.add_member(&amp;alice)?; <span class="t-c">// signed, and an invite goes to her on the hub</span>
+<span class="t-c">// Many in one signed update; whoever is already a member is passed over.</span>
+chat.add_members(&amp;[alice.clone(), bob.clone()])?;</code></pre><pre data-lang="go" hidden><code>chat.AddMember(alice)                 <span class="t-c">// signed, and an invite goes to her on the hub</span>
+chat.AddMembers([]string{alice, bob}) <span class="t-c">// many in one signed update; whoever is already a member is passed over</span></code></pre><pre data-lang="dart" hidden><code>chat.addMember(alice); <span class="t-c">// signed, and an invite goes to her on the hub</span>
+chat.addMembers([alice, bob]); <span class="t-c">// many in one signed update; whoever is already a member is passed over</span></code></pre></div>
+<p>A member is named by their public key, 66 hex digits (<code>keys.publicHex</code>, <a href="/docs/sdk/keys/">Keys</a>): your platform learns it from the member's app when they subscribe. Adding signs a new list and sends each newcomer an invite to their name on the hub, which the hub holds while they are away. Adding many at once is one signed update. A list holds 20,000 members at most.</p>
+<p>The owner and the admins named in the list add and remove members. The owner names those admins: the roster's admins (<a href="/docs/sdk/moderation/#give">Give a role</a>) who are members, written into the list the next time the owner changes it.</p>
+
+<h2 id="join">Take an invite</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-k">const</span> me = <span class="t-t">Keys</span>.fromHex(process.env.MEMBER_KEY ?? <span class="t-s">''</span>);
+console.log(me.publicHex); <span class="t-c">// what the owner adds</span>
+<span class="t-k">const</span> memberHub = <span class="t-k">await</span> <span class="t-t">Hub</span>.connect(<span class="t-s">'wss://satellite.im/hub'</span>, me, <span class="t-s">'acme-app'</span>);
+<span class="t-k">const</span> invite = <span class="t-k">await</span> <span class="t-k">new</span> <span class="t-t">Promise</span>&lt;<span class="t-t">Invite</span>&gt;((resolve) =&gt; {
+  <span class="t-k">const</span> off = <span class="t-t">SpaceChat</span>.onInvite(memberHub, (i) =&gt; {
+    off();
+    resolve(i);
+  });
+});
+<span class="t-k">const</span> pro = <span class="t-k">await</span> <span class="t-t">SpaceChat</span>.open(memberHub, invite.space, <span class="t-s">'Ada'</span>, { members: invite.members });
+<span class="t-c">// Keep invite.space and pro.membersState the same way, to open it again.</span></code></pre><pre data-lang="rust" hidden><code><span class="t-k">let</span> me = <span class="t-t">Keys</span>::from_hex(&amp;std::env::var(<span class="t-s">"MEMBER_KEY"</span>).unwrap_or_default())?;
+println!(<span class="t-s">"{}"</span>, me.public_hex()); <span class="t-c">// what the owner adds</span>
+<span class="t-k">let</span> member_hub = <span class="t-t">Hub</span>::connect(<span class="t-s">"wss://satellite.im/hub"</span>, me, <span class="t-s">"acme-app"</span>).<span class="t-k">await</span>?;
+<span class="t-k">let</span> (tx, <span class="t-k">mut</span> invites) = tokio::sync::mpsc::unbounded_channel();
+<span class="t-k">let</span> listening = <span class="t-t">SpaceChat</span>::on_invite(&amp;member_hub, <span class="t-k">move</span> |i| {
+    <span class="t-k">let</span> _ = tx.send(i);
+});
+<span class="t-k">if</span> <span class="t-k">let</span> Some(invite) = invites.recv().<span class="t-k">await</span> {
+    listening.abort();
+    <span class="t-k">let</span> pro =
+        <span class="t-t">SpaceChat</span>::open_with(&amp;member_hub, invite.space, <span class="t-s">"Ada"</span>, <span class="t-t">None</span>, Some(invite.members)).<span class="t-k">await</span>?;
+    <span class="t-c">// Keep the space and pro.members_state() the same way, to open it again.</span>
+    pro.close();
+}</code></pre><pre data-lang="go" hidden><code>me, err := uplink.KeysFromHex(os.Getenv(<span class="t-s">"MEMBER_KEY"</span>))
+<span class="t-k">if</span> err != <span class="t-k">nil</span> {
+	log.Fatal(err)
+}
+fmt.Println(me.PublicHex()) <span class="t-c">// what the owner adds</span>
+memberHub, err := uplink.Connect(ctx, <span class="t-s">"wss://satellite.im/hub"</span>, me, <span class="t-s">"acme-app"</span>)
+<span class="t-k">if</span> err != <span class="t-k">nil</span> {
+	log.Fatal(err)
+}
+invites := make(<span class="t-k">chan</span> *uplink.Invite, <span class="t-n">1</span>)
+off := uplink.OnInvite(memberHub, <span class="t-k">func</span>(i *uplink.Invite) {
+	<span class="t-k">select</span> {
+	<span class="t-k">case</span> invites &lt;- i:
+	<span class="t-k">default</span>:
+	}
+})
+invite := &lt;-invites
+off()
+pro, err := uplink.OpenChat(ctx, memberHub, invite.Space, <span class="t-s">"Ada"</span>, uplink.WithMembers(invite.Members))
+<span class="t-k">if</span> err != <span class="t-k">nil</span> {
+	log.Fatal(err)
+}
+<span class="t-c">// Keep invite.Space and pro.MembersState() the same way, to open it again.</span></code></pre><pre data-lang="dart" hidden><code><span class="t-k">final</span> me = <span class="t-t">Keys</span>.fromHex(<span class="t-t">Platform</span>.environment[<span class="t-s">'MEMBER_KEY'</span>] ?? <span class="t-s">''</span>);
+print(me.publicHex); <span class="t-c">// what the owner adds</span>
+<span class="t-k">final</span> memberHub = <span class="t-k">await</span> <span class="t-t">Hub</span>.connect(<span class="t-s">'wss://satellite.im/hub'</span>, me, <span class="t-s">'acme-app'</span>);
+<span class="t-k">final</span> invite = <span class="t-k">await</span> invitesFrom(memberHub).first;
+<span class="t-k">final</span> pro = <span class="t-k">await</span> <span class="t-t">SpaceChat</span>.open(memberHub, invite.space, <span class="t-s">'Ada'</span>, members: invite.members);
+<span class="t-c">// Keep invite.space and pro.membersState the same way, to open it again.</span></code></pre></div>
+<p>On the member's side, an invite comes as a packet on the hub. The library opens it, checks that its list is signed for its space by whoever sent it, and answers the space and what the member holds of it. Open the chat with both. The listener is <code>SpaceChat.onInvite</code> in TypeScript, <code>SpaceChat::on_invite</code> in Rust, <code>uplink.OnInvite</code> in Go, and the stream <code>invitesFrom(hub)</code> in Dart.</p>
+
+<h2 id="list">The member list</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-k">const</span> list = chat.memberList; <span class="t-c">// null until one has come</span>
+console.log(list?.version, list?.epoch, list?.count, list?.policy);
+<span class="t-k">for</span> (<span class="t-k">const</span> m <span class="t-k">of</span> chat.members ?? []) console.log(m.id, m.key, <span class="t-k">new</span> Date(m.joinedAt)); <span class="t-c">// null until every page is here</span></code></pre><pre data-lang="rust" hidden><code><span class="t-k">if</span> <span class="t-k">let</span> Some(l) = chat.member_list() {
+    println!(<span class="t-s">"{} {} {} {:?}"</span>, l.version, l.epoch, l.count, l.policy);
+}
+<span class="t-k">for</span> m <span class="t-k">in</span> chat.members().unwrap_or_default() {
+    println!(<span class="t-s">"{} {} {}"</span>, m.id, m.key, m.joined_at); <span class="t-c">// None until every page is here</span>
+}</code></pre><pre data-lang="go" hidden><code><span class="t-k">if</span> l := chat.MemberList(); l != <span class="t-k">nil</span> { <span class="t-c">// nil until one has come</span>
+	fmt.Println(l.Version, l.Epoch, l.Count, l.Policy)
+}
+<span class="t-k">for</span> _, m := <span class="t-k">range</span> chat.Members() { <span class="t-c">// nil until every page is here</span>
+	fmt.Println(m.ID, m.Key, time.UnixMilli(int64(m.JoinedAt)))
+}</code></pre><pre data-lang="dart" hidden><code><span class="t-k">final</span> list = chat.memberList; <span class="t-c">// null until one has come</span>
+print(<span class="t-s">'${list?.version} ${list?.epoch} ${list?.count} ${list?.policy.kind}'</span>);
+<span class="t-k">for</span> (<span class="t-k">final</span> m <span class="t-k">in</span> chat.members ?? &lt;<span class="t-t">Member</span>&gt;[]) {
+  print(<span class="t-s">'${m.id} ${m.key} ${DateTime.fromMillisecondsSinceEpoch(m.joinedAt)}'</span>); <span class="t-c">// null until every page is here</span>
+}</code></pre></div>
+<table>
+  <tr><th>Field</th><th>What</th></tr>
+  <tr><td><code>version</code></td><td>Greater with every change. A list replaces the one held only where it is newer and signed by someone who may.</td></tr>
+  <tr><td><code>epoch</code>, <code>epochAt</code></td><td>The current key's epoch, and when it began.</td></tr>
+  <tr><td><code>policy</code></td><td>The history policy (<a href="#history">below</a>).</td></tr>
+  <tr><td><code>count</code></td><td>How many members.</td></tr>
+  <tr><td><code>out</code></td><td>Who this update removed: 1,000 at most.</td></tr>
+  <tr><td><code>admins</code></td><td>Who besides the owner may sign the list, each with the owner's signature over them.</td></tr>
+</table>
+<p>The members themselves come in pages of 400, checked against the list. <code>members</code> is none until every page is here; each member has an id, a public key, the epoch they joined in, and when. The owner is always a member.</p>
+
+<h2 id="history">What newcomers can read</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code>chat.setHistoryPolicy(<span class="t-s">'all'</span>); <span class="t-c">// every key there has been</span>
+chat.setHistoryPolicy(<span class="t-s">'fromJoin'</span>); <span class="t-c">// nothing said before they joined</span>
+chat.setHistoryPolicy({ lastDays: <span class="t-n">30</span> }); <span class="t-c">// and what was said in the 30 days before</span></code></pre><pre data-lang="rust" hidden><code>chat.set_history_policy(<span class="t-t">HistoryPolicy</span>::<span class="t-t">All</span>)?; <span class="t-c">// every key there has been</span>
+chat.set_history_policy(<span class="t-t">HistoryPolicy</span>::<span class="t-t">FromJoin</span>)?; <span class="t-c">// nothing said before they joined</span>
+chat.set_history_policy(<span class="t-t">HistoryPolicy</span>::LastDays(<span class="t-n">30</span>))?; <span class="t-c">// and what was said in the 30 days before</span></code></pre><pre data-lang="go" hidden><code>chat.SetHistoryPolicy(uplink.HistoryPolicy{<span class="t-t">Kind</span>: <span class="t-s">"all"</span>})                <span class="t-c">// every key there has been</span>
+chat.SetHistoryPolicy(uplink.HistoryPolicy{<span class="t-t">Kind</span>: <span class="t-s">"fromJoin"</span>})           <span class="t-c">// nothing said before they joined</span>
+chat.SetHistoryPolicy(uplink.HistoryPolicy{<span class="t-t">Kind</span>: <span class="t-s">"lastDays"</span>, <span class="t-t">Days</span>: <span class="t-n">30</span>}) <span class="t-c">// and what was said in the 30 days before</span></code></pre><pre data-lang="dart" hidden><code>chat.setHistoryPolicy(<span class="t-t">HistoryPolicy</span>.all); <span class="t-c">// every key there has been</span>
+chat.setHistoryPolicy(<span class="t-t">HistoryPolicy</span>.fromJoin); <span class="t-c">// nothing said before they joined</span>
+chat.setHistoryPolicy(<span class="t-t">HistoryPolicy</span>.lastDays(<span class="t-n">30</span>)); <span class="t-c">// and what was said in the 30 days before</span></code></pre></div>
+<table>
+  <tr><th>Policy</th><th>A newcomer is given</th></tr>
+  <tr><td><code>all</code> (the default)</td><td>Every key there has been: they read everything that is still held.</td></tr>
+  <tr><td><code>fromJoin</code></td><td>Nothing from before they joined. Adding anyone starts a new epoch, so they can't read what was said earlier in the one they join.</td></tr>
+  <tr><td><code>lastDays</code></td><td>Also the epochs that ended less than that many days before they joined: 1 to 36,500.</td></tr>
+</table>
+<p>A changed policy holds for whoever joins next; it gives no one back what they weren't given. Under <code>lastDays</code> the window is as fine as the epochs are short, so run <a href="#tick"><code>tick</code></a> hourly and a new key starts once a day. The owner and the list's admins hold every key, to hand them on.</p>
+<p>The policy is <code>'all'</code>, <code>'fromJoin'</code> or <code>{ lastDays: 30 }</code> in TypeScript; <code>HistoryPolicy::All</code>, <code>FromJoin</code> or <code>LastDays(30)</code> in Rust; <code>uplink.HistoryPolicy{Kind: "lastDays", Days: 30}</code> in Go; <code>HistoryPolicy.all</code>, <code>fromJoin</code> or <code>HistoryPolicy.lastDays(30)</code> in Dart.</p>
+
+<h2 id="remove">Remove someone</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code>chat.removeMember(bobId); <span class="t-c">// a new key, given to everyone but Bob</span>
+chat.removeMembers([bobId]); <span class="t-c">// many in one update: 1,000 at most</span></code></pre><pre data-lang="rust" hidden><code>chat.remove_member(&amp;bob_id)?; <span class="t-c">// a new key, given to everyone but Bob</span>
+chat.remove_members(&amp;[bob_id.clone()])?; <span class="t-c">// many in one update: 1,000 at most</span></code></pre><pre data-lang="go" hidden><code>chat.RemoveMember(bobID)            <span class="t-c">// a new key, given to everyone but Bob</span>
+chat.RemoveMembers([]string{bobID}) <span class="t-c">// many in one update: 1,000 at most</span></code></pre><pre data-lang="dart" hidden><code>chat.removeMember(bobId); <span class="t-c">// a new key, given to everyone but Bob</span>
+chat.removeMembers([bobId]); <span class="t-c">// many in one update: 1,000 at most</span></code></pre></div>
+<p>Removing takes ids, as everywhere else in the SDK, where adding takes public keys. It signs a new list that names who went in <code>out</code>, and starts a new epoch whose key goes to everyone left. Up to 1,000 go in one update. The owner can't be removed.</p>
+<p>Whoever was removed reads nothing said from then on: not messages, comments, replies or reactions, and not the <a href="/docs/sdk/push/">push hints</a> for them. Their app, on taking the list, says <code>removed</code> and closes the chat. They keep whatever they could read before.</p>
+
+<h2 id="events">What happens</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-k">const</span> stop = chat.on((e) =&gt; {
+  <span class="t-k">if</span> (e.type === <span class="t-s">'members'</span>) console.log(<span class="t-s">'the list is now version'</span>, e.list.version);
+  <span class="t-k">if</span> (e.type === <span class="t-s">'removed'</span>) console.log(<span class="t-s">'this install was put out of the space'</span>); <span class="t-c">// and the chat closes</span>
+});
+console.log(chat.relayChecksMembers); <span class="t-c">// whether the relay keeps whoever isn't on the list out of the room</span></code></pre><pre data-lang="rust" hidden><code><span class="t-k">let</span> <span class="t-k">mut</span> events = chat.events();
+tokio::spawn(<span class="t-k">async</span> <span class="t-k">move</span> {
+    <span class="t-k">while</span> <span class="t-k">let</span> Ok(e) = events.recv().<span class="t-k">await</span> {
+        <span class="t-k">match</span> e {
+            <span class="t-t">ChatEvent</span>::Members(l) =&gt; println!(<span class="t-s">"the list is now version {}"</span>, l.version),
+            <span class="t-t">ChatEvent</span>::<span class="t-t">Removed</span> { .. } =&gt; println!(<span class="t-s">"this install was put out of the space"</span>), <span class="t-c">// and the chat closes</span>
+            _ =&gt; {}
+        }
+    }
+});
+<span class="t-c">// Whether the relay keeps whoever isn't on the list out of the room.</span>
+println!(<span class="t-s">"{}"</span>, chat.relay_checks_members());</code></pre><pre data-lang="go" hidden><code>stop := chat.On(<span class="t-k">func</span>(e uplink.ChatEvent) {
+	<span class="t-k">switch</span> e := e.(<span class="t-k">type</span>) {
+	<span class="t-k">case</span> uplink.MembersEvent:
+		fmt.Println(<span class="t-s">"the list is now version"</span>, e.List.Version)
+	<span class="t-k">case</span> uplink.RemovedEvent:
+		fmt.Println(<span class="t-s">"this install was put out of the space"</span>) <span class="t-c">// and the chat closes</span>
+	}
+})
+fmt.Println(chat.RelayChecksMembers()) <span class="t-c">// whether the relay keeps whoever isn't on the list out of the room</span></code></pre><pre data-lang="dart" hidden><code><span class="t-k">final</span> listening = chat.events.listen((e) {
+  <span class="t-k">switch</span> (e) {
+    <span class="t-k">case</span> MembersEvent(:<span class="t-k">final</span> list):
+      print(<span class="t-s">'the list is now version ${list.version}'</span>);
+    <span class="t-k">case</span> RemovedEvent():
+      print(<span class="t-s">'this install was put out of the space'</span>); <span class="t-c">// and the chat closes</span>
+    <span class="t-k">default</span>:
+  }
+});
+print(chat.relayChecksMembers); <span class="t-c">// whether the relay keeps whoever isn't on the list out of the room</span></code></pre></div>
+<table>
+  <tr><th>Event</th><th>When</th></tr>
+  <tr><td><code>members</code></td><td>A newer list was taken, from this install or anyone who may sign it. <code>MembersEvent</code> in Go and Dart, <code>ChatEvent::Members</code> in Rust.</td></tr>
+  <tr><td><code>removed</code></td><td>This install is out: a list it believes names it in <code>out</code> or leaves it off, or the hub said it was put out of the room.</td></tr>
+</table>
+<p>A member who missed a key asks for it, and the owner or an admin who is in the space answers. Until the key of the newest epoch has come, this install says nothing: sending fails with "not allowed: this install holds no key of the space's newest epoch yet", since an older key is one a removed member still holds.</p>
+<aside class="note warn"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#triangle-alert"/></svg><div><b>A new event</b>
+<p>Rust code that matches every <code>ChatEvent</code>, and Dart code that switches on every chat event, needs a case for the members event, or a catch-all.</p>
+</div></aside>
+
+<h2 id="keep">Keep what you hold</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code>writeFileSync(<span class="t-s">'acme-pro.json'</span>, <span class="t-t">JSON</span>.stringify({ space: space.toInviteJson(), members: chat.membersState?.toJson() }));
+<span class="t-c">// The next run:</span>
+<span class="t-k">const</span> kept = <span class="t-t">JSON</span>.parse(readFileSync(<span class="t-s">'acme-pro.json'</span>, <span class="t-s">'utf8'</span>));
+<span class="t-k">const</span> again = <span class="t-k">await</span> <span class="t-t">SpaceChat</span>.open(hub, <span class="t-t">Space</span>.fromInviteJson(kept.space)!, <span class="t-s">'Acme'</span>, { members: kept.members });</code></pre><pre data-lang="rust" hidden><code><span class="t-k">let</span> kept = json!({<span class="t-s">"space"</span>: space.to_invite_json(), <span class="t-s">"members"</span>: chat.members_state()});
+<span class="t-k">let</span> _ = std::fs::write(<span class="t-s">"acme-pro.json"</span>, kept.to_string());
+<span class="t-c">// The next run:</span>
+<span class="t-k">let</span> kept: <span class="t-t">Value</span> = serde_json::from_str(&amp;std::fs::read_to_string(<span class="t-s">"acme-pro.json"</span>).unwrap_or_default())
+    .unwrap_or_default();
+<span class="t-k">let</span> space = <span class="t-t">Space</span>::from_invite_json(&amp;kept[<span class="t-s">"space"</span>]).ok_or(uplink_core::<span class="t-t">Error</span>::Other(<span class="t-s">"no space kept"</span>.into()))?;
+<span class="t-k">let</span> members = <span class="t-t">MembersState</span>::from_json(&amp;kept[<span class="t-s">"members"</span>], &amp;space.owner, &amp;space.chat_room());
+<span class="t-k">let</span> again = <span class="t-t">SpaceChat</span>::open_with(&amp;hub, space, <span class="t-s">"Acme"</span>, <span class="t-t">None</span>, Some(members)).<span class="t-k">await</span>?;</code></pre><pre data-lang="go" hidden><code>kept := uplink.Obj{{<span class="t-t">Key</span>: <span class="t-s">"space"</span>, <span class="t-t">Value</span>: space.InviteJSON()}, {<span class="t-t">Key</span>: <span class="t-s">"members"</span>, <span class="t-t">Value</span>: chat.MembersState()}}
+os.WriteFile(<span class="t-s">"acme-pro.json"</span>, uplink.JSON(kept), 0o600)
+<span class="t-c">// The next run:</span>
+data, _ := os.ReadFile(<span class="t-s">"acme-pro.json"</span>)
+read, _ := uplink.ParseJSON(data)
+o, _ := read.(uplink.Obj)
+again, ok := uplink.SpaceFromInviteJSON(o.Get(<span class="t-s">"space"</span>))
+<span class="t-k">if</span> !ok {
+	log.Fatal(<span class="t-s">"no space kept"</span>)
+}
+members := uplink.MembersStateFromJSON(o.Get(<span class="t-s">"members"</span>), again.Owner, again.ChatRoom())
+againChat, err := uplink.OpenChat(ctx, hub, again, <span class="t-s">"Acme"</span>, uplink.WithMembers(members))
+<span class="t-k">if</span> err != <span class="t-k">nil</span> {
+	log.Fatal(err)
+}</code></pre><pre data-lang="dart" hidden><code>File(<span class="t-s">'acme-pro.json'</span>).writeAsStringSync(jsonEncode({<span class="t-s">'space'</span>: space.toInviteJson(), <span class="t-s">'members'</span>: chat.membersState}));
+<span class="t-c">// The next run:</span>
+<span class="t-k">final</span> kept = jsonDecode(File(<span class="t-s">'acme-pro.json'</span>).readAsStringSync()) <span class="t-k">as</span> <span class="t-t">Map</span>&lt;<span class="t-t">String</span>, <span class="t-t">Object</span>?&gt;;
+<span class="t-k">final</span> again = <span class="t-t">Space</span>.fromInviteJson(kept[<span class="t-s">'space'</span>])!;
+<span class="t-k">final</span> againChat = <span class="t-k">await</span> <span class="t-t">SpaceChat</span>.open(
+  hub,
+  again,
+  <span class="t-s">'Acme'</span>,
+  members: <span class="t-t">MembersState</span>.fromJson(kept[<span class="t-s">'members'</span>], again.owner, again.chatRoom),
+);</code></pre></div>
+<p><code>membersState</code> is the list and every key this install holds: an object whose <code>toJson()</code> you keep in TypeScript, and JSON already in Dart, Rust (<code>members_state()</code>) and Go (<code>MembersState()</code>). Keep it after every change, and pass it back when you open the chat again: <code>members</code> in TypeScript and Dart, <code>SpaceChat::open_with</code> in Rust, <code>uplink.WithMembers</code> in Go. Without it, an install has to wait for an admin who is there to hand the keys over. It holds the space's keys: keep it as safe as the install's own key.</p>
+
+<h2 id="backend">From your server</h2>
+<p>A platform decides who has paid, so the list is best run from its own server, signed in as the space's owner (or an admin the owner named). In TypeScript that is <code>MembersAdmin</code>, which runs in Node 22 and later with no browser, and anywhere else the library does. In Rust, Go and Dart, the same calls are on the chat.</p>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-k">const</span> admin = <span class="t-k">await</span> <span class="t-t">MembersAdmin</span>.open({ url: <span class="t-s">'wss://satellite.im/hub'</span>, keys, space, state: kept.members });
+<span class="t-k">const</span> save = () =&gt; writeFileSync(<span class="t-s">'acme-pro.json'</span>, <span class="t-t">JSON</span>.stringify({ space: kept.space, members: admin.state() }));</code></pre><pre data-lang="rust" hidden><code><span class="t-k">let</span> hub = <span class="t-t">Hub</span>::connect(<span class="t-s">"wss://satellite.im/hub"</span>, keys, <span class="t-s">"backend"</span>).<span class="t-k">await</span>?;
+<span class="t-k">let</span> members = <span class="t-t">MembersState</span>::from_json(&amp;kept[<span class="t-s">"members"</span>], &amp;space.owner, &amp;space.chat_room());
+<span class="t-k">let</span> chat = <span class="t-t">SpaceChat</span>::open_with(&amp;hub, space, <span class="t-s">"Admin"</span>, <span class="t-t">None</span>, Some(members)).<span class="t-k">await</span>?;</code></pre><pre data-lang="go" hidden><code>hub, err := uplink.Connect(ctx, <span class="t-s">"wss://satellite.im/hub"</span>, keys, <span class="t-s">"backend"</span>)
+<span class="t-k">if</span> err != <span class="t-k">nil</span> {
+	log.Fatal(err)
+}
+members := uplink.MembersStateFromJSON(kept.Get(<span class="t-s">"members"</span>), space.Owner, space.ChatRoom())
+chat, err := uplink.OpenChat(ctx, hub, space, <span class="t-s">"Admin"</span>, uplink.WithMembers(members))
+<span class="t-k">if</span> err != <span class="t-k">nil</span> {
+	log.Fatal(err)
+}
+save := <span class="t-k">func</span>() { <span class="t-c">// after every change: it holds the space's keys</span>
+	state := uplink.Obj{{<span class="t-t">Key</span>: <span class="t-s">"space"</span>, <span class="t-t">Value</span>: kept.Get(<span class="t-s">"space"</span>)}, {<span class="t-t">Key</span>: <span class="t-s">"members"</span>, <span class="t-t">Value</span>: chat.MembersState()}}
+	os.WriteFile(<span class="t-s">"acme-pro.json"</span>, uplink.JSON(state), 0o600)
+}</code></pre><pre data-lang="dart" hidden><code><span class="t-k">final</span> hub = <span class="t-k">await</span> <span class="t-t">Hub</span>.connect(<span class="t-s">'wss://satellite.im/hub'</span>, keys, <span class="t-s">'backend'</span>);
+<span class="t-k">final</span> chat = <span class="t-k">await</span> <span class="t-t">SpaceChat</span>.open(
+  hub,
+  space,
+  <span class="t-s">'Admin'</span>,
+  members: <span class="t-t">MembersState</span>.fromJson(kept[<span class="t-s">'members'</span>], space.owner, space.chatRoom),
+);
+<span class="t-c">// After every change: it holds the space's keys.</span>
+<span class="t-k">void</span> save() =&gt;
+    File(<span class="t-s">'acme-pro.json'</span>).writeAsStringSync(jsonEncode({<span class="t-s">'space'</span>: kept[<span class="t-s">'space'</span>], <span class="t-s">'members'</span>: chat.membersState}));</code></pre></div>
+<table>
+  <tr><th><code>MembersAdmin</code></th><th>What it does</th></tr>
+  <tr><td><code>MembersAdmin.open({ url, keys, space, state })</code></td><td>Signs in and opens the space, from the state kept last time. Or pass <code>hub</code>, one already signed in. Its device is <code>backend</code> unless you name another.</td></tr>
+  <tr><td><code>addMember(key)</code>, <code>addMembers(keys)</code></td><td>Lets them in, as one signed update, and sends each an invite.</td></tr>
+  <tr><td><code>removeMember(id)</code>, <code>removeMembers(ids)</code></td><td>Puts them out, as one update and one new epoch.</td></tr>
+  <tr><td><code>members()</code></td><td>The members, or none until the whole list is here.</td></tr>
+  <tr><td><code>setHistoryPolicy(policy)</code></td><td>What newcomers are given from now on.</td></tr>
+  <tr><td><code>rotate()</code></td><td>Starts a new epoch now.</td></tr>
+  <tr><td><code>tick()</code></td><td>Starts one where the policy is <code>lastDays</code> and the current one is a day old. Answers whether it did.</td></tr>
+  <tr><td><code>state()</code></td><td>What to keep and pass back as <code>state</code>.</td></tr>
+  <tr><td><code>close()</code></td><td>Closes the chat and the connection.</td></tr>
+</table>
+
+<h2 id="renewals">Renewals in bulk</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-k">if</span> (subscribed.length) admin.addMembers(subscribed); <span class="t-c">// one signed update; each gets an invite</span>
+<span class="t-k">const</span> out = (admin.members() ?? []).filter((m) =&gt; lapsed.has(m.key)).map((m) =&gt; m.id);
+<span class="t-k">for</span> (<span class="t-k">let</span> i = <span class="t-n">0</span>; i &lt; out.length; i += <span class="t-n">1000</span>) admin.removeMembers(out.slice(i, i + <span class="t-n">1000</span>)); <span class="t-c">// 1,000 an update</span>
+save(); <span class="t-c">// after every change: it holds the space's keys</span></code></pre><pre data-lang="rust" hidden><code><span class="t-k">if</span> !subscribed.is_empty() {
+    chat.add_members(&amp;subscribed)?; <span class="t-c">// one signed update; each gets an invite</span>
+}
+<span class="t-k">let</span> out: <span class="t-t">Vec</span>&lt;<span class="t-t">String</span>&gt; = chat
+    .members()
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|m| lapsed.contains(&amp;m.key))
+    .map(|m| m.id)
+    .collect();
+<span class="t-k">for</span> lot <span class="t-k">in</span> out.chunks(<span class="t-n">1000</span>) {
+    chat.remove_members(lot)?; <span class="t-c">// 1,000 an update</span>
+}
+save(&amp;kept, &amp;chat);</code></pre><pre data-lang="go" hidden><code><span class="t-k">if</span> len(subscribed) &gt; <span class="t-n">0</span> {
+	chat.AddMembers(subscribed) <span class="t-c">// one signed update; each gets an invite</span>
+}
+<span class="t-k">var</span> out []string
+<span class="t-k">for</span> _, m := <span class="t-k">range</span> chat.Members() {
+	<span class="t-k">if</span> lapsed[m.Key] {
+		out = append(out, m.ID)
+	}
+}
+<span class="t-k">for</span> i := <span class="t-n">0</span>; i &lt; len(out); i += <span class="t-n">1000</span> {
+	chat.RemoveMembers(out[i:min(i+<span class="t-n">1000</span>, len(out))]) <span class="t-c">// 1,000 an update</span>
+}
+save()</code></pre><pre data-lang="dart" hidden><code><span class="t-k">if</span> (subscribed.isNotEmpty) chat.addMembers(subscribed); <span class="t-c">// one signed update; each gets an invite</span>
+<span class="t-k">final</span> out = [
+  <span class="t-k">for</span> (<span class="t-k">final</span> m <span class="t-k">in</span> chat.members ?? &lt;<span class="t-t">Member</span>&gt;[])
+    <span class="t-k">if</span> (lapsed.contains(m.key)) m.id,
+];
+<span class="t-k">for</span> (<span class="t-k">var</span> i = <span class="t-n">0</span>; i &lt; out.length; i += <span class="t-n">1000</span>) {
+  chat.removeMembers(out.sublist(i, i + <span class="t-n">1000</span> &lt; out.length ? i + <span class="t-n">1000</span> : out.length)); <span class="t-c">// 1,000 an update</span>
+}
+save();</code></pre></div>
+<p>Run it when your billing does: everyone who subscribed in one update, and everyone who lapsed in another. Look up ids by key in <code>members</code>. A key already on the list is passed over, as is an id that isn't. Removals go 1,000 to an update, each one a new epoch. Keep the state after.</p>
+
+<h2 id="tick">A new key each day</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code>admin.setHistoryPolicy({ lastDays: <span class="t-n">30</span> });
+setInterval(() =&gt; admin.tick() &amp;&amp; save(), <span class="t-n">60</span> * <span class="t-n">60</span> * <span class="t-n">1000</span>); <span class="t-c">// under lastDays, a new key once a day</span></code></pre><pre data-lang="rust" hidden><code>chat.set_history_policy(<span class="t-t">HistoryPolicy</span>::LastDays(<span class="t-n">30</span>))?;
+<span class="t-k">let</span> <span class="t-k">mut</span> hourly = tokio::time::interval(<span class="t-t">Duration</span>::from_secs(<span class="t-n">60</span> * <span class="t-n">60</span>));
+<span class="t-k">loop</span> {
+    hourly.tick().<span class="t-k">await</span>;
+    <span class="t-k">if</span> chat.tick(now_ms(), <span class="t-t">None</span>)? {
+        save(&amp;kept, &amp;chat); <span class="t-c">// under LastDays, a new key once a day</span>
+    }
+}</code></pre><pre data-lang="go" hidden><code>chat.SetHistoryPolicy(uplink.HistoryPolicy{<span class="t-t">Kind</span>: <span class="t-s">"lastDays"</span>, <span class="t-t">Days</span>: <span class="t-n">30</span>})
+<span class="t-k">for</span> <span class="t-k">range</span> time.Tick(time.Hour) {
+	<span class="t-k">if</span> rotated, _ := chat.Tick(uint64(time.Now().UnixMilli()), uplink.DayMs); rotated {
+		save() <span class="t-c">// under lastDays, a new key once a day</span>
+	}
+}</code></pre><pre data-lang="dart" hidden><code>chat.setHistoryPolicy(<span class="t-t">HistoryPolicy</span>.lastDays(<span class="t-n">30</span>));
+<span class="t-t">Timer</span>.periodic(<span class="t-k">const</span> Duration(hours: <span class="t-n">1</span>), (_) {
+  <span class="t-k">if</span> (chat.tick(<span class="t-t">DateTime</span>.now().millisecondsSinceEpoch)) save(); <span class="t-c">// under lastDays, a new key once a day</span>
+});</code></pre></div>
+<p>Under <code>lastDays</code>, call <code>tick</code> every hour or so: it starts a new epoch once the current one is a day old, so a newcomer's window is at most a day wider than the policy says. It does nothing under the other policies. In Rust, Go and Dart it takes the time now, and how old an epoch may get (a day where Rust's is <code>None</code> and Dart's is left out; Go's is <code>uplink.DayMs</code>).</p>
+
+<h2 id="relay">What the relay must do</h2>
+<p>The libraries keep what is said sealed from anyone not on the list. Keeping a removed member out of the room itself is the relay's work, and <code>PROTOCOL.md</code> in the SDK says what it must do. It is not yet built in Uplink's relay (<code>uplink-relay</code>):</p>
+<ol>
+  <li><b>The room.</b> A members-only space's room on the hub is made from its seed and its owner's key, so nobody else can open it first. A join says so, and the hub checks it, and from then on treats the room as members-only.</li>
+  <li><b>The list.</b> The hub takes a newer list, and its pages, by the same rules every library holds to, and keeps the newest.</li>
+  <li><b>Admission.</b> It lets into the room only the owner and those on the list, and answers anyone else "not a member".</li>
+  <li><b>Putting out.</b> On taking a list, it puts out every connection in the room that isn't on it, and takes no packet into the room from them.</li>
+  <li><b>Saying so.</b> It answers a members-only join with <code>mo: true</code>.</li>
+</ol>
+<p><code>relayChecksMembers</code> (<code>relay_checks_members()</code> in Rust, <code>RelayChecksMembers()</code> in Go) says whether the relay answered so. Each rule it needs is a plain function in every library, the Dart one among them, which the relay can call.</p>
+
+<h2 id="without">What holds without it</h2>
+<p>Until the relay checks the list, a removed member can stay in the room and be handed what is said there, but can open nothing sealed after their removal: no message, reply, reaction or push hint. What they still can do: read the list (who is on it by key, and when each joined), since the list is sealed only with the seed they were given, and say packets that nobody's app takes.</p>
+
+<h2 id="push">Push notifications</h2>
+<p>In a members-only space a chat's push keys come from the newest epoch's key, not the seed. When the key changes, a device registered for pushes moves its registration to the new scope by itself, and a removed device can't open a hint said after (<a href="/docs/sdk/push/#members-only">Push notifications</a>).</p>
+
+<h2 id="limits">What it doesn't do</h2>
+<ul>
+  <li>Whoever was removed keeps what they could read before, and so does the relay where it keeps packets, sealed.</li>
+  <li>Nothing stops a member from handing on a key, or the words.</li>
+  <li>A list holds 20,000 members at most.</li>
+  <li>The Uplink app can't open one yet.</li>
+</ul>
+
+    <nav class="prevnext"><a class="prev" href="/docs/sdk/moderation/"><small>Previous</small>Roles and moderation</a><a class="next" href="/docs/sdk/push/"><small>Next</small>Push notifications</a></nav>
+    <footer class="foot">Something wrong or missing here? Tell us in the Alpha testers circle, or change it yourself: these docs are open source at <a href="https://github.com/Satellite-im/uplink-docs">Satellite-im/uplink-docs</a> on GitHub. News: <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a>.</footer>
+  </main>
+  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#how">How it works</a><a href="#create">Make one</a><a href="#add">Let people in by their key</a><a href="#join">Take an invite</a><a href="#list">The member list</a><a href="#history">What newcomers can read</a><a href="#remove">Remove someone</a><a href="#events">What happens</a><a href="#keep">Keep what you hold</a><a href="#backend">From your server</a><a href="#renewals">Renewals in bulk</a><a href="#tick">A new key each day</a><a href="#relay">What the relay must do</a><a href="#without">What holds without it</a><a href="#push">Push notifications</a><a href="#limits">What it doesn't do</a></nav>
+</div>
+<script src="/docs/docs.js" defer></script>
+<script src="/stats.js" defer></script>
+</body>
+</html>

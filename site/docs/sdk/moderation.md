@@ -1,6 +1,6 @@
 # Roles and moderation
 
-> The signed roster: roles, permissions, banning, removing, muting, read-only newcomers, and feeds where newcomers comment.
+> The signed roster: roles, permissions, banning, removing, muting, who pins and turns comments off, read-only newcomers, and feeds where newcomers comment.
 
 Who may do what in a space is written in its **roster**: the roles, who has which, who is banned and who is muted. Every roster is signed, by the owner or an admin the owner named, and every app and library checks the signature against the owner in the space's link before believing it. A relay can't change it, and nor can anyone in the space without that standing.
 
@@ -47,10 +47,10 @@ In a files space, members and moderators have `uploadFiles` too, and moderators 
 | Permission | Lets them |
 | --- | --- |
 | `chat` | Write in the chat: posts, and comments under them. |
-| `comment` | Write in a thread, under a post, and nowhere else ([a feed](https://uplinkmessenger.com/docs/sdk/moderation/#feed)). Whoever has `chat` may comment too, so a role with `chat` need not name it. |
+| `comment` | Write in a thread, under a post, at every depth, and nowhere else; and react ([a feed](https://uplinkmessenger.com/docs/sdk/moderation/#feed)). Whoever has `chat` may comment too, so a role with `chat` need not name it. |
 | `speak`, `video` | Talk and show their camera in the space's calls. |
 | `invite` | Share the space with others, in the app. |
-| `manageMessages` | Delete the messages of people ranked below them. |
+| `manageMessages` | Delete the messages of people ranked below them, turn comments on their posts off and on, and pin messages. |
 | `removeMembers` | Remove people ranked below them. |
 | `muteOthers` | Mute people ranked below them in calls. |
 | `ban` | Ban people ranked below them. |
@@ -123,6 +123,15 @@ chat.delete(messageId); // anyone's message, with manageMessages
 
 Each acts only on someone ranked below you. A call that isn't allowed fails at once and says nothing to the space.
 
+## Pins and comments turned off
+
+| Call | What happens | Who may |
+| --- | --- | --- |
+| Pin | The space's list of pinned messages, up to 20 in order, changes for everyone ([Pinned messages](https://uplinkmessenger.com/docs/sdk/chat/#pins)). | The owner; anyone not banned with `manageMessages`: moderators up. |
+| Turn comments off or on | Comments under one post are set aside, or shown again, for everyone ([Comments turned off](https://uplinkmessenger.com/docs/sdk/chat/#comments)). | The post's writer; the owner; those with `manageMessages` ranked above the writer. |
+
+`mayPin` and `mayTurnComments(id)` say whether you may, so an app shows the button only to those who may use it. Every reader holds these to the roster it holds now, not to the one when they were said: the list that counts is the newest from someone the roster now lets pin, so taking `manageMessages` from a moderator takes their pins with it, and a switch from someone the roster no longer lets turn comments stops counting.
+
 ## Roles of your own, and readers
 
 ```ts
@@ -175,7 +184,9 @@ chat.updateRoster((r) => {
 });
 chat.setRole(id, 'member'); // a leader: posts, and comments too
 const post = await chat.send('Long BTC into the close.');
-await chat.send('Stop under the 4h low.', { thread: post.id }); // a comment, under the post
+const comment = await chat.send('Stop under the 4h low?', { thread: post.id }); // a comment, under the post
+await chat.send('Yes, and out at 66k.', { thread: comment.id }); // a reply, under the comment
+chat.react(post.id, '🔥'); // whoever may comment does all three, at every depth
 ```
 
 ```rust
@@ -185,7 +196,9 @@ chat.update_roster(|r| {
 })?;
 chat.set_role(id, Role::MEMBER)?; // a leader: posts, and comments too
 let post = chat.send("Long BTC into the close.").await?;
-chat.send_with("Stop under the 4h low.", None, Some(&post.id)).await?; // a comment, under the post
+let comment = chat.send_with("Stop under the 4h low?", None, Some(&post.id)).await?; // a comment, under the post
+chat.send_with("Yes, and out at 66k.", None, Some(&comment.id)).await?; // a reply, under the comment
+chat.react(&post.id, "🔥")?; // whoever may comment does all three, at every depth
 ```
 
 ```go
@@ -201,7 +214,14 @@ post, err := chat.Send("Long BTC into the close.")
 if err != nil {
 	log.Fatal(err)
 }
-chat.SendWith("Stop under the 4h low.", uplink.SendOptions{Thread: post.ID}) // a comment, under the post
+// A comment, under the post.
+comment, err := chat.SendWith("Stop under the 4h low?", uplink.SendOptions{Thread: post.ID})
+if err != nil {
+	log.Fatal(err)
+}
+// A reply, under the comment, and a reaction: whoever may comment does all three, at every depth.
+chat.SendWith("Yes, and out at 66k.", uplink.SendOptions{Thread: comment.ID})
+chat.React(post.ID, "🔥")
 ```
 
 ```dart
@@ -211,14 +231,20 @@ chat.updateRoster((r) {
 });
 chat.setRole(id, Role.member); // a leader: posts, and comments too
 final post = await chat.send('Long BTC into the close.');
-await chat.send('Stop under the 4h low.', thread: post.id); // a comment, under the post
+final comment = await chat.send('Stop under the 4h low?', thread: post.id); // a comment, under the post
+await chat.send('Yes, and out at 66k.', thread: comment.id); // a reply, under the comment
+chat.react(post.id, '🔥'); // whoever may comment does all three, at every depth
 ```
 
 A feed is a space where a few post and everyone else answers under a post, in its thread: a trading desk's calls, a channel of announcements with talk under each. The `comment` permission is that. Whoever has it without `chat` writes in a thread and nowhere else; Member and up post and comment both. So give newcomers a role with `comment`, and your leaders Member.
 
+A leader may turn comments off on a post of their own, as they send it or later ([Comments turned off](https://uplinkmessenger.com/docs/sdk/chat/#comments)). The owner and moderators pin the posts that matter at the top ([Pinned messages](https://uplinkmessenger.com/docs/sdk/chat/#pins)); a leader whose role has `manageMessages` pins too, and deletes what those ranked below write.
+
+A commenter writes at every depth of a thread: a comment on a post, a reply to a comment, and a reply to that ([Threads, three levels deep](https://uplinkmessenger.com/docs/sdk/chat/#threads)). They react too ([Reactions](https://uplinkmessenger.com/docs/sdk/chat/#reactions)). Only a post takes `chat`.
+
 Every reader holds writers to it. Posting with only `comment` fails at once ("this space's roles let you comment, not post"), and a post from such a writer is dropped by every app and library. [`<uplink-chat mode="feed">`](https://uplinkmessenger.com/docs/sdk/web/#feed) lays a space out as posts with their comments, and [the dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/#write) sets the roster up in one choice. For the room anyone talks in beside it, use a second space where newcomers write as members.
 
-> **Older Uplink apps.** An Uplink app from before `comment` leaves out what someone who may only comment writes, until it is updated. Members' posts and comments show everywhere.
+> **Older Uplink apps.** An Uplink app from before `comment` leaves out what someone who may only comment writes, until it is updated. Members' posts and comments show everywhere. An app that doesn't know replies yet shows them as comments on their post.
 
 ## Keep the roster where newcomers find it
 

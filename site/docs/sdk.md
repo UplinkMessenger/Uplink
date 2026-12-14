@@ -109,12 +109,14 @@ Run it and open the link it prints, in Uplink or in a browser. You are in the sp
 ## What it does today
 
 - **Spaces:** make a space your key owns, or open one from its link. Text, voice, files and open spaces all have a chat.
-- **Chat:** what the relay kept, new messages as they come, sending, replies, threads, editing, deleting, typing, and who is there.
-- **Roles and moderation:** the space's roster, signed by its owner: roles and their permissions, moderators and admins, banning, removing, muting someone in calls, deleting anyone's message, and newcomers who can only read.
+- **Chat:** what the relay kept, new messages as they come, sending, replies, threads three levels deep, reactions, up to 20 pinned messages in order, comments turned off on a post, editing, deleting, typing, and who is there.
+- **Roles and moderation:** the space's roster, signed by its owner: roles and their permissions, moderators and admins, banning, removing, muting someone in calls, deleting anyone's message, pinning, turning comments off, and newcomers who can only read.
+- **Members-only spaces:** paid spaces with no link, read only by those on a signed member list, run from your own server ([Members-only spaces](https://uplinkmessenger.com/docs/sdk/members-only/)).
+- **Push notifications:** a phone woken when a leader posts or someone answers it, with no words in the push ([Push notifications](https://uplinkmessenger.com/docs/sdk/push/)). The relay's side is still to come.
 - **Connecting:** to Uplink's relays or one of your own, signed in with your key.
 - **On a web page:** a space's chat in one tag, and a dashboard where its owner and admins run it ([Chat on a web page](https://uplinkmessenger.com/docs/sdk/web/), [The dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/)).
 
-Not yet: calls themselves, files, direct messages, and a circle's spaces as one. [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap/) lists them.
+Not yet: groups of spaces with channels, media and link previews, mentions, reports, search and follows; calls themselves, files, direct messages, and a circle's spaces as one. [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap/) lists them.
 
 ## Four libraries, a command line and a tag
 
@@ -136,11 +138,11 @@ Each library is written for its own language rather than wrapped around another,
 3. **The hub:** one connection to a relay, signed in with your key.
 4. **The chat:** a space's chat, opened over that connection.
 
-[**Install**Add the library for your language, or the command line.](https://uplinkmessenger.com/docs/sdk/install/) [**A global chat for your platform**One space for everyone, with a bot and moderators.](https://uplinkmessenger.com/docs/sdk/global-chat/) [**Chat on a web page**One tag puts the chat on a page.](https://uplinkmessenger.com/docs/sdk/web/) [**The dashboard**Make a space and run it from a browser.](https://uplinkmessenger.com/docs/sdk/dashboard/) [**The command line**A space and its chat from a shell.](https://uplinkmessenger.com/docs/sdk/cli/) [**Keys**Make one, keep it, load it.](https://uplinkmessenger.com/docs/sdk/keys/) [**Spaces and links**Make a space and share its link.](https://uplinkmessenger.com/docs/sdk/spaces/) [**Chat**History, events, sending and replies.](https://uplinkmessenger.com/docs/sdk/chat/) [**Roles and moderation**The signed roster, bans and moderators.](https://uplinkmessenger.com/docs/sdk/moderation/)
+[**Install**Add the library for your language, or the command line.](https://uplinkmessenger.com/docs/sdk/install/) [**A global chat for your platform**One space for everyone, with a bot and moderators.](https://uplinkmessenger.com/docs/sdk/global-chat/) [**Chat on a web page**One tag puts the chat on a page.](https://uplinkmessenger.com/docs/sdk/web/) [**The dashboard**Make a space and run it from a browser.](https://uplinkmessenger.com/docs/sdk/dashboard/) [**The command line**A space and its chat from a shell.](https://uplinkmessenger.com/docs/sdk/cli/) [**Keys**Make one, keep it, load it.](https://uplinkmessenger.com/docs/sdk/keys/) [**Spaces and links**Make a space and share its link.](https://uplinkmessenger.com/docs/sdk/spaces/) [**Chat**History, events, sending and replies.](https://uplinkmessenger.com/docs/sdk/chat/) [**Roles and moderation**The signed roster, bans and moderators.](https://uplinkmessenger.com/docs/sdk/moderation/) [**Members-only spaces**A paid space, its member list and its keys.](https://uplinkmessenger.com/docs/sdk/members-only/) [**Push notifications**Wake a phone with no words in the push.](https://uplinkmessenger.com/docs/sdk/push/)
 
 ## What stays private
 
-The relay sees that your key connects, which rooms it is in, and when and how much it sends. It never sees a space's name, its messages or its roster: those are sealed with a key made from the link's seed, which the relay is never given. Anyone who has a space's link can join it and read it, so a link is shared as widely as the space is meant to be open. [The hub and pairing protocols](https://uplinkmessenger.com/docs/developer/hub/) describe the wire underneath.
+The relay sees that your key connects, which rooms it is in, and when and how much it sends. It never sees a space's name, its messages or its roster: those are sealed with a key made from the link's seed, which the relay is never given. Anyone who has a space's link can join it and read it, so a link is shared as widely as the space is meant to be open. A [members-only space](https://uplinkmessenger.com/docs/sdk/members-only/) has no link: only those on its member list are given its keys, and whoever is removed can read nothing said after. [The hub and pairing protocols](https://uplinkmessenger.com/docs/developer/hub/) describe the wire underneath.
 
 ## Licence
 

@@ -57,6 +57,47 @@ final ours = Space.create('Acme Lobby', owner).onRelay('relay.acme.example');
 | `files` | Shared files, with a chat beside them. | The chat. Its roles have `uploadFiles` and `manageFiles` too. |
 | `open` | A floor people walk around on, hearing who is near. | The chat. |
 
+## A members-only space has no link
+
+```ts
+const paid = Space.createMembersOnly('Acme Pro', owner);
+try {
+  console.log(paid.link);
+} catch (e) {
+  console.log((e as Error).message); // a members-only space has no link: …
+}
+```
+
+```rust
+let paid = Space::create_members_only("Acme Pro", &owner);
+println!("{}", paid.link().is_empty()); // true: a members-only space has no link
+```
+
+```go
+paid := uplink.CreateMembersOnlySpace("Acme Pro", owner)
+fmt.Println(paid.Link() == "") // true: a members-only space has no link
+```
+
+```dart
+final paid = Space.createMembersOnly('Acme Pro', owner);
+try {
+  print(paid.link);
+} on StateError catch (e) {
+  print(e.message); // a members-only space has no link: …
+}
+```
+
+A members-only space is read only by the people on its signed member list, and its owner lets each one in by their public key ([Members-only spaces](https://uplinkmessenger.com/docs/sdk/members-only/)). So it has no link to share. Asking for one is told so differently in each language:
+
+| Language | Its link |
+| --- | --- |
+| TypeScript | Throws an `Error`: "a members-only space has no link". |
+| Dart | Throws a `StateError` with the same words. |
+| Rust | An empty string. |
+| Go | An empty string. |
+
+Check `membersOnly` (`members_only` in Rust, `MembersOnly` in Go) before asking for a link where a space may be either.
+
 ## Open a space from its link
 
 ```ts
