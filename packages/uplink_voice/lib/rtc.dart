@@ -966,9 +966,8 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     // And again with the microphone open: the native hook is there only once WebRTC is (android VoiceFx.kt).
     unawaited(VoiceFx.apply(settings));
     if (!_sourceIds) await _useOutput();
-    // The screens and windows listed as the call begins on Windows and Linux (GMFB-103), so Share your screen opens
-    // with them there; not on a Mac, where listing them asks for Screen Recording, which only sharing should.
-    if (!light && !kIsWeb && (PlatformInfo.isWindows || PlatformInfo.isLinux) && _listed.isEmpty) unawaited(screenSources());
+    // Prefetch on Windows and X11 (GMFB-103). Leave the Wayland portal and Mac permissions alone until sharing.
+    if (!light && (_os == 'windows' || (_os == 'linux' && !_wayland)) && _listed.isEmpty) unawaited(screenSources());
     // A light test: the microphone by itself, measured by the native half ([light]).
     if (light && _peers.isEmpty && VoiceFx.levelSupported) {
       try {
@@ -1228,13 +1227,25 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   /// pictures it already has.
   static const _listedFor = Duration(seconds: 6);
 
+  @visibleForTesting
+  static Map<String, String>? environmentForTest;
+
+  static bool get _wayland {
+    if (_os != 'linux') return false;
+    final env = environmentForTest ?? PlatformInfo.environment;
+    final session = env['XDG_SESSION_TYPE'];
+    return session == 'wayland' || ((session == null || session.isEmpty) && (env['WAYLAND_DISPLAY']?.isNotEmpty ?? false));
+  }
+
   @override
   Future<List<ScreenSource>> screenSources() async {
     if (kIsWeb || PlatformInfo.isAndroid || PlatformInfo.isIOS) return const [];
     // The Mac asks for Screen Recording once (System Settings › Privacy); without it every picture is blank.
     if (PlatformInfo.isMacOS) await Helper.requestCapturePermission().catchError((_) => false);
     try {
-      const types = [SourceType.Screen, SourceType.Window];
+      // flutter_webrtc 1.6.3 enables PipeWire only for screens. Asking for windows on Wayland
+      // dereferences a null native capturer before Dart can catch an error, even on refresh.
+      final types = _wayland ? const [SourceType.Screen] : const [SourceType.Screen, SourceType.Window];
       // Matt, 2026-11-23: "screen sharing on mac and pc doesn't show anything to select". What arrives after the
       // first answer is kept, so the picker's next asking has it.
       _listedMore ??= desktopCapturer.onAdded.stream.listen((s) {
