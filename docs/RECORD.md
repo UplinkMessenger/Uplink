@@ -37,6 +37,11 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.72** (2026-12-14). Matt: "merge it and do a release" (PR #2003, iltumio's repo improvement analysis,
+  squash-merged on GitHub as 938d245c). Private files written owner-only and checked, the relay's persistence hardened
+  (Stardust hold in three files, one way: docs/tips_and_pay_to_dm.md), with the review's fixes (1fd1eaba). The relay
+  side is in relay main but not deployed to the 20 relays: that waits on Matt's word.
+
 - **Uplink 0.13.71** (2026-12-14). Matt: "update all the links to share files from satellite.im to uplinkmessenger.com
   we shouldn't have satellite.im anywhere in the app", "after the audit agent is done please deploy everything to a new
   version", "Yes, include it" (the vault fix through glyph) and "make sure all code from the UI and the relays is up to

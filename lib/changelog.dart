@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.13.72', '2026-12-14', [
+    'Safer files on computers: keys and private files are written so only your account can read them, checked after every write, and anything a crash left half written is cleaned up when you sign out.',
+    'Steadier relays: payment records, kept messages and the relay\'s own key are saved more carefully, so a full disk or a sudden stop loses less.',
+  ]),
   ReleaseNotes('0.13.71', '2026-12-14', [
     'Links say uplinkmessenger.com: files, invites, add-me links, circle words, pairing and the docs. Links made before, under satellite.im, still open.',
     'Safer keys on Windows and Linux: your recovery words and keys are kept in the computer\'s own protected store (Windows\' Data Protection, Linux\'s keyring), as a Mac keeps them in its Keychain, in place of a plain file.',

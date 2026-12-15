@@ -72,6 +72,9 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  // 0.13.72: PR #2003, private files (lib/desktop/private_files.dart) and the relay's persistence.
+  (['safer files on computers'], Lucide.lock),
+  (['steadier relays'], Lucide.database),
   // 0.13.71: uplinkmessenger.com in links (lib/site.dart); the computer's own vault for secrets (lib/desktop/system_vault.dart).
   (['links say uplinkmessenger.com'], Lucide.link),
   (['safer keys on windows and linux'], Lucide.shieldCheck),
