@@ -212,6 +212,23 @@ and logs its path. If no private recovery target can be written durably, the rel
 Those unbooked/unsaved payments are paid on by putting the records right in `stardust_hold.json` while the relay is
 stopped, never by a hand-made transfer.
 
+## The files split, one way (PR #2003)
+
+From the release after 0.13.71 the relay keeps a hold's state in three files in its data folder:
+`stardust_hold.json` (DMs, payouts and the outbox of tips not yet booked), `stardust_hold_tips.jsonl` (tip receipts,
+appended) and `stardust_hold_prices.json` (DM prices). It reads a 0.13.71 `stardust_hold.json` with `tips` and
+`prices` in it, moves them to their own files, and once they are safely there writes `stardust_hold.json` without them.
+
+**This migration is one way.** A relay at 0.13.71 reads only `stardust_hold.json`, so after a rollback to it:
+
+- tip receipts and DM prices are gone from its view (still in the two files, untouched);
+- a used tip id is no longer refused as `id_used`, so a tip could be booked twice;
+- prices set while rolled back are lost when the newer relay comes back, since it reads `stardust_hold_prices.json`.
+
+So never roll a relay that takes tips or paid DMs back past this release. If one must be: stop it, keep a copy of
+the data folder, and merge `stardust_hold_tips.jsonl` (as a `tips` list) and `stardust_hold_prices.json` (as `prices`)
+back into `stardust_hold.json` by hand before starting 0.13.71.
+
 ## 6. To deploy (each needs Matt's go-ahead; testnet only)
 
 1. A new key for the hold wallet, made on uplink-main and kept beside the payer's (never the payer's, the signer's or
