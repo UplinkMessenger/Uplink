@@ -594,7 +594,9 @@ void main() {
         expect(FileStat.statSync(fb.path).mode & 0x1ff, 0x1c0);
         expect(FileStat.statSync(fallbackFile.path).mode & 0x1ff, 0x180);
       }
-      expect((hold.info()['hold'] as Map)['recoveryFailed'], isNull);
+      // Kept, but only where a stop under PrivateTmp wipes it: not durable, so said to be failing (PR #2003's review).
+      expect((hold.info()['hold'] as Map)['recoveryFailed'], isTrue);
+      expect(logs.join('\n'), contains('not durable'));
       expect(logs.join('\n'), isNot(contains(sentinelTipId)));
       expect(logs.join('\n'), contains(fallbackFile.path));
     });

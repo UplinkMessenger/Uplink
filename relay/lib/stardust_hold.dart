@@ -514,6 +514,13 @@ class StardustHold implements StardustKinds, HoldWatch {
     if (res.saved) {
       if (_pendingRecoveryLines.isEmpty) _recoveryFailed = false;
       _log('stardust hold: emergency recovery record written ($desc) to ${res.targets.join(', ')}; reconcile offline (docs/tips_and_pay_to_dm.md)');
+      // Only in the system's temporary folder: under the shipped unit (PrivateTmp=true) that is wiped when the relay
+      // stops, so it is not kept and the operator is told to copy it out first (PR #2003's review).
+      final tmp = _store.tempFallbackDir;
+      if (tmp != null && res.targets.every((t) => t.startsWith(tmp.path))) {
+        _log('stardust hold: CRITICAL: the record is only in the temporary folder ${tmp.path}, which is not durable (wiped at a stop under PrivateTmp); copy it out before restarting and set GHOST_STARDUST_HOLD_RECOVERY_DIR');
+        _recoveryFailed = true;
+      }
       return true;
     }
     _recoveryFailed = true;
