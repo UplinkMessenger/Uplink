@@ -310,7 +310,9 @@ void main() {
 
     // chmod returns 0 but leaves 0755 -> verification must fail.
     PrivateFiles.chmodAsyncOverride = (_, _) async => ProcessResult(0, 0, '', '');
-    await expectLater(DeskStore(openDir, keychain: false).closeFolder(), throwsA(isA<PrivateFileException>()));
+    await expectLater(PrivateFiles.closeDir(openDir), throwsA(isA<PrivateFileException>()));
+    // The app's own call is best effort (PR #2003's review): logged, never a launch that stops.
+    await expectLater(DeskStore(openDir, keychain: false).closeFolder(), completes);
 
     PrivateFiles.resetOverrides();
     await DeskStore(openDir, keychain: false).closeFolder();

@@ -561,16 +561,29 @@ class PrivateFileWriter {
     }
   }
 
+  /// The account the app runs as, asked of `whoami` once a run: it can't change while the app runs, and asking for
+  /// every secret written was one of the programs run on the UI thread per write (PR #2003's review). Only where the
+  /// real processes are run; a test's own runner is asked each time.
+  static _WindowsIdentity? _identityKept;
+
   _WindowsIdentity _resolveWindowsIdentitySync(String contextPath) {
+    final real = _runProcessSync == null;
+    if (real && _identityKept != null) return _identityKept!;
     final exe = _windowsSystemExe('whoami', hasOverride: _runProcessSync != null);
     final res = _runSync(exe, const ['/user', '/fo', 'csv', '/nh'], contextPath: contextPath, command: 'whoami /user');
-    return _decodeWindowsIdentity(res, contextPath);
+    final id = _decodeWindowsIdentity(res, contextPath);
+    if (real) _identityKept = id;
+    return id;
   }
 
   Future<_WindowsIdentity> _resolveWindowsIdentityAsync(String contextPath) async {
+    final real = _runProcess == null;
+    if (real && _identityKept != null) return _identityKept!;
     final exe = _windowsSystemExe('whoami', hasOverride: _runProcess != null);
     final res = await _runAsync(exe, const ['/user', '/fo', 'csv', '/nh'], contextPath: contextPath, command: 'whoami /user');
-    return _decodeWindowsIdentity(res, contextPath);
+    final id = _decodeWindowsIdentity(res, contextPath);
+    if (real) _identityKept = id;
+    return id;
   }
 
   static _WindowsIdentity _decodeWindowsIdentity(ProcessResult res, String contextPath) {
