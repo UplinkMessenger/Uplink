@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart' show debugPrint;
 import '../platform_info.dart';
 
 import 'link/link.dart';
@@ -84,8 +86,17 @@ class DeskStore implements LinkStore {
   }
 
   /// Closes the app's folder to every other account (`chmod 700` and verified on POSIX; Windows uses NTFS ACLs and
-  /// iOS uses its app sandbox) as the app opens, before anything is written in it.
-  Future<void> closeFolder() => PrivateFiles.closeDir(dir);
+  /// iOS uses its app sandbox) as the app opens, before anything is written in it. Best effort, as it always was: a
+  /// folder that is a link, owned by another account (after one `sudo` run), on a file system that keeps no modes
+  /// (exFAT, vfat, CIFS) or whose ACL can't be read back is logged and left as it is, so the app still opens and its
+  /// choices and pairing are still written (PR #2003's review, blocker).
+  Future<void> closeFolder() async {
+    try {
+      await PrivateFiles.closeDir(dir);
+    } catch (e) {
+      debugPrint('Couldn\'t close ${dir.path} to other accounts: $e');
+    }
+  }
 
   /// The choices are written at most once in [_prefsEvery]: several changed together (a screen's worth, a store's
   /// bookkeeping) are one write of the newest, where each was the whole file written and a program started
@@ -173,11 +184,8 @@ class DeskStore implements LinkStore {
       if (linkKept) 'linked': true,
       if (link != null && !linkKept) 'link': link,
     });
-    await PrivateFiles.write(
-      _pairing,
-      text,
-      tempPath: '${_pairing.path}.${_writes++}.tmp',
-    );
+    // The writer names its own temporary file (pid, count and random), so one left by a crash never blocks a save.
+    await PrivateFiles.write(_pairing, text);
   }
 
   @override

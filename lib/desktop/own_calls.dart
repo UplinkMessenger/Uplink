@@ -116,6 +116,15 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
     for (final f in [_keyFile, File('${_keyFile.path}.new'), File('${dir.path}/adopted.json')]) {
       if (f.existsSync()) f.deleteSync();
     }
+    // A write of the key cut short leaves it in the writer's own temporary file (PrivateFileWriter:
+    // `<file>.<pid>.<count>.<random>.tmp`), the secret in it as it is.
+    final base = _keyFile.uri.pathSegments.last;
+    final cut = RegExp('^${RegExp.escape(base)}\\.[0-9]+\\.[0-9]+\\.[0-9a-f]{16}\\.tmp\$');
+    if (dir.existsSync()) {
+      for (final f in dir.listSync().whereType<File>()) {
+        if (cut.hasMatch(f.uri.pathSegments.last)) f.deleteSync();
+      }
+    }
     _keys = null;
   }
 

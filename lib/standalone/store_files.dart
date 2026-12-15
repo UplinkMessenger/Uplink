@@ -127,8 +127,9 @@ class StandaloneFiles implements StandaloneStore {
     _names = {};
     // The folder's own files, by name: on an iPhone the folder is the app's Application Support, which keeps more
     // than this. A copy kept aside because it couldn't be read ([unreadableState]) is the person's too.
-    // A secret's `.new` is one whose write was cut short (PrivateFiles.writeSync).
-    final ours = RegExp(r'^(standalone\.json(\.new|\.unreadable-[0-9]+)?|identity\.key(\.new)?|secret-names\.json|secret-[a-z0-9_]+\.key(\.new)?)$');
+    // A secret's `.new`, or the writer's `.<pid>.<count>.<random>.tmp` (PrivateFileWriter), is one whose write was cut
+    // short, the secret in it as it is.
+    final ours = RegExp(r'^(standalone\.json(\.new|\.unreadable-[0-9]+)?|identity\.key(\.new)?|secret-names\.json|secret-[a-z0-9_]+\.key(\.new)?)(\.[0-9]+\.[0-9]+\.[0-9a-f]{16}\.tmp)?$');
     if (dir.existsSync()) {
       for (final f in dir.listSync().whereType<File>()) {
         if (ours.hasMatch(f.uri.pathSegments.last)) f.deleteSync();
