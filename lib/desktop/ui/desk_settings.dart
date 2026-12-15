@@ -368,10 +368,17 @@ List<Widget> _phonePage(BuildContext context, DeskSettings d) {
         hint: Text('This $computerWord stops showing the phone\'s texts, and the key is deleted from both.'),
         onPress: () => showChoices(context, title: 'Unpair ${phone.name}? Its conversations leave this $computerWord, and the key the two share is deleted.', choices: [
           Choice('Unpair', Lucide.unlink, () async {
+            // The key deleted first: where that fails (the Keychain or vault refused), nothing else is let go of, so
+            // the phone is never half unpaired, and the person is told (PR #2003's review).
+            try {
+              await link.unpair();
+            } catch (e) {
+              if (context.mounted) toast(context, 'Couldn\'t unpair: the key couldn\'t be deleted from this $computerWord. Try again.', tone: GlacierToastTone.danger);
+              return;
+            }
             d.calls.forget();
             // And where each of its conversations was left: another phone paired later numbers its threads afresh.
             ScrollMemory.forgetAll('sms:');
-            await link.unpair();
           }, danger: true),
         ]),
       ),
