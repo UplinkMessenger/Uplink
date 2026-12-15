@@ -737,13 +737,27 @@ class PrivateFileWriter {
     return out;
   }
 
+  /// Whether icacls' echo of a path is [path]: the same, or the same wherever [path] is ASCII. icacls writes in the
+  /// console's OEM code page and its output is read in the ANSI one, so a profile like `C:\\Users\\José` comes back
+  /// with other characters where the non-ASCII ones were, one for one in both single-byte pages (PR #2003's review).
+  static bool _samePathText(String echoed, String path) {
+    if (echoed == path) return true;
+    if (echoed.length != path.length) return false;
+    for (var i = 0; i < path.length; i++) {
+      final c = path.codeUnitAt(i), e = echoed.codeUnitAt(i);
+      if (c > 0x7f || e > 0x7f) continue;
+      if (c != e) return false;
+    }
+    return true;
+  }
+
   static String? _stripIcaclsPathPrefix(String line, String path) {
     final trimmedPath = _stripTrailingSeparators(path);
     for (final candidate in [path, if (trimmedPath != path) trimmedPath]) {
       if (line.length <= candidate.length) continue;
       final normLine = line.substring(0, candidate.length).replaceAll('/', '\\').toLowerCase();
       final normCand = candidate.replaceAll('/', '\\').toLowerCase();
-      if (normLine != normCand) continue;
+      if (!_samePathText(normLine, normCand)) continue;
       final next = line[candidate.length];
       if (next != ' ' && next != '\t') continue;
       return line.substring(candidate.length).trim();
