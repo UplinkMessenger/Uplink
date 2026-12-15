@@ -517,25 +517,25 @@ class PrivateFileWriter {
     return name;
   }
 
-  ProcessResult _runSync(String executable, List<String> arguments, {required String contextPath, required String label}) {
+  ProcessResult _runSync(String executable, List<String> arguments, {required String contextPath, required String command}) {
     try {
       return (_runProcessSync ?? Process.runSync)(executable, arguments);
     } catch (e) {
-      throw PrivateFileException('Failed to run $label: $e', contextPath);
+      throw PrivateFileException('Failed to run $command: $e', contextPath);
     }
   }
 
-  Future<ProcessResult> _runAsync(String executable, List<String> arguments, {required String contextPath, required String label}) async {
+  Future<ProcessResult> _runAsync(String executable, List<String> arguments, {required String contextPath, required String command}) async {
     try {
       return await (_runProcess ?? Process.run)(executable, arguments);
     } catch (e) {
-      throw PrivateFileException('Failed to run $label: $e', contextPath);
+      throw PrivateFileException('Failed to run $command: $e', contextPath);
     }
   }
 
   void _runChmodSync(String modeArg, String path) {
     final exe = _chmodExe(hasOverride: _runProcessSync != null);
-    final res = _runSync(exe, [modeArg, _chmodPathArg(path)], contextPath: path, label: 'chmod $modeArg');
+    final res = _runSync(exe, [modeArg, _chmodPathArg(path)], contextPath: path, command: 'chmod $modeArg');
     if (res.exitCode != 0) {
       final err = '${res.stderr}'.trim();
       throw PrivateFileException('chmod $modeArg failed with exit code ${res.exitCode}${err.isEmpty ? '' : ': $err'}', path);
@@ -544,7 +544,7 @@ class PrivateFileWriter {
 
   Future<void> _runChmodAsync(String modeArg, String path) async {
     final exe = _chmodExe(hasOverride: _runProcess != null);
-    final res = await _runAsync(exe, [modeArg, _chmodPathArg(path)], contextPath: path, label: 'chmod $modeArg');
+    final res = await _runAsync(exe, [modeArg, _chmodPathArg(path)], contextPath: path, command: 'chmod $modeArg');
     if (res.exitCode != 0) {
       final err = '${res.stderr}'.trim();
       throw PrivateFileException('chmod $modeArg failed with exit code ${res.exitCode}${err.isEmpty ? '' : ': $err'}', path);
@@ -563,13 +563,13 @@ class PrivateFileWriter {
 
   _WindowsIdentity _resolveWindowsIdentitySync(String contextPath) {
     final exe = _windowsSystemExe('whoami', hasOverride: _runProcessSync != null);
-    final res = _runSync(exe, const ['/user', '/fo', 'csv', '/nh'], contextPath: contextPath, label: 'whoami /user');
+    final res = _runSync(exe, const ['/user', '/fo', 'csv', '/nh'], contextPath: contextPath, command: 'whoami /user');
     return _decodeWindowsIdentity(res, contextPath);
   }
 
   Future<_WindowsIdentity> _resolveWindowsIdentityAsync(String contextPath) async {
     final exe = _windowsSystemExe('whoami', hasOverride: _runProcess != null);
-    final res = await _runAsync(exe, const ['/user', '/fo', 'csv', '/nh'], contextPath: contextPath, label: 'whoami /user');
+    final res = await _runAsync(exe, const ['/user', '/fo', 'csv', '/nh'], contextPath: contextPath, command: 'whoami /user');
     return _decodeWindowsIdentity(res, contextPath);
   }
 
@@ -603,7 +603,7 @@ class PrivateFileWriter {
     final exe = _windowsSystemExe('icacls', hasOverride: _runProcessSync != null);
     if (allowSkipIfValid) {
       try {
-        final pre = _runSync(exe, [path], contextPath: path, label: 'icacls');
+        final pre = _runSync(exe, [path], contextPath: path, command: 'icacls');
         if (pre.exitCode == 0 && _validateWindowsAces(_parseWindowsAclOutput('${pre.stdout}', path), identity, isDirectory: isDirectory) == null) {
           return;
         }
@@ -611,13 +611,13 @@ class PrivateFileWriter {
     }
 
     final grant = isDirectory ? '*${identity.sid}:(OI)(CI)(F)' : '*${identity.sid}:(F)';
-    final setRes = _runSync(exe, [path, '/inheritance:r', '/grant:r', grant], contextPath: path, label: 'icacls /grant:r');
+    final setRes = _runSync(exe, [path, '/inheritance:r', '/grant:r', grant], contextPath: path, command: 'icacls /grant:r');
     if (setRes.exitCode != 0) {
       final err = '${setRes.stderr}'.trim();
       throw PrivateFileException('icacls ACL enforcement failed with exit code ${setRes.exitCode}${err.isEmpty ? '' : ': $err'}', path);
     }
 
-    var queryRes = _runSync(exe, [path], contextPath: path, label: 'icacls');
+    var queryRes = _runSync(exe, [path], contextPath: path, command: 'icacls');
     if (queryRes.exitCode != 0) {
       final err = '${queryRes.stderr}'.trim();
       throw PrivateFileException('icacls ACL query failed with exit code ${queryRes.exitCode}${err.isEmpty ? '' : ': $err'}', path);
@@ -630,12 +630,12 @@ class PrivateFileWriter {
         path,
         for (final p in extraPrincipals) ...['/remove', p.startsWith('S-') ? '*$p' : p],
       ];
-      final removeRes = _runSync(exe, removeArgs, contextPath: path, label: 'icacls /remove');
+      final removeRes = _runSync(exe, removeArgs, contextPath: path, command: 'icacls /remove');
       if (removeRes.exitCode != 0) {
         final err = '${removeRes.stderr}'.trim();
         throw PrivateFileException('icacls /remove failed with exit code ${removeRes.exitCode}${err.isEmpty ? '' : ': $err'}', path);
       }
-      queryRes = _runSync(exe, [path], contextPath: path, label: 'icacls');
+      queryRes = _runSync(exe, [path], contextPath: path, command: 'icacls');
       if (queryRes.exitCode != 0) {
         final err = '${queryRes.stderr}'.trim();
         throw PrivateFileException('icacls ACL verification query failed with exit code ${queryRes.exitCode}${err.isEmpty ? '' : ': $err'}', path);
@@ -653,7 +653,7 @@ class PrivateFileWriter {
     final exe = _windowsSystemExe('icacls', hasOverride: _runProcess != null);
     if (allowSkipIfValid) {
       try {
-        final pre = await _runAsync(exe, [path], contextPath: path, label: 'icacls');
+        final pre = await _runAsync(exe, [path], contextPath: path, command: 'icacls');
         if (pre.exitCode == 0 && _validateWindowsAces(_parseWindowsAclOutput('${pre.stdout}', path), identity, isDirectory: isDirectory) == null) {
           return;
         }
@@ -661,13 +661,13 @@ class PrivateFileWriter {
     }
 
     final grant = isDirectory ? '*${identity.sid}:(OI)(CI)(F)' : '*${identity.sid}:(F)';
-    final setRes = await _runAsync(exe, [path, '/inheritance:r', '/grant:r', grant], contextPath: path, label: 'icacls /grant:r');
+    final setRes = await _runAsync(exe, [path, '/inheritance:r', '/grant:r', grant], contextPath: path, command: 'icacls /grant:r');
     if (setRes.exitCode != 0) {
       final err = '${setRes.stderr}'.trim();
       throw PrivateFileException('icacls ACL enforcement failed with exit code ${setRes.exitCode}${err.isEmpty ? '' : ': $err'}', path);
     }
 
-    var queryRes = await _runAsync(exe, [path], contextPath: path, label: 'icacls');
+    var queryRes = await _runAsync(exe, [path], contextPath: path, command: 'icacls');
     if (queryRes.exitCode != 0) {
       final err = '${queryRes.stderr}'.trim();
       throw PrivateFileException('icacls ACL query failed with exit code ${queryRes.exitCode}${err.isEmpty ? '' : ': $err'}', path);
@@ -680,12 +680,12 @@ class PrivateFileWriter {
         path,
         for (final p in extraPrincipals) ...['/remove', p.startsWith('S-') ? '*$p' : p],
       ];
-      final removeRes = await _runAsync(exe, removeArgs, contextPath: path, label: 'icacls /remove');
+      final removeRes = await _runAsync(exe, removeArgs, contextPath: path, command: 'icacls /remove');
       if (removeRes.exitCode != 0) {
         final err = '${removeRes.stderr}'.trim();
         throw PrivateFileException('icacls /remove failed with exit code ${removeRes.exitCode}${err.isEmpty ? '' : ': $err'}', path);
       }
-      queryRes = await _runAsync(exe, [path], contextPath: path, label: 'icacls');
+      queryRes = await _runAsync(exe, [path], contextPath: path, command: 'icacls');
       if (queryRes.exitCode != 0) {
         final err = '${queryRes.stderr}'.trim();
         throw PrivateFileException('icacls ACL verification query failed with exit code ${queryRes.exitCode}${err.isEmpty ? '' : ': $err'}', path);
@@ -701,7 +701,7 @@ class PrivateFileWriter {
 
   void _verifyWindowsAclSync(String path, _WindowsIdentity identity, {required bool isDirectory}) {
     final exe = _windowsSystemExe('icacls', hasOverride: _runProcessSync != null);
-    final res = _runSync(exe, [path], contextPath: path, label: 'icacls');
+    final res = _runSync(exe, [path], contextPath: path, command: 'icacls');
     if (res.exitCode != 0) {
       final err = '${res.stderr}'.trim();
       throw PrivateFileException('icacls ACL verification failed with exit code ${res.exitCode}${err.isEmpty ? '' : ': $err'}', path);
@@ -714,7 +714,7 @@ class PrivateFileWriter {
 
   Future<void> _verifyWindowsAclAsync(String path, _WindowsIdentity identity, {required bool isDirectory}) async {
     final exe = _windowsSystemExe('icacls', hasOverride: _runProcess != null);
-    final res = await _runAsync(exe, [path], contextPath: path, label: 'icacls');
+    final res = await _runAsync(exe, [path], contextPath: path, command: 'icacls');
     if (res.exitCode != 0) {
       final err = '${res.stderr}'.trim();
       throw PrivateFileException('icacls ACL verification failed with exit code ${res.exitCode}${err.isEmpty ? '' : ': $err'}', path);
