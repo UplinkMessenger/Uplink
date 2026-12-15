@@ -52,12 +52,25 @@ class RecoveryWriteResult {
 
 class StardustHoldStore {
   StardustHoldStore({
-    this.dataDir,
+    Directory? dataDir,
     this.recoveryDir,
     PrivateFile? privateFile,
     void Function(String op, File target)? beforeWrite,
-  }) : _privateFile = privateFile ?? PrivateFile.system,
+  }) : dataDir = _resolved(dataDir),
+       _privateFile = privateFile ?? PrivateFile.system,
        _beforeWrite = beforeWrite;
+
+  /// The data folder the operator named, followed once where it is a link (a deployment that keeps it on another
+  /// volume): tips and paid DMs worked there in 0.13.71, and the files in it are still refused where they are links
+  /// (PR #2003's review). A folder that isn't there yet is kept as it was named.
+  static Directory? _resolved(Directory? d) {
+    if (d == null || !FileSystemEntity.isLinkSync(d.path)) return d;
+    try {
+      return Directory(d.resolveSymbolicLinksSync());
+    } catch (_) {
+      return d;
+    }
+  }
 
   final Directory? dataDir;
   final Directory? recoveryDir;

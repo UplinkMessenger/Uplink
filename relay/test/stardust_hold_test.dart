@@ -1164,11 +1164,14 @@ void main() {
       expect(() => symStore.load(), throwsA(isA<FileSystemException>()));
       expect(outside.readAsStringSync(), 'untouched');
 
-      // Also verify symlink dataDir itself is refused on both load and write.
-      final symDataLink = Link('${symDir.path}/data-link')..createSync(newRecoveryDir.path);
+      // A data folder that is itself a link (kept on another volume) is followed once, as 0.13.71 did: tips and paid
+      // DMs still work there (PR #2003's review), and the files in it are still refused where they are links (above).
+      final realData = Directory('${symDir.path}/real-data')..createSync();
+      final symDataLink = Link('${symDir.path}/data-link')..createSync(realData.path);
       final symDataStore = StardustHoldStore(dataDir: Directory(symDataLink.path));
-      expect(() => symDataStore.saveState(dms: const {}, payouts: const {}), throwsA(isA<FileSystemException>()));
-      expect(() => symDataStore.load(), throwsA(isA<FileSystemException>()));
+      symDataStore.saveState(dms: const {}, payouts: const {});
+      expect(File('${realData.path}/stardust_hold.json').existsSync(), isTrue);
+      expect(() => symDataStore.load(), returnsNormally);
 
       final symRecoveryLink = Link('${symDir.path}/rec-link')..createSync(newRecoveryDir.path);
       final symRecStore = StardustHoldStore(recoveryDir: Directory(symRecoveryLink.path));
