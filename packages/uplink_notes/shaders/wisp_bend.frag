@@ -70,6 +70,8 @@ vec2 wispField(vec2 point) {
 
 // The normal distribution's running total: what a step looks like after `feGaussianBlur`.
 float wispRamp(float x) {
+  if (x >= 10.0) return 1.0;
+  if (x <= -10.0) return 0.0;
   float t = 1.0 / (1.0 + 0.3275911 * abs(x) * 0.70710678);
   float y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-0.5 * x * x);
   return 0.5 * (1.0 + sign(x) * y);

@@ -21,8 +21,22 @@ String get _dart {
   return root == null ? 'dart' : '$root${Platform.pathSeparator}bin${Platform.pathSeparator}dart';
 }
 
-/// This process's open file descriptors, as lsof lists them (those with a number).
-int _fds() => (Process.runSync('lsof', ['-n', '-P', '-p', '$pid']).stdout as String).split('\n').where((l) => RegExp(r'\s\d+[urw]\s').hasMatch(l)).length;
+/// This process's open file descriptors: `/proc/self/fd` on Linux, or `lsof` on platforms without `/proc` (e.g. macOS).
+int _fds() {
+  if (Platform.isLinux) {
+    final procFd = Directory('/proc/self/fd');
+    if (procFd.existsSync()) {
+      final count = procFd.listSync(followLinks: false).where((e) => RegExp(r'/\d+$').hasMatch(e.path)).length;
+      if (count == 0) throw StateError('no open file descriptors reported in /proc/self/fd');
+      return count;
+    }
+  }
+  final result = Process.runSync('lsof', ['-n', '-P', '-p', '$pid']);
+  if (result.exitCode != 0) throw StateError('lsof failed (${result.exitCode}): ${result.stderr}');
+  final count = (result.stdout as String).split('\n').where((l) => RegExp(r'\s\d+[urw]\s').hasMatch(l)).length;
+  if (count == 0) throw StateError('lsof reported no open file descriptors for pid $pid');
+  return count;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

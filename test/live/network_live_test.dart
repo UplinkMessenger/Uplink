@@ -717,7 +717,7 @@ void main() {
       }
     }
     final team = RegExp(r'DEVELOPMENT_TEAM = (\w+);').firstMatch(File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync())?.group(1);
-    for (final host in {siteHost, 'uplinkmessenger.com', 'gogho.st', backendHost}) {
+    for (final host in {siteHost, 'satellite.im', 'gogho.st', backendHost}) {
       final u = Uri.https(host, '/.well-known/apple-app-site-association');
       final got = await _get(u, follow: false);
       print('$u: ${got.status}${applinks.contains(host) ? ' (asked for by the entitlements)' : ''}');

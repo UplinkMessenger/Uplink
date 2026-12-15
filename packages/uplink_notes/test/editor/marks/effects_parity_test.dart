@@ -119,7 +119,7 @@ void main() {
   // Four moments of the motion, and the picture the page drew with reduced motion asked for: the filters at rest
   // (the heat's noise at its low frequency and first seed, the rime at its whole reach).
   for (final (name, still) in const <(String, bool)>[('marks-dark-at-0', false), ('marks-at-0', false), ('marks-at-0_7', false), ('marks-at-1_9', false), ('marks-formatted', true)]) {
-    testWidgets('$name: the heat, its haze and the frost beside the page\'s own', (tester) async {
+    testWidgets('$name: the heat, its haze and the frost beside the page\'s own', tags: const <String>['pixel'], (tester) async {
       final fixture = Measured.read('marks', name);
       MarkClock.hold = ((fixture.json['at'] ?? 0) as num).toDouble();
       addTearDown(() => MarkClock.hold = null);
@@ -173,8 +173,8 @@ void main() {
         print('$name $label: ${score.toStringAsFixed(2)}   (drawn wrong, its noise from the canvas: ${off.toStringAsFixed(2)})');
         final limit = _limits[still && label == 'frost' ? 'frost at rest' : label];
         if (limit != null) {
-          expect(score, lessThan(limit), reason: '$name $label has moved away from the page\'s picture');
-          expect(off, greaterThan(score * 1.15), reason: '$name $label drawn wrong should be further from the page than drawn right');
+          expect(score, lessThan(limit), reason: '$name $label has moved away from the page\'s picture (${lastTestEnvironment?.summary() ?? ''})');
+          expect(off, greaterThan(score * 1.15), reason: '$name $label drawn wrong should be further from the page than drawn right (${lastTestEnvironment?.summary() ?? ''})');
         }
       }
     });

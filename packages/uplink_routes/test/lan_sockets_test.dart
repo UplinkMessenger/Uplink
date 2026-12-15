@@ -284,24 +284,44 @@ void main() {
     });
 
     test('one the other end resets, after something was said on it, leaves no unhandled error', () async {
-      // A door that refuses at once, as the route's does when it is over its limits: it destroys the connection without
-      // reading what the other end has sent.
-      final server = await ServerSocket.bind(loop, 0);
+      // A door that refuses after the connection is up, as the route's does when it is over its limits: once the knock
+      // arrives it resets the connection without reading what the other end has sent.
+      final server = await RawServerSocket.bind(loop, 0);
+      RawSocket? peer;
+      var reset = false;
       server.listen((s) {
-        s.setRawOption(_reset());
-        s.destroy();
+        peer = s;
+        s.listen((event) {
+          if (event == RawSocketEvent.read && !reset) {
+            reset = true;
+            s.setRawOption(_reset());
+            unawaited(s.close());
+          }
+        }, onError: (Object _) {});
       });
       final errors = <Object>[];
+      final ready = Completer<void>();
       LanWire? wire;
       var done = false;
-      await runZonedGuarded(() async {
-        wire = await LanSockets(bind: loop).dial('127.0.0.1', server.port);
-        // The knock, as the route says it the moment the connection is made.
-        wire!.send(Uint8List(45));
-        wire!.frames.listen((_) {}, onDone: () => done = true);
-      }, (e, _) => errors.add(e));
-      await _until(() => done);
+      runZonedGuarded(() async {
+        try {
+          wire = await LanSockets(bind: loop).dial('127.0.0.1', server.port);
+          wire!.frames.listen((_) {}, onDone: () => done = true);
+          // The knock, as the route says it the moment the connection is made.
+          wire!.send(Uint8List(45));
+        } catch (e) {
+          errors.add(e);
+        } finally {
+          if (!ready.isCompleted) ready.complete();
+        }
+      }, (e, _) {
+        errors.add(e);
+        if (!ready.isCompleted) ready.complete();
+      });
+      await ready.future;
+      if (wire != null) await _until(() => done);
       await Future<void>.delayed(const Duration(milliseconds: 200));
+      if (!reset) await peer?.close();
       await server.close();
       expect(done, isTrue, reason: 'the wire saw the connection close');
       expect(errors, isEmpty, reason: 'the wire closed itself as it should, and the same error came out of the socket\'s `done` with nobody listening');

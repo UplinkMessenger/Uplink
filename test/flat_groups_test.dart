@@ -17,7 +17,6 @@ import 'package:ghost_messaging/ui/chat_rail.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar, messageWhen;
 import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
-import 'package:ghost_messaging/ui/message_line.dart';
 import 'package:ghost_messaging/ui/reaction_stickers.dart';
 import 'package:ghost_messaging/ui/skeleton.dart';
 import 'package:ghost_messaging/ui/thread.dart' show LinkedText;

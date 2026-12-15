@@ -20,7 +20,7 @@ void main() {
   setUpAll(loadAppFonts);
 
   for (final name in const <String>['marks-at-0', 'marks-at-0_7', 'marks-at-1_9', 'marks-dark-at-0']) {
-    testWidgets('$name: the letters where the page\'s keyframes have them, and a picture', (tester) async {
+    testWidgets('$name: the letters where the page\'s keyframes have them', (tester) async {
       final fixture = Measured.read('marks', name);
       final at = (fixture.json['at'] as num).toDouble();
       MarkClock.hold = at;
@@ -54,6 +54,15 @@ void main() {
       expect(waves, 8);
       expect(haunts, 11);
       expect(shimmers, 6);
+      await teardownApp(tester);
+    });
+
+    testWidgets('$name: effects golden screenshot', tags: const <String>['golden'], (tester) async {
+      final fixture = Measured.read('marks', name);
+      final at = (fixture.json['at'] as num).toDouble();
+      MarkClock.hold = at;
+      addTearDown(() => MarkClock.hold = null);
+      await pumpMeasured(tester, fixture, formats: marks, more: <Extension>[markExtensions(marks)], shaders: true);
       await shot(tester, name.replaceFirst('marks-', 'effects-'));
     });
   }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -515,6 +516,49 @@ void main() {
     final r = Recovery(phone.account, world: _World());
     expect(r.whyNot, 'Sign in to your account first.');
     await expectLater(r.begin(phone.account.draft(), 'a new long password'), throwsA(isA<AccountError>()));
+    r.dispose();
+  });
+
+  test('another identity after switch: _finish is awaited inside run() so errors are caught and _running stays held', () async {
+    final phone = await maya();
+    final r = Recovery(phone.account, world: _World());
+    await r.begin(phone.account.draft(), 'a new long password');
+    // Simulate another identity imported on this install after the switch.
+    final other = NetKeys.generate();
+    await phone.identityImport(other.scalar, other.public);
+
+    // 1. While _finish() is persisting, a concurrent run() must not re-enter.
+    final hold = Completer<void>();
+    final enteredKeep = Completer<void>();
+    var identityExports = 0;
+    phone.watch = (_, after, what) async {
+      if (!after && what == 'identity') identityExports++;
+      if (!after && what == 'keep ${Recovery.secretName}') {
+        if (!enteredKeep.isCompleted) enteredKeep.complete();
+        await hold.future;
+      }
+    };
+    final first = r.run();
+    await enteredKeep.future;
+    await r.run();
+    expect(identityExports, 1, reason: '_running stays true until _finish completes');
+    hold.complete();
+    await first;
+    expect(r.progress?.done, isTrue);
+    expect(r.progress?.problem, 'other');
+    r.dispose();
+  });
+
+  test('another identity after switch: errors thrown while _finish persists are caught by run()', () async {
+    final phone = await maya();
+    final r = Recovery(phone.account, world: _World());
+    await r.begin(phone.account.draft(), 'a new long password');
+    final other = NetKeys.generate();
+    await phone.identityImport(other.scalar, other.public);
+    phone.watch = (_, after, what) async {
+      if (!after && what == 'keep ${Recovery.secretName}') throw StateError('storage unavailable');
+    };
+    await expectLater(r.run(), completes);
     r.dispose();
   });
 

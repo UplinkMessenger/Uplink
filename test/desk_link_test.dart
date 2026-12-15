@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/file_kinds.dart' show readsHeic;
 import 'package:ghost_messaging/desktop/link/crypto.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
+import 'package:ghost_messaging/desktop/link/relay_socket.dart';
 import 'package:ghost_messaging/desktop/link/session.dart';
 import 'package:ghost_messaging/desktop/notices.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
@@ -61,6 +63,7 @@ void main() {
   });
 
   tearDown(() async {
+    RelaySocket.dial = null;
     for (final l in links) {
       l.dispose();
     }
@@ -949,6 +952,194 @@ void main() {
     expect(link.attempt, isNull);
   });
 
+  test('unpairing while the paired relay join is still in flight still deletes the relay channel', () async {
+    final store = MemoryStore();
+    final link = mac(store);
+    final pairedDialStarted = Completer<void>();
+    final releasePairedDial = Completer<void>();
+    var dialedPaired = 0;
+
+    await link.start();
+    final attempt = link.beginPairing(mode: 'both', relay: relayUrl);
+    phone.scan(attempt.offer.text);
+    await phone.joinPairingRelay();
+    await until(() => attempt.phase == 'code', what: 'the two never met');
+    link.confirmPairing();
+
+    final pairingChannel = DeskCrypto.pairingChannel(attempt.offer.secret);
+    RelaySocket.dial = (url) async {
+      if (!url.endsWith('/$pairingChannel')) {
+        dialedPaired++;
+        if (!pairedDialStarted.isCompleted) pairedDialStarted.complete();
+        await releasePairedDial.future;
+      }
+      return WebSocket.connect(url, compression: CompressionOptions.compressionOff);
+    };
+
+    phone.confirm();
+    await until(() => attempt.phase == 'done' && link.phone != null, what: 'never paired');
+    link.pairingShown();
+    await phone.leaveRelay();
+    await phone.joinPairedRelay(link.phone!.id, relayUrl);
+    await until(() => link.online, what: 'never connected after pairing');
+    await pairedDialStarted.future;
+    await until(() => relay.channelCount == 1);
+
+    // Mac's paired RelaySocket is still mid-dial (!joined): unpair must wait for it and send delete.
+    final unpairing = link.unpair();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(link.phone, isNull);
+    expect(store.kept, isNull);
+    await until(() => phone.keys.isEmpty, what: 'the phone was never told');
+    releasePairedDial.complete();
+    await unpairing;
+
+    expect(dialedPaired, 1);
+    expect(relay.channelCount, 0, reason: 'the relay still holds the channel');
+  });
+
+  test('unpairing over the relay tells the phone before deleting the relay channel', () async {
+    final store = MemoryStore();
+    final link = mac(store, local: false);
+    await pair(link, 'relay');
+    expect(link.via, 'relay');
+    await until(() => relay.channelCount == 1);
+
+    await link.unpair();
+    expect(link.phone, isNull);
+    expect(store.kept, isNull);
+    await until(() => phone.keys.isEmpty, what: 'the phone never received unpaired before channel delete');
+    expect(relay.channelCount, 0, reason: 'the relay still holds the channel');
+  });
+
+  test('unpair keeps the pairing intact if store.clear fails, and succeeds once clear works', () async {
+    final store = _ControllableStore();
+    final link = mac(store);
+    await pair(link, 'both');
+    await until(() => relay.channelCount == 1);
+    final pairedId = link.phone!.id;
+
+    store.failClear = true;
+    await expectLater(link.unpair(), throwsA(isA<StateError>()));
+    expect(link.lastStoreError, isA<StateError>());
+    expect(link.phone?.id, pairedId, reason: 'must not leave the user in a false unpaired state');
+    expect(store.kept?.id, pairedId);
+    expect(phone.keys.containsKey(pairedId), isTrue, reason: 'phone must not be told unpaired when clear fails');
+    expect(relay.channelCount, 1, reason: 'relay channel must not be deleted when clear fails');
+    expect(link.online, isTrue);
+    expect((await link.request('conversations') as List).length, 2);
+
+    store.failClear = false;
+    await link.unpair();
+    expect(link.phone, isNull);
+    expect(link.lastStoreError, isNull);
+    expect(store.kept, isNull);
+    await until(() => phone.keys.isEmpty, what: 'the phone was never told on retry');
+    expect(relay.channelCount, 0, reason: 'the relay still holds the channel on retry');
+  });
+
+  test('a late relay dial after forget never reopens the channel, and a stale forget clear never deletes a new pairing', () async {
+    final store = _ControllableStore();
+    final link = mac(store);
+
+    // Part 1: pause the paired relay dial, have the phone unpair, then release the stale dial.
+    final pairedDialStarted = Completer<void>();
+    final releasePairedDial = Completer<void>();
+    await link.start();
+    final firstAttempt = link.beginPairing(mode: 'both', relay: relayUrl);
+    phone.scan(firstAttempt.offer.text);
+    await phone.joinPairingRelay();
+    await until(() => firstAttempt.phase == 'code');
+    link.confirmPairing();
+
+    final firstPairingChannel = DeskCrypto.pairingChannel(firstAttempt.offer.secret);
+    RelaySocket.dial = (url) async {
+      if (!url.endsWith('/$firstPairingChannel')) {
+        if (!pairedDialStarted.isCompleted) pairedDialStarted.complete();
+        await releasePairedDial.future;
+      }
+      return WebSocket.connect(url, compression: CompressionOptions.compressionOff);
+    };
+
+    phone.confirm();
+    await until(() => firstAttempt.phase == 'done' && link.phone != null);
+    link.pairingShown();
+    await phone.leaveRelay();
+    await pairedDialStarted.future;
+    final firstId = link.phone!.id;
+
+    // Phone unpairs before Mac's paired dial completes; relay has no channel.
+    phone.unpair(firstId);
+    await until(() => link.phone == null, what: 'Mac never forgot');
+    await until(() => relay.channelCount == 0);
+    // Releasing the stale dial after _forget() closed it must NOT send auth or reopen the channel.
+    releasePairedDial.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(relay.channelCount, 0, reason: 'late dial reopened the relay channel');
+    RelaySocket.dial = null;
+
+    // Part 2: phone unpairs while a slow save holds the store queue; a new pairing completes before the stale clear runs.
+    final second = mac(store);
+    await pair(second, 'local');
+    final oldId = second.phone!.id;
+
+    final saveStarted = Completer<void>();
+    final releaseSave = Completer<void>();
+    store.onSave = () async {
+      if (!saveStarted.isCompleted) {
+        saveStarted.complete();
+        await releaseSave.future;
+      }
+    };
+    final modeChange = second.setMode('local');
+    await saveStarted.future;
+
+    // Phone sends unpaired -> queues _forget()'s _clearStore behind the slow save.
+    phone.unpair(oldId);
+    await until(() => !second.online, what: 'Mac never closed forgotten session');
+
+    // Pair anew while the old save + stale clear are still pending on the store queue.
+    final nextAttempt = second.beginPairing(mode: 'local', relay: relayUrl);
+    phone.scan(nextAttempt.offer.text);
+    await until(() => nextAttempt.phase == 'code', what: 're-pairing never met');
+    second.confirmPairing();
+    phone.confirm();
+    await until(() => nextAttempt.phase == 'done' && second.phone != null && second.phone!.id != oldId, what: 'new pairing never finished');
+    final newId = second.phone!.id;
+    second.pairingShown();
+
+    // Release the old slow save: the stale clear must NOT delete the new pairing.
+    releaseSave.complete();
+    await modeChange;
+    await until(() => store.kept?.id == newId, what: 'new pairing was lost or deleted by stale clear');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(second.phone?.id, newId);
+    expect(store.kept?.id, newId);
+  });
+
+  test('phone-side unpair with failing store.clear stays refused and does not reopen relay channels', () async {
+    final store = _ControllableStore();
+    final link = mac(store);
+    await pair(link, 'both');
+    await until(() => relay.channelCount == 1);
+    final id = link.phone!.id;
+
+    // Count any relay dials after phone unpairs.
+    var dialsAfter = 0;
+    RelaySocket.dial = (url) {
+      dialsAfter++;
+      return WebSocket.connect(url, compression: CompressionOptions.compressionOff);
+    };
+
+    store.failClear = true;
+    phone.unpair(id);
+    await until(() => link.refused && link.lastStoreError is StateError, what: 'clear failure on forget was not surfaced');
+    expect(link.phone?.id, id, reason: 'must not falsely report unpaired while store still holds the pairing');
+    expect(link.online, isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 220));
+    expect(dialsAfter, 0, reason: 'must not reopen relay channels after refused forget');
+  });
+
   test('the phone saying the digits differ ends the pairing on the Mac', () async {
     final link = mac(MemoryStore());
     await link.start();
@@ -966,3 +1157,24 @@ void main() {
 }
 
 bool _same(List<int> a, List<int> b) => a.length == b.length && Iterable<int>.generate(a.length).every((i) => a[i] == b[i]);
+
+class _ControllableStore implements LinkStore {
+  PairedPhone? kept;
+  bool failClear = false;
+  Future<void> Function()? onSave;
+
+  @override
+  Future<PairedPhone?> load() async => kept;
+
+  @override
+  Future<void> save(PairedPhone phone) async {
+    if (onSave != null) await onSave!();
+    kept = phone;
+  }
+
+  @override
+  Future<void> clear() async {
+    if (failClear) throw StateError('clear failed');
+    kept = null;
+  }
+}

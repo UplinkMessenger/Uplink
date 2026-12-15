@@ -81,6 +81,31 @@ double snapToDevicePixel(double value) {
 /// an effect draws by itself.
 double inkBaseline(double ascent) => (ascent + 0.5).floorToDouble();
 
+/// Returns [text] with any unpaired UTF-16 surrogate replaced by U+FFFD so `dart:ui`
+/// `ParagraphBuilder.addText` never throws [ArgumentError].
+///
+/// The returned string has the exact same UTF-16 code-unit length as [text], keeping
+/// document/display/paint offsets aligned 1-to-1. Returns [text] unchanged with zero
+/// allocation when it already contains only well-formed UTF-16.
+String wellFormedUtf16(String text) {
+  final n = text.length;
+  List<int>? units;
+  for (var i = 0; i < n; i++) {
+    final unit = text.codeUnitAt(i);
+    if (unit < 0xD800 || unit > 0xDFFF) continue;
+    if (unit <= 0xDBFF && i + 1 < n) {
+      final next = text.codeUnitAt(i + 1);
+      if (next >= 0xDC00 && next <= 0xDFFF) {
+        i += 1;
+        continue;
+      }
+    }
+    units ??= text.codeUnits.toList(growable: false);
+    units[i] = 0xFFFD;
+  }
+  return units == null ? text : String.fromCharCodes(units);
+}
+
 /// An element a rule may match: a line, or the span of one mark decoration. Its classes and its attributes, as
 /// the decoration gave them.
 class LookElement {
@@ -769,7 +794,7 @@ class Look {
   /// The width of `text` set as a run of `look`: one line, as the page's ruler span measures it.
   double measure(List<(String text, RunLook look)> runs) {
     final painter = TextPainter(
-      text: TextSpan(children: <InlineSpan>[for (final (text, look) in runs) TextSpan(text: text.replaceAll(' ', ' '), style: look.style)]),
+      text: TextSpan(children: <InlineSpan>[for (final (text, look) in runs) TextSpan(text: wellFormedUtf16(text.replaceAll(' ', ' ')), style: look.style)]),
       textDirection: TextDirection.ltr,
     )..layout();
     final width = painter.width;

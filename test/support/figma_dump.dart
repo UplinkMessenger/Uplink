@@ -84,7 +84,7 @@ class FigmaDumpComparator extends GoldenFileComparator {
 
   /// Draws the screen at [size] on [platform], runs [then], and puts it back as the test had it.
   Future<void> _redrawn(TestWidgetsFlutterBinding binding, Size size, String platform, Future<void> Function() then) async {
-    final view = binding.platformDispatcher.views.first as TestFlutterView;
+    final view = binding.platformDispatcher.views.first;
     final ratio = view.devicePixelRatio;
     final physical = view.physicalSize;
     final padding = view.padding;
@@ -280,12 +280,6 @@ String _typeName(Widget w) {
   final n = w.runtimeType.toString();
   final lt = n.indexOf('<');
   return lt < 0 ? n : n.substring(0, lt);
-}
-
-/// The widget of the app's that made [ro], outermost first, up to the render object above it.
-(String?, AppIcon?) _maker(RenderObject ro) {
-  final (names, icon) = _makers(ro);
-  return (names.isEmpty ? null : names.first, icon);
 }
 
 /// Every widget of the app's that made [ro], outermost first, and the icon among them if it is one.
@@ -585,7 +579,7 @@ class _Recorder implements Canvas {
         p['grad'] = g;
       }
       final shape = d.shape;
-      BorderSide? side;
+      final BorderSide side;
       if (shape is RoundedRectangleBorder) {
         final r = shape.borderRadius.resolve(TextDirection.ltr);
         p['r'] = [for (final c in [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft]) _r(c.x * s)];
@@ -609,7 +603,7 @@ class _Recorder implements Canvas {
       } else {
         return null;
       }
-      if (side != null) _border(p, [side, side, side, side], s);
+      _border(p, [side, side, side, side], s);
       if (d.shadows != null && d.shadows!.isNotEmpty) p['fx'] = [for (final sh in d.shadows!) _shadow(sh, s)];
       if (p.isEmpty) return _N('none', box);
       return _N('r', box, p);

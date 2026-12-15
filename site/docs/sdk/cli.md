@@ -66,6 +66,8 @@ Moderating commands answer with a line of JSON such as `{"ok":true,"did":"ban","
 {"type":"hello","id":"3f9a…","name":"Ada","username":"ada"}
 {"type":"left","id":"3f9a…"}
 {"type":"roster","version":5}
+{"type":"reaction","id":"9c1f…","from":"3f9a…","emoji":"🔥","on":true}
+{"type":"members","version":3,"epoch":2,"count":120}
 {"type":"removed","banned":false}
 {"type":"closed"}
 ```

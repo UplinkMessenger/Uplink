@@ -28,6 +28,8 @@ dependencies:
 
 # As the app's own pubspec: uplink_icons names Glacier by its repository, and the app's submodule is the one used.
 dependency_overrides:
+  uplink_crypto:
+    path: ../../packages/uplink_crypto
   glacier:
     path: ../../packages/glacier
 

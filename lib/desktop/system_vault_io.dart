@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:meta/meta.dart';
 
 import '../aside.dart';
 import '../platform_info.dart';
@@ -17,9 +18,35 @@ class SystemVault {
 
   static Future<bool>? _usable;
 
+  @visibleForTesting
+  static Future<bool> Function()? usableForTest;
+
+  @visibleForTesting
+  static Future<String?> Function(String account)? readForTest;
+
+  @visibleForTesting
+  static Future<bool> Function(String account, String value)? writeForTest;
+
+  @visibleForTesting
+  static Future<bool> Function(String account)? deleteForTest;
+
+  @visibleForTesting
+  static void resetForTest() {
+    _usable = null;
+    usableForTest = null;
+    readForTest = null;
+    writeForTest = null;
+    deleteForTest = null;
+  }
+
   /// Whether this computer has one that works: always on Windows; on Linux where libsecret is installed and a Secret
   /// Service answers. Asked once a run.
-  static Future<bool> usable() => _usable ??= _check();
+  static Future<bool> usable() {
+    final override = usableForTest;
+    if (override != null) return override();
+    if (readForTest != null || writeForTest != null || deleteForTest != null) return Future.value(true);
+    return _usable ??= _check();
+  }
 
   static Future<bool> _check() async {
     if (PlatformInfo.isWindows) return _Windows.works();
@@ -30,6 +57,8 @@ class SystemVault {
   /// The secret kept for [account]; null where there is none, or it can't be read.
   static Future<String?> read(String account) async {
     if (!await usable()) return null;
+    final override = readForTest;
+    if (override != null) return override(account);
     if (PlatformInfo.isWindows) return _Windows.read(account);
     return _run(() => _Linux.read(account), null);
   }
@@ -37,6 +66,8 @@ class SystemVault {
   /// [value] kept for [account]; false where it couldn't be.
   static Future<bool> write(String account, String value) async {
     if (!await usable()) return false;
+    final override = writeForTest;
+    if (override != null) return override(account, value);
     if (PlatformInfo.isWindows) return _Windows.write(account, value);
     return _run(() => _Linux.write(account, value), false);
   }
@@ -44,6 +75,8 @@ class SystemVault {
   /// What is kept for [account] deleted; false where nothing could be.
   static Future<bool> delete(String account) async {
     if (!await usable()) return false;
+    final override = deleteForTest;
+    if (override != null) return override(account);
     if (PlatformInfo.isWindows) return _Windows.delete(account);
     return _run(() => _Linux.delete(account), false);
   }

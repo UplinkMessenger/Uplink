@@ -76,7 +76,7 @@ class RenderInlineWords extends RenderBox {
   TextPainter _laidOut(double maxWidth) {
     final ink = _opacity < 1 && _style.color != null ? _style.color!.withValues(alpha: _style.color!.a * _opacity) : _style.color;
     final painter = TextPainter(
-      text: TextSpan(text: _text, style: _style.copyWith(height: kTextHeightNone, color: ink)),
+      text: TextSpan(text: wellFormedUtf16(_text), style: _style.copyWith(height: kTextHeightNone, color: ink)),
       textDirection: TextDirection.ltr,
       maxLines: _maxLines,
       ellipsis: _ellipsis || _wraps ? '…' : null,

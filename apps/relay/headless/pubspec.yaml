@@ -18,6 +18,8 @@ dependencies:
   qr: ^4.0.1
 
 dependency_overrides:
+  uplink_crypto:
+    path: ../../../packages/uplink_crypto
   glacier:
     path: ../../../packages/glacier
 

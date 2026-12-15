@@ -85,6 +85,11 @@ void main() {
     expect(drawn[4].options!.fontSize, closeTo(body * 1.05, 0.01));
     // Alone on its line: set apart, at 1.21 of its line.
     expect(drawn[5].options!.fontSize, closeTo(body * 1.21, 0.01));
+    debugDisableShadows = true;
+  });
+
+  testWidgets('on the light page (golden)', tags: const <String>['golden'], (tester) async {
+    await draw(tester, const AppPreferences(theme: 'light'));
     await shot(tester, 'maths-light');
   });
 
@@ -105,7 +110,7 @@ void main() {
     debugDisableShadows = true;
   });
 
-  testWidgets('on the dark page', (tester) async {
+  testWidgets('on the dark page', tags: const <String>['golden'], (tester) async {
     await draw(tester, const AppPreferences(theme: 'dark'));
     await shot(tester, 'maths-dark');
   });
@@ -116,6 +121,14 @@ void main() {
     view.dispatch(TransactionSpec(selection: EditorSelection.single(note.indexOf('The roots') + 4)));
     await tester.pump();
     expect(formulas(tester), hasLength(4), reason: 'the two on the caret\'s line are their source');
+    debugDisableShadows = true;
+  });
+
+  testWidgets('the caret on a formula\'s line (golden)', tags: const <String>['golden'], (tester) async {
+    final view = await draw(tester, const AppPreferences(theme: 'light'));
+    view.setFocused(true);
+    view.dispatch(TransactionSpec(selection: EditorSelection.single(note.indexOf('The roots') + 4)));
+    await tester.pump();
     await shot(tester, 'maths-caret');
   });
 }

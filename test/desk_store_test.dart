@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
+import 'package:ghost_messaging/desktop/platform.dart';
+import 'package:ghost_messaging/desktop/private_files.dart';
 import 'package:ghost_messaging/desktop/store.dart';
+import 'package:ghost_messaging/desktop/system_vault.dart';
 
 /// Where a computer keeps its pairing with the phone and its choices between runs (lib/desktop/store.dart): the
 /// pairing's keys in the Keychain where it takes them, and in the file only where it doesn't; the file and the folder
@@ -17,13 +20,20 @@ void main() {
   late Directory dir;
   late Map<String, String> keychain;
   late bool keychainTakes;
+  Future<void> Function(String method, Map<String, Object?> args)? keychainHook;
 
   setUp(() {
+    PrivateFiles.resetOverrides();
+    SystemVault.resetForTest();
+    MacPlatform.useSystemVaultForTest = false;
+    VaultFiles.markersForTest = false;
     dir = Directory.systemTemp.createTempSync('desk-store-');
     keychain = {};
     keychainTakes = true;
+    keychainHook = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(system, (call) async {
       final a = (call.arguments as Map?)?.cast<String, Object?>() ?? const {};
+      if (keychainHook != null) await keychainHook!(call.method, a);
       switch (call.method) {
         case 'keyRead':
           return keychain[a['account']];
@@ -39,8 +49,12 @@ void main() {
   });
 
   tearDown(() {
+    PrivateFiles.resetOverrides();
+    MacPlatform.useSystemVaultForTest = null;
+    VaultFiles.markersForTest = null;
+    SystemVault.resetForTest();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(system, null);
-    dir.deleteSync(recursive: true);
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
   });
 
   final key = Uint8List.fromList(List.generate(32, (i) => i));
@@ -146,4 +160,320 @@ void main() {
     expect(fresh.existsSync(), isTrue);
     expect(fresh.statSync().mode & 0x1ff, 0x1c0);
   });
+
+  test('in-flight save overlapping clear never resurrects pairing across restarts (keychain disabled)', () async {
+    final s = DeskStore(dir, keychain: false);
+    await s.closeFolder();
+    await s.save(phone());
+    var present = 0;
+    for (var i = 0; i < 20; i++) {
+      final writing = s.save(phone(withLink: link));
+      await s.clear();
+      await writing;
+      if (await DeskStore(dir, keychain: false).load() != null) present++;
+    }
+    expect(present, 0);
+  });
+
+  test('slow Keychain save overlapping clear leaves both Keychain and disk empty', () async {
+    final s = DeskStore(dir, keychain: true);
+    await s.save(phone());
+
+    final writeStarted = Completer<void>();
+    final releaseWrite = Completer<void>();
+    keychainHook = (method, args) async {
+      if (method == 'keyWrite' && args['account'] == 'pairing-key' && !writeStarted.isCompleted) {
+        writeStarted.complete();
+        await releaseWrite.future;
+      }
+    };
+
+    final slowSave = s.save(phone(withLink: link));
+    await writeStarted.future;
+    final clearing = s.clear();
+    releaseWrite.complete();
+    await Future.wait([slowSave, clearing]);
+
+    expect(keychain, isEmpty);
+    expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+    expect(await DeskStore(dir, keychain: true).load(), isNull);
+  });
+
+  test('new pairing saved after clear wins over earlier slow save', () async {
+    final s = DeskStore(dir, keychain: true);
+    final writeStarted = Completer<void>();
+    final releaseWrite = Completer<void>();
+    var first = true;
+    keychainHook = (method, args) async {
+      if (method == 'keyWrite' && first) {
+        first = false;
+        writeStarted.complete();
+        await releaseWrite.future;
+      }
+    };
+
+    final oldPhone = phone(withLink: link)..name = 'Old Phone';
+    final newKey = Uint8List.fromList(List.generate(32, (i) => 100 + i));
+    final newPhone = PairedPhone(
+      id: 'pair-2',
+      name: 'New Phone',
+      key: newKey,
+      mode: 'local',
+      relay: '',
+      since: DateTime.fromMillisecondsSinceEpoch(1765500000000),
+    );
+
+    final slowOld = s.save(oldPhone);
+    await writeStarted.future;
+    final clearing = s.clear();
+    final savingNew = s.save(newPhone);
+    releaseWrite.complete();
+    await Future.wait([slowOld, clearing, savingNew]);
+
+    final loaded = await DeskStore(dir, keychain: true).load();
+    expect(loaded, isNotNull);
+    expect(loaded!.id, 'pair-2');
+    expect(loaded.name, 'New Phone');
+    expect(loaded.key, newKey);
+    expect(loaded.link, isNull);
+  });
+
+  test('unavailable Keychain (MissingPluginException) falls back to private file and clears cleanly', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(system, null);
+    final s = DeskStore(dir, keychain: true);
+    await s.save(phone(withLink: link));
+    expect(file()['key'], base64.encode(key));
+    expect(file()['link'], base64.encode(link));
+    expect((await DeskStore(dir, keychain: true).load())?.id, 'pair-1');
+    await s.clear();
+    expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+    expect(await DeskStore(dir, keychain: true).load(), isNull);
+  });
+
+  test('clear surfaces Keychain deletion errors while still deleting local pairing file', () async {
+    final s = DeskStore(dir, keychain: true);
+    await s.save(phone(withLink: link));
+
+    // Case 1: PlatformException from Keychain delete.
+    keychainHook = (method, _) async {
+      if (method == 'keyDelete') throw PlatformException(code: 'locked', message: 'Keychain locked');
+    };
+    await expectLater(s.clear(), throwsA(isA<DeskStoreException>()));
+    expect(File('${dir.path}/pairing.json').existsSync(), isFalse, reason: 'local file still removed');
+
+    // Case 2: keyDelete returns false while keyRead still exposes a single key.
+    keychainHook = null;
+    keychain.clear();
+    await s.save(phone());
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(system, (call) async {
+      final a = (call.arguments as Map?)?.cast<String, Object?>() ?? const {};
+      return switch (call.method) {
+        'keyRead' => keychain[a['account']],
+        'keyDelete' => false,
+        _ => null,
+      };
+    });
+    await expectLater(s.clear(), throwsA(isA<PlatformException>()));
+    expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+  });
+
+  test('clear surfaces file deletion errors instead of swallowing them', () async {
+    if (Platform.isWindows) return;
+    final s = DeskStore(dir, keychain: false);
+    await s.save(phone());
+    // Make the directory read-only so unlinking pairing.json fails on POSIX.
+    Process.runSync('/bin/chmod', ['500', dir.path]);
+    try {
+      await expectLater(s.clear(), throwsA(isA<FileSystemException>()));
+    } finally {
+      Process.runSync('/bin/chmod', ['700', dir.path]);
+    }
+    await s.clear();
+    expect(await s.load(), isNull);
+  });
+
+  test('save preserves last valid pairing if permission enforcement fails', () async {
+    if (Platform.isWindows) return;
+    final s = DeskStore(dir, keychain: false);
+    await s.save(phone()..name = 'Valid');
+
+    PrivateFiles.chmodAsyncOverride = (_, _) async => ProcessResult(0, 1, '', 'denied');
+    await expectLater(s.save(phone()..name = 'Broken'), throwsA(isA<PrivateFileException>()));
+
+    PrivateFiles.resetOverrides();
+    expect((await DeskStore(dir, keychain: false).load())?.name, 'Valid');
+    expect(dir.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
+  });
+
+  test('PhoneLink serializes slow save with unpair and surfaces clear failures', () async {
+    final slow = _SlowLinkStore();
+    final pLink = PhoneLink(store: slow, name: 'Test Mac');
+    pLink.phone = phone();
+
+    final saveStarted = Completer<void>();
+    final releaseSave = Completer<void>();
+    slow.onSave = () async {
+      if (!saveStarted.isCompleted) saveStarted.complete();
+      await releaseSave.future;
+    };
+
+    final setting = pLink.setMode('local');
+    await saveStarted.future;
+    final unpairing = pLink.unpair();
+    releaseSave.complete();
+    await Future.wait([setting, unpairing]);
+
+    expect(pLink.phone, isNull);
+    expect(await slow.load(), isNull, reason: 'clear ran after slow save finished');
+    expect(slow.events, ['save:start', 'save:end', 'clear']);
+
+    // Clear error is surfaced by unpair() and recorded in lastStoreError.
+    pLink.phone = phone();
+    slow.failClear = true;
+    await expectLater(pLink.unpair(), throwsA(isA<StateError>()));
+    expect(pLink.lastStoreError, isA<StateError>());
+    pLink.dispose();
+  });
+
+  group('system vault (Linux/Windows)', () {
+    late Map<String, String> vault;
+    late bool vaultUsable;
+    late bool vaultAccepts;
+    late bool vaultDeleteFails;
+    Future<void> Function(String op, String account)? vaultHook;
+
+    setUp(() {
+      vault = {};
+      vaultUsable = true;
+      vaultAccepts = true;
+      vaultDeleteFails = false;
+      vaultHook = null;
+      MacPlatform.useSystemVaultForTest = true;
+      VaultFiles.markersForTest = true;
+      SystemVault.usableForTest = () async => vaultUsable;
+      SystemVault.readForTest = (account) async {
+        if (vaultHook != null) await vaultHook!('read', account);
+        return vault[account];
+      };
+      SystemVault.writeForTest = (account, value) async {
+        if (vaultHook != null) await vaultHook!('write', account);
+        if (!vaultAccepts) return false;
+        vault[account] = value;
+        return true;
+      };
+      SystemVault.deleteForTest = (account) async {
+        if (vaultHook != null) await vaultHook!('delete', account);
+        if (vaultDeleteFails) return false;
+        vault.remove(account);
+        return true;
+      };
+    });
+
+    test('saves, loads, and clears pairing keys through SystemVault without leaving keys on disk', () async {
+      final s = DeskStore(dir, keychain: true);
+      await s.save(phone(withLink: link));
+      expect(file().containsKey('key'), isFalse);
+      expect(file().containsKey('link'), isFalse);
+      expect(file()['linked'], isTrue);
+      expect(vault, {'pairing-key': base64.encode(key), 'pairing-link': base64.encode(link)});
+
+      final loaded = (await DeskStore(dir, keychain: true).load())!;
+      expect(loaded.key, key);
+      expect(loaded.link, link);
+
+      await s.clear();
+      expect(vault, isEmpty);
+      expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+      expect(await s.load(), isNull);
+      // Clearing again when already absent succeeds quietly.
+      await s.clear();
+    });
+
+    test('slow SystemVault save overlapping clear leaves both vault and disk empty', () async {
+      final s = DeskStore(dir, keychain: true);
+      await s.save(phone());
+
+      final writeStarted = Completer<void>();
+      final releaseWrite = Completer<void>();
+      vaultHook = (op, account) async {
+        if (op == 'write' && account == 'pairing-key' && !writeStarted.isCompleted) {
+          writeStarted.complete();
+          await releaseWrite.future;
+        }
+      };
+
+      final slowSave = s.save(phone(withLink: link));
+      await writeStarted.future;
+      final clearing = s.clear();
+      releaseWrite.complete();
+      await Future.wait([slowSave, clearing]);
+
+      expect(vault, isEmpty);
+      expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+      expect(await DeskStore(dir, keychain: true).load(), isNull);
+    });
+
+    test('clear surfaces SystemVault deletion failures while still removing pairing.json', () async {
+      final s = DeskStore(dir, keychain: true);
+      await s.save(phone(withLink: link));
+
+      // Case 1: SystemVault.delete returns false for both accounts.
+      vaultDeleteFails = true;
+      await expectLater(s.clear(), throwsA(isA<DeskStoreException>()));
+      expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+
+      // Case 2: SystemVault.delete fails on a single account -> surfaces PlatformException.
+      vaultDeleteFails = false;
+      vault.clear();
+      await s.save(phone());
+      SystemVault.deleteForTest = (account) async {
+        if (account == 'pairing-key') return false;
+        vault.remove(account);
+        return true;
+      };
+      await expectLater(
+        s.clear(),
+        throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'keychain_delete_failed')),
+      );
+      expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+    });
+
+    test('unavailable SystemVault falls back to private pairing.json and clears cleanly', () async {
+      vaultUsable = false;
+      final s = DeskStore(dir, keychain: true);
+      await s.save(phone(withLink: link));
+      expect(file()['key'], base64.encode(key));
+      expect(file()['link'], base64.encode(link));
+      expect(vault, isEmpty);
+      expect((await DeskStore(dir, keychain: true).load())?.id, 'pair-1');
+      await s.clear();
+      expect(File('${dir.path}/pairing.json').existsSync(), isFalse);
+      expect(await DeskStore(dir, keychain: true).load(), isNull);
+    });
+  });
+}
+
+class _SlowLinkStore implements LinkStore {
+  PairedPhone? _kept;
+  final List<String> events = [];
+  Future<void> Function()? onSave;
+  bool failClear = false;
+
+  @override
+  Future<PairedPhone?> load() async => _kept;
+
+  @override
+  Future<void> save(PairedPhone phone) async {
+    events.add('save:start');
+    if (onSave != null) await onSave!();
+    _kept = phone;
+    events.add('save:end');
+  }
+
+  @override
+  Future<void> clear() async {
+    events.add('clear');
+    if (failClear) throw StateError('clear failed');
+    _kept = null;
+  }
 }

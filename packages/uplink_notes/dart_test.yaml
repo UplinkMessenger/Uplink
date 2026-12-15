@@ -1,0 +1,19 @@
+# Test tags separating platform-independent behavioral suites from host-sensitive
+# visual, pixel, and sub-pixel geometry reference suites.
+#
+# Run all behavioral tests on any OS (Linux, macOS, Windows):
+#   flutter test --exclude-tags golden,pixel,geometry
+#
+# Run the full suite including reference comparisons (pinned baseline:
+# macOS / macos-26, Flutter 3.47.6; see test/editor/reference_environment.json):
+#   flutter test
+tags:
+  golden:
+    # Flutter golden PNG comparisons (matchesGoldenFile / shot()).
+    # Baseline PNGs were captured on macOS (CoreText rasterization) with Flutter 3.47.6.
+  pixel:
+    # Pixel-level ink-row and shader/filter parity checks against Chromium reference PNGs.
+    # Sensitive to OS font rasterization (CoreText vs FreeType) and stroke-weight anti-aliasing.
+  geometry:
+    # Sub-pixel layout, wrapping, coordsAtPos, and posAtCoords checks against Chromium JSON fixtures.
+    # Sensitive to sub-0.01px glyph advance differences between CoreText and FreeType.

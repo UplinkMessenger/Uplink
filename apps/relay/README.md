@@ -41,8 +41,9 @@ Pausing in the window lets the lock go but keeps the window as home, so Uplink d
 - Bundle id `com.infamousvague.uplinkrelay` (Uplink's is `com.infamousvague.ghostmessaging.mac`), so its Keychain
   items and its one copy are its own.
 - Its choices in `Uplink Relay/choices.json` beside Uplink's folder (`UPLINK_RELAY_DIR` to move it), its pass phrase
-  in `secrets.json` there for now (the folder is closed to other accounts, and the relay's key is beside it in plain
-  text already); the Keychain and its kin with the release build.
+  in `secrets.json` there for now (written atomically with verified `0700` directory and `0600` file permissions on
+  POSIX before secret bytes are persisted; the relay's key is beside it in plain text already); the Keychain and its
+  kin with the release build.
 - One copy at a time: `app.lock` in its own folder; a second copy asks the first to open its window and ends.
 - Not sandboxed on the Mac, as Uplink is not: it shares Uplink's folder. `LSUIElement`: no Dock icon.
 
@@ -98,11 +99,12 @@ Use Flutter's own `dart` (`flutter/bin/cache/dart-sdk/bin/dart`, 3.13 here): an 
 can't build some of the app's packages; and `dart compile exe` refuses packages with build hooks, which `dart build cli` runs. The bundle is `bin/uplink_relay`
 and, on the Mac, `lib/objective_c.dylib` beside it; copy the bundle whole.
 
-- `run` runs it here, as the service does; nobody paired yet, it prints a pairing code and its QR first. Ctrl-C or
-  the service's stop ends it cleanly.
-- `pair` opens a new code (30 minutes, 5 tries; only its salted hash is kept, in `relay/pairing.json`). Uplink on the
-  other device types it or scans `ghostmsg://relay-pair?r=<relay>&c=<code>`; its hub key goes in
-  `relay/managers.json` (8 at most). `managers` lists them and `unpair <id>` takes one out.
+- `run` runs it here, as the service does. When no device is paired yet, it logs only a setup notice (it never writes
+  pairing codes, links, or QR codes to stdout/stderr or service logs). Ctrl-C or the service's stop ends it cleanly.
+- `pair` opens and prints a new pairing code, link, and QR code on demand in a local terminal (30 minutes, 5 tries,
+  single-use; only its salted hash is kept, in `relay/pairing.json`). Uplink on the other device types it or scans
+  `ghostmsg://relay-pair?r=<relay>&c=<code>`; its hub key goes in `relay/managers.json` (8 at most). `managers` lists
+  them and `unpair <id>` takes one out.
 - `status` says whether it runs here, its name and its limits; `take` makes it this program's where Uplink on the same
   computer ran it (the same handover the window uses, as the window side).
 - `install` writes a systemd user unit (`~/.config/systemd/user/uplink-relay.service`) or a LaunchAgent

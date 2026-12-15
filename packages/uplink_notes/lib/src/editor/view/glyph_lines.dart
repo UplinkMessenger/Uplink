@@ -90,6 +90,8 @@ DecorationSet _buildLines(EditorViewLike view) {
   // One line can be covered by more than one node (a heading inside a quote is both), so classes gather for each
   // line before any decoration is made. Keyed by line start, which is also where the decoration must sit.
   final perLine = <int, List<String>>{};
+  // A block spanning across a block widget appears in more than one visible range; visit each syntax node once.
+  final visited = <(int, int, String)>{};
   final tree = syntaxTree(view.state);
   for (final range in view.visibleRanges) {
     tree.iterate(
@@ -101,6 +103,7 @@ DecorationSet _buildLines(EditorViewLike view) {
         // paragraph, a heading, a table): the words of each were walked letter by letter for nothing, on every
         // letter typed.
         if (cls == null) return node.type.groups.contains('LeafBlock') ? false : null;
+        if (!visited.add((node.from, node.to, node.name))) return node.type.groups.contains('LeafBlock') ? false : null;
         final first = doc.lineAt(node.from).number;
         // `node.to` sits just past the block, which on a block ending in a newline is the first character of the
         // next line; stepping back one keeps the decoration off a line the node does not really cover.

@@ -5463,17 +5463,17 @@ For a computer that stays on, such as a home server or a NAS. Nothing listens on
 ```
 tar xzf uplink-relay-server-linux-x64.tar.gz
 cd uplink-relay-server-linux-x64
-bin/uplink_relay run        # prints a pairing code and its QR code
 bin/uplink_relay install    # runs it as a service from now on
+bin/uplink_relay pair       # prints a pairing code and its QR code locally
 ```
 
-`install` writes a systemd user unit on Linux (run `loginctl enable-linger` once, so it runs with nobody logged in) or a LaunchAgent on a Mac; `install --system` writes a system service instead. `bin/uplink_relay help` lists everything else: `pair` for a new code, `status`, `managers` and `unpair`.
+`install` writes a systemd user unit on Linux (run `loginctl enable-linger` once, so it runs with nobody logged in) or a LaunchAgent on a Mac; `install --system` writes a system service instead. You can also run it in the foreground with `bin/uplink_relay run`. `bin/uplink_relay help` lists everything else: `pair` for a new code, `status`, `managers` and `unpair`.
 
 ## Manage it from Uplink
 
 1. **Get a code**
 
-   A new relay prints a pairing code when it first runs; `bin/uplink_relay pair` prints another. Each lasts 30 minutes.
+   Once the relay is running, run `bin/uplink_relay pair` in a local terminal to generate a pairing code and QR code. The relay does not write pairing codes to service logs. Each code is single-use and lasts 30 minutes.
 2. **Pair**
 
    In Uplink, **Settings › Host Relay › Manage a relay on another device**. Paste the **Link** line the relay printed, or type its relay name and code, or scan its QR code, and press **Pair**. Pairing goes through Uplink's relays, so the relay can be anywhere.
@@ -9142,12 +9142,14 @@ Run it and open the link it prints, in Uplink or in a browser. You are in the sp
 ## What it does today
 
 - **Spaces:** make a space your key owns, or open one from its link. Text, voice, files and open spaces all have a chat.
-- **Chat:** what the relay kept, new messages as they come, sending, replies, threads, editing, deleting, typing, and who is there.
-- **Roles and moderation:** the space's roster, signed by its owner: roles and their permissions, moderators and admins, banning, removing, muting someone in calls, deleting anyone's message, and newcomers who can only read.
+- **Chat:** what the relay kept, new messages as they come, sending, replies, threads three levels deep, reactions, up to 20 pinned messages in order, comments turned off on a post, editing, deleting, typing, and who is there.
+- **Roles and moderation:** the space's roster, signed by its owner: roles and their permissions, moderators and admins, banning, removing, muting someone in calls, deleting anyone's message, pinning, turning comments off, and newcomers who can only read.
+- **Members-only spaces:** paid spaces with no link, read only by those on a signed member list, run from your own server ([Members-only spaces](https://uplinkmessenger.com/docs/sdk/members-only/)).
+- **Push notifications:** a phone woken when a leader posts or someone answers it, with no words in the push ([Push notifications](https://uplinkmessenger.com/docs/sdk/push/)). The relay's side is still to come.
 - **Connecting:** to Uplink's relays or one of your own, signed in with your key.
 - **On a web page:** a space's chat in one tag, and a dashboard where its owner and admins run it ([Chat on a web page](https://uplinkmessenger.com/docs/sdk/web/), [The dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/)).
 
-Not yet: calls themselves, files, direct messages, and a circle's spaces as one. [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap/) lists them.
+Not yet: groups of spaces with channels, media and link previews, mentions, reports, search and follows; calls themselves, files, direct messages, and a circle's spaces as one. [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap/) lists them.
 
 ## Four libraries, a command line and a tag
 
@@ -9169,11 +9171,11 @@ Each library is written for its own language rather than wrapped around another,
 3. **The hub:** one connection to a relay, signed in with your key.
 4. **The chat:** a space's chat, opened over that connection.
 
-[**Install**Add the library for your language, or the command line.](https://uplinkmessenger.com/docs/sdk/install/) [**A global chat for your platform**One space for everyone, with a bot and moderators.](https://uplinkmessenger.com/docs/sdk/global-chat/) [**Chat on a web page**One tag puts the chat on a page.](https://uplinkmessenger.com/docs/sdk/web/) [**The dashboard**Make a space and run it from a browser.](https://uplinkmessenger.com/docs/sdk/dashboard/) [**The command line**A space and its chat from a shell.](https://uplinkmessenger.com/docs/sdk/cli/) [**Keys**Make one, keep it, load it.](https://uplinkmessenger.com/docs/sdk/keys/) [**Spaces and links**Make a space and share its link.](https://uplinkmessenger.com/docs/sdk/spaces/) [**Chat**History, events, sending and replies.](https://uplinkmessenger.com/docs/sdk/chat/) [**Roles and moderation**The signed roster, bans and moderators.](https://uplinkmessenger.com/docs/sdk/moderation/)
+[**Install**Add the library for your language, or the command line.](https://uplinkmessenger.com/docs/sdk/install/) [**A global chat for your platform**One space for everyone, with a bot and moderators.](https://uplinkmessenger.com/docs/sdk/global-chat/) [**Chat on a web page**One tag puts the chat on a page.](https://uplinkmessenger.com/docs/sdk/web/) [**The dashboard**Make a space and run it from a browser.](https://uplinkmessenger.com/docs/sdk/dashboard/) [**The command line**A space and its chat from a shell.](https://uplinkmessenger.com/docs/sdk/cli/) [**Keys**Make one, keep it, load it.](https://uplinkmessenger.com/docs/sdk/keys/) [**Spaces and links**Make a space and share its link.](https://uplinkmessenger.com/docs/sdk/spaces/) [**Chat**History, events, sending and replies.](https://uplinkmessenger.com/docs/sdk/chat/) [**Roles and moderation**The signed roster, bans and moderators.](https://uplinkmessenger.com/docs/sdk/moderation/) [**Members-only spaces**A paid space, its member list and its keys.](https://uplinkmessenger.com/docs/sdk/members-only/) [**Push notifications**Wake a phone with no words in the push.](https://uplinkmessenger.com/docs/sdk/push/)
 
 ## What stays private
 
-The relay sees that your key connects, which rooms it is in, and when and how much it sends. It never sees a space's name, its messages or its roster: those are sealed with a key made from the link's seed, which the relay is never given. Anyone who has a space's link can join it and read it, so a link is shared as widely as the space is meant to be open. [The hub and pairing protocols](https://uplinkmessenger.com/docs/developer/hub/) describe the wire underneath.
+The relay sees that your key connects, which rooms it is in, and when and how much it sends. It never sees a space's name, its messages or its roster: those are sealed with a key made from the link's seed, which the relay is never given. Anyone who has a space's link can join it and read it, so a link is shared as widely as the space is meant to be open. A [members-only space](https://uplinkmessenger.com/docs/sdk/members-only/) has no link: only those on its member list are given its keys, and whoever is removed can read nothing said after. [The hub and pairing protocols](https://uplinkmessenger.com/docs/developer/hub/) describe the wire underneath.
 
 ## Licence
 
@@ -9772,6 +9774,8 @@ Moderating commands answer with a line of JSON such as `{"ok":true,"did":"ban","
 {"type":"hello","id":"3f9a…","name":"Ada","username":"ada"}
 {"type":"left","id":"3f9a…"}
 {"type":"roster","version":5}
+{"type":"reaction","id":"9c1f…","from":"3f9a…","emoji":"🔥","on":true}
+{"type":"members","version":3,"epoch":2,"count":120}
 {"type":"removed","banned":false}
 {"type":"closed"}
 ```
@@ -9935,6 +9939,47 @@ final ours = Space.create('Acme Lobby', owner).onRelay('relay.acme.example');
 | `voice` | A call, with a chat beside it. | The chat; muting in the call through the roster. |
 | `files` | Shared files, with a chat beside them. | The chat. Its roles have `uploadFiles` and `manageFiles` too. |
 | `open` | A floor people walk around on, hearing who is near. | The chat. |
+
+## A members-only space has no link
+
+```ts
+const paid = Space.createMembersOnly('Acme Pro', owner);
+try {
+  console.log(paid.link);
+} catch (e) {
+  console.log((e as Error).message); // a members-only space has no link: …
+}
+```
+
+```rust
+let paid = Space::create_members_only("Acme Pro", &owner);
+println!("{}", paid.link().is_empty()); // true: a members-only space has no link
+```
+
+```go
+paid := uplink.CreateMembersOnlySpace("Acme Pro", owner)
+fmt.Println(paid.Link() == "") // true: a members-only space has no link
+```
+
+```dart
+final paid = Space.createMembersOnly('Acme Pro', owner);
+try {
+  print(paid.link);
+} on StateError catch (e) {
+  print(e.message); // a members-only space has no link: …
+}
+```
+
+A members-only space is read only by the people on its signed member list, and its owner lets each one in by their public key ([Members-only spaces](https://uplinkmessenger.com/docs/sdk/members-only/)). So it has no link to share. Asking for one is told so differently in each language:
+
+| Language | Its link |
+| --- | --- |
+| TypeScript | Throws an `Error`: "a members-only space has no link". |
+| Dart | Throws a `StateError` with the same words. |
+| Rust | An empty string. |
+| Go | An empty string. |
+
+Check `membersOnly` (`members_only` in Rust, `MembersOnly` in Go) before asking for a link where a space may be either.
 
 ## Open a space from its link
 
@@ -10162,7 +10207,7 @@ Closing the hub leaves every space opened over it.
 
 Source: https://uplinkmessenger.com/docs/sdk/chat/
 
-> Open a space's chat: its history, what happens in it, sending, replying, threads, editing and typing.
+> Open a space's chat: its history, what happens in it, sending, replying, threads three levels deep, reactions, pinned messages, comments turned off, editing and typing.
 
 A space's chat, opened over a hub: what was said before you came, what is said while you are there, and everything you can do in it. The same chat the app shows, so people in Uplink see your program's messages as anyone's.
 
@@ -10222,6 +10267,9 @@ const stop = chat.on((e) => {
     case 'deleted': console.log(`${e.id} was taken away`); break;
     case 'hello': console.log(`${e.person.name} is here`); break;
     case 'left': console.log(`${e.id} left`); break;
+    case 'reaction': console.log(`${e.from} ${e.on ? 'reacted' : 'took back'} ${e.emoji} on ${e.id}`); break;
+    case 'pins': console.log(`${e.ids.length} pinned messages`); break;
+    case 'comments': console.log(`comments on ${e.id} are ${e.open ? 'on' : 'off'}`); break;
     case 'removed': console.log(e.banned ? 'banned' : 'removed'); break;
     case 'closed': console.log('the connection closed'); break;
   }
@@ -10238,6 +10286,13 @@ tokio::spawn(async move {
             ChatEvent::Deleted { id, .. } => println!("{id} was taken away"),
             ChatEvent::Hello(p) => println!("{} is here", p.name),
             ChatEvent::Left { id } => println!("{id} left"),
+            ChatEvent::Reaction { id, from, emoji, on } => {
+                println!("{from} {} {emoji} on {id}", if on { "reacted" } else { "took back" })
+            }
+            ChatEvent::Pins(ids) => println!("{} pinned messages", ids.len()),
+            ChatEvent::Comments { id, open } => {
+                println!("comments on {id} are {}", if open { "on" } else { "off" })
+            }
             ChatEvent::Removed { banned } => println!("{}", if banned { "banned" } else { "removed" }),
             ChatEvent::Closed { .. } => println!("the connection closed"),
             _ => {}
@@ -10259,6 +10314,12 @@ stop := chat.On(func(e uplink.ChatEvent) {
 		fmt.Printf("%s is here\n", e.Person.Name)
 	case uplink.LeftEvent:
 		fmt.Printf("%s left\n", e.ID)
+	case uplink.ReactionEvent:
+		fmt.Printf("%s reacted %s on %s (on: %v)\n", e.From, e.Emoji, e.ID, e.On)
+	case uplink.PinsEvent:
+		fmt.Printf("%d pinned messages\n", len(e.IDs))
+	case uplink.CommentsEvent:
+		fmt.Printf("comments on %s open: %v\n", e.ID, e.Open)
 	case uplink.RemovedEvent:
 		fmt.Println("put out; banned:", e.Banned)
 	case uplink.ClosedEvent:
@@ -10280,6 +10341,12 @@ final listening = chat.events.listen((e) {
       print('${person.name} is here');
     case LeftEvent(:final id):
       print('$id left');
+    case ReactionEvent(:final id, :final from, :final emoji, :final on):
+      print('$from ${on ? 'reacted' : 'took back'} $emoji on $id');
+    case PinsEvent(:final ids):
+      print('${ids.length} pinned messages');
+    case CommentsEvent(:final id, :final open):
+      print('comments on $id are ${open ? 'on' : 'off'}');
     case RemovedEvent(:final banned):
       print(banned ? 'banned' : 'removed');
     case ChatClosed():
@@ -10298,7 +10365,11 @@ final listening = chat.events.listen((e) {
 | `left` | Someone left. | Their id. |
 | `typing` | Someone started or stopped typing. | Their id, and whether. |
 | `roster` | A newer signed roster was heard: roles, bans or mutes changed. | The roster. |
-| `removed` | You were removed, or banned. | Whether it was a ban. |
+| `reaction` | Someone reacted to a message, or took their reaction back ([Reactions](https://uplinkmessenger.com/docs/sdk/chat/#reactions)). | The message's id, who, the emoji, and whether it is on. |
+| `pins` | The pinned messages changed ([Pinned messages](https://uplinkmessenger.com/docs/sdk/chat/#pins)). | Their ids, pinned message #1 first. |
+| `comments` | Comments on a post were turned on or off ([Comments turned off](https://uplinkmessenger.com/docs/sdk/chat/#comments)). | The post's id, and whether they are open. |
+| `members` | A members-only space's member list changed ([Members-only spaces](https://uplinkmessenger.com/docs/sdk/members-only/)). | The list. |
+| `removed` | You were removed, or banned, or left off a members-only space's list. | Whether it was a ban. |
 | `closed` | The connection closed ([Staying connected](https://uplinkmessenger.com/docs/sdk/hub/#stay)). |  |
 
 In Go, a listener runs on the connection's own goroutine: do anything slow, sending included, in a goroutine of its own (`go chat.Send(…)`), or the connection waits for it.
@@ -10314,8 +10385,11 @@ In Go, a listener runs on the connection's own goroutine: do anything slow, send
 | `at` | When, in milliseconds since 1970. |
 | `edited` | When it was last changed, or none. |
 | `replyTo` | The id of the message it answers, or none. |
-| `thread` | The id of the message whose thread it is in, or none. |
+| `thread` | The id of the post whose thread it is in, at every depth, or none. |
+| `parent` | What it answers in the thread: the post for a comment, the comment or reply for a reply. None for a post. |
+| `depth` | 0 a post, 1 a comment, 2 a reply, 3 a reply to a reply. |
 | `embeds` | Its cards, or none ([Cards in messages](https://uplinkmessenger.com/docs/sdk/embeds/)). |
+| `noComments` | Whether it is a post sent with comments off ([Comments turned off](https://uplinkmessenger.com/docs/sdk/chat/#comments)). |
 
 Names are chosen by whoever writes, so two people can share one. Act on `from`, never on `name`.
 
@@ -10349,6 +10423,335 @@ await chat.send('A thread under it', thread: hi.id);
 ```
 
 Sending answers the message as sent, with its id. Cards go under a message the same way ([Cards in messages](https://uplinkmessenger.com/docs/sdk/embeds/)). A reply shows the message it answers above it, in the app as here; a thread's messages hang from their first. Your role must have `chat` ([Roles and moderation](https://uplinkmessenger.com/docs/sdk/moderation/)), or in a thread `comment` ([a feed](https://uplinkmessenger.com/docs/sdk/moderation/#feed)); without it, sending fails.
+
+## Threads, three levels deep
+
+```ts
+const post = await chat.send('Long BTC into the close.');
+const comment = await chat.send('In with you.', { thread: post.id }); // depth 1, a comment
+const reply = await chat.send('Where is your stop?', { thread: comment.id }); // depth 2, a reply
+const last = await chat.send('Under the 4h low.', { thread: reply.id }); // depth 3, the deepest
+console.log(last.thread === post.id, last.parent === reply.id, last.depth); // true true 3
+try {
+  await chat.send('One more', { thread: last.id });
+} catch (e) {
+  console.log((e as Error).message); // too deep: replies nest 3 levels at most
+}
+```
+
+```rust
+let post = chat.send("Long BTC into the close.").await?;
+let comment = chat.send_with("In with you.", None, Some(&post.id)).await?; // depth 1, a comment
+let reply = chat.send_with("Where is your stop?", None, Some(&comment.id)).await?; // depth 2, a reply
+let last = chat.send_with("Under the 4h low.", None, Some(&reply.id)).await?; // depth 3, the deepest
+println!("{:?} {:?} {}", last.thread, last.parent, last.depth); // Some(post) Some(reply) 3
+if let Err(e) = chat.send_with("One more", None, Some(&last.id)).await {
+    println!("{e}"); // too deep: replies nest 3 levels at most
+}
+```
+
+```go
+post, err := chat.Send("Long BTC into the close.")
+if err != nil {
+	log.Fatal(err)
+}
+comment, _ := chat.SendWith("In with you.", uplink.SendOptions{Thread: post.ID})         // depth 1, a comment
+reply, _ := chat.SendWith("Where is your stop?", uplink.SendOptions{Thread: comment.ID}) // depth 2, a reply
+last, _ := chat.SendWith("Under the 4h low.", uplink.SendOptions{Thread: reply.ID})      // depth 3, the deepest
+fmt.Println(last.Thread == post.ID, last.Parent == reply.ID, last.Depth)                 // true true 3
+if _, err := chat.SendWith("One more", uplink.SendOptions{Thread: last.ID}); err != nil {
+	fmt.Println(err) // too deep: replies nest 3 levels at most
+}
+```
+
+```dart
+final post = await chat.send('Long BTC into the close.');
+final comment = await chat.send('In with you.', thread: post.id); // depth 1, a comment
+final reply = await chat.send('Where is your stop?', thread: comment.id); // depth 2, a reply
+final last = await chat.send('Under the 4h low.', thread: reply.id); // depth 3, the deepest
+print('${last.thread == post.id} ${last.parent == reply.id} ${last.depth}'); // true true 3
+try {
+  await chat.send('One more', thread: last.id);
+} on ArgumentError catch (e) {
+  print(e.message); // too deep: replies nest 3 levels at most
+}
+```
+
+A thread hangs from a post. `thread` takes a post, a comment or a reply, and the new message goes one level under it: a comment on a post is 1 deep, a reply to the comment 2, a reply to that 3. The message's `thread` is always the post, and its `parent` is what it answers.
+
+Three is the deepest. Sending under a message at depth 3 fails before anything is said, with "too deep: replies nest 3 levels at most": an `Error` in TypeScript, `Error::Other` in Rust, an `error` in Go, and an `ArgumentError` in Dart. Every reader drops a message deeper than that, so one made by hand is never shown. The deepest level is a named constant in each library: `THREAD_DEPTH_MOST`, `ThreadDepthMost` in Go, `threadDepthMost` in Dart.
+
+A message whose parent hasn't come yet waits for it, at every depth, and is shown once it has. Its writer's role is checked then.
+
+> **Older readers.** The Uplink app, and the libraries before this, show a reply as a plain comment on its post until they are updated: flattened, not lost. They pass over reactions.
+
+## Reading a thread
+
+```ts
+const show = (n: ThreadNode) => {
+  console.log('  '.repeat(n.depth) + (n.message?.text ?? '(deleted)'));
+  n.children.forEach(show);
+};
+const tree = chat.tree(post.id); // null where the post isn't here
+if (tree) show(tree);
+console.log(chat.children(comment.id).map((m) => m.text)); // what is right under the comment
+console.log(chat.childCount(comment.id), chat.replyCount(post.id)); // 1 3
+```
+
+```rust
+fn show(n: &ThreadNode) {
+    let text = n.message.as_ref().map_or("(deleted)", |m| m.text.as_str());
+    println!("{}{text}", "  ".repeat(n.depth));
+    n.children.iter().for_each(show);
+}
+if let Some(tree) = chat.tree(&post.id) {
+    show(&tree);
+}
+let under: Vec<String> = chat.children(&comment.id).into_iter().map(|m| m.text).collect();
+println!("{under:?}"); // what is right under the comment
+println!("{} {}", chat.child_count(&comment.id), chat.reply_count(&post.id)); // 1 3
+```
+
+```go
+var show func(n uplink.ThreadNode)
+show = func(n uplink.ThreadNode) {
+	text := "(deleted)"
+	if n.Message != nil {
+		text = n.Message.Text
+	}
+	fmt.Println(strings.Repeat("  ", n.Depth) + text)
+	for _, c := range n.Children {
+		show(c)
+	}
+}
+if tree, ok := chat.Tree(post.ID); ok {
+	show(tree)
+}
+for _, m := range chat.Children(comment.ID) {
+	fmt.Println(m.Text) // what is right under the comment
+}
+fmt.Println(chat.ChildCount(comment.ID), chat.ReplyCount(post.ID)) // 1 3
+```
+
+```dart
+void show(ThreadNode n) {
+  print('${'  ' * n.depth}${n.message?.text ?? '(deleted)'}');
+  n.children.forEach(show);
+}
+
+final tree = chat.tree(post.id); // null where the post isn't here
+if (tree != null) show(tree);
+print(chat.children(comment.id).map((m) => m.text)); // what is right under the comment
+print('${chat.childCount(comment.id)} ${chat.replyCount(post.id)}'); // 1 3
+```
+
+| Call | Answers |
+| --- | --- |
+| `tree(id)` | The post, comment or reply `id` and everything under it, as nodes: an id, a depth, the message, and its children. None where `id` isn't here. |
+| `children(id)` | The messages right under `id`. |
+| `childCount(id)` | How many messages are right under `id`. |
+| `replyCount(id)` | How many messages are under `id`, at every depth. |
+
+Each level is oldest first, by when it was written and then by id, the same order in every library, so two programs show one thread alike.
+
+## A deleted message with replies
+
+```ts
+chat.delete(comment.id);
+if (chat.childCount(comment.id) > 0) console.log('show a placeholder: its replies stay under it');
+```
+
+```rust
+chat.delete(&comment.id)?;
+if chat.child_count(&comment.id) > 0 {
+    println!("show a placeholder: its replies stay under it");
+}
+```
+
+```go
+chat.Delete(comment.ID)
+if chat.ChildCount(comment.ID) > 0 {
+	fmt.Println("show a placeholder: its replies stay under it")
+}
+```
+
+```dart
+chat.delete(comment.id);
+if (chat.childCount(comment.id) > 0) print('show a placeholder: its replies stay under it');
+```
+
+When a post, comment or reply with replies under it is deleted, its words and writer go, and its replies stay where they were. In `tree` it is a node with no message: show a placeholder there. A deleted message with nothing under it goes, as before. The `deleted` event is the same either way, so check `childCount` to know which. A reply that comes late for a deleted parent is still taken, and the chat keeps up to 5,000 placeholders.
+
+## Reactions
+
+```ts
+chat.react(post.id, '🔥');
+chat.react(post.id, '👍');
+chat.unreact(post.id, '👍');
+for (const r of chat.reactions(post.id)) console.log(r.emoji, r.count, r.by, r.mine); // 🔥 1 [ your id ] true
+```
+
+```rust
+chat.react(&post.id, "🔥")?;
+chat.react(&post.id, "👍")?;
+chat.unreact(&post.id, "👍")?;
+for r in chat.reactions(&post.id) {
+    println!("{} {} {:?} {}", r.emoji, r.count, r.by, r.mine); // 🔥 1 [your id] true
+}
+```
+
+```go
+chat.React(post.ID, "🔥")
+chat.React(post.ID, "👍")
+chat.Unreact(post.ID, "👍")
+for _, r := range chat.Reactions(post.ID) {
+	fmt.Println(r.Emoji, r.Count, r.By, r.Mine) // 🔥 1 [your id] true
+}
+```
+
+```dart
+chat.react(post.id, '🔥');
+chat.react(post.id, '👍');
+chat.unreact(post.id, '👍');
+for (final r in chat.reactions(post.id)) {
+  print('${r.emoji} ${r.count} ${r.by} ${r.mine}'); // 🔥 1 [your id] true
+}
+```
+
+Anyone whose role may `comment` (which `chat` covers) can react to a post, a comment or a reply. A reaction is signed, as a message is, so nobody can react in your name. Each person has one of each emoji on a message, and 20 emoji on one message at most; reacting again with the same one changes nothing, and taking it back is kept, so an older reaction said again doesn't bring it back.
+
+`reactions(id)` answers each emoji on a message, the most used first: how many, who, in the order they reacted, and whether you are among them. An emoji is 1 to 16 characters with no spaces; anything else fails at once. A reaction from a banned writer isn't counted. Each change comes as a `reaction` event.
+
+## Pinned messages
+
+```ts
+if (chat.mayPin) {
+  const rules = await chat.send('Read the rules before you post.');
+  chat.pin(post.id); // pinned message #1
+  chat.pin(rules.id); // now #1, and the post #2
+  chat.setPins([post.id, rules.id]); // or the whole list at once, #1 first
+  chat.unpin(rules.id);
+}
+console.log(`${chat.pins.length} pinned messages`); // the ids, #1 first
+chat.pinned.forEach((m, i) => console.log(`Pinned message #${i + 1}: ${m.text}`)); // the ones held
+```
+
+```rust
+if chat.may_pin() {
+    let rules = chat.send("Read the rules before you post.").await?;
+    chat.pin(&post.id)?; // pinned message #1
+    chat.pin(&rules.id)?; // now #1, and the post #2
+    chat.set_pins(&[post.id.clone(), rules.id.clone()])?; // or the whole list at once, #1 first
+    chat.unpin(&rules.id)?;
+}
+println!("{} pinned messages", chat.pins().len()); // the ids, #1 first
+for (i, m) in chat.pinned().iter().enumerate() {
+    println!("Pinned message #{}: {}", i + 1, m.text); // the ones held
+}
+```
+
+```go
+if chat.MayPin() {
+	rules, err := chat.Send("Read the rules before you post.")
+	if err != nil {
+		log.Fatal(err)
+	}
+	chat.Pin(post.ID)                         // pinned message #1
+	chat.Pin(rules.ID)                        // now #1, and the post #2
+	chat.SetPins([]string{post.ID, rules.ID}) // or the whole list at once, #1 first
+	chat.Unpin(rules.ID)
+}
+fmt.Printf("%d pinned messages\n", len(chat.Pins())) // the ids, #1 first
+for i, m := range chat.Pinned() {
+	fmt.Printf("Pinned message #%d: %s\n", i+1, m.Text) // the ones held
+}
+```
+
+```dart
+if (chat.mayPin) {
+  final rules = await chat.send('Read the rules before you post.');
+  chat.pin(post.id); // pinned message #1
+  chat.pin(rules.id); // now #1, and the post #2
+  chat.setPins([post.id, rules.id]); // or the whole list at once, #1 first
+  chat.unpin(rules.id);
+}
+print('${chat.pins.length} pinned messages'); // the ids, #1 first
+for (final (i, m) in chat.pinned.indexed) {
+  print('Pinned message #${i + 1}: ${m.text}'); // the ones held
+}
+```
+
+A space has one list of pinned messages, up to 20, in order: the first is pinned message #1. `pin(id)` puts a message first and moves the rest down, the 21st going; `unpin(id)` takes one out; `setPins(ids)` sets the whole list at once, in the order given, and an empty list unpins everything. The list is signed, and every change says the whole list again, so nobody can pin in your name.
+
+`pins` answers the ids, #1 first, and `pinned` the messages held, in the same order, leaving out any not here yet. So a banner reads "2 pinned messages" from `pins`, and a message's place in it is its number: "Pinned message #2". Each change comes as a `pins` event, with the ids.
+
+The owner pins, and so does anyone not banned whose role has `manageMessages` ([Roles and moderation](https://uplinkmessenger.com/docs/sdk/moderation/#pins)); `mayPin` says whether you may. Pinning without it fails at once and says nothing to the space, and so does pinning a message that isn't here. Every reader holds the newest list from someone the roster held now lets pin, so everyone sees the same list, and a list from someone who has since lost `manageMessages` stops counting.
+
+Someone joining gets the pins with the history, from whoever hands it over, each list read by its own signature.
+
+## Comments turned off
+
+```ts
+const call = await chat.send('Short ETH here. No comments on this one.', { comments: false });
+console.log(chat.commentsOpen(call.id)); // false
+try {
+  await chat.send('In with you.', { thread: call.id });
+} catch (e) {
+  console.log((e as Error).message); // not allowed: comments are turned off on this post
+}
+if (chat.mayTurnComments(post.id)) chat.setComments(post.id, false); // off for everyone, from now
+chat.setComments(call.id, true); // on again
+```
+
+```rust
+let off = SendOptions { comments_off: true, ..SendOptions::default() };
+let call = chat.send_options("Short ETH here. No comments on this one.", &off).await?;
+println!("{}", chat.comments_open(&call.id)); // false
+if let Err(e) = chat.send_with("In with you.", None, Some(&call.id)).await {
+    println!("{e}"); // not allowed: comments are turned off on this post
+}
+if chat.may_turn_comments(&post.id) {
+    chat.set_comments(&post.id, false)?; // off for everyone, from now
+}
+chat.set_comments(&call.id, true)?; // on again
+```
+
+```go
+call, err := chat.SendWith("Short ETH here. No comments on this one.", uplink.SendOptions{CommentsOff: true})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(chat.CommentsOpen(call.ID)) // false
+if _, err := chat.SendWith("In with you.", uplink.SendOptions{Thread: call.ID}); err != nil {
+	fmt.Println(err) // not allowed: comments are turned off on this post
+}
+if chat.MayTurnComments(post.ID) {
+	chat.SetComments(post.ID, false) // off for everyone, from now
+}
+chat.SetComments(call.ID, true) // on again
+```
+
+```dart
+final call = await chat.send('Short ETH here. No comments on this one.', comments: false);
+print(chat.commentsOpen(call.id)); // false
+try {
+  await chat.send('In with you.', thread: call.id);
+} on NotAllowed catch (e) {
+  print(e); // not allowed: comments are turned off on this post
+}
+if (chat.mayTurnComments(post.id)) chat.setComments(post.id, open: false); // off for everyone, from now
+chat.setComments(call.id, open: true); // on again
+```
+
+A post's comments can be off from the start, and turned off or on again later. To send a post with them off: `{ comments: false }` in TypeScript, `comments: false` in Dart, `SendOptions { comments_off: true, .. }` with `send_options` in Rust, and `uplink.SendOptions{CommentsOff: true}` in Go. `setComments(id, open)` turns them on or off for everyone, signed. It covers the whole thread under the post, at every depth, and only a post takes it.
+
+`commentsOpen(id)` says whether they are on (true for a post that isn't here). Each change comes as a `comments` event, with the post's id and whether they are open. The post's writer turns them on or off, and so do the owner and anyone above the writer whose role has `manageMessages`, as for deleting it; `mayTurnComments(id)` says whether you may.
+
+Sending under a post whose comments are off fails before anything is said, with "not allowed: comments are turned off on this post": an `Error` in TypeScript, `Error::NotAllowed` in Rust, `uplink.ErrNotAllowed` in Go, and `NotAllowed` in Dart. A comment someone else writes while they are off isn't shown: every reader sets it aside, up to 1,000, and shows it if they are turned on again. Turning them off takes what was written after that out of sight, and leaves no placeholder; what was written before stays.
+
+Someone joining gets each post's switches with the history, as for pins. A comment is dated by its writer, so one whose clock is behind can still slip one in: turning comments off stops comments from then on, and a moderator deletes the rest.
+
+> **Older readers.** An Uplink app or library from before pins and comment switches passes over them: it shows no pinned messages, and shows comments under a post whose comments are off.
 
 ## Edit and delete
 
@@ -10682,7 +11085,7 @@ uplink send "New position" --embed '{"kind":"trade","title":"Long BTC-PERP",
 
 Source: https://uplinkmessenger.com/docs/sdk/moderation/
 
-> The signed roster: roles, permissions, banning, removing, muting, read-only newcomers, and feeds where newcomers comment.
+> The signed roster: roles, permissions, banning, removing, muting, who pins and turns comments off, read-only newcomers, and feeds where newcomers comment.
 
 Who may do what in a space is written in its **roster**: the roles, who has which, who is banned and who is muted. Every roster is signed, by the owner or an admin the owner named, and every app and library checks the signature against the owner in the space's link before believing it. A relay can't change it, and nor can anyone in the space without that standing.
 
@@ -10729,10 +11132,10 @@ In a files space, members and moderators have `uploadFiles` too, and moderators 
 | Permission | Lets them |
 | --- | --- |
 | `chat` | Write in the chat: posts, and comments under them. |
-| `comment` | Write in a thread, under a post, and nowhere else ([a feed](https://uplinkmessenger.com/docs/sdk/moderation/#feed)). Whoever has `chat` may comment too, so a role with `chat` need not name it. |
+| `comment` | Write in a thread, under a post, at every depth, and nowhere else; and react ([a feed](https://uplinkmessenger.com/docs/sdk/moderation/#feed)). Whoever has `chat` may comment too, so a role with `chat` need not name it. |
 | `speak`, `video` | Talk and show their camera in the space's calls. |
 | `invite` | Share the space with others, in the app. |
-| `manageMessages` | Delete the messages of people ranked below them. |
+| `manageMessages` | Delete the messages of people ranked below them, turn comments on their posts off and on, and pin messages. |
 | `removeMembers` | Remove people ranked below them. |
 | `muteOthers` | Mute people ranked below them in calls. |
 | `ban` | Ban people ranked below them. |
@@ -10805,6 +11208,15 @@ chat.delete(messageId); // anyone's message, with manageMessages
 
 Each acts only on someone ranked below you. A call that isn't allowed fails at once and says nothing to the space.
 
+## Pins and comments turned off
+
+| Call | What happens | Who may |
+| --- | --- | --- |
+| Pin | The space's list of pinned messages, up to 20 in order, changes for everyone ([Pinned messages](https://uplinkmessenger.com/docs/sdk/chat/#pins)). | The owner; anyone not banned with `manageMessages`: moderators up. |
+| Turn comments off or on | Comments under one post are set aside, or shown again, for everyone ([Comments turned off](https://uplinkmessenger.com/docs/sdk/chat/#comments)). | The post's writer; the owner; those with `manageMessages` ranked above the writer. |
+
+`mayPin` and `mayTurnComments(id)` say whether you may, so an app shows the button only to those who may use it. Every reader holds these to the roster it holds now, not to the one when they were said: the list that counts is the newest from someone the roster now lets pin, so taking `manageMessages` from a moderator takes their pins with it, and a switch from someone the roster no longer lets turn comments stops counting.
+
 ## Roles of your own, and readers
 
 ```ts
@@ -10857,7 +11269,9 @@ chat.updateRoster((r) => {
 });
 chat.setRole(id, 'member'); // a leader: posts, and comments too
 const post = await chat.send('Long BTC into the close.');
-await chat.send('Stop under the 4h low.', { thread: post.id }); // a comment, under the post
+const comment = await chat.send('Stop under the 4h low?', { thread: post.id }); // a comment, under the post
+await chat.send('Yes, and out at 66k.', { thread: comment.id }); // a reply, under the comment
+chat.react(post.id, '🔥'); // whoever may comment does all three, at every depth
 ```
 
 ```rust
@@ -10867,7 +11281,9 @@ chat.update_roster(|r| {
 })?;
 chat.set_role(id, Role::MEMBER)?; // a leader: posts, and comments too
 let post = chat.send("Long BTC into the close.").await?;
-chat.send_with("Stop under the 4h low.", None, Some(&post.id)).await?; // a comment, under the post
+let comment = chat.send_with("Stop under the 4h low?", None, Some(&post.id)).await?; // a comment, under the post
+chat.send_with("Yes, and out at 66k.", None, Some(&comment.id)).await?; // a reply, under the comment
+chat.react(&post.id, "🔥")?; // whoever may comment does all three, at every depth
 ```
 
 ```go
@@ -10883,7 +11299,14 @@ post, err := chat.Send("Long BTC into the close.")
 if err != nil {
 	log.Fatal(err)
 }
-chat.SendWith("Stop under the 4h low.", uplink.SendOptions{Thread: post.ID}) // a comment, under the post
+// A comment, under the post.
+comment, err := chat.SendWith("Stop under the 4h low?", uplink.SendOptions{Thread: post.ID})
+if err != nil {
+	log.Fatal(err)
+}
+// A reply, under the comment, and a reaction: whoever may comment does all three, at every depth.
+chat.SendWith("Yes, and out at 66k.", uplink.SendOptions{Thread: comment.ID})
+chat.React(post.ID, "🔥")
 ```
 
 ```dart
@@ -10893,14 +11316,20 @@ chat.updateRoster((r) {
 });
 chat.setRole(id, Role.member); // a leader: posts, and comments too
 final post = await chat.send('Long BTC into the close.');
-await chat.send('Stop under the 4h low.', thread: post.id); // a comment, under the post
+final comment = await chat.send('Stop under the 4h low?', thread: post.id); // a comment, under the post
+await chat.send('Yes, and out at 66k.', thread: comment.id); // a reply, under the comment
+chat.react(post.id, '🔥'); // whoever may comment does all three, at every depth
 ```
 
 A feed is a space where a few post and everyone else answers under a post, in its thread: a trading desk's calls, a channel of announcements with talk under each. The `comment` permission is that. Whoever has it without `chat` writes in a thread and nowhere else; Member and up post and comment both. So give newcomers a role with `comment`, and your leaders Member.
 
+A leader may turn comments off on a post of their own, as they send it or later ([Comments turned off](https://uplinkmessenger.com/docs/sdk/chat/#comments)). The owner and moderators pin the posts that matter at the top ([Pinned messages](https://uplinkmessenger.com/docs/sdk/chat/#pins)); a leader whose role has `manageMessages` pins too, and deletes what those ranked below write.
+
+A commenter writes at every depth of a thread: a comment on a post, a reply to a comment, and a reply to that ([Threads, three levels deep](https://uplinkmessenger.com/docs/sdk/chat/#threads)). They react too ([Reactions](https://uplinkmessenger.com/docs/sdk/chat/#reactions)). Only a post takes `chat`.
+
 Every reader holds writers to it. Posting with only `comment` fails at once ("this space's roles let you comment, not post"), and a post from such a writer is dropped by every app and library. [`<uplink-chat mode="feed">`](https://uplinkmessenger.com/docs/sdk/web/#feed) lays a space out as posts with their comments, and [the dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/#write) sets the roster up in one choice. For the room anyone talks in beside it, use a second space where newcomers write as members.
 
-> **Older Uplink apps.** An Uplink app from before `comment` leaves out what someone who may only comment writes, until it is updated. Members' posts and comments show everywhere.
+> **Older Uplink apps.** An Uplink app from before `comment` leaves out what someone who may only comment writes, until it is updated. Members' posts and comments show everywhere. An app that doesn't know replies yet shows them as comments on their post.
 
 ## Keep the roster where newcomers find it
 
@@ -10923,6 +11352,779 @@ chat.announceRoster();
 Someone joining learns the roster from what the relay kept, or from someone there. In a busy space the roster can fall out of what the relay hands over, so whoever runs the space says it again now and then: the same signed roster, so it changes nothing. `uplink keep` does this for you.
 
 > **Change it from the newest.** Every roster has a version, and apps take only one newer than they hold. Change it once the newest has been heard (the `roster` event, or `uplink roster`): a change made from an older one carries a version the others are already past, so whoever heard the newest ignores it.
+
+---
+
+# Members-only spaces
+
+Source: https://uplinkmessenger.com/docs/sdk/members-only/
+
+> Paid spaces with no link: a signed member list, keys that change when anyone is removed, what newcomers can read, and running it from your server.
+
+A members-only space is read only by the people on its signed member list: a paid group, a course, a desk your customers subscribe to. It has no link. Its owner lets each member in by their public key, and whoever is removed can read nothing said after they leave.
+
+> **New, and in the SDK only.** The Uplink app doesn't open members-only spaces yet: today they open in the four libraries. The relay's part, which keeps a removed member out of the room, is written down but not yet built in Uplink's relay ([What the relay must do](https://uplinkmessenger.com/docs/sdk/members-only/#relay)). What is said stays sealed from removed members without it.
+
+## How it works
+
+- **The member list** names everyone who may read. It is signed by the owner, or by an admin the owner named in it, and every library checks the signature before believing it.
+- **Keys that change.** What people say is sealed with a key that only members hold, each given it sealed to their own public key. Each key starts an **epoch**. Removing anyone starts a new epoch, and its key goes to everyone left.
+- **A history policy** says which earlier epochs a newcomer is given: all of them, none from before they joined, or those of the last few days.
+- **Invites by key.** Adding a member sends them an invite to their name on the hub, sealed to their key: the space, the list, and the keys they are owed. Nothing anyone can forward opens the space.
+
+Spaces that aren't members-only, a global chat among them, work exactly as before.
+
+## Make one
+
+```ts
+const space = Space.createMembersOnly('Acme Pro', owner);
+// No link: keep the space itself. It holds the space's secret, so keep it as safe as the key.
+writeFileSync('acme-pro.json', JSON.stringify({ space: space.toInviteJson() }));
+const chat = await SpaceChat.open(hub, space, 'Acme');
+chat.setHistoryPolicy('fromJoin'); // the first change signs the first list and makes the first key
+```
+
+```rust
+let space = Space::create_members_only("Acme Pro", &owner);
+// No link: keep the space itself. It holds the space's secret, so keep it as safe as the key.
+let _ = std::fs::write("acme-pro.json", json!({"space": space.to_invite_json()}).to_string());
+let hub = Hub::connect("wss://satellite.im/hub", owner, "acme-server").await?;
+let chat = SpaceChat::open(&hub, space.clone(), "Acme").await?;
+// The first change signs the first list and makes the first key.
+chat.set_history_policy(HistoryPolicy::FromJoin)?;
+```
+
+```go
+space := uplink.CreateMembersOnlySpace("Acme Pro", owner)
+// No link: keep the space itself. It holds the space's secret, so keep it as safe as the key.
+os.WriteFile("acme-pro.json", uplink.JSON(uplink.Obj{{Key: "space", Value: space.InviteJSON()}}), 0o600)
+chat, err := uplink.OpenChat(ctx, hub, space, "Acme")
+if err != nil {
+	log.Fatal(err)
+}
+// The first change signs the first list and makes the first key.
+chat.SetHistoryPolicy(uplink.HistoryPolicy{Kind: "fromJoin"})
+```
+
+```dart
+final space = Space.createMembersOnly('Acme Pro', owner);
+// No link: keep the space itself. It holds the space's secret, so keep it as safe as the key.
+File('acme-pro.json').writeAsStringSync(jsonEncode({'space': space.toInviteJson()}));
+final chat = await SpaceChat.open(hub, space, 'Acme');
+chat.setHistoryPolicy(HistoryPolicy.fromJoin); // the first change signs the first list and makes the first key
+```
+
+The space is owned by the key that made it, and is a text space. Since it has no link ([Spaces and links](https://uplinkmessenger.com/docs/sdk/spaces/#members-only)), keep the space itself: the invite form of it (`toInviteJson`, `to_invite_json` in Rust, `InviteJSON` in Go) holds its name, owner and secret seed, and `fromInviteJson` reads it back. Keep it as safe as your key.
+
+Nothing can be said in the space until it has a list and a key. The first change to the list makes both: setting the history policy, or adding the first members.
+
+## Let people in by their key
+
+```ts
+chat.addMember(alice); // signed, and an invite goes to her on the hub
+chat.addMembers([alice, bob]); // many in one signed update; whoever is already a member is passed over
+```
+
+```rust
+chat.add_member(&alice)?; // signed, and an invite goes to her on the hub
+// Many in one signed update; whoever is already a member is passed over.
+chat.add_members(&[alice.clone(), bob.clone()])?;
+```
+
+```go
+chat.AddMember(alice)                 // signed, and an invite goes to her on the hub
+chat.AddMembers([]string{alice, bob}) // many in one signed update; whoever is already a member is passed over
+```
+
+```dart
+chat.addMember(alice); // signed, and an invite goes to her on the hub
+chat.addMembers([alice, bob]); // many in one signed update; whoever is already a member is passed over
+```
+
+A member is named by their public key, 66 hex digits (`keys.publicHex`, [Keys](https://uplinkmessenger.com/docs/sdk/keys/)): your platform learns it from the member's app when they subscribe. Adding signs a new list and sends each newcomer an invite to their name on the hub, which the hub holds while they are away. Adding many at once is one signed update. A list holds 20,000 members at most.
+
+The owner and the admins named in the list add and remove members. The owner names those admins: the roster's admins ([Give a role](https://uplinkmessenger.com/docs/sdk/moderation/#give)) who are members, written into the list the next time the owner changes it.
+
+## Take an invite
+
+```ts
+const me = Keys.fromHex(process.env.MEMBER_KEY ?? '');
+console.log(me.publicHex); // what the owner adds
+const memberHub = await Hub.connect('wss://satellite.im/hub', me, 'acme-app');
+const invite = await new Promise<Invite>((resolve) => {
+  const off = SpaceChat.onInvite(memberHub, (i) => {
+    off();
+    resolve(i);
+  });
+});
+const pro = await SpaceChat.open(memberHub, invite.space, 'Ada', { members: invite.members });
+// Keep invite.space and pro.membersState the same way, to open it again.
+```
+
+```rust
+let me = Keys::from_hex(&std::env::var("MEMBER_KEY").unwrap_or_default())?;
+println!("{}", me.public_hex()); // what the owner adds
+let member_hub = Hub::connect("wss://satellite.im/hub", me, "acme-app").await?;
+let (tx, mut invites) = tokio::sync::mpsc::unbounded_channel();
+let listening = SpaceChat::on_invite(&member_hub, move |i| {
+    let _ = tx.send(i);
+});
+if let Some(invite) = invites.recv().await {
+    listening.abort();
+    let pro =
+        SpaceChat::open_with(&member_hub, invite.space, "Ada", None, Some(invite.members)).await?;
+    // Keep the space and pro.members_state() the same way, to open it again.
+    pro.close();
+}
+```
+
+```go
+me, err := uplink.KeysFromHex(os.Getenv("MEMBER_KEY"))
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(me.PublicHex()) // what the owner adds
+memberHub, err := uplink.Connect(ctx, "wss://satellite.im/hub", me, "acme-app")
+if err != nil {
+	log.Fatal(err)
+}
+invites := make(chan *uplink.Invite, 1)
+off := uplink.OnInvite(memberHub, func(i *uplink.Invite) {
+	select {
+	case invites <- i:
+	default:
+	}
+})
+invite := <-invites
+off()
+pro, err := uplink.OpenChat(ctx, memberHub, invite.Space, "Ada", uplink.WithMembers(invite.Members))
+if err != nil {
+	log.Fatal(err)
+}
+// Keep invite.Space and pro.MembersState() the same way, to open it again.
+```
+
+```dart
+final me = Keys.fromHex(Platform.environment['MEMBER_KEY'] ?? '');
+print(me.publicHex); // what the owner adds
+final memberHub = await Hub.connect('wss://satellite.im/hub', me, 'acme-app');
+final invite = await invitesFrom(memberHub).first;
+final pro = await SpaceChat.open(memberHub, invite.space, 'Ada', members: invite.members);
+// Keep invite.space and pro.membersState the same way, to open it again.
+```
+
+On the member's side, an invite comes as a packet on the hub. The library opens it, checks that its list is signed for its space by whoever sent it, and answers the space and what the member holds of it. Open the chat with both. The listener is `SpaceChat.onInvite` in TypeScript, `SpaceChat::on_invite` in Rust, `uplink.OnInvite` in Go, and the stream `invitesFrom(hub)` in Dart.
+
+## The member list
+
+```ts
+const list = chat.memberList; // null until one has come
+console.log(list?.version, list?.epoch, list?.count, list?.policy);
+for (const m of chat.members ?? []) console.log(m.id, m.key, new Date(m.joinedAt)); // null until every page is here
+```
+
+```rust
+if let Some(l) = chat.member_list() {
+    println!("{} {} {} {:?}", l.version, l.epoch, l.count, l.policy);
+}
+for m in chat.members().unwrap_or_default() {
+    println!("{} {} {}", m.id, m.key, m.joined_at); // None until every page is here
+}
+```
+
+```go
+if l := chat.MemberList(); l != nil { // nil until one has come
+	fmt.Println(l.Version, l.Epoch, l.Count, l.Policy)
+}
+for _, m := range chat.Members() { // nil until every page is here
+	fmt.Println(m.ID, m.Key, time.UnixMilli(int64(m.JoinedAt)))
+}
+```
+
+```dart
+final list = chat.memberList; // null until one has come
+print('${list?.version} ${list?.epoch} ${list?.count} ${list?.policy.kind}');
+for (final m in chat.members ?? <Member>[]) {
+  print('${m.id} ${m.key} ${DateTime.fromMillisecondsSinceEpoch(m.joinedAt)}'); // null until every page is here
+}
+```
+
+| Field | What |
+| --- | --- |
+| `version` | Greater with every change. A list replaces the one held only where it is newer and signed by someone who may. |
+| `epoch`, `epochAt` | The current key's epoch, and when it began. |
+| `policy` | The history policy ([below](https://uplinkmessenger.com/docs/sdk/members-only/#history)). |
+| `count` | How many members. |
+| `out` | Who this update removed: 1,000 at most. |
+| `admins` | Who besides the owner may sign the list, each with the owner's signature over them. |
+
+The members themselves come in pages of 400, checked against the list. `members` is none until every page is here; each member has an id, a public key, the epoch they joined in, and when. The owner is always a member.
+
+## What newcomers can read
+
+```ts
+chat.setHistoryPolicy('all'); // every key there has been
+chat.setHistoryPolicy('fromJoin'); // nothing said before they joined
+chat.setHistoryPolicy({ lastDays: 30 }); // and what was said in the 30 days before
+```
+
+```rust
+chat.set_history_policy(HistoryPolicy::All)?; // every key there has been
+chat.set_history_policy(HistoryPolicy::FromJoin)?; // nothing said before they joined
+chat.set_history_policy(HistoryPolicy::LastDays(30))?; // and what was said in the 30 days before
+```
+
+```go
+chat.SetHistoryPolicy(uplink.HistoryPolicy{Kind: "all"})                // every key there has been
+chat.SetHistoryPolicy(uplink.HistoryPolicy{Kind: "fromJoin"})           // nothing said before they joined
+chat.SetHistoryPolicy(uplink.HistoryPolicy{Kind: "lastDays", Days: 30}) // and what was said in the 30 days before
+```
+
+```dart
+chat.setHistoryPolicy(HistoryPolicy.all); // every key there has been
+chat.setHistoryPolicy(HistoryPolicy.fromJoin); // nothing said before they joined
+chat.setHistoryPolicy(HistoryPolicy.lastDays(30)); // and what was said in the 30 days before
+```
+
+| Policy | A newcomer is given |
+| --- | --- |
+| `all` (the default) | Every key there has been: they read everything that is still held. |
+| `fromJoin` | Nothing from before they joined. Adding anyone starts a new epoch, so they can't read what was said earlier in the one they join. |
+| `lastDays` | Also the epochs that ended less than that many days before they joined: 1 to 36,500. |
+
+A changed policy holds for whoever joins next; it gives no one back what they weren't given. Under `lastDays` the window is as fine as the epochs are short, so run [`tick`](https://uplinkmessenger.com/docs/sdk/members-only/#tick) hourly and a new key starts once a day. The owner and the list's admins hold every key, to hand them on.
+
+The policy is `'all'`, `'fromJoin'` or `{ lastDays: 30 }` in TypeScript; `HistoryPolicy::All`, `FromJoin` or `LastDays(30)` in Rust; `uplink.HistoryPolicy{Kind: "lastDays", Days: 30}` in Go; `HistoryPolicy.all`, `fromJoin` or `HistoryPolicy.lastDays(30)` in Dart.
+
+## Remove someone
+
+```ts
+chat.removeMember(bobId); // a new key, given to everyone but Bob
+chat.removeMembers([bobId]); // many in one update: 1,000 at most
+```
+
+```rust
+chat.remove_member(&bob_id)?; // a new key, given to everyone but Bob
+chat.remove_members(&[bob_id.clone()])?; // many in one update: 1,000 at most
+```
+
+```go
+chat.RemoveMember(bobID)            // a new key, given to everyone but Bob
+chat.RemoveMembers([]string{bobID}) // many in one update: 1,000 at most
+```
+
+```dart
+chat.removeMember(bobId); // a new key, given to everyone but Bob
+chat.removeMembers([bobId]); // many in one update: 1,000 at most
+```
+
+Removing takes ids, as everywhere else in the SDK, where adding takes public keys. It signs a new list that names who went in `out`, and starts a new epoch whose key goes to everyone left. Up to 1,000 go in one update. The owner can't be removed.
+
+Whoever was removed reads nothing said from then on: not messages, comments, replies or reactions, and not the [push hints](https://uplinkmessenger.com/docs/sdk/push/) for them. Their app, on taking the list, says `removed` and closes the chat. They keep whatever they could read before.
+
+## What happens
+
+```ts
+const stop = chat.on((e) => {
+  if (e.type === 'members') console.log('the list is now version', e.list.version);
+  if (e.type === 'removed') console.log('this install was put out of the space'); // and the chat closes
+});
+console.log(chat.relayChecksMembers); // whether the relay keeps whoever isn't on the list out of the room
+```
+
+```rust
+let mut events = chat.events();
+tokio::spawn(async move {
+    while let Ok(e) = events.recv().await {
+        match e {
+            ChatEvent::Members(l) => println!("the list is now version {}", l.version),
+            ChatEvent::Removed { .. } => println!("this install was put out of the space"), // and the chat closes
+            _ => {}
+        }
+    }
+});
+// Whether the relay keeps whoever isn't on the list out of the room.
+println!("{}", chat.relay_checks_members());
+```
+
+```go
+stop := chat.On(func(e uplink.ChatEvent) {
+	switch e := e.(type) {
+	case uplink.MembersEvent:
+		fmt.Println("the list is now version", e.List.Version)
+	case uplink.RemovedEvent:
+		fmt.Println("this install was put out of the space") // and the chat closes
+	}
+})
+fmt.Println(chat.RelayChecksMembers()) // whether the relay keeps whoever isn't on the list out of the room
+```
+
+```dart
+final listening = chat.events.listen((e) {
+  switch (e) {
+    case MembersEvent(:final list):
+      print('the list is now version ${list.version}');
+    case RemovedEvent():
+      print('this install was put out of the space'); // and the chat closes
+    default:
+  }
+});
+print(chat.relayChecksMembers); // whether the relay keeps whoever isn't on the list out of the room
+```
+
+| Event | When |
+| --- | --- |
+| `members` | A newer list was taken, from this install or anyone who may sign it. `MembersEvent` in Go and Dart, `ChatEvent::Members` in Rust. |
+| `removed` | This install is out: a list it believes names it in `out` or leaves it off, or the hub said it was put out of the room. |
+
+A member who missed a key asks for it, and the owner or an admin who is in the space answers. Until the key of the newest epoch has come, this install says nothing: sending fails with "not allowed: this install holds no key of the space's newest epoch yet", since an older key is one a removed member still holds.
+
+> **A new event.** Rust code that matches every `ChatEvent`, and Dart code that switches on every chat event, needs a case for the members event, or a catch-all.
+
+## Keep what you hold
+
+```ts
+writeFileSync('acme-pro.json', JSON.stringify({ space: space.toInviteJson(), members: chat.membersState?.toJson() }));
+// The next run:
+const kept = JSON.parse(readFileSync('acme-pro.json', 'utf8'));
+const again = await SpaceChat.open(hub, Space.fromInviteJson(kept.space)!, 'Acme', { members: kept.members });
+```
+
+```rust
+let kept = json!({"space": space.to_invite_json(), "members": chat.members_state()});
+let _ = std::fs::write("acme-pro.json", kept.to_string());
+// The next run:
+let kept: Value = serde_json::from_str(&std::fs::read_to_string("acme-pro.json").unwrap_or_default())
+    .unwrap_or_default();
+let space = Space::from_invite_json(&kept["space"]).ok_or(uplink_core::Error::Other("no space kept".into()))?;
+let members = MembersState::from_json(&kept["members"], &space.owner, &space.chat_room());
+let again = SpaceChat::open_with(&hub, space, "Acme", None, Some(members)).await?;
+```
+
+```go
+kept := uplink.Obj{{Key: "space", Value: space.InviteJSON()}, {Key: "members", Value: chat.MembersState()}}
+os.WriteFile("acme-pro.json", uplink.JSON(kept), 0o600)
+// The next run:
+data, _ := os.ReadFile("acme-pro.json")
+read, _ := uplink.ParseJSON(data)
+o, _ := read.(uplink.Obj)
+again, ok := uplink.SpaceFromInviteJSON(o.Get("space"))
+if !ok {
+	log.Fatal("no space kept")
+}
+members := uplink.MembersStateFromJSON(o.Get("members"), again.Owner, again.ChatRoom())
+againChat, err := uplink.OpenChat(ctx, hub, again, "Acme", uplink.WithMembers(members))
+if err != nil {
+	log.Fatal(err)
+}
+```
+
+```dart
+File('acme-pro.json').writeAsStringSync(jsonEncode({'space': space.toInviteJson(), 'members': chat.membersState}));
+// The next run:
+final kept = jsonDecode(File('acme-pro.json').readAsStringSync()) as Map<String, Object?>;
+final again = Space.fromInviteJson(kept['space'])!;
+final againChat = await SpaceChat.open(
+  hub,
+  again,
+  'Acme',
+  members: MembersState.fromJson(kept['members'], again.owner, again.chatRoom),
+);
+```
+
+`membersState` is the list and every key this install holds: an object whose `toJson()` you keep in TypeScript, and JSON already in Dart, Rust (`members_state()`) and Go (`MembersState()`). Keep it after every change, and pass it back when you open the chat again: `members` in TypeScript and Dart, `SpaceChat::open_with` in Rust, `uplink.WithMembers` in Go. Without it, an install has to wait for an admin who is there to hand the keys over. It holds the space's keys: keep it as safe as the install's own key.
+
+## From your server
+
+A platform decides who has paid, so the list is best run from its own server, signed in as the space's owner (or an admin the owner named). In TypeScript that is `MembersAdmin`, which runs in Node 22 and later with no browser, and anywhere else the library does. In Rust, Go and Dart, the same calls are on the chat.
+
+```ts
+const admin = await MembersAdmin.open({ url: 'wss://satellite.im/hub', keys, space, state: kept.members });
+const save = () => writeFileSync('acme-pro.json', JSON.stringify({ space: kept.space, members: admin.state() }));
+```
+
+```rust
+let hub = Hub::connect("wss://satellite.im/hub", keys, "backend").await?;
+let members = MembersState::from_json(&kept["members"], &space.owner, &space.chat_room());
+let chat = SpaceChat::open_with(&hub, space, "Admin", None, Some(members)).await?;
+```
+
+```go
+hub, err := uplink.Connect(ctx, "wss://satellite.im/hub", keys, "backend")
+if err != nil {
+	log.Fatal(err)
+}
+members := uplink.MembersStateFromJSON(kept.Get("members"), space.Owner, space.ChatRoom())
+chat, err := uplink.OpenChat(ctx, hub, space, "Admin", uplink.WithMembers(members))
+if err != nil {
+	log.Fatal(err)
+}
+save := func() { // after every change: it holds the space's keys
+	state := uplink.Obj{{Key: "space", Value: kept.Get("space")}, {Key: "members", Value: chat.MembersState()}}
+	os.WriteFile("acme-pro.json", uplink.JSON(state), 0o600)
+}
+```
+
+```dart
+final hub = await Hub.connect('wss://satellite.im/hub', keys, 'backend');
+final chat = await SpaceChat.open(
+  hub,
+  space,
+  'Admin',
+  members: MembersState.fromJson(kept['members'], space.owner, space.chatRoom),
+);
+// After every change: it holds the space's keys.
+void save() =>
+    File('acme-pro.json').writeAsStringSync(jsonEncode({'space': kept['space'], 'members': chat.membersState}));
+```
+
+| `MembersAdmin` | What it does |
+| --- | --- |
+| `MembersAdmin.open({ url, keys, space, state })` | Signs in and opens the space, from the state kept last time. Or pass `hub`, one already signed in. Its device is `backend` unless you name another. |
+| `addMember(key)`, `addMembers(keys)` | Lets them in, as one signed update, and sends each an invite. |
+| `removeMember(id)`, `removeMembers(ids)` | Puts them out, as one update and one new epoch. |
+| `members()` | The members, or none until the whole list is here. |
+| `setHistoryPolicy(policy)` | What newcomers are given from now on. |
+| `rotate()` | Starts a new epoch now. |
+| `tick()` | Starts one where the policy is `lastDays` and the current one is a day old. Answers whether it did. |
+| `state()` | What to keep and pass back as `state`. |
+| `close()` | Closes the chat and the connection. |
+
+## Renewals in bulk
+
+```ts
+if (subscribed.length) admin.addMembers(subscribed); // one signed update; each gets an invite
+const out = (admin.members() ?? []).filter((m) => lapsed.has(m.key)).map((m) => m.id);
+for (let i = 0; i < out.length; i += 1000) admin.removeMembers(out.slice(i, i + 1000)); // 1,000 an update
+save(); // after every change: it holds the space's keys
+```
+
+```rust
+if !subscribed.is_empty() {
+    chat.add_members(&subscribed)?; // one signed update; each gets an invite
+}
+let out: Vec<String> = chat
+    .members()
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|m| lapsed.contains(&m.key))
+    .map(|m| m.id)
+    .collect();
+for lot in out.chunks(1000) {
+    chat.remove_members(lot)?; // 1,000 an update
+}
+save(&kept, &chat);
+```
+
+```go
+if len(subscribed) > 0 {
+	chat.AddMembers(subscribed) // one signed update; each gets an invite
+}
+var out []string
+for _, m := range chat.Members() {
+	if lapsed[m.Key] {
+		out = append(out, m.ID)
+	}
+}
+for i := 0; i < len(out); i += 1000 {
+	chat.RemoveMembers(out[i:min(i+1000, len(out))]) // 1,000 an update
+}
+save()
+```
+
+```dart
+if (subscribed.isNotEmpty) chat.addMembers(subscribed); // one signed update; each gets an invite
+final out = [
+  for (final m in chat.members ?? <Member>[])
+    if (lapsed.contains(m.key)) m.id,
+];
+for (var i = 0; i < out.length; i += 1000) {
+  chat.removeMembers(out.sublist(i, i + 1000 < out.length ? i + 1000 : out.length)); // 1,000 an update
+}
+save();
+```
+
+Run it when your billing does: everyone who subscribed in one update, and everyone who lapsed in another. Look up ids by key in `members`. A key already on the list is passed over, as is an id that isn't. Removals go 1,000 to an update, each one a new epoch. Keep the state after.
+
+## A new key each day
+
+```ts
+admin.setHistoryPolicy({ lastDays: 30 });
+setInterval(() => admin.tick() && save(), 60 * 60 * 1000); // under lastDays, a new key once a day
+```
+
+```rust
+chat.set_history_policy(HistoryPolicy::LastDays(30))?;
+let mut hourly = tokio::time::interval(Duration::from_secs(60 * 60));
+loop {
+    hourly.tick().await;
+    if chat.tick(now_ms(), None)? {
+        save(&kept, &chat); // under LastDays, a new key once a day
+    }
+}
+```
+
+```go
+chat.SetHistoryPolicy(uplink.HistoryPolicy{Kind: "lastDays", Days: 30})
+for range time.Tick(time.Hour) {
+	if rotated, _ := chat.Tick(uint64(time.Now().UnixMilli()), uplink.DayMs); rotated {
+		save() // under lastDays, a new key once a day
+	}
+}
+```
+
+```dart
+chat.setHistoryPolicy(HistoryPolicy.lastDays(30));
+Timer.periodic(const Duration(hours: 1), (_) {
+  if (chat.tick(DateTime.now().millisecondsSinceEpoch)) save(); // under lastDays, a new key once a day
+});
+```
+
+Under `lastDays`, call `tick` every hour or so: it starts a new epoch once the current one is a day old, so a newcomer's window is at most a day wider than the policy says. It does nothing under the other policies. In Rust, Go and Dart it takes the time now, and how old an epoch may get (a day where Rust's is `None` and Dart's is left out; Go's is `uplink.DayMs`).
+
+## What the relay must do
+
+The libraries keep what is said sealed from anyone not on the list. Keeping a removed member out of the room itself is the relay's work, and `PROTOCOL.md` in the SDK says what it must do. It is not yet built in Uplink's relay (`uplink-relay`):
+
+1. **The room.** A members-only space's room on the hub is made from its seed and its owner's key, so nobody else can open it first. A join says so, and the hub checks it, and from then on treats the room as members-only.
+2. **The list.** The hub takes a newer list, and its pages, by the same rules every library holds to, and keeps the newest.
+3. **Admission.** It lets into the room only the owner and those on the list, and answers anyone else "not a member".
+4. **Putting out.** On taking a list, it puts out every connection in the room that isn't on it, and takes no packet into the room from them.
+5. **Saying so.** It answers a members-only join with `mo: true`.
+
+`relayChecksMembers` (`relay_checks_members()` in Rust, `RelayChecksMembers()` in Go) says whether the relay answered so. Each rule it needs is a plain function in every library, the Dart one among them, which the relay can call.
+
+## What holds without it
+
+Until the relay checks the list, a removed member can stay in the room and be handed what is said there, but can open nothing sealed after their removal: no message, reply, reaction or push hint. What they still can do: read the list (who is on it by key, and when each joined), since the list is sealed only with the seed they were given, and say packets that nobody's app takes.
+
+## Push notifications
+
+In a members-only space a chat's push keys come from the newest epoch's key, not the seed. When the key changes, a device registered for pushes moves its registration to the new scope by itself, and a removed device can't open a hint said after ([Push notifications](https://uplinkmessenger.com/docs/sdk/push/#members-only)).
+
+## What it doesn't do
+
+- Whoever was removed keeps what they could read before, and so does the relay where it keeps packets, sealed.
+- Nothing stops a member from handing on a key, or the words.
+- A list holds 20,000 members at most.
+- The Uplink app can't open one yet.
+
+---
+
+# Push notifications
+
+Source: https://uplinkmessenger.com/docs/sdk/push/
+
+> Wake a phone when a leader posts or someone answers it, with no words in the push: registering, opening a hint, and what the relay learns.
+
+A phone that isn't in the chat can be woken when a leader posts, or when someone answers something it wrote, without the relay, Apple or Google reading a word. Each message that may wake someone goes with a **hint**: why it may wake someone, in the clear, and, sealed with a key made from the space's, the message's id and who wrote it. Never its words: the app opens the chat at the message to show them.
+
+> **The relay's side is coming.** The libraries do the device's side today. Sending the pushes is the relay's, which `PROTOCOL.md` in the SDK specifies and Uplink's relay doesn't do yet. Until a relay says it sends pushes, registering fails and no hint is sent ([What the relay does](https://uplinkmessenger.com/docs/sdk/push/#relay)).
+
+## Register a device
+
+```ts
+const wants: PushKind[] = ['leaderPost', 'replyToMe'];
+await chat.registerPush({ platform: 'apns', token, wants, app: 'com.acme.app', env: 'production' });
+// On Android: { platform: 'fcm', token, wants }. Again whenever the token changes.
+```
+
+```rust
+let wants = vec![PushKind::LeaderPost, PushKind::ReplyToMe];
+let reg = PushRegistration {
+    platform: Platform::Apns, // on Android: Platform::Fcm, and no env or app
+    token,
+    wants: wants.clone(),
+    env: Some("production".into()),
+    app: Some("com.acme.app".into()),
+    ios: None,
+};
+chat.register_push(&reg).await?; // again whenever the token changes
+```
+
+```go
+wants := []uplink.PushKind{uplink.LeaderPost, uplink.ReplyToMe}
+reg := uplink.PushRegistration{Platform: "apns", Token: token, Wants: wants, App: "com.acme.app", Env: "production"}
+// On Android: Platform "fcm", and no Env or App. Again whenever the token changes.
+if err := chat.RegisterPush(ctx, reg); err != nil {
+	log.Fatal(err)
+}
+```
+
+```dart
+const wants = [PushKind.leaderPost, PushKind.replyToMe];
+await chat.registerPush(
+  PushRegistration(platform: 'apns', token: token, wants: wants, app: 'com.acme.app', env: 'production'),
+);
+// On Android: platform 'fcm', and no env or app. Again whenever the token changes.
+```
+
+Register for each space the device should be woken for, with the token APNs or Firebase Cloud Messaging gave your app, and what it wants to be woken for. Registering waits for the relay to take it, and fails where the relay sends no pushes or refuses: an `Error` in TypeScript, `Error::Refused` in Rust, `uplink.ErrRefused` in Go, a `HubException` in Dart. Register again whenever the token changes, and when the app starts: a relay drops a registration that hasn't been made again in 30 days.
+
+| Field | What |
+| --- | --- |
+| `platform` | `apns` or `fcm`. |
+| `token` | The device token: 1 to 4,096 printable characters. |
+| `wants` | `leaderPost`, `replyToMe`, or both ([below](https://uplinkmessenger.com/docs/sdk/push/#kinds)). |
+| `env` | APNs only: `sandbox` or `production`. |
+| `app` | APNs only: the app's bundle id, the push's topic. |
+| `ios` | APNs only: `bg`, a background push (the default), or `nse`, an alert that a notification service extension opens ([On iOS](https://uplinkmessenger.com/docs/sdk/push/#ios)). |
+
+## What wakes a device
+
+| Kind | When |
+| --- | --- |
+| `leaderPost` | A post, not in a thread, by a **leader**: the owner, or someone who may post and whose role ranks above the one newcomers get. In a [feed](https://uplinkmessenger.com/docs/sdk/moderation/#feed) that is whoever posts; in an open chat, the moderators and admins, so not every member's every line buzzes everyone's phone. |
+| `replyToMe` | A message that answers something you wrote: a reply to it, a comment on your post, or a reply under your comment, at any depth ([Threads](https://uplinkmessenger.com/docs/sdk/chat/#threads)). It goes to the writer of what it answers. |
+
+The library sends the hint itself, with each message your program or app sends, where the relay takes hints. None goes for a message the automod holds, and nobody is woken for answering themselves. A hint that fails to go never fails the send.
+
+## Open a hint
+
+```ts
+const chats = new Map([[chat.pushKeys.scope, chat]]); // every chat this device registered, by scope
+const which = chats.get(data.s ?? '');
+const hint = which && openHint(which.pushKeys, data.h ?? ''); // null unless sealed for that space and signed
+const why = hint && hintShows(hint, { me: hub.id, roster: which.roster, wants });
+if (hint && why) {
+  console.log(why === 'replyToMe' ? `${hint.name} replied to you` : `${hint.name} posted`);
+  console.log(hint.id, hint.thread); // open the chat at this message: its words are only there
+}
+```
+
+```rust
+let chats = HashMap::from([(chat.push_keys().scope, &chat)]); // every chat this device registered, by scope
+let s = data.get("s").cloned().unwrap_or_default();
+let h = data.get("h").cloned().unwrap_or_default();
+if let Some(which) = chats.get(&s) {
+    // None unless sealed for that space and signed.
+    if let Some(hint) = push::open_hint_b64(&which.push_keys(), &h) {
+        match push::hint_shows(&hint, hub.id(), &which.roster(), &wants, now) {
+            Some(PushKind::ReplyToMe) => println!("{} replied to you", hint.name),
+            Some(PushKind::LeaderPost) => println!("{} posted", hint.name),
+            None => {}
+        }
+        println!("{} {:?}", hint.id, hint.thread); // open the chat at this message: its words are only there
+    }
+}
+```
+
+```go
+chats := map[string]*uplink.SpaceChat{chat.PushKeys().Scope: chat} // every chat this device registered, by scope
+if which, ok := chats[data["s"]]; ok {
+	// Not ok unless sealed for that space and signed.
+	if hint, ok := uplink.OpenHintBase64(which.PushKeys(), data["h"]); ok {
+		switch uplink.HintShows(hint, hub.ID(), which.Roster(), wants, uint64(time.Now().UnixMilli())) {
+		case uplink.ReplyToMe:
+			fmt.Println(hint.Name, "replied to you")
+		case uplink.LeaderPost:
+			fmt.Println(hint.Name, "posted")
+		}
+		fmt.Println(hint.ID, hint.Thread) // open the chat at this message: its words are only there
+	}
+}
+```
+
+```dart
+final chats = {chat.pushKeys.scope: chat}; // every chat this device registered, by scope
+final which = chats[data['s']];
+final h = data['h'];
+// Null unless sealed for that space and signed.
+final hint = which == null || h is! String ? null : openHintBase64(which.pushKeys, h);
+if (which != null && hint != null) {
+  switch (hintShows(hint, me: hub.id, roster: which.roster, wants: wants)) {
+    case PushKind.replyToMe:
+      print('${hint.name} replied to you');
+    case PushKind.leaderPost:
+      print('${hint.name} posted');
+    case null:
+  }
+  print('${hint.id} ${hint.thread}'); // open the chat at this message: its words are only there
+}
+```
+
+A push carries only `s`, the scope it was hinted in, and `h`, the sealed hint. Find the chat by its scope, open the hint with that chat's push keys, and ask whether to show it, by the roster the device holds. Opening checks that the hint was sealed for this space and signed by its writer. Showing says `replyToMe` where the hint names this install, else `leaderPost` where its writer leads by your roster, else nothing: never your own, a banned writer's, or one dated more than 5 minutes ahead.
+
+| A hint holds | What |
+| --- | --- |
+| `id` | The message's id: open the chat at it. |
+| `from`, `name` | Who signed it, and the name they wrote under. |
+| `at` | When it was written. |
+| `kinds` | Why it may wake someone. |
+| `to` | Whom it answers: 8 at most. |
+| `replyTo`, `thread` | The message it replies to, and the post whose thread it is in. |
+
+The calls are `openHint` and `hintShows` in TypeScript (which take the push's `h` as it comes), `push::open_hint_b64` and `push::hint_shows` in Rust, `uplink.OpenHintBase64` and `uplink.HintShows` in Go, `openHintBase64` and `hintShows` in Dart.
+
+## In a phone app
+
+The relay sends data-only pushes: to Firebase a data message, `{u: "1", s, h}`; to APNs a background push carrying `u: {s, h}`. The app's own code opens the hint and decides whether to show a notification, so a device the hint doesn't name drops it unseen.
+
+**React Native.** The TypeScript library runs under Hermes. [`js/examples/react-native-push.ts`](https://github.com/UplinkMessenger/uplink-sdk/blob/main/js/examples/react-native-push.ts) in the SDK registers with `@react-native-firebase/messaging`'s token (the APNs token on iOS), registers again when it changes, shows hints with `@notifee/react-native` while the app is open, and handles them in the background from `setBackgroundMessageHandler`:
+
+```
+// index.js, before AppRegistry: a data-only push wakes the app's JS in the background.
+messaging().setBackgroundMessageHandler((m) => handleBackgroundPush(m, notifee, loadState));
+// Once signed in and the space's chat is open:
+const stop = await startPushes(chat, messaging(), notifee, Platform.OS === 'ios' ? 'apns' : 'fcm');
+```
+
+**Flutter.** [`dart/example/push.dart`](https://github.com/UplinkMessenger/uplink-sdk/blob/main/dart/example/push.dart) does the same with `firebase_messaging` and `flutter_local_notifications`: the token from `getAPNSToken` or `getToken`, `onTokenRefresh` to register again, and `onMessage` and `onBackgroundMessage` handing the push's data to the code above.
+
+In the background the chat isn't open, so keep what judging a hint needs where the handler can read it: this install's id, and each space's push keys and roster, by scope. Keep them again on each `roster` event, and in a members-only space on each `members` event, since its push keys change with its key.
+
+### On iOS
+
+A background push wakes an app only now and then. For every one to be seen, register with `ios: 'nse'`: the relay then sends an alert that says only "Uplink" and "New activity", with `mutable-content`, for the app's notification service extension to open the hint and write over, or drop. The extension does the steps of [Open a hint](https://uplinkmessenger.com/docs/sdk/push/#open) in its own code; the SDK has no Swift library.
+
+## What the relay can and can't learn
+
+|  | The relay sees | The relay doesn't see |
+| --- | --- | --- |
+| Registering | The install and device, as signed in; the scope; the APNs or FCM token; the kinds wanted; a reply bucket, 0 to 255. | The space's name, seed or key. |
+| A hint | The scope; who sent it; its kinds; the buckets of whoever it answers; a sealed blob padded to a multiple of 256 bytes. | The words, the message's id, who exactly is answered. |
+
+The scope, and the token that lets a device register or hint in it, are made from the space's key, so only someone who holds the key can register or hint there. The relay can't open a hint.
+
+A reply names whom it answers only by **bucket**: one of 256, made from their id with a key of the space's. The relay wakes every device in those buckets that wants replies, and only the one named shows it. With *n* people registered for replies, about *n*/256 share a bucket: in a space of a few thousand that hides who was answered among a dozen or more. **In a small space a bucket is often one person, and the relay can tell who was answered.** A bucket says nothing of the same person in another space.
+
+Apple and Google see that a device was woken, when, and a sealed blob of a fixed size.
+
+A member can send hints that claim anything. A device believes a leader's post only of a leader by its own roster, and a reply only where it is named, and opens the chat to see the message.
+
+## In a members-only space
+
+In a [members-only space](https://uplinkmessenger.com/docs/sdk/members-only/) the push keys come from the newest key the members hold, not the seed. When the key changes, a registered device moves its registration to the new scope by itself. A removed member is never given the new key, so if they didn't unregister, they are left registered where nobody hints, and can open none of the hints said after: they can't tell that a leader posted, or who was answered.
+
+In a space that isn't members-only, someone put out keeps the space's key. Unless their device unregistered, it keeps being woken and can open the hints: ids, names and times, never words. The chat unregisters by itself when its install is put out, so an honest app stops.
+
+## Unregister
+
+```ts
+await chat.unregisterPush(); // this space
+await unregisterAllPush(hub); // signing out: every space, on this device
+```
+
+```rust
+chat.unregister_push().await?; // this space
+push::unregister_all(&hub).await?; // signing out: every space, on this device
+```
+
+```go
+chat.UnregisterPush(ctx)           // this space
+uplink.UnregisterAllPush(ctx, hub) // signing out: every space, on this device
+```
+
+```dart
+await chat.unregisterPush(); // this space
+await unregisterAllPush(hub); // signing out: every space, on this device
+```
+
+Take a device off one space's pushes, or off every space's when the user signs out, before closing the hub (`unregisterAllPush`; `push::unregister_all` in Rust, `uplink.UnregisterAllPush` in Go). A chat unregisters by itself when its install is removed from the space.
+
+## What the relay does
+
+For a relay of your own, or Uplink's once it is built, `PROTOCOL.md` ("Push") says it all. In short, a relay that sends pushes says so when you connect; keeps each device's registration by scope; on a hint, wakes each device registered in the scope but the sender's own that wants it, once; sends only the scope and the sealed hint; drops tokens APNs or FCM say are gone; and logs counts, not tokens, hints or buckets. A library sends no push frame to a relay that doesn't say it sends pushes.
 
 ---
 
@@ -10957,6 +12159,10 @@ In Rust, `?` marks a call that answers a `Result`. In Go, those calls answer an 
 | From a link | `Space.fromLink(link)` | `Space::from_link(link)?` | `uplink.SpaceFromLink(link)` | `Space.fromLink(link)` |
 | Its name, kind, relay | `space.name, .kind, .relay` | `space.name, .kind, .relay` | `space.Name, .Kind, .Relay` | `space.name, .kind, .relay` |
 | Its owner's id | `space.ownerId` | `space.owner_id()` | `space.OwnerID()` | `space.ownerId` |
+| A members-only space | `Space.createMembersOnly(name, keys)` | `Space::create_members_only(name, &keys)` | `uplink.CreateMembersOnlySpace(name, keys)` | `Space.createMembersOnly(name, keys)` |
+| Whether it is one | `space.membersOnly` | `space.members_only` | `space.MembersOnly` | `space.membersOnly` |
+| Its link, where it is one | throws an `Error` | `""` | `""` | throws a `StateError` |
+| Keep it, read it back | `space.toInviteJson()`, `Space.fromInviteJson(j)` | `space.to_invite_json()`, `Space::from_invite_json(&j)` | `space.InviteJSON()`, `uplink.SpaceFromInviteJSON(j)` | `space.toInviteJson()`, `Space.fromInviteJson(j)` |
 
 ## Connecting
 
@@ -10981,13 +12187,47 @@ In Rust, `?` marks a call that answers a `Result`. In Go, those calls answer an 
 | Send | `await chat.send(text)` | `chat.send(text).await?` | `chat.Send(text)` | `await chat.send(text)` |
 | Reply, thread | `chat.send(text, { replyTo, thread })` | `chat.send_with(text, reply_to, thread)` | `chat.SendWith(text, uplink.SendOptions{ReplyTo, Thread})` | `chat.send(text, replyTo:, thread:)` |
 | With cards | `chat.send(text, { embeds: [{ kind, title, … }] })` | `chat.send_embeds(text, &[Embed::new(kind).title(…)]).await?` | `chat.SendWith(text, uplink.SendOptions{Embeds: []uplink.Embed{…}})` | `await chat.send(text, embeds: [Embed(kind, title: …)])` |
-| Cards, any of the above | `chat.send(text, { embeds, replyTo, thread })` | `chat.send_full(text, &embeds, reply_to, thread).await?` | `chat.SendWith(text, uplink.SendOptions{Embeds, ReplyTo, Thread})` | `chat.send(text, embeds:, replyTo:, thread:)` |
+| Cards, any of the above | `chat.send(text, { embeds, replyTo, thread })` | `chat.send_full(text, &embeds, reply_to, thread).await?`, or `chat.send_options(text, &SendOptions { … }).await?` | `chat.SendWith(text, uplink.SendOptions{Embeds, ReplyTo, Thread})` | `chat.send(text, embeds:, replyTo:, thread:)` |
 | A message's cards | `message.embeds` | `m.embeds` | `m.Embeds` | `message.embeds` |
 | Check a card | `checkEmbed(card)` | `card.check()?` | `card.Check()` | `card.check()` |
 | Edit | `chat.edit(id, text)` | `chat.edit(id, text)?` | `chat.Edit(id, text)` | `chat.edit(id, text)` |
 | Delete | `chat.delete(id)` | `chat.delete(id)?` | `chat.Delete(id)` | `chat.delete(id)` |
 | Typing | `chat.typing(true)` | `chat.typing(true)?` | `chat.Typing(true)` | `chat.typing(true)` |
 | Close | `chat.close()` | `chat.close()` | `chat.Close()` | `await chat.close()` |
+
+## Threads and reactions
+
+|  | TypeScript | Rust | Go | Dart |
+| --- | --- | --- | --- | --- |
+| Under a post, comment or reply | `chat.send(text, { thread: id })` | `chat.send_with(text, None, Some(id)).await?` | `chat.SendWith(text, uplink.SendOptions{Thread: id})` | `chat.send(text, thread: id)` |
+| The deepest | `THREAD_DEPTH_MOST` | `THREAD_DEPTH_MOST` | `uplink.ThreadDepthMost` | `threadDepthMost` |
+| Too deep | `Error('too deep: …')` | `Error::Other` | an `error` | `ArgumentError` |
+| A message's place | `m.thread, m.parent, m.depth` | `m.thread, m.parent, m.depth` | `m.Thread, m.Parent, m.Depth` | `m.thread, m.parent, m.depth` |
+| A thread as a tree | `chat.tree(id)` | `chat.tree(id)` | `chat.Tree(id)` | `chat.tree(id)` |
+| A node | `ThreadNode { id, depth, message, children }` | `ThreadNode { id, depth, message, children }` | `uplink.ThreadNode{ID, Depth, Message, Children}` | `ThreadNode(id:, depth:, message:, children:)` |
+| Right under it | `chat.children(id)` | `chat.children(id)` | `chat.Children(id)` | `chat.children(id)` |
+| How many right under it | `chat.childCount(id)` | `chat.child_count(id)` | `chat.ChildCount(id)` | `chat.childCount(id)` |
+| How many under it in all | `chat.replyCount(id)` | `chat.reply_count(id)` | `chat.ReplyCount(id)` | `chat.replyCount(id)` |
+| React, take it back | `chat.react(id, emoji), chat.unreact(id, emoji)` | `chat.react(id, emoji)?, chat.unreact(id, emoji)?` | `chat.React(id, emoji), chat.Unreact(id, emoji)` | `chat.react(id, emoji), chat.unreact(id, emoji)` |
+| A message's reactions | `chat.reactions(id)`: `{ emoji, count, by, mine }` | `chat.reactions(id)`: `ReactionCount` | `chat.Reactions(id)`: `uplink.ReactionCount` | `chat.reactions(id)`: `ReactionCount` |
+
+## Pins and comments turned off
+
+|  | TypeScript | Rust | Go | Dart |
+| --- | --- | --- | --- | --- |
+| Pin, as #1 | `chat.pin(id)` | `chat.pin(id)?` | `chat.Pin(id)` | `chat.pin(id)` |
+| Unpin | `chat.unpin(id)` | `chat.unpin(id)?` | `chat.Unpin(id)` | `chat.unpin(id)` |
+| The whole list | `chat.setPins(ids)` | `chat.set_pins(&ids)?` | `chat.SetPins(ids)` | `chat.setPins(ids)` |
+| The pinned ids, #1 first | `chat.pins` | `chat.pins()` | `chat.Pins()` | `chat.pins` |
+| The pinned messages held | `chat.pinned` | `chat.pinned()` | `chat.Pinned()` | `chat.pinned` |
+| May I pin? | `chat.mayPin` | `chat.may_pin()` | `chat.MayPin()` | `chat.mayPin` |
+| The most pins | `PINS_MOST` | `PINS_MOST` | `uplink.PinsMost` | `pinsMost` |
+| A post with comments off | `chat.send(text, { comments: false })` | `chat.send_options(text, &SendOptions { comments_off: true, .. }).await?` | `chat.SendWith(text, uplink.SendOptions{CommentsOff: true})` | `chat.send(text, comments: false)` |
+| Turn them on or off | `chat.setComments(id, open)` | `chat.set_comments(id, open)?` | `chat.SetComments(id, open)` | `chat.setComments(id, open: …)` |
+| Are they on? | `chat.commentsOpen(id)` | `chat.comments_open(id)` | `chat.CommentsOpen(id)` | `chat.commentsOpen(id)` |
+| May I turn them? | `chat.mayTurnComments(id)` | `chat.may_turn_comments(id)` | `chat.MayTurnComments(id)` | `chat.mayTurnComments(id)` |
+| Sent with them off | `m.noComments` | `m.no_comments` | `m.NoComments` | `m.noComments` |
+| No such message or post | `Error('no such …')` | `Error::Other` | `uplink.ErrNoSuchMessage`, `uplink.ErrNoSuchPost` | `ArgumentError` |
 
 ## Events
 
@@ -10999,6 +12239,10 @@ In Rust, `?` marks a call that answers a `Result`. In Go, those calls answer an 
 | Someone is here | `{ type: 'hello', person }` | `ChatEvent::Hello(person)` | `uplink.HelloEvent{Person}` | `HelloEvent(person)` |
 | Someone left | `{ type: 'left', id }` | `ChatEvent::Left { id }` | `uplink.LeftEvent{ID}` | `LeftEvent(id)` |
 | Typing | `{ type: 'typing', id, on }` | `ChatEvent::Typing { id, on }` | `uplink.TypingEvent{ID, On}` | `TypingEvent(id, on)` |
+| A reaction | `{ type: 'reaction', id, from, emoji, on }` | `ChatEvent::Reaction { id, from, emoji, on }` | `uplink.ReactionEvent{ID, From, Emoji, On}` | `ReactionEvent(id, from, emoji, on)` |
+| The pins changed | `{ type: 'pins', ids }` | `ChatEvent::Pins(ids)` | `uplink.PinsEvent{IDs}` | `PinsEvent(ids)` |
+| Comments turned on or off | `{ type: 'comments', id, open }` | `ChatEvent::Comments { id, open }` | `uplink.CommentsEvent{ID, Open}` | `CommentsEvent(id, open: …)` |
+| A newer member list | `{ type: 'members', list }` | `ChatEvent::Members(list)` | `uplink.MembersEvent{List}` | `MembersEvent(list)` |
 | A newer roster | `{ type: 'roster', roster }` | `ChatEvent::Roster(roster)` | `uplink.RosterEvent{Roster}` | `RosterEvent(roster)` |
 | You were put out | `{ type: 'removed', banned }` | `ChatEvent::Removed { banned }` | `uplink.RemovedEvent{Banned}` | `RemovedEvent(banned)` |
 | The connection closed | `{ type: 'closed', code }` | `ChatEvent::Closed { code }` | `uplink.ClosedEvent{Code}` | `ChatClosed(code)` |
@@ -11021,18 +12265,68 @@ In Rust, `?` marks a call that answers a `Result`. In Go, those calls answer an 
 | Say it again | `chat.announceRoster()` | `chat.announce_roster()?` | `chat.AnnounceRoster()` | `chat.announceRoster()` |
 | Not allowed | `Error('not allowed: …')` | `Error::NotAllowed` | `uplink.ErrNotAllowed` | `NotAllowed` |
 
+## Members-only spaces
+
+`admin` is a `MembersAdmin`, for a server, in TypeScript alone; the other libraries run the same calls on the chat.
+
+|  | TypeScript | Rust | Go | Dart |
+| --- | --- | --- | --- | --- |
+| Open with what was kept | `SpaceChat.open(hub, space, name, { members })` | `SpaceChat::open_with(&hub, space, name, None, Some(members)).await?` | `uplink.OpenChat(ctx, hub, space, name, uplink.WithMembers(m))` | `SpaceChat.open(hub, space, name, members: m)` |
+| What was kept, read back | `MembersState.fromJson(j, owner, room)` | `MembersState::from_json(&j, owner, room)` | `uplink.MembersStateFromJSON(j, owner, room)` | `MembersState.fromJson(j, owner, room)` |
+| What to keep | `chat.membersState` (`.toJson()`) | `chat.members_state()` | `chat.MembersState()` | `chat.membersState` |
+| Let in | `chat.addMember(key), chat.addMembers(keys)` | `chat.add_member(key)?, chat.add_members(keys)?` | `chat.AddMember(key), chat.AddMembers(keys)` | `chat.addMember(key), chat.addMembers(keys)` |
+| Put out | `chat.removeMember(id), chat.removeMembers(ids)` | `chat.remove_member(id)?, chat.remove_members(ids)?` | `chat.RemoveMember(id), chat.RemoveMembers(ids)` | `chat.removeMember(id), chat.removeMembers(ids)` |
+| History policy | `chat.setHistoryPolicy('fromJoin')` | `chat.set_history_policy(HistoryPolicy::FromJoin)?` | `chat.SetHistoryPolicy(uplink.HistoryPolicy{Kind: "fromJoin"})` | `chat.setHistoryPolicy(HistoryPolicy.fromJoin)` |
+| Of the last days | `{ lastDays: 30 }` | `HistoryPolicy::LastDays(30)` | `uplink.HistoryPolicy{Kind: "lastDays", Days: 30}` | `HistoryPolicy.lastDays(30)` |
+| A new key now | `chat.rotateKeys()`, `admin.rotate()` | `chat.rotate_keys()?` | `chat.RotateKeys()` | `chat.rotateKeys()` |
+| A new key each day | `admin.tick()` | `chat.tick(now, None)?` | `chat.Tick(now, uplink.DayMs)` | `chat.tick(now)` |
+| The list | `chat.memberList` | `chat.member_list()` | `chat.MemberList()` | `chat.memberList` |
+| The members | `chat.members` | `chat.members()` | `chat.Members()` | `chat.members` |
+| The relay checks the list | `chat.relayChecksMembers` | `chat.relay_checks_members()` | `chat.RelayChecksMembers()` | `chat.relayChecksMembers` |
+| Invites | `SpaceChat.onInvite(hub, (i) => …)` | `SpaceChat::on_invite(&hub, \|i\| …)` | `uplink.OnInvite(hub, func(i *uplink.Invite) {…})` | `invitesFrom(hub).listen((i) {…})` |
+| One invite | `SpaceChat.readInvite(keys, from, payload)` | `SpaceChat::read_invite(&keys, from, payload)` | `uplink.ReadInvite(keys, from, payload)` | `readInvite(keys, from, payload)` |
+| From a server | `await MembersAdmin.open({ url, keys, space, state })` | the calls above, on the chat |  |  |
+
+## Push notifications
+
+|  | TypeScript | Rust | Go | Dart |
+| --- | --- | --- | --- | --- |
+| Register | `await chat.registerPush({ platform, token, wants })` | `chat.register_push(&PushRegistration { … }).await?` | `chat.RegisterPush(ctx, uplink.PushRegistration{…})` | `await chat.registerPush(PushRegistration(…))` |
+| The kinds | `'leaderPost', 'replyToMe'` | `PushKind::LeaderPost, PushKind::ReplyToMe` | `uplink.LeaderPost, uplink.ReplyToMe` | `PushKind.leaderPost, PushKind.replyToMe` |
+| The platform | `'apns', 'fcm'` | `Platform::Apns, Platform::Fcm` | `"apns", "fcm"` | `'apns', 'fcm'` |
+| The space's push keys | `chat.pushKeys` | `chat.push_keys()` | `chat.PushKeys()` | `chat.pushKeys` |
+| Open a hint | `openHint(keys, h)` | `push::open_hint_b64(&keys, h)` | `uplink.OpenHintBase64(keys, h)` | `openHintBase64(keys, h)` |
+| Show it? | `hintShows(hint, { me, roster, wants })` | `push::hint_shows(&hint, me, &roster, &wants, now)` | `uplink.HintShows(hint, me, roster, wants, now)` | `hintShows(hint, me:, roster:, wants:)` |
+| Unregister | `await chat.unregisterPush()` | `chat.unregister_push().await?` | `chat.UnregisterPush(ctx)` | `await chat.unregisterPush()` |
+| Signing out | `await unregisterAllPush(hub)` | `push::unregister_all(&hub).await?` | `uplink.UnregisterAllPush(ctx, hub)` | `await unregisterAllPush(hub)` |
+| Refused | `Error('the relay refused: …')` | `Error::Refused` | `uplink.ErrRefused` | `HubException` |
+
 ---
 
 # What comes next (Coming soon)
 
 Source: https://uplinkmessenger.com/docs/sdk/roadmap/
 
-> What the SDK does not do yet: a circle's spaces, UI kits, calls, files and direct messages.
+> What the SDK does not do yet: groups of spaces with channels, media, mentions, reports, search, follows, the relay's pushes and member checks, UI kits, calls, files and direct messages.
 
-The SDK does spaces, their chat and their moderation today, in code, [on a web page](https://uplinkmessenger.com/docs/sdk/web/) and from [the dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/). These are what is planned next, roughly in order. Each gets its own page when it is out.
+The SDK does spaces, their chat and their moderation today, in code, [on a web page](https://uplinkmessenger.com/docs/sdk/web/) and from [the dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/), with threads three levels deep, reactions, [pinned messages](https://uplinkmessenger.com/docs/sdk/chat/#pins), [comments turned off on a post](https://uplinkmessenger.com/docs/sdk/chat/#comments), [members-only spaces](https://uplinkmessenger.com/docs/sdk/members-only/), and the device's side of [push notifications](https://uplinkmessenger.com/docs/sdk/push/). These are what is planned next, roughly in order. Each gets its own page when it is out. Several need work on Uplink's relay as well as in the libraries, so they come when the relay has it too.
 
 | What | What it'll do |
 | --- | --- |
+| **The relay's side of pushes and members-only spaces** (Coming soon) | Uplink's relay sending pushes to APNs and Firebase, and letting only a members-only space's members into its room, as `PROTOCOL.md` specifies. The libraries already do their side. |
+| **The app reading them** (Coming soon) | Uplink's app showing replies under comments, reactions and pinned messages, keeping comments off where a post's are, and opening members-only spaces. Until then it shows replies as comments on their post. |
+| **Groups and channels** (Coming soon) | A group of spaces, its channels, that share one membership: joining the group lets someone into its channels, and putting them out of it puts them out of all of them. |
+| **Group profiles** (Coming soon) | A group's avatar, description, links and the markets it trades, signed by its owner, so a relay can't change them. |
+| **Comments off for a channel** (Coming soon) | Comments turned off on every post in a channel at once, as the channel's own setting, beside turning them off on one post as today. |
+| **Join requests** (Coming soon) | Asking to join a group, and its leaders letting the asker in or turning them down, with a push to the asker. Needs the relay. |
+| **Member and online counts** (Coming soon) | How many are in a space, and how many are there now. Needs the relay. |
+| **Channel summaries and read markers** (Coming soon) | Each channel's last message and how many are unread, for a list of channels, and where someone has read to, kept the same across their devices. Needs the relay. |
+| **Media and link previews** (Coming soon) | Pictures and video in a message, and a card for a link in one, sealed as the words are. Needs the relay. |
+| **Mentions and tickers** (Coming soon) | `@mentions` that name someone in a message, and `$TICKER` tags that name a market, for an app to draw and act on. |
+| **Reporting messages** (Coming soon) | Reporting a message to a space's moderators, into a queue where they see what was reported and act on it. |
+| **Message permalinks** (Coming soon) | A link to one message, that opens its space at it. |
+| **Public profiles and follows** (Coming soon) | A profile anyone can see, and following someone to see what they post. Needs the relay. |
+| **History search** (Coming soon) | Searching what a space has said, beyond the messages a device holds. Needs the relay. |
 | **A circle's spaces as one** (Coming soon) | Open a circle from its invite and reach every space in it through one object, instead of a link for each, so a platform can bring a whole circle into its own pages. |
 | **UI kits** (Coming soon) | Ready-made chat screens for Flutter, React Native, and iOS, Android and desktop apps, that look and behave like Uplink's own. |
 | **Calls, files and direct messages** (Coming soon) | Joining a voice space's call, sending and fetching files, and writing to one person, as the app does. |

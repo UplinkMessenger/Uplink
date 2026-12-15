@@ -94,14 +94,14 @@ void main() {
   final loud = Platform.environment['INK_ROWS'] == 'say';
   for (final name in Fixture.names().where(_held)) {
     if (only != null && only.isNotEmpty && !name.contains(only)) continue;
-    testWidgets('$name: each line\'s ink is on the rows the page\'s is', (tester) async {
+    testWidgets('$name: each line\'s ink is on the rows the page\'s is', tags: const <String>['pixel'], (tester) async {
       final fixture = Fixture.read(name);
       // One device pixel to one, as the page was laid out (support.dart `pumpFixture`); the picture is at two.
       await pumpFixture(tester, fixture, ratio: 1);
       final found = await compared(tester, fixture, 'test/editor/view/fixtures/$name.png', 2, loud: loud);
       // ignore: avoid_print
       print('$name: ${found.lines} lines, the worst ${found.worst.toStringAsFixed(2)} device px off the page${found.faults.isEmpty ? '' : '\n  ${found.faults.join('\n  ')}'}');
-      expect(found.faults, isEmpty);
+      expect(found.faults, isEmpty, reason: lastTestEnvironment?.summary());
       debugDisableShadows = true;
     });
   }
@@ -116,7 +116,7 @@ void main() {
   final device = Directory('test/editor/view/fixtures/device').listSync().whereType<File>().where((f) => f.path.endsWith('.json')).map((f) => f.uri.pathSegments.last.replaceAll('.json', '')).toList()..sort();
   for (final name in device) {
     if (only != null && only.isNotEmpty && !name.contains(only)) continue;
-    testWidgets('on a phone\'s pixels, $name: each line\'s ink is on the rows the page\'s is', (tester) async {
+    testWidgets('on a phone\'s pixels, $name: each line\'s ink is on the rows the page\'s is', tags: const <String>['pixel'], (tester) async {
       final fixture = Fixture.read('device/$name');
       final ratio = (fixture.json['ratio'] as num).toDouble();
       await pumpFixture(tester, fixture, ratio: ratio, measuredAt: ratio);
@@ -124,7 +124,7 @@ void main() {
       // ignore: avoid_print
       print('device/$name at $ratio: ${found.lines} lines (${found.left} left to a phone\'s own rule), the worst ${found.worst.toStringAsFixed(2)} device px off the page${found.faults.isEmpty ? '' : '\n  ${found.faults.join('\n  ')}'}');
       expect(found.lines, greaterThan(5));
-      expect(found.faults, isEmpty);
+      expect(found.faults, isEmpty, reason: lastTestEnvironment?.summary());
       debugDisableShadows = true;
     });
   }

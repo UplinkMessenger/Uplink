@@ -1,0 +1,589 @@
+# Focused PR CI for Uplink: runs only the affected projects (plus their local dependents) with pinned SDKs,
+# strictly read-only permissions, and full unmodified test suites on compatible runners.
+#
+# What it checks (when touched directly or via a shared local dependency):
+#   - Root Flutter app (ubuntu-24.04, Flutter 3.47.6): lockfile-enforced pub get, `flutter analyze` (warnings fatal, infos kept),
+#     and 4-shard non-live unit suite (root test/flutter_test_config.dart installs OffTheMac on Linux).
+#   - Relay server (ubuntu-24.04, Dart 3.11.6): lockfile-enforced pub get, `dart analyze lib bin test` (warnings fatal, infos kept),
+#     full `dart test` in UTC, `Europe/Rome` timezone regressions (`stardust_locks_test.dart`, `handles_utc_date_test.dart`),
+#     and `dart compile exe bin/relay.dart` + `--help` smoke check.
+#   - Independent apps (Flutter 3.47.6, lockfile-enforced pub get):
+#       - `apps/admin` (macos-26): full `flutter analyze` + `flutter test` including macOS golden screenshots.
+#       - `apps/relay` (ubuntu-24.04): `flutter analyze` + `flutter test`.
+#       - `apps/relay/headless` (ubuntu-24.04, Flutter's bundled Dart): `dart analyze`, `dart test`, and `dart build cli` + `help` check.
+#   - Affected packages (`packages/*`): full suites with no test exclusions; `uplink_notes` and `uplink_voice` (with verified
+#     Homebrew `ffmpeg`/`ffprobe`) run on `macos-26`; pure-Dart `uplink_crypto` and `uplink_plugin_kit` use Dart 3.11.6.
+#   - Native P2P (`native/p2p`): `cargo test --release --locked` and `cargo build --release --locked` using `rust-toolchain.toml`.
+#
+# See docs/CI.md for the full matrix, SDK pins, and security model.
+name: PR CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_all:
+        description: Run every check regardless of changed files
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.47.6'
+  DART_VERSION: '3.11.6'
+
+jobs:
+  changes:
+    name: Detect affected projects
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      app: ${{ steps.detect.outputs.app }}
+      relay: ${{ steps.detect.outputs.relay }}
+      p2p: ${{ steps.detect.outputs.p2p }}
+      has_apps: ${{ steps.detect.outputs.has_apps }}
+      apps_matrix: ${{ steps.detect.outputs.apps_matrix }}
+      has_packages: ${{ steps.detect.outputs.has_packages }}
+      packages_matrix: ${{ steps.detect.outputs.packages_matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Classify changed paths
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ALL_INPUT: ${{ inputs.run_all }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          run_all_input = os.environ.get("RUN_ALL_INPUT", "")
+          base_sha = os.environ.get("BASE_SHA", "")
+
+          def git_ok(*args):
+              return subprocess.run(["git", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+          run_all = event_name == "workflow_dispatch" and run_all_input != "false"
+          changed = []
+
+          if not run_all:
+              if git_ok("rev-parse", "--verify", "-q", "HEAD^2"):
+                  out = subprocess.check_output(["git", "diff", "--name-only", "HEAD^1", "HEAD"], text=True)
+                  changed = [line.strip() for line in out.splitlines() if line.strip()]
+              elif base_sha and git_ok("rev-parse", "--verify", "-q", f"{base_sha}^{{commit}}"):
+                  out = subprocess.check_output(["git", "diff", "--name-only", base_sha, "HEAD"], text=True)
+                  changed = [line.strip() for line in out.splitlines() if line.strip()]
+              else:
+                  run_all = True
+
+          if ".github/workflows/pr-ci.yml" in changed:
+              run_all = True
+
+          def any_prefix(prefixes):
+              if run_all:
+                  return True
+              for path in changed:
+                  for prefix in prefixes:
+                      if prefix.endswith("/"):
+                          if path.startswith(prefix):
+                              return True
+                      elif path == prefix:
+                          return True
+              return False
+
+          root_app_paths = (
+              "lib/",
+              "test/",
+              "assets/",
+              "shaders/",
+              "web/",
+              "android/",
+              "ios/",
+              "macos/",
+              "linux/",
+              "windows/",
+              "tool/",
+              "relay/",
+              "packages/",
+              "pubspec.yaml",
+              "pubspec.lock",
+              "analysis_options.yaml",
+          )
+
+          run_app = any_prefix(root_app_paths)
+          run_relay = any_prefix(("relay/", ".github/workflows/relay.yml"))
+          run_p2p = any_prefix((
+              "native/p2p/",
+              "packages/uplink_crypto/test/vectors/",
+              "test/vectors/",
+              ".github/workflows/p2p-core.yml",
+          ))
+
+          shared_app_deps = ("lib/", "pubspec.yaml", "pubspec.lock", "relay/", "packages/")
+
+          all_apps = [
+              {
+                  "name": "admin",
+                  "dir": "apps/admin",
+                  "os": "macos-26",
+                  "triggers": ("apps/admin/", "assets/", "shaders/", "web/", ".github/workflows/admin.yml", *shared_app_deps),
+              },
+              {
+                  "name": "relay-window",
+                  "dir": "apps/relay",
+                  "os": "ubuntu-24.04",
+                  "triggers": ("apps/relay/", *shared_app_deps),
+              },
+              {
+                  "name": "relay-headless",
+                  "dir": "apps/relay/headless",
+                  "os": "ubuntu-24.04",
+                  "triggers": ("apps/relay/headless/", *shared_app_deps),
+              },
+          ]
+
+          apps_matrix = [
+              {"name": a["name"], "dir": a["dir"], "os": a["os"]}
+              for a in all_apps
+              if any_prefix(a["triggers"])
+          ]
+
+          all_packages = [
+              {
+                  "name": "glacier",
+                  "dir": "packages/glacier",
+                  "os": "ubuntu-24.04",
+                  "sdk": "flutter",
+                  "test": True,
+                  "brew": "",
+                  "triggers": ("packages/glacier/",),
+              },
+              {
+                  "name": "uplink_icons",
+                  "dir": "packages/uplink_icons",
+                  "os": "ubuntu-24.04",
+                  "sdk": "flutter",
+                  "test": True,
+                  "brew": "",
+                  "triggers": ("packages/uplink_icons/", "packages/glacier/"),
+              },
+              {
+                  "name": "uplink_crypto",
+                  "dir": "packages/uplink_crypto",
+                  "os": "ubuntu-24.04",
+                  "sdk": "dart",
+                  "test": True,
+                  "brew": "",
+                  "triggers": ("packages/uplink_crypto/",),
+              },
+              {
+                  "name": "uplink_plugin_kit",
+                  "dir": "packages/uplink_plugin_kit",
+                  "os": "ubuntu-24.04",
+                  "sdk": "dart",
+                  "test": True,
+                  "brew": "",
+                  "triggers": ("packages/uplink_plugin_kit/", "packages/uplink_crypto/"),
+              },
+              {
+                  "name": "uplink_routes",
+                  "dir": "packages/uplink_routes",
+                  "os": "ubuntu-24.04",
+                  "sdk": "flutter",
+                  "test": True,
+                  "brew": "",
+                  "triggers": ("packages/uplink_routes/", "packages/uplink_crypto/"),
+              },
+              {
+                  "name": "uplink_voice",
+                  "dir": "packages/uplink_voice",
+                  "os": "macos-26",
+                  "sdk": "flutter",
+                  "test": True,
+                  "brew": "ffmpeg",
+                  "triggers": ("packages/uplink_voice/",),
+              },
+              {
+                  "name": "uplink_notes",
+                  "dir": "packages/uplink_notes",
+                  "os": "macos-26",
+                  "sdk": "flutter",
+                  "test": True,
+                  "brew": "",
+                  "triggers": ("packages/uplink_notes/", "packages/glacier/", "packages/uplink_icons/"),
+              },
+          ]
+
+          packages_matrix = [
+              {"name": p["name"], "dir": p["dir"], "os": p["os"], "sdk": p["sdk"], "test": p["test"], "brew": p["brew"]}
+              for p in all_packages
+              if any_prefix(p["triggers"])
+          ]
+
+          def b(v):
+              return "true" if v else "false"
+
+          outputs = {
+              "app": b(run_app),
+              "relay": b(run_relay),
+              "p2p": b(run_p2p),
+              "has_apps": b(bool(apps_matrix)),
+              "apps_matrix": json.dumps(apps_matrix, separators=(",", ":")),
+              "has_packages": b(bool(packages_matrix)),
+              "packages_matrix": json.dumps(packages_matrix, separators=(",", ":")),
+          }
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              for k, v in outputs.items():
+                  f.write(f"{k}={v}\n")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as s:
+                  s.write("### PR CI selection\n\n")
+                  s.write(f"- Mode: `{'all' if run_all else f'{len(changed)} changed file(s)'}`\n")
+                  s.write(f"- Root app: `{outputs['app']}`\n")
+                  s.write(f"- Relay server: `{outputs['relay']}`\n")
+                  s.write(f"- Native P2P: `{outputs['p2p']}`\n")
+                  s.write(f"- Independent apps: `{', '.join(a['name'] for a in apps_matrix) or 'none'}`\n")
+                  s.write(f"- Packages: `{', '.join(p['name'] for p in packages_matrix) or 'none'}`\n")
+
+          print(json.dumps(outputs, indent=2), file=sys.stdout)
+          PY
+
+  app-analyze:
+    name: App analyze
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze app and tests
+        run: flutter analyze --no-pub --no-fatal-infos lib test
+
+  app-test:
+    name: App tests (${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get --enforce-lockfile
+
+      # Matches tool/test_status.dart unitPaths: every non-live *_test.dart under test/, sharded across 4 runners.
+      # Root test/flutter_test_config.dart installs OffTheMac on Linux so root golden tests run reliably here.
+      - name: Run unit test shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: '4'
+          TZ: UTC
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          shard = int(os.environ["SHARD"])
+          shards = int(os.environ["SHARDS"])
+          selected = []
+          for p in sorted(Path("test").rglob("*_test.dart")):
+              rel = p.as_posix()
+              if rel.startswith("test/live/") or rel.startswith("test/perf_live/"):
+                  continue
+              if "UPLINK_LIVE" in p.read_text(encoding="utf-8", errors="ignore"):
+                  continue
+              selected.append(rel)
+
+          for idx, rel in enumerate(selected):
+              if idx % shards == shard:
+                  print(rel)
+          PY
+          )
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No unit test files selected for shard $SHARD/$SHARDS." >&2
+            exit 1
+          fi
+          echo "Running ${#files[@]} unit test files (shard $SHARD/$SHARDS)"
+          flutter test --no-pub "${files[@]}"
+
+  relay:
+    name: Relay server
+    needs: changes
+    if: needs.changes.outputs.relay == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        with:
+          sdk: ${{ env.DART_VERSION }}
+
+      - name: Resolve and analyze
+        run: |
+          dart pub get --enforce-lockfile
+          dart analyze lib bin test
+
+      - name: Full relay test suite (UTC)
+        env:
+          TZ: UTC
+        run: dart test -j 2 --timeout 4x
+
+      - name: Timezone regression checks (Europe/Rome)
+        env:
+          TZ: Europe/Rome
+        run: dart test test/stardust_locks_test.dart test/handles_utc_date_test.dart
+
+      - name: Compile native executable
+        run: |
+          set -euo pipefail
+          dart compile exe bin/relay.dart -o "$RUNNER_TEMP/ghost-relay"
+          help_dir="$(mktemp -d)"
+          trap 'rm -rf "$help_dir"' EXIT
+          (cd "$help_dir" && timeout 10 "$RUNNER_TEMP/ghost-relay" --help > /dev/null)
+
+  apps:
+    name: App (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.has_apps == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.changes.outputs.apps_matrix) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze and test (Flutter)
+        if: matrix.name != 'relay-headless'
+        env:
+          TZ: UTC
+        run: |
+          flutter analyze --no-pub --no-fatal-infos
+          flutter test --no-pub
+
+      # apps/relay/headless depends transitively on Flutter plugins and qr ^4.0.1 (Dart 3.13+), so it uses
+      # Flutter's bundled Dart SDK and `dart build cli` (required because transitive packages have build hooks).
+      - name: Analyze, test, and build (headless)
+        if: matrix.name == 'relay-headless'
+        env:
+          TZ: UTC
+        run: |
+          set -euo pipefail
+          dart --version
+          dart analyze
+          dart test
+          dart build cli -t bin/uplink_relay.dart -o "$RUNNER_TEMP/headless-cli"
+          help_dir="$(mktemp -d)"
+          trap 'rm -rf "$help_dir"' EXIT
+          (cd "$help_dir" && timeout 10 "$RUNNER_TEMP/headless-cli/bundle/bin/uplink_relay" help > /dev/null)
+
+  packages:
+    name: Package (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.has_packages == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.changes.outputs.packages_matrix) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        if: matrix.sdk == 'flutter'
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2
+        if: matrix.sdk == 'dart'
+        with:
+          sdk: ${{ env.DART_VERSION }}
+
+      # uplink_voice's mp4_merge_test.dart checks /opt/homebrew/bin, /usr/local/bin, and /usr/bin for ffmpeg/ffprobe
+      # and skips if absent; verify both binaries are present so the MP4 merge tests cannot silently skip.
+      - name: Install and verify ffmpeg
+        if: matrix.brew == 'ffmpeg'
+        run: |
+          set -euo pipefail
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg
+          for tool in ffmpeg ffprobe; do
+            if [ ! -x "/opt/homebrew/bin/$tool" ] && [ ! -x "/usr/local/bin/$tool" ] && [ ! -x "/usr/bin/$tool" ]; then
+              echo "$tool not found in /opt/homebrew/bin, /usr/local/bin, or /usr/bin" >&2
+              exit 1
+            fi
+          done
+          ffmpeg -version | head -n 1
+
+      - name: Resolve and analyze (Flutter)
+        if: matrix.sdk == 'flutter'
+        run: |
+          if [ -f pubspec.lock ]; then
+            flutter pub get --enforce-lockfile
+          else
+            flutter pub get
+          fi
+          flutter analyze --no-pub --no-fatal-infos
+
+      - name: Resolve and analyze (Dart)
+        if: matrix.sdk == 'dart'
+        run: |
+          if [ -f pubspec.lock ]; then
+            dart pub get --enforce-lockfile
+          else
+            dart pub get
+          fi
+          dart analyze
+
+      - name: Run package tests (Flutter)
+        if: matrix.test && matrix.sdk == 'flutter'
+        env:
+          TZ: UTC
+        run: flutter test --no-pub
+
+      - name: Run package tests (Dart)
+        if: matrix.test && matrix.sdk == 'dart'
+        env:
+          TZ: UTC
+        run: dart test
+
+  p2p:
+    name: Native P2P (Rust)
+    needs: changes
+    if: needs.changes.outputs.p2p == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: native/p2p
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --no-self-update
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/p2p
+
+      - name: Run release tests
+        run: cargo test --release --locked
+
+      - name: Build release library
+        run: cargo build --release --locked
+
+  summary:
+    name: PR CI Gate
+    needs: [changes, app-analyze, app-test, relay, apps, packages, p2p]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      RES_CHANGES: ${{ needs.changes.result }}
+      RES_APP_ANALYZE: ${{ needs.app-analyze.result }}
+      RES_APP_TEST: ${{ needs.app-test.result }}
+      RES_RELAY: ${{ needs.relay.result }}
+      RES_APPS: ${{ needs.apps.result }}
+      RES_PACKAGES: ${{ needs.packages.result }}
+      RES_P2P: ${{ needs.p2p.result }}
+    steps:
+      - name: Verify all executed jobs succeeded
+        run: |
+          set -euo pipefail
+          if [ "$RES_CHANGES" != "success" ]; then
+            echo "Change detection job failed ($RES_CHANGES)." >&2
+            exit 1
+          fi
+          failed=0
+          for pair in \
+            "app-analyze:$RES_APP_ANALYZE" \
+            "app-test:$RES_APP_TEST" \
+            "relay:$RES_RELAY" \
+            "apps:$RES_APPS" \
+            "packages:$RES_PACKAGES" \
+            "p2p:$RES_P2P"
+          do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            echo "$name: $res"
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "::error::Job $name ended with status '$res'."
+              failed=1
+            fi
+          done
+          exit "$failed"

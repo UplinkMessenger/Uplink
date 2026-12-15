@@ -15,6 +15,8 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # The headless relay is a package of its own (its own pubspec and package:test), analyzed by itself in CI.
+    - headless/**
 
 linter:
   # The lint rules applied to this project can be customized in the

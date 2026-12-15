@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Push notifications · Uplink SDK</title>
+<meta name="description" content="Wake a phone when a leader posts or someone answers it, with no words in the push: registering, opening a hint, and what the relay learns.">
+<link rel="canonical" href="https://uplinkmessenger.com/docs/sdk/push/">
+<link rel="alternate" type="text/markdown" href="/docs/sdk/push.md" title="This page as Markdown">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Uplink">
+<meta property="og:title" content="Push notifications · Uplink SDK">
+<meta property="og:description" content="Wake a phone when a leader posts or someone answers it, with no words in the push: registering, opening a hint, and what the relay learns.">
+<meta property="og:url" content="https://uplinkmessenger.com/docs/sdk/push/">
+<meta property="og:image" content="https://uplinkmessenger.com/art/space/og.jpg?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","@id":"https://uplinkmessenger.com/docs/sdk/push/#article","headline":"Push notifications","description":"Wake a phone when a leader posts or someone answers it, with no words in the push: registering, opening a hint, and what the relay learns.","url":"https://uplinkmessenger.com/docs/sdk/push/","inLanguage":"en","image":"https://uplinkmessenger.com/art/space/og.jpg?v=2","isPartOf":{"@type":"WebSite","@id":"https://uplinkmessenger.com/#website","name":"Uplink","url":"https://uplinkmessenger.com/"},"author":{"@type":"Organization","@id":"https://uplinkmessenger.com/#org","name":"Satellite.im","url":"https://uplinkmessenger.com/"},"publisher":{"@type":"Organization","@id":"https://uplinkmessenger.com/#org","name":"Satellite.im","url":"https://uplinkmessenger.com/"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Uplink","item":"https://uplinkmessenger.com/"},{"@type":"ListItem","position":2,"name":"SDK","item":"https://uplinkmessenger.com/docs/sdk/"},{"@type":"ListItem","position":3,"name":"Push notifications","item":"https://uplinkmessenger.com/docs/sdk/push/"}]}]}</script>
+<meta name="theme-color" content="#040406">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,600;0,700;1,700;1,800;1,900&amp;display=swap">
+<link rel="stylesheet" href="/docs/glacier-tokens.css">
+<link rel="stylesheet" href="/docs/docs.css">
+<script>try{var t=localStorage.getItem('docs-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body data-search="/docs/sdk/search.json">
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top">
+  <button class="menu-btn" type="button" aria-label="Open the list of pages" aria-expanded="false" aria-controls="sidebar"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#menu"/></svg></button>
+  <a class="brand" href="/"><img src="/art/uplink-logo.webp" alt="Uplink" width="1200" height="918"></a>
+  <a class="brand-docs" href="/docs/sdk/">SDK</a>
+  <div class="search">
+    <svg class="i" aria-hidden="true"><use href="/docs/icons.svg#search"/></svg>
+    <input id="search" type="search" placeholder="Search the SDK" aria-label="Search the SDK" autocomplete="off">
+    <div class="results" id="results" role="listbox" hidden></div>
+  </div>
+  <button class="theme-btn" type="button" aria-label="Switch between light and dark"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#sun-moon"/></svg></button>
+  <a class="get" href="/#get"><span>Get Uplink</span></a>
+</header>
+<div class="frame">
+  <aside class="sidebar" id="sidebar"><div class="nav-group"><div class="nav-title">Start</div><a href="/docs/sdk/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#package"/></svg><span>Uplink SDK</span></a><a href="/docs/sdk/install/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#download"/></svg><span>Install</span></a><a href="/docs/sdk/global-chat/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#message-circle"/></svg><span>A global chat for your platform</span></a><a href="/docs/sdk/web/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#app-window"/></svg><span>Chat on a web page</span></a><a href="/docs/sdk/dashboard/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#layout-grid"/></svg><span>The dashboard</span></a><a href="/docs/sdk/cli/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#terminal"/></svg><span>The command line</span></a></div><div class="nav-group"><div class="nav-title">The library</div><a href="/docs/sdk/keys/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#key-round"/></svg><span>Keys</span></a><a href="/docs/sdk/spaces/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#link"/></svg><span>Spaces and links</span></a><a href="/docs/sdk/hub/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#globe"/></svg><span>Connecting</span></a><a href="/docs/sdk/chat/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#message-square"/></svg><span>Chat</span></a><a href="/docs/sdk/embeds/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#square-arrow-out-up-right"/></svg><span>Cards in messages</span></a><a href="/docs/sdk/moderation/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#shield"/></svg><span>Roles and moderation</span></a><a href="/docs/sdk/members-only/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#lock"/></svg><span>Members-only spaces</span></a><a href="/docs/sdk/push/" aria-current="page"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#bell"/></svg><span>Push notifications</span></a><a href="/docs/sdk/reference/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#languages"/></svg><span>Names in each language</span></a></div><div class="nav-group"><div class="nav-title">Coming</div><a href="/docs/sdk/roadmap/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#rocket"/></svg><span>What comes next</span> <span class="badge soon">Soon</span></a></div><a class="nav-other" href="/docs/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#arrow-left"/></svg><span>Back to the docs</span></a><a class="nav-other" href="/docs/developer/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#braces"/></svg><span>Developer docs</span></a></aside>
+  <main id="main" class="page">
+    <div class="crumb"><span class="needle" aria-hidden="true"></span>The library</div>
+    <h1>Push notifications</h1>
+    <p class="lede">Wake a phone when a leader posts or someone answers it, with no words in the push: registering, opening a hint, and what the relay learns.</p><div class="lang-pick" role="group" aria-label="The language of the examples"><span>Examples in</span><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button></div>
+    <p>A phone that isn't in the chat can be woken when a leader posts, or when someone answers something it wrote, without the relay, Apple or Google reading a word. Each message that may wake someone goes with a <b>hint</b>: why it may wake someone, in the clear, and, sealed with a key made from the space's, the message's id and who wrote it. Never its words: the app opens the chat at the message to show them.</p>
+
+<aside class="note alpha"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#flask-conical"/></svg><div><b>The relay's side is coming</b>
+<p>The libraries do the device's side today. Sending the pushes is the relay's, which <code>PROTOCOL.md</code> in the SDK specifies and Uplink's relay doesn't do yet. Until a relay says it sends pushes, registering fails and no hint is sent (<a href="#relay">What the relay does</a>).</p>
+</div></aside>
+
+<h2 id="register">Register a device</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-k">const</span> wants: <span class="t-t">PushKind</span>[] = [<span class="t-s">'leaderPost'</span>, <span class="t-s">'replyToMe'</span>];
+<span class="t-k">await</span> chat.registerPush({ platform: <span class="t-s">'apns'</span>, token, wants, app: <span class="t-s">'com.acme.app'</span>, env: <span class="t-s">'production'</span> });
+<span class="t-c">// On Android: { platform: 'fcm', token, wants }. Again whenever the token changes.</span></code></pre><pre data-lang="rust" hidden><code><span class="t-k">let</span> wants = vec![<span class="t-t">PushKind</span>::<span class="t-t">LeaderPost</span>, <span class="t-t">PushKind</span>::<span class="t-t">ReplyToMe</span>];
+<span class="t-k">let</span> reg = <span class="t-t">PushRegistration</span> {
+    platform: <span class="t-t">Platform</span>::<span class="t-t">Apns</span>, <span class="t-c">// on Android: Platform::Fcm, and no env or app</span>
+    token,
+    wants: wants.clone(),
+    env: Some(<span class="t-s">"production"</span>.into()),
+    app: Some(<span class="t-s">"com.acme.app"</span>.into()),
+    ios: <span class="t-t">None</span>,
+};
+chat.register_push(&amp;reg).<span class="t-k">await</span>?; <span class="t-c">// again whenever the token changes</span></code></pre><pre data-lang="go" hidden><code>wants := []uplink.PushKind{uplink.LeaderPost, uplink.ReplyToMe}
+reg := uplink.PushRegistration{<span class="t-t">Platform</span>: <span class="t-s">"apns"</span>, <span class="t-t">Token</span>: token, <span class="t-t">Wants</span>: wants, <span class="t-t">App</span>: <span class="t-s">"com.acme.app"</span>, <span class="t-t">Env</span>: <span class="t-s">"production"</span>}
+<span class="t-c">// On Android: Platform "fcm", and no Env or App. Again whenever the token changes.</span>
+<span class="t-k">if</span> err := chat.RegisterPush(ctx, reg); err != <span class="t-k">nil</span> {
+	log.Fatal(err)
+}</code></pre><pre data-lang="dart" hidden><code><span class="t-k">const</span> wants = [<span class="t-t">PushKind</span>.leaderPost, <span class="t-t">PushKind</span>.replyToMe];
+<span class="t-k">await</span> chat.registerPush(
+  PushRegistration(platform: <span class="t-s">'apns'</span>, token: token, wants: wants, app: <span class="t-s">'com.acme.app'</span>, env: <span class="t-s">'production'</span>),
+);
+<span class="t-c">// On Android: platform 'fcm', and no env or app. Again whenever the token changes.</span></code></pre></div>
+<p>Register for each space the device should be woken for, with the token APNs or Firebase Cloud Messaging gave your app, and what it wants to be woken for. Registering waits for the relay to take it, and fails where the relay sends no pushes or refuses: an <code>Error</code> in TypeScript, <code>Error::Refused</code> in Rust, <code>uplink.ErrRefused</code> in Go, a <code>HubException</code> in Dart. Register again whenever the token changes, and when the app starts: a relay drops a registration that hasn't been made again in 30 days.</p>
+<table>
+  <tr><th>Field</th><th>What</th></tr>
+  <tr><td><code>platform</code></td><td><code>apns</code> or <code>fcm</code>.</td></tr>
+  <tr><td><code>token</code></td><td>The device token: 1 to 4,096 printable characters.</td></tr>
+  <tr><td><code>wants</code></td><td><code>leaderPost</code>, <code>replyToMe</code>, or both (<a href="#kinds">below</a>).</td></tr>
+  <tr><td><code>env</code></td><td>APNs only: <code>sandbox</code> or <code>production</code>.</td></tr>
+  <tr><td><code>app</code></td><td>APNs only: the app's bundle id, the push's topic.</td></tr>
+  <tr><td><code>ios</code></td><td>APNs only: <code>bg</code>, a background push (the default), or <code>nse</code>, an alert that a notification service extension opens (<a href="#ios">On iOS</a>).</td></tr>
+</table>
+
+<h2 id="kinds">What wakes a device</h2>
+<table>
+  <tr><th>Kind</th><th>When</th></tr>
+  <tr><td><code>leaderPost</code></td><td>A post, not in a thread, by a <b>leader</b>: the owner, or someone who may post and whose role ranks above the one newcomers get. In a <a href="/docs/sdk/moderation/#feed">feed</a> that is whoever posts; in an open chat, the moderators and admins, so not every member's every line buzzes everyone's phone.</td></tr>
+  <tr><td><code>replyToMe</code></td><td>A message that answers something you wrote: a reply to it, a comment on your post, or a reply under your comment, at any depth (<a href="/docs/sdk/chat/#threads">Threads</a>). It goes to the writer of what it answers.</td></tr>
+</table>
+<p>The library sends the hint itself, with each message your program or app sends, where the relay takes hints. None goes for a message the automod holds, and nobody is woken for answering themselves. A hint that fails to go never fails the send.</p>
+
+<h2 id="open">Open a hint</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-k">const</span> chats = <span class="t-k">new</span> Map([[chat.pushKeys.scope, chat]]); <span class="t-c">// every chat this device registered, by scope</span>
+<span class="t-k">const</span> which = chats.get(data.s ?? <span class="t-s">''</span>);
+<span class="t-k">const</span> hint = which &amp;&amp; openHint(which.pushKeys, data.h ?? <span class="t-s">''</span>); <span class="t-c">// null unless sealed for that space and signed</span>
+<span class="t-k">const</span> why = hint &amp;&amp; hintShows(hint, { me: hub.id, roster: which.roster, wants });
+<span class="t-k">if</span> (hint &amp;&amp; why) {
+  console.log(why === <span class="t-s">'replyToMe'</span> ? <span class="t-s">`${hint.name} replied to you`</span> : <span class="t-s">`${hint.name} posted`</span>);
+  console.log(hint.id, hint.thread); <span class="t-c">// open the chat at this message: its words are only there</span>
+}</code></pre><pre data-lang="rust" hidden><code><span class="t-k">let</span> chats = <span class="t-t">HashMap</span>::from([(chat.push_keys().scope, &amp;chat)]); <span class="t-c">// every chat this device registered, by scope</span>
+<span class="t-k">let</span> s = data.get(<span class="t-s">"s"</span>).cloned().unwrap_or_default();
+<span class="t-k">let</span> h = data.get(<span class="t-s">"h"</span>).cloned().unwrap_or_default();
+<span class="t-k">if</span> <span class="t-k">let</span> Some(which) = chats.get(&amp;s) {
+    <span class="t-c">// None unless sealed for that space and signed.</span>
+    <span class="t-k">if</span> <span class="t-k">let</span> Some(hint) = push::open_hint_b64(&amp;which.push_keys(), &amp;h) {
+        <span class="t-k">match</span> push::hint_shows(&amp;hint, hub.id(), &amp;which.roster(), &amp;wants, now) {
+            Some(<span class="t-t">PushKind</span>::<span class="t-t">ReplyToMe</span>) =&gt; println!(<span class="t-s">"{} replied to you"</span>, hint.name),
+            Some(<span class="t-t">PushKind</span>::<span class="t-t">LeaderPost</span>) =&gt; println!(<span class="t-s">"{} posted"</span>, hint.name),
+            <span class="t-t">None</span> =&gt; {}
+        }
+        println!(<span class="t-s">"{} {:?}"</span>, hint.id, hint.thread); <span class="t-c">// open the chat at this message: its words are only there</span>
+    }
+}</code></pre><pre data-lang="go" hidden><code>chats := <span class="t-k">map</span>[string]*uplink.SpaceChat{chat.PushKeys().Scope: chat} <span class="t-c">// every chat this device registered, by scope</span>
+<span class="t-k">if</span> which, ok := chats[data[<span class="t-s">"s"</span>]]; ok {
+	<span class="t-c">// Not ok unless sealed for that space and signed.</span>
+	<span class="t-k">if</span> hint, ok := uplink.OpenHintBase64(which.PushKeys(), data[<span class="t-s">"h"</span>]); ok {
+		<span class="t-k">switch</span> uplink.HintShows(hint, hub.ID(), which.Roster(), wants, uint64(time.Now().UnixMilli())) {
+		<span class="t-k">case</span> uplink.ReplyToMe:
+			fmt.Println(hint.Name, <span class="t-s">"replied to you"</span>)
+		<span class="t-k">case</span> uplink.LeaderPost:
+			fmt.Println(hint.Name, <span class="t-s">"posted"</span>)
+		}
+		fmt.Println(hint.ID, hint.Thread) <span class="t-c">// open the chat at this message: its words are only there</span>
+	}
+}</code></pre><pre data-lang="dart" hidden><code><span class="t-k">final</span> chats = {chat.pushKeys.scope: chat}; <span class="t-c">// every chat this device registered, by scope</span>
+<span class="t-k">final</span> which = chats[data[<span class="t-s">'s'</span>]];
+<span class="t-k">final</span> h = data[<span class="t-s">'h'</span>];
+<span class="t-c">// Null unless sealed for that space and signed.</span>
+<span class="t-k">final</span> hint = which == <span class="t-k">null</span> || h <span class="t-k">is</span>! <span class="t-t">String</span> ? <span class="t-k">null</span> : openHintBase64(which.pushKeys, h);
+<span class="t-k">if</span> (which != <span class="t-k">null</span> &amp;&amp; hint != <span class="t-k">null</span>) {
+  <span class="t-k">switch</span> (hintShows(hint, me: hub.id, roster: which.roster, wants: wants)) {
+    <span class="t-k">case</span> <span class="t-t">PushKind</span>.replyToMe:
+      print(<span class="t-s">'${hint.name} replied to you'</span>);
+    <span class="t-k">case</span> <span class="t-t">PushKind</span>.leaderPost:
+      print(<span class="t-s">'${hint.name} posted'</span>);
+    <span class="t-k">case</span> <span class="t-k">null</span>:
+  }
+  print(<span class="t-s">'${hint.id} ${hint.thread}'</span>); <span class="t-c">// open the chat at this message: its words are only there</span>
+}</code></pre></div>
+<p>A push carries only <code>s</code>, the scope it was hinted in, and <code>h</code>, the sealed hint. Find the chat by its scope, open the hint with that chat's push keys, and ask whether to show it, by the roster the device holds. Opening checks that the hint was sealed for this space and signed by its writer. Showing says <code>replyToMe</code> where the hint names this install, else <code>leaderPost</code> where its writer leads by your roster, else nothing: never your own, a banned writer's, or one dated more than 5 minutes ahead.</p>
+<table>
+  <tr><th>A hint holds</th><th>What</th></tr>
+  <tr><td><code>id</code></td><td>The message's id: open the chat at it.</td></tr>
+  <tr><td><code>from</code>, <code>name</code></td><td>Who signed it, and the name they wrote under.</td></tr>
+  <tr><td><code>at</code></td><td>When it was written.</td></tr>
+  <tr><td><code>kinds</code></td><td>Why it may wake someone.</td></tr>
+  <tr><td><code>to</code></td><td>Whom it answers: 8 at most.</td></tr>
+  <tr><td><code>replyTo</code>, <code>thread</code></td><td>The message it replies to, and the post whose thread it is in.</td></tr>
+</table>
+<p>The calls are <code>openHint</code> and <code>hintShows</code> in TypeScript (which take the push's <code>h</code> as it comes), <code>push::open_hint_b64</code> and <code>push::hint_shows</code> in Rust, <code>uplink.OpenHintBase64</code> and <code>uplink.HintShows</code> in Go, <code>openHintBase64</code> and <code>hintShows</code> in Dart.</p>
+
+<h2 id="mobile">In a phone app</h2>
+<p>The relay sends data-only pushes: to Firebase a data message, <code>{u: "1", s, h}</code>; to APNs a background push carrying <code>u: {s, h}</code>. The app's own code opens the hint and decides whether to show a notification, so a device the hint doesn't name drops it unseen.</p>
+<p><b>React Native.</b> The TypeScript library runs under Hermes. <a href="https://github.com/UplinkMessenger/uplink-sdk/blob/main/js/examples/react-native-push.ts"><code>js/examples/react-native-push.ts</code></a> in the SDK registers with <code>@react-native-firebase/messaging</code>'s token (the APNs token on iOS), registers again when it changes, shows hints with <code>@notifee/react-native</code> while the app is open, and handles them in the background from <code>setBackgroundMessageHandler</code>:</p>
+<pre><code>// index.js, before AppRegistry: a data-only push wakes the app's JS in the background.
+messaging().setBackgroundMessageHandler((m) =&gt; handleBackgroundPush(m, notifee, loadState));
+// Once signed in and the space's chat is open:
+const stop = await startPushes(chat, messaging(), notifee, Platform.OS === 'ios' ? 'apns' : 'fcm');</code></pre>
+<p><b>Flutter.</b> <a href="https://github.com/UplinkMessenger/uplink-sdk/blob/main/dart/example/push.dart"><code>dart/example/push.dart</code></a> does the same with <code>firebase_messaging</code> and <code>flutter_local_notifications</code>: the token from <code>getAPNSToken</code> or <code>getToken</code>, <code>onTokenRefresh</code> to register again, and <code>onMessage</code> and <code>onBackgroundMessage</code> handing the push's data to the code above.</p>
+<p>In the background the chat isn't open, so keep what judging a hint needs where the handler can read it: this install's id, and each space's push keys and roster, by scope. Keep them again on each <code>roster</code> event, and in a members-only space on each <code>members</code> event, since its push keys change with its key.</p>
+<h3 id="ios">On iOS</h3>
+<p>A background push wakes an app only now and then. For every one to be seen, register with <code>ios: 'nse'</code>: the relay then sends an alert that says only "Uplink" and "New activity", with <code>mutable-content</code>, for the app's notification service extension to open the hint and write over, or drop. The extension does the steps of <a href="#open">Open a hint</a> in its own code; the SDK has no Swift library.</p>
+
+<h2 id="private">What the relay can and can't learn</h2>
+<table>
+  <tr><th></th><th>The relay sees</th><th>The relay doesn't see</th></tr>
+  <tr><td>Registering</td><td>The install and device, as signed in; the scope; the APNs or FCM token; the kinds wanted; a reply bucket, 0 to 255.</td><td>The space's name, seed or key.</td></tr>
+  <tr><td>A hint</td><td>The scope; who sent it; its kinds; the buckets of whoever it answers; a sealed blob padded to a multiple of 256 bytes.</td><td>The words, the message's id, who exactly is answered.</td></tr>
+</table>
+<p>The scope, and the token that lets a device register or hint in it, are made from the space's key, so only someone who holds the key can register or hint there. The relay can't open a hint.</p>
+<p>A reply names whom it answers only by <b>bucket</b>: one of 256, made from their id with a key of the space's. The relay wakes every device in those buckets that wants replies, and only the one named shows it. With <i>n</i> people registered for replies, about <i>n</i>/256 share a bucket: in a space of a few thousand that hides who was answered among a dozen or more. <b>In a small space a bucket is often one person, and the relay can tell who was answered.</b> A bucket says nothing of the same person in another space.</p>
+<p>Apple and Google see that a device was woken, when, and a sealed blob of a fixed size.</p>
+<p>A member can send hints that claim anything. A device believes a leader's post only of a leader by its own roster, and a reply only where it is named, and opens the chat to see the message.</p>
+
+<h2 id="members-only">In a members-only space</h2>
+<p>In a <a href="/docs/sdk/members-only/">members-only space</a> the push keys come from the newest key the members hold, not the seed. When the key changes, a registered device moves its registration to the new scope by itself. A removed member is never given the new key, so if they didn't unregister, they are left registered where nobody hints, and can open none of the hints said after: they can't tell that a leader posted, or who was answered.</p>
+<p>In a space that isn't members-only, someone put out keeps the space's key. Unless their device unregistered, it keeps being woken and can open the hints: ids, names and times, never words. The chat unregisters by itself when its install is put out, so an honest app stops.</p>
+
+<h2 id="unregister">Unregister</h2>
+<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example"><button type="button" data-lang="ts" aria-pressed="true">TypeScript</button><button type="button" data-lang="rust" aria-pressed="false">Rust</button><button type="button" data-lang="go" aria-pressed="false">Go</button><button type="button" data-lang="dart" aria-pressed="false">Dart</button><button type="button" class="copy" aria-label="Copy the example"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#copy"/></svg><svg class="i done" aria-hidden="true"><use href="/docs/icons.svg#check"/></svg><span>Copy</span></button></div><pre data-lang="ts"><code><span class="t-k">await</span> chat.unregisterPush(); <span class="t-c">// this space</span>
+<span class="t-k">await</span> unregisterAllPush(hub); <span class="t-c">// signing out: every space, on this device</span></code></pre><pre data-lang="rust" hidden><code>chat.unregister_push().<span class="t-k">await</span>?; <span class="t-c">// this space</span>
+push::unregister_all(&amp;hub).<span class="t-k">await</span>?; <span class="t-c">// signing out: every space, on this device</span></code></pre><pre data-lang="go" hidden><code>chat.UnregisterPush(ctx)           <span class="t-c">// this space</span>
+uplink.UnregisterAllPush(ctx, hub) <span class="t-c">// signing out: every space, on this device</span></code></pre><pre data-lang="dart" hidden><code><span class="t-k">await</span> chat.unregisterPush(); <span class="t-c">// this space</span>
+<span class="t-k">await</span> unregisterAllPush(hub); <span class="t-c">// signing out: every space, on this device</span></code></pre></div>
+<p>Take a device off one space's pushes, or off every space's when the user signs out, before closing the hub (<code>unregisterAllPush</code>; <code>push::unregister_all</code> in Rust, <code>uplink.UnregisterAllPush</code> in Go). A chat unregisters by itself when its install is removed from the space.</p>
+
+<h2 id="relay">What the relay does</h2>
+<p>For a relay of your own, or Uplink's once it is built, <code>PROTOCOL.md</code> ("Push") says it all. In short, a relay that sends pushes says so when you connect; keeps each device's registration by scope; on a hint, wakes each device registered in the scope but the sender's own that wants it, once; sends only the scope and the sealed hint; drops tokens APNs or FCM say are gone; and logs counts, not tokens, hints or buckets. A library sends no push frame to a relay that doesn't say it sends pushes.</p>
+
+    <nav class="prevnext"><a class="prev" href="/docs/sdk/members-only/"><small>Previous</small>Members-only spaces</a><a class="next" href="/docs/sdk/reference/"><small>Next</small>Names in each language</a></nav>
+    <footer class="foot">Something wrong or missing here? Tell us in the Alpha testers circle, or change it yourself: these docs are open source at <a href="https://github.com/Satellite-im/uplink-docs">Satellite-im/uplink-docs</a> on GitHub. News: <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a>.</footer>
+  </main>
+  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#register">Register a device</a><a href="#kinds">What wakes a device</a><a href="#open">Open a hint</a><a href="#mobile">In a phone app</a><a href="#private">What the relay can and can't learn</a><a href="#members-only">In a members-only space</a><a href="#unregister">Unregister</a><a href="#relay">What the relay does</a></nav>
+</div>
+<script src="/docs/docs.js" defer></script>
+<script src="/stats.js" defer></script>
+</body>
+</html>

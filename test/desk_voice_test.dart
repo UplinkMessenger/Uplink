@@ -233,9 +233,16 @@ void main() {
       expect([for (final a in fake.asked) a.$1], ['voiceStart', 'voiceStart']);
       expect(fake.asked[0].$2, {'file': true});
       expect(fake.asked[1].$2, isNull);
-      // A computer with a recorder offers the microphone (this one is a Mac or a test machine like one).
+      // A computer with a recorder offers the microphone (Mac, Windows, or Linux with a recorder on PATH).
       if (Platform.isMacOS || Platform.isWindows) expect(Sms.canRecordVoice, isTrue);
-      if (Platform.isLinux) expect(Sms.canRecordVoice, isFalse);
+      if (Platform.isLinux) {
+        final wasVoice = LinuxVoice.instance;
+        addTearDown(() => LinuxVoice.instance = wasVoice);
+        LinuxVoice.instance = LinuxVoice(env: const {'PATH': '/usr/bin'}, exists: (_) => false);
+        expect(Sms.canRecordVoice, isFalse);
+        LinuxVoice.instance = LinuxVoice(env: const {'PATH': '/usr/bin'}, exists: (p) => p == '/usr/bin/pw-record');
+        expect(Sms.canRecordVoice, isTrue);
+      }
     });
   });
 

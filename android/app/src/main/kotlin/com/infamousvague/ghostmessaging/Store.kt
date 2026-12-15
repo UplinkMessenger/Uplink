@@ -727,7 +727,7 @@ class Store(private val context: Context) {
                 out += mapOf(
                     "id" to id,
                     "kind" to "mms",
-                    "address" to (if (outgoing) "" else mmsSender(id)),
+                    "address" to "",
                     "body" to text,
                     "notice" to (if (id in groupNotes) "group" else if (background != null) "background" else null),
                     "via" to (if (id in groupNet) "net" else null),
@@ -751,14 +751,7 @@ class Store(private val context: Context) {
             }
         }
         withBridgedMessages(thread, out, limit)
-        hiddenMessages().takeIf { it.isNotEmpty() }?.let { gone -> out.removeAll { "${it["kind"]}:${it["id"]}" in gone } }
-        out.sortByDescending { it["date"] as Long }
-        val originals = originals()
-        val marked = if (originals.isEmpty()) out else out.map { m ->
-            val original = originals["${m["kind"]}:${m["id"]}"]
-            if (original == null) m else m + mapOf("edited" to true, "original" to original)
-        }
-        return if (marked.size > limit) marked.subList(0, limit) else marked
+        return finalizeMessagesPage(out, hiddenMessages(), originals(), limit, mmsSenders)
     }
 
     /** The texts that arrived since [since], opened where they were sealed: their words and when, newest first. */
@@ -817,17 +810,193 @@ class Store(private val context: Context) {
         resolver.openInputStream(Uri.parse("content://mms/part/$partId"))?.use { it.readBytes() }
     } catch (_: Exception) { null }
 
+    /** Profiling counters for MMS sender lookups (cold vs warm cache, batch vs per-message fallback). */
+    data class MmsSenderStats(
+        val cacheHits: Int = 0,
+        val batchQueries: Int = 0,
+        val singleQueries: Int = 0,
+        val batchFallbacks: Int = 0,
+        val elapsedNanos: Long = 0L,
+    )
+
+    /**
+     * Resolves and caches incoming MMS senders (`type = 137`, the PDU's From) for the final page of messages.
+     *
+     * Tries a batched read (`content://mms/addr`) in chunks of 100 when more than one uncached incoming MMS survives
+     * onto the page and the provider has not rejected or contradicted it; otherwise falls back cleanly to per-message
+     * `content://mms/<id>/addr` queries. Any ID not resolved by the batch is verified per-message so semantics match
+     * the single-query path on every OEM Telephony provider.
+     */
+    internal class MmsSenderLookup(
+        private val queryBatch: (List<Long>) -> Map<Long, String>?,
+        private val querySingle: (Long) -> String,
+        private val nowNanos: () -> Long = System::nanoTime,
+    ) {
+        private val cache = java.util.concurrent.ConcurrentHashMap<Long, String>()
+        @Volatile private var batchSupported: Boolean = true
+        private val _cacheHits = java.util.concurrent.atomic.AtomicInteger()
+        private val _batchQueries = java.util.concurrent.atomic.AtomicInteger()
+        private val _singleQueries = java.util.concurrent.atomic.AtomicInteger()
+        private val _batchFallbacks = java.util.concurrent.atomic.AtomicInteger()
+        private val _elapsedNanos = java.util.concurrent.atomic.AtomicLong()
+
+        fun stats(): MmsSenderStats = MmsSenderStats(
+            cacheHits = _cacheHits.get(),
+            batchQueries = _batchQueries.get(),
+            singleQueries = _singleQueries.get(),
+            batchFallbacks = _batchFallbacks.get(),
+            elapsedNanos = _elapsedNanos.get(),
+        )
+
+        fun resetStats() {
+            _cacheHits.set(0)
+            _batchQueries.set(0)
+            _singleQueries.set(0)
+            _batchFallbacks.set(0)
+            _elapsedNanos.set(0L)
+        }
+
+        fun resolve(ids: Collection<Long>): Map<Long, String> {
+            if (ids.isEmpty()) return emptyMap()
+            val start = nowNanos()
+            val out = HashMap<Long, String>(ids.size)
+            val missing = LinkedHashSet<Long>()
+            for (id in ids) {
+                val hit = cache[id]
+                if (hit != null) {
+                    _cacheHits.incrementAndGet()
+                    out[id] = hit
+                } else {
+                    missing += id
+                }
+            }
+            if (missing.isNotEmpty()) {
+                val missingList = missing.toList()
+                val stillMissing = ArrayList<Long>()
+                if (batchSupported && missingList.size > 1) {
+                    var failed = false
+                    for (chunk in missingList.chunked(100)) {
+                        if (failed) {
+                            stillMissing += chunk
+                            continue
+                        }
+                        _batchQueries.incrementAndGet()
+                        val batch = try {
+                            queryBatch(chunk)
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (batch == null) {
+                            batchSupported = false
+                            _batchFallbacks.incrementAndGet()
+                            failed = true
+                            stillMissing += chunk
+                        } else {
+                            for (id in chunk) {
+                                val from = batch[id]
+                                if (!from.isNullOrEmpty()) {
+                                    cache[id] = from
+                                    out[id] = from
+                                } else {
+                                    stillMissing += id
+                                }
+                            }
+                        }
+                    }
+                    var contradicted = false
+                    for (id in stillMissing) {
+                        _singleQueries.incrementAndGet()
+                        val from = querySingle(id)
+                        if (from.isNotEmpty()) {
+                            cache[id] = from
+                            out[id] = from
+                            if (!failed && !contradicted) {
+                                batchSupported = false
+                                _batchFallbacks.incrementAndGet()
+                                contradicted = true
+                            }
+                        } else {
+                            out[id] = ""
+                        }
+                    }
+                } else {
+                    for (id in missingList) {
+                        _singleQueries.incrementAndGet()
+                        val from = querySingle(id)
+                        if (from.isNotEmpty()) cache[id] = from
+                        out[id] = from
+                    }
+                }
+            }
+            _elapsedNanos.addAndGet(nowNanos() - start)
+            return out
+        }
+
+        fun applyToPage(page: List<Map<String, Any?>>): List<Map<String, Any?>> {
+            val needed = ArrayList<Long>()
+            for (m in page) {
+                if (m["kind"] == "mms" && m["outgoing"] == false) {
+                    needed += m["id"] as Long
+                }
+            }
+            if (needed.isEmpty()) return page
+            val senders = resolve(needed)
+            return page.map { m ->
+                if (m["kind"] == "mms" && m["outgoing"] == false) {
+                    val from = senders[m["id"] as Long] ?: ""
+                    if (from.isEmpty()) m else m + ("address" to from)
+                } else {
+                    m
+                }
+            }
+        }
+    }
+
     /** Who sent each picture message, remembered: a stored message's sender does not change. */
-    private val senders = java.util.concurrent.ConcurrentHashMap<Long, String>()
+    private val mmsSenders = MmsSenderLookup(
+        queryBatch = ::queryMmsSendersBatch,
+        querySingle = ::queryMmsSenderSingle,
+    )
+
+    /** Counters for incoming MMS sender lookups performed by this [Store]. */
+    fun mmsSenderStats(): MmsSenderStats = mmsSenders.stats()
+
+    /** Resets [mmsSenderStats] counters (does not clear the resolved-sender cache). */
+    fun resetMmsSenderStats() = mmsSenders.resetStats()
+
+    /**
+     * Compatible batched sender read for a chunk of MMS IDs (`type = 137`, the PDU's From).
+     * Returns null when the device's Telephony provider does not support `content://mms/addr`.
+     */
+    private fun queryMmsSendersBatch(ids: List<Long>): Map<Long, String>? {
+        val wanted = ids.toHashSet()
+        val found = HashMap<Long, String>(ids.size)
+        val cursor = resolver.query(
+            Uri.parse("content://mms/addr"),
+            arrayOf("msg_id", "address", "type"),
+            "type = 137 AND msg_id IN (${ids.joinToString(",")})",
+            null,
+            null,
+        ) ?: return null
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                val mid = c.getLong(0)
+                if (mid !in wanted) continue
+                if (c.getInt(2) != 137) continue
+                if (!found.containsKey(mid)) {
+                    found[mid] = c.getString(1) ?: ""
+                }
+            }
+        }
+        return found
+    }
 
     /** Who sent the picture message [id]: its address of type 137 (the PDU's From); "" where there is none. */
-    private fun mmsSender(id: Long): String {
-        senders[id]?.let { return it }
+    private fun queryMmsSenderSingle(id: Long): String {
         var from = ""
         resolver.query(Uri.parse("content://mms/$id/addr"), arrayOf("address", "type"), "type = 137", null, null)?.use {
             if (it.moveToFirst()) from = it.getString(0) ?: ""
         }
-        if (from.isNotEmpty()) senders[id] = from
         return from
     }
 
@@ -1548,6 +1717,23 @@ class Store(private val context: Context) {
         /** A picture message's announcement: being brought down, or it could not be (Android's own two numbers). */
         const val NOTICE_DOWNLOADING = 129
         const val NOTICE_FAILED = 130
+
+        internal fun finalizeMessagesPage(
+            messages: MutableList<Map<String, Any?>>,
+            hidden: Set<String>,
+            originals: Map<String, String>,
+            limit: Int,
+            senders: MmsSenderLookup,
+        ): List<Map<String, Any?>> {
+            if (hidden.isNotEmpty()) messages.removeAll { "${it["kind"]}:${it["id"]}" in hidden }
+            messages.sortByDescending { it["date"] as Long }
+            val page = if (messages.size > limit) messages.subList(0, limit) else messages
+            val resolved = senders.applyToPage(page)
+            return if (originals.isEmpty()) resolved else resolved.map { m ->
+                val original = originals["${m["kind"]}:${m["id"]}"]
+                if (original == null) m else m + mapOf("edited" to true, "original" to original)
+            }
+        }
 
         fun sameNumber(a: String, b: String): Boolean {
             if (a.contains('@') || b.contains('@')) return a.equals(b, ignoreCase = true)

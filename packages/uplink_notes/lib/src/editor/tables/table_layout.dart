@@ -165,7 +165,7 @@ typedef WordsRun = ({int from, int to, TextStyle style});
 
 /// The width of `text` on one line in `face`.
 double measureWords(String text, WordsFace face) {
-  final painter = TextPainter(text: TextSpan(text: text, style: face.style), textDirection: TextDirection.ltr, textScaler: TextScaler.noScaling, maxLines: 1)..layout();
+  final painter = TextPainter(text: TextSpan(text: wellFormedUtf16(text), style: face.style), textDirection: TextDirection.ltr, textScaler: TextScaler.noScaling, maxLines: 1)..layout();
   final width = painter.width;
   painter.dispose();
   return width;
@@ -179,23 +179,23 @@ class SetWords {
   SetWords(this.text, this.face, {double? width, TextAlign align = TextAlign.left, List<WordsRun> runs = const <WordsRun>[]}) {
     final wraps = width != null;
     final fixed = wraps ? _fixBreaks(text) : (shown: text, after: const <int>[]);
-    final shown = fixed.shown;
+    final shown = wellFormedUtf16(fixed.shown);
     // Where each run is in what is shown: a mark put in after a character before a position moves it on by one.
     int moved(int at) => at + fixed.after.where((i) => i < at).length;
     final shownRuns = <WordsRun>[for (final run in runs) (from: moved(run.from), to: moved(run.to), style: run.style)];
     // The words from `start` to `end` of what is shown, each run in its own look. With no runs, the one span.
     TextSpan spanOf(int start, int end) {
-      if (shownRuns.isEmpty) return TextSpan(text: start == 0 && end == shown.length ? shown : shown.substring(start, end), style: face.style);
+      if (shownRuns.isEmpty) return TextSpan(text: start == 0 && end == shown.length ? shown : wellFormedUtf16(shown.substring(start, end)), style: face.style);
       final children = <TextSpan>[];
       var at = start;
       for (final run in shownRuns) {
         final from = math.max(run.from, start), to = math.min(run.to, end);
         if (to <= from) continue;
-        if (from > at) children.add(TextSpan(text: shown.substring(at, from)));
-        children.add(TextSpan(text: shown.substring(from, to), style: run.style));
+        if (from > at) children.add(TextSpan(text: wellFormedUtf16(shown.substring(at, from))));
+        children.add(TextSpan(text: wellFormedUtf16(shown.substring(from, to)), style: run.style));
         at = to;
       }
-      if (at < end) children.add(TextSpan(text: shown.substring(at, end)));
+      if (at < end) children.add(TextSpan(text: wellFormedUtf16(shown.substring(at, end))));
       return TextSpan(style: face.style, children: children);
     }
 

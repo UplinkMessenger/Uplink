@@ -74,6 +74,23 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Clang 22+ raises -Wunused-but-set-global on flutter_webrtc's g_host_messenger
+# (read only on _WIN32 in common/cpp/src/flutter_common.cc). Downgrade only
+# that warning on the external plugin target, keeping it visible and preserving
+# -Werror for the project and all other warning categories.
+if(TARGET flutter_webrtc_plugin)
+  include(CheckCXXCompilerFlag)
+  check_cxx_compiler_flag(
+    "-Wno-error=unused-but-set-global"
+    COMPILER_SUPPORTS_WNO_ERROR_UNUSED_BUT_SET_GLOBAL
+  )
+  if(COMPILER_SUPPORTS_WNO_ERROR_UNUSED_BUT_SET_GLOBAL)
+    target_compile_options(flutter_webrtc_plugin PRIVATE
+      $<$<COMPILE_LANGUAGE:CXX>:-Wno-error=unused-but-set-global>
+    )
+  endif()
+endif()
+
 
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build

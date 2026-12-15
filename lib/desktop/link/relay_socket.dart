@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart' show visibleForTesting;
+
 import 'session.dart';
 
 /// The Mac's connection to the relay for one channel (relay/README.md says what is said to it). It is dialed out,
@@ -11,6 +13,10 @@ import 'session.dart';
 /// the phone's return.
 class RelaySocket {
   RelaySocket({required this.url, required this.token, this.temp = false, this.onChange});
+
+  /// Hook for tests to control when the WebSocket handshake completes.
+  @visibleForTesting
+  static Future<WebSocket> Function(String url)? dial;
 
   /// The relay's address with the channel at its end.
   final String url;
@@ -29,33 +35,52 @@ class RelaySocket {
   /// The view the session now running has of this connection; null between sessions.
   _RelayTransport? _transport;
 
+  final _done = Completer<void>();
+
+  /// Completes once this connection has ended.
+  Future<void> get done => _done.future;
+
   /// The relay took the token, and the phone is connected to the channel too.
   bool joined = false;
   bool peer = false;
   bool closed = false;
+  bool _connecting = false;
+  bool _forgetting = false;
+  bool _forgetSent = false;
 
   /// Why the relay would not have this connection, when it said.
   String? refused;
 
   /// Dials the relay and names the token. Never throws: a relay that is not there leaves this [closed].
   Future<void> connect({Duration timeout = const Duration(seconds: 8)}) async {
+    if (closed || _connecting || _ws != null) return;
+    _connecting = true;
     try {
-      final ws = await WebSocket.connect(url, compression: CompressionOptions.compressionOff).timeout(timeout);
+      final connector = dial ?? (u) => WebSocket.connect(u, compression: CompressionOptions.compressionOff);
+      final ws = await connector(url).timeout(timeout);
       if (closed) {
-        ws.close();
+        unawaited(ws.close().catchError((_) {}));
         return;
       }
       _ws = ws;
       ws.add(jsonEncode({'auth': token, 'role': 'desk', if (temp) 'temp': true}));
+      if (_forgetting) _sendForget();
       ws.listen(_onMessage, onDone: _ended, onError: (_) => _ended(), cancelOnError: true);
     } catch (_) {
       _ended();
+    } finally {
+      _connecting = false;
     }
   }
 
   /// Bytes are a frame from the phone, for the session. Words are the relay's own: its answer to the token, the
   /// phone coming or going, a frame that reached nobody.
   void _onMessage(dynamic data) {
+    if (closed) return;
+    if (_forgetting) {
+      if (!_forgetSent) _sendForget();
+      return;
+    }
     if (data is List<int>) {
       _transport?._frames.add(data is Uint8List ? data : Uint8List.fromList(data));
       return;
@@ -89,7 +114,8 @@ class RelaySocket {
     joined = false;
     peer = false;
     _transport?._end();
-    onChange?.call();
+    if (!_done.isCompleted) _done.complete();
+    if (!_forgetting) onChange?.call();
   }
 
   /// A session's view of this connection: the frames from now until the phone leaves or the session is closed.
@@ -98,15 +124,45 @@ class RelaySocket {
     return _transport = _RelayTransport(this);
   }
 
-  /// Tells the relay to forget the channel: the pairing was removed.
-  void forget() {
+  void _sendForget() {
+    if (_forgetSent || closed) return;
+    final ws = _ws;
+    if (ws == null) return;
+    _forgetSent = true;
     try {
-      _ws?.add(jsonEncode({'delete': true}));
+      ws.add(jsonEncode({'delete': true}));
     } catch (_) {}
+  }
+
+  /// Tells the relay to forget the channel: the pairing was removed. If the join is still in flight, the delete is
+  /// sent as soon as the connection opens, right behind the auth hello.
+  void forget() {
+    if (closed) return;
+    _forgetting = true;
+    _sendForget();
+  }
+
+  /// Tells the relay to forget the channel—waiting for an in-flight join if needed—and closes this socket once the
+  /// relay drops it (4410) or [timeout] elapses.
+  Future<void> forgetAndClose({Duration timeout = const Duration(seconds: 2)}) async {
+    if (closed) return;
+    _forgetting = true;
+    if (_ws != null) {
+      _sendForget();
+    } else if (!_connecting) {
+      await close();
+      return;
+    }
+    try {
+      await _done.future.timeout(timeout, onTimeout: () {});
+    } finally {
+      await close();
+    }
   }
 
   Future<void> close() async {
     final ws = _ws;
+    _ws = null;
     _ended();
     try {
       await ws?.close();

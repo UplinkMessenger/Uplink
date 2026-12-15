@@ -25,7 +25,69 @@ void main() {
   final only = Platform.environment['EDITOR_CASE'];
   for (final name in TableFixture.names()) {
     if (only != null && only.isNotEmpty && !name.contains(only)) continue;
-    testWidgets('$name: lines, tables, cells, words and buttons where the page has them', skip: _notHeld.containsKey(name), (tester) async {
+
+    testWidgets('$name: table structure, cells, alignment and styles match the page', skip: _notHeld.containsKey(name), (tester) async {
+      final fixture = TableFixture.read(name);
+      await pumpTableFixture(tester, fixture);
+      final t = tester.element(find.byType(DrawnTable).evaluate().isEmpty ? find.byType(SingleChildScrollView).first : find.byType(DrawnTable).first).tokens;
+      final problems = <String>[];
+      final lines = drawnLines(tester);
+      expect(lines.length, fixture.lines.length, reason: 'as many lines as the page drew');
+      for (var i = 0; i < lines.length; i++) {
+        expect(lines[i].from, fixture.lines[i]['from'], reason: 'line $i starts where the page\'s does');
+      }
+      final wraps = drawnWraps(tester);
+      expect(wraps.length, fixture.tables.length, reason: 'as many tables drawn as on the page');
+      for (var n = 0; n < wraps.length; n++) {
+        final want = fixture.tables[n];
+        final wrap = wraps[n];
+        final within = find.byElementPredicate((e) => identical(e, wrap));
+        final table = tableIn(tester, wrap);
+        final cells = <DrawnCell>[for (final row in table.table.cells) ...row];
+        final wantCells = (want['cells'] as List).cast<Map<String, dynamic>>();
+        expect(cells.length, wantCells.length, reason: 'as many cells as the page drew');
+        for (var i = 0; i < cells.length; i++) {
+          final cell = cells[i], wantCell = wantCells[i];
+          final label = 'table $n cell ${cell.row},${cell.column} "${cell.text}"';
+          expect(cell.row, wantCell['row']);
+          expect(cell.column, wantCell['column']);
+          expect(cell.head, wantCell['head']);
+          expect(cell.text, wantCell['text'], reason: 'the words drawn are the page\'s');
+          final wantAlign = switch (wantCell['align']) {
+            'center' => TableAlign.center,
+            'right' => TableAlign.right,
+            'left' => TableAlign.left,
+            _ => null,
+          };
+          if (cell.align != wantAlign) problems.add('[$label] aligned ${cell.align}, the page ${wantCell['align']}');
+          final look = table.table.look;
+          final face = cell.head ? look.head : look.body;
+          if ((face.size - (wantCell['size'] as num)).abs() > 0.001) problems.add('[$label] size ${face.size}, the page ${wantCell['size']}');
+          if (face.style.fontFamily != wantCell['family']) problems.add('[$label] family ${face.style.fontFamily}, the page ${wantCell['family']}');
+          if ('${face.style.fontWeight!.value}' != wantCell['weight']) problems.add('[$label] weight ${face.style.fontWeight}, the page ${wantCell['weight']}');
+          if (face.style.color != t.colorOf(wantCell['color'] as String)) problems.add('[$label] ink ${face.style.color}, the page ${wantCell['color']}');
+          if (look.ruleColor != t.colorOf(wantCell['border'] as String)) problems.add('[$label] rule ${look.ruleColor}, the page ${wantCell['border']}');
+          final ground = cell.head ? look.headGround : null;
+          final wantGround = t.colorOf(wantCell['background'] as String);
+          if ((ground ?? const Color(0x00000000)) != wantGround) problems.add('[$label] ground $ground, the page ${wantCell['background']}');
+        }
+        final buttons = find.descendant(of: within, matching: find.byType(TableGrowButton));
+        final wantGrows = (want['grows'] as List).cast<Map<String, dynamic>>();
+        expect(buttons.evaluate().length, wantGrows.length, reason: 'as many buttons as the page drew');
+        for (var i = 0; i < wantGrows.length; i++) {
+          final wantGrow = wantGrows[i];
+          final button = tester.widget<TableGrowButton>(buttons.at(i));
+          expect(button.label, wantGrow['text']);
+          if ((button.face.size - (wantGrow['size'] as num)).abs() > 0.001) problems.add('[${button.label}] size ${button.face.size}, the page ${wantGrow['size']}');
+          if (button.face.style.color != t.colorOf(wantGrow['color'] as String)) problems.add('[${button.label}] ink ${button.face.style.color}, the page ${wantGrow['color']}');
+          if (button.ruleColor != t.colorOf(wantGrow['border'] as String)) problems.add('[${button.label}] rule ${button.ruleColor}, the page ${wantGrow['border']}');
+        }
+      }
+      debugDisableShadows = true;
+      expect(problems, isEmpty, reason: problems.take(10).join('\n'));
+    });
+
+    testWidgets('$name: lines, tables, cells, words and buttons where the page has them', skip: _notHeld.containsKey(name), tags: const <String>['geometry'], (tester) async {
       final fixture = TableFixture.read(name);
       await pumpTableFixture(tester, fixture);
       final t = tester.element(find.byType(DrawnTable).evaluate().isEmpty ? find.byType(SingleChildScrollView).first : find.byType(DrawnTable).first).tokens;
@@ -146,7 +208,7 @@ void main() {
         await expectLater(find.byType(GhostApp), matchesGoldenFile('shots/$name.png'));
       }
       debugDisableShadows = true;
-      expect(problems, isEmpty, reason: problems.take(10).join('\n'));
+      expect(problems, isEmpty, reason: '${lastTestEnvironment?.summary() ?? ''}\n${problems.take(10).join('\n')}');
     });
   }
 }

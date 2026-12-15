@@ -23,7 +23,7 @@ void main() {
     if (only != null && only.isNotEmpty && !name.contains(only)) continue;
     // The cases under phone/ are a phone's own page, drawn by their own harness at its density: not held here.
     if (name.contains('caret') || name.contains('inside') || name.contains('selection') || name.startsWith('phone/')) continue;
-    testWidgets('$name: the words are on the rows the page\'s are', (tester) async {
+    testWidgets('$name: the words are on the rows the page\'s are', tags: const <String>['pixel'], (tester) async {
       final fixture = TableFixture.read(name);
       await pumpTableFixture(tester, fixture);
       final own = await Pixels.screen(tester);
@@ -53,7 +53,7 @@ void main() {
       // ignore: avoid_print
       print('$name: $count bands of words, the worst ${worst.toStringAsFixed(2)} device px off the page');
       expect(count, greaterThan(1));
-      expect(faults, isEmpty);
+      expect(faults, isEmpty, reason: lastTestEnvironment?.summary());
       debugDisableShadows = true;
     });
   }

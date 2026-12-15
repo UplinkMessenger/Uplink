@@ -205,7 +205,7 @@ TextStyle _measureStyle(Props p, LookEnv e, double size) => TextStyle(
 );
 
 double _widthOf(String text, TextStyle style) {
-  final painter = TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr)..layout();
+  final painter = TextPainter(text: TextSpan(text: wellFormedUtf16(text), style: style), textDirection: TextDirection.ltr)..layout();
   final width = painter.width;
   painter.dispose();
   return width;

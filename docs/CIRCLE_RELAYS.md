@@ -208,9 +208,9 @@ and private circles i'm a part of".
 - **A home server.** The relay with a window of its own (section 7) also runs headless, for a server with no screen
   (Linux and the Mac): the same relay, key, folder and `limits.json`, started as a service (systemd, launchd). It is
   set up and watched from Uplink on another device: Settings › Host Relay › Manage a relay on another device pairs with
-  it by a code it prints, and the wizard and dashboard then work on it over the official relays (signed by the paired
-  device's key, nothing open on the server). An 8 TB drive is one more size to the limits: no ceiling of their own
-  below the drive.
+  it using a one-time code shown on demand in a local terminal (`uplink-relay pair`, never written to service logs),
+  and the wizard and dashboard then work on it over the official relays (signed by the paired device's key, nothing
+  open on the server). An 8 TB drive is one more size to the limits: no ceiling of their own below the drive.
 
 ## Contracts between the stages
 
@@ -294,9 +294,10 @@ by the signer's hub key (`NetKeys`), base64.
 - **Shares** (section 9): `limits.json` adds `"shares":{"public":<weight>,"<roomHash>":<weight>,…}`, weights summed
   to divide `disk` (missing ones count 1, so evenly by default); usage counts by the same keys (`byRoom`, with
   `"public"`). The official relays learn each relay's share for a circle or the public from its `chunk-room` answer.
-- **Managing from another device** (section 9, stage 6): the headless relay prints a pairing code; the paired device's
-  hub key is kept in `relay/managers.json`; requests over the link `manage {op, body}` (`get-limits`, `set-limits`,
-  `stats`, `pause`, `resume`) signed by that key, answered with the same stats stage 1's dashboard reads.
+- **Managing from another device** (section 9, stage 6): `uplink-relay pair` shows a one-time pairing code on demand in
+  a local terminal (service startup logs only a setup notice, never pairing secrets); the paired device's hub key is
+  kept in `relay/managers.json`; requests over the link `manage {op, body}` (`get-limits`, `set-limits`, `stats`,
+  `pause`, `resume`) signed by that key, answered with the same stats stage 1's dashboard reads.
 
 ## The order of work
 
