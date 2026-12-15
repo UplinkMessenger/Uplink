@@ -136,7 +136,10 @@ class KeptLog {
     if (!file.existsSync()) return out;
     String text;
     try {
-      text = file.readAsStringSync();
+      // Read leniently: a write cut short in the middle of a multi-byte character would otherwise fail the whole
+      // file, and the next flush would write the empty state over everything kept (PR #2003's review). The torn
+      // line itself is then the one line that doesn't parse, and is dropped as any torn tail is.
+      text = utf8.decode(file.readAsBytesSync(), allowMalformed: true);
     } catch (_) {
       _requireRewrite();
       _generation++;
