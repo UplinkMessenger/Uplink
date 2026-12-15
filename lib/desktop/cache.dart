@@ -279,6 +279,7 @@ class _CacheWorker {
   int _nextId = 0;
   final Map<int, Completer<Object?>> _pending = {};
   bool _stopWhenIdle = false;
+  Completer<SendPort>? _ready;
 
   Future<SendPort> _ensureStarted() {
     final existing = _send;
@@ -288,10 +289,17 @@ class _CacheWorker {
 
     final receive = ReceivePort();
     final ready = Completer<SendPort>();
+    _ready = ready;
     _receive = receive;
     _starting = ready.future;
 
     receive.listen((msg) {
+      // The worker ended or threw (onExit sends null, onError [error, stack]) without being told to stop: every read
+      // and write waiting on it fails now, and the next call starts a new one, never hanging (PR #2003's review).
+      if (msg == null || (msg is List && msg.length == 2 && msg[0] is String)) {
+        _died(receive, msg == null ? 'the cache worker stopped' : 'the cache worker failed: ${msg[0]}');
+        return;
+      }
       if (msg is SendPort) {
         _send = msg;
         _starting = null;
@@ -320,7 +328,7 @@ class _CacheWorker {
       }
     });
 
-    Isolate.spawn(_cacheWorkerMain, receive.sendPort, debugName: 'DeskCacheWorker').catchError((Object e, StackTrace st) {
+    Isolate.spawn(_cacheWorkerMain, receive.sendPort, debugName: 'DeskCacheWorker', onExit: receive.sendPort, onError: receive.sendPort).catchError((Object e, StackTrace st) {
       _starting = null;
       if (identical(_receive, receive)) {
         receive.close();
@@ -365,6 +373,22 @@ class _CacheWorker {
   void stopWhenIdle() {
     _stopWhenIdle = true;
     if (_pending.isEmpty && _starting == null) _shutdownNow();
+  }
+
+  void _died(ReceivePort receive, String why) {
+    if (!identical(_receive, receive)) return;
+    receive.close();
+    _receive = null;
+    _send = null;
+    _starting = null;
+    _stopWhenIdle = false;
+    final ready = _ready;
+    if (ready != null && !ready.isCompleted) ready.completeError(StateError(why));
+    final waiting = _pending.values.toList();
+    _pending.clear();
+    for (final c in waiting) {
+      if (!c.isCompleted) c.completeError(StateError(why));
+    }
   }
 
   void _shutdownNow() {
