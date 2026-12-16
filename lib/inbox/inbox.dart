@@ -327,7 +327,7 @@ class InboxMessage {
 /// fields (two to a row where [InboxCardField.short]), a footer and its time, and buttons that open an address.
 @immutable
 class InboxCard {
-  const InboxCard({this.color, this.pretext = '', this.author = '', this.title = '', this.link, this.text = '', this.fields = const [], this.footer = '', this.date, this.buttons = const []});
+  const InboxCard({this.color, this.pretext = '', this.author = '', this.title = '', this.link, this.source, this.images = const [], this.text = '', this.fields = const [], this.footer = '', this.date, this.buttons = const []});
 
   /// As a helper gives one: `{"color": "#rrggbb", "pretext", "author", "title", "link", "text", "fields": [{"title",
   /// "value", "short"}], "footer", "ts" (ms), "buttons": [{"text", "url"}]}`.
@@ -341,7 +341,14 @@ class InboxCard {
       pretext: s('pretext'),
       author: s('author'),
       title: s('title'),
-      link: s('link').isEmpty ? null : s('link'),
+      link: _web(s('link')),
+      source: _web(s('source')),
+      images: [
+        if (m['images'] case final List images)
+          for (final image in images)
+            if (image is Map)
+              if (_web(image['url']) case final url?) (url: url, alt: '${image['alt'] ?? ''}'.trim()),
+      ],
       text: s('text'),
       fields: [
         for (final f in (m['fields'] as List? ?? const []))
@@ -351,7 +358,8 @@ class InboxCard {
       date: ts == null || ts <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(ts),
       buttons: [
         for (final b in (m['buttons'] as List? ?? const []))
-          if (b is Map && '${b['url'] ?? ''}'.isNotEmpty) (text: '${b['text'] ?? b['url']}', url: '${b['url']}'),
+          if (b is Map)
+            if (_web(b['url']) case final url?) (text: '${b['text'] ?? url}', url: url),
       ],
     );
   }
@@ -359,7 +367,17 @@ class InboxCard {
   /// 0xAARRGGBB, where the app gave one.
   final int? color;
   final String pretext, author, title, text, footer;
-  final String? link;
+  final String? link, source;
+  final List<({String url, String alt})> images;
+
+  // Helper-supplied buttons may open web pages only. Local app actions are
+  // created directly by the app and never decoded from a bridge.
+  static String? _web(Object? value) {
+    if (value is! String) return null;
+    final uri = Uri.tryParse(value.trim());
+    return uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty && uri.userInfo.isEmpty ? value.trim() : null;
+  }
+
   final List<InboxCardField> fields;
   final DateTime? date;
   final List<({String text, String url})> buttons;

@@ -41,13 +41,11 @@ import '../me/me.dart' as me;
 import '../me/me.dart' show Me;
 import '../mentions.dart' show Mention;
 import '../sms.dart';
-import '../links.dart' show MessageLink;
 import '../plugins/codes.dart' show signInCode;
-import '../plugins/embeds.dart' show EmbedCard, EmbedsPlugin;
+import 'link_cards.dart';
 import 'claude_ui.dart' show ClaudeFace;
 import 'inbox_cards.dart';
 import '../plugins/plugin.dart' show MessageFacts;
-import '../plugins/registry.dart' show AppStore, PluginRegistry;
 import 'chat_rail.dart';
 import 'chat_rows.dart';
 import 'boned.dart';
@@ -132,6 +130,10 @@ class InboxChatRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (chat.avatar == null && !chat.group && (chat.network == 'slack' || chat.network == 'discord')) {
+      final helper = Inbox.instance.named(chat.network);
+      if (helper is AccountHelper) helper.requestChatFace(chat.id);
+    }
     final c = Conversation(
       // The row draws from the conversation alone; the id is only for keys.
       id: -(chat.id.hashCode & 0x3fffffff) - 1,
@@ -580,7 +582,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                       ),
                   ],
                   // In a group everyone's own face, as by their lines.
-                  face: group ? (who, name, mine, size) => InboxFace(network: _n, id: mine ? myId : (list.any((m) => m.senderId == who) ? who : ''), name: name, mine: mine, size: size) : null,
+                  face: group ? (who, name, mine, size) => InboxFace(network: _n, chat: widget.chatId, id: mine ? myId : (list.any((m) => m.senderId == who) ? who : ''), name: name, mine: mine, size: size) : null,
                   // The list that can go straight to a row (lib/ui/chat_rows.dart).
                   child: ChatListView.builder(
                   controller: _scroll,
@@ -639,7 +641,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                           count: thread.count,
                           who: _nameIn(thread.last, unnamed: group ? null : chat?.title),
                           words: thread.last.text,
-                          face: (size) => InboxFace(network: _n, id: thread.last.mine ? myId : thread.last.senderId, name: _nameIn(thread.last, unnamed: group ? null : chat?.title), mine: thread.last.mine, size: size),
+                          face: (size) => InboxFace(network: _n, chat: widget.chatId, id: thread.last.mine ? myId : thread.last.senderId, name: _nameIn(thread.last, unnamed: group ? null : chat?.title), mine: thread.last.mine, size: size),
                           at: thread.last.date,
                           indent: group ? t.lenOf('1.75rem') + t.space(2) + t.space(3) : 0,
                           end: !group && m.mine,
@@ -718,7 +720,7 @@ extension on _InboxChatScreenState {
                 original: shown == null ? null : OriginalLine(view: shown),
                 media: [for (final x in m.media) InboxMediaView(network: _n, media: x, mine: m.mine, ink: c.ink)],
                 // An app's cards (Slack's alerts), then a card for each link.
-                under: [...inboxCards(context, m), ..._linkCards(context, m.text)],
+                under: [...inboxCards(context, m), ..._linkCards(context, m)],
                 status: failed ? 'Not sent' : (m.state == 'sending' ? 'Sending…' : (lastOfRun ? messageWhen(m.date) : null)),
                 failed: failed,
                 faded: m.state == 'sending',
@@ -811,19 +813,12 @@ void showInboxMessageMenu(
   ]);
 }
 
-/// The Link previews plugin's cards for the links in [text] (lib/plugins/embeds.dart), while it is on: two at most.
-List<Widget> _linkCards(BuildContext context, String text) {
-  if (text.isEmpty) return const [];
-  final registry = PluginRegistry.instance;
-  final plugin = registry.plugins.whereType<EmbedsPlugin>().firstOrNull;
-  if (plugin == null) return const [];
-  final store = AppStore(AppState.of(context));
-  if (!registry.isOn(plugin, store)) return const [];
-  final others = registry.prefsOf(plugin, store).flag('others');
-  final links = MessageLink.find(text).map((l) => l.address).toSet().take(2);
-  final t = context.tokens;
-  return [for (final url in links) Padding(padding: EdgeInsets.only(top: t.space(1)), child: EmbedCard(url: url, others: others))];
-}
+/// Slack can supply previews that a public link fetch cannot reproduce.
+List<Widget> _linkCards(BuildContext context, InboxMessage message) => linkCardsUnder(
+  context,
+  message.shownText,
+  skip: (url) => message.cards.any((card) => card.source == url || card.link == url || card.images.any((image) => image.url == url)),
+);
 
 /// The facts a plugin that shows a message's words otherwise is asked by (the Translate plugin, lib/plugins/translate.dart;
 /// Matt, 2026-11-17: "add a translate plugin which can automatically translate texts when detected from another
@@ -842,8 +837,10 @@ String _nameIn(InboxMessage m, {String? unnamed}) => m.mine ? 'You' : (m.sender.
 /// Someone's face in a group on another network: the picture the network has of them, else their initials on their
 /// colour. Your own is the network's picture of you where it is held, else your profile's, as in a circle.
 class InboxFace extends StatelessWidget {
-  const InboxFace({super.key, required this.network, required this.id, required this.name, required this.mine, required this.size});
+  const InboxFace({super.key, this.chat, required this.network, required this.id, required this.name, required this.mine, required this.size});
   final InboxNetwork network;
+
+  final String? chat;
 
   /// The network's own id for them; '' where not known.
   final String id;
@@ -854,6 +851,8 @@ class InboxFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final photo = id.isEmpty ? null : network.faceOf(id);
+    final helper = network;
+    if (photo == null && helper is AccountHelper) helper.requestFace(id, chat: chat);
     Widget face(String? name) => Avatar(people: [Person(address: '${network.id}:${id.isEmpty ? name : id}', name: name, photo: photo)], size: size, presence: !mine);
     if (!mine) return face(name);
     return ListenableBuilder(
@@ -952,7 +951,7 @@ class InboxLine extends StatelessWidget {
       name: name,
       at: m.date,
       first: first,
-      face: (size) => InboxFace(network: network, id: m.mine ? myId : m.senderId, name: name, mine: m.mine, size: size),
+      face: (size) => InboxFace(network: network, chat: chatId, id: m.mine ? myId : m.senderId, name: name, mine: m.mine, size: size),
       mentionsMe: _mentionsMe,
       onMenu: onMenu,
       onPerson: who == null ? null : () => showProfile(context, who),
@@ -999,7 +998,7 @@ class InboxLine extends StatelessWidget {
       // An app's cards (Slack's alerts: lib/ui/inbox_cards.dart).
       ...inboxCards(context, m),
       // A card for each link, while Link previews is on.
-      ..._linkCards(context, m.text),
+      ..._linkCards(context, m),
     ]);
   }
 }
@@ -1041,6 +1040,8 @@ class _InboxBubble extends StatelessWidget {
         // brings up by its top corner (lib/ui/message_hover_bar.dart).
         MessageHoverAnchor(mine: m.mine, child: _withReactions(context, m, onReactionsTap,
         // A sticker alone, no words and nothing quoted, is drawn on its own: no bubble behind its see-through parts.
+        text.isEmpty && m.media.isEmpty && m.replyTo == null && m.cards.isNotEmpty
+            ? ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: inboxCards(context, m))) :
         isStickerAlone(m) ? Opacity(opacity: m.state == 'sending' ? 0.6 : 1, child: InboxMediaView(network: network, media: m.media.single, mine: m.mine, ink: m.mine ? mineInk : t.color('app-ink'))) :
         ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
@@ -1079,9 +1080,9 @@ class _InboxBubble extends StatelessWidget {
           ),
         ))),
         // An app's cards (Slack's alerts: lib/ui/inbox_cards.dart), under the bubble.
-        ...inboxCards(context, m),
+        if (text.isNotEmpty || m.media.isNotEmpty || m.replyTo != null) ...inboxCards(context, m),
         // And a card for each, while Link previews is on: the plugin's own, as under a text.
-        ..._linkCards(context, m.text),
+        ..._linkCards(context, m),
         // Changed since it was sent, said under it as under a text (lib/ui/thread.dart); a press shows the original.
         if (m.edited)
           GestureDetector(

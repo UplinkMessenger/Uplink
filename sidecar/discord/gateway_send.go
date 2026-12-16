@@ -61,9 +61,9 @@ func gatewaySend(s *discordgo.Session, op int, d any) error {
 	return wsjson.Write(ctx, conn, map[string]any{"op": op, "d": d})
 }
 
-// voiceStateOp is op 4 as Discord's website sends it: the channel (nil to leave), muted and deafened, video off, and
+// voiceStateOp is op 4 as Discord's website sends it: the channel (nil to leave), muted and deafened, video, and
 // the flags its client sets. [channel] "" leaves.
-func voiceStateOp(guild, channel string, mute, deaf bool) map[string]any {
+func voiceStateOp(guild, channel string, mute, deaf, video bool) map[string]any {
 	var ch any
 	if channel != "" {
 		ch = channel
@@ -77,7 +77,7 @@ func voiceStateOp(guild, channel string, mute, deaf bool) map[string]any {
 		"channel_id": ch,
 		"self_mute":  mute,
 		"self_deaf":  deaf,
-		"self_video": false,
+		"self_video": video && channel != "",
 		"flags":      voiceStateFlags,
 	}
 }

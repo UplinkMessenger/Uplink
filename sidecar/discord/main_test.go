@@ -383,8 +383,10 @@ func setup(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t, f: newFake(), buf: &safeBuffer{}}
 	dir = t.TempDir()
+	outLock.Lock()
 	out = json.NewEncoder(h.buf)
 	out.SetEscapeHTML(false)
+	outLock.Unlock()
 	seen.reset()
 	subscribePace = time.Millisecond
 	mu.Lock()

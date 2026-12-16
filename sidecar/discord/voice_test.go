@@ -41,18 +41,21 @@ import (
 
 // --- the stand-in's half of the client ------------------------------------------------------------------------------
 
-func (f *fake) SendVoiceState(guild, channel string, mute, deaf bool) error {
+func (f *fake) SendVoiceState(guild, channel string, mute, deaf, video bool) error {
 	f.note("voice_state %s %s mute=%v deaf=%v", guild, channel, mute, deaf)
+	f.note("video=%v mute=%v", video, mute)
 	f.mu.Lock()
 	handler, server := f.handler, f.voiceServer
 	f.mu.Unlock()
-	if channel == "" || handler == nil {
+	if channel == "" || handler == nil || video || mute || deaf {
 		return nil
 	}
 	// As Discord answers: the person's own voice state (with the voice session), then where the voice server is.
 	go func() {
 		handler(&discordgo.VoiceStateUpdate{VoiceState: &discordgo.VoiceState{GuildID: guild, ChannelID: channel, UserID: meID, SessionID: "voice-session-1", SelfMute: mute, SelfDeaf: deaf}})
-		handler(&discordgo.VoiceServerUpdate{GuildID: guild, Token: "voice-token-1", Endpoint: server})
+		if c := currentCall(); c != nil && c.conn() == nil {
+			handler(&discordgo.VoiceServerUpdate{GuildID: guild, Token: "voice-token-1", Endpoint: server})
+		}
 	}()
 	return nil
 }
@@ -312,7 +315,7 @@ func (v *fakeVoice) serveWS(w http.ResponseWriter, r *http.Request) {
 		switch int(m["op"].(float64)) {
 		case vopIdentify:
 			port := v.udp.LocalAddr().(*net.UDPAddr).Port
-			v.sendJSON(vopReady, map[string]any{"ssrc": 4242, "ip": "127.0.0.1", "port": port, "modes": []string{modeXChaCha, modeAESGCM}})
+			v.sendJSON(vopReady, map[string]any{"ssrc": 4242, "ip": "127.0.0.1", "port": port, "modes": []string{modeXChaCha, modeAESGCM}, "streams": []videoStream{{SSRC: 4243, RTX: 4244, RID: "100", Type: "video", Quality: 100}}})
 		case vopSelectProtocol:
 			key := make([]int, len(v.key))
 			for i, b := range v.key {
@@ -324,7 +327,7 @@ func (v *fakeVoice) serveWS(w http.ResponseWriter, r *http.Request) {
 			}
 			// Carla is in the call already.
 			v.sendJSON(vopClientsConnect, map[string]any{"user_ids": []string{carlaID}})
-			v.sendJSON(vopSessionDesc, map[string]any{"mode": modeAESGCM, "secret_key": key, "dave_protocol_version": version})
+			v.sendJSON(vopSessionDesc, map[string]any{"mode": modeAESGCM, "secret_key": key, "dave_protocol_version": version, "video_codec": "VP8"})
 			if v.dave {
 				v.sendBinary(vopDaveExtSender, v.extSender)
 				go v.invite()
@@ -417,7 +420,7 @@ func (v *fakeVoice) serveUDP() {
 			// A keep-alive.
 		default:
 			if pkt, ok := v.tr.open(p); ok {
-				pkt.opus = append([]byte(nil), pkt.opus...)
+				pkt.payload = append([]byte(nil), pkt.payload...)
 				v.fromHelp <- pkt
 			}
 		}
@@ -453,9 +456,11 @@ func (v *fakeVoice) carlaSays(seq uint16, opus []byte) {
 // --- the app's half: a pion peer, as the app's own WebRTC offers ------------------------------------------------------
 
 type fakeApp struct {
-	pc    *webrtc.PeerConnection
-	mic   *webrtc.TrackLocalStaticRTP
-	heard chan []byte
+	pc     *webrtc.PeerConnection
+	mic    *webrtc.TrackLocalStaticRTP
+	heard  chan []byte
+	video  *webrtc.TrackLocalStaticRTP
+	frames chan []byte
 }
 
 func newFakeApp(t *testing.T) *fakeApp {
@@ -476,15 +481,23 @@ func newFakeApp(t *testing.T) *fakeApp {
 		t.Fatal(err)
 	}
 	// The app offers a picture too, in every call.
-	if _, err := pc.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionSendrecv}); err != nil {
+	video, _ := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000}, "picture", "app")
+	if _, err := pc.AddTransceiverFromTrack(video, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionSendrecv}); err != nil {
 		t.Fatal(err)
 	}
-	a := &fakeApp{pc: pc, mic: mic, heard: make(chan []byte, 64)}
+	a := &fakeApp{pc: pc, mic: mic, heard: make(chan []byte, 64), video: video, frames: make(chan []byte, 8)}
 	pc.OnTrack(func(tr *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		var frame vp8Frame
 		for {
 			p, _, err := tr.ReadRTP()
 			if err != nil {
 				return
+			}
+			if tr.Kind() == webrtc.RTPCodecTypeVideo {
+				if data := frame.push(p.SequenceNumber, p.Timestamp, p.Marker, p.Payload); data != nil {
+					a.frames <- data
+				}
+				continue
 			}
 			a.heard <- append([]byte(nil), p.Payload...)
 		}
@@ -521,6 +534,24 @@ func voiceSetup(t *testing.T, dave bool) (*harness, *fakeVoice) {
 		}
 	})
 	return h, v
+}
+
+func TestVoiceAvatarArrivesWithoutAnotherStateChange(t *testing.T) {
+	h := setup(t)
+	member := &discordgo.Member{User: &discordgo.User{ID: carlaID, Username: "Carla", Avatar: "abcd"}}
+	h.f.voiceStates = map[string][]*discordgo.VoiceState{serverID: {{GuildID: serverID, ChannelID: voiceID, UserID: carlaID, Member: member}}}
+	h.f.perms[voiceID] = discordgo.PermissionViewChannel
+	h.f.files[userIcon(personOf(member.User, nil)).URL] = "PNG-Carla"
+	h.signIn()
+	r, err := do(request{Op: "voice_channels", Team: serverID})
+	if err != nil || !strings.Contains(encode(t, r), `"avatar":null`) {
+		t.Fatalf("initial list: %v %v", r, err)
+	}
+	e := h.waitFor("voice_avatar", func(e map[string]any) bool { return e["id"] == carlaID })
+	path, ok := cachedAvatar(userIcon(personOf(member.User, nil)))
+	if !ok || e["avatar"] != path {
+		t.Fatalf("missing photo: %v", e)
+	}
 }
 
 func TestVoiceChannelsListed(t *testing.T) {
@@ -631,8 +662,8 @@ func TestVoiceJoinWithoutDave(t *testing.T) {
 	hearCarla(t, v, app, []byte("carla-opus-frame"))
 	// The app's microphone reaches Discord as it was encoded, after op 5 said this side speaks.
 	p := speakToDiscord(t, v, app, []byte("my-opus-frame-1"))
-	if !bytes.Equal(p.opus, []byte("my-opus-frame-1")) || p.ssrc != 4242 {
-		t.Fatalf("Discord heard %q from %d", p.opus, p.ssrc)
+	if !bytes.Equal(p.payload, []byte("my-opus-frame-1")) || p.ssrc != 4242 {
+		t.Fatalf("Discord heard %q from %d", p.payload, p.ssrc)
 	}
 	// Op 5 goes out on the gateway before the first packet on UDP; the stand-in may read them in either order.
 	for end := time.Now().Add(2 * time.Second); v.op(vopSpeaking) == nil && time.Now().Before(end); {
@@ -651,7 +682,7 @@ func TestVoiceJoinWithoutDave(t *testing.T) {
 	}
 	silent := 0
 	for len(v.fromHelp) > 0 {
-		if isSilence((<-v.fromHelp).opus) {
+		if isSilence((<-v.fromHelp).payload) {
 			silent++
 		}
 	}
@@ -696,13 +727,13 @@ func TestVoiceWithDave(t *testing.T) {
 	hearCarla(t, v, app, []byte("carla-e2ee-frame"))
 	// The microphone's go to Discord sealed: Discord's server can't read them, Carla can.
 	p := speakToDiscord(t, v, app, []byte("my-e2ee-frame"))
-	if bytes.Contains(p.opus, []byte("my-e2ee-frame")) {
+	if bytes.Contains(p.payload, []byte("my-e2ee-frame")) {
 		t.Fatal("the microphone went to Discord unsealed")
 	}
 	v.mu.Lock()
 	key := v.helperKey
 	v.mu.Unlock()
-	words, err := daveOpen(key, p.opus)
+	words, err := daveOpen(key, p.payload)
 	if err != nil || !bytes.Equal(words, []byte("my-e2ee-frame")) {
 		t.Fatalf("Carla could not read the helper's frame: %q %v", words, err)
 	}

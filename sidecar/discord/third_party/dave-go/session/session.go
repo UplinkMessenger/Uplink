@@ -1068,8 +1068,14 @@ func (s *Session) OnDaveMLSWelcome(transitionID uint16, welcomeMessage []byte) {
 	}
 }
 
+// CodecVP8 exposes dave-go's VP8 frame handling through the audio-only
+// godave v0.3 codec enumeration. Local to the Uplink adapter.
+const CodecVP8 godave.Codec = 2
+
 func toCodecKind(codec godave.Codec) codecs.Kind {
 	switch codec {
+	case CodecVP8:
+		return codecs.CodecVP8
 	case godave.CodecOpus:
 		return codecs.CodecOpus
 	default:

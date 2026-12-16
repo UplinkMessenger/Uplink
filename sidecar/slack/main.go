@@ -805,6 +805,12 @@ func route(r request) (*account, error) {
 	team := strings.TrimSpace(r.Team)
 	if team == "" && r.Op == "download" {
 		if p, err := parsePointer(r.Pointer); err == nil {
+			if p.Team != "" {
+				if a := byTeam(p.Team); a != nil {
+					return a, nil
+				}
+				return nil, errNoWorkspace
+			}
 			team = teamOfFile(p.URL)
 		}
 		if team != "" && byTeam(team) == nil {
@@ -2023,10 +2029,25 @@ func (a *account) onMessage(ctx context.Context, ev *slack.MessageEvent) {
 		// Slack changes a message for many things (a reply's count, a link's preview): only a change of its words is
 		// an edit.
 		before, known := seen.msg(ch, sub.Timestamp)
-		// An app's cards changed (an alert resolved, its colour and fields with it): said on their own (cards.go).
-		if cards := cardsOf(a.view(), *sub); ev.PreviousMessage == nil && len(cards) > 0 || ev.PreviousMessage != nil && !sameCards(cardsOf(a.view(), *ev.PreviousMessage), cards) {
-			event("cards", map[string]any{"chat": a.chatOfChannel(ch), "target": sub.Timestamp, "cards": cards,
-				"cards_only": len(cards) > 0 && strings.TrimSpace(sub.Text) == "" && len(sub.Files) == 0})
+		// A link preview can arrive after the message, including private images.
+		v := a.view()
+		cards, files := cardsOf(v, *sub), blockFiles(*sub)
+		only := cardsOnly(*sub, cards)
+		changed, images := len(cards) > 0, len(files) > 0
+		if prev := ev.PreviousMessage; prev != nil {
+			old := cardsOf(v, *prev)
+			changed = !sameCards(old, cards) || cardsOnly(*prev, old) != only
+			images = !slices.Equal(blockFiles(*prev), files)
+		}
+		if changed || images {
+			fields := map[string]any{"chat": a.chatOfChannel(ch), "target": sub.Timestamp, "cards": cards, "cards_only": only}
+			if images {
+				fields["media"] = mediaOf(v.team, *sub)
+			}
+			if only && sub.Text == "" {
+				fields["preview"] = cardSnippet(cards)
+			}
+			event("cards", fields)
 		}
 		if ev.PreviousMessage != nil && ev.PreviousMessage.Text == sub.Text {
 			return

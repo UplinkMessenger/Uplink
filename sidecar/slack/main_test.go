@@ -1121,6 +1121,15 @@ func TestProtocolAgainstStandIn(t *testing.T) {
 		"message":          map[string]any{"user": "UANN", "text": "new, changed", "ts": "1700000020.000000"},
 		"previous_message": map[string]any{"user": "UANN", "text": "new <@UME>", "ts": "1700000020.000000"}})
 	h.ev("edited", func(m map[string]any) bool { return m["target"] == "1700000020.000000" && m["text"] == "new, changed" })
+	// Slack adds previews without changing the original text.
+	s.push(map[string]any{"type": "message", "subtype": "message_changed", "channel": "D1", "ts": "1700000030.000100",
+		"message": map[string]any{"user": "UANN", "text": "new, changed", "ts": "1700000020.000000",
+			"attachments": []any{map[string]any{"from_url": "https://example.org", "title": "Report"}},
+			"blocks":      []any{map[string]any{"type": "image", "slack_file": map[string]any{"id": "F1"}}}},
+		"previous_message": map[string]any{"user": "UANN", "text": "new, changed", "ts": "1700000020.000000"}})
+	h.ev("cards", func(m map[string]any) bool {
+		return m["target"] == "1700000020.000000" && m["cards_only"] == false && strings.Contains(encode(t, m["cards"]), "Report") && strings.Contains(encode(t, m["media"]), `"file":"F1"`)
+	})
 	s.push(map[string]any{"type": "message", "subtype": "message_deleted", "channel": "D1", "deleted_ts": "1700000020.000000", "ts": "1700000031.000000", "hidden": true})
 	h.ev("deleted", func(m map[string]any) bool { return m["chat"] == "T1-D1" && m["target"] == "1700000020.000000" })
 	h.ev("name", func(m map[string]any) bool { return m["id"] == "UANN" && m["name"] == "Ann Lee" })
@@ -1557,11 +1566,11 @@ func TestCards(t *testing.T) {
 		t.Fatalf("blocks' card:\n got %s\nwant %s", got, want)
 	}
 
-	// A person's message (rich text only) and a link's preview have none.
+	// A person's text stays in the body and Slack's link preview is retained.
 	var plain slack.Msg
 	_ = json.Unmarshal([]byte(`{"type":"message","user":"UANN","ts":"1700000300.000000","text":"see https://x.com","blocks":[{"type":"rich_text","elements":[]}],
 		"attachments":[{"from_url":"https://x.com","title":"X","text":"a page"}]}`), &plain)
-	if c := messageOf(v, "C1", true, plain).Cards; len(c) != 0 {
+	if c := messageOf(v, "C1", true, plain).Cards; len(c) != 1 || c[0].Source != "https://x.com" || c[0].Title != "X" {
 		t.Fatalf("a person's message: %v", c)
 	}
 	if cardColor("good") != "#2eb67d" || cardColor("#F00") != "#ff0000" || cardColor("3AA3E3") != "#3aa3e3" || cardColor("nope") != "" {

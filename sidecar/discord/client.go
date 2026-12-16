@@ -80,7 +80,7 @@ type client interface {
 
 	// Voice (voice.go): op 4 on the gateway (channel "" leaves), who is in a server's voice channels as the gateway
 	// has said, and a voice gateway opened as the website opens one.
-	SendVoiceState(guild, channel string, mute, deaf bool) error
+	SendVoiceState(guild, channel string, mute, deaf, video bool) error
 	VoiceStates(guild string) []*discordgo.VoiceState
 	// TakeVoiceStates puts voice states the library does not read itself (voice_states.go) into its list: [replace]
 	// the server's whole list with [set], else [set] changed and [gone] (user ids) left.
@@ -172,8 +172,8 @@ func (c *discordClient) Open() error {
 
 func (c *discordClient) Close() { _ = c.s.Close() }
 
-func (c *discordClient) SendVoiceState(guild, channel string, mute, deaf bool) error {
-	return gatewaySend(c.s, 4, voiceStateOp(guild, channel, mute, deaf))
+func (c *discordClient) SendVoiceState(guild, channel string, mute, deaf, video bool) error {
+	return gatewaySend(c.s, 4, voiceStateOp(guild, channel, mute, deaf, video))
 }
 
 func (c *discordClient) VoiceStates(guild string) []*discordgo.VoiceState {

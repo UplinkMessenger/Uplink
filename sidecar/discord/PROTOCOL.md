@@ -110,12 +110,15 @@ time; joining another leaves the first.
   person may see, ordered as `channels` orders text channels. `limit` is how many may be in it (0 for any), `bitrate`
   the channel's in bits a second. `people` are `[{"id", "name", "avatar", "muted", "deafened", "video",
   "streaming", "speaking"}]`; `muted` and `deafened` are either their own or the server's.
-- `voice_join` with `team` and `channel` → `{"people", "dave"}`: in the channel once Discord's voice server has
+- `voice_join` with `team` and `channel` → `{"people", "dave", "video", "can_video"}`: in the channel once Discord's voice server has
   taken the person; `dave` is the end-to-end encryption's version (1 where Discord uses it, 0 where not, as in a
   stage channel). Refused for a channel that is not a voice channel, one the person may not connect to, or one that
-  is full.
+  is full. `video` reports VP8 negotiation and `can_video` reports permission and readiness to publish.
+- `voice_video` with `channel`, `video` and `screen` sets the camera and screen flags. Screen takes priority
+  on the single VP8 track. Sending both false stops transmission. The helper rechecks permission on each start.
+  This shares the screen on the camera tile. A separate Go Live stream and system audio are unsupported.
 - `voice_leave`; `voice_mute` with `mute` and `deaf`.
-- The sound goes over WebRTC between the app and the helper, on this computer alone (loopback addresses only), one
+- Audio and video go over WebRTC between the app and the helper, on this computer alone (loopback addresses only), one
   connection for each person in the channel, keyed by `who` (their user id). `voice_offer` with `who` and `sdp` →
   `{"sdp"}` the helper's answer; `voice_connect` with `who` → `{"sdp"}` an offer from the helper, which the app
   answers with `voice_answer` (`who`, `sdp`); `voice_ice` with `who` and `candidate` (`{"candidate", "sdpMid",
@@ -124,6 +127,11 @@ time; joining another leaves the first.
   encoded again in the helper. The helper's answer asks for Discord's bitrate and for silence to be left out
   (`maxaveragebitrate`, `usedtx`); packets of three bytes or less count as silence, and after 200 ms of it the
   helper says the person stopped speaking.
+  The helper uses the video SSRC from Ready and announces video with op 12. It subscribes to one active
+  layer per camera with op 15. It reassembles VP8 frames before DAVE encryption or decryption and
+  packetizes them again on the other side. It discards incomplete frames.
+- `voice_avatar` carries `id` and the local `avatar` path when a participant photo finishes downloading.
+  `voice_video_state` reports `channel`, `video` and `can_video` on renegotiation. Stop capture if permission or VP8 is lost.
 - Events: `voice_states` (`team`): someone came, went or changed in one of the server's voice channels, for
   `voice_channels` to be asked again. Who is in each channel is taken from VOICE_STATE_UPDATE and also
   from what Discord says a person's client in their place (voice_states.go): READY_SUPPLEMENTAL's `voice_states` at
@@ -220,5 +228,5 @@ All are Discord's own ids (numbers, as strings), passed back unchanged:
 
 ## Not supported
 
-Nothing in the shared protocol is refused outright. Video and screen sharing in a voice call are not offered. What is partial is listed in README.md under "Not yet"; an op
+Nothing in the shared protocol is refused outright. What is partial is listed in README.md under "Not yet"; an op
 the helper does not know is answered with an error.

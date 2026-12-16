@@ -76,7 +76,7 @@ type person struct {
 // personOfUser reads a member as Slack's own app names them: the display name they chose, else their full name.
 func personOfUser(u slack.User) person {
 	name := cmp.Or(strings.TrimSpace(u.Profile.DisplayName), strings.TrimSpace(u.Profile.RealName), strings.TrimSpace(u.RealName), u.Name)
-	pic := cmp.Or(u.Profile.Image192, u.Profile.Image512, u.Profile.Image72, u.Profile.Image48)
+	pic := cmp.Or(u.Profile.Image192, u.Profile.Image512, u.Profile.Image72, u.Profile.Image48, u.Profile.Image1024, u.Profile.ImageOriginal, u.Profile.Image32, u.Profile.Image24)
 	return person{ID: u.ID, Name: name, Handle: u.Name, Pic: pic}
 }
 
@@ -338,6 +338,9 @@ func chatOf(v view, ch slack.Channel, c counts, latest *slack.Msg, avatar func(p
 	if latest != nil {
 		mine := senderOf(*latest) == v.me && v.me != ""
 		out.Snippet = messageText(v, ch.ID, *latest)
+		if out.Snippet == "" {
+			out.Snippet = cardSnippet(cardsOf(v, *latest))
+		}
 		out.SnippetMine = &mine
 		out.Last = max(out.Last, tsMillis(latest.Timestamp))
 	}
@@ -350,6 +353,7 @@ func chatOf(v view, ch slack.Channel, c counts, latest *slack.Msg, avatar func(p
 // while the session does; a fresh one is asked of Slack by the id where it does not.
 type pointer struct {
 	File string `json:"file"`
+	Team string `json:"team,omitempty"`
 	URL  string `json:"url,omitempty"`
 	Kind string `json:"kind"`
 }
@@ -471,9 +475,14 @@ func kindOf(mime string) string {
 
 // mediaOf lists the files a message carries that Slack keeps (one hidden by the workspace's plan, or deleted, is
 // left out; one kept elsewhere is a link in the words).
-func mediaOf(m slack.Msg) []mediaOut {
+func mediaOf(team string, m slack.Msg) []mediaOut {
 	out := []mediaOut{}
+	seen := map[string]bool{}
 	for _, f := range m.Files {
+		if seen[f.ID] {
+			continue
+		}
+		seen[f.ID] = true
 		if f.ID == "" || f.IsExternal || f.Mode == "tombstone" || f.Mode == "hidden_by_limit" {
 			continue
 		}
@@ -486,6 +495,16 @@ func mediaOf(m slack.Msg) []mediaOut {
 			Width:   f.OriginalW,
 			Height:  f.OriginalH,
 		})
+	}
+	// Block Kit can reference private images without listing them in files.
+	// Resolve those through this workspace's usual file download path.
+	for _, image := range blockFiles(m) {
+		if seen[image.File] {
+			continue
+		}
+		seen[image.File] = true
+		image.Team = team
+		out = append(out, mediaOut{Pointer: image, Mime: "image/*", Name: "Image"})
 	}
 	return out
 }
@@ -512,14 +531,17 @@ func messageOf(v view, channel string, group bool, m slack.Msg) messageOut {
 		Mine:  from != "" && from == v.me,
 		TS:    tsMillis(m.Timestamp),
 		Text:  messageText(v, channel, m),
-		Media: mediaOf(m),
+		Media: mediaOf(v.team, m),
 		// Slack marks a message edited for its words alone; a reply's count or a link's preview does not.
 		Edited:   m.Edited != nil && m.Edited.Timestamp != "",
 		Pinned:   len(m.PinnedTo) > 0,
 		Mentions: []string{},
 		Cards:    cardsOf(v, m),
 	}
-	out.CardsOnly = len(out.Cards) > 0 && strings.TrimSpace(m.Text) == "" && len(out.Media) == 0
+	out.CardsOnly = cardsOnly(m, out.Cards)
+	if out.Text == "" {
+		out.Text = cardSnippet(out.Cards)
+	}
 	if root, ok := inThread(m); ok {
 		q := &quoteOut{ID: root}
 		if v.parent != nil {

@@ -638,6 +638,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _messages.clear();
     _names.clear();
     _avatars.clear();
+    _faceQueue.clear();
+    _faceRetry.clear();
+    _faceGeneration++;
+    _voiceChanged.clear();
     _files.clear();
     _pointers.clear();
     _exhausted.clear();
@@ -670,6 +674,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     // A Discord voice channel's call (lib/inbox/discord_voice.dart): what the helper says of it goes to its route.
     final ev = m['ev'];
     if (ev is String && ev.startsWith('voice_')) {
+      if (_state == InboxState.ready && (ev == 'voice_avatar' || ev == 'voice_member')) {
+        final person = ev == 'voice_avatar' ? m : m['person'];
+        if (person is Map && _keepVoiceFace(person['id'], person['avatar'])) {
+          _save();
+          notifyListeners();
+        }
+      }
       if (ev == 'voice_states') _voiceStatesChanged('${m['team'] ?? ''}');
       if (!_voice.isClosed) _voice.add(m);
       return;
@@ -742,6 +753,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         // An app's cards changed (an alert resolved): the new ones in place of the old.
         final msg = _find('${m['chat']}', '${m['target']}');
         if (msg != null) {
+          if (m['media'] is List) msg['media'] = m['media'];
+          if (m['cards_only'] == true && m['preview'] is String) msg['text'] = m['preview'];
           final cards = m['cards'] as List? ?? const [];
           if (cards.isEmpty) {
             msg.remove('cards');
@@ -877,6 +890,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       members.add({'id': who});
     }
     if (members.isNotEmpty) c['members'] = members;
+    if (service.workspaces && c['group'] != true && members.length == 1 && m['avatar'] is String && (m['avatar'] as String).isNotEmpty) {
+      _avatars['${members.single['id']}'] = m['avatar'] as String;
+    }
   }
 
   /// Someone's name, as the helper found it. An empty name never stands in for one.
@@ -908,10 +924,22 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (mid.isNotEmpty) {
       final had = page == null ? list.where((x) => x['id'] == mid).firstOrNull : page.byId[mid];
       if (had != null) {
-        // Said again with cards this device kept it without (from before the helper sent them): those added.
-        if (m['cards'] is List && (m['cards'] as List).isNotEmpty && had['cards'] == null) {
+        // A later page may contain a richer preview or a resolved alert.
+        final media = m['media'];
+        final newMedia = id == 'slack' && media is List && media.isNotEmpty && (had['media'] as List? ?? const []).isEmpty;
+        if (newMedia) had['media'] = media;
+        final newCards = m['cards'] is List && (m['cards'] as List).isNotEmpty &&
+            (jsonEncode(had['cards']) != jsonEncode(m['cards']) || had['cards_only'] != m['cards_only']);
+        if (newCards) {
+          if (m['cards_only'] == true && m['text'] is String) had['text'] = m['text'];
           had['cards'] = m['cards'];
-          if (m['cards_only'] == true) had['cards_only'] = true;
+          if (m['cards_only'] == true) {
+            had['cards_only'] = true;
+          } else {
+            had.remove('cards_only');
+          }
+        }
+        if (newMedia || newCards) {
           if (page == null) {
             _save();
             notifyChat(chat);
@@ -1031,6 +1059,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           final who = '${p['id'] ?? ''}';
           final name = (p['name'] as String?)?.trim() ?? '';
           if (who.isEmpty || name.isEmpty) continue;
+          if (p['avatar'] is String && (p['avatar'] as String).isNotEmpty) _avatars[who] = p['avatar'] as String;
           _listed[who] = (name: name, handle: (p['handle'] as String?)?.trim() ?? '');
           _names.putIfAbsent(who, () => name);
         }
@@ -1213,7 +1242,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       snippet: fromService ? '${c['snippet']}' : (last == null ? '${c['snippet'] ?? ''}' : _snippet(last)),
       unread: (c['unread'] as int?) ?? 0,
       group: c['group'] == true,
-      avatar: (c['avatar'] as String?) ?? (one == null ? null : _avatars[one]),
+      avatar: (one == null || c['group'] == true ? null : _avatars[one]) ?? (c['avatar'] as String?),
       lastFromMe: fromService || last == null ? c['snippet_mine'] == true : last['mine'] == true,
       // Muted in the service (a Discord channel, its category or its server muted there): no notification from
       // Uplink, nothing counted on the rail (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
@@ -1235,6 +1264,59 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   @override
   String? faceOf(String user) => _avatars[user];
+
+  // Only ask for missing photos of people actually on screen. The helper
+  // returns a cached file path, never a request for Flutter to authenticate.
+  final _faceQueue = <String, String?>{};
+  final _faceRetry = <String, DateTime>{};
+  int _faceReads = 0, _faceGeneration = 0;
+
+  void requestChatFace(String chat) {
+    final c = _chats[chat];
+    final members = c?['members'];
+    if (c?['group'] != true && members is List && members.length == 1 && members.first is Map) {
+      requestFace('${members.first['id'] ?? ''}', chat: chat);
+    }
+  }
+
+  void requestFace(String who, {String? chat, String? workspace}) {
+    if (_disposed || _state != InboxState.ready || (id != 'slack' && id != 'discord') || who.isEmpty || _avatars.containsKey(who)) return;
+    final team = workspace ?? (chat == null ? null : _teamOf(chat));
+    if (team != null && _off.contains(team)) return;
+    final now = DateTime.now();
+    if (_faceRetry[who]?.isAfter(now) == true || _faceQueue.containsKey(who)) return;
+    _faceQueue[who] = team;
+    _readFaces();
+  }
+
+  void _readFaces() {
+    while (!_disposed && _state == InboxState.ready && _faceReads < 4 && _faceQueue.isNotEmpty) {
+      final who = _faceQueue.keys.first;
+      final team = _faceQueue.remove(who);
+      if (_avatars.containsKey(who) || _off.contains(team)) continue;
+      final generation = _faceGeneration;
+      _faceRetry[who] = DateTime.now().add(const Duration(minutes: 5));
+      _faceReads++;
+      unawaited(() async {
+        try {
+          final result = await _ask('who', {'who': who, 'team': ?team});
+          if (_disposed || _state != InboxState.ready || generation != _faceGeneration || _off.contains(team)) return;
+          if (result is! Map || result['id'] != who || _avatars.containsKey(who)) return;
+          final picture = result['avatar'];
+          if (picture is! String || picture.isEmpty) return;
+          _avatars[who] = picture;
+          _faceRetry.remove(who);
+          _save();
+          notifyListeners();
+        } catch (_) {
+          // Leave initials in place until a later attempt.
+        } finally {
+          _faceReads--;
+          _readFaces();
+        }
+      }());
+    }
+  }
 
   /// A message as one line of the chat list: its words, or what kind of thing its first attachment is.
   static String _snippet(Map<String, Object?> m) {
@@ -1576,6 +1658,13 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   // changed in one ([_voiceStatesChanged]).
   final Map<String, List<DiscordVoiceChannel>> _voiceList = {};
   final Map<String, Future<void>> _voiceReading = {};
+  final Set<String> _voiceChanged = {};
+
+  bool _keepVoiceFace(Object? who, Object? photo) {
+    if (who is! String || who.isEmpty || photo is! String || photo.isEmpty || _avatars[who] == photo) return false;
+    _avatars[who] = photo;
+    return true;
+  }
 
   /// [workspace]'s voice channels as last read: none until [readVoiceChannels] has been, or where it has none.
   List<DiscordVoiceChannel> voiceChannels(String workspace) => _voiceList[workspace] ?? const [];
@@ -1584,21 +1673,36 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   Future<void> readVoiceChannels(String workspace) {
     if (!hasVoiceChannels || !synced(workspace) || _state != InboxState.ready) return Future.value();
     return _voiceReading[workspace] ??= () async {
+      final generation = _faceGeneration;
       try {
         final r = await _ask('voice_channels', {'team': workspace});
-        _voiceList[workspace] = [for (final c in (r is List ? r : const [])) if (c is Map) DiscordVoiceChannel.fromJson(c.cast<String, Object?>())];
+        if (_disposed || _state != InboxState.ready || generation != _faceGeneration || !synced(workspace)) return;
+        final channels = [for (final c in (r is List ? r : const [])) if (c is Map) DiscordVoiceChannel.fromJson(c.cast<String, Object?>())];
+        _voiceList[workspace] = channels;
+        var changed = false;
+        for (final c in channels) {
+          for (final p in c.people) {
+            if (_keepVoiceFace(p.id, p.avatar)) changed = true;
+          }
+        }
+        if (changed) _save();
         notifyListeners();
       } catch (e) {
         debugPrint('${service.id} voice_channels: $e');
       } finally {
         _voiceReading.remove(workspace);
+        if (_voiceChanged.remove(workspace)) unawaited(readVoiceChannels(workspace));
       }
     }();
   }
 
   // Someone came, went or changed in one of [team]'s voice channels: read again where that server was read before.
   void _voiceStatesChanged(String team) {
-    if (team.isNotEmpty && _voiceList.containsKey(team)) unawaited(readVoiceChannels(team));
+    if (_voiceReading.containsKey(team)) {
+      _voiceChanged.add(team);
+    } else if (_voiceList.containsKey(team)) {
+      unawaited(readVoiceChannels(team));
+    }
   }
 
   @override

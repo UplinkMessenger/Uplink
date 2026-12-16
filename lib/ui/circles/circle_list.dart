@@ -19,7 +19,6 @@ import '../../art/app_icon.dart';
 import '../../circles/circle.dart';
 import '../../files/files_store.dart';
 import '../../art/lucide.g.dart';
-import '../../art/lucide_more.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../sms.dart' show Person, Sms;
@@ -28,13 +27,14 @@ import '../../voice/spotify.dart' show SpotifyMusic;
 import '../../voice/voice.dart';
 import '../common.dart';
 import '../dialup/bevel.dart';
-import '../dialup/parts.dart' show VoiceFace, voiceCorner;
+import '../dialup/parts.dart' show voiceCorner;
 import '../flat_line.dart' show pictureOfSpace;
-import '../hangout_screen.dart' show SpaceFace, SpacePicture;
+import '../hangout_screen.dart' show SpacePicture;
 import '../ripple_avatar.dart';
-import '../space_designs/space_design.dart' show callLevels;
+import '../sidebar_voice.dart';
 import '../spotify_panel.dart' show SongCover;
 import '../shell.dart';
+import '../sidebar_thread.dart';
 import '../../l10n/words.dart';
 import 'blend_ui.dart' show BlendBadge;
 import 'circle_drag.dart';
@@ -368,7 +368,7 @@ class CircleSpaceList extends StatelessWidget {
                 // Who is in its call, each a row under it.
                 if (s.people.isNotEmpty || s.music != null) CircleVoicePeople(space: s, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s)),
                 // Its latest threads, each a row under it (GMFB-102).
-                for (final (j, th) in s.listedThreads.indexed) CircleThreadRow(space: s, thread: th, first: j == 0, last: j == s.listedThreads.length - 1, onPress: () => (view.onThread ?? (s, _) => view.onOpen(s))(s, th)),
+                ..._threadRows(view, s),
               ]),
             ),
         ],
@@ -485,7 +485,7 @@ String? circleSpaceLine(CircleSpaceView s) {
 /// Who is in a space's call, listed under the space in the circle's list: a face and a name each, as Discord lists who
 /// is in a voice channel (Matt, 2026-11-24: "show a list of connected users in the sidebar under the voice space with
 /// profile pictures and names like discord does"). The face is their profile picture where this device has it
-/// ([SpaceFace]), else their initials. While this device is in the call itself, whoever is talking has rings going
+/// ([SpacePicture]), else their initials. While this device is in the call itself, whoever is talking has rings going
 /// out from their face and their name in the ink. A press opens the space, as a press on the space does.
 class CircleVoicePeople extends StatelessWidget {
   const CircleVoicePeople({super.key, required this.space, required this.onPress, this.onLongPress});
@@ -495,140 +495,50 @@ class CircleVoicePeople extends StatelessWidget {
   /// Held, or pressed with a mouse's other button: the space's menu, as its row above has it.
   final VoidCallback? onLongPress;
 
-  /// At most this many are listed; the rest are counted in a last line.
-  static const most = 12;
-
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final bevel = isBevelChrome(t);
-    // Under the space's name: past the row's own margin and padding, its mark, and the gap after the mark.
-    final mark = bevel ? 28.0 : t.lenOf('1.875rem');
-    // Less the ring's own room round a face, so the face itself, not its ring, is under the name's first letter (Matt,
-    // 2026-11-25: "left align the users in the list of users connected a call with the title text it has just a touch
-    // of padding to the left of. the avatar that should go away").
-    const ring = 3.0;
-    final indent = (bevel ? 0 : t.space(2)) + t.space(3) + mark + t.space(3) + 2 - ring;
     final voice = Voice.instance;
-    // The space's own room knows each person's picture; none where the space is not one this device holds (a test's).
     final room = voice.hangoutFor(space.channel);
-    final shown = space.people.take(most).toList();
-    final rest = space.people.length - shown.length;
-    // A bit larger than they were at 22 (Matt, 2026-11-27: "make the uers in the sidebar a bit larger"), and their names
-    // with them; larger again than 28 (Matt, 2026-12-03: "bump the size of profile pictures a bit in spaces and the
-    // sidebar user list").
-    const face = 32.0;
-    // Square in Dial-Up, a squircle in a resource pack's frame, round elsewhere: as a face in the call itself is.
-    final corner = voiceCorner(t, face);
-    // Rings out from a face while they talk, as everywhere else in the app (Matt, 2026-11-25: "make sure everywhere voice
-    // activity is logged uses the ripple animation like the sidebar"), in Dial-Up from its square.
-    Widget rippled(double level, Widget picture) => Padding(
-          padding: const EdgeInsets.all(ring),
-          // With the green ring round the face while they talk, as a face in a call has (RippleAvatar; Matt, 2026-11-27:
-          // "make the sidebar ripples also have the green outline circle it's missing").
-          child: VoiceRipples(
-            level: level,
-            reach: 9,
-            corner: corner,
-            builder: (context, strength) {
-              if (strength <= 0.05) return picture;
-              final line = t.online.withValues(alpha: (0.4 + strength * 0.6).clamp(0, 1));
-              if (corner != null) return TalkingLine(corner: corner, color: line, width: 2, child: picture);
-              return DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: line, width: 2)),
-                child: picture,
-              );
-            },
-          ),
-        );
-    Widget rows(Map<String, double> levels) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          // A stage says so over who is in it, with how many of them listen (GMFB-29).
-          if (space.listening case final listening?)
-            Padding(
-              key: ValueKey('circle-voice-${space.seed}-stage'),
-              padding: EdgeInsetsDirectional.fromSTEB(indent + ring, 3, t.space(4), 3),
-              child: Row(children: [
-                AppIcon(Lucide.megaphone, size: 14, color: t.color('app-ink-3'), wash: false),
-                SizedBox(width: t.space(1)),
-                Expanded(child: Text('Stage · $listening listening', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3')))),
-              ]),
-            ),
-          for (final p in shown)
-            () {
-              final talking = (levels[p.id] ?? 0) > RippleAvatar.talking;
-              final id = p.id;
-              final initial = Avatar(people: [Person(address: 'space:$id', name: p.name)], size: face);
-              final picture = room == null
-                  ? initial
-                  : corner == null
-                      ? SpaceFace(room: room, id: p.me ? room.me : id, name: p.name, size: face)
-                      // Their picture in the call's own frame; with none, their initials as everywhere.
-                      : SpacePicture(
-                          room: room,
-                          id: p.me ? room.me : id,
-                          builder: (context, kept) {
-                            final image = pictureOfSpace(context, kept, face);
-                            return image == null ? initial : VoiceFace(size: face, child: image);
-                          },
-                        );
-              return Padding(
-                key: ValueKey('circle-voice-${space.seed}-${p.id}'),
-                padding: EdgeInsetsDirectional.fromSTEB(indent, 3, t.space(4), 3),
-                child: Row(children: [
-                  rippled(levels[id] ?? 0, picture),
-                  SizedBox(width: t.space(2)),
-                  Expanded(
-                    child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2'))),
-                  ),
-                  // What they show the call, after their name (GMFB-66: "show what users are streaming and or sharing
-                  // video"): a camera, or a screen.
-                  if (p.screen || p.camera) ...[
-                    SizedBox(width: t.space(1)),
-                    Semantics(
-                      label: p.screen ? 'Sharing a screen' : 'Camera on',
-                      child: AppIcon(p.screen ? LucideMore.screenShare : Lucide.video, key: ValueKey('circle-voice-${space.seed}-${p.id}-${p.screen ? 'screen' : 'camera'}'), size: 14, color: t.color('app-ink-3'), wash: false),
-                    ),
-                  ],
-                ]),
-              );
-            }(),
-          // The music played to the call, last, as one of those in it (Matt, 2026-11-25: "Spotify doesn't show up in
-          // the sidebar for the lounge").
-          if (space.music case final music?)
-            Padding(
-              key: ValueKey('circle-voice-${space.seed}-music'),
-              padding: EdgeInsetsDirectional.fromSTEB(indent, 3, t.space(4), 3),
-              child: Row(children: [
-                rippled(levels[SpotifyMusic.levelId] ?? 0, SongCover(url: music.cover, size: face, corner: corner ?? face / 2)),
-                SizedBox(width: t.space(2)),
-                Expanded(
-                  child: Text.rich(
-                    TextSpan(children: [const TextSpan(text: 'Spotify'), TextSpan(text: ' · ${music.song}', style: TextStyle(color: t.color('app-ink-3')))]),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')),
-                  ),
-                ),
-              ]),
-            ),
-          if (rest > 0)
-            Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(indent + ring, 3, t.space(4), 3),
-              child: Text('and $rest more', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-            ),
-          SizedBox(height: t.space(1)),
-        ]);
-    // How loud each is, where this device is in the call and so hears them; from outside it nobody is ringed.
     final session = space.here ? voice.session : null;
-    final levels = session == null ? null : callLevels(session);
+    const face = SidebarVoicePeople.face;
+    final music = space.music;
+    final people = SidebarVoicePeople(
+      prefix: 'circle-voice-${space.seed}',
+      total: space.people.length,
+      session: session,
+      listening: space.listening,
+      people: [
+        for (final p in space.people.take(SidebarVoicePeople.most))
+          SidebarVoicePerson(
+            id: p.id, levelId: p.id, name: p.name, camera: p.camera, screen: p.screen,
+            muted: p.me ? session?.muted ?? false : session?.members[p.id]?.muted ?? false,
+            deafened: p.me && session?.deafened == true,
+            picture: room == null
+                ? Avatar(people: [Person(address: 'space:${p.id}', name: p.name)], size: face, presence: false)
+                : SpacePicture(room: room, id: p.me ? room.me : p.id, builder: (context, kept) =>
+                    pictureOfSpace(context, kept, face) ?? Avatar(people: [Person(address: 'space:${p.id}', name: p.name)], size: face, presence: false)),
+          ),
+      ],
+      extra: music == null ? null : (levels) => Row(
+        children: [
+          RippleAvatar(name: 'Spotify', size: face, level: levels[SpotifyMusic.levelId] ?? 0,
+              child: SongCover(url: music.cover, size: face, corner: voiceCorner(t, face) ?? face / 2)),
+          SizedBox(width: t.space(2) + 3),
+          Expanded(child: Text.rich(
+            TextSpan(children: [const TextSpan(text: 'Spotify'), TextSpan(text: ' · ${music.song}', style: TextStyle(color: t.color('app-ink-3')))]),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')),
+          )),
+        ],
+      ),
+    );
     return GlacierPressable(
       key: ValueKey('circle-voice-${space.seed}'),
       onPressed: onPress,
       // The space's menu from the people under it too, as from its own row.
       onLongPress: onLongPress,
       semanticLabel: 'In ${space.name}${space.listening == null ? '' : ', a stage with ${space.listening} listening'}: ${space.inVoice.join(', ')}${space.music == null ? '' : ', and Spotify playing ${space.music!.song}'}',
-      builder: (context, _) => levels == null ? rows(const {}) : ValueListenableBuilder<Map<String, double>>(valueListenable: levels, builder: (context, l, _) => rows(l)),
+      builder: (context, _) => people,
     );
   }
 }
@@ -714,6 +624,19 @@ class CircleSpaceTile extends StatelessWidget {
   }
 }
 
+Iterable<Widget> _threadRows(CircleView view, CircleSpaceView space) sync* {
+  final threads = space.listedThreads;
+  for (final (i, thread) in threads.indexed) {
+    yield CircleThreadRow(
+      space: space,
+      thread: thread,
+      first: i == 0 && space.people.isEmpty && space.music == null,
+      last: i == threads.length - 1,
+      onPress: () => view.onThread == null ? view.onOpen(space) : view.onThread!(space, thread),
+    );
+  }
+}
+
 /// One of a space's threads as a row under it in the circle's list (GMFB-102, tintin: "we should have some way of
 /// displaying the new message inside thread (mby smth like discord?)"): a line from the space down to it, as Discord
 /// draws a channel's threads, the start of the message it hangs from, and how many replies it has.
@@ -729,81 +652,22 @@ class CircleThreadRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final bevel = isBevelChrome(t);
-    // The line drops from under the middle of the space's mark (the row's margin and padding, then half its mark).
-    final mark = bevel ? 28.0 : t.lenOf('1.875rem');
-    final lineAt = (bevel ? 0 : t.space(2)) + t.space(3) + mark / 2;
-    // The words start where the space's name does: past its mark and the gap after it.
-    final nameAt = (bevel ? 0 : t.space(2)) + t.space(3) + mark + t.space(3) + 2;
-    final line = t.color('app-ink-3').withValues(alpha: 0.45);
-    final title = thread.root.summary.replaceAll('\n', ' ').trim();
-    final replies = '${thread.count} ${thread.count == 1 ? 'reply' : 'replies'}';
-    return GlacierPressable(
+    final summary = thread.root.summary.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final title = summary.isEmpty ? 'Thread'.t : summary;
+    final count = thread.count;
+    final ink = t.color('app-ink-3');
+    return SidebarThread(
       key: ValueKey('circle-thread-${space.seed}-${thread.id}'),
-      onPressed: onPress,
-      semanticLabel: '${title.isEmpty ? 'Thread' : title}, $replies',
-      builder: (context, state) => SizedBox(
-        height: t.lenOf('2rem'),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(width: lineAt),
-          // From above down to the row's middle, then across to the words; on past it to the next, unless this is last.
-          SizedBox(
-            width: nameAt - lineAt - t.space(2) - t.space(1),
-            // The first reaches up to the space's mark, past the row's padding and margin under it.
-            child: CustomPaint(painter: _ThreadLine(color: line, last: last, round: !bevel, above: first ? t.space(2) + 2 : 0)),
-          ),
-          SizedBox(width: t.space(1)),
-          Expanded(
-            child: Container(
-              margin: EdgeInsetsDirectional.only(end: bevel ? 0 : t.space(2), top: 2, bottom: 2),
-              padding: EdgeInsets.symmetric(horizontal: t.space(2)),
-              alignment: AlignmentDirectional.centerStart,
-              decoration: BoxDecoration(
-                color: state.pressed || state.hovered ? t.color('app-paper-2') : null,
-                borderRadius: bevel ? null : BorderRadius.circular(t.radius('sm')),
-              ),
-              child: Row(children: [
-                Expanded(child: Text(title.isEmpty ? 'Thread' : title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink-2')))),
-                SizedBox(width: t.space(2)),
-                Text(replies, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-              ]),
-            ),
-          ),
-        ]),
-      ),
+      first: first,
+      last: last,
+      onPress: onPress,
+      title: title,
+      label: '$title, $count ${count == 1 ? 'reply' : 'replies'}',
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        AppIcon(Lucide.messageSquare, size: 13, color: ink, wash: false),
+        SizedBox(width: t.space(1)),
+        Text(count > 999 ? '999+' : '$count', style: pageText(t, t.fontSize('xs'), weight: 'medium', color: ink)),
+      ]),
     );
   }
-}
-
-class _ThreadLine extends CustomPainter {
-  const _ThreadLine({required this.color, required this.last, required this.round, this.above = 0});
-  final Color color;
-  final bool last, round;
-
-  /// How far above the row the line starts.
-  final double above;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke;
-    final mid = size.height / 2, r = round ? 6.0 : 0.0;
-    final path = Path()..moveTo(0, -above);
-    if (r > 0) {
-      path
-        ..lineTo(0, mid - r)
-        ..quadraticBezierTo(0, mid, r, mid);
-    } else {
-      path.lineTo(0, mid);
-    }
-    path.lineTo(size.width, mid);
-    if (!last) path.moveTo(0, mid - r);
-    if (!last) path.lineTo(0, size.height);
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(_ThreadLine old) => old.color != color || old.last != last || old.round != round || old.above != above;
 }

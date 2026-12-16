@@ -1,8 +1,8 @@
 package main
 
 // Discord's voice UDP, as its website's client speaks it once the voice gateway has said where to send (voice.go):
-// IP discovery, RTP packets of Opus, and the transport's own encryption around them. DAVE, the end-to-end layer
-// inside it, is in dave.go.
+// IP discovery, RTP packets of Opus and VP8, and the transport's own encryption around them. DAVE, the end-to-end layer
+// inside it, is handled in voice.go and voice_video.go.
 
 import (
 	"crypto/aes"
@@ -82,7 +82,7 @@ func (t *transport) fullNonce(four []byte) []byte {
 	return n
 }
 
-// seal makes the packet sent for one frame: [header] (12 bytes, no extension) in the clear, [payload] sealed, the
+// seal makes a media packet with [header] (including the extension preamble) in the clear, [payload] sealed, the
 // nonce's 4 bytes at the end.
 func (t *transport) seal(header, payload []byte) []byte {
 	t.nonce++
@@ -94,15 +94,17 @@ func (t *transport) seal(header, payload []byte) []byte {
 	return append(out, four[:]...)
 }
 
-// rtpPacket is one received packet, opened: who sent it (ssrc), where it stands (sequence, timestamp) and its Opus.
+// rtpPacket is one received packet, opened: who sent it (ssrc), where it stands (sequence, timestamp) and its media payload.
 type rtpPacket struct {
 	ssrc      uint32
 	sequence  uint16
 	timestamp uint32
-	opus      []byte
+	pt        byte
+	marker    bool
+	payload   []byte
 }
 
-// open reads a packet Discord relayed: an RTP packet of Opus, sealed as [seal] seals. RTCP (payload types 72 to 76
+// open reads a packet Discord relayed: an RTP media packet, sealed as [seal] seals. RTCP (payload types 72 to 76
 // with the marker, 200 to 204 as a whole byte) and anything too short is not one: ok false.
 func (t *transport) open(p []byte) (rtpPacket, bool) {
 	if len(p) < rtpHeaderLen+4+t.aead.Overhead() || p[0]>>6 != 2 {
@@ -111,7 +113,7 @@ func (t *transport) open(p []byte) (rtpPacket, bool) {
 	if pt := p[1]; pt >= 200 && pt <= 204 {
 		return rtpPacket{}, false
 	}
-	if p[1]&0x7f != rtpType {
+	if pt := p[1] & 0x7f; pt != rtpType && pt != vp8PT {
 		return rtpPacket{}, false
 	}
 	csrcs := int(p[0] & 0x0f)
@@ -125,6 +127,9 @@ func (t *transport) open(p []byte) (rtpPacket, bool) {
 		extWords = int(binary.BigEndian.Uint16(p[clear+2:]))
 		// Only the extension's own header is in the clear: what it carries is sealed with the frame.
 		clear += 4
+	}
+	if clear > len(p)-4 {
+		return rtpPacket{}, false
 	}
 	body := p[clear : len(p)-4]
 	if len(body) < t.aead.Overhead() {
@@ -140,11 +145,22 @@ func (t *transport) open(p []byte) (rtpPacket, bool) {
 		}
 		plain = plain[extWords*4:]
 	}
+	if p[0]&0x20 != 0 {
+		if len(plain) == 0 {
+			return rtpPacket{}, false
+		}
+		pad := int(plain[len(plain)-1])
+		if pad == 0 || pad > len(plain) {
+			return rtpPacket{}, false
+		}
+		plain = plain[:len(plain)-pad]
+	}
 	return rtpPacket{
+		pt: p[1] & 0x7f, marker: p[1]&0x80 != 0,
 		ssrc:      binary.BigEndian.Uint32(p[8:]),
 		sequence:  binary.BigEndian.Uint16(p[2:]),
 		timestamp: binary.BigEndian.Uint32(p[4:]),
-		opus:      plain,
+		payload:   plain,
 	}, true
 }
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pion/ice/v4"
+	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 )
@@ -31,13 +32,16 @@ type rtcBridge struct {
 	// onMic is given each Opus packet of the person's own microphone, with the member whose connection brought it (the
 	// app sends its microphone on every connection; voice.go takes one). onState is told how a connection stands.
 	onMic   func(from string, p *rtp.Packet)
+	onVideo func(from string, p *rtp.Packet) bool
 	onState func(who, state string)
 }
 
 // rtcPeer is the connection carrying one Discord member's sound to the app.
 type rtcPeer struct {
-	pc  *webrtc.PeerConnection
-	out *webrtc.TrackLocalStaticRTP
+	pc       *webrtc.PeerConnection
+	out      *webrtc.TrackLocalStaticRTP
+	video    *webrtc.TrackLocalStaticRTP
+	videoOut videoPackets
 	// The first sequence number and timestamp sent on it, and Discord's they stand for: each person's packets go out
 	// numbered from where their connection started, so one who stops and starts again on Discord (a new SSRC, a
 	// timestamp from anywhere) plays on.
@@ -63,8 +67,8 @@ func newRTCBridge(bitrate int) (*rtcBridge, error) {
 	if err := m.RegisterCodec(opus, webrtc.RTPCodecTypeAudio); err != nil {
 		return nil, err
 	}
-	// The app offers a picture beside the sound in every call: taken, so its offer is answered whole, and never shown.
-	vp8 := webrtc.RTPCodecParameters{RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000}, PayloadType: 96}
+	// One VP8 track carries the camera or the shared screen.
+	vp8 := webrtc.RTPCodecParameters{RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000, RTCPFeedback: []webrtc.RTCPFeedback{{Type: "nack", Parameter: "pli"}}}, PayloadType: 96}
 	if err := m.RegisterCodec(vp8, webrtc.RTPCodecTypeVideo); err != nil {
 		return nil, err
 	}
@@ -91,12 +95,20 @@ func (b *rtcBridge) fresh(who string) (*rtcPeer, error) {
 		_ = pc.Close()
 		return nil, err
 	}
-	p := &rtcPeer{pc: pc, out: out}
+	video, err := webrtc.NewTrackLocalStaticRTP(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000}, "video-"+who, "discord-"+who)
+	if err != nil {
+		_ = pc.Close()
+		return nil, err
+	}
+	p := &rtcPeer{pc: pc, out: out, video: video}
 	pc.OnTrack(func(t *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		for {
 			pkt, _, err := t.ReadRTP()
 			if err != nil {
 				return
+			}
+			if t.Kind() == webrtc.RTPCodecTypeVideo && b.onVideo != nil && b.onVideo(who, pkt) {
+				_ = pc.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(t.SSRC())}})
 			}
 			if t.Kind() == webrtc.RTPCodecTypeAudio && b.onMic != nil {
 				b.onMic(who, pkt)
@@ -116,9 +128,10 @@ func (b *rtcBridge) fresh(who string) (*rtcPeer, error) {
 
 // addOwn puts [who]'s sound on [p] as an answer to the app's offer would carry it: on the offer's own audio line.
 func (p *rtcPeer) addOwn() error {
-	audio := false
+	audio, video := false, false
 	for _, t := range p.pc.GetTransceivers() {
 		audio = audio || t.Kind() == webrtc.RTPCodecTypeAudio
+		video = video || t.Kind() == webrtc.RTPCodecTypeVideo
 	}
 	if !audio {
 		return errors.New("the app's offer had no sound")
@@ -129,6 +142,13 @@ func (p *rtcPeer) addOwn() error {
 		return err
 	}
 	drain(s)
+	if video {
+		s, err = p.pc.AddTrack(p.video)
+		if err != nil {
+			return err
+		}
+		drain(s)
+	}
 	return nil
 }
 
@@ -180,7 +200,7 @@ func (b *rtcBridge) answer(who, sdp string) (string, error) {
 	return settle(p.pc, a)
 }
 
-// offer makes [who]'s connection anew and gives its offer: one sound both ways. The app's answer comes to [took].
+// offer makes [who]'s connection anew and gives its offer: sound and video both ways. The app's answer comes to [took].
 func (b *rtcBridge) offer(who string) (string, error) {
 	p, err := b.fresh(who)
 	if err != nil {
@@ -192,6 +212,12 @@ func (b *rtcBridge) offer(who string) (string, error) {
 		return "", err
 	}
 	drain(t.Sender())
+	tv, err := p.pc.AddTransceiverFromTrack(p.video, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionSendrecv})
+	if err != nil {
+		b.close(who)
+		return "", err
+	}
+	drain(tv.Sender())
 	o, err := p.pc.CreateOffer(nil)
 	if err != nil {
 		b.close(who)

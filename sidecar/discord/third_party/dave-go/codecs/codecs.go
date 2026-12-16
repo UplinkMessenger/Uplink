@@ -33,13 +33,10 @@ const (
 )
 
 // supportedForEncrypt reports whether the DAVE encryptor accepts this codec.
-// dave-go targets audio, so only Opus is supported; Unknown is accepted as a
-// full-encrypt fallback (protocol.md:525: "Processing an unexpected codec...
-// will cause the full frame to be encrypted"), which is also what session maps
-// unassigned SSRCs to. Every video codec is rejected with ErrCodecNotSupported
-// (see errors.go for why).
+// Uplink also uses VP8, which uses a single counter step like Opus. Keep
+// the other video codecs disabled. Unknown is the full-encrypt fallback.
 func supportedForEncrypt(kind Kind) bool {
-	return kind == CodecOpus || kind == CodecUnknown
+	return kind == CodecOpus || kind == CodecVP8 || kind == CodecUnknown
 }
 
 // Encrypt encrypts a media frame in a codec-aware way following the DAVE protocol.

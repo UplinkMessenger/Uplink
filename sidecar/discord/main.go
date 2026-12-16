@@ -105,6 +105,8 @@ type request struct {
 	Channel   string          `json:"channel"`
 	Mute      bool            `json:"mute"`
 	Deaf      bool            `json:"deaf"`
+	Video     bool            `json:"video"`
+	Screen    bool            `json:"screen"`
 	SDP       string          `json:"sdp"`
 	Candidate json.RawMessage `json:"candidate"`
 
@@ -136,8 +138,9 @@ type account struct {
 	handle string
 
 	// How far each channel has been read, as Discord last said (READY, then read marks).
-	readLock sync.Mutex
-	reads    map[string]readMark
+	voicePictures sync.Map // in-flight member pictures, by icon key
+	readLock      sync.Mutex
+	reads         map[string]readMark
 	// Closed when the session is let go: a connection being retried stops.
 	stop chan struct{}
 
@@ -638,7 +641,7 @@ func (a *account) do(ctx context.Context, r request) (any, error) {
 		return a.voiceChannels(r.Team)
 	case "voice_join":
 		return a.voiceJoin(r)
-	case "voice_leave", "voice_mute", "voice_offer", "voice_connect", "voice_answer", "voice_ice":
+	case "voice_leave", "voice_mute", "voice_video", "voice_offer", "voice_connect", "voice_answer", "voice_ice":
 		return a.voiceOp(r)
 	case "clone_layout":
 		return a.cloneLayout(r.Team)

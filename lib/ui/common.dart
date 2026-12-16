@@ -14,6 +14,7 @@ import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../inbox/inbox.dart' show InboxPresence;
 import '../presence.dart';
+import '../platform_info.dart';
 import '../sms.dart';
 import '../kit/semantic_colors.dart';
 import 'dialup/dialup.dart';
@@ -907,7 +908,7 @@ class _Face extends StatelessWidget {
         // A picture of a chat on another network (lib/inbox): a file Telegram brought down, or Bluesky's address.
         final photo = person.photo!;
         Widget clip(Widget child) => square ? ClipRect(child: child) : ClipOval(child: child);
-        if (photo.startsWith('/')) {
+        if (photo.startsWith('/') || (PlatformInfo.isWindows && File(photo).isAbsolute)) {
           return clip(Image.file(File(photo), width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size), errorBuilder: (_, _, _) => fallback));
         }
         if (photo.startsWith('https://')) {

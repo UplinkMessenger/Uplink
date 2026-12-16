@@ -119,8 +119,7 @@ func isAdmin(g *discordgo.Guild, roles []string) bool {
 	return false
 }
 
-// personIn is a member as the app takes them; their picture where this device has it already (else fetched beside,
-// for the next asking).
+// personIn is a member as the app takes them; the app asks for missing pictures of visible members via who.
 func (a *account) personIn(g *discordgo.Guild, m *discordgo.Member) personOut {
 	who := personOf(m.User, m)
 	pr := a.presence.of(who.ID)
@@ -137,11 +136,7 @@ func (a *account) personIn(g *discordgo.Guild, m *discordgo.Member) personOut {
 		if p, ok := cachedAvatar(pic); ok {
 			out.Avatar = &p
 		} else {
-			spawn(func() {
-				picturesAtOnce <- struct{}{}
-				defer func() { <-picturesAtOnce }()
-				a.avatar(bg(), pic)
-			})
+			seen.meet(personOf(m.User, nil))
 		}
 	}
 	return out

@@ -285,7 +285,7 @@ class SpaceCall {
       micLockedByRole: s.locked && room != null && !room.mutedForAll(meId),
       videoLocked: s.videoLocked,
       screen: s.screen,
-      onScreen: s.canShareScreen ? (context) => unawaited(toggleScreenShare(context, s)) : null,
+      onScreen: canOfferScreenShare(s) ? (context) => unawaited(toggleScreenShare(context, s)) : null,
       onFlip: s.canFlipCamera ? () => unawaited(s.flipCamera()) : null,
       onCamera: s.video && !s.screen && RtcMedia.choosesCamera ? (context) => unawaited(showCameraChoices(context)) : null,
       since: s.since,
@@ -308,7 +308,7 @@ class SpaceCall {
       chatBuilder: room == null ? null : ({double bottom = 0}) => HangoutChat(room: room, bottom: bottom),
       // Sharing the screen, first in the call's menu (GMFB-27), where this device can.
       extras: [
-        if (s.canShareScreen) SpaceExtra(label: screenShareLabel(s), icon: LucideMore.screenShare, builtIn: true, run: (context) => unawaited(toggleScreenShare(context, s))),
+        if (canOfferScreenShare(s)) SpaceExtra(label: screenShareLabel(s), icon: LucideMore.screenShare, builtIn: true, run: (context) => unawaited(toggleScreenShare(context, s))),
         // Away from the call with its picture floating over the app (GMFB-64), where there is a picture to float.
         if (CallPictures.anyIn(s)) SpaceExtra(label: FloatWords.popOut, icon: LucideMore.pictureInPicture, builtIn: true, hint: 'Keep the picture over the app', run: popOutCall),
         ...stageExtras(s, room),

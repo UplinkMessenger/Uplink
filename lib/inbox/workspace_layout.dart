@@ -12,7 +12,7 @@
 /// not placed comes after those placed in its group, in the service's order.
 ///
 /// Group `''` is no group: the channels in no category (Discord's, listed before every category) or all of Slack's
-/// until the person makes a section. It has no heading in the list.
+/// until the person makes a section. It appears under Channels.
 ///
 /// Kept per workspace with the app's choices (`workspace_layout:<network>:<id>`), on this device.
 library;
@@ -27,12 +27,15 @@ import '../app_state.dart';
 /// place, and its own place in the group.
 @immutable
 class LayoutItem {
-  const LayoutItem({required this.id, this.group = '', this.groupName = '', this.groupPosition = -1, this.position = 0, this.name = ''});
+  const LayoutItem({required this.id, this.group = '', this.groupName = '', this.groupPosition = -1, this.position = 0, this.name = '', this.voice = false});
   final String id;
   final String group;
   final String groupName;
   final int groupPosition;
   final int position;
+
+  /// Discord numbers text and voice channels separately within a category.
+  final bool voice;
 
   /// Its name, which orders those of a group with the same place (Slack's, all at 0).
   final String name;
@@ -100,7 +103,7 @@ class WorkspaceLayout {
         final c = service[a]!.position.compareTo(service[b]!.position);
         return c != 0 ? c : a.compareTo(b);
       });
-    bool exists(String g) => service.containsKey(g) || own.containsKey(g);
+    bool exists(String g) => g.isEmpty || service.containsKey(g) || own.containsKey(g);
     final byGroup = <String, List<LayoutItem>>{};
     for (final i in items) {
       final moved = placed[i.id];
@@ -108,11 +111,12 @@ class WorkspaceLayout {
     }
     // The groups: as the person put them, then the rest in the service's order, then the person's own not yet placed.
     // A group of the person's is drawn even with nothing in it, so a channel can be put in it.
-    final ids = <String>[
+    final ids = <String>{
       for (final g in groups) if (exists(g)) g,
-    ];
+      if (byGroup.containsKey('') && !groups.contains('')) '',
+    };
     for (final g in [...serviceOrder, ...own.keys]) {
-      if (!ids.contains(g)) ids.add(g);
+      ids.add(g);
     }
     final out = <LayoutGroup>[];
     for (final g in ids) {
@@ -124,6 +128,7 @@ class WorkspaceLayout {
           final ra = rank[a.id], rb = rank[b.id];
           if (ra != null || rb != null) return ra == null ? 1 : (rb == null ? -1 : ra.compareTo(rb));
           var c = a.group == b.group ? 0 : (service[a.group]?.position ?? 0).compareTo(service[b.group]?.position ?? 0);
+          if (c == 0 && a.voice != b.voice) return a.voice ? 1 : -1;
           if (c == 0) c = a.position.compareTo(b.position);
           if (c == 0) c = a.name.toLowerCase().compareTo(b.name.toLowerCase());
           return c != 0 ? c : a.id.compareTo(b.id);

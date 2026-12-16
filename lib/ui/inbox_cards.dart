@@ -2,6 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../inbox/inbox.dart';
+import '../app_state.dart';
+import '../plugins/embeds.dart';
+import '../plugins/registry.dart';
 import '../claude/claude_network.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
@@ -75,6 +78,11 @@ class InboxCardView extends StatelessWidget {
       ],
       if (c.text.isNotEmpty) LinkedText(c.text, ink: ink, style: small),
       for (final (i, r) in rows.indexed) Padding(padding: EdgeInsets.only(top: i == 0 && c.text.isEmpty ? 0 : t.space(2)), child: r),
+      for (final image in c.images)
+        Padding(
+          padding: EdgeInsets.only(top: c.title.isEmpty && c.text.isEmpty && rows.isEmpty ? 0 : t.space(2)),
+          child: _CardImage(url: image.url, alt: image.alt, link: c.link, source: c.source),
+        ),
       if (c.buttons.isNotEmpty)
         Padding(
           padding: EdgeInsets.only(top: t.space(2)),
@@ -108,20 +116,57 @@ class InboxCardView extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         // An attachment's line above it, outside its edge, as Slack has it.
         if (c.pretext.isNotEmpty) Padding(padding: EdgeInsets.only(bottom: t.space(1)), child: LinkedText(c.pretext, ink: ink, style: small)),
-        ClipRRect(
-          borderRadius: radius,
-          child: Container(
-            decoration: BoxDecoration(color: t.color('app-paper-2'), border: Border.all(color: t.color('app-rule')), borderRadius: radius),
-            child: IntrinsicHeight(
-              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                // The app's colour (an alert's red, a resolved one's green), else a quiet one.
-                Container(width: 4, color: c.color == null ? t.color('app-ink-4') : Color(c.color!)),
-                Expanded(child: Padding(padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2) + 2), child: body)),
-              ]),
-            ),
-          ),
+        Container(
+          decoration: BoxDecoration(color: t.color('app-paper-2'), border: Border.all(color: t.color('app-rule')), borderRadius: radius),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(children: [
+            PositionedDirectional(start: 0, top: 0, bottom: 0, width: 4, child: ColoredBox(color: c.color == null ? t.color('app-ink-4') : Color(c.color!))),
+            Padding(padding: EdgeInsetsDirectional.fromSTEB(t.space(3) + 4, t.space(2), t.space(3), t.space(2) + 2), child: body),
+          ]),
         ),
       ]),
+    );
+  }
+}
+
+/// Use the same relay and preferences as link previews. Never send an
+/// authenticated Slack file URL to the relay or load a remote iframe.
+class _CardImage extends StatelessWidget {
+  const _CardImage({required this.url, required this.alt, this.link, this.source});
+  final String url, alt;
+  final String? link, source;
+
+  String? _preview(BuildContext context) {
+    final host = Uri.parse(url).host.toLowerCase();
+    if (host == 'files.slack.com' || host.endsWith('.files.slack.com')) return null;
+    final registry = PluginRegistry.instance;
+    final plugin = registry.plugins.whereType<EmbedsPlugin>().firstOrNull;
+    final app = AppState.maybeOf(context);
+    if (plugin == null || app == null) return null;
+    final store = AppStore(app);
+    if (!registry.isOn(plugin, store)) return null;
+    if (!registry.prefsOf(plugin, store).flag('others') && EmbedService.of(source ?? link ?? url) == null) return null;
+    return Embeds.pictureAt(url);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final preview = _preview(context);
+    final label = alt.isEmpty ? 'Open image' : alt;
+    Widget fallback() => Text(label, maxLines: 2, overflow: TextOverflow.ellipsis,
+      style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')).copyWith(decoration: TextDecoration.underline));
+    return GlacierPressable(
+      onPressed: () => Sms.instance.openLink(link ?? url),
+      semanticLabel: label,
+      builder: (context, _) => preview == null ? fallback() : ClipRRect(
+        borderRadius: BorderRadius.circular(t.radius('sm')),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 260),
+          child: Image.network(preview, fit: BoxFit.contain, cacheWidth: 880, excludeFromSemantics: true,
+            errorBuilder: (_, _, _) => fallback()),
+        ),
+      ),
     );
   }
 }

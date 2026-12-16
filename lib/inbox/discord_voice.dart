@@ -6,8 +6,8 @@
 /// person in it. So a Discord channel is one of the app's own calls (lib/voice/voice.dart VoiceSession, drawn by the
 /// same call screen): [DiscordVoiceRoute] stands where the relay's hub stands for a space's call, saying who is in
 /// the channel as the hub says who is in a room, and passing the offers, answers and ways to connect between the call
-/// and the helper. Each person's Opus comes as Discord sent it, and the microphone goes as the app encoded it: nothing
-/// is decoded or encoded again.
+/// and the helper. The helper relays Opus audio and VP8 video without transcoding. The app sends its screen
+/// on the camera track while sharing.
 ///
 /// Discord's terms forbid this (automating a person's account), as they forbid the rest of what the helper does; the
 /// helper's sign-in says so first.
@@ -138,7 +138,7 @@ bool isDiscordVoice(VoiceChannel c) => c.group?.startsWith('discord:') ?? false;
 /// to their connection. What the helper says of the channel is said to the call as its members would say it: who is
 /// there and who came and went (as [RoomEvent]s), and each one's name and whether they are muted (as their `me`).
 class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
-  DiscordVoiceRoute({required this.link, required this.channel, required this.guild, required this.channelId, required String myUserId}) : me = discordMember(myUserId) {
+  DiscordVoiceRoute({required this.link, required this.channel, required this.guild, required this.channelId, required String myUserId, this.stage = false}) : me = discordMember(myUserId) {
     _sub = link.voiceEvents.listen(_heard);
   }
 
@@ -146,6 +146,7 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
   final VoiceChannel channel;
   final String guild;
   final String channelId;
+  final bool stage;
 
   @override
   final String me;
@@ -160,6 +161,11 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
   /// Told when someone starts or stops speaking, as Discord says.
   final speaking = ValueNotifier<Set<String>>(const {});
 
+  void Function(String why)? onVideoError;
+  bool _videoSupported = false;
+  bool _sendingVideoState = false;
+  ({bool video, bool screen}) _videoSent = (video: false, screen: false);
+
   late final StreamSubscription<Map<String, Object?>> _sub;
   final _events = StreamController<RoomEvent>.broadcast();
   final _packets = StreamController<({String room, String from, Uint8List bytes})>.broadcast();
@@ -168,6 +174,9 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
   @override
   Future<List<String>> join(String room, String token) async {
     final r = await link.askVoice('voice_join', {'team': guild, 'channel': channelId});
+    // Older helpers and listen-only channels keep capture disabled.
+    _videoSupported = r is Map && r['video'] == true;
+    _session?.videoLocked = !_videoSupported || r is! Map || r['can_video'] != true;
     final list = r is Map ? r['people'] : null;
     people.clear();
     for (final p in (list is List ? list : const [])) {
@@ -211,8 +220,7 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
   VoiceSession? _session;
   ({bool muted, bool deafened})? _told;
 
-  /// Follows [session] (Voice.join): no camera or screen here (the helper carries sound alone), and its mute and
-  /// deafen are Discord's, told as they change.
+  /// Hold capture until the helper has negotiated video and checked channel permissions.
   @override
   void attach(VoiceSession session) {
     _session = session;
@@ -231,11 +239,41 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
 
   void _follow() {
     final s = _session;
-    if (s == null || !s.joined) return;
+    if (s == null || !s.joined || !_joined) return;
+    if (!s.videoLocked && !_sendingVideoState && (video: s.video, screen: s.screen) != _videoSent) {
+      unawaited(_syncVideo(s));
+    }
     final now = (muted: s.muted, deafened: s.deafened);
     if (now == _told) return;
     _told = now;
     unawaited(setMuted(muted: now.muted, deafened: now.deafened).catchError((Object e) => debugPrint('discord voice: mute not said: $e')));
+  }
+
+  // Camera and screen share use one WebRTC sender. Serialize changes and
+  // read the latest state again after each reply, including a pending stop.
+  Future<void> _syncVideo(VoiceSession s) async {
+    _sendingVideoState = true;
+    try {
+      while (_joined && _session == s && !s.videoLocked) {
+        final next = (video: s.video, screen: s.screen);
+        if (next == _videoSent) break;
+        await link.askVoice('voice_video', {'channel': channelId, 'video': next.video, 'screen': next.screen});
+        _videoSent = next;
+      }
+    } catch (e) {
+      if (_session == s && _joined) await _stopVideo('Discord video stopped. $e');
+    } finally {
+      _sendingVideoState = false;
+    }
+  }
+
+  Future<void> _stopVideo(String why) async {
+    final s = _session;
+    if (s == null || s.videoLocked) return;
+    s.videoLocked = true;
+    if (s.video || s.screen) onVideoError?.call(why);
+    if (s.video) await s.setVideo(false);
+    if (s.screen && _session == s) await s.setScreen(false);
   }
 
   @override
@@ -305,6 +343,18 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
         final now = {...speaking.value};
         m['speaking'] == true ? now.add(id) : now.remove(id);
         speaking.value = now;
+      case 'voice_video_state':
+        if (m['channel'] != channelId) return;
+        _videoSupported = m['video'] == true;
+        if (!_videoSupported || m['can_video'] != true) {
+          _videoSent = (video: false, screen: false);
+          unawaited(_stopVideo('Discord video is unavailable. Audio is still connected.'));
+        } else {
+          _session?.videoLocked = false;
+        }
+        for (final e in people.entries) {
+          _sayAs(e.key, _meOf(e.value));
+        }
       case 'voice_ended':
         final why = '${m['error'] ?? ''}';
         _joined = false;
@@ -317,7 +367,7 @@ class DiscordVoiceRoute implements VoiceRoute, SessionRoute {
   }
 
   /// A member's `me`, as their app would say it: their name, and muted (deafened counts).
-  Map<String, Object?> _meOf(DiscordVoicer v) => {'t': 'me', 'n': v.name, 'm': v.muted || v.deafened, 'v': false};
+  Map<String, Object?> _meOf(DiscordVoicer v) => {'t': 'me', 'n': v.name, 'm': v.muted || v.deafened, 'v': _videoSupported && v.video};
 
   /// Says [what] to the call as [from] said it, sealed as the call's own are.
   void _sayAs(String from, Map<String, Object?> what) {

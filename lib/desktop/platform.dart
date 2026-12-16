@@ -48,7 +48,32 @@ class MacPlatform {
         return false;
       }
     }
-    final (opener, args) = linkOpener(uri.toString(), windows: PlatformInfo.isWindows, mac: PlatformInfo.isMacOS);
+    return _openDesktop(uri.toString());
+  }
+
+  /// A voice channel shortcut for Discord's own Go Live controls. Only the
+  /// two numeric IDs cross the app boundary. Keep openLink web-only.
+  static Future<bool> openDiscordChannel(
+    String guild,
+    String channel, {
+    Future<bool> Function(String)? openNative,
+    Future<bool> Function(String)? openWeb,
+  }) async {
+    final id = RegExp(r'^[1-9][0-9]{0,19}$');
+    if (!id.hasMatch(guild) || !id.hasMatch(channel)) return false;
+    final path = '/channels/$guild/$channel';
+    if (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) {
+      if (await (openNative ?? _openDesktop)('discord://-$path')) return true;
+    }
+    try {
+      return await (openWeb ?? Sms.instance.openLink)('https://discord.com$path');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _openDesktop(String address) async {
+    final (opener, args) = linkOpener(address, windows: PlatformInfo.isWindows, mac: PlatformInfo.isMacOS);
     try {
       // rundll32 says nothing of how the address went, so on Windows its starting at all is taken as opened.
       return (await Process.run(opener, args)).exitCode == 0 || PlatformInfo.isWindows;

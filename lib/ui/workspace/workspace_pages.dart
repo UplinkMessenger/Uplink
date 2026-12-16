@@ -19,6 +19,7 @@ import '../../analytics/analytics.dart' show UsagePage;
 import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
 import '../../kit/semantic_colors.dart';
+import '../../inbox/account_helper.dart';
 import '../../inbox/inbox.dart';
 import '../../inbox/workspaces.dart';
 import '../../kit/settings_type.dart';
@@ -399,7 +400,9 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
                             );
                           }
                           final p = people[i];
-                          return WorkspacePersonRow(key: ValueKey('people-row-${p.id}'), member: p, presence: _w.memberPresence(p.id), onPress: () => _press(p));
+                          final n = widget.network;
+                          if (p.avatar == null && n is AccountHelper) n.requestFace(p.id, workspace: widget.workspace);
+                          return WorkspacePersonRow(network: n, key: ValueKey('people-row-${p.id}'), member: p, presence: _w.memberPresence(p.id), onPress: () => _press(p));
                         },
                       ),
       ),
@@ -424,8 +427,9 @@ Future<void> writeTo(BuildContext context, InboxNetwork n, String workspace, Wor
 
 /// Someone's row: their face with a dot while they are on, their name, username and what they say they are doing.
 class WorkspacePersonRow extends StatelessWidget {
-  const WorkspacePersonRow({super.key, required this.member, required this.onPress, this.presence = ''});
+  const WorkspacePersonRow({super.key, this.network, required this.member, required this.onPress, this.presence = ''});
   final WorkspaceMember member;
+  final InboxNetwork? network;
   final String presence;
   final VoidCallback onPress;
 
@@ -443,7 +447,7 @@ class WorkspacePersonRow extends StatelessWidget {
         color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
         padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
         child: Row(children: [
-          WorkspacePersonFace(member: p, size: 36, active: on),
+          WorkspacePersonFace(network: network, member: p, size: 36, active: on),
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -478,8 +482,9 @@ class _Tag extends StatelessWidget {
 
 /// Someone's face, with a green dot at its corner while they are on.
 class WorkspacePersonFace extends StatelessWidget {
-  const WorkspacePersonFace({super.key, required this.member, required this.size, this.active = false});
+  const WorkspacePersonFace({super.key, this.network, required this.member, required this.size, this.active = false});
   final WorkspaceMember member;
+  final InboxNetwork? network;
   final double size;
   final bool active;
 
@@ -490,7 +495,7 @@ class WorkspacePersonFace extends StatelessWidget {
     return SizedBox.square(
       dimension: size,
       child: Stack(clipBehavior: Clip.none, children: [
-        Avatar(people: [Person(address: 'slack-person:${member.id}', name: member.name, photo: member.avatar)], size: size, presence: false),
+        Avatar(people: [Person(address: '${network?.id ?? 'slack'}:${member.id}', name: member.name, photo: network?.faceOf(member.id) ?? member.avatar)], size: size, presence: false),
         if (active)
           PositionedDirectional(
             end: -1,
@@ -572,7 +577,7 @@ class _WorkspaceProfilePageState extends State<WorkspaceProfilePage> {
         padding: EdgeInsets.only(bottom: t.space(8) + MediaQuery.paddingOf(context).bottom),
         children: [
           SizedBox(height: t.space(4)),
-          Center(child: WorkspacePersonFace(key: const ValueKey('profile-face'), member: p, size: 96, active: on)),
+          Center(child: WorkspacePersonFace(network: widget.network, key: const ValueKey('profile-face'), member: p, size: 96, active: on)),
           SizedBox(height: t.space(3)),
           Center(child: Text(p.name, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink')))),
           if (p.title.isNotEmpty) Center(child: Text(p.title, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),

@@ -1,0 +1,87 @@
+import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
+
+import '../art/app_icon.dart';
+import '../art/lucide.g.dart';
+import '../art/lucide_more.dart';
+import '../kit/settings_type.dart';
+import '../l10n/words.dart';
+import '../voice/voice.dart';
+import 'dialup/bevel.dart';
+import 'ripple_avatar.dart';
+import 'space_designs/space_design.dart' show callLevels;
+
+/// The same participant row under a Circle space and a Discord voice channel.
+/// The caller supplies a picture from the appropriate account or room.
+class SidebarVoicePerson {
+  const SidebarVoicePerson({required this.id, required this.levelId, required this.name, required this.picture, this.muted = false, this.deafened = false, this.screen = false, this.camera = false, this.speaking = false});
+  final String id, levelId, name;
+  final Widget picture;
+  final bool muted, deafened, screen, camera, speaking;
+}
+
+class SidebarVoicePeople extends StatelessWidget {
+  const SidebarVoicePeople({super.key, required this.prefix, required this.people, required this.total, this.session, this.listening, this.extra});
+
+  static const most = 12;
+  static const face = 32.0;
+  final String prefix;
+  final List<SidebarVoicePerson> people;
+  final int total;
+  final VoiceSession? session;
+  final int? listening;
+  final Widget Function(Map<String, double> levels)? extra;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final bevel = isBevelChrome(t);
+    final mark = bevel ? 28.0 : t.lenOf('1.875rem');
+    final indent = (bevel ? 0 : t.space(2)) + t.space(3) + mark + t.space(3) + 2;
+    final padding = EdgeInsetsDirectional.fromSTEB(indent, 6, t.space(4), 6);
+    final quiet = t.color('app-ink-3');
+    final rest = total - people.length;
+    Widget icon(String key, String label, LucideIcon symbol) => Padding(
+      padding: EdgeInsetsDirectional.only(start: t.space(1)),
+      child: Semantics(label: label, child: AppIcon(symbol, key: ValueKey(key), size: 14, color: quiet, wash: false)),
+    );
+
+    Widget person(SidebarVoicePerson p, Map<String, double> levels) {
+      final key = '$prefix-${p.id}';
+      final level = p.muted || p.deafened ? 0.0 : levels[p.levelId] ?? (p.speaking ? 1.0 : 0.0);
+      final talking = level > RippleAvatar.talking;
+      return Padding(
+        key: ValueKey(key),
+        padding: padding,
+        child: Row(children: [
+          RippleAvatar(name: p.name, size: face, level: level, child: p.picture),
+          SizedBox(width: t.space(2) + 3),
+          Expanded(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: pageText(t, t.fontSize('md'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2')))),
+          if (p.deafened) icon('$key-deaf', 'Deafened'.t, LucideMore.headphoneOff)
+          else if (p.muted) icon('$key-muted', 'Muted'.t, LucideMore.micOff),
+          if (p.screen) icon('$key-screen', 'Sharing a screen'.t, LucideMore.screenShare)
+          else if (p.camera) icon('$key-camera', 'Camera on'.t, Lucide.video),
+        ]),
+      );
+    }
+
+    Widget rows(Map<String, double> levels) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      if (listening != null)
+        Padding(
+          key: ValueKey('$prefix-stage'),
+          padding: padding,
+          child: Row(children: [
+            AppIcon(Lucide.megaphone, size: 14, color: quiet, wash: false),
+            SizedBox(width: t.space(1)),
+            Expanded(child: Text('Stage · $listening listening', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: quiet))),
+          ]),
+        ),
+      for (final p in people) person(p, levels),
+      if (extra != null) Padding(key: ValueKey('$prefix-music'), padding: padding, child: extra!(levels)),
+      if (rest > 0) Padding(padding: padding, child: Text('and $rest more', style: pageText(t, t.fontSize('xs'), color: quiet))),
+      SizedBox(height: t.space(1)),
+    ]);
+    return session == null ? rows(const {}) : ValueListenableBuilder<Map<String, double>>(valueListenable: callLevels(session!), builder: (context, levels, _) => rows(levels));
+  }
+}

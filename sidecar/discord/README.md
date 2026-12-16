@@ -63,8 +63,16 @@ One token is every server, so a server is never signed in to or out of on its ow
 ## Voice
 
 The person can be in a server's voice channel as themselves (PROTOCOL.md, Voice): the helper speaks Discord's voice
-gateway, its UDP transport and DAVE, and passes the sound to and from the app over WebRTC on this computer, without
-decoding or encoding it again. Uplink's call screen is the app's own; to it, the helper stands where the relay
+gateway, its UDP transport and DAVE, and passes Opus audio and VP8 video over WebRTC on this computer
+without transcoding. Where the channel allows video, sharing a screen replaces the camera on the same tile.
+Stopping the share restores the camera if it was on.
+
+For a separate screen stream with audio and camera, choose **Open Discord for Go Live** from a voice
+channel's menu or the **Share screen** menu in a Discord call. This opens the channel in Discord. Join
+there, switch on the camera, choose the screen or window and enable audio, then select **Go Live**.
+The Discord client handles capture and broadcasting. Opening the channel alone starts no capture in Uplink.
+
+Uplink's call screen is the app's own; to it, the helper stands where the relay
 stands in an Uplink call. This is a user account in a call, which Discord's terms forbid as they forbid the rest.
 
 ## Not tried against Discord
@@ -93,7 +101,7 @@ unread counts, and whether Discord asks for a captcha when sending to someone ne
 - `receipt` from others: Discord does not tell anyone when others have read a message. Only the person's own reads
   in Discord's own app are said.
 - A server's own emoji as a reaction is sent only given as `name:id` or `<:name:id>`; `:name:` alone is refused.
-- Video and screen sharing in voice channels; speaking in a stage channel (asking to speak); direct-message calls.
+- Separate Go Live broadcasts, shared system audio, video codecs other than VP8, speaking on stage and direct-message calls.
 - Voice messages as such (they arrive as audio files), stickers drawn as Discord's own animations (Lottie),
   a server's own emoji drawn as pictures inside a message's words (they are `:name:`).
 - Signing in with an email and a password, or with the website's QR code: the token only.

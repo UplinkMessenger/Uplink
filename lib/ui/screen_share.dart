@@ -20,7 +20,8 @@ import 'boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
-import '../inbox/discord_voice.dart' show isDiscordVoice;
+import '../desktop/platform.dart' show MacPlatform;
+import '../inbox/discord_voice.dart' show DiscordVoiceRoute, isDiscordVoice;
 import '../kit/settings_type.dart';
 import '../platform_info.dart';
 import '../sms.dart';
@@ -34,8 +35,46 @@ import 'voice_screen.dart' show StreamView;
 import 'whole_window.dart';
 import '../l10n/words.dart';
 
+/// Opening Discord is also available on devices without Uplink screen capture.
+bool canOfferScreenShare(VoiceSession s) {
+  final route = s.route;
+  return s.canShareScreen || (route is DiscordVoiceRoute && !route.stage);
+}
+
 /// What the button says: "Share screen", or "Stop sharing" while this device shares.
 String screenShareLabel(VoiceSession s) => s.screen ? 'Stop sharing' : 'Share screen';
+
+/// Discord runs the broadcast and asks for a source and audio. Opening a
+/// channel alone must never stop the current call or start local capture.
+Choice discordGoLiveChoice(BuildContext context, String guild, String channel, {
+  Future<bool> Function(String, String) open = MacPlatform.openDiscordChannel,
+}) {
+  final toasts = GlacierToast.of(context);
+  return Choice('Open Discord for Go Live', Lucide.externalLink, () async {
+    if (!await open(guild, channel)) {
+      toasts.toast(message: const Tr('Couldn’t open Discord. Open the voice channel in Discord to go live.'));
+    }
+  }, hint: PlatformInfo.isLinux ? 'Camera and screen' : 'Camera, screen and audio');
+}
+
+/// Choose before enumerating screens. Discord handles its own permissions,
+/// and a person who selects it need not give Uplink screen recording access.
+Future<bool> _shareInUplink(BuildContext context, DiscordVoiceRoute route, VoiceSession session) async {
+  var local = false;
+  await showChoices(
+    context,
+    title: PlatformInfo.isLinux
+        ? 'Join this channel in Discord, turn on your camera and select Share Your Screen. Discord on Linux doesn’t share system audio.'
+        : 'Join this channel in Discord, turn on your camera, then choose Share Your Screen with audio and select Go Live.',
+    choices: [
+      discordGoLiveChoice(context, route.guild, route.channelId),
+      if (!session.videoLocked && session.canShareScreen)
+        Choice('Share as camera in Uplink', LucideMore.screenShare, () => local = true, hint: 'Replaces camera · microphone audio only'),
+      Choice('Cancel', Lucide.x, () {}),
+    ],
+  );
+  return local;
+}
 
 /// The button's work: stops sharing, or starts. A computer asks which screen or window first; a phone's system asks
 /// itself. Says so where it did not start.
@@ -44,30 +83,34 @@ Future<void> toggleScreenShare(BuildContext context, VoiceSession s) async {
     await s.setScreen(false);
     return;
   }
+  // The button may live in a menu that disappears before the choice returns.
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final toasts = GlacierToast.of(context);
+  final app = AppState.maybeOf(context);
+  final route = s.route;
+  if (route is DiscordVoiceRoute && !route.stage) {
+    if (!await _shareInUplink(context, route, s) || !navigator.mounted || !s.joined || s.videoLocked || s.screen) return;
+  }
   if (!s.canShareScreen) {
-    toast(context, 'This device can\'t share its screen');
+    toasts.toast(message: const Tr('This device can\'t share its screen'));
     return;
   }
   if (s.videoLocked) {
-    // A Discord voice channel's call carries sound alone (lib/inbox/discord_voice.dart).
-    toast(context, isDiscordVoice(s.channel) ? 'Screen sharing isn\'t available in Discord calls yet.'.t : 'Your role in this space can\'t share video');
+    toasts.toast(message: Tr(isDiscordVoice(s.channel) ? 'Video is unavailable in this Discord channel.' : 'Your role in this space can\'t share video'));
     return;
   }
-  // Taken now: the menu this was pressed in may be gone by the time there is something to say.
-  final toasts = GlacierToast.of(context);
-  final app = AppState.maybeOf(context);
   String? source;
   var sound = false;
   if (Sms.computer) {
     final media = s.media;
     if (media is! ScreenMedia) return;
     // The computer's sound with it, where this one can take it: asked for with the screen, and kept as it was last.
-    final can = media is ScreenSoundMedia ? (media as ScreenSoundMedia).screenSoundSupported() : Future.value(false);
+    final can = !isDiscordVoice(s.channel) && media is ScreenSoundMedia ? (media as ScreenSoundMedia).screenSoundSupported() : Future.value(false);
     final wanted = ValueNotifier(app?.choice(shareSoundKey, '1') != '0');
-    source = await pickScreen(context, (media as ScreenMedia).screenSources, sound: wanted, canSound: can);
-    if (source == null) return;
+    source = await pickScreen(navigator.context, (media as ScreenMedia).screenSources, sound: wanted, canSound: can, discord: isDiscordVoice(s.channel));
+    if (source == null || s.videoLocked || (route is DiscordVoiceRoute && !s.joined)) return;
     sound = wanted.value && await can;
-    app?.keep(shareSoundKey, wanted.value ? '1' : '0');
+    if (route is! DiscordVoiceRoute) app?.keep(shareSoundKey, wanted.value ? '1' : '0');
   }
   final started = await s.setScreen(true, source: source, sound: sound);
   if (!started) {
@@ -101,11 +144,11 @@ String shareSoundFailedWords({required bool mac}) => mac
 ///
 /// [sound] is whether the computer's sound is to go with it, switched in the sheet where [canSound] says this device
 /// can send it; with neither, there is no switch.
-Future<String?> pickScreen(BuildContext context, Future<List<ScreenSource>> Function() sources, {bool? mac, ValueNotifier<bool>? sound, Future<bool>? canSound}) async {
+Future<String?> pickScreen(BuildContext context, Future<List<ScreenSource>> Function() sources, {bool? mac, ValueNotifier<bool>? sound, Future<bool>? canSound, bool discord = false}) async {
   String? chosen;
   await showChoices(
     context,
-    title: 'Share your screen',
+    title: discord ? 'Share your screen as your Discord camera'.t : 'Share your screen'.t,
     header: ScreenChoices(sources: sources, mac: mac, sound: sound, canSound: canSound, onPick: (id) => chosen = id),
     choices: [Choice('Cancel', Lucide.x, () {})],
   );

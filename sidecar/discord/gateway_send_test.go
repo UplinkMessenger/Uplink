@@ -30,7 +30,7 @@ func TestGatewayFields(t *testing.T) {
 	if conn != nil || ctx != nil {
 		t.Fatal("a new session already has a gateway connection")
 	}
-	if err := gatewaySend(s, 4, voiceStateOp("1", "2", false, false)); !errors.Is(err, errNoGateway) {
+	if err := gatewaySend(s, 4, voiceStateOp("1", "2", false, false, false)); !errors.Is(err, errNoGateway) {
 		t.Fatalf("send before connecting: %v", err)
 	}
 
@@ -61,7 +61,7 @@ func TestGatewayFields(t *testing.T) {
 	set("wsConn", c)
 	set("wsConnCtx", context.Context(bg))
 
-	if err := gatewaySend(s, 4, voiceStateOp("10", "", true, false)); err != nil {
+	if err := gatewaySend(s, 4, voiceStateOp("10", "", true, false, false)); err != nil {
 		t.Fatal(err)
 	}
 	select {

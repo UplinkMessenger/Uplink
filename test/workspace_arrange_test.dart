@@ -79,11 +79,17 @@ void main() {
     expect(top(tester, 'chess'), lessThan(top(tester, 'news')));
     expect(top(tester, 'news'), lessThan(top(tester, 'CLUBS')));
     // Lounge, with Ann still under it, is in Games among the voice channels now, before Duo.
-    expect(top(tester, 'VOICE CHANNELS'), lessThan(top(tester, 'Lounge')));
-    expect(find.text('GAMES'), findsNWidgets(2));
+    expect(find.text('VOICE CHANNELS'), findsNothing);
+    expect(top(tester, 'Duo'), lessThan(top(tester, 'news')));
+    expect(find.text('GAMES'), findsOneWidget);
     expect(top(tester, 'Lounge'), lessThan(top(tester, 'Ann Lee')));
     expect(top(tester, 'Ann Lee'), lessThan(top(tester, 'Duo')));
     expect(tester.getTopLeft(find.text('GAMES').last).dy, lessThan(top(tester, 'Lounge')));
+    await tester.tap(find.text('GAMES'));
+    await tester.pump();
+    expect(find.text('Duo'), findsNothing);
+    expect(find.text('chess'), findsNothing);
+    expect(find.text('Lounge'), findsOneWidget, reason: 'occupied voice channels stay visible');
     // Nothing of it went to Discord.
     expect(helper.ops.where((o) => RegExp('order|position|move|section|category').hasMatch(o)), isEmpty, reason: '${helper.ops}');
     await tester.pump(const Duration(seconds: 6));

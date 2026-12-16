@@ -15,6 +15,8 @@ import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../friends/buddies.dart';
+import '../inbox/account_helper.dart' show AccountHelper;
+import '../inbox/discord_voice.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../voice/call_sound.dart';
@@ -470,13 +472,15 @@ class CallDock extends StatelessWidget {
                 kind: 'audiooutput',
               ),
               // The camera's too, where there are cameras to choose between (GMFB-68): a computer or a browser.
-              if (RtcMedia.choosesCamera)
+              if (session.videoLocked && isDiscordVoice(session.channel))
+                button(LucideMore.videoOff, 'Video unavailable', () => toast(context, 'Video is unavailable in this Discord channel.'.t))
+              else if (RtcMedia.choosesCamera)
                 DevicePill(icon: session.video ? Lucide.video : LucideMore.videoOff, label: session.video ? 'Turn video off' : 'Turn video on', on: session.video, onPress: () => session.setVideo(!session.video), kind: 'videoinput')
               else
                 button(session.video ? Lucide.video : LucideMore.videoOff, session.video ? 'Turn video off' : 'Turn video on', () => session.setVideo(!session.video), on: session.video),
               // The other camera, beside the camera's button, on a phone while video is on (GMFB-57).
               if (session.canFlipCamera) button(Lucide.refreshCw, 'Flip camera', () => unawaited(session.flipCamera())),
-              if (session.canShareScreen) button(LucideMore.screenShare, screenShareLabel(session), () => unawaited(toggleScreenShare(context, session)), on: session.screen),
+              if (canOfferScreenShare(session)) button(LucideMore.screenShare, screenShareLabel(session), () => unawaited(toggleScreenShare(context, session)), on: session.screen),
               // Away from the call with its picture floating over the app (GMFB-64), where there is a picture to float.
               if (CallPictures.anyIn(session)) button(LucideMore.pictureInPicture, FloatWords.popOut, () => popOutCall(context)),
               // The call in a small window above every other, for playing a game in a call (GMFB-41,
@@ -1409,6 +1413,17 @@ Widget callFace(BuildContext context, VoiceChannel channel, String id, {required
   final room = Voice.instance.hangoutFor(channel);
   if (room != null) return SpacePicture(room: room, id: id == 'me' ? room.me : id, builder: (context, picture) => face(picture));
   if (id == 'me') return ListenableBuilder(listenable: Me.instance, builder: (context, _) => face(Me.instance.pictureSharp));
+  final session = Voice.instance.session;
+  if (session?.route case final DiscordVoiceRoute route when session?.channel.room == channel.room) {
+    final helper = route.link;
+    final user = discordUserOf(id);
+    if (helper is AccountHelper && user != null) {
+      return ListenableBuilder(listenable: helper, builder: (context, _) => RippleAvatar(
+        name: name, level: level, muted: muted, size: size,
+        child: Avatar(people: [Person(address: id, name: name, photo: helper.faceOf(user) ?? route.people[id]?.avatar)], size: size, presence: false),
+      ));
+    }
+  }
   if (username == null) return face(null);
   return ListenableBuilder(listenable: Buddies.instance, builder: (context, _) => face(Buddies.instance.all.where((b) => b.username == username).firstOrNull?.picture));
 }

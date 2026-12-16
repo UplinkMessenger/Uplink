@@ -16,7 +16,7 @@ package main
 //  3. DAVE, Discord's end-to-end encryption, which every voice channel has needed since 1 March 2026 (stage channels
 //     excepted): an MLS group the voice gateway delivers for (ops 21 to 31), from which each person's frame keys come.
 //     dave-go (github.com/thomas-vilte/dave-go, on mls-go) does all of it, in Go.
-//  4. Opus over RTP on UDP: each frame DAVE-sealed, then sealed again by the transport.
+//  4. Opus and VP8 over RTP on UDP. DAVE protects frames and the transport protects individual packets.
 //
 // The sound goes between Discord and the app's own call screen through voice_rtc.go: each person's frames to the app
 // as they came (DAVE opened, never decoded), the app's microphone to Discord as the app encoded it.
@@ -25,6 +25,7 @@ package main
 // UDP, as this does. Everything else (the main gateway, the voice gateway's ops, DAVE) is the same for both.
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -73,6 +74,7 @@ const (
 	vopResumed           = 9
 	vopClientsConnect    = 11
 	vopClientDisconnect  = 13
+	vopSessionUpdate     = 14
 	vopDavePrepare       = 21
 	vopDaveExecute       = 22
 	vopDaveReady         = 23
@@ -137,22 +139,42 @@ func (a *account) voicer(g *discordgo.Guild, vs *discordgo.VoiceState) voicerOut
 			}
 		}
 	}
-	var p personOut
+	who, known := seen.person(vs.UserID)
 	if m != nil && m.User != nil {
-		p = a.personIn(g, m)
-	} else if seenP, ok := seen.person(vs.UserID); ok {
-		p = personOut{ID: seenP.ID, Name: seenP.Name}
-	} else {
-		p = personOut{ID: vs.UserID}
-		// Not met yet: asked of Discord beside, and said again once known.
-		id := vs.UserID
-		spawn(func() {
-			if _, err := a.who(bg(), id); err == nil {
-				event("voice_states", map[string]any{"team": g.ID})
-			}
-		})
+		member := personOf(m.User, m)
+		member.Avatar = cmp.Or(member.Avatar, who.Avatar)
+		member.Name = cmp.Or(member.Name, who.Name)
+		who, known = member, true
 	}
-	out := voicerOut{ID: vs.UserID, Name: p.Name, Avatar: p.Avatar, Muted: vs.Mute || vs.SelfMute || vs.Suppress, Deafened: vs.Deaf || vs.SelfDeaf, Video: vs.SelfVideo, Streaming: vs.SelfStream}
+	out := voicerOut{ID: vs.UserID, Name: who.Name, Muted: vs.Mute || vs.SelfMute || vs.Suppress, Deafened: vs.Deaf || vs.SelfDeaf, Video: vs.SelfVideo, Streaming: vs.SelfStream}
+	if !known {
+		id := vs.UserID
+		if _, loading := a.voicePictures.LoadOrStore(id, true); !loading {
+			spawn(func() {
+				defer a.voicePictures.Delete(id)
+				picturesAtOnce <- struct{}{}
+				defer func() { <-picturesAtOnce }()
+				if _, err := a.who(bg(), id); err == nil && !a.leftOut(g.ID) {
+					event("voice_states", map[string]any{"team": g.ID})
+				}
+			})
+		}
+	} else if pic := userIcon(who); pic.URL != "" {
+		// Send the photo as soon as it arrives, even if nobody changes voice
+		// state again. Avoid launching a download per roster refresh.
+		if path, ok := cachedAvatar(pic); ok {
+			out.Avatar = &path
+		} else if _, loading := a.voicePictures.LoadOrStore(pic.Key, true); !loading {
+			spawn(func() {
+				defer a.voicePictures.Delete(pic.Key)
+				picturesAtOnce <- struct{}{}
+				defer func() { <-picturesAtOnce }()
+				if path := a.avatar(bg(), pic); path != "" && !a.leftOut(g.ID) {
+					event("voice_avatar", map[string]any{"id": who.ID, "avatar": path})
+				}
+			})
+		}
+	}
 	if c := currentCall(); c != nil && c.guild == g.ID {
 		out.Speaking = c.speakingNow(vs.UserID)
 	}
@@ -240,6 +262,15 @@ type voiceCall struct {
 
 	rtc *rtcBridge
 
+	// stateLock serializes main gateway state changes. mu protects the
+	// negotiated stream, active send flags and incoming SSRC ownership.
+	stateLock            sync.Mutex
+	videoNegotiated      bool // stateLock
+	videoStream          videoStream
+	vp8, videoOn, screen bool
+	sinks                map[uint32]*videoSink
+	source               videoSource // sendLock
+
 	// Sending: whose connection the microphone is taken from, the numbers this side's packets go under, and
 	// whether Discord was told this side is speaking.
 	sendLock    sync.Mutex
@@ -309,14 +340,19 @@ func (a *account) voiceJoin(r request) (any, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &voiceCall{a: a, guild: g.ID, channel: ch.ID, me: a.me, bitrate: ch.Bitrate, mute: r.Mute, deaf: r.Deaf,
 		gotState: make(chan struct{}), gotServer: make(chan struct{}), ctx: ctx, cancel: cancel,
-		users: map[uint32]string{}, speaking: map[string]bool{}, rtc: rtc,
+		users: map[uint32]string{}, sinks: map[uint32]*videoSink{}, speaking: map[string]bool{}, rtc: rtc,
 		sendSeq: uint16(rand.Uint32()), sendTS: rand.Uint32()}
 	rtc.onMic = c.fromMic
-	rtc.onState = func(who, state string) { event("voice_link", map[string]any{"who": who, "state": state}) }
+	rtc.onVideo = c.fromVideo
+	rtc.onState = func(who, state string) {
+		if !c.ended.Load() {
+			event("voice_link", map[string]any{"who": who, "state": state})
+		}
+	}
 	callLock.Lock()
 	call = c
 	callLock.Unlock()
-	if err := a.cli.SendVoiceState(g.ID, ch.ID, r.Mute, r.Deaf); err != nil {
+	if err := a.cli.SendVoiceState(g.ID, ch.ID, r.Mute, r.Deaf, false); err != nil {
 		c.leave(false)
 		return nil, err
 	}
@@ -330,7 +366,8 @@ func (a *account) voiceJoin(r request) (any, error) {
 			people = append(people, a.voicer(g, vs))
 		}
 	}
-	return map[string]any{"people": people, "dave": c.daveVersion()}, nil
+	return map[string]any{"people": people, "dave": c.daveVersion(), "video": c.videoReady(),
+		"can_video": c.videoReady() && c.videoAllowed()}, nil
 }
 
 // daveNow is the call's DAVE session as it is now (a new voice session makes a new one).
@@ -494,6 +531,8 @@ func (c *voiceCall) newDave() {
 	c.mu.Lock()
 	old := c.dave
 	c.dave = d
+	c.tr = nil
+	c.vp8 = false
 	c.mu.Unlock()
 	if old != nil {
 		_ = old.Close()
@@ -501,7 +540,7 @@ func (c *voiceCall) newDave() {
 }
 
 // newDaveSession makes a DAVE session; the tests may put a stand-in in its place.
-var newDaveSession godave.SessionCreateFunc = davesession.CreateFunc()
+var newDaveSession godave.SessionCreateFunc = davesession.CreateFunc(davesession.WithStrictEncrypt())
 
 // listen reads the voice gateway until it closes, acting on each op. [up] is told once the call is up (Session
 // Description taken, or Resumed), or what stopped it.
@@ -555,7 +594,7 @@ func (c *voiceCall) listen(ws *websocket.Conn, resume bool, up chan<- error) {
 				err = c.sendJSON(vopResume, d)
 			} else {
 				c.mu.Lock()
-				d := map[string]any{"server_id": c.guild, "user_id": c.me, "session_id": c.sessionID, "token": c.token, "max_dave_protocol_version": c.dave.MaxSupportedProtocolVersion()}
+				d := map[string]any{"server_id": c.guild, "user_id": c.me, "channel_id": c.channel, "video": true, "streams": []map[string]any{{"type": "video", "rid": "100", "quality": 100}}, "session_id": c.sessionID, "token": c.token, "max_dave_protocol_version": c.dave.MaxSupportedProtocolVersion()}
 				c.mu.Unlock()
 				err = c.sendJSON(vopIdentify, d)
 			}
@@ -564,25 +603,27 @@ func (c *voiceCall) listen(ws *websocket.Conn, resume bool, up chan<- error) {
 			}
 		case vopReady:
 			var d struct {
-				SSRC  uint32   `json:"ssrc"`
-				IP    string   `json:"ip"`
-				Port  int      `json:"port"`
-				Modes []string `json:"modes"`
+				SSRC    uint32        `json:"ssrc"`
+				IP      string        `json:"ip"`
+				Port    int           `json:"port"`
+				Modes   []string      `json:"modes"`
+				Streams []videoStream `json:"streams"`
 			}
 			if err := json.Unmarshal(m.D, &d); err != nil {
 				tell(err)
 				continue
 			}
-			if err := c.ready(d.SSRC, d.IP, d.Port, d.Modes); err != nil {
+			if err := c.ready(d.SSRC, d.IP, d.Port, d.Modes, d.Streams); err != nil {
 				tell(err)
 				_ = ws.Close(websocket.StatusNormalClosure, "")
 				return
 			}
 		case vopSessionDesc:
 			var d struct {
-				Mode string `json:"mode"`
-				Key  []int  `json:"secret_key"`
-				Dave int    `json:"dave_protocol_version"`
+				Mode  string `json:"mode"`
+				Key   []int  `json:"secret_key"`
+				Dave  int    `json:"dave_protocol_version"`
+				Video string `json:"video_codec"`
 			}
 			if err := json.Unmarshal(m.D, &d); err != nil {
 				tell(err)
@@ -602,11 +643,26 @@ func (c *voiceCall) listen(ws *websocket.Conn, resume bool, up chan<- error) {
 			c.mu.Unlock()
 			c.daveNow().AssignSsrcToCodec(c.ssrc, godave.CodecOpus)
 			c.daveNow().OnSelectProtocolAck(uint16(d.Dave))
+			if err := c.startVideo(d.Video); err != nil {
+				tell(err)
+				return
+			}
 			log.Info().Str("mode", d.Mode).Int("dave", d.Dave).Msg("in the Discord voice channel")
 			tell(nil)
+		case vopSessionUpdate:
+			var d struct {
+				Video string `json:"video_codec"`
+			}
+			if json.Unmarshal(m.D, &d) == nil && d.Video != "" {
+				if err := c.startVideo(d.Video); err != nil {
+					log.Warn().Err(err).Msg("voice codec update")
+				}
+			}
 		case vopResumed:
 			tell(nil)
 		case vopHeartbeatAck:
+		case vopVideo:
+			c.remoteVideo(m.D)
 		case vopSpeaking:
 			var d struct {
 				User     string `json:"user_id"`
@@ -637,6 +693,7 @@ func (c *voiceCall) listen(ws *websocket.Conn, resume bool, up chan<- error) {
 				c.daveNow().RemoveUser(godave.UserID(d.User))
 				c.mu.Lock()
 				delete(c.speaking, d.User)
+				c.clearVideoLocked(d.User)
 				for s, u := range c.users {
 					if u == d.User {
 						delete(c.users, s)
@@ -762,7 +819,7 @@ func (c *voiceCall) heartbeat(ws *websocket.Conn, every time.Duration, stop <-ch
 
 // ready is Ready: this side's SSRC and where the media server is. UDP connected there, this side's address found by
 // IP discovery and said back with the mode chosen (Select Protocol).
-func (c *voiceCall) ready(ssrc uint32, ip string, port int, modes []string) error {
+func (c *voiceCall) ready(ssrc uint32, ip string, port int, modes []string, streams []videoStream) error {
 	mode, err := pickMode(modes)
 	if err != nil {
 		return err
@@ -784,14 +841,25 @@ func (c *voiceCall) ready(ssrc uint32, ip string, port int, modes []string) erro
 	if c.udp != nil {
 		_ = c.udp.Close()
 	}
-	c.ssrc, c.udp = ssrc, conn
+	c.ssrc, c.udp, c.tr = ssrc, conn, nil
+	c.videoStream, c.vp8 = videoStream{}, false
+	c.users = map[uint32]string{}
+	c.sinks = map[uint32]*videoSink{}
+	for _, stream := range streams {
+		if stream.SSRC != 0 && (stream.RID == "100" || stream.RID == "") {
+			stream.RID, stream.Quality = "100", 100
+			c.videoStream = stream
+			break
+		}
+	}
 	c.mu.Unlock()
 	spawn(func() { c.readUDP(conn) })
 	spawn(func() { c.keepAlive(conn) })
 	return c.sendJSON(vopSelectProtocol, map[string]any{
 		"protocol": "udp",
 		"data":     map[string]any{"address": addr, "port": myPort, "mode": mode},
-		"codecs":   []map[string]any{{"name": "opus", "type": "audio", "priority": 1000, "payload_type": rtpType}},
+		"codecs": []map[string]any{{"name": "opus", "type": "audio", "priority": 1000, "payload_type": rtpType},
+			{"name": "VP8", "type": "video", "priority": 1000, "payload_type": vp8PT, "rtx_payload_type": vp8PT + 1, "encode": true, "decode": true}},
 		// As Discord's clients name each connection.
 		"rtc_connection_id": uuid.NewString(),
 	})
@@ -842,13 +910,22 @@ func (c *voiceCall) readUDP(conn *net.UDPConn) {
 			continue
 		}
 		c.mu.Lock()
+		if c.udp != conn || c.tr != tr {
+			c.mu.Unlock()
+			continue
+		}
+		if p.pt == vp8PT {
+			c.mu.Unlock()
+			c.receiveVideo(p)
+			continue
+		}
 		user := c.users[p.ssrc]
 		deaf := c.deaf
 		c.mu.Unlock()
 		if user == "" || user == c.me || deaf {
 			continue
 		}
-		opus := p.opus
+		opus := p.payload
 		if !isSilence(opus) {
 			out := make([]byte, c.daveNow().MaxDecryptedFrameSize(godave.UserID(user), len(opus)))
 			k, err := c.daveNow().Decrypt(godave.UserID(user), opus, out)
@@ -994,7 +1071,9 @@ func (c *voiceCall) leave(tell bool) {
 	}
 	callLock.Unlock()
 	if tell {
-		_ = c.a.cli.SendVoiceState(c.guild, "", false, false)
+		c.stateLock.Lock()
+		_ = c.a.cli.SendVoiceState(c.guild, "", false, false, false)
+		c.stateLock.Unlock()
 	}
 	c.cancel()
 	c.mu.Lock()
@@ -1007,16 +1086,22 @@ func (c *voiceCall) leave(tell bool) {
 	if udp != nil {
 		_ = udp.Close()
 	}
-	if c.dave != nil {
-		_ = c.daveNow().Close()
+	if d := c.daveNow(); d != nil {
+		_ = d.Close()
 	}
 	c.rtc.closeAll()
 }
 
 // setMute is `voice_mute`: muted or deafened as Discord's own buttons say it (op 4 again, the same channel).
 func (c *voiceCall) setMute(mute, deaf bool) error {
+	c.stateLock.Lock()
+	defer c.stateLock.Unlock()
+	if c.ended.Load() {
+		return errNoCall
+	}
 	c.mu.Lock()
 	c.mute, c.deaf = mute, deaf
+	video := c.videoOn
 	c.mu.Unlock()
 	if mute || deaf {
 		c.sendLock.Lock()
@@ -1024,7 +1109,7 @@ func (c *voiceCall) setMute(mute, deaf bool) error {
 		c.sendLock.Unlock()
 		c.speakingTimeout()
 	}
-	return c.a.cli.SendVoiceState(c.guild, c.channel, mute, deaf)
+	return c.a.cli.SendVoiceState(c.guild, c.channel, mute, deaf, video)
 }
 
 // --- the ops --------------------------------------------------------------------------------------------------------
@@ -1042,6 +1127,11 @@ func (a *account) voiceOp(r request) (any, error) {
 	case "voice_leave":
 		c.leave(true)
 		return nil, nil
+	case "voice_video":
+		if r.Channel != "" && r.Channel != c.channel {
+			return nil, errNoCall
+		}
+		return nil, c.setVideo(r.Video || r.Screen, r.Screen)
 	case "voice_mute":
 		return nil, c.setMute(r.Mute, r.Deaf)
 	case "voice_offer":

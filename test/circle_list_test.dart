@@ -353,8 +353,8 @@ void main() {
     expect(first.top, greaterThanOrEqualTo(tile.bottom - 1), reason: 'under the space');
     expect(second.top, greaterThanOrEqualTo(first.bottom - 1), reason: 'in the order given, newest first');
     expect(find.text('Which film on Friday?'), findsOneWidget);
-    expect(find.text('4 replies'), findsOneWidget);
-    expect(find.text('1 reply'), findsOneWidget);
+    expect(find.bySemanticsLabel('Which film on Friday?, 4 replies'), findsOneWidget);
+    expect(find.bySemanticsLabel('Snacks list, 1 reply'), findsOneWidget);
     await tester.tap(find.text('Snacks list'));
     await tester.pump();
     expect(pressed?.$1.name, 'General');

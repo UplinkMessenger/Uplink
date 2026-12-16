@@ -54,6 +54,76 @@ void main() {
     return (n, helper);
   }
 
+  for (final (service, chat, team, who) in [(slackService, 'T2-C9', 'T2', 'U4'), (discordService, 'guild:100:300', '100', '42')]) {
+    test('${service.id} fetches missing chat photos once and uses the correct workspace', () async {
+      final helper = FakeHelper()..linked = true;
+      helper.answer = (r) => switch (r['op']) {
+        'workspaces' => [{'id': team, 'name': 'Team', 'me': '9', 'connected': true}],
+        'chats' => [{'id': chat, 'title': 'Ann', 'group': false, 'members': [{'id': who, 'name': 'Ann'}]}],
+        'who' => {'id': r['who'], 'avatar': r['who'] == who ? 'ann.png' : null},
+        _ => null,
+      };
+      final n = AccountHelper(service, link: () async => helper, folder: dir.path);
+      await n.start(AppState());
+      await settle();
+      n.requestChatFace(chat);
+      n.requestFace(who, chat: chat);
+      await settle();
+      expect(n.faceOf(who), 'ann.png');
+      n.requestFace(who, chat: chat);
+      final requests = helper.asked.where((r) => r['op'] == 'who');
+      expect(requests.single['team'], team);
+      expect(requests.single['who'], who);
+      n.requestFace('404', workspace: team);
+      await settle();
+      n.requestFace('404', workspace: team);
+      await settle();
+      expect(requests, hasLength(2), reason: 'missing photos do not trigger a lookup on every build');
+      n.dispose();
+    });
+  }
+
+  test('an unfurl can arrive with a private picture after the original Slack message', () async {
+    final (n, helper) = await started();
+    helper.event({'ev': 'message', 'chat': 'T1-C1', 'id': '101', 'from': 'U4', 'text': 'https://example.org', 'ts': 1});
+    helper.event({
+      'ev': 'cards', 'chat': 'T1-C1', 'target': '101',
+      'cards': [{'title': 'Report', 'source': 'https://example.org'}],
+      'media': [{'pointer': {'file': 'F1', 'team': 'T1', 'kind': 'image'}, 'mime': 'image/*'}],
+    });
+    await settle();
+    final message = n.messagesOf('T1-C1').single;
+    expect(message.shownText, 'https://example.org');
+    expect(message.media.single.kind, 'photo');
+    expect(message.cards.single.title, 'Report');
+    expect(message.edited, isFalse);
+    n.dispose();
+  });
+
+  testWidgets('an embedded picture has a readable fallback and only web links are actionable', (tester) async {
+    final card = InboxCard.of({
+      'source': 'https://example.org/report',
+      'link': 'javascript:alert(1)',
+      'images': [
+        {'url': 'https://files.slack.com/files-pri/T1-F1/photo.jpg', 'alt': 'Quarterly sales'},
+        {'url': 'file:///other'},
+      ],
+      'buttons': [
+        {'url': 'https://example.org', 'text': 'Details'},
+        {'url': 'myapp://action', 'text': 'Bad'},
+      ],
+    });
+    expect(card.link, isNull);
+    expect(card.source, 'https://example.org/report');
+    expect(card.images.single.alt, 'Quarterly sales');
+    expect(card.buttons.single.text, 'Details');
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, Center(child: SizedBox(width: 210, child: InboxCardView(card: card))), AppState());
+    expect(find.text('Quarterly sales'), findsOneWidget);
+    expect(find.text('Details'), findsOneWidget);
+    expect(find.text('Bad'), findsNothing);
+  });
+
   test('Slack is a network of workspaces; the others are not', () {
     expect(slackService.workspaces, isTrue);
     expect(workspacesOf(AccountHelper(slackService, link: () async => null)), isNotNull);
@@ -337,7 +407,7 @@ void main() {
     Inbox.instance = Inbox.of([n]);
     addTearDown(() => Inbox.instance = was);
     expect(inAWorkspace(n.chats.firstWhere((c) => c.id == 'T1-C1')), isTrue);
-    ListPhone(const [])..install();
+    ListPhone(const []).install();
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
     expect(find.text('#general'), findsNothing);

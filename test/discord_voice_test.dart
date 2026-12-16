@@ -2,14 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/discord_voice.dart';
 import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/sms.dart' show Sms, SmsCalls;
+import 'package:ghost_messaging/ui/common.dart' show Avatar, showChoices;
+import 'package:ghost_messaging/ui/screen_share.dart' show discordGoLiveChoice, toggleScreenShare, ScreenChoices;
+import 'package:ghost_messaging/ui/sidebar_voice.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_screen.dart' show WorkspaceScreen;
 import 'package:ghost_messaging/voice/voice.dart';
 
@@ -62,9 +66,10 @@ void main() {
     String? ended;
     route.onEnded = (why) => ended = why;
     route.attach(s);
-    expect(s.videoLocked, isTrue, reason: 'sound alone');
+    expect(s.videoLocked, isTrue, reason: 'waiting for permission');
 
     await s.join();
+    expect(s.videoLocked, isTrue, reason: 'old helper');
     await _until(() => media.log.contains('took answer from discord:11'));
     expect(link.asked.first.$1, 'voice_join');
     expect(link.asked.first.$2, {'team': '100', 'channel': '300'});
@@ -143,6 +148,56 @@ void main() {
     route.detach();
   });
 
+  test('Discord video follows the channel permissions, camera and screen, including a pending stop', () async {
+    final link = _Link();
+    final pending = Completer<void>();
+    link.answer = (op, a) => switch (op) {
+      'voice_join' => {'people': [ann], 'video': true, 'can_video': true},
+      'voice_video' when a['screen'] == true => pending.future,
+      _ => null,
+    };
+    final c = discordCallChannel(guild: '100', channel: '300', name: 'Lounge');
+    final route = DiscordVoiceRoute(link: link, channel: c, guild: '100', channelId: '300', myUserId: '9');
+    final s = VoiceSession(channel: c, route: route, media: _Media(), name: 'Me', directWith: (_) => true);
+    route.attach(s);
+    await s.join();
+    expect(s.videoLocked, isFalse);
+    await _until(() => s.members['discord:11']?.name == 'Ann Lee');
+    link.event({'ev': 'voice_member', 'person': {...ann, 'video': true}});
+    await settle();
+    expect(s.members['discord:11']?.video, isTrue);
+    await s.setVideo(true);
+    await settle();
+    s.setMuted(true);
+    expect(await s.setScreen(true), isTrue);
+    await s.setVideo(false);
+    await s.setScreen(false);
+    final changes = link.asked.where((a) => a.$1 == 'voice_video').map((a) => a.$2);
+    expect(changes, hasLength(2));
+    pending.complete();
+    await settle();
+    expect(changes, [
+      {'channel': '300', 'video': true, 'screen': false},
+      {'channel': '300', 'video': true, 'screen': true},
+      {'channel': '300', 'video': false, 'screen': false},
+    ]);
+    await s.setVideo(true);
+    link.event({'ev': 'voice_video_state', 'channel': '300', 'video': false, 'can_video': false});
+    await settle();
+    expect(s.videoLocked, isTrue);
+    expect(s.video, isFalse);
+    expect(s.joined, isTrue);
+    expect(await s.setScreen(true), isFalse);
+    expect(s.members['discord:11']?.video, isFalse);
+    link.event({'ev': 'voice_video_state', 'channel': '300', 'video': true, 'can_video': true});
+    await settle();
+    expect(s.members['discord:11']?.video, isTrue);
+    expect(s.videoLocked, isFalse);
+    expect(s.video, isFalse, reason: 'capture never resumes automatically');
+    await s.leave();
+    route.detach();
+  });
+
   test('leaving tells the helper; a channel full or closed is said before anything is asked', () async {
     final link = _Link()..answer = (op, a) => op == 'voice_join' ? {'people': const []} : null;
     final c = discordCallChannel(guild: '100', channel: '300', name: 'Lounge');
@@ -195,17 +250,79 @@ void main() {
     expect(n.voiceChannels('100').single.people.map((p) => p.name), ['Ann Lee']);
     final heard = <String>[];
     final sub = n.voiceEvents.listen((e) => heard.add('${e['ev']}'));
-    people = [ann, ben];
+    people = [ann, {...ben, 'avatar': 'benny.png'}];
     helper.event({'ev': 'voice_states', 'team': '100'});
     await settle();
     expect(n.voiceChannels('100').single.people.map((p) => p.name), ['Ann Lee', 'Benny']);
     expect(heard, ['voice_states']);
+    expect(n.faceOf('12'), 'benny.png', reason: 'a voice picture is also available to chat and the call');
     // Asked through the helper as any op is.
     await n.askVoice('voice_leave', const {});
     expect(helper.ops, contains('voice_leave'));
     expect(AccountHelper(slackService, link: () async => null).hasVoiceChannels, isFalse);
     await sub.cancel();
     n.dispose();
+  });
+
+  testWidgets('Go Live opens the voice channel without starting capture or leaving the Uplink call', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    final link = _Link();
+    final c = discordCallChannel(guild: '100', channel: '300', name: 'Lounge');
+    final route = DiscordVoiceRoute(link: link, channel: c, guild: '100', channelId: '300', myUserId: '9');
+    addTearDown(route.close);
+    final media = _Media();
+    final session = VoiceSession(channel: c, route: route, media: media, name: 'Me')
+      ..joined = true
+      ..video = true;
+    final was = Sms.calls;
+    Sms.calls = _Computer();
+    addTearDown(() => Sms.calls = was);
+    final opened = <String>[];
+    await h.shoot(tester, Builder(builder: (context) => Center(child: Column(children: [
+      GestureDetector(onTap: () => toggleScreenShare(context, session), child: const Text('Share')),
+      GestureDetector(onTap: () => showChoices(context, choices: [
+        discordGoLiveChoice(context, route.guild, route.channelId, open: (guild, channel) async {
+          opened.add('$guild/$channel');
+          return false;
+        }),
+      ]), child: const Text('Channel menu')),
+    ]))), 'discord-share-options', dir: '../build/discord-share');
+    Future<void> press(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    await press('Share');
+    expect(find.text('Open Discord for Go Live'), findsOneWidget);
+    expect(find.text('Share as camera in Uplink'), findsOneWidget);
+    expect(media.log, isEmpty);
+    await press('Cancel');
+    await press('Channel menu');
+    await press('Open Discord for Go Live');
+    expect(opened, ['100/300']);
+    expect(find.textContaining('Couldn’t open Discord'), findsOneWidget);
+    expect(media.log, isEmpty);
+    expect(link.asked, isEmpty);
+    expect(session.video, isTrue);
+    expect(session.joined, isTrue);
+    expect(session.screen, isFalse);
+    await tester.pump(const Duration(seconds: 6));
+
+    // The local screen picker is still usable, even via a menu that closes.
+    await press('Share');
+    await press('Share as camera in Uplink');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ScreenChoices), findsOneWidget);
+    expect(find.text('Share sound too'), findsNothing);
+    expect(media.log, contains('screen sources'));
+    await press('Cancel');
+    session.videoLocked = true;
+    await press('Share');
+    expect(find.text('Open Discord for Go Live'), findsOneWidget);
+    expect(find.text('Share as camera in Uplink'), findsNothing);
+    await press('Cancel');
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('a server\'s voice channels under their categories with who is in each; a full one says so', (tester) async {
@@ -258,18 +375,34 @@ void main() {
       );
       await tester.runAsync(settle);
       await h.again(tester, 'discord-voice-channels', dark: dark);
-      expect(find.text('VOICE CHANNELS'), findsOneWidget);
+      expect(find.text('VOICE CHANNELS'), findsNothing);
       expect(find.text('GAMES'), findsOneWidget);
       for (final name in ['Lounge', 'Duo', 'Town hall']) {
         expect(find.text(name), findsOneWidget, reason: name);
       }
       expect(find.text('Ann Lee'), findsNWidgets(2));
+      expect(find.byType(SidebarVoicePeople), findsNWidgets(2));
+      helper.event({'ev': 'voice_avatar', 'id': '11', 'avatar': '/tmp/ann.png'});
+      await tester.pump();
+      await tester.pump();
+      final avatar = find.descendant(of: find.byKey(const ValueKey('workspace-voice-300-11')), matching: find.byType(Avatar));
+      expect(tester.widget<Avatar>(avatar).people.single.photo, '/tmp/ann.png');
       expect(find.text('2/2'), findsOneWidget, reason: 'how full a channel with a limit is');
       expect(find.byKey(const ValueKey('workspace-voice-300-12-deaf')), findsOneWidget);
       expect(find.byKey(const ValueKey('workspace-voice-300-11-muted')), findsOneWidget);
       // Below the text channels, and the people under their channel.
       expect(tester.getTopLeft(find.text('general')).dy, lessThan(tester.getTopLeft(find.text('Lounge')).dy));
       expect(tester.getTopLeft(find.text('Benny').first).dx, greaterThan(tester.getTopLeft(find.text('Lounge')).dx));
+      await tester.longPress(find.text('Lounge'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open Discord for Go Live'), findsOneWidget);
+      await tester.tapAt(const Offset(4, 6));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Town hall'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open Discord for Go Live'), findsNothing, reason: 'a stage has its own controls');
+      await tester.tapAt(const Offset(4, 6));
+      await tester.pumpAndSettle();
       // A full one is not joined: said so, nothing asked of Discord.
       await tester.tap(find.text('Duo'));
       await tester.pump();
@@ -299,8 +432,24 @@ class _Link implements DiscordVoiceLink {
   Stream<Map<String, Object?>> get voiceEvents => _out.stream;
 }
 
+class _Computer implements SmsCalls {
+  @override
+  Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async => null;
+}
+
 /// WebRTC stood in for: each connection says what it was asked to make and take.
-class _Media implements VoiceMedia {
+class _Media implements VoiceMedia, ScreenMedia {
+  @override
+  bool get screenSupported => true;
+  @override
+  Future<List<ScreenSource>> screenSources() async {
+    log.add('screen sources');
+    return const [ScreenSource(id: 'screen:0', name: 'Screen', window: false)];
+  }
+  @override
+  Future<bool> setScreen(bool on, {String? source, void Function()? onEnded}) async => true;
+  @override
+  final localScreen = ValueNotifier<MediaStream?>(null);
   @override
   final ValueNotifier<Map<String, double>> levels = ValueNotifier(const {});
   final log = <String>[];
