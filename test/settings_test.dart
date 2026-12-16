@@ -94,11 +94,14 @@ void main() {
       expect(find('text size'), contains('Appearance › Text size'));
       expect(find('confetti'), contains('Effects › Confetti'));
       expect(find('background').first, 'Chat background');
+      expect(find('background').where((label) => label.endsWith('Chat background')), hasLength(1));
+      expect(find('appearance').where((label) => label == 'Appearance'), hasLength(1));
+      expect(find('voice and video'), contains('Voice & video'));
       expect(find('keyboard codes'), contains('Ghost Keyboard › Offer sign-in codes to Ghost Keyboard'));
       // Matt, 2026-11-25: "if I search css or styles i don't see anything in settings" (GMFB-41).
-      expect(find('css'), contains('Appearance › Custom CSS'));
-      expect(find('styles'), contains('Appearance › Custom CSS'));
-      expect(find('theme'), contains('Appearance › Custom CSS'));
+      expect(find('css'), contains('Manage looks › Custom CSS'));
+      expect(find('styles'), contains('Manage looks › Custom CSS'));
+      expect(find('theme'), contains('Manage looks › Custom CSS'));
       expect(find('zzzz'), isEmpty);
       // Found once, as the part's, not again as the page it is drawn on (GMFB-112).
       expect(find('new key').where((h) => h.startsWith('Privacy ›') || h.startsWith('Security ›')), isEmpty);
@@ -110,7 +113,7 @@ void main() {
       final model = SettingsModel(AppState());
       addTearDown(model.dispose);
       final listed = [for (final s in settingsSections) if (s.listed && settingsHere(s, model) && s.group != 'plugins' && s.group != pluginPagesGroup) s.label];
-      expect(listed, ['Me', 'Appearance', 'Keyboard shortcuts', 'Messages', 'Voice and video', 'Security', 'VPN', 'Wallet', 'Privacy', 'This phone', 'Routes', 'About']);
+      expect(listed, ['Profile & account', 'Messages', 'Notifications & sounds', 'Voice & video', 'Appearance', 'Privacy & security', 'Devices & chat apps', 'Routes & VPN', 'General']);
       SettingsSection byId(String id) => settingsSections.firstWhere((s) => s.id == id);
       (String, String?) opened(String id, [String? seek]) {
         final (s, at) = settingsOpenedAt(byId(id), model, seek);
@@ -131,8 +134,14 @@ void main() {
         expect(opened(id), (id, null), reason: id);
         expect(byId(id).inside, 'network', reason: id);
       }
-      expect(opened('usage'), ('privacy', 'Share usage'));
-      expect(opened('computers'), ('phone', 'Computers'));
+      if (settingsSections.any((s) => s.id == 'usage')) expect(opened('usage'), ('security', 'Share usage'));
+      expect(opened('privacy').$1, 'security');
+      expect(opened('notifications'), ('alerts', null));
+      expect(opened('sounds'), ('alerts', 'Sounds'));
+      for (final (id, owner) in [('android', 'devices'), ('archived', 'conversations'), ('ip-mask', 'security'), ('wallet', 'you'), ('language', 'about-app'), ('manage-looks','look'), ('vpn','network'), ('developer','about-app')]) {
+        expect(settingsOwner(settingsSections, id), owner, reason: id);
+      }
+      expect(opened('computers'), ('computers', null));
       // Called what its page is: the page's top, with no heading of its own.
       expect(opened('me'), ('you', null));
       expect(opened('appearance'), ('look', null));
@@ -151,18 +160,25 @@ void main() {
         expect(find.byKey(ValueKey(key)), findsOneWidget, reason: '$key is on Security\'s page');
       }
       expect(find.byType(GlacierSwitch), findsNWidgets(5), reason: 'one switch for each protection');
-      expect(find.text('Security'), findsWidgets, reason: 'the page is Security\'s');
+      expect(find.text('Privacy & security'), findsWidgets, reason: 'the page is Security\'s');
       for (final id in ['encryption-method', 'ip-mask', 'app-lock']) {
         expect(find.byKey(ValueKey('settings-part-$id')), findsNothing, reason: '$id is opened by its switch\'s row, not a row of its own');
       }
       // Share usage only where the app reports usage at all (a build with a PostHog key).
       await h.shoot(tester, const SettingsSectionScreen('privacy'), 'settings-privacy', dir: '../build/settings');
-      for (final id in ['blocked', 'reports', 'archived']) {
+      for (final id in ['blocked', 'reports']) {
         expect(find.byKey(ValueKey('settings-part-$id')), findsOneWidget, reason: '$id is a row on Privacy\'s page');
       }
-      expect(find.text('Privacy'), findsWidgets, reason: 'the page is Privacy\'s');
+      expect(find.text('Privacy & security'), findsWidgets);
+      expect(find.byKey(const ValueKey('settings-part-archived')), findsNothing);
       await h.shoot(tester, const SettingsSectionScreen('look'), 'settings-look', dir: '../build/settings');
-      expect(find.byType(SettingsPartHeading), findsWidgets, reason: 'Appearance draws its parts under their headings');
+      expect(find.byKey(const ValueKey('settings-part-manage-looks')), findsOneWidget);
+      expect(find.byKey(const ValueKey('make-own-look')), findsNothing);
+      expect(find.byKey(const ValueKey('interface-motion')), findsOneWidget);
+      await h.shoot(tester, const SettingsSectionScreen('alerts'), 'settings-alerts', dir: '../build/settings');
+      expect(find.byKey(const ValueKey('settings-notification-preview')), findsOneWidget);
+      await h.shoot(tester, const SettingsSectionScreen('conversations'), 'settings-messages', dir: '../build/settings');
+      expect(find.byKey(const ValueKey('settings-part-archived')), findsOneWidget);
       await h.shoot(tester, const SettingsSectionScreen('phone'), 'settings-phone', dir: '../build/settings');
       await tester.pump(const Duration(seconds: 1));
     });
@@ -233,7 +249,9 @@ void main() {
       // doesn't show up on desktop"): listed on both, and shown where Sms.ownNetwork says so.
       expect(ids, contains('network'));
       final routes = settingsSectionsOn(SettingsWhere.computer).firstWhere((s) => s.id == 'network');
-      expect(routes.when!(SettingsModel(AppState())), Sms.ownNetwork && !Sms.browser);
+      final model = SettingsModel(AppState());
+      addTearDown(model.dispose);
+      expect(routes.when!(model), isTrue, reason: 'VPN remains accessible when message routes are unsupported');
     });
 
     test('Settings is drawn again when what a source is read from changes', () {

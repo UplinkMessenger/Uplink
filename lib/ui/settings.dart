@@ -1,8 +1,4 @@
-/// Uplink's Settings, in Ghost Keyboard's shape (its lib/settings/settings_screen.dart; Matt, 2026-11-13:
-/// "make the settings page more like ghost kbd where it's nested sections and expand on the settings available"):
-/// a search field over a list of sections in groups, each a row with its icon on a chip in the section's colour, its
-/// name and a line of its state, opening the section's page; a page is the kit's cards (kit/settings_kit.dart) under
-/// the bar with the way back. The sections themselves are settings_panes.dart.
+/// Shared settings navigation, page presentation and search.
 library;
 
 import 'dart:async';
@@ -12,6 +8,10 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
+import 'profile_card.dart' show ProfileFace;
+import 'settings_hover.dart';
+import '../art/app_icon.dart';
+import '../art/lucide.g.dart';
 import '../dev/test_status.dart' show TestStatusStore;
 import '../wallet/wallet.dart' show Wallet;
 import '../analytics/analytics.dart';
@@ -328,11 +328,7 @@ class SettingsSection {
   final Widget Function(BuildContext context, SettingsModel model, VoidCallback open, bool selected)? entry;
 }
 
-/// The section opened beside Settings' list where none is named, of [sections] (those listed and there): the first,
-/// but not Plugins (lib/plugins/settings.dart). It heads the list (Matt, 2026-11-17: "move plugins to the very top of
-/// settings list"), and has since it came back from the Marketplace's ring (Matt, 2026-12-04: "remove shop and rename
-/// it to plugins and place it under settings"); but what Settings is opened for is your own, so Me opens, as it has
-/// since 2026-11-20, and a computer's own sections where it has them (Your phone).
+/// Open the first core destination, even when the plugin catalog comes first.
 SettingsSection? settingsFirst(Iterable<SettingsSection> sections) => sections.where((s) => s.listed && s.group != 'plugins' && s.group != pluginPagesGroup).firstOrNull ?? sections.where((s) => s.listed).firstOrNull;
 
 /// Whether [s] is in Settings on this device as [model] stands: for its kind of device, in this build, and its [when].
@@ -341,12 +337,11 @@ bool settingsHere(SettingsSection s, SettingsModel model) {
   return (s.where == SettingsWhere.everywhere || s.where == here) && !StoreBuild.leavesOutSection(s.id) && (s.when?.call(model) ?? true);
 }
 
-/// A section whose page is its [parts]' (GMFB-112): each part under its own heading, a part [SettingsSection.apart] a
-/// row leading to its page, and a part alone on this device as its own page with no heading. There where any part is;
-/// its line is its first part's.
+/// Group visible parts into one destination. A part with [SettingsSection.apart]
+/// keeps its own page and is reached through a row in the group.
 SettingsSection settingsFolded({required String id, required String label, required Widget icon, required String hue, required String group, required List<SettingsSection> parts}) {
   List<SettingsSection> present(SettingsModel m) => [for (final p in parts) if (settingsHere(p, m)) p];
-  final always = parts.every((p) => p.where == SettingsWhere.everywhere && p.when == null && !StoreBuild.leavesOutSection(p.id));
+  final always = parts.isNotEmpty && parts.every((p) => p.where == SettingsWhere.everywhere && p.when == null && !StoreBuild.leavesOutSection(p.id));
   return SettingsSection(
     id: id,
     label: label,
@@ -354,13 +349,34 @@ SettingsSection settingsFolded({required String id, required String label, requi
     hue: hue,
     group: group,
     when: always ? null : (m) => present(m).isNotEmpty,
-    summary: (m) => present(m).firstOrNull?.summary?.call(m) ?? '',
+    summary: (m) => switch (id) {
+      'you' => _profileName(),
+      'alerts' when m.status?.notifications == false => 'Off in Android',
+      _ => '',
+    },
     page: (context, m) => settingsPartsPage(context, m, present(m), title: label),
   );
 }
 
-/// The page of a section folded from [parts] (all here): see [settingsFolded]. A part called what the page is
-/// ([title], as written: Appearance's own cards on Appearance's page) leads it with no heading of its own.
+String _profileName() {
+  final me = Me.instance;
+  if (me.displayName.trim().isNotEmpty) return me.displayName;
+  return me.username == null ? 'Set up your profile'.t : '@${me.username}';
+}
+
+/// Follow nested destinations such as Devices > This phone > Android.
+String? settingsOwner(List<SettingsSection> sections, String? id) {
+  final seen = <String>{};
+  while (id != null && seen.add(id)) {
+    final parent = sections.where((s) => s.id == id).firstOrNull?.inside;
+    if (parent == null) break;
+    id = parent;
+  }
+  return id;
+}
+
+bool _graphite(Tokens t) => t.isDark && !t.attrs.containsKey('theme-preset');
+
 List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<SettingsSection> parts, {String? title}) {
   if (parts.length == 1 && !parts.single.apart && parts.single.screen == null) return parts.single.page(context, model);
   final out = <Widget>[];
@@ -378,15 +394,23 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
         key: ValueKey('settings-part-${p.id}'),
         icon: p.icon,
         label: p.english,
-        hint: summary.isEmpty ? null : summary == settingsWaiting ? BonedText(boneWords(18), label: null) : Text(translatedParts(summary)),
+        value: summary.isEmpty ? null : summary == settingsWaiting ? BonedText(boneWords(12), label: null) : Text(translatedParts(summary), maxLines: 2, overflow: TextOverflow.ellipsis),
         onPress: () => push<void>(context, (context) => p.screen != null ? SettingsSeek(seek: null, child: Builder(builder: (context) => p.screen!(context, model))) : SectionPage(section: p, model: model)),
       ));
       continue;
     }
     rowsDone();
-    out
-      ..add(p.english == title ? SizedBox.shrink(key: ValueKey('settings-part-${p.id}')) : SettingsPartHeading(p.label, key: ValueKey('settings-part-${p.id}')))
-      ..addAll(p.page(context, model));
+    final widgets = p.page(context, model);
+    if (widgets.isEmpty) continue;
+    // The first part already has the page header. Keep a search anchor
+    // without inserting a second header or an empty gap before the preview.
+    if (out.isEmpty || p.english == title) {
+      out.add(SettingsFindableMark(key: ValueKey('settings-part-${p.id}'), name: p.label, child: widgets.first));
+      out.addAll(widgets.skip(1));
+    } else {
+      out.add(SettingsPartHeading(p.label, key: ValueKey('settings-part-${p.id}')));
+      out.addAll(widgets);
+    }
   }
   rowsDone();
   return out;
@@ -400,9 +424,9 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
   final parent = settingsSections.where((p) => p.id == inside && settingsHere(p, model)).firstOrNull;
   if (parent == null) return (s, seek);
   // Alone on its page there is no heading: the page itself is the part.
-  final alone = settingsSections.where((p) => p.inside == inside && settingsHere(p, model)).length == 1;
-  // Called what its page is, it is the page's top.
-  return (parent, seek ?? (alone || s.english == parent.english ? null : s.label));
+  final first = s.id == 'me' || s.id == 'appearance' || s.id == 'messages' || s.id == 'notifications' ||
+      s.id == 'security-switches' || s.id == 'routes-switches' || s.english == parent.english;
+  return (parent, seek ?? (first ? null : s.id == 'privacy' ? 'Blocked'.t : s.label));
 }
 
 /// A part's name over its cards on a page folded from several (GMFB-112), found by a search or a link to the part.
@@ -523,7 +547,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         final hits = query.isEmpty ? const <SettingsHit>[] : searchSettings(context, model, all, query);
         // A part open beside the list marks the section whose page it is on.
         final open = beside ? shell.settingsSection.value : null;
-        final chosen = all.where((s) => s.id == open).firstOrNull?.inside ?? open;
+        final chosen = settingsOwner(all, open);
+        final catalog = sections.where((s) => s.id == 'plugins').firstOrNull;
         // Beside the pane there is always a section in it: the first (settingsFirst), until another is pressed.
         final first = settingsFirst(sections);
         if (beside && chosen == null && first != null) {
@@ -531,58 +556,95 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             if (mounted && shell.settingsOpen && shell.wide && shell.settingsSection.value == null) shell.settings(first.id);
           });
         }
-        // Beside the page under Uplink's own look the rows are ruled (`--app-rows: rule`, ink.css) and run the side's
-        // whole width, as the conversations do (Matt, 2026-12-03: "the cards don't line up with the edges there is
-        // too much padding"): the list has no side padding of its own, and each row starts its chip under the
-        // search field's edge.
-        final flat = beside && t.raw('app-rows')?.trim() == 'rule';
-        return GhostPage(
-          title: 'Settings',
-          // A back arrow always (Matt, 2026-11-18: "add a back arrow to the settings page"): on a phone it is the page's
-          // own, beside its page it takes Settings away, back to the conversations or the circle it was opened from.
-          onBack: beside ? shell.closeSettings : null,
-          bigTitle: beside ? true : null,
-          body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(3)),
-              child: GlacierSearchField(placeholder: 'Search settings'.t, size: GlacierFieldSize.md, onValueChange: (v) => setState(() => _query = v)),
-            ),
-            // The header ends under the search field, as the conversations' does: what hangs under a header (the
-            // update banner) hangs under this one, in this column.
-            const HeaderEnd(),
-            Expanded(
-              child: ListView(
-                padding: EdgeInsetsDirectional.fromSTEB(flat ? 0 : t.space(4), t.space(2), flat ? 0 : t.space(4), MediaQuery.paddingOf(context).bottom + (beside && !AppShell.railOf(context) ? NavPill.clearance(t) : (AppShell.maybeOf(context) != null && NavStyle.of(AppState.of(context)).unified ? AppShell.pillRoom(context) + t.space(4) : t.space(8)))),
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                children: [
-                  if (query.isEmpty)
-                    SettingsList(model: model, sections: sections, chosen: chosen, beside: beside, onOpen: _open)
-                  else if (hits.isEmpty)
-                    Padding(
-                      padding: EdgeInsets.all(t.space(4)),
-                      child: Text('Nothing called “$query”.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
-                    )
-                  else
-                    SettingsGroup(flat: flat, rows: [
-                      for (var i = 0; i < hits.length; i++)
-                        SettingsSectionRow(
-                          label: hits[i].setting ?? hits[i].section.label,
-                          icon: hits[i].section.icon,
-                          hue: hits[i].section.hue,
-                          // A setting says where it is; a section, what it is set to.
-                          summary: hits[i].setting != null ? hits[i].section.label : hits[i].section.summary?.call(model),
-                          index: i,
-                          chevron: !beside,
-                          flat: flat,
-                          onPress: () => _open(hits[i].section, seek: hits[i].setting),
-                        ),
-                    ]),
-                ],
+        final actions = catalog == null ? const <Widget>[] : [
+          SettingsCatalogAction(selected: chosen == catalog.id, onOpen: () => _open(catalog)),
+        ];
+        return GlacierScope(
+          classes: _graphite(t) ? const {'settingsGraphiteList'} : const {},
+          child: GhostPage(
+            title: 'Settings',
+            titleWidget: Text('Settings'.t, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: pageText(t, t.lenOf('1.3125rem'), weight: 'semibold', tracking: -.6)),
+            onBack: beside ? shell.closeSettings : null,
+            bigTitle: beside ? true : null,
+            actions: actions,
+            body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: GlacierSearchField(placeholder: 'Search settings'.t, size: beside ? GlacierFieldSize.sm : GlacierFieldSize.md, onValueChange: (v) => setState(() => _query = v)),
               ),
-            ),
-          ]),
+              Expanded(
+                child: ListView(
+                  padding: EdgeInsetsDirectional.fromSTEB(9, 0, 9, MediaQuery.paddingOf(context).bottom + (beside && !AppShell.railOf(context) ? NavPill.clearance(t) : (AppShell.maybeOf(context) != null && NavStyle.of(AppState.of(context)).unified ? AppShell.pillRoom(context) + t.space(4) : t.space(8)))),
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  children: [
+                    if (query.isEmpty)
+                      SettingsList(model: model, sections: sections.where((s) => s.id != 'plugins').toList(), chosen: chosen, beside: beside, onOpen: _open)
+                    else if (hits.isEmpty)
+                      Padding(
+                        padding: EdgeInsets.all(t.space(4)),
+                        child: Text('Nothing called “$query”.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
+                      )
+                    else
+                      SettingsGroup(flat: true, rows: [
+                        for (var i = 0; i < hits.length; i++)
+                          SettingsSectionRow(
+                            label: hits[i].setting ?? hits[i].section.label,
+                            icon: hits[i].section.icon,
+                            hue: hits[i].section.hue,
+                            // Show the route back to the main list.
+                            summary: <String>{
+                              if (hits[i].section.inside != null) all.firstWhere((s) => s.id == settingsOwner(all, hits[i].section.id), orElse: () => hits[i].section).label,
+                              if (hits[i].setting != null) hits[i].section.label,
+                            }.join(' › '),
+                            index: i,
+                            chevron: !beside,
+                            flat: true,
+                            onPress: () => _open(hits[i].section, seek: hits[i].setting),
+                          ),
+                      ]),
+                  ],
+                ),
+              ),
+            ]),
+          ),
         );
       },
+    );
+  }
+}
+
+class SettingsCatalogAction extends StatelessWidget {
+  const SettingsCatalogAction({super.key, required this.selected, required this.onOpen});
+  final bool selected;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final updates = MarketState.instance.updates.length;
+    final status = updates == 1 ? '1 update waiting'.t : '{n} updates waiting'.tf({'n': updates});
+    return GlacierPressable(
+      key: const ValueKey('settings-plugins'),
+      onPressed: onOpen,
+      semanticLabel: updates == 0 ? 'Plugins'.t : ['Plugins'.t, status].join(', '),
+      builder: (_, state) => GlacierFocusRing(
+        visible: state.focused, radius: 7, offset: -1,
+        child: Container(
+          constraints: BoxConstraints(minHeight: AppShell.wideOf(context) ? 34 : 44),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            color: selected || state.pressed ? t.color('app-paper-3') : state.hovered ? t.color('app-paper-2') : null,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            AppIcon(Lucide.puzzle, size: 16, color: t.color('app-ink-2'), wash: false),
+            const SizedBox(width: 6),
+            Flexible(child: Text('Plugins'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('.8125rem'), weight: 'medium'))),
+            if (updates > 0) Text(' $updates', semanticsLabel: status, style: pageText(t, 12, weight: 'semibold')),
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -624,6 +686,7 @@ class _SectionPageState extends State<SectionPage> {
     final model = widget.model;
     return GlacierScope(
       attrs: {'hue': section.hue},
+      classes: _graphite(context.tokens) ? const {'settingsGraphiteDetail'} : const {},
       child: ListenableBuilder(
         listenable: model,
         builder: (context, _) {
@@ -636,12 +699,21 @@ class _SectionPageState extends State<SectionPage> {
               play: (effect) => _effects.currentState?.play(effect, text: effectLabel(effect)),
               child: GhostPage(
                 title: section.label,
+                rule: true,
+                titleWidget: Row(children: [
+                  if (PaneRoot.beside(context) && AppShell.maybeOf(context) != null)
+                    IconTap(icon: Lucide.panelLeft, size: 18, label: 'Toggle sidebar', onPressed: () => AppShell.maybeOf(context)?.toggleSide()),
+                  Expanded(child: Text(section.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('1rem'), weight: 'semibold'))),
+                ]),
                 body: Stack(children: [
                   Positioned.fill(
                     child: ListView(
                       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                      children: [Builder(builder: (context) => PaneBody(children: section.page(context, model)))],
+                      children: [Center(child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 720),
+                        child: Builder(builder: (context) => PaneBody(children: section.page(context, model))),
+                      ))],
                     ),
                   ),
                   Positioned.fill(child: EffectLayer(key: _effects, style: pageText(t, 26, color: t.color('app-ink')))),
@@ -735,58 +807,56 @@ class SettingsList extends StatelessWidget {
       groups.putIfAbsent(section.group, () => []).add(section);
     }
     var index = 0;
-    // Ruled beside the page (SettingsScreen): the groups flat on the side, a band of its own (the Plugins page's)
-    // kept in from the edges.
-    final flat = beside && t.raw('app-rows')?.trim() == 'rule';
-    void open(SettingsSection section) => onOpen != null ? onOpen!(section) : push<void>(context, (context) => section.screen != null ? section.screen!(context, model) : SectionPage(section: section, model: model));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final MapEntry(key: name, value: group) in groups.entries) ...[
-          // The plugins' pages are under their heading, as a page's cards are under theirs (GMFB-174); the app's own
-          // groups need none.
-          if (name == pluginPagesGroup)
-            Padding(
-              padding: EdgeInsetsDirectional.only(start: t.space(flat ? 4 : 2), end: t.space(flat ? 4 : 2), bottom: t.space(2)),
-              child: PaneCaps(settingsGroupLabel(name), key: const ValueKey('settings-plugins-heading')),
-            ),
-          // A section with an entry of its own (the Plugins page's band) stands on its own above its group's card.
-          for (final section in group)
-            if (section.entry != null) ...[
-              SettingsReveal(
-                shown: beside && section.id == chosen,
-                foot: beside && !AppShell.railOf(context) ? NavPill.clearance(t) : 0,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: flat ? t.space(4) : 0),
-                  child: section.entry!(context, model, () => open(section), beside && section.id == chosen),
-                ),
-              ),
-              if (group.any((s) => s.entry == null)) SizedBox(height: t.space(3)),
-            ],
-          if (group.any((s) => s.entry == null)) SettingsGroup(flat: flat, rows: [
-            for (final section in group.where((s) => s.entry == null))
-              SettingsReveal(
-                // The row of the section open beside the list is brought into view when it was not: a section
-                // jumped to from somewhere else (a search, the Settings ring's menu) is marked where it can be seen.
-                shown: beside && section.id == chosen,
-                foot: beside && !AppShell.railOf(context) ? NavPill.clearance(t) : 0,
-                child: SettingsSectionRow(
-                  label: section.label,
-                  icon: section.icon,
-                  hue: section.hue,
-                  summary: section.summary?.call(model),
-                  index: index++,
-                  selected: beside && section.id == chosen,
-                  chevron: !beside,
-                  flat: flat,
-                  onPress: () => open(section),
-                ),
-              ),
-          ]),
-          SizedBox(height: flat ? t.space(4) : t.space(5)),
-        ],
+    final expanded = model.app.flag('settings_all_plugins', fallback: false);
+    void open(SettingsSection s) => onOpen != null ? onOpen!(s) : push<void>(context, (context) =>
+        s.screen != null ? s.screen!(context, model) : SectionPage(section: s, model: model));
+    Widget entry(SettingsSection section) {
+      final selected = beside && section.id == chosen;
+      final profile = section.id == 'you';
+      return SettingsReveal(
+        key: ValueKey('settings-nav-${section.id}'),
+        shown: selected,
+        foot: beside && !AppShell.railOf(context) ? NavPill.clearance(t) : 0,
+        child: section.entry?.call(context, model, () => open(section), selected) ??
+          SettingsSectionRow(
+            label: section.label,
+            icon: profile ? ProfileFace(name: Me.instance.displayName.isEmpty ? Me.instance.username ?? 'You'.t : Me.instance.displayName, picture: Me.instance.pictureSharp, size: 34) : section.icon,
+            hue: section.hue,
+            summary: profile || section.id == 'alerts' ? section.summary?.call(model) : null,
+            count: profile ? Me.instance.unseen : 0,
+            index: index++,
+            selected: selected,
+            chevron: !beside,
+            flat: true,
+            onPress: () => open(section),
+          ),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final MapEntry(key: name, value: group) in groups.entries) ...[
+        if (name == pluginPagesGroup || name == 'preferences' || name == 'system')
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(9, 12, 9, 4),
+            child: Row(children: [
+              Expanded(child: name == pluginPagesGroup
+                  ? const PaneCaps('Plugin settings', key: ValueKey('settings-plugins-heading'))
+                  : PaneCaps(settingsGroupLabel(name))),
+              if (name == pluginPagesGroup) Text('${group.length}', style: pageText(t, 11, color: t.color('app-ink-3'))),
+            ]),
+          ),
+        for (final (i, s) in group.indexed)
+          if (name != pluginPagesGroup || expanded || i < 3 || s.id == chosen) entry(s),
+        if (name == pluginPagesGroup && group.length > 3)
+          SettingsSectionRow(
+            key: const ValueKey('settings-plugins-expand'), flat: true, chevron: false,
+            label: expanded ? 'Show less'.t : 'Show all'.t,
+            icon: RotatedBox(quarterTurns: expanded ? 3 : 1, child: const SettingsIcon(SettingsGlyph.chevronRight, size: 16)),
+            index: index++, summary: null, hue: 'graphite',
+            onPress: () => model.app.setFlag('settings_all_plugins', !expanded),
+          ),
       ],
-    );
+    ]);
   }
 }
 
@@ -882,12 +952,9 @@ class SettingsGroup extends StatelessWidget {
 /// `.settingsScreen__row`: the section's chip in its colour, its name and a line under it, and a chevron. Plugins'
 /// page draws its sections with it (lib/ui/market/marketplace_screen.dart).
 class SettingsSectionRow extends StatelessWidget {
-  const SettingsSectionRow({super.key, required this.label, required this.icon, required this.hue, required this.summary, required this.index, required this.onPress, this.selected = false, this.chevron = true, this.summaryDanger = false, this.flat = false});
+  const SettingsSectionRow({super.key, required this.label, required this.icon, required this.hue, required this.summary, required this.index, required this.onPress, this.selected = false, this.chevron = true, this.summaryDanger = false, this.flat = false, this.count = 0});
 
-  /// A row of a [SettingsGroup.flat]: as a conversation's row is under Uplink's own look, flat on the side's tone,
-  /// filled under the pointer and the one chosen filled with a bar of the ink at its start, that fill a card with soft
-  /// corners a hair in from the side's edges (Matt, 2026-12-10: "The settings page selections should render in a card
-  /// like the sidebar chats do isntead of being full width"); its chip and words where they were.
+  /// Sidebar and search rows use the clipped hover fill and keep selection solid.
   final bool flat;
 
   final String label;
@@ -899,6 +966,7 @@ class SettingsSectionRow extends StatelessWidget {
 
   /// Its line is something to act on, in the danger tone: My submissions' "1 needs changes".
   final bool summaryDanger;
+  final int count;
 
   /// Its page is the one shown beside the list.
   final bool selected;
@@ -910,6 +978,7 @@ class SettingsSectionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final gap = t.space(3);
+    if (flat) return _navigation(context, t);
     final chip = t.lenOf('1.85rem');
     final hasSummary = summary != null && summary!.isNotEmpty;
     return SettingsRise(
@@ -917,18 +986,12 @@ class SettingsSectionRow extends StatelessWidget {
       child: GlacierPressable(
         onPressed: onPress,
         semanticLabel: label,
-        builder: (context, state) => _card(t, flat, DecoratedBox(
-          decoration: flat
-              ? BoxDecoration(
-                  color: selected || state.pressed ? t.color('app-paper-2') : (state.hovered ? t.color('glacier-hover') : null),
-                  border: BorderDirectional(start: BorderSide(color: selected ? t.color('app-ink') : const Color(0x00000000), width: 3)),
-                )
-              : BoxDecoration(color: selected || state.pressed ? t.color('app-paper-3') : null),
+        builder: (context, state) => DecoratedBox(
+          decoration: BoxDecoration(color: selected || state.pressed ? t.color('app-paper-3') : null),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: t.lenOf('3.5rem')),
             child: Padding(
-              // Ruled, the chip starts under the search field's edge, past the chosen row's bar and the card's inset.
-              padding: flat ? EdgeInsetsDirectional.fromSTEB(t.space(4) - 3 - _inset(t), gap - 1, t.space(4) - _inset(t), gap - 1) : EdgeInsets.all(gap),
+              padding: EdgeInsets.all(gap),
               child: Row(
                 children: [
                   GlacierScope(
@@ -958,7 +1021,7 @@ class SettingsSectionRow extends StatelessWidget {
                           if (summary == settingsWaiting)
                             BonedText(boneWords(18, label.length), label: null, style: pageText(t, t.fontSize('sm')))
                           else
-                          Text(translatedParts(summary!), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color(summaryDanger ? 'app-danger' : 'app-ink-3'))),
+                            Text(translatedParts(summary!), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color(summaryDanger ? 'app-danger' : 'app-ink-3'))),
                         ],
                       ],
                     ),
@@ -968,22 +1031,64 @@ class SettingsSectionRow extends StatelessWidget {
               ),
             ),
           ),
-        )),
+        ),
       ),
     );
   }
 
-  /// How far a ruled row's card stands in from the side's edges: the conversations' inset.
-  static double _inset(Tokens t) => t.lenOf('0.375rem');
-
-  /// A ruled row as a card a hair in from the side's edges and a pixel off its neighbours, its corners the
-  /// conversations' (lib/ui/conversations.dart); any other row as it is.
-  static Widget _card(Tokens t, bool flat, Widget row) => !flat
-      ? row
-      : Padding(
-          padding: EdgeInsets.symmetric(horizontal: _inset(t), vertical: 1),
-          child: ClipRRect(borderRadius: BorderRadius.circular(lookCorner(t, '0.75rem')), child: row),
-        );
+  Widget _navigation(BuildContext context, Tokens t) {
+    final item = icon;
+    final avatar = item is ProfileFace;
+    final ink = t.color('app-ink');
+    final secondary = t.color('app-ink-3');
+    final motion = t.reducedMotion || MediaQuery.maybeDisableAnimationsOf(context) == true
+        ? 'off' : AppState.maybeOf(context)?.choice('interface_motion', 'subtle') ?? 'subtle';
+    final radius = lookCorner(t, '0.4375rem');
+    final desktop = t.attrs['platform'] == 'desktop';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Semantics(
+        selected: selected,
+        child: GlacierPressable(
+          onPressed: onPress,
+          builder: (context, state) {
+            final active = selected || state.pressed;
+            final highlighted = active || state.hovered;
+            return GlacierFocusRing(
+              visible: state.focused, radius: radius, offset: -1,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(radius),
+                child: SettingsHover(
+                  motion: motion, active: active,
+                  color: _graphite(t) ? const Color(0xff212123) : t.color('app-paper-2'),
+                  child: Container(
+                    color: active ? t.color('app-paper-3') : null,
+                    constraints: BoxConstraints(minHeight: avatar ? 53 : desktop ? 37 : 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    child: Row(children: [
+                      ExcludeSemantics(child: IconTheme.merge(
+                        data: IconThemeData(color: highlighted ? ink : secondary),
+                        child: item is AppIcon ? AppIcon(item.icon, size: 17, wash: false, strokeWidth: 1.8) : item,
+                      )),
+                      const SizedBox(width: 11),
+                      Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(label, style: pageText(t, t.lenOf(desktop ? '0.875rem' : '0.9375rem'),
+                          color: highlighted || avatar ? ink : t.color('app-ink-2'), weight: selected || avatar ? 'semibold' : 'medium')),
+                        if (summary?.isNotEmpty == true)
+                          Text(summary!, style: pageText(t, t.lenOf('0.75rem'), color: secondary), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      ])),
+                      if (count > 0) Text('$count', style: pageText(t, 12, weight: 'semibold', color: ink)),
+                      if (chevron) ExcludeSemantics(child: SettingsIcon(SettingsGlyph.chevronRight, size: 15, color: secondary)),
+                    ]),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
 
 // --- the search -------------------------------------------------------------------------------------------------------
@@ -1042,8 +1147,8 @@ List<(String, String)> pageEntries(List<Widget> widgets) {
   return out;
 }
 
-/// What [query] finds: sections by their names and state lines first, then settings on their pages by their names
-/// and hints (with their section's name counting too, so "notifications preview" finds the switch).
+/// Rank exact names and prefixes above matches in hints and state lines.
+/// Include the page name so "notifications preview" finds the switch.
 List<SettingsHit> searchSettings(BuildContext context, SettingsModel model, List<SettingsSection> sections, String query, {int limit = 40}) {
   final found = <SettingsHit>[];
   final settings = <SettingsHit>[];
@@ -1051,19 +1156,34 @@ List<SettingsHit> searchSettings(BuildContext context, SettingsModel model, List
   // A section folded from parts (GMFB-112) is found by its name; what is on its page, by its parts', each found where
   // it is.
   final folded = {for (final s in sections) ?s.inside};
-  final ids = {for (final s in sections) s.id};
+  final destinations = {for (final s in sections) s.id: s};
+  // Shortcut rows are also destinations. Prefer a direct search result.
+  const shortcuts = {'background', 'emoji', 'effects', 'android-alerts', 'message-marks', 'rcs'};
+  final direct = {for (final s in sections) if (shortcuts.contains(s.id)) s.label};
   for (final s in sections) {
     // A network that is a plugin, on, has its page in Settings (GMFB-174): found there, not again at the page
     // Connections leads to.
-    if (s.id.startsWith('inbox-') && ids.contains('plugin-net${s.id.substring(6)}')) continue;
-    if (settingsMatch(query, '${s.label} ${s.summary?.call(model) ?? ''}')) found.add(SettingsHit(s));
-    if (folded.contains(s.id)) continue;
+    if (s.id.startsWith('inbox-') && destinations.containsKey('plugin-net${s.id.substring(6)}')) continue;
+    final alias = s.id == 'voice' ? 'voice and video' : '';
+    final duplicate = !s.apart && destinations[s.inside]?.label == s.label;
+    if (settingsMatch(query, '${s.label} $alias ${s.summary?.call(model) ?? ''}') &&
+        !(duplicate && settingsMatch(query, s.label))) {
+      found.add(SettingsHit(s));
+    }
+    if (folded.contains(s.id) && s.id != 'developer' && s.id != 'voice') continue;
     // A section with a screen of its own is searched by its page too, which is empty for most (Archived), and for
     // the Plugins page is every plugin by name: a hit opens the screen at it ([SettingsSeek]).
     for (final (label, detail) in pageEntries(s.page(context, model))) {
-      if (label == s.label || !seen.add('${s.id}|$label')) continue;
+      if (label == s.label || (s.inside != null && direct.contains(label)) || !seen.add('${s.id}|$label')) continue;
       if (settingsMatch(query, '$label $detail ${s.label}')) settings.add(SettingsHit(s, setting: label));
     }
   }
-  return [...found, ...settings].take(limit).toList();
+  final ranked = List.generate(4, (_) => <SettingsHit>[]);
+  final needle = fold(query.trim());
+  for (final hit in [...found, ...settings]) {
+    final label = fold(hit.setting ?? hit.section.label);
+    final rank = label == needle ? 0 : label.startsWith(needle) ? 1 : settingsMatch(query, label) ? 2 : 3;
+    ranked[rank].add(hit);
+  }
+  return ranked.expand((group) => group).take(limit).toList();
 }

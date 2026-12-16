@@ -40,6 +40,9 @@ abstract final class StoreBuild {
 
   /// The Settings sections the App Store build has none of, each with why.
   static const sectionsLeftOut = {
+    'tests': 'Developer tools are unavailable in store builds.',
+    'android-alerts': 'Android-only notification preferences.',
+    'rcs': 'Phone messaging through Google Messages is Android-only.',
     'android': 'Android\'s own: the default SMS app. An iPhone has no texts for an app, and App Review turns down an app that names another phone platform (2.3.10).',
     'keyboard': 'Ghost Keyboard is an Android keyboard (2.3.10).',
     'texts': 'Texts are Android\'s; already hidden on an iPhone (Sms.standalone).',

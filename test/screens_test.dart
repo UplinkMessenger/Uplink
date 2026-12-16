@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
@@ -885,13 +884,12 @@ void main() {
       expect(find.text('+1 (555) 010-0199'), findsOneWidget);
       expect(find.text('Verified'), findsOneWidget);
       expect(find.textContaining('People watching for one of your accounts'), findsOneWidget);
-      // Friends joining is on Me's page (GMFB-112): New beside her handle, in the label's own line.
+      // Profile links to Friends joining, which shows each handle and its New badge.
       expect(find.byKey(const ValueKey('settings-part-friends-joining')), findsOneWidget);
-      expect(find.textContaining('@maya', findRichText: true), findsOneWidget);
-      expect(find.text('New'), findsOneWidget);
-      // Its own id opens the same page at it; Me's page left, she is no longer new.
+      expect(find.text('Friends joining'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsSectionScreen('friends-joining'), '5-settings-friends-joining', dark: dark);
       expect(find.textContaining('@maya', findRichText: true), findsOneWidget);
+      expect(find.text('New'), findsOneWidget);
       await _shoot(tester, sheet, ProofScreen(network: networkOf('bluesky')), '5-settings-me-proof', dark: dark);
       // Verifying a number: the phone's own, filled in, before a code is asked for.
       await _shoot(tester, sheet, const NumberScreen(own: '5550100142'), '5-settings-me-number', dark: dark);
@@ -1176,6 +1174,11 @@ void main() {
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list', dark: dark);
       expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
       Finder row(String label) => find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == label, skipOffstage: false);
+      final disclosure = find.byKey(const ValueKey('settings-plugins-expand'));
+      await tester.ensureVisible(disclosure);
+      await _settle(tester);
+      await tester.tap(disclosure);
+      await _settle(tester);
       expect(row('Spam filter'), findsOneWidget);
       expect(row('Kinds of text'), findsOneWidget);
       await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list-off', dark: dark, prefs: const {'plugin_spam': 'off'});
@@ -1623,10 +1626,12 @@ void main() {
       await _settle(tester);
       // Settings › Voice and video.
       await _shoot(tester, sheet, const SettingsSectionScreen('voice'), '19-voice-settings', dark: dark);
+      expect(find.text('1080p'), findsOneWidget);
+      expect(find.text('Audio processing'), findsOneWidget);
+      await _shoot(tester, sheet, const SettingsSectionScreen('processing'), '19-voice-processing', dark: dark);
       expect(find.text('Bit rate'), findsOneWidget);
       expect(find.text('510 kb/s'), findsOneWidget);
       expect(find.text('Echo cancellation'), findsOneWidget);
-      expect(find.text('1080p'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     }
   });
@@ -2324,11 +2329,11 @@ void main() {
       expect(find.byType(ContactsScreen), findsNothing);
       expect(shown(), 'settings');
       expect(find.byType(SettingsScreen), findsOneWidget);
-      expect(tester.getRect(find.byType(SettingsScreen)).right, closeTo(side, 1), reason: 'Settings\' list is the list\'s column');
+      expect(tester.getRect(find.byType(SettingsScreen)).right, inInclusiveRange(259, side + 1), reason: 'Settings\' list is the list\'s column');
       expect(seen(find.text('Dad')), findsNothing, reason: 'the conversations have given way to Settings\' sections');
       // The first section opened is Me, though Plugins heads the list again (Matt, 2026-12-04: "remove shop and rename it
       // to plugins and place it under settings"): Me's page open beside them, not Plugins'.
-      expect(row('Plugins'), findsOneWidget);
+      expect(find.byKey(const ValueKey('settings-plugins')), findsOneWidget);
       expect(find.byType(PluginsPage), findsNothing, reason: 'what Settings is opened for is your own');
       // Me's page, folded from Me and Friends joining (GMFB-112).
       expect(tester.state<AppShellState>(find.byType(AppShell)).settingsSection.value, 'you');
@@ -2340,8 +2345,8 @@ void main() {
       await tester.tap(row('Appearance'));
       await _settle(tester);
       await _shootAgain(tester, '11-frame-wide-settings-appearance', dark: dark);
-      // Its first section is the looks (lib/ui/look_picker.dart), which pushed Text size below the window's foot.
-      expect(seen(find.text('Sharp')), findsOneWidget);
+      // Theme is visible immediately. The full gallery opens from Look.
+      expect(seen(find.text('Theme')), findsOneWidget);
       expect(find.byType(SectionPage), findsOneWidget);
       expect(tester.state<AppShellState>(find.byType(AppShell)).settingsSection.value, 'look');
       // Only Settings' own back arrow, none on the section's page beside it.
@@ -2351,7 +2356,7 @@ void main() {
       tester.view.physicalSize = cover;
       await _settle(tester);
       await _shootAgain(tester, '11-frame-narrow-settings-section', dark: dark);
-      expect(seen(find.text('Sharp')), findsOneWidget);
+      expect(seen(find.text('Theme')), findsOneWidget);
       expect(seen(icon('Back')), findsOneWidget);
       await tester.tap(seen(icon('Back')));
       await _settle(tester);
@@ -2371,10 +2376,10 @@ void main() {
       expect(find.byType(SectionPage), findsNothing);
       await tester.tap(row('Appearance'));
       await _settle(tester);
-      expect(seen(find.text('Sharp')), findsOneWidget);
+      expect(seen(find.text('Theme')), findsOneWidget);
       tester.view.physicalSize = open;
       await _settle(tester);
-      expect(seen(find.text('Sharp')), findsOneWidget);
+      expect(seen(find.text('Theme')), findsOneWidget);
       expect(seen(row('Appearance')), findsOneWidget);
       // The Messages ring puts Settings away, list and page both.
       await tester.tap(ring('messages'));
@@ -2401,7 +2406,7 @@ void main() {
       await _settle(tester);
       await _shootAgain(tester, '11-frame-wide-settings-menu', dark: dark);
       expect(find.byType(SettingsScreen), findsNothing, reason: 'the menu is over the conversations: Settings is not open yet');
-      for (final label in ['Me', 'Appearance', 'Messages', 'Privacy', 'This phone', 'About']) {
+      for (final label in ['Profile & account', 'Appearance', 'Messages', 'Privacy & security', 'Devices & chat apps', 'General']) {
         expect(inMenu(label), findsOneWidget, reason: '$label is a section to jump to');
       }
       // Fewer sections, each a page of what were several (GMFB-112, tintin: "Settings - million options").
@@ -2412,7 +2417,7 @@ void main() {
       expect(inMenu('Plugins'), findsOneWidget);
       expect(inMenu('Marketplace'), findsNothing);
       // Its groups are named, in the kit's small capitals.
-      for (final group in ['YOU', 'CONVERSATIONS', 'APP']) {
+      for (final group in ['PREFERENCES', 'APP & CONNECTIONS']) {
         expect(find.descendant(of: find.byType(GlacierMenuLabel), matching: find.text(group)), findsOneWidget, reason: group);
       }
       // Small, and by its ring: no wider than fifteen rems, hung over the pill as on a computer, in the list's
@@ -2423,10 +2428,10 @@ void main() {
       expect(first.width, lessThan(250));
       expect(first.right, lessThanOrEqualTo(AppShell.sideWidth(750)));
       expect(first.bottom, lessThanOrEqualTo(pillTop - 4), reason: 'the menu is over the pill, not on it');
-      await choose('Privacy');
+      await choose('Privacy & security');
       expect(shown(), 'settings');
-      expect(frame.settingsSection.value, 'privacy');
-      expect(seen(row('Privacy')), findsOneWidget);
+      expect(frame.settingsSection.value, 'security');
+      expect(seen(row('Privacy & security')), findsOneWidget);
       expect(find.byType(SectionPage), findsOneWidget);
       expect(find.byType(GlacierMenuItem), findsNothing, reason: 'choosing closes the menu');
       // Asked for again with Settings open, another section takes the pane.

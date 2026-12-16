@@ -268,7 +268,7 @@ void main() {
 
     // Settings' pages by name, each under Go to and said to be Settings'; the places keep their own rows.
     await type(tester, 'secur');
-    expect(_one('settings:security')!.command.label, 'Security');
+    expect(_one('settings:security')!.command.label, 'Privacy & security');
     expect(_one('settings:security')!.command.detail, 'Settings');
     await type(tester, 'shortcuts');
     expect([for (final r in _palette.rows) r.id], ['go:shortcuts'], reason: 'the place, with its keys, not Settings\' page for it again');

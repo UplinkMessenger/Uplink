@@ -304,10 +304,11 @@ bool bubbleNeedsRim(Color bubble, Color ground) => (bubble.computeLuminance() - 
 /// The colours to choose a bubble from, as swatches: each drawn as the bubble it would be. [chosen] is the id worn;
 /// [same] adds "Same as everywhere" first, for one conversation's own choice ([chosen] empty when that is it).
 class BubbleSwatches extends StatelessWidget {
-  const BubbleSwatches({super.key, required this.chosen, required this.onPick, this.same = false});
+  const BubbleSwatches({super.key, required this.chosen, required this.onPick, this.same = false, this.compact = false});
   final String chosen;
   final ValueChanged<String> onPick;
   final bool same;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -315,37 +316,39 @@ class BubbleSwatches extends StatelessWidget {
     final ground = t.color('app-paper-2');
     Widget swatch(String id, String name, (Color, Color)? colors) {
       final on = chosen == id;
-      final side = t.lenOf('2.75rem');
+      final side = compact ? 24.0 : t.lenOf('2.75rem');
+      final dot = Container(
+        width: side,
+        height: side,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: colors?.$1,
+          border: Border.all(
+            color: on ? t.color('app-ink') : (colors == null || bubbleNeedsRim(colors.$1, ground) ? t.color('app-ink-4') : const Color(0x00000000)),
+            width: on ? 2.5 : 1,
+          ),
+        ),
+        alignment: Alignment.center,
+        child: on
+            ? AppIcon(Lucide.check, size: compact ? 15 : 20, strokeWidth: 2.6, wash: false, color: colors?.$2 ?? t.color('app-ink'))
+            : compact ? null : Text(colors == null ? '=' : 'Aa', style: t.textAt(t.fontSize('sm'), weight: 'semibold', color: colors?.$2 ?? t.color('app-ink-2'))),
+      );
       return GlacierPressable(
         onPressed: () => onPick(id),
         semanticLabel: '$name${on ? ', chosen' : ''}',
         builder: (context, state) => AnimatedScale(
-          scale: state.pressed ? 0.92 : 1,
-          duration: const Duration(milliseconds: 120),
-          child: SizedBox(
-            width: t.lenOf('3.6rem'),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Container(
-                width: side,
-                height: side,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: colors?.$1,
-                  border: Border.all(
-                    color: on ? t.color('app-ink') : (colors == null || bubbleNeedsRim(colors.$1, ground) ? t.color('app-ink-4') : const Color(0x00000000)),
-                    width: on ? 2.5 : 1,
-                  ),
+          scale: state.pressed ? 0.92 : compact && state.hovered ? 1.1 : 1,
+          duration: t.reducedMotion ? Duration.zero : const Duration(milliseconds: 120),
+          child: compact
+              ? GlacierFocusRing(visible: state.focused, radius: 16, child: SizedBox.square(dimension: 32, child: Center(child: dot)))
+              : SizedBox(
+                  width: t.lenOf('3.6rem'),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    dot,
+                    SizedBox(height: t.space(1)),
+                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textAt(t.fontSize('xs'), weight: on ? 'semibold' : 'regular', color: t.color(on ? 'app-ink' : 'app-ink-2'))),
+                  ]),
                 ),
-                alignment: Alignment.center,
-                // The one worn is ticked (drawn, not a letter: not every face has a tick).
-                child: on
-                    ? AppIcon(Lucide.check, size: 20, strokeWidth: 2.6, wash: false, color: colors?.$2 ?? t.color('app-ink'))
-                    : Text(colors == null ? '=' : 'Aa', style: t.textAt(t.fontSize('sm'), weight: 'semibold', color: colors?.$2 ?? t.color('app-ink-2'))),
-              ),
-              SizedBox(height: t.space(1)),
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textAt(t.fontSize('xs'), weight: on ? 'semibold' : 'regular', color: t.color(on ? 'app-ink' : 'app-ink-2'))),
-            ]),
-          ),
         ),
       );
     }
@@ -353,7 +356,7 @@ class BubbleSwatches extends StatelessWidget {
     // The look's own first, while a look other than Uplink is chosen, or while it is the one chosen (a conversation
     // left on 'theme' when Uplink came back showed no swatch chosen at all).
     final look = AppState.maybeOf(context)?.look ?? Look.ghost;
-    return Wrap(spacing: t.space(1), runSpacing: t.space(3), children: [
+    return Wrap(spacing: compact ? 2 : t.space(1), runSpacing: compact ? 2 : t.space(3), children: [
       if (same) swatch('', 'Same', null),
       for (final b in bubbleColors)
         if ((b.id != 'wallpaper' || PhonePalette.current != null) && (b.id != 'theme' || look != Look.ghost || chosen == 'theme')) swatch(b.id, b.name, bubbleOf(t, b.id)),

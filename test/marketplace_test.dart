@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/l10n/words.dart' show Tr, Translated, Words;
+import 'package:ghost_messaging/l10n/words.dart' show Tr, Words;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/kit/settings_kit.dart' show SettingRow, SettingsFindableMark;
 import 'package:ghost_messaging/looks.dart';
@@ -39,7 +39,7 @@ Finder _key(String k) => find.byKey(ValueKey(k));
 const _phone = Size(412, 892), _wide = Size(1000, 760);
 
 /// Plugins' row on Settings' list.
-Finder _pluginsRow() => find.descendant(of: find.byType(SettingsScreen), matching: find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == 'Plugins'.t));
+Finder _pluginsRow() => find.descendant(of: find.byType(SettingsScreen), matching: find.byType(SettingsCatalogAction));
 
 /// [lang]'s words as the app loads them (Words.use): English → its translation, from the language files themselves.
 Map<String, String> _wordsOf(String lang) {
@@ -47,7 +47,7 @@ Map<String, String> _wordsOf(String lang) {
   final there = Words.parseArb(File('assets/l10n/app_$lang.arb').readAsStringSync());
   return {
     for (final e in there.entries)
-      if (en[e.key] case final english? when e.value.trim().isNotEmpty) english: e.value,
+      if (e.value.trim().isNotEmpty) ?en[e.key]: e.value,
   };
 }
 
@@ -99,7 +99,7 @@ void main() {
 
   Finder page(String title) => find.byWidgetPredicate((w) => w is PluginsPage && w.title == title);
 
-  testWidgets('no Marketplace ring in any navigation: Plugins is the first row of Settings\' list', (tester) async {
+  testWidgets('no Marketplace ring in any navigation: Plugins is in the Settings header', (tester) async {
     await frame(tester);
     expect(_key('rail-marketplace'), findsNothing);
     for (final id in ['new', 'contacts', 'settings']) {
@@ -114,7 +114,8 @@ void main() {
     await tester.tap(_key('rail-settings'));
     await settle(tester);
     final rows = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(SettingsSectionRow));
-    expect(tester.widget<SettingsSectionRow>(rows.first).label, 'Plugins', reason: 'at the very top of the list');
+    expect(tester.widget<SettingsSectionRow>(rows.first).label, 'Profile & account');
+    expect(tester.getCenter(_pluginsRow()).dy, lessThan(tester.getTopLeft(rows.first).dy));
     expect(_pluginsRow(), findsOneWidget);
   });
 
@@ -126,12 +127,12 @@ void main() {
     expect(tester.widget<NavRing>(_key('rail-settings')).item.count, 1);
     await tester.tap(_key('rail-settings'));
     await settle(tester);
-    expect(find.descendant(of: _pluginsRow(), matching: find.textContaining('1 update waiting')), findsOneWidget);
+    expect(find.descendant(of: _pluginsRow(), matching: find.byWidgetPredicate((w) => w is Text && w.semanticsLabel == '1 update waiting')), findsOneWidget);
     // Updated, nothing waits.
     expect((await market.update(market.updates.single.listing)).ok, isTrue);
     await settle(tester);
     expect(tester.widget<NavRing>(_key('rail-settings')).item.count, 0);
-    expect(find.descendant(of: _pluginsRow(), matching: find.textContaining('waiting')), findsNothing);
+    expect(find.descendant(of: _pluginsRow(), matching: find.byWidgetPredicate((w) => w is Text && w.semanticsLabel != null)), findsNothing);
   });
 
   // One or more, in English and in other languages: the app's own words, translated whole, as the language files have
@@ -155,7 +156,7 @@ void main() {
       expect(tester.widget<NavRing>(_key('rail-settings')).item.count, ids.length);
       await tester.tap(_key('rail-settings'));
       await settle(tester);
-      expect(find.descendant(of: _pluginsRow(), matching: find.textContaining(line)), findsOneWidget);
+      expect(find.descendant(of: _pluginsRow(), matching: find.byWidgetPredicate((w) => w is Text && w.semanticsLabel == line)), findsOneWidget);
     });
   }
 
@@ -170,7 +171,7 @@ void main() {
     final hub = find.byType(MarketplaceScreen);
     expect(hub, findsOneWidget);
     expect(tester.getRect(hub).left, greaterThanOrEqualTo(tester.getRect(find.byType(SettingsScreen)).right - 1), reason: 'beside the list, not over it');
-    expect(tester.widget<SettingsSectionRow>(_pluginsRow()).selected, isTrue);
+    expect(tester.widget<SettingsCatalogAction>(_pluginsRow()).selected, isTrue);
     expect(tester.widget<NavRing>(_key('rail-settings')).shown, isTrue);
     // Its band and search, at the head of its own page.
     expect(_key('plugins-entry'), findsOneWidget);
@@ -182,7 +183,7 @@ void main() {
     expect(page('Added'), findsOneWidget);
     expect(tester.getRect(page('Added')).left, greaterThanOrEqualTo(tester.getRect(find.byType(SettingsScreen)).right - 1));
     expect(shell().settingsSection.value, 'plugins');
-    expect(tester.widget<SettingsSectionRow>(_pluginsRow()).selected, isTrue);
+    expect(tester.widget<SettingsCatalogAction>(_pluginsRow()).selected, isTrue);
     await tester.tap(find.bySemanticsLabel('Back').last);
     await settle(tester);
     expect(page('Added'), findsNothing);
@@ -351,7 +352,7 @@ void main() {
     shell().plugins(section: 'dev');
     await settle(tester);
     expect(_key('market-dev-manage'), findsOneWidget);
-    expect(tester.widget<SettingsSectionRow>(_pluginsRow()).selected, isTrue, reason: 'Plugins marked on Settings\' list');
+    expect(tester.widget<SettingsCatalogAction>(_pluginsRow()).selected, isTrue, reason: 'Plugins marked on Settings\' list');
     state.setFlag('dev_mode', false);
     await settle(tester);
     await settle(tester);
@@ -402,7 +403,7 @@ void main() {
     await settle(tester);
     expect(find.byType(MarketplaceScreen), findsNothing);
     expect(shell().settingsSection.value, isNot('plugins'));
-    expect(tester.widget<SettingsSectionRow>(_pluginsRow()).selected, isFalse);
+    expect(tester.widget<SettingsCatalogAction>(_pluginsRow()).selected, isFalse);
   });
 
   testWidgets('in the classic style on a phone the pill goes under Plugins\' pages, as under Settings\'', (tester) async {
@@ -614,7 +615,7 @@ void main() {
     expect(shell().settingsSection.value, 'you');
     expect(find.byType(MarketplaceScreen), findsNothing);
     expect(find.byType(PluginsPage), findsNothing);
-    expect(tester.widget<SettingsSectionRow>(find.descendant(of: find.byType(SettingsScreen), matching: find.byType(SettingsSectionRow)).first).label, 'Plugins');
+    expect(tester.widget<SettingsSectionRow>(find.descendant(of: find.byType(SettingsScreen), matching: find.byType(SettingsSectionRow)).first).label, 'Profile & account');
   });
 
   testWidgets('the Settings ring\'s menu has Plugins, opening its page', (tester) async {
@@ -652,7 +653,7 @@ void main() {
     expect(shell().settingsSection.value, 'plugins');
     expect(_key('market-submit'), findsOneWidget);
     expect(find.descendant(of: _key('market-submit-loaded'), matching: find.textContaining('bills · 1.0.0')), findsOneWidget);
-    expect(tester.widget<SettingsSectionRow>(_pluginsRow()).selected, isTrue, reason: 'Plugins marked on Settings\' list');
+    expect(tester.widget<SettingsCatalogAction>(_pluginsRow()).selected, isTrue, reason: 'Plugins marked on Settings\' list');
     final sid = relay.store.put(packBytes(billsPack()), status: 'submitted');
     shell().plugins(section: 'mine', arg: sid);
     await settle(tester);

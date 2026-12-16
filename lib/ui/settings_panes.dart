@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import '../app_state.dart';
+import '../me/me.dart' show Me;
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -42,6 +43,7 @@ import '../sms.dart';
 import '../sounds.dart';
 import 'background_picker.dart';
 import '../desktop/platform.dart' show computerWord;
+import 'profile_card.dart' show ProfileFace;
 import '../voice/voice_settings.dart';
 import 'common.dart';
 import 'gm_guide_screen.dart';
@@ -88,106 +90,93 @@ String _onOff(bool on) => on ? 'On' : 'Off';
 /// Every section, in the order of the list. Rows with the same group share a card.
 /// Read each time Settings is drawn: the app's own sections, with those that come from outside round them
 /// (SettingsSources: a plugin's page, a computer's own), and those for another kind of device left out.
-List<SettingsSection> get settingsSections => SettingsSources.around(_ownSections());
+List<SettingsSection> get settingsSections => settingsSectionsOn(Sms.remote ? SettingsWhere.computer : SettingsWhere.phone);
 
-/// What a group of sections is called where groups are named: the Settings ring's menu (lib/ui/shell.dart). A name
-/// is never one of its own sections' names, which stand right under it.
 String settingsGroupLabel(String group) => switch (group) {
-      'computer' => 'Phone',
       'me' => 'You',
-      'look' => 'Look',
-      'messages' => 'Conversations',
+      'preferences' => 'Preferences',
+      'system' => 'App & connections',
+      'app' => Sms.remote ? 'This $computerWord' : 'App',
       'plugins' => 'Extras',
       pluginPagesGroup => 'Plugins',
-      'privacy' => 'Privacy',
-      'phone' => 'This phone',
-      'app' => Sms.remote ? 'This $computerWord' : 'App',
       _ => group,
     };
 
-/// The same for one kind of device, whichever this is: what a phone's Settings has, or a computer's.
-List<SettingsSection> settingsSectionsOn(SettingsWhere here) => SettingsSources.around(_ownSections(), here: here);
-
-/// The app's own sections, in the list's order: each with its group, its state line and the function below that
-/// builds its page. Fewer than there were (GMFB-112, tintin: "Settings - million options, remove things that aren't
-/// important, better sorting"; Matt: fold them into fewer, keeping every setting): related ones are parts of one page
-/// ([settingsFolded]), each under its heading, and still opened by their own ids (a link to Settings › Computers is
-/// This phone's page at Computers).
-List<SettingsSection> _ownSections() {
-  final each = {for (final s in _sectionsEach()) s.id: s};
+/// Collect the platform sources before grouping them. In particular, "phone"
+/// is a provider on desktop and a collection of Android controls on mobile.
+List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
+  final all = SettingsSources.around([...pluginsSettings(), ..._sectionsEach()], here: here);
+  final each = {for (final s in all) s.id: s};
   final parts = <SettingsSection>[];
-  SettingsSection part(String id, String inside, {bool apart = false}) {
-    final p = each.remove(id)!.within(inside, apart: apart);
-    parts.add(p);
-    return p;
+  final listed = <SettingsSection>[];
+
+  SettingsSection? part(String id, String parent, {bool inline = false}) {
+    final section = each.remove(id);
+    if (section == null) return null;
+    final child = section.within(parent, apart: !inline);
+    parts.add(child);
+    return child;
   }
 
-  SettingsSection own(String id) => each.remove(id)!;
+  SettingsSection folder(String id, String label, LucideIcon icon, String group, List<String> ids, {Set<String> inline = const {}}) {
+    final children = [for (final key in ids) ?part(key, id, inline: inline.contains(key))];
+    return settingsFolded(id: id, label: label, icon: _icon(icon), hue: 'graphite', group: group, parts: children);
+  }
 
-  final listed = [
-    // Plugins (lib/plugins/settings.dart), first of all (Matt, 2026-11-17: "move plugins to the very top of settings
-    // list"; SettingsSources.around keeps them above a computer's own sections too).
-    ...pluginsSettings(),
-    settingsFolded(id: 'you', label: 'Me', icon: _icon(Lucide.userRound), hue: 'blue', group: 'me', parts: [part('me', 'you'), part('friends-joining', 'you')]),
-    settingsFolded(id: 'look', label: 'Appearance', icon: _icon(Lucide.sunMoon), hue: 'indigo', group: 'me', parts: [
-      part('appearance', 'look'),
-      part('language', 'look', apart: true),
-      part('background', 'look', apart: true),
-      part('emoji', 'look'),
-      part('effects', 'look'),
-      part('sounds', 'look'),
-    ]),
-    own('shortcuts'),
-    settingsFolded(id: 'conversations', label: 'Messages', icon: _icon(Lucide.messageSquare), hue: 'blue', group: 'messages', parts: [part('messages', 'conversations'), part('receipts', 'conversations'), part('notifications', 'conversations')]),
-    own('voice'),
-    // Security: how messages are sealed, who can see where you are, and the app's own lock, on one page (Matt,
-    // 2026-12-05: "add a security section in the app to configure all this in settings"), a short one of switches
-    // (Matt, the same day: "rework the security page to be smaller and have more iconography and on off buttons like
-    // a vpn app as opposed to our long scrolling list"; lib/ui/security_page.dart). Each switch's row opens its own
-    // page (below). Privacy keeps what is shared and with whom.
-    settingsFolded(id: 'security', label: 'Security', icon: _icon(Lucide.shieldCheck), hue: 'purple', group: 'messages', parts: [
-      part('security-switches', 'security'),
-      part('encryption', 'security', apart: true),
-    ]),
-    // VPN (Matt, 2026-12-08: a VPN in the app over the official relays, signed by the person's wallet), beside Security
-    // and drawn like it (lib/ui/vpn_page.dart).
-    own('vpn'),
-    // Wallet: the Uplink wallet and connecting another (Matt, 2026-12-08: "also add a wallet settings page to connect
-    // wallets"), the Wallet plugin's page drawn here whether the plugin is on or not (lib/ui/wallet/wallet_screen.dart).
-    own('wallet'),
-    settingsFolded(id: 'privacy', label: 'Privacy', icon: _icon(Lucide.lock), hue: 'green', group: 'messages', parts: [
-      part('usage', 'privacy'),
-      part('pay-to-dm', 'privacy', apart: true),
-      part('blocked', 'privacy', apart: true),
-      part('reports', 'privacy', apart: true),
-      part('archived', 'privacy', apart: true),
-    ]),
-    settingsFolded(id: 'phone', label: 'This phone', icon: _icon(LucideMore.smartphone), hue: 'lime', group: 'app', parts: [part('texts', 'phone'), part('android', 'phone'), part('keyboard', 'phone'), part('computers', 'phone')]),
-    // Routes: a short page of switches, each route's row opening its own page (Matt, 2026-12-05: "clean up the routes
-    // settings page with better iconography and make it cleaner like the security tab"; lib/ui/network.dart).
-    settingsFolded(id: 'network', label: 'Routes', icon: _icon(Lucide.network), hue: 'blue', group: 'app', parts: [part('routes-switches', 'network')]),
-    // Host Relay: a circle relay on this device, its wizard and its dashboard (docs/CIRCLE_RELAYS.md, section 1), in
-    // place of Routes › Host a relay on this device.
-    own('host-relay'),
-    settingsFolded(id: 'about-app', label: 'About', icon: _icon(Lucide.info), hue: 'graphite', group: 'app', parts: [part('about', 'about-app'), part('updates', 'about-app')]),
-    own('developer'),
-    own('api'),
-    own('tests'),
-  ];
-  // The pages Security's switches open, each by its row there (security_page.dart), so no row of their own on it;
-  // still opened by their ids, and searched.
+  if (here == SettingsWhere.phone) {
+    each['phone'] = folder('phone', 'This phone', LucideMore.smartphone, 'system', ['texts', 'android'], inline: {'texts', 'android'});
+  }
+  if (each.containsKey('developer')) {
+    final developer = each.remove('developer')!;
+    final links = [for (final id in ['api', 'tests']) ?part(id, 'developer')];
+    each['developer'] = SettingsSection(
+      id: developer.id, label: developer.english, icon: developer.icon, hue: developer.hue, group: developer.group,
+      when: developer.when, summary: developer.summary,
+      page: (context, model) => [
+        ...settingsPartsPage(context, model, [for (final p in links) if (settingsHere(p, model)) p]),
+        ...developer.page(context, model),
+      ],
+    );
+  }
+  listed.addAll([
+    folder('you', 'Profile & account', Lucide.userRound, 'me', ['me', 'friends-joining', 'wallet'], inline: {'me'}),
+    folder('conversations', 'Messages', LucideMore.messageCircle, 'preferences', ['messages', 'receipts', 'archived'], inline: {'messages', 'receipts'}),
+    folder('alerts', each.containsKey('notifications') ? 'Notifications & sounds' : 'Sounds', Lucide.bell, 'preferences', ['notifications', 'sounds'], inline: {'notifications', 'sounds'}),
+    each.remove('voice')!,
+    folder('look', 'Appearance', Lucide.palette, 'preferences', ['appearance'], inline: {'appearance'}),
+    folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'usage'], inline: {'security-switches', 'usage'}),
+    folder('devices', 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'rcs', 'gmessages', 'connections', 'keyboard']),
+    folder('network', 'Routes & VPN', Lucide.route, 'system', ['routes-switches', 'vpn', 'host-relay'], inline: {'routes-switches'}),
+    folder('about-app', 'General', Lucide.slidersHorizontal, 'system', ['language', 'shortcuts', 'kept', 'updates', 'mac-updates', 'about', 'mac-about', 'browser-about', 'developer']),
+  ]);
+  for (final id in ['manage-looks', 'background', 'emoji', 'effects']) {
+    part(id, 'look');
+  }
+  part('processing', 'voice');
+  part('message-marks', 'conversations');
+  part('android-alerts', 'alerts');
+  // Existing direct links, including the former Privacy page, stay valid.
+  final security = listed.firstWhere((s) => s.id == 'security');
+  parts.add(SettingsSection(id: 'privacy', label: 'Privacy', icon: security.icon, hue: security.hue, group: security.group,
+      listed: false, inside: security.id, page: (_, _) => const []));
   for (final id in ['encryption-method', 'ip-mask', 'app-lock']) {
-    part(id, 'security', apart: true);
+    part(id, 'security');
   }
-  // The same for Routes' rows (network.dart).
   for (final id in routesPageIds) {
-    part(id, 'network', apart: true);
+    part(id, 'network');
   }
-  assert(each.isEmpty, 'a section left out of Settings: ${each.keys}');
-  return [...listed, ...parts, ...each.values];
+  for (final id in each.keys.where((id) => id.startsWith('inbox-')).toList()) {
+    part(id, 'devices');
+  }
+  // Leave unrelated sources in their original position and plugin pages in
+  // their existing alphabetical order, including plugins that come and go.
+  return [
+    for (final s in all)
+      if (s.id == 'me') ...[...listed, ...parts] else if (each.containsKey(s.id)) s,
+  ];
 }
 
-/// Each of the app's sections as it stands alone, before [_ownSections] folds them.
+/// Each of the app's sections as it stands alone, before [settingsSectionsOn] folds them.
 List<SettingsSection> _sectionsEach() => [
   SettingsSection(
     id: 'me',
@@ -207,6 +196,22 @@ List<SettingsSection> _sectionsEach() => [
     summary: friendsSummary,
     page: friendsPane,
   ),
+  SettingsSection(
+    id: 'manage-looks', label: 'Manage looks', icon: _icon(Lucide.palette), hue: 'graphite', group: 'preferences', page: _manageLooks,
+  ),
+  SettingsSection(
+    id: 'message-marks', label: 'What the marks mean', icon: _icon(Lucide.checkCheck), hue: 'graphite', group: 'preferences',
+    where: SettingsWhere.phone, page: _messageMarks,
+  ),
+  SettingsSection(
+    id: 'android-alerts', label: 'Android alerts', icon: _icon(Lucide.bell), hue: 'graphite', group: 'preferences',
+    where: SettingsWhere.phone, page: _androidAlerts,
+  ),
+  if (!StoreBuild.on)
+    SettingsSection(
+      id: 'rcs', label: 'Phone messaging', icon: _icon(Lucide.messageSquare), hue: 'graphite', group: 'system',
+      where: SettingsWhere.phone, page: _rcs,
+    ),
   SettingsSection(
     id: 'appearance',
     label: 'Appearance',
@@ -328,15 +333,22 @@ List<SettingsSection> _sectionsEach() => [
     id: 'voice',
     // Nothing to set where there are no calls (a browser, for now).
     when: (m) => Sms.callsHere,
-    label: 'Voice and video',
+    label: 'Voice & video',
     icon: _icon(LucideMore.headphones),
     hue: 'mint',
-    group: 'messages',
+    group: 'preferences',
     summary: (m) {
       final v = VoiceSettings.of(m.app);
       return '${v.audioKbps} kb/s${v.stereo ? ' stereo' : ''} · ${v.video}p';
     },
-    page: (context, m) => [const VoicePane()],
+    page: (context, m) => [VoicePane(
+      processing: () => _openSection(context, m, 'processing'),
+      shortcuts: Sms.computer ? () => _openSection(context, m, 'shortcuts', seek: 'Push to talk'.t) : null,
+    )],
+  ),
+  SettingsSection(
+    id: 'processing', label: 'Audio processing', icon: _icon(Lucide.slidersHorizontal), hue: 'graphite',
+    group: 'preferences', when: (m) => Sms.callsHere, page: (context, m) => audioProcessing(context, m.app),
   ),
   // Security's own page: the shield and a switch for each protection (lib/ui/security_page.dart).
   SettingsSection(
@@ -673,20 +685,178 @@ List<Widget> _language(BuildContext context, SettingsModel m) {
 
 // --- Appearance -------------------------------------------------------------------------------------------------------
 
-/// Settings › Appearance: the look, the theme, your bubbles' colour and the size of a message's words.
+/// A short transcript in the desktop layout. Custom backgrounds and looks use
+/// the full conversation preview so their wallpaper and bubbles stay visible.
+class _ConversationSample extends StatelessWidget {
+  const _ConversationSample();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final app = AppState.of(context);
+    final (mine, onMine) = myBubble(t, app);
+    Widget line(String name, String time, String message, {bool outgoing = false}) {
+      final tint = outgoing && app.bubble != 'white';
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        ProfileFace(name: name, picture: outgoing ? Me.instance.pictureSharp : null, size: 32),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 7, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text(name, style: pageText(t, 13, weight: 'semibold')),
+            Text(time, style: pageText(t, 11.5, color: t.color('app-ink-3'))),
+            if (outgoing) AppIcon(Lucide.checkCheck, size: 14, color: t.color('app-ink-3'), wash: false),
+          ]),
+          const SizedBox(height: 2),
+          Container(
+            decoration: tint ? BoxDecoration(color: mine, borderRadius: BorderRadius.circular(8)) : null,
+            padding: tint ? const EdgeInsets.symmetric(horizontal: 8, vertical: 3) : null,
+            child: Text(message, style: pageText(t, 14, color: tint ? onMine : t.color('app-ink-2'))),
+          ),
+        ])),
+      ]);
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: t.color('app-rule')),
+        color: t.isDark ? const Color(0xff101010) : t.color('app-paper-2'),
+      ),
+      child: Column(children: [
+        line('Maya', '6:48', 'Are we still on for tonight?'.t),
+        const SizedBox(height: 10),
+        line('You'.t, '6:49', 'Yes! See you at 7'.t, outgoing: true),
+      ]),
+    );
+  }
+}
+
 List<Widget> _appearance(BuildContext context, SettingsModel m) {
   final app = m.app;
   final t = context.tokens;
+  final compact = t.attrs['platform'] == 'desktop' && !t.attrs.containsKey('theme-preset');
+  final size = compact ? GlacierSegmentedSize.sm : GlacierSegmentedSize.md;
+  final background = ChatBackground.everyChat(app);
   final palette = PhonePalette.current != null;
   final look = app.look;
   // A look of one's own in use (GMFB-41, lib/custom_theme.dart): it has one brightness, as some of the app's do.
   final own = CustomTheme.used(app);
   return [
-    // Looks for the whole app (Matt, 2026-11-16: "spend some time making a few themes for ghost"), above Theme, which
-    // only a look with both a light and a dark half has.
+    if (compact && background.isNone && own == null && look == Look.ghost)
+      const _ConversationSample()
+    else
+      BackgroundPreview(background: background),
+    PaneSection(title: 'Display', children: [
+      if (own != null)
+        SettingRow(
+          label: 'Theme',
+          hint: Text('${own.name} is always ${own.dark ? 'dark' : 'light'}, whatever the phone is set to.'),
+        )
+      else if (look.forced == null)
+        SettingRow(
+          label: 'Theme',
+          layout: SettingRowLayout.adaptive,
+          control: GlacierSegmentedControl(
+            size: size,
+            fullWidth: true,
+            value: app.theme,
+            onValueChange: app.setTheme,
+            options: [
+              const GlacierSegmentedOption(value: 'system', label: Tr('System')),
+              const GlacierSegmentedOption(value: 'light', label: Tr('Light')),
+              const GlacierSegmentedOption(value: 'dark', label: Tr('Dark')),
+            ],
+          ),
+        )
+      else
+        SettingRow(
+          label: 'Theme',
+          hint: Text('${look.label} is always ${look.forced}, whatever the phone is set to.'),
+        ),
+      SettingRow(
+        key: const ValueKey('settings-part-manage-looks'),
+        label: 'Look',
+        value: Text(own?.name ?? look.label),
+        onPress: () => _openSection(context, m, 'manage-looks'),
+      ),
+      SettingRow(
+        label: 'Font',
+        layout: SettingRowLayout.adaptive,
+        control: GlacierSegmentedControl(
+          key: const ValueKey('font-choice'),
+          size: size,
+          fullWidth: true,
+          value: app.font,
+          onValueChange: app.setFont,
+          options: const [
+            GlacierSegmentedOption(value: 'default', label: Tr('Default')),
+            GlacierSegmentedOption(value: 'readable', label: Tr('Readable')),
+          ],
+        ),
+      ),
+      // Every word in the app, 80% to 150% (GMFB-41: "a text-size slider"; lib/ui/text_scale.dart). A size chosen
+      // from the four there were before stands until this is moved.
+      SettingRow(
+        label: 'Text size',
+        layout: SettingRowLayout.adaptive,
+        control: Row(children: [
+          Expanded(child: TextSizeSlider(key: const ValueKey('text-size'), percent: app.textPercent, onChanged: app.setTextPercent)),
+          SizedBox(width: t.space(3)),
+          // Its own width, whatever the size chosen: the track must not move under the finger that drags it.
+          SizedBox(width: 48, child: Text('${app.textPercent}%', textAlign: TextAlign.end, textScaler: TextScaler.noScaling, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
+        ]),
+      ),
+      SettingRow(
+        key: const ValueKey('interface-motion'),
+        label: 'Animations',
+        hint: const Tr('Your device’s reduced motion setting takes priority.'),
+        layout: SettingRowLayout.adaptive,
+        control: GlacierSegmentedControl(
+          size: size,
+          fullWidth: true,
+          value: app.choice('interface_motion', 'subtle'),
+          onValueChange: (value) => app.set('interface_motion', value),
+          options: const [
+            GlacierSegmentedOption(value: 'off', label: Tr('Off')),
+            GlacierSegmentedOption(value: 'subtle', label: Tr('Subtle')),
+            GlacierSegmentedOption(value: 'playful', label: Tr('Playful')),
+          ],
+        ),
+      ),
+    ]),
+    PaneSection(title: 'Chats', children: [
+      SettingRow(
+        label: 'Your bubbles',
+        layout: SettingRowLayout.adaptive,
+        control: BubbleSwatches(compact: compact, chosen: app.bubble == 'wallpaper' && !palette ? 'white' : app.bubble, onPick: app.setBubble),
+      ),
+      SettingRow(
+        key: const ValueKey('settings-part-background'),
+        label: 'Chat background',
+        value: Text(ChatBackground.everyChat(app).label),
+        onPress: () => push<void>(context, (_) => const BackgroundPicker()),
+      ),
+      SettingRow(label: 'Emoji', value: Text(emojiSetInUse(app.emoji).name), onPress: () => _openSection(context, m, 'emoji')),
+      SettingRow(label: 'Effects', value: Text(_onOff(app.effects).t), onPress: () => _openSection(context, m, 'effects')),
+      // Matt, 2026-12-03: "always show avatar frames unless disabled in apperance".
+      SettingRow(
+        icon: _icon(Lucide.circleUser),
+        label: 'Profile picture borders in chats',
+        hint: const Tr('The border someone wears round their profile picture, by their messages in a space. Off, it shows only while you point at their picture.'),
+        control: GlacierSwitch(key: const ValueKey('chat-picture-frames'), checked: app.flag(ChatFace.framesKey), onCheckedChange: (v) => app.setFlag(ChatFace.framesKey, v), ariaLabel: 'Profile picture borders in chats'),
+      ),
+    ]),
+  ];
+}
+
+List<Widget> _manageLooks(BuildContext context, SettingsModel m) {
+  final app = m.app;
+  final own = CustomTheme.used(app);
+  return [
     PaneSection(
       title: 'Look',
-      footer: const Tr('How the whole app looks. Each look brings its own colour for your bubbles, which you can still change below. Make your own from four colours and a font, and share it as a code or a file.'),
+      footer: const Tr('How the whole app looks. Each look brings its own colour for your bubbles, which you can change in Appearance. Make your own from four colours and a font, and share it as a code or a file.'),
       children: [
         SettingRowBox(child: LookPicker(app: app)),
         // Your own looks (GMFB-41, from the Uplink gap review: "custom CSS-style themes"): made from four colours, or
@@ -729,81 +899,6 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
     // What the look in use is drawn with (lib/ui/resource_packs_ui.dart): its own, or one of its packs. A look of
     // one's own has none.
     if (own == null) texturesSection(context, app),
-    PaneSection(title: 'Theme', children: [
-      if (own != null)
-        SettingRow(
-          icon: _icon(Lucide.sunMoon),
-          label: 'Theme',
-          hint: Text('${own.name} is always ${own.dark ? 'dark' : 'light'}, whatever the phone is set to.'),
-        )
-      else if (look.forced == null)
-        SettingRow(
-          icon: _icon(Lucide.sunMoon),
-          label: 'Theme',
-          layout: SettingRowLayout.stacked,
-          control: GlacierSegmentedControl(
-            fullWidth: true,
-            value: app.theme,
-            onValueChange: app.setTheme,
-            options: [
-              const GlacierSegmentedOption(value: 'system', label: Tr('System')),
-              const GlacierSegmentedOption(value: 'light', label: Tr('Light')),
-              const GlacierSegmentedOption(value: 'dark', label: Tr('Dark')),
-            ],
-          ),
-        )
-      else
-        SettingRow(
-          icon: _icon(Lucide.sunMoon),
-          label: 'Theme',
-          hint: Text('${look.label} is always ${look.forced}, whatever the phone is set to.'),
-        ),
-    ]),
-    // Ghost Keyboard is the Android phone's alone, so only the phone speaks of it (Sms.remote: any other device).
-    PaneSection(
-        title: 'Bubbles',
-        footer: Text('The colour of your own bubbles in every conversation.${look != Look.ghost ? ' Theme is ${look.label}\'s own.' : ''} Uplink is ${Sms.remote ? 'the app\'s own teal' : 'Ghost Keyboard\'s teal'}, Ink is the page\'s own black and white${palette ? ', and Wallpaper is the accent Android takes from this phone\'s wallpaper' : ''}. A conversation can have a colour of its own, from the cog at its top.${Sms.remote ? '' : ' Ghost Keyboard offers the same colours for its enter key and keeps in step: choose one here or there and both change.'}'),
-        children: [
-          SettingRow(
-            icon: _icon(Lucide.messageSquare),
-            label: 'Your bubbles',
-            layout: SettingRowLayout.stacked,
-            control: BubbleSwatches(chosen: app.bubble == 'wallpaper' && !palette ? 'white' : app.bubble, onPick: app.setBubble),
-          ),
-        ],
-      ),
-    PaneSection(title: 'Text', footer: Text('${Sms.remote || Sms.browser ? 'The size of every word in the app.' : 'The size of every word in the app, on top of the phone\'s own font size.'} Readable draws everything in Atkinson Hyperlegible Next, made so that no two letters look alike: easier for many people with dyslexia or low vision.'), children: [
-      // A face for reading (GMFB-41, from the Uplink gap review: "dyslexia font"), over any look's own.
-      SettingRow(
-        icon: _icon(LucideMore.type),
-        label: 'Font',
-        layout: SettingRowLayout.stacked,
-        control: GlacierSegmentedControl(
-          key: const ValueKey('font-choice'),
-          fullWidth: true,
-          value: app.font,
-          onValueChange: app.setFont,
-          options: const [
-            GlacierSegmentedOption(value: 'default', label: Tr('Default')),
-            GlacierSegmentedOption(value: 'readable', label: Tr('Readable')),
-          ],
-        ),
-      ),
-      // Every word in the app, 80% to 150% (GMFB-41: "a text-size slider"; lib/ui/text_scale.dart). A size chosen
-      // from the four there were before stands until this is moved.
-      SettingRow(
-        icon: _icon(LucideMore.type),
-        label: 'Text size',
-        layout: SettingRowLayout.stacked,
-        control: Row(children: [
-          Expanded(child: TextSizeSlider(key: const ValueKey('text-size'), percent: app.textPercent, onChanged: app.setTextPercent)),
-          SizedBox(width: t.space(3)),
-          // Its own width, whatever the size chosen: the track must not move under the finger that drags it.
-          SizedBox(width: 48, child: Text('${app.textPercent}%', textAlign: TextAlign.end, textScaler: TextScaler.noScaling, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
-        ]),
-      ),
-      SettingRowBox(child: BackgroundPreview(background: ChatBackground.everyChat(app))),
-    ]),
   ];
 }
 
@@ -851,13 +946,7 @@ List<Widget> _emoji(BuildContext context, SettingsModel m) {
         hint: const Tr('A message of one to three emoji and nothing else is drawn large, with no bubble.'),
         control: GlacierSwitch(checked: app.bigEmoji, onCheckedChange: (v) => app.setFlag('big_emoji', v), ariaLabel: 'Large emoji'),
       ),
-      // Matt, 2026-12-03: "always show avatar frames unless disabled in apperance".
-      SettingRow(
-        icon: _icon(Lucide.circleUser),
-        label: 'Profile picture borders in chats',
-        hint: const Tr('The border someone wears round their profile picture, by their messages in a space. Off, it shows only while you point at their picture.'),
-        control: GlacierSwitch(key: const ValueKey('chat-picture-frames'), checked: app.flag(ChatFace.framesKey), onCheckedChange: (v) => app.setFlag(ChatFace.framesKey, v), ariaLabel: 'Profile picture borders in chats'),
-      ),
+
     ]),
   ];
 }
@@ -941,35 +1030,6 @@ List<Widget> _sounds(BuildContext context, SettingsModel m) {
 List<Widget> _messages(BuildContext context, SettingsModel m) {
   final app = m.app;
   return [
-    // RCS through Google Messages, on the phone (lib/ui/rcs_setup.dart; Matt, 2026-11-15: "add a button under messages
-    // settings to setup RCS if on an android phone and walk the user through how to enable the rcs sidecar").
-    if (!Sms.remote)
-      PaneSection(title: 'RCS', children: [
-        bonedWhile(m.waiting('status'), SettingRow(
-          icon: _icon(Lucide.messageSquare),
-          label: m.status?.beside ?? false ? 'RCS is on, through Google Messages' : 'Set up RCS',
-          hint: Text(m.status?.beside ?? false
-              ? 'Uplink works beside Google Messages: RCS chats and texts in Uplink, Uplink\'s notifications. Open to check each step.'
-              : 'Typing dots, read receipts, full-size pictures and group chats over the internet, through Google Messages. A few steps, one at a time.'),
-          onPress: () => push(context, (_) => const RcsSetupScreen()),
-        )),
-        // Google Messages' web connection on the phone (lib/ui/gm_web_screen.dart; Matt, 2026-11-15: "Can you build the
-        // on phone google messages connection too?").
-        SettingRow(
-          icon: _icon(Lucide.link),
-          label: 'Google Messages connection',
-          hint: const Tr('Pictures, reactions and read marks for RCS chats in Uplink, without Google Messages\' notifications. Paired once with another screen\'s help.'),
-          onPress: () => push(context, (_) => const GmWebScreen()),
-        ),
-        // The same on a Mac or a PC, kept running (lib/ui/gm_guide_screen.dart; Matt, 2026-11-15: "Tell me how to setup
-        // the sidecar on mac and PC in a guide found in settings").
-        SettingRow(
-          icon: _icon(Lucide.laptop),
-          label: 'On a Mac or PC',
-          hint: const Tr('How to run the Google Messages helper on your computer, and keep it running.'),
-          onPress: () => push(context, (_) => const GmGuideScreen()),
-        ),
-      ]),
     PaneSection(title: 'Writing', children: [
       SettingRow(
         icon: _icon(LucideMore.keyboard),
@@ -994,6 +1054,17 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
     ]),
     // Summaries of unread conversations by the phone's own model (lib/summaries.dart; Matt, 2026-11-14: "Use a local
     // AI to summarize unread message conversations like apple does").
+    PaneSection(
+      title: 'Reactions',
+      footer: const Tr('Other phones send a reaction as a text, like Loved “See you at 7”. On, it is drawn as a ❤️ on the message it names. Off, every text is shown as it came.'),
+      children: [
+        SettingRow(
+          icon: _icon(Lucide.messageSquare),
+          label: 'Attach reactions to messages',
+          control: GlacierSwitch(checked: app.foldReactions, onCheckedChange: (v) => app.setFlag('fold_reactions', v), ariaLabel: 'Attach reactions to messages'),
+        ),
+      ],
+    ),
     PaneSection(
       title: 'Summaries',
       footer: Text(switch (Summaries.instance.status) {
@@ -1052,19 +1123,44 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           ),
       ],
     ),
-    PaneSection(
-      title: 'Reactions',
-      footer: const Tr('Other phones send a reaction as a text, like Loved “See you at 7”. On, it is drawn as a ❤️ on the message it names. Off, every text is shown as it came.'),
-      children: [
-        SettingRow(
-          icon: _icon(Lucide.messageSquare),
-          label: 'Attach reactions to messages',
-          control: GlacierSwitch(checked: app.foldReactions, onCheckedChange: (v) => app.setFlag('fold_reactions', v), ariaLabel: 'Attach reactions to messages'),
-        ),
-      ],
-    ),
+    if (!Sms.remote && !StoreBuild.on)
+      PaneSection(children: [
+        SettingRow(label: 'Phone messaging', value: const Text('RCS'), onPress: () => _openSection(context, m, 'rcs')),
+      ]),
   ];
 }
+
+List<Widget> _rcs(BuildContext context, SettingsModel m) => [
+    // RCS through Google Messages, on the phone (lib/ui/rcs_setup.dart; Matt, 2026-11-15: "add a button under messages
+    // settings to setup RCS if on an android phone and walk the user through how to enable the rcs sidecar").
+    if (!Sms.remote)
+      PaneSection(title: 'RCS', children: [
+        bonedWhile(m.waiting('status'), SettingRow(
+          icon: _icon(Lucide.messageSquare),
+          label: m.status?.beside ?? false ? 'RCS is on, through Google Messages' : 'Set up RCS',
+          hint: Text(m.status?.beside ?? false
+              ? 'Uplink works beside Google Messages: RCS chats and texts in Uplink, Uplink\'s notifications. Open to check each step.'
+              : 'Typing dots, read receipts, full-size pictures and group chats over the internet, through Google Messages. A few steps, one at a time.'),
+          onPress: () => push(context, (_) => const RcsSetupScreen()),
+        )),
+        // Google Messages' web connection on the phone (lib/ui/gm_web_screen.dart; Matt, 2026-11-15: "Can you build the
+        // on phone google messages connection too?").
+        SettingRow(
+          icon: _icon(Lucide.link),
+          label: 'Google Messages connection',
+          hint: const Tr('Pictures, reactions and read marks for RCS chats in Uplink, without Google Messages\' notifications. Paired once with another screen\'s help.'),
+          onPress: () => push(context, (_) => const GmWebScreen()),
+        ),
+        // The same on a Mac or a PC, kept running (lib/ui/gm_guide_screen.dart; Matt, 2026-11-15: "Tell me how to setup
+        // the sidecar on mac and PC in a guide found in settings").
+        SettingRow(
+          icon: _icon(Lucide.laptop),
+          label: 'On a Mac or PC',
+          hint: const Tr('How to run the Google Messages helper on your computer, and keep it running.'),
+          onPress: () => push(context, (_) => const GmGuideScreen()),
+        ),
+      ]),
+  ];
 
 // --- Receipts ---------------------------------------------------------------------------------------------------------
 
@@ -1090,6 +1186,14 @@ List<Widget> _receipts(BuildContext context, SettingsModel m) {
         ),
       ],
     ),
+    PaneSection(children: [
+      SettingRow(label: 'What the marks mean', icon: _icon(Lucide.checkCheck), onPress: () => _openSection(context, m, 'message-marks')),
+    ]),
+  ];
+}
+
+List<Widget> _messageMarks(BuildContext context, SettingsModel m) {
+  return [
     PaneSection(title: 'The ticks', children: [
       SettingRow(icon: _icon(Lucide.clock), label: 'A clock', hint: const Tr('Sending.')),
       SettingRow(icon: _icon(Lucide.check), label: 'One tick', hint: const Tr('Sent.')),
@@ -1170,6 +1274,100 @@ List<Widget> _notifications(BuildContext context, SettingsModel m) {
   final app = m.app;
   final s = m.status;
   return [
+    if (!StoreBuild.on && s?.notifications == false)
+      PaneSection(children: [
+        SettingRow(
+          icon: _icon(Lucide.bell),
+          label: 'Open Android settings',
+          hint: const Tr('Off in Android'),
+          onPress: () => Sms.instance.notificationSettings(),
+        ),
+      ])
+    else
+      _NotificationSample(showMessage: app.flag('notif_preview')),
+    PaneSection(
+      children: [
+        SettingRow(
+          label: 'Message previews',
+          control: GlacierSwitch(checked: app.flag('notif_preview'), onCheckedChange: (v) => app.setFlag('notif_preview', v), ariaLabel: 'Message previews'),
+        ),
+        SettingRow(
+          label: 'Copy code button',
+          control: GlacierSwitch(checked: app.flag('notif_code'), onCheckedChange: (v) => app.setFlag('notif_code', v), ariaLabel: 'Copy code button'),
+        ),
+        // Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user prefix".
+        SettingRow(
+          label: 'Mentions in spaces',
+          control: GlacierSwitch(checked: app.flag('notif_mentions'), onCheckedChange: (v) => app.setFlag('notif_mentions', v), ariaLabel: 'Mentions in spaces'),
+        ),
+        // Matt, 2026-11-19: "add join notifications for memebers in circles".
+        SettingRow(
+          label: 'Joins in circles',
+          control: GlacierSwitch(checked: app.flag('notif_joins'), onCheckedChange: (v) => app.setFlag('notif_joins', v), ariaLabel: 'Joins in circles'),
+        ),
+        if (!StoreBuild.on)
+          SettingRow(
+            label: 'Android alerts', icon: _icon(Lucide.bell),
+            value: s == null ? null : Text((s.notifications ? 'Allowed' : 'Off').t),
+            onPress: () => _openSection(context, m, 'android-alerts'),
+          ),
+      ],
+    ),
+
+    if (s != null && !Sms.remote && PlatformInfo.isAndroid) reachSection(app, battery: s.battery, askBattery: () => Sms.instance.askBattery()),
+    if (m.status?.beside ?? false)
+      PaneSection(
+        title: 'Beside Google Messages',
+        footer: const Tr('Keep Google Messages\' notifications allowed (set them to Silent): Uplink reads them to see RCS chats. Turned off completely, Uplink sees nothing new.'),
+        children: [
+          SettingRow(
+            icon: _icon(Lucide.bell),
+            label: 'Uplink\'s notifications in place of Google Messages\'',
+            hint: const Tr('Each Google Messages notification is hidden as it comes and Uplink shows its own. Replying from it goes through Google Messages, as RCS where the chat is RCS.'),
+            control: GlacierSwitch(checked: app.flag('gm_proxy', fallback: true), onCheckedChange: (v) => app.setFlag('gm_proxy', v), ariaLabel: 'Uplink\'s notifications in place of Google Messages\''),
+          ),
+          SettingRow(
+            icon: _icon(LucideMore.vibrate),
+            label: 'Make Google Messages\' silent',
+            hint: const Tr('Which of its notifications still make a sound, as of their last message, each with the way to silence it: its Incoming messages, and any conversation with a sound of its own.'),
+            onPress: () => push(context, (_) => const RcsSetupScreen()),
+          ),
+        ],
+      ),
+  ];
+}
+
+class _NotificationSample extends StatelessWidget {
+  const _NotificationSample({required this.showMessage});
+  final bool showMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Semantics(
+      liveRegion: true,
+      label: 'Message previews'.t,
+      child: Container(
+        key: const ValueKey('settings-notification-preview'),
+        decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(10), border: Border.all(color: t.color('app-rule'))),
+        padding: const EdgeInsets.all(14),
+        child: Row(children: [
+          const ProfileFace(name: 'Maya', size: 34),
+          const SizedBox(width: 11),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Maya Chen', style: pageText(t, 14, weight: 'semibold')),
+            Text((showMessage ? 'Are we still on for tonight?' : 'New message').t, style: pageText(t, 14)),
+          ])),
+        ]),
+      ),
+    );
+  }
+}
+
+List<Widget> _androidAlerts(BuildContext context, SettingsModel m) {
+  final app = m.app;
+  final s = m.status;
+  return [
     PaneSection(title: 'Android', children: [
       SettingRow(
         icon: _icon(Lucide.bell),
@@ -1190,44 +1388,7 @@ List<Widget> _notifications(BuildContext context, SettingsModel m) {
         onPress: () => Sms.instance.notificationSettings(),
       ),
     ]),
-    // A friend's call ringing while the app is closed (GMFB-28): an Android phone's own choice. Asked again as the app
-    // comes back from Android's question (SettingsScreen.didChangeAppLifecycleState).
-    if (s != null && !Sms.remote && PlatformInfo.isAndroid) reachSection(app, battery: s.battery, askBattery: () => Sms.instance.askBattery()),
-    PaneSection(
-      title: 'What a notification shows',
-      footer: const Tr('A conversation you muted arrives without a notification (long press it in the list).'),
-      children: [
-        SettingRow(
-          icon: _icon(Lucide.eye),
-          label: 'Message previews',
-          hint: const Tr('The message\'s words. Off, a notification says "New message" and who it is from.'),
-          control: GlacierSwitch(checked: app.flag('notif_preview'), onCheckedChange: (v) => app.setFlag('notif_preview', v), ariaLabel: 'Message previews'),
-        ),
-        SettingRow(
-          icon: _icon(Lucide.copy),
-          label: 'Copy code button',
-          hint: const Tr('A text with a sign-in code gets a button that copies it.'),
-          control: GlacierSwitch(checked: app.flag('notif_code'), onCheckedChange: (v) => app.setFlag('notif_code', v), ariaLabel: 'Copy code button'),
-        ),
-        // Matt, 2026-11-19: "Add mentions support to spaces and circles with the @user prefix".
-        SettingRow(
-          icon: _icon(Lucide.atSign),
-          label: 'Mentions in spaces',
-          hint: const Tr('A notification when someone writes @ and your name in a space or a circle. A space\'s other messages don\'t notify.'),
-          control: GlacierSwitch(checked: app.flag('notif_mentions'), onCheckedChange: (v) => app.setFlag('notif_mentions', v), ariaLabel: 'Mentions in spaces'),
-        ),
-        // Matt, 2026-11-19: "add join notifications for memebers in circles".
-        SettingRow(
-          icon: _icon(Lucide.userPlus),
-          label: 'Joins in circles',
-          hint: const Tr('Told when someone new joins a circle you\'re in.'),
-          control: GlacierSwitch(checked: app.flag('notif_joins'), onCheckedChange: (v) => app.setFlag('notif_joins', v), ariaLabel: 'Joins in circles'),
-        ),
-      ],
-    ),
-    // Conversation bubbles (android Bubbles.kt, GMFB-8, from @kevin: "It would be nice to have message bubbles that just
-    // sit on the side of the screen like google messages and facebook messenger"; Matt asked for it to be built). On
-    // Android 11 and later, where the phone has them; Android's own setting decides which conversations may bubble.
+    // Android 11 and later, where system notifications may bubble.
     if (s?.bubbles != null)
       PaneSection(
         title: 'Bubbles',
@@ -1251,25 +1412,7 @@ List<Widget> _notifications(BuildContext context, SettingsModel m) {
       ),
     // Beside Google Messages (android GmBridge.kt; Matt, 2026-11-15: "I can turn off notifications from google messages
     // or hide them and proxy everything through ghost").
-    if (m.status?.beside ?? false)
-      PaneSection(
-        title: 'Beside Google Messages',
-        footer: const Tr('Keep Google Messages\' notifications allowed (set them to Silent): Uplink reads them to see RCS chats. Turned off completely, Uplink sees nothing new.'),
-        children: [
-          SettingRow(
-            icon: _icon(Lucide.bell),
-            label: 'Uplink\'s notifications in place of Google Messages\'',
-            hint: const Tr('Each Google Messages notification is hidden as it comes and Uplink shows its own. Replying from it goes through Google Messages, as RCS where the chat is RCS.'),
-            control: GlacierSwitch(checked: app.flag('gm_proxy', fallback: true), onCheckedChange: (v) => app.setFlag('gm_proxy', v), ariaLabel: 'Uplink\'s notifications in place of Google Messages\''),
-          ),
-          SettingRow(
-            icon: _icon(LucideMore.vibrate),
-            label: 'Make Google Messages\' silent',
-            hint: const Tr('Which of its notifications still make a sound, as of their last message, each with the way to silence it: its Incoming messages, and any conversation with a sound of its own.'),
-            onPress: () => push(context, (_) => const RcsSetupScreen()),
-          ),
-        ],
-      ),
+
   ];
 }
 

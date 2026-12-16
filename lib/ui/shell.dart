@@ -1918,7 +1918,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // The title strip's toggle is told how the list stands, after this frame (it is built beside the frame).
       final canHide = wide && _open != null && _showing != 'wallet';
       WidgetsBinding.instance.addPostFrameCallback((_) => history.sideIs(hidden: hidden, can: canHide));
-      final side = hidden ? 0.0 : wide ? AppShell.sideWidthAt(room, _dragged) : room;
+      // The horizontal navigation pill still needs the full list width.
+      final preferredSide = _dragged ?? (settingsOpen && railed ? (box.maxWidth * .29).clamp(260.0, 320.0) : null);
+      final side = hidden ? 0.0 : wide ? AppShell.sideWidthAt(room, preferredSide) : room;
       // Where the pane starts and how much room it has: all the window on a phone.
       final paneStart = wide ? railW + side + (isBevelChrome(t) || hidden ? 0 : 1) : 0.0;
       final paneRoom = box.maxWidth - paneStart;
@@ -2270,7 +2272,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   width: SplitHandle.widthOf(context),
                   child: SplitHandle(
                     label: 'Resize the list',
-                    onDrag: (dx) => setState(() => _dragged = AppShell.sideWidthAt(room, AppShell.sideWidthAt(room, _dragged) + dx)),
+                    onDrag: (dx) => setState(() => _dragged = AppShell.sideWidthAt(room, (_dragged ?? side) + dx)),
                     onDone: () => PaneWidth.keep(AppState.of(context), 'list', _dragged),
                     onReset: () {
                       setState(() => _dragged = null);

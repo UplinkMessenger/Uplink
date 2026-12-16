@@ -144,7 +144,7 @@ void main() {
     await form(tester, hub: 'wss://relay.example.org/hub');
     expect(find.text('Plugins are reviewed on Uplink\'s own server, and this app uses relay.example.org. Switch back in Settings › Routes to submit.'), findsOneWidget, reason: 'the section has been called Routes since 2026-11-19');
     // The place it names is the one Settings has, where the relay server is changed: on the phone.
-    expect([for (final s in settingsSectionsOn(SettingsWhere.phone)) if (s.id == 'network') s.label], ['Routes']);
+    expect([for (final s in settingsSectionsOn(SettingsWhere.phone)) if (s.id == 'network') s.label], ['Routes & VPN']);
     await paste(tester, packFile(billsJson()));
     await agree(tester);
     expect(_key('market-submit-loaded'), findsOneWidget);

@@ -468,6 +468,19 @@ class SpamPlugin extends GhostPlugin {
   List<PluginSetting> get settings => [
         const PluginSetting.heading(label: 'How strict', hint: 'Each text from a number that is not in your contacts is looked at for the signs further down. How many it takes:'),
         const PluginSetting.choice(key: 'level', label: 'Strictness', options: SpamTuning.levels, choice: 'balanced'),
+        const PluginSetting.heading(label: 'When spam comes'),
+        const PluginSetting.toggle(
+          key: 'mute',
+          label: 'Mute conversations in Spam',
+          hint: 'Later texts in a conversation that is in Spam arrive without a notification. "Not spam" turns them back on.',
+          icon: Lucide.bell,
+        ),
+        const PluginSetting.toggle(key: 'read', label: 'Mark spam as read', hint: 'So it adds nothing to the counts on the tabs and the app\'s icon.', icon: Lucide.checkCheck, fallback: false),
+        const PluginSetting.note(
+          label: 'On this phone only',
+          hint: 'Texts are looked at here and sent nowhere. Nothing is deleted or blocked: a conversation in Spam opens as any other, and "Not spam" puts it back for good.',
+          icon: Lucide.lock,
+        ),
         const PluginSetting.heading(label: 'Allowances'),
         const PluginSetting.toggle(key: 'strong_double', label: 'Strong signs count double', hint: 'Tolls and tickets, the reply-Y trick and hidden characters are almost never in a real text: one is as good as two.', icon: Lucide.flame),
         const PluginSetting.toggle(key: 'codes_lenient', label: 'Go easy on sign-in codes', hint: 'A text with a code in it needs one sign more: real codes often say "if this wasn\'t you, act now" beside a link. Not at Strict or Strictest.', icon: Lucide.keyRound),
@@ -483,18 +496,5 @@ class SpamPlugin extends GhostPlugin {
         const PluginSetting.heading(label: 'Where it looks'),
         const PluginSetting.toggle(key: 'groups', label: 'Group chats with strangers', hint: 'A group in which nobody is in your contacts is looked at too.', icon: Lucide.users),
         const PluginSetting.toggle(key: 'networks', label: 'Signal and Telegram', hint: 'Chats there from people you have not added, as texts are.', icon: Lucide.messageSquare),
-        const PluginSetting.heading(label: 'When spam comes'),
-        const PluginSetting.toggle(
-          key: 'mute',
-          label: 'Mute conversations in Spam',
-          hint: 'Later texts in a conversation that is in Spam arrive without a notification. "Not spam" turns them back on.',
-          icon: Lucide.bell,
-        ),
-        const PluginSetting.toggle(key: 'read', label: 'Mark spam as read', hint: 'So it adds nothing to the counts on the tabs and the app\'s icon.', icon: Lucide.checkCheck, fallback: false),
-        const PluginSetting.note(
-          label: 'On this phone only',
-          hint: 'Texts are looked at here and sent nowhere. Nothing is deleted or blocked: a conversation in Spam opens as any other, and "Not spam" puts it back for good.',
-          icon: Lucide.lock,
-        ),
       ];
 }

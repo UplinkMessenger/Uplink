@@ -32,6 +32,31 @@ const String settingsCss = '''
   --glacier-segment-track: var(--app-paper-3);
 }
 
+.settingsGraphiteList {
+  --glacier-bg: #101010;
+  --app-paper: #101010;
+  --app-paper-2: #1d1d1e;
+  --app-paper-3: #28282a;
+  --app-ink: #e9e9ea;
+  --app-ink-2: #c2c2c5;
+  --app-ink-3: #a6a6a8;
+  --app-rule: #252525;
+}
+.settingsGraphiteDetail {
+  --glacier-bg: #151515;
+  --app-paper: #151515;
+  --app-paper-2: #212122;
+  --app-paper-3: #303031;
+  --app-ink: #e9e9ea;
+  --app-ink-2: #c2c2c5;
+  --app-ink-3: #a6a6a8;
+  --app-rule: #292929;
+}
+.settingsGraphiteDetail .setk__card {
+  --glacier-segment-track: #1c1c1d;
+  --glacier-segment-thumb: #323234;
+}
+
 /*
  * The colours: a shade deeper on the light page, so the glyph holds its contrast on paper; brighter on the dark one.
  */

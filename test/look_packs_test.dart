@@ -37,6 +37,7 @@ void main() {
   Future<AppState> appearance(WidgetTester tester, AppState app) async {
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const SettingsSectionScreen('appearance'), app, size: const Size(412, 4000));
+    await press(tester, find.byKey(const ValueKey('settings-part-manage-looks')));
     return app;
   }
 
@@ -94,11 +95,17 @@ void main() {
     await press(tester, row('mist'));
     expect([app.look, app.bubble], [Look.mist, 'theme']);
     expect([ticked('none'), ticked('mist'), ticked('lamplight')], [false, true, false]);
+    Navigator.of(tester.element(find.byType(LookPicker))).pop();
+    await settle(tester);
     expect(find.textContaining('Mist is always light'), findsOneWidget, reason: 'Theme says why it offers no choice');
 
+    await press(tester, find.byKey(const ValueKey('settings-part-manage-looks')));
     await press(tester, row('lamplight'));
     expect(app.look, Look.lamplight);
+    Navigator.of(tester.element(find.byType(LookPicker))).pop();
+    await settle(tester);
     expect(find.textContaining('Lamplight is always dark'), findsOneWidget);
+    await press(tester, find.byKey(const ValueKey('settings-part-manage-looks')));
 
     await press(tester, row('none'));
     expect([app.look, app.bubble], [Look.ghost, 'white']);

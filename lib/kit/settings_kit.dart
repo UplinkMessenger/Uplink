@@ -373,9 +373,10 @@ class PaneSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final gap = t.space(2);
+    final compact = SettingsPaneScope.maybeOf(context) != null && !_bevel(t);
+    final gap = compact ? t.space(1) : t.space(2);
     final small = pageText(t, t.fontSize('sm'), height: t.len('glacier-leading-sm'), color: t.color('app-ink-2'));
-    final side = EdgeInsets.symmetric(horizontal: t.space(2));
+    final side = EdgeInsets.symmetric(horizontal: compact ? 0 : t.space(2));
 
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
@@ -397,7 +398,12 @@ class PaneSection extends StatelessWidget {
         // Each line as tall as the page's, to the fraction (the kit's ExactLines): a page of whole-pixel lines ended
         // fifty device pixels short of the page's.
         if (description != null) ...[Padding(padding: side, child: DefaultTextStyle(style: small, child: ExactLines(lineHeight: small.fontSize! * small.height!, child: description!))), SizedBox(height: gap)],
-        GlacierScope(
+        if (compact && !t.attrs.containsKey('theme-preset'))
+          GlacierScope(
+            classes: const {'setk__card'},
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: rows),
+          )
+        else GlacierScope(
           classes: const {'setk__card'},
           // In a look that rules its shapes (Sharp: `--app-bubble-rim`) the card wears a line, where its
           // paper-2 on Sharp's black was 1.1:1 and the card all but vanished.
@@ -503,7 +509,7 @@ class PaneLive extends StatelessWidget {
 }
 
 /// `layout` of a [SettingRow]: the control at the row's end, or across the row under its words.
-enum SettingRowLayout { trailing, stacked }
+enum SettingRowLayout { trailing, stacked, adaptive }
 
 /// `<div className="setk-row">` on its own: a row's padding round something a pane lays out itself (Appearance's
 /// cards of cards). It counts as a row for the hairline between rows.
@@ -593,21 +599,16 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
     final t = context.tokens;
     final gap = t.space(3);
     final inPane = SettingsPaneScope.maybeOf(context) != null;
-    final sm = t.fontSize('sm');
-
-    Widget? chip;
-    if (icon != null) {
-      chip = inPane
-          // `.settingsScreen__pane .setk-row__icon`: the list's chip, with the glyph at 1.05rem.
-          ? Container(
-              width: t.lenOf('1.85rem'),
-              height: t.lenOf('1.85rem'),
-              // Its corners under the look's radius scale, as the kit's own radii are (square in Dial-Up and Runestone).
-              decoration: BoxDecoration(color: iconWash ?? settingsHueWash(t), borderRadius: BorderRadius.circular(t.lenOf('0.55rem') * t.number('glacier-radius-scale'))),
-              alignment: Alignment.center,
-              child: SizedBox.square(dimension: t.lenOf('1.05rem'), child: FittedBox(child: IconTheme.merge(data: IconThemeData(color: settingsHue(t)), child: icon!))),
-            )
-          : icon!;
+    final compact = inPane && !_bevel(t);
+    final desktop = compact && t.attrs['platform'] == 'desktop';
+    final padding = compact
+        ? EdgeInsets.symmetric(horizontal: t.attrs.containsKey('theme-preset') ? 10 : 0, vertical: desktop ? 6 : 8)
+        : EdgeInsets.all(gap);
+    final sm = desktop ? t.lenOf('0.8125rem') : t.fontSize('sm');
+    final labelSize = desktop ? t.lenOf('0.875rem') : t.fontSize('md');
+    Widget? chip = icon;
+    if (icon != null && compact) {
+      chip = IconTheme.merge(data: IconThemeData(color: t.color('app-ink-3')), child: icon!);
     }
 
     final text = Column(
@@ -615,14 +616,14 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (labelAfter == null)
-          ExactLines.of(Text(label.t, style: pageText(t, t.fontSize('md'), weight: 'medium', color: labelColor)), normal: true, dpr: t.css.lineDpr)
+          ExactLines.of(Text(label.t, style: pageText(t, labelSize, weight: 'medium', color: labelColor)), normal: true, dpr: t.css.lineDpr)
         else
           Text.rich(
             TextSpan(
               text: label.t,
               children: [WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: labelAfter!)],
             ),
-            style: pageText(t, t.fontSize('md'), weight: 'medium', color: labelColor),
+            style: pageText(t, labelSize, weight: 'medium', color: labelColor),
           ),
         if (hint != null) ...[
           SizedBox(height: t.lenOf('0.15rem')),
@@ -635,6 +636,8 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
       ],
     );
 
+    bool stacked(double width) => layout == SettingRowLayout.stacked ||
+        (layout == SettingRowLayout.adaptive && width < t.lenOf('30rem'));
     Widget main(double width) => Row(
           children: [
             if (chip != null) ...[chip, SizedBox(width: gap)],
@@ -651,10 +654,31 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
                 ),
               ),
             ],
-            if (control != null && layout == SettingRowLayout.trailing) ...[SizedBox(width: gap), control!],
+            if (control != null && !stacked(width)) ...[
+              SizedBox(width: gap),
+              if (layout == SettingRowLayout.adaptive) SizedBox(width: math.min(width * .58, t.lenOf('19rem')), child: control!) else control!,
+            ],
             if (onPress != null) ...[SizedBox(width: gap), ExcludeSemantics(child: SettingsIcon(SettingsGlyph.chevronRight, size: 18, color: t.color('app-ink-4')))],
           ],
         );
+
+    Widget content() => ConstrainedBox(
+      constraints: BoxConstraints(minHeight: compact ? (desktop ? 44 : 48) : 0),
+      child: Padding(
+        padding: padding,
+        child: LayoutBuilder(
+          builder: (context, box) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              main(box.maxWidth),
+              if (control != null && stacked(box.maxWidth)) Padding(padding: EdgeInsets.only(top: gap), child: control!),
+            ],
+          ),
+        ),
+      ),
+    );
 
     final Widget row;
     if (onPress != null) {
@@ -669,29 +693,14 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
             radius: t.radius('sm'),
             offset: -3,
             child: ColoredBox(
-              color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
-              child: Padding(padding: EdgeInsets.all(gap), child: LayoutBuilder(builder: (context, box) => main(box.maxWidth))),
+              color: state.pressed ? t.color('app-paper-3') : state.hovered && compact ? t.color('app-paper-2') : const Color(0x00000000),
+              child: content(),
             ),
           ),
         ),
       );
     } else {
-      final Widget plain = Padding(
-        padding: EdgeInsets.all(gap),
-        child: LayoutBuilder(
-          builder: (context, box) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              main(box.maxWidth),
-              if (control != null && layout == SettingRowLayout.stacked) Padding(padding: EdgeInsets.only(top: gap), child: control!),
-            ],
-          ),
-        ),
-      );
-      // `inert`, not just the look: out of reach of a tap, of the Tab key and of a screen reader. The same wrappers
-      // either way, so a control keeps its state when its row is switched off and on.
-      // Its menu, where it has one and no press: over what is in the row, whose own controls still take their taps.
+      final plain = content();
       final held = onMenu == null ? plain : GestureDetector(behavior: HitTestBehavior.translucent, onLongPress: onMenu, onSecondaryTap: onMenu, child: plain);
       row = Opacity(
         opacity: _off ? 0.5 : 1,

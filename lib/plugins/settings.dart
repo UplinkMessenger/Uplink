@@ -207,11 +207,66 @@ List<Widget> _own(BuildContext context, GhostPlugin plugin, PluginRegistry regis
       intro = s.hint == null ? null : Text(s.hint!.t);
       continue;
     }
-    rows.addAll(_row(s, prefs));
+    final levels = (plugin.id == 'spam' || plugin.id == 'kinds') && s.key == 'level' && s.options.isNotEmpty;
+    if (levels && SettingsPaneScope.maybeOf(context) != null && !settingsSought(context, s.options.map((o) => o.label.t))) {
+      rows.add(_Strictness(s, prefs));
+    } else {
+      // Search indexes each option and can still open the original row directly.
+      rows.addAll(_row(s, prefs));
+    }
   }
   rows.addAll(registry.widgets(Slots.settings, context, const SettingsPlace(), store, only: plugin));
   close();
   return cards;
+}
+
+/// Give short level names one track. Keep the labelled rows where a translation
+/// or a larger font needs more room than an equal share of the track.
+class _Strictness extends StatelessWidget implements PaneRow {
+  const _Strictness(this.setting, this.prefs);
+  final PluginSetting setting;
+  final PluginPrefs prefs;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final options = setting.options;
+    final choice = prefs.get(setting.key!) ?? setting.choice;
+    final selected = options.where((o) => o.value == choice).firstOrNull;
+    final style = t.textAt(t.fontSize('sm'), weight: 'semibold');
+    return LayoutBuilder(builder: (context, box) {
+      final width = (box.maxWidth - 12) / options.length - 16;
+      bool fits(String label) {
+        final text = TextPainter(
+          text: TextSpan(text: label, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final fits = text.width <= width;
+        text.dispose();
+        return fits;
+      }
+      if (selected == null || !options.every((o) => fits(o.label.t))) {
+        return Column(children: _row(setting, prefs));
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        GlacierSegmentedControl(
+          key: const ValueKey('plugin-strictness'),
+          ariaLabel: setting.label.t,
+          size: t.attrs['platform'] == 'desktop' ? GlacierSegmentedSize.sm : GlacierSegmentedSize.md,
+          fullWidth: true,
+          value: selected.value,
+          onValueChange: (value) => prefs.set(setting.key!, value),
+          options: [for (final o in options) GlacierSegmentedOption(value: o.value, label: Tr(o.label))],
+        ),
+        if (selected.hint != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(selected.hint!.t, style: t.textAt(t.fontSize('sm'), color: t.color('app-ink-2'))),
+          ),
+      ]);
+    });
+  }
 }
 
 /// The row, or rows, one setting is drawn as.
