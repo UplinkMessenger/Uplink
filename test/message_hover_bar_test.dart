@@ -35,6 +35,7 @@ void main() {
                   child: MessageHoverBar(
                     quick: const ['👍', '❤️', '😂'],
                     onReact: (e) => done.add('react $e'),
+                    onMoreReactions: () => done.add('more reactions'),
                     onReply: () => done.add('reply'),
                     onThread: () => done.add('thread'),
                     onEdit: () => done.add('edit'),
@@ -69,7 +70,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('message-hover-bar')), findsOneWidget);
 
-    for (final (key, said) in [('hover-react-❤️', 'react ❤️'), ('hover-reply', 'reply'), ('hover-thread', 'thread'), ('hover-edit', 'edit'), ('hover-more', 'more')]) {
+    // The + after the quick reactions, for the emoji picker (GMFB-175).
+    expect(tester.getCenter(find.byKey(const ValueKey('hover-react-more'))).dx, greaterThan(tester.getCenter(find.byKey(const ValueKey('hover-react-😂'))).dx));
+    for (final (key, said) in [('hover-react-❤️', 'react ❤️'), ('hover-react-more', 'more reactions'), ('hover-reply', 'reply'), ('hover-thread', 'thread'), ('hover-edit', 'edit'), ('hover-more', 'more')]) {
       await mouse.moveTo(tester.getCenter(find.byKey(const ValueKey('message'))));
       await tester.pump(MessageHoverBar.showAfter);
       await tester.tap(find.byKey(ValueKey(key)), kind: PointerDeviceKind.mouse);

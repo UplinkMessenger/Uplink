@@ -886,6 +886,10 @@ abstract class InboxNetwork extends ChangeNotifier {
   bool get canReact => false;
   List<String> get reactionChoices => const ['❤️', '👍', '👎', '😂', '😮', '😢', '🙏', '🔥', '🎉'];
 
+  /// Whether any emoji can be put on its messages; where not, only [reactionChoices] are offered, the most given first,
+  /// with no emoji picker after them (GMFB-175).
+  bool get anyReaction => true;
+
   /// Puts [emoji] on the message [messageId] of [chatId], or takes it off ([remove]). Throws with the network's reason.
   Future<void> react(String chatId, String messageId, String emoji, {bool remove = false}) => Future.error(UnsupportedError('$name reactions can\'t be sent from here'));
 

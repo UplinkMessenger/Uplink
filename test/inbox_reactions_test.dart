@@ -4,6 +4,8 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
+import 'package:ghost_messaging/reaction_usage.dart';
+import 'package:ghost_messaging/ui/emoji_picker.dart' show EmojiSheet;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/reaction_stickers.dart';
 
@@ -12,6 +14,10 @@ import 'support/list_harness.dart';
 /// Reacting to and replying to a Signal or Telegram message (Matt, 2026-11-17: "Id like to be able to reply to messages
 /// as well as react to telegram and signal messages if possible").
 class _Net extends InboxNetwork {
+  _Net({this.any = true});
+  final bool any;
+  @override
+  bool get anyReaction => any;
   final reacted = <(String, String, bool)>[];
   final replied = <(String, String)>[];
   final sent = <String>[];
@@ -114,6 +120,50 @@ void main() {
     expect(net.replied.single, ('1', 'on my way'));
     expect(net.sent, isEmpty);
     expect(find.text('Replying to Jo'), findsNothing, reason: 'the bar goes once sent');
+  });
+
+  // GMFB-175 (Matt, 2026-12-15: "it should follow what they use most with a + button to open the emoji picker").
+  testWidgets('the reactions given most come first, and the + opens the emoji picker for any other', (tester) async {
+    final sheet = await loadSheet(tester);
+    final net = _Net();
+    final app = AppState();
+    await pumpScreen(tester, sheet, InboxChatScreen(network: net, chatId: 'c1'), app);
+    await settle(tester);
+    Future<void> menu() async {
+      await tester.longPress(find.text('are you coming tonight?').last);
+      await settle(tester);
+    }
+
+    await menu();
+    String firstOffered() => (tester.widget<InboxReactionRow>(find.byType(InboxReactionRow))).choices.first;
+    expect(firstOffered(), '❤️');
+    await tester.tap(find.descendant(of: find.byType(InboxReactionRow), matching: find.text('🔥')));
+    await settle(tester);
+    expect(net.reacted.last, ('1', '🔥', false));
+
+    // Given once, 🔥 leads the row now.
+    await menu();
+    expect(firstOffered(), '🔥');
+    // The + puts the menu away and opens the picker; one picked is the reaction, and the picker goes.
+    await tester.tap(find.byKey(const ValueKey('inbox-react-more')));
+    await settle(tester);
+    expect(find.byType(InboxReactionRow), findsNothing);
+    expect(find.byType(EmojiSheet), findsOneWidget);
+    tester.widget<EmojiSheet>(find.byType(EmojiSheet)).onPick('🦄');
+    await settle(tester);
+    expect(net.reacted.last, ('1', '🦄', false));
+    expect(find.byType(EmojiSheet), findsNothing);
+    expect(ReactionUsage.quick(app, net.reactionChoices), ['🦄', '🔥', '❤️'], reason: 'counted too: once each, the last given first');
+  });
+
+  testWidgets('a network that takes only its own reactions has no +', (tester) async {
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, InboxChatScreen(network: _Net(any: false), chatId: 'c1'), AppState());
+    await settle(tester);
+    await tester.longPress(find.text('are you coming tonight?').last);
+    await settle(tester);
+    expect(find.byType(InboxReactionRow), findsOneWidget);
+    expect(find.byKey(const ValueKey('inbox-react-more')), findsNothing);
   });
 
   // Matt, 2026-11-17: "Add support for edited messages on telegram and signal and the ability to see the original

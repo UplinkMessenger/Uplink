@@ -37,6 +37,12 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.13.73** (2026-12-16). Matt: "deploy the next version of the app off main". The app lock's optional second
+  step (authenticator code, security keys on all five systems, Windows Hello; bb13f825), reactions given most
+  (GMFB-175), chat links on computers and across devices (GMFB-176), Deafen on Windows (GMFB-143), About › Version
+  (GMFB-146). On the Mac the security key stays hidden until the release is signed with a profile granting
+  webcredentials:satellite.im; Windows and Linux key code first compiled by this release's glyph builds.
+
 - **Uplink 0.13.72** (2026-12-14). Matt: "merge it and do a release" (PR #2003, iltumio's repo improvement analysis,
   squash-merged on GitHub as 938d245c). Private files written owner-only and checked, the relay's persistence hardened
   (Stardust hold in three files, one way: docs/tips_and_pay_to_dm.md), with the review's fixes (1fd1eaba). The relay

@@ -589,6 +589,9 @@ class MergedChats extends InboxNetwork {
   List<String> get reactionChoices => _writer?.network?.reactionChoices ?? super.reactionChoices;
 
   @override
+  bool get anyReaction => _writer?.network?.anyReaction ?? super.anyReaction;
+
+  @override
   Future<void> react(String chatId, String messageId, String emoji, {bool remove = false}) {
     final on = _on(messageId);
     if (on == null) return Future.error(UnsupportedError('Reactions can\'t be put on texts from here'));

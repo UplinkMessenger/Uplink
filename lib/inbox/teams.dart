@@ -666,6 +666,10 @@ class Teams extends InboxNetwork {
   @override
   List<String> get reactionChoices => const ['👍', '❤️', '😂', '😮', '😢', '😡', '🙏', '🔥', '🎉'];
 
+  /// Teams takes only its own reactions: no emoji picker after them (GMFB-175).
+  @override
+  bool get anyReaction => false;
+
   @override
   Future<void> react(String chatId, String messageId, String emoji, {bool remove = false}) async {
     await _call('POST', '$graph/chats/${_seg(chatId)}/messages/${_seg(messageId)}/${remove ? 'unsetReaction' : 'setReaction'}', body: {'reactionType': emoji});

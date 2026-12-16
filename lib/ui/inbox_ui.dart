@@ -14,6 +14,7 @@ import 'package:glacier/glacier.dart';
 
 import '../voice/voice_changer.dart';
 import '../app_state.dart';
+import '../reaction_usage.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -314,8 +315,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     final threads = _n.threadsIn(widget.chatId);
     return MessageHoverBar(
       onMore: () => _messageMenu(m),
-      quick: _n.canReact && sent ? _n.reactionChoices.take(3).toList() : const [],
+      quick: _n.canReact && sent ? ReactionUsage.quick(AppState.of(context), _n.reactionChoices, any: _n.anyReaction) : const [],
       onReact: _n.canReact && sent ? (emoji) => _react(m, emoji) : null,
+      onMoreReactions: _n.anyReaction ? () => pickReaction(context, onPick: (emoji) => _react(m, emoji)) : null,
       onReply: _n.canReply && sent && (!threads || !_n.replyIsThread) ? () => _startReply(m) : null,
       onThread: threads && sent ? () => _openThread(_rootOf(m), write: true) : null,
       onEdit: sent && m.mine && _n.canEdit(widget.chatId, m) ? () => _composer.currentState?.edit(m) : null,
@@ -748,6 +750,8 @@ void showInboxOriginal(BuildContext context, InboxNetwork network, InboxMessage 
 /// Puts [emoji] on [m], or takes it off where it is this account's already; says why where the network refuses.
 Future<void> inboxReact(BuildContext context, InboxNetwork network, String chatId, InboxMessage m, String emoji) async {
   final remove = m.reactions.any((r) => r.mine && r.emoji == emoji);
+  // Counted, so the reactions given most are offered first (GMFB-175); taking one off is not.
+  if (!remove) ReactionUsage.note(AppState.of(context), emoji);
   try {
     await network.react(chatId, m.id, emoji, remove: remove);
   } catch (e) {
@@ -774,12 +778,18 @@ void showInboxMessageMenu(
   final sent = m.state != 'sending';
   showChoices(context, header: network.canReact && sent
       ? InboxReactionRow(
-          choices: network.reactionChoices,
+          choices: ReactionUsage.ordered(AppState.of(context), network.reactionChoices, any: network.anyReaction),
           mine: mine,
           onPick: (emoji) {
             Navigator.of(context, rootNavigator: true).pop();
             inboxReact(context, network, chatId, m, emoji);
           },
+          onMore: network.anyReaction
+              ? () {
+                  Navigator.of(context, rootNavigator: true).pop();
+                  pickReaction(context, onPick: (emoji) => inboxReact(context, network, chatId, m, emoji));
+                }
+              : null,
         )
       : null, choices: [
     // A reply and a thread are one thing on some networks (Slack), which then offer the thread alone.
@@ -1967,10 +1977,13 @@ Widget _withReactions(BuildContext context, InboxMessage m, VoidCallback? onTap,
 
 /// The reactions offered over a network message's menu; yours ringed, and a press on one takes it off.
 class InboxReactionRow extends StatelessWidget {
-  const InboxReactionRow({super.key, required this.choices, required this.mine, required this.onPick});
+  const InboxReactionRow({super.key, required this.choices, required this.mine, required this.onPick, this.onMore});
   final List<String> choices;
   final Set<String> mine;
   final ValueChanged<String> onPick;
+
+  /// The + at the row's end: the emoji picker, where the network takes any reaction (GMFB-175).
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -1993,6 +2006,19 @@ class InboxReactionRow extends StatelessWidget {
                 border: mine.contains(e) ? Border.all(color: t.color('app-accent'), width: 2) : null,
               ),
               child: Text(e, style: pageText(t, t.lenOf('1.45rem'), height: 1.1)),
+            ),
+          ),
+        if (onMore != null)
+          GlacierPressable(
+            key: const ValueKey('inbox-react-more'),
+            onPressed: onMore,
+            semanticLabel: 'More reactions'.t,
+            builder: (context, state) => Container(
+              width: side,
+              height: side,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed ? t.color('app-paper-3') : null),
+              child: AppIcon(Lucide.plus, size: 22, wash: false, color: t.color('app-ink-2')),
             ),
           ),
       ]),

@@ -168,16 +168,37 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   /// Each one's sound as this device plays it: silenced (deafened, or that one muted here) or at their volume.
   void _apply(String id) {
     for (final t in _peers[id]?._sounds ?? const <MediaStreamTrack>[]) {
-      t.enabled = !_deaf && !_silenced.contains(id);
+      final heard = !_deaf && !_silenced.contains(id);
       // Each person's own volume times the output volume (Settings › Voice and video), boosted to twice at most, and
       // times the auto leveler's gain for them where it is on (leveler.dart).
       // And, in an open space, times how much of them is heard from where this device stands (open_space.dart).
       final v = ((_volume[id] ?? 1.0) * settings.outputVolume / 100 * (_leveled[id] ?? 1.0) * (_placed[id] ?? 1.0)).clamp(0.0, 6.0);
       if (CallSound.playsItself) {
-        _out.set(id, volume: v, silent: !t.enabled);
+        t.enabled = heard;
+        _out.set(id, volume: v, silent: !heard);
       } else {
-        unawaited(Helper.setVolume(v, t).catchError((_) {}));
+        hearTrack(t, heard: heard, volume: v);
       }
+    }
+  }
+
+  /// Plays a track that arrived at [volume], or silences it ([heard] false: deafened, or that one muted here).
+  ///
+  /// Silenced by its volume as well as by switching it off, the volume first (GMFB-143, kevin, Windows 0.13.11:
+  /// "Deafen is currently nonfunctional on windows"). Switching a track that arrived off was all deafening did, with its
+  /// volume set again after it; where WebRTC doesn't act on a remote track being switched off, it went on playing, and
+  /// WebRTC refuses a volume for a track that is off, so setting one after did nothing either. At 0 while still on,
+  /// then off, it is silent either way; back on first, then at its volume, it is heard again either way. Both are sent
+  /// to WebRTC in that order, which keeps it.
+  @visibleForTesting
+  static void hearTrack(MediaStreamTrack t, {required bool heard, required double volume, Future<void> Function(double volume, MediaStreamTrack track)? setVolume}) {
+    final set = setVolume ?? Helper.setVolume;
+    if (heard) {
+      t.enabled = true;
+      unawaited(set(volume, t).catchError((_) {}));
+    } else {
+      unawaited(set(0, t).catchError((_) {}));
+      t.enabled = false;
     }
   }
 

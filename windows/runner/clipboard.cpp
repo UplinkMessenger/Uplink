@@ -4,6 +4,7 @@
 // temporary folder: the PNG the copying app put beside it, or else its bitmap as a BMP, which the app makes a PNG. Nothing where there is neither, and the field pastes words.
 // Also Windows' Open dialog for choosing files and pictures (Pick, below).
 #include "clipboard.h"
+#include "app_lock.h"
 #include "desk_sound.h"
 
 #include <flutter/method_channel.h>
@@ -190,6 +191,8 @@ void RegisterClipboard(flutter::BinaryMessenger* messenger) {
       result->Success(flutter::EncodableValue(paths));
       return;
     }
+    // The app's own lock: Windows Hello and a security key (app_lock.cpp, security_key.cpp).
+    if (AppLockHandle(call, result)) return;
     // A voice message from Windows' microphone (desk_sound.cpp): this channel is the Mac's DeskChannels' too.
     if (DeskSoundHandle(call, result)) return;
     if (call.method_name() != "pasteImage") {

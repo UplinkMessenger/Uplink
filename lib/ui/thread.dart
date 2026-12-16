@@ -36,6 +36,7 @@ import '../links.dart';
 import '../message_format.dart';
 import '../plugins/conversation.dart';
 import '../plugins/plugin.dart' show MessageFacts;
+import '../reaction_usage.dart';
 import '../reactions.dart';
 import '../sms.dart';
 import '../standalone/chats.dart' show UsernameChats;
@@ -976,6 +977,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// back into a reaction (lib/reactions.dart).
   Future<void> _react(Message m, String emoji) async {
     final mine = (_folded.reactions[m.key] ?? const <Reaction>[]).any((r) => r.by.isEmpty && r.emoji == emoji);
+    // Counted, so the reactions given most are offered first (GMFB-175); taking one off is not.
+    if (!mine) ReactionUsage.note(AppState.of(context), emoji);
     Analytics.instance.capture(UsageEvent.reactionAdded, {'chat': 'thread', 'on': !mine});
     HapticFeedback.lightImpact();
     try {
@@ -985,6 +988,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     }
     _load();
   }
+
+  /// Any other reaction, from the emoji picker: the + after those offered (GMFB-175).
+  void _moreReactions(Message m) => pickReaction(context, onPick: (emoji) => _react(m, emoji));
 
   /// Your own words, once they have left the composer for good: not while sending, nor one still coming down.
   bool _canEdit(Message m) => m.outgoing && m.body.isNotEmpty && m.state != 'sending' && m.state != 'pending_download' && m.state != 'downloading';
@@ -1190,7 +1196,20 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       showChoices(
         context,
         title: m.body.isEmpty ? null : (m.body.length > 80 ? '${m.body.substring(0, 80)}…' : m.body),
-        header: canReact ? _ReactionRow(mine: mine, onPick: (emoji) { Navigator.of(context, rootNavigator: true).pop(); _react(m, emoji); }) : null,
+        header: canReact
+            ? ReactionPickRow(
+                emojis: ReactionUsage.ordered(AppState.of(context), reactionChoices),
+                mine: mine,
+                onPick: (emoji) {
+                  Navigator.of(context, rootNavigator: true).pop();
+                  _react(m, emoji);
+                },
+                onMore: () {
+                  Navigator.of(context, rootNavigator: true).pop();
+                  _moreReactions(m);
+                },
+              )
+            : null,
         choices: choices,
       );
       return;
@@ -1200,9 +1219,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       context,
       bubble: at,
       outgoing: m.outgoing,
-      reactions: canReact ? reactionChoices : const [],
+      reactions: canReact ? ReactionUsage.ordered(AppState.of(context), reactionChoices) : const [],
       mine: mine,
       onReact: (emoji) => _react(m, emoji),
+      onMoreReactions: () => _moreReactions(m),
       // The screen effects, where they are switched on (Settings › Effects).
       effects: canReact && AppState.of(context).effects ? ScreenEffect.values : const [],
       onEffect: (effect) => _reactWith(m, effect),
@@ -1217,8 +1237,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     return MessageHoverBar(
       enabled: m.kind != 'pending',
       onMore: () => _messageMenu(m),
-      quick: canReact ? reactionChoices.take(3).toList() : const [],
+      quick: canReact ? ReactionUsage.quick(AppState.of(context), reactionChoices) : const [],
       onReact: canReact ? (emoji) => _react(m, emoji) : null,
+      onMoreReactions: () => _moreReactions(m),
       onReply: canReact && _people.isNotEmpty ? () => _startReply(m) : null,
       onEdit: _canEdit(m) && Sms.can('editMessage') ? () => _startEdit(m) : null,
       child: child,
@@ -3154,53 +3175,6 @@ class _Sticker extends StatelessWidget {
 
 /// The reactions on a message as one chip: each kind once, in the order they came, with the count when there are
 /// several. A press lists who reacted with what.
-/// The reactions offered over a message's menu: the six every phone knows, then more. One that is already yours is
-/// ringed, and a press on it takes it off.
-class _ReactionRow extends StatelessWidget {
-  const _ReactionRow({required this.mine, required this.onPick});
-  final Set<String> mine;
-  final ValueChanged<String> onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final side = t.lenOf('2.75rem');
-    return Padding(
-      padding: EdgeInsets.only(top: t.space(3), bottom: t.space(1)),
-      child: SizedBox(
-        height: side,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: EdgeInsets.symmetric(horizontal: t.space(3)),
-          children: [
-            for (final emoji in reactionChoices)
-              GlacierPressable(
-                onPressed: () => onPick(emoji),
-                semanticLabel: mine.contains(emoji) ? 'Remove $emoji' : 'React $emoji',
-                builder: (context, state) => AnimatedScale(
-                  scale: state.pressed ? 1.25 : 1,
-                  duration: const Duration(milliseconds: 120),
-                  child: Container(
-                    width: side,
-                    height: side,
-                    margin: EdgeInsetsDirectional.only(end: t.space(1)),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: mine.contains(emoji) ? t.chosenWash : t.color('app-paper-3'),
-                      border: mine.contains(emoji) ? Border.all(color: t.chosen, width: 2) : null,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(emoji, style: pageText(t, t.lenOf('1.35rem'), height: 1.15)),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// A message's words with its links underlined, and a press on one opening it in the browser (lib/links.dart).
 /// A long press is still the message's own, wherever it lands.
 ///

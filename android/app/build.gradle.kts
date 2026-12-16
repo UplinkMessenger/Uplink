@@ -114,6 +114,11 @@ dependencies {
     implementation("com.google.mlkit:smart-reply:17.0.4")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:language-id:17.0.6")
+    // A security key as the app lock's second step (SecurityKey.kt; Matt, 2026-12-16): Yubico's yubikit-android, FIDO2's
+    // CTAP2 to the key itself over NFC and USB (any FIDO2 key, not only a YubiKey). Apache-2.0, about 430 KB of classes.
+    // 3.1.0, the last that builds against compileSdk 36 (3.2 and later ask for 37).
+    implementation("com.yubico.yubikit:android:3.1.0")
+    implementation("com.yubico.yubikit:fido:3.1.0")
     testImplementation("junit:junit:4.13.2")
     // Android's own org.json is a stub on the JVM: the desktop link's tests (DeskSessionTest) need a real one.
     testImplementation("org.json:json:20240303")

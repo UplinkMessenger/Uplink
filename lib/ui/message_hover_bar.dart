@@ -23,7 +23,7 @@ import 'common.dart' show IconTap;
 /// left aligned message shows the message reaction on the right of the screen it should hover on the top right of
 /// messages received and top left of messages sent").
 class MessageHoverBar extends StatefulWidget {
-  const MessageHoverBar({super.key, required this.child, required this.onMore, this.quick = const [], this.onReact, this.onReply, this.onThread, this.onEdit, this.enabled = true});
+  const MessageHoverBar({super.key, required this.child, required this.onMore, this.quick = const [], this.onReact, this.onMoreReactions, this.onReply, this.onThread, this.onEdit, this.enabled = true});
 
   final Widget child;
 
@@ -33,6 +33,9 @@ class MessageHoverBar extends StatefulWidget {
   /// The emoji offered at once, and what pressing one does; none where [onReact] is null.
   final List<String> quick;
   final ValueChanged<String>? onReact;
+
+  /// The + after [quick]: the emoji picker, for any other reaction (GMFB-175). None where null, or where [onReact] is.
+  final VoidCallback? onMoreReactions;
 
   final VoidCallback? onReply;
   final VoidCallback? onThread;
@@ -212,6 +215,12 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
               },
               child: _Bar(
                 quick: widget.onReact == null ? const [] : widget.quick,
+                onMoreReactions: widget.onReact == null || widget.onMoreReactions == null
+                    ? null
+                    : () {
+                        _close();
+                        widget.onMoreReactions!();
+                      },
                 onReact: (emoji) {
                   _close();
                   widget.onReact?.call(emoji);
@@ -418,9 +427,10 @@ class _RenderLeader extends RenderLeaderLayer {
 }
 
 class _Bar extends StatelessWidget {
-  const _Bar({required this.quick, required this.onReact, required this.onReply, required this.onThread, required this.onEdit, required this.onMore});
+  const _Bar({required this.quick, required this.onReact, this.onMoreReactions, required this.onReply, required this.onThread, required this.onEdit, required this.onMore});
   final List<String> quick;
   final ValueChanged<String> onReact;
+  final VoidCallback? onMoreReactions;
   final VoidCallback? onReply;
   final VoidCallback? onThread;
   final VoidCallback? onEdit;
@@ -454,6 +464,7 @@ class _Bar extends StatelessWidget {
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         for (final emoji in quick) emojiButton(emoji),
+        if (onMoreReactions != null) iconButton(const ValueKey('hover-react-more'), Lucide.plus, 'More reactions', onMoreReactions!),
         if (onReply != null) iconButton(const ValueKey('hover-reply'), LucideMore.reply, 'Reply', onReply!),
         if (onThread != null) iconButton(const ValueKey('hover-thread'), Lucide.messageSquare, 'Reply in thread', onThread!),
         if (onEdit != null) iconButton(const ValueKey('hover-edit'), Lucide.pencil, 'Edit', onEdit!),

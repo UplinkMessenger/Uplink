@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'app_state.dart';
+import 'inbox/chat_links.dart';
 import 'me/me.dart';
 import 'sms.dart';
 
@@ -16,6 +19,16 @@ class KeptLists {
   KeptLists._();
   static final KeptLists instance = KeptLists._();
 
+  /// One of its own, reading and writing the account's copy with [read] and [write] (a test).
+  @visibleForTesting
+  KeptLists.forTest({required Future<Map<String, Object?>?> Function() read, required Future<void> Function(Map<String, Object?>) write})
+      : _read = read,
+        _write = write;
+
+  /// The account's copy, read and written: Me's.
+  Future<Map<String, Object?>?> Function() _read = () => Me.instance.kept();
+  Future<void> Function(Map<String, Object?>) _write = (what) => Me.instance.keep(what);
+
   /// The app's choices, which hold the networks' lists; set as the app starts (lib/main.dart), null in a test.
   AppState? app;
   Timer? _push;
@@ -26,15 +39,27 @@ class KeptLists {
   /// What parts the items of a list kept as one choice: the unit separator, which no id has in it.
   static const _sep = '\u001f';
 
-  /// The lists as they are here: the networks' (the `inbox_` choices) and Android's hidden conversations and texts.
+  /// Which of the `inbox_` lists this device keeps on the account and reads back: all of them on a phone. A computer
+  /// shares only one person's linked chats ([ChatLinks.key]; GMFB-176, Matt, 2026-12-15: links made on a computer
+  /// reach the account's other devices), and its other lists stay its own, as they always were.
+  bool Function(String key) shares = (_) => true;
+
+  /// What the account kept when it was last read: what is written back keeps what this device doesn't hold (the lists
+  /// it doesn't share, a phone's hidden texts on a computer that has none), so one device's keeping never takes away
+  /// another's.
+  Map<String, Object?> _there = const {};
+
+  /// The lists as they are here, over what the account kept: the networks' (the `inbox_` choices) and Android's hidden
+  /// conversations and texts.
   Future<Map<String, Object?>> _local() async {
     final hidden = await Sms.instance.hiddenLists();
-    return {
-      'v': 1,
-      'inbox': app?.withPrefix('inbox_') ?? const {},
-      'threads': hidden['threads'] ?? const {},
-      'msgs': hidden['msgs'] ?? const [],
-    };
+    final inbox = {...(_there['inbox'] as Map? ?? const {}).cast<String, Object?>()};
+    for (final e in (app?.withPrefix('inbox_') ?? const <String, String>{}).entries) {
+      if (shares(e.key)) inbox[e.key] = e.value;
+    }
+    final threads = {...(_there['threads'] as Map? ?? const {}), ...(hidden['threads'] as Map? ?? const {})};
+    final msgs = {for (final m in [...(_there['msgs'] as List? ?? const []), ...(hidden['msgs'] as List? ?? const [])]) '$m'}.toList();
+    return {'v': 1, 'inbox': inbox, 'threads': threads, 'msgs': msgs};
   }
 
   /// A list changed here: kept on the account a few seconds later, once.
@@ -50,25 +75,29 @@ class KeptLists {
   Future<void> push() async {
     try {
       if (!_pulled) await pull();
-      await Me.instance.keep(await _local());
+      await _write(await _local());
     } catch (_) {}
   }
 
   /// What the account keeps, joined with what is here. True where anything was added here.
   Future<bool> pull() async {
-    final kept = await Me.instance.kept();
+    final kept = await _read();
     _pulled = true;
     if (kept == null) return false;
+    _there = kept;
     var added = false;
     final app = this.app;
     final inbox = (kept['inbox'] as Map? ?? const {}).cast<String, Object?>();
     if (app != null) {
       for (final e in inbox.entries) {
+        if (!shares(e.key)) continue;
         final there = '${e.value}'.split(_sep).where((x) => x.isNotEmpty).toSet();
         final here = app.choice(e.key, '').split(_sep).where((x) => x.isNotEmpty).toSet();
         if (there.difference(here).isEmpty) continue;
         app.set(e.key, here.union(there).join(_sep));
         added = true;
+        // Links from another device: the list draws the person's chats as one now, not at its next change.
+        if (e.key == ChatLinks.key) ChatLinks.instance.heard();
       }
     }
     final threads = (kept['threads'] as Map? ?? const {}).map((k, v) => MapEntry('$k', (v as num).toInt()));

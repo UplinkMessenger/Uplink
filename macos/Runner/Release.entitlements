@@ -20,5 +20,8 @@
 	     person pressed Start there; macOS asks them the first time (Info.plist, NSAppleEventsUsageDescription). -->
 	<key>com.apple.security.automation.apple-events</key>
 	<true/>
+	<!-- No associated domains here (webcredentials:satellite.im, for the lock's security key): macOS refuses to open a
+	     copy carrying them without a provisioning profile, and this file is signed with none. Release+Vpn.entitlements
+	     has them; without them DeskSecurityKey.can() says no and the lock offers no key. -->
 </dict>
 </plist>

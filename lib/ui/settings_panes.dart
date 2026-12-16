@@ -643,7 +643,7 @@ String sealedWords(String hubUrl) {
 /// The version this build is, where Android has not said (the screens drawn in tests). What's New is shown once this
 /// differs from the last version seen (lib/ui/whats_new.dart), so it goes with pubspec.yaml's version: a release
 /// refuses one where they differ (tool/lib/notes.mjs; 0.12.55 and 0.12.56 went out still saying 0.12.54).
-const appVersion = '0.13.72';
+const appVersion = '0.13.73';
 
 // --- Language ---------------------------------------------------------------------------------------------------------
 
@@ -1840,14 +1840,29 @@ const devModeTaps = 12;
 int _versionTaps = 0;
 DateTime _lastVersionTap = DateTime.fromMillisecondsSinceEpoch(0);
 
+/// The count of taps started again, for a test that taps quicker than two seconds after another's.
+@visibleForTesting
+void resetVersionTaps() {
+  _versionTaps = 0;
+  _lastVersionTap = DateTime.fromMillisecondsSinceEpoch(0);
+}
+
 /// A tap on Settings › About › Version. Taps more than two seconds apart start the count again; from the eighth on
 /// a toast says how many are left, and the twelfth turns developer mode on, which shows Settings › Developer.
-void versionTapped(BuildContext context, AppState app, {DateTime? now}) {
-  // No developer mode in the App Store build (lib/store_build.dart): the version is only the version.
+///
+/// The first tap of a run also does what the row's arrow says it leads to (GMFB-146, kevin, Mac 0.13.39: "clicking on
+/// the version in the settings should at the very least highlight the check for updates thing, if it isn't going to
+/// do that we need to remove the arrow next to it"): where the row that checks for updates is on the same page (the
+/// phone's About, with Updates under it), it is brought into view and lit; where it is not (a computer's Updates is a
+/// page of its own), [check] looks for an update now and a toast says so. The taps after it only count.
+void versionTapped(BuildContext context, AppState app, {DateTime? now, String updateRow = 'Check for updates', Future<void> Function()? check}) {
+  // No developer mode in the App Store build (lib/store_build.dart), and no updates of its own: the version is only
+  // the version, a row with no arrow.
   if (StoreBuild.on) return;
   final at = now ?? DateTime.now();
   if (at.difference(_lastVersionTap) > const Duration(seconds: 2)) _versionTaps = 0;
   _lastVersionTap = at;
+  if (_versionTaps == 0) _showUpdates(context, updateRow, check);
   if (app.flag('dev_mode', fallback: false)) {
     _versionTaps = 0;
     toast(context, 'Developer mode is already on: Settings › Developer.');
@@ -1864,6 +1879,19 @@ void versionTapped(BuildContext context, AppState app, {DateTime? now}) {
   }
 }
 
+/// The row that checks for updates, [name], lit where it is on the page [context] is on; else an update looked for now.
+void _showUpdates(BuildContext context, String name, Future<void> Function()? check) {
+  final found = SettingsPaneScope.maybeOf(context)?.finder.find(name.t);
+  if (found != null) {
+    Scrollable.ensureVisible(found.context, alignment: 0.5, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+    found.light();
+    return;
+  }
+  if (check == null) return;
+  unawaited(check());
+  toast(context, 'Looking for an update…'.t);
+}
+
 /// Settings › About: the version (tapped several times for developer mode), what's new, the docs, and how texts
 /// and sealed messages travel.
 List<Widget> _about(BuildContext context, SettingsModel m) {
@@ -1873,7 +1901,7 @@ List<Widget> _about(BuildContext context, SettingsModel m) {
       // Nothing of Android's or of texts in the App Store build (lib/store_build.dart), which has neither.
       footer: StoreBuild.on ? null : const Tr('Your messages stay in Android\'s own message store, so they\'re all still there if you switch back to another app.'),
       children: [
-        SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(m.update.current.isEmpty ? appVersion : m.update.current), onPress: () => versionTapped(context, m.app)),
+        SettingRow(icon: _icon(Lucide.ghost), label: 'Version', value: Text(m.update.current.isEmpty ? appVersion : m.update.current), onPress: StoreBuild.on ? null : () => versionTapped(context, m.app, check: Sms.instance.updateCheck)),
         // The release notes again (lib/ui/whats_new.dart).
         if (!StoreBuild.on) SettingRow(icon: _icon(Lucide.sparkles), label: 'What\'s new', hint: const Tr('What the last update brought.'), onPress: () => showWhatsNew(context)),
         // No walkthrough to watch again: there is none since 2026-12-12 (Matt: "ship it with no walkthrough we don't

@@ -10,6 +10,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "links.h"
+#include "security_key.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -136,6 +137,8 @@ static void my_application_activate(GApplication* application) {
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
   // Links opened into the app, for lib/desktop/links.dart (links.cc).
   links_attach(view);
+  // The app lock's security key on "ghost_desktop/system" (security_key.cc, lib/app_lock/security_key.dart).
+  security_key_attach(view);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

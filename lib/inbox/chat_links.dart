@@ -34,6 +34,10 @@ class ChatLinks extends ChangeNotifier {
   AppState? app;
   AppState? get _app => app ?? KeptLists.instance.app;
 
+  /// Whether a link made now is kept: there are choices to keep it in. None where the start never gave any (GMFB-176:
+  /// a computer's, until it did), where a link was written nowhere and the chats stayed apart.
+  bool get keeps => _app != null;
+
   static const key = 'inbox_links';
   static const _items = '\u001f', _parts = '\u001e';
 
@@ -120,6 +124,9 @@ class ChatLinks extends ChangeNotifier {
   /// choice too: a newer message in another chat outdoes a choice made before it, and choosing the same again must win
   /// it back (a ticket: "Can't switch to 'message on uplink' ... I have to click something else then click uplink again").
   void choose(String person, String address) => _write({'v:$person': address});
+
+  /// Links read back from the account's other devices (lib/kept_lists.dart): drawn again.
+  void heard() => notifyListeners();
 
   /// The last time stamp written here: each entry is later than the one before, however the clock reads.
   int _last = 0;

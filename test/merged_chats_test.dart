@@ -475,6 +475,36 @@ void main() {
       expect(find.text('kevo'), findsOneWidget);
     });
 
+    testWidgets('where there is nowhere to keep a link, the picker says so and the chats stay apart (GMFB-176)', (tester) async {
+      // A computer's start gave ChatLinks no choices before GMFB-176 (lib/desktop/main.dart): a link was written nowhere,
+      // and the picker said the chats were one all the same.
+      ChatLinks.reset();
+      expect(ChatLinks.instance.keeps, isFalse);
+      tester.view.physicalSize = const Size(412, 892) * 2.0;
+      await showList(tester);
+      await tester.tap(find.text('Kevin Ortiz'), buttons: kSecondaryButton);
+      await settle(tester);
+      await tester.tap(find.text('Same person as…'));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('combine-discord:d-kev')));
+      await settle(tester);
+      expect(find.text('Couldn\'t link these chats on this device'), findsOneWidget);
+      expect(find.text('Their chats are one conversation now'), findsNothing);
+      expect(ChatLinks.instance.people, isEmpty);
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+
+      // Given the computer's choices, as its start now does: kept, and one row.
+      ChatLinks.instance.app = app;
+      expect(ChatLinks.instance.keeps, isTrue);
+      await tester.tap(find.byKey(const ValueKey('combine-discord:d-kev')));
+      await settle(tester);
+      expect(ChatLinks.instance.personOf('discord:d-kev'), isNotNull);
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      expect(find.text('kevo'), findsNothing, reason: 'one row now');
+    });
+
     testWidgets('the person is counted once among what is unread', (tester) async {
       ChatLinks.instance.link('telegram:t-kev', 'discord:d-kev');
       await showList(tester);

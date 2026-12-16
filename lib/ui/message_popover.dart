@@ -8,6 +8,7 @@ import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../effects.dart';
 import '../kit/settings_type.dart';
+import '../l10n/words.dart';
 import 'common.dart';
 import '../kit/semantic_colors.dart';
 
@@ -23,6 +24,7 @@ Future<void> showMessagePopover(
   List<String> reactions = const [],
   Set<String> mine = const {},
   ValueChanged<String>? onReact,
+  VoidCallback? onMoreReactions,
   List<ScreenEffect> effects = const [],
   ValueChanged<ScreenEffect>? onEffect,
   required List<Choice> choices,
@@ -40,6 +42,7 @@ Future<void> showMessagePopover(
       reactions: reactions,
       mine: mine,
       onReact: onReact,
+      onMoreReactions: onMoreReactions,
       effects: effects,
       onEffect: onEffect,
       choices: choices,
@@ -49,13 +52,16 @@ Future<void> showMessagePopover(
 
 /// The popover's page: the scrim, then the reactions and the menu placed beside [bubble], coming in with [animation].
 class _Popover extends StatelessWidget implements UsagePage {
-  const _Popover({required this.animation, required this.bubble, required this.outgoing, required this.reactions, required this.mine, required this.onReact, required this.effects, required this.onEffect, required this.choices});
+  const _Popover({required this.animation, required this.bubble, required this.outgoing, required this.reactions, required this.mine, required this.onReact, this.onMoreReactions, required this.effects, required this.onEffect, required this.choices});
   final Animation<double> animation;
   final Rect bubble;
   final bool outgoing;
   final List<String> reactions;
   final Set<String> mine;
   final ValueChanged<String>? onReact;
+
+  /// The + after the reactions: the emoji picker, for any other (GMFB-175). The popover is put away first.
+  final VoidCallback? onMoreReactions;
   final List<ScreenEffect> effects;
   final ValueChanged<ScreenEffect>? onEffect;
   final List<Choice> choices;
@@ -113,7 +119,27 @@ class _Popover extends StatelessWidget implements UsagePage {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: outgoing ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
-        if (reactions.isNotEmpty && onReact != null) pill([for (final e in reactions) round(e, mine.contains(e) ? 'Remove $e' : 'React $e', mine.contains(e), () => onReact!(e))]),
+        if (reactions.isNotEmpty && onReact != null)
+          pill([
+            for (final e in reactions) round(e, mine.contains(e) ? 'Remove $e' : 'React $e', mine.contains(e), () => onReact!(e)),
+            if (onMoreReactions != null)
+              GlacierPressable(
+                key: const ValueKey('popover-react-more'),
+                onPressed: () {
+                  close();
+                  onMoreReactions!();
+                },
+                semanticLabel: 'More reactions'.t,
+                builder: (context, state) => Container(
+                  width: side,
+                  height: side,
+                  margin: EdgeInsets.symmetric(horizontal: t.lenOf('0.1rem')),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
+                  alignment: Alignment.center,
+                  child: AppIcon(Lucide.plus, size: 22, wash: false, color: t.color('app-ink-2')),
+                ),
+              ),
+          ]),
         // What can be done with the message; the screen effects are one item of it, which opens them in its place
         // (Matt, 2026-11-14: "Message effects should be under a literal effects item on thr message context that
         // opens a sub context to the effects not a row of effect icons").

@@ -780,7 +780,7 @@ const shipped = shipCopy(SITE_DIR, await readFeeds());
 console.log(`+ shipped as a copy: ${shipped.words}`);
 let site;
 try {
-  site = SPLIT ? both(shipped.dir) : tarball(shipped.dir, 64 * 1024 * 1024);
+  site = SPLIT ? both(shipped.dir) : tarball(shipped.dir, 1024 * 1024 * 1024); // the technical book's audio is about 290 MB (2026-12-15)
 } finally {
   rmSync(shipped.temp, { recursive: true, force: true });
 }

@@ -25,6 +25,12 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.13.73', '2026-12-16', [
+    'A second step for the app lock: after your PIN or fingerprint, ask for a code from an authenticator app (Authy and the like) or a touch of a security key (YubiKey or any FIDO2 key). Both are optional, in Settings › Lock the app. On Windows the lock opens with Windows Hello.',
+    'Your reactions first: the reactions under a message are the ones you give most, with a + to pick any emoji.',
+    'Same person on computers: linking two chats as one person now works on a computer too, and the links reach your other devices.',
+    'Deafen on Windows: deafening yourself or muting someone in a call now silences them.',
+  ]),
   ReleaseNotes('0.13.72', '2026-12-14', [
     'Safer files on computers: keys and private files are written so only your account can read them, checked after every write, and anything a crash left half written is cleaned up when you sign out.',
     'Steadier relays: payment records, kept messages and the relay\'s own key are saved more carefully, so a full disk or a sudden stop loses less.',

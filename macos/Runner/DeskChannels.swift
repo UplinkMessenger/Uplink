@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import AuthenticationServices
 import AVFoundation
 import Security
 import LocalAuthentication
@@ -67,6 +68,13 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
         context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason.prefix(1).lowercased() + reason.dropFirst()) { ok, _ in
           DispatchQueue.main.async { result(ok) }
         }
+      // A security key as the lock's second step (DeskSecurityKey, below; lib/app_lock/security_key.dart).
+      case "lockKeyCan":
+        result(DeskSecurityKey.can())
+      case "lockKeyMake":
+        DeskSecurityKey.make(args) { result($0) }
+      case "lockKeyAsk":
+        DeskSecurityKey.ask(args) { result($0) }
       // What the message field has on a Mac that the phone has from Android: pictures to choose, the Mac's own
       // emoji, and a voice message to record and to play (DeskSound.swift).
       case "pickPictures":
@@ -442,5 +450,183 @@ final class DeskNotices: NSObject, UNUserNotificationCenterDelegate {
       }
       completionHandler()
     }
+  }
+}
+
+// MARK: - A security key as the app lock's second step
+
+/// A YubiKey or any FIDO2 key as the app lock's optional second step (lib/app_lock/security_key.dart, whose top says
+/// what each call takes and gives: `lockKeyCan`, `lockKeyMake`, `lockKeyAsk`). Only the key is spoken to here: the
+/// signature is checked in Dart, against the public key the lock keeps, so nothing here decides whether the lock opens.
+/// Apple makes the client data itself (with the challenge in it), so the `clientDataHash` Dart passes is not used, and
+/// `clientData` goes back for Dart to hash. Apple lets the app ask for satellite.im's credentials only where its
+/// entitlements name `webcredentials:satellite.im` and satellite.im's apple-app-site-association names the app
+/// (site/.well-known). Cancelled, timed out, refused or failed: nil.
+final class DeskSecurityKey: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+  /// The one asking, kept until the key has answered: the controller does not keep its delegate.
+  private static var asking: DeskSecurityKey?
+  private let done: ([String: Any]?) -> Void
+  private var controller: ASAuthorizationController?
+
+  private init(done: @escaping ([String: Any]?) -> Void) { self.done = done }
+
+  /// Whether this device can be asked for a security key at all.
+  static func can() -> Bool {
+    #if targetEnvironment(simulator)
+    // The Simulator reaches no key, over NFC or a port.
+    return false
+    #elseif os(macOS)
+    // Without the associated domain (a build signed with no profile: Debug's ad-hoc one, or Developer ID without the
+    // VPN's profiles) macOS refuses every request for satellite.im, so the lock is not offered a key it can't use.
+    return hasWebCredentials()
+    #else
+    return true
+    #endif
+  }
+
+  #if os(macOS)
+  /// Whether this copy was signed with `webcredentials:satellite.im` among its associated domains.
+  private static func hasWebCredentials() -> Bool {
+    guard let task = SecTaskCreateFromSelf(nil),
+          let value = SecTaskCopyValueForEntitlement(task, "com.apple.developer.associated-domains" as CFString, nil) else { return false }
+    return (value as? [String])?.contains { $0 == "webcredentials:satellite.im" || $0.hasPrefix("webcredentials:satellite.im?") } ?? false
+  }
+  #endif
+
+  static func make(_ args: [String: Any], done: @escaping ([String: Any]?) -> Void) {
+    guard can(), asking == nil,
+          let rp = args["rpId"] as? String,
+          let user = (args["userId"] as? String).flatMap(unb64),
+          let challenge = (args["challenge"] as? String).flatMap(unb64) else { return done(nil) }
+    let name = args["userName"] as? String ?? "Uplink"
+    let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(relyingPartyIdentifier: rp)
+    let request = provider.createCredentialRegistrationRequest(challenge: challenge, displayName: name, name: name, userID: user)
+    request.credentialParameters = [ASAuthorizationPublicKeyCredentialParameters(algorithm: .ES256)]
+    request.userVerificationPreference = .discouraged
+    request.attestationPreference = .none
+    request.residentKeyPreference = .discouraged
+    run(request, done: done)
+  }
+
+  static func ask(_ args: [String: Any], done: @escaping ([String: Any]?) -> Void) {
+    guard can(), asking == nil,
+          let rp = args["rpId"] as? String,
+          let challenge = (args["challenge"] as? String).flatMap(unb64) else { return done(nil) }
+    let ids = (args["ids"] as? [String] ?? []).compactMap(unb64)
+    guard !ids.isEmpty else { return done(nil) }
+    let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(relyingPartyIdentifier: rp)
+    let request = provider.createCredentialAssertionRequest(challenge: challenge)
+    request.allowedCredentials = ids.map {
+      ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor(credentialID: $0, transports: ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor.Transport.allSupported)
+    }
+    request.userVerificationPreference = .discouraged
+    run(request, done: done)
+  }
+
+  private static func run(_ request: ASAuthorizationRequest, done: @escaping ([String: Any]?) -> Void) {
+    let one = DeskSecurityKey(done: done)
+    let controller = ASAuthorizationController(authorizationRequests: [request])
+    controller.delegate = one
+    controller.presentationContextProvider = one
+    one.controller = controller
+    asking = one
+    controller.performRequests()
+  }
+
+  private func finish(_ answer: [String: Any]?) {
+    DispatchQueue.main.async {
+      self.done(answer)
+      self.controller = nil
+      if DeskSecurityKey.asking === self { DeskSecurityKey.asking = nil }
+    }
+  }
+
+  func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+    if let made = authorization.credential as? ASAuthorizationSecurityKeyPublicKeyCredentialRegistration {
+      // The attestation object is CBOR: {fmt, attStmt, authData}. Dart reads the key out of authData.
+      guard let attestation = made.rawAttestationObject, let auth = DeskSecurityKey.authData(of: attestation) else { return finish(nil) }
+      finish(["id": DeskSecurityKey.b64(made.credentialID), "pub": NSNull(), "authData": DeskSecurityKey.b64(auth)])
+    } else if let signed = authorization.credential as? ASAuthorizationSecurityKeyPublicKeyCredentialAssertion {
+      // The signature is DER already, as Dart wants it.
+      finish([
+        "id": DeskSecurityKey.b64(signed.credentialID),
+        "authData": DeskSecurityKey.b64(signed.rawAuthenticatorData),
+        "sig": DeskSecurityKey.b64(signed.signature),
+        "clientData": DeskSecurityKey.b64(signed.rawClientDataJSON),
+      ])
+    } else {
+      finish(nil)
+    }
+  }
+
+  func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+    finish(nil)
+  }
+
+  func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+    #if os(macOS)
+    return NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first ?? NSWindow()
+    #else
+    let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    return windows.first { $0.isKeyWindow } ?? windows.first ?? UIWindow()
+    #endif
+  }
+
+  static func b64(_ data: Data) -> String {
+    data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+  }
+
+  static func unb64(_ text: String) -> Data? {
+    var s = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    while s.count % 4 != 0 { s += "=" }
+    return Data(base64Encoded: s)
+  }
+
+  /// The `authData` byte string of a CBOR attestation object (a map with text keys); nil where it has none.
+  static func authData(of object: Data) -> Data? {
+    let bytes = [UInt8](object)
+    var at = 0
+    /// The head at `at`: major type and its argument; nil past the end or for what this never needs.
+    func head() -> (Int, Int)? {
+      guard at < bytes.count else { return nil }
+      let first = bytes[at]; at += 1
+      let major = Int(first >> 5), info = Int(first & 31)
+      if info < 24 { return (major, info) }
+      let size: Int
+      switch info { case 24: size = 1; case 25: size = 2; case 26: size = 4; case 27: size = 8; default: return nil }
+      guard at + size <= bytes.count else { return nil }
+      var n = 0
+      for _ in 0..<size { n = (n << 8) | Int(bytes[at]); at += 1 }
+      return n < 0 ? nil : (major, n)
+    }
+    /// Steps over one item; false where it can't.
+    func skip() -> Bool {
+      guard let (major, n) = head() else { return false }
+      switch major {
+      case 0, 1, 7: return true
+      case 2, 3:
+        guard n <= bytes.count - at else { return false }
+        at += n
+        return true
+      case 4: for _ in 0..<n { if !skip() { return false } }; return true
+      case 5: for _ in 0..<(n * 2) { if !skip() { return false } }; return true
+      case 6: return skip()
+      default: return false
+      }
+    }
+    guard let (major, count) = head(), major == 5 else { return nil }
+    for _ in 0..<count {
+      guard let (kind, length) = head() else { return nil }
+      // An attestation object's keys are all text.
+      guard kind == 3, length <= bytes.count - at else { return nil }
+      let key = String(bytes: bytes[at..<(at + length)], encoding: .utf8)
+      at += length
+      if key == "authData" {
+        guard let (valueKind, size) = head(), valueKind == 2, size <= bytes.count - at else { return nil }
+        return Data(bytes[at..<(at + size)])
+      }
+      if !skip() { return nil }
+    }
+    return nil
   }
 }

@@ -49,7 +49,7 @@ body { font-size: var(--read-size); }
 .toc-m small { color: var(--ink-3); font-size: .75rem; white-space: nowrap; }
 .toc-bar { flex: 1; height: 3px; border-radius: 3px; background: var(--rule); overflow: hidden; }
 .toc-bar i { display: block; height: 100%; width: 0; background: var(--ink-2); }
-.contents li.done .toc-t::after { content: ' ✓'; color: var(--teal-ink); }
+.contents li.done .toc-t::after { content: ' ✓'; color: var(--ink-3); }
 .scrim { position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, .45); }
 
 /* The page: one column, the docs' type. */
@@ -59,7 +59,10 @@ body { font-size: var(--read-size); }
 .meta { color: var(--ink-3); font-size: .88em; margin: -.4rem 0 1.4rem; }
 .outline { margin: 0 0 1.8rem; border: 1px solid var(--rule); border-radius: var(--r-lg); background: var(--paper); }
 .outline summary { cursor: pointer; padding: .7rem 1rem; font: italic 700 .8rem/1.3 var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); }
-.outline ol { margin: 0; padding: 0 1rem .8rem 2.2rem; }
+/* The chapter's sections in line with its heading, the numbers lined up on the right (Matt, 2026-12-15). */
+.outline ol { margin: 0; padding: .1rem 1rem .9rem 1rem; list-style: none; counter-reset: sec; }
+.outline li { counter-increment: sec; display: grid; grid-template-columns: 1.6em 1fr; gap: .35em; margin: .25rem 0; }
+.outline li::before { content: counter(sec) "."; text-align: right; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .outline a { text-decoration: none; color: var(--ink-2); }
 .outline a:hover { color: var(--ink); }
 .page .note { display: block; margin: 1.3rem 0; }
@@ -134,3 +137,185 @@ body { font-size: var(--read-size); }
 .chapter .footnotes ol { padding-left: 1.4rem; }
 .chapter .footnotes li { margin: .35rem 0; line-height: 1.5; }
 .chapter .footnotes .fn-back { text-decoration: none; margin-left: .2rem; }
+
+/* A chapter's sections under it in the contents, opened for the chapter being read (Matt, 2026-12-15). */
+.contents .toc-secs { display: none; padding: 0 0 .3rem .7rem; margin: 0 0 0 .7rem; border-left: 1px solid var(--rule); }
+.contents li:has(> a[aria-current="true"]) > .toc-secs { display: block; }
+.contents .toc-secs a { padding: .32rem .6rem; font-size: .86rem; color: var(--ink-3); font-weight: 500 !important; background: none !important; }
+.contents .toc-secs a:hover { color: var(--ink); }
+.contents .toc-secs a.here { color: var(--ink); box-shadow: inset 2px 0 0 var(--ink-2); border-radius: 0; }
+
+/* On a wide screen, an unfolded phone included (about 840px and up), the contents stay open beside the page, as the
+   docs' own sidebar does (Matt, 2026-12-15: "also look good on a foldable phone ... both unfolded and folded"). */
+@media (min-width: 840px) {
+  :root { --side: 16.5rem; }
+  .contents, .contents[hidden] { display: block !important; top: 3.35rem; width: var(--side); box-shadow: none; z-index: 20; background: var(--bg); border-right: 1px solid var(--rule); }
+  .toc-head { top: 0; background: var(--bg); }
+  #close-toc, #open-toc, .scrim { display: none !important; }
+  .page { margin-left: calc(var(--side) + max(1rem, (100vw - var(--side) - 40rem) / 2)); margin-right: auto; }
+  .player { left: calc(var(--side) + .75rem) !important; }
+}
+@media (min-width: 1100px) { :root { --side: 19.5rem; } }
+
+/* A foldable that tells the browser where its fold is (two screens side by side): the contents fill the left one and
+   the page the right one, so nothing sits across the fold. */
+@media (horizontal-viewport-segments: 2) {
+  :root { --side: env(viewport-segment-width 0 0, 50vw); }
+  .contents, .contents[hidden] { display: block !important; top: 3.35rem; width: var(--side); box-shadow: none; z-index: 20; background: var(--bg); border-right: 0; }
+  #close-toc, #open-toc, .scrim { display: none !important; }
+  .page { margin-left: env(viewport-segment-left 1 0, 50vw); margin-right: 0; max-width: none; padding-left: 1.4rem; padding-right: 1.4rem; }
+  .player { left: calc(env(viewport-segment-left 1 0, 50vw) + .75rem) !important; right: .75rem; }
+}
+/* Folded flat into a laptop's shape (two screens, one over the other): the page above the fold, the player below. */
+@media (vertical-viewport-segments: 2) {
+  .page { padding-bottom: calc(100vh - env(viewport-segment-bottom 0 0, 100vh) + 2rem); }
+  .player { top: calc(env(viewport-segment-top 0 1, 50vh) + 1rem); bottom: auto; }
+}
+
+/* A folded phone's narrow screen (and any small one): a table's rows as cards, each value under its heading. */
+@media (max-width: 560px) {
+  .page .table { overflow: visible; }
+  .page .table table, .page .table tbody, .page .table tr, .page .table td { display: block; width: 100%; min-width: 0; box-sizing: border-box; }
+  .page .table thead { display: none; }
+  .page .table tr { border: 1px solid var(--rule); border-radius: 10px; padding: .55rem .75rem; margin: 0 0 .6rem; }
+  .page .table td { border: 0; padding: .2rem 0; }
+  .page .table td::before { content: attr(data-label); display: block; font: italic 800 .68rem/1.4 var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+  .page pre.code { font-size: .78em; }
+}
+@media (max-width: 360px) {
+  .page { padding-left: .9rem; padding-right: .9rem; }
+  .player { left: .4rem; right: .4rem; gap: .3rem; padding: .4rem .45rem; }
+  .player button { min-width: 2rem; }
+  .bar-title img { display: none; }
+}
+
+/* Read along. */
+.listen-btn { width: auto !important; padding: 0 .7rem !important; gap: .4rem; display: inline-flex; align-items: center; }
+.listen-word { font: 600 .85rem/1 var(--font); }
+.listen-btn[aria-pressed="true"] { border-color: var(--ink-2); color: var(--ink); }
+@media (max-width: 520px) { .listen-word { display: none; } .listen-btn { padding: 0 !important; width: 2.5rem !important; justify-content: center; } }
+/* The line being read, in the brand's greys (Matt, 2026-12-15: the green "doesn't match the brand's greyscale"). */
+.page .reading { background: color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 0; border-left: 3px solid var(--ink-2); margin-left: -1.1rem; margin-right: -.8rem; padding: .45rem .8rem .45rem calc(1.1rem - 3px); transition: background .25s; }
+.page li.reading { margin-left: calc(-1.1rem - 1.2em); padding-left: calc(1.1rem + 1.2em - 3px); }
+.player {
+  position: fixed; z-index: 40; left: .75rem; right: .75rem; bottom: max(.75rem, env(safe-area-inset-bottom));
+  max-width: 44rem; margin: 0 auto; display: flex; align-items: center; gap: .45rem; padding: .5rem .6rem;
+  background: var(--paper); border: 1px solid var(--rule-2); border-radius: 14px; box-shadow: var(--shadow); font-size: 15px;
+}
+.player button { background: none; border: 1px solid transparent; color: var(--ink-2); border-radius: 9px; cursor: pointer; font: 600 .82rem/1 var(--font); min-width: 2.3rem; height: 2.3rem; }
+.player button:hover { border-color: var(--rule-2); color: var(--ink); }
+.pl-play { background: var(--ink) !important; color: var(--bg) !important; border-radius: 50% !important; width: 2.6rem; height: 2.6rem !important; display: grid; place-items: center; }
+.pl-play svg { width: 1.15rem; height: 1.15rem; }
+.pl-i-pause, .player.playing .pl-i-play { display: none; }
+.player.playing .pl-i-pause { display: block; }
+.pl-mid { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; gap: .25rem .6rem; align-items: center; }
+.pl-title { grid-column: 1 / -1; font-weight: 600; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.pl-track { height: 5px; background: var(--rule); border-radius: 5px; overflow: hidden; cursor: pointer; }
+.pl-track i { display: block; height: 100%; width: 0; background: var(--ink-2); }
+.pl-time { font-variant-numeric: tabular-nums; color: var(--ink-3); font-size: .78rem; }
+body.listening .page { padding-bottom: 7rem; }
+body.listening .toast { bottom: 5.5rem; }
+@media (max-width: 520px) { #pl-back, #pl-fwd { display: none; } }
+
+/* A picture that can be described aloud: a press says what it shows (Matt, 2026-12-15). */
+.page pre.pic { position: relative; cursor: pointer; }
+.page pre.pic:hover, .page pre.pic:focus-visible { outline: 1px solid var(--rule-2); outline-offset: 2px; }
+.pic-say { position: sticky; left: 100%; float: right; margin: -.2rem -.2rem .3rem .6rem; padding: .3rem .6rem; border-radius: 999px;
+  border: 1px solid var(--rule-2); background: var(--paper); color: var(--ink-2); font: 600 .74rem/1 var(--font); cursor: pointer; }
+.page pre.pic.saying { outline: 2px solid var(--ink-2); outline-offset: 2px; }
+.page pre.pic.saying .pic-say { background: var(--ink); color: var(--bg); }
+
+/* Room between cards, so one lifted on hover never meets the next (Matt, 2026-12-15: "the cards touch each other when
+   hovered"): the previous/next cards, a table's rows as cards, and the contents' rows. */
+.page .prevnext { gap: 1.5rem; }
+.contents ol { display: flex; flex-direction: column; gap: 3px; }
+.contents .toc-secs { gap: 1px; }
+.page .table tr { margin-bottom: .9rem; }
+
+/* The sidebar folded away on a wide screen, and full screen reading (Matt, 2026-12-15). The contents button stays in
+   the bar to bring it back; the page centres in the whole width. In full screen the bar slides away until the pointer
+   comes to the top or a key is used, and the page gets a little more room. */
+#full .fs-off, #full[aria-pressed="true"] .fs-on { display: none; }
+#full[aria-pressed="true"] .fs-off { display: inline; }
+@media (min-width: 840px) {
+  body.side-off #open-toc { display: inline-flex !important; }
+  .contents { transition: transform .25s ease; }
+  body.side-off .contents, body.side-off .contents[hidden] { transform: translateX(-100%); visibility: hidden; transition: transform .25s ease, visibility 0s .25s; }
+  body.side-off .page { margin-left: auto; margin-right: auto; }
+  body.side-off .player { left: .75rem !important; }
+  #open-toc { display: inline-flex !important; }
+}
+body.full .bar { transform: translateY(-100%); transition: transform .3s ease; }
+body.full .bar:hover, body.full .bar:focus-within { transform: none; }
+body.full.bar-peek .bar { transform: none; }
+body.full .page { padding-top: 2.5rem; }
+
+/* Installed, with the window's controls drawn over the page (the manifest's window-controls-overlay): the book's own
+   bar is the title bar, in the page's ground. It moves the window when dragged, leaves room for the window's buttons
+   on whichever side they are, and its own buttons still press (Matt, 2026-12-15: the grey bar at the top). */
+@media (display-mode: window-controls-overlay) {
+  .bar { -webkit-app-region: drag; app-region: drag;
+    padding-left: max(.5rem, env(titlebar-area-x, 0px));
+    padding-right: max(.5rem, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))); }
+  .bar button, .bar a, .bar .progress { -webkit-app-region: no-drag; app-region: no-drag; }
+}
+
+/* ---- The book as an e-book (Matt, 2026-12-15: "I want this whole book to appear more like an ebook with color") ----
+   Reading themes as an e-reader has them: Paper (warm white, the first look), White, and Night (the docs' dark). The
+   text is set in a book face (Literata) and the headings keep Uplink's Saira; one ink colour per theme, a book's
+   rubric, marks the part names, links and the line being read. The page turns are a book's: a rule, the chapter's
+   number, and plain previous and next lines, with no cards. */
+:root { --book-font: "Literata", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; --rubric: #e0a36a; }
+:root[data-paper="paper"] {
+  --bg: #f7f2e8; --paper: #fbf8f1; --paper-2: #f1eadc; --mist: rgba(60, 40, 20, .06);
+  --ink: #2a2420; --ink-2: rgba(42, 36, 32, .8); --ink-3: rgba(42, 36, 32, .55);
+  --rule: rgba(60, 40, 20, .14); --rule-2: rgba(60, 40, 20, .26); --line: rgba(42, 36, 32, .85);
+  --accent: #2a2420; --on-accent: #fbf8f1; --rubric: #9b3a26;
+}
+:root[data-paper="white"] {
+  --bg: #ffffff; --paper: #f7f7f5; --paper-2: #efefec; --mist: rgba(0, 0, 0, .05);
+  --ink: #1d1d1f; --ink-2: rgba(29, 29, 31, .8); --ink-3: rgba(29, 29, 31, .55);
+  --rule: rgba(0, 0, 0, .12); --rule-2: rgba(0, 0, 0, .24); --line: rgba(29, 29, 31, .85);
+  --accent: #1d1d1f; --on-accent: #ffffff; --rubric: #9b3a26;
+}
+.page { font-family: var(--book-font); }
+.page p, .page li, .page td, .page blockquote, .page .lede { font-family: var(--book-font); font-size: 1.04em; line-height: 1.72; font-optical-sizing: auto; }
+.page h1, .page h2, .page h3, .page .kicker, .page small, .page .meta, .page summary, .page th { font-family: var(--display); }
+.page p + p { margin-top: .9em; }
+.page a { color: var(--rubric); text-decoration-color: color-mix(in srgb, var(--rubric) 45%, transparent); text-underline-offset: .18em; }
+.page .kicker, .contents .toc-part, .page .crumb { color: var(--rubric) !important; }
+.page h1 { letter-spacing: -.005em; }
+.page pre.code, .page .table, .page blockquote, .outline { background: var(--paper); }
+.page .reading { background: color-mix(in srgb, var(--rubric) 10%, transparent); border-left-color: var(--rubric); }
+.page pre.pic.saying { outline-color: var(--rubric); }
+.contents li.done .toc-t::after { color: var(--rubric); }
+.player, .contents, .bar { font-family: var(--font); }
+
+/* The page turns: two plain buttons with one thin border each, no second ring, no lift (Matt, 2026-12-15: "simplify
+   these buttons too remove the double border"). */
+.page .prevnext { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 3.5rem 0 2rem; }
+.page .prevnext a, .page .prevnext a:hover { border: 1px solid var(--rule-2) !important; background: none !important; box-shadow: none !important; transform: none !important; padding: .85rem 1.1rem; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.page .prevnext a:hover { border-color: var(--ink-3) !important; background: var(--mist) !important; }
+.page .prevnext a::after, .page .prevnext a::before { display: none !important; }
+.page .prevnext small { color: var(--ink-3); font: 600 .72rem/1.4 var(--font); letter-spacing: .08em; text-transform: uppercase; font-style: normal; }
+.page .prevnext span { font: 600 1rem/1.35 var(--font); color: var(--ink); font-style: normal; }
+/* Side by side on a phone too (Matt, 2026-12-15), the docs' own stacking undone; smaller words to fit. */
+@media (max-width: 720px) { .page .prevnext { grid-template-columns: 1fr 1fr !important; gap: .6rem; } .page .prevnext .next { grid-column: 2 !important; }
+  .page .prevnext a, .page .prevnext a:hover { padding: .7rem .8rem; } .page .prevnext span { font-size: .9rem; } }
+
+/* The cover's buttons as a book's title page has them: one plain button in the ink, the other a text link. */
+.cover .go { border-radius: 2px; font-family: var(--display); }
+.cover .go.ghost { background: none; border-color: transparent; color: var(--rubric); text-decoration: underline; text-underline-offset: .2em; }
+
+/* Where the contents don't stay beside the page (a phone, a folded phone, a narrow window), they open as a panel
+   dropped under the menu button and spanning most of the page's height, not a full side drawer (Matt, 2026-12-15). */
+@media (max-width: 839.98px) {
+  .contents { top: calc(3.35rem + .5rem) !important; left: .6rem !important; bottom: auto !important; right: auto !important;
+    width: min(23rem, calc(100vw - 1.2rem)) !important; height: calc(100dvh - 3.35rem - 1.6rem) !important; max-height: none;
+    border: 1px solid var(--rule-2); border-radius: 12px; box-shadow: 0 18px 50px -12px rgba(0, 0, 0, .45); background: var(--bg);
+    transform-origin: top left; animation: toc-drop .18s ease-out; }
+  .contents[hidden] { display: none !important; }
+  .scrim { background: rgba(0, 0, 0, .18); }
+}
+@keyframes toc-drop { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .contents { animation: none !important; } }

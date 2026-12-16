@@ -13,6 +13,8 @@ import '../desktop/private_files.dart';
 import '../platform_info.dart';
 import '../sms.dart';
 import '../standalone/standalone.dart' show StandaloneCalls;
+import 'security_key.dart';
+import 'totp.dart';
 
 /// The app's own lock (GMFB-46, Kevin, Android: "It could be useful to allow for users to lock their app with
 /// biometrics, password, pin, or pattern"): a PIN of four to eight digits, asked for when the app is opened and when
@@ -29,12 +31,26 @@ import '../standalone/standalone.dart' show StandaloneCalls;
 ///   each guess slow. The growing wait after wrong tries ([waitAfter]) is what holds on the lock screen itself, and it
 ///   goes by the device's clock.
 ///
+/// The optional second step (Matt, 2026-12-16: "the yubikey is an optional 2FA just like authy"): an authenticator
+/// app's code ([Totp]), a security key ([SecurityKey]), or both, asked for after the PIN or the fingerprint where one is
+/// set ([second]). What it is and is not:
+/// - It is the same door as the PIN, one more lock on it: nothing the app keeps is sealed under the code or the key
+///   either, so someone who can read the device's files is no more stopped than before. What it adds is that the PIN
+///   (or a finger held to the phone while its owner sleeps) is not enough on the lock screen: the phone with the
+///   authenticator, or the key itself, has to be there too.
+/// - The authenticator's secret and the keys' public halves are kept in the lock's record with the PIN's hash, on this
+///   device alone ([LockRecord]). They are not the account's: another device has a lock and a second step of its own.
+/// - A wrong code, and a key's answer that doesn't check out, count toward the same growing wait as a wrong PIN, and
+///   the wait is let go of only once the app is open: a right PIN does not hand out fresh tries at the code.
+/// - "Forgot your PIN?" is the way out of the second step as well: signing out with everything, as before.
+///
 /// Nothing here runs until [load] is called (lib/main.dart, lib/desktop/main.dart, lib/bubble.dart), and with no PIN
 /// set nothing is asked of the device and nothing is written.
 class AppLock extends ChangeNotifier {
-  AppLock({AppLockStore? store, AppLockPlatform? platform, DateTime Function()? now, PinHasher? hasher, this.memoryKiB = PinHash.memoryKiB, this.passes = PinHash.passes, this.timers = true, bool? desktop})
+  AppLock({AppLockStore? store, AppLockPlatform? platform, SecurityKeyPlatform? keyPlatform, DateTime Function()? now, PinHasher? hasher, this.memoryKiB = PinHash.memoryKiB, this.passes = PinHash.passes, this.timers = true, bool? desktop})
       : store = store ?? const SecretLockStore(),
         platform = platform ?? const AppLockPlatform(),
+        keyPlatform = keyPlatform ?? const SecurityKeyPlatform(),
         _now = now ?? DateTime.now,
         _hasher = hasher ?? PinHash.of,
         desktop = desktop ?? (!kIsWeb && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux));
@@ -64,6 +80,7 @@ class AppLock extends ChangeNotifier {
 
   final AppLockStore store;
   final AppLockPlatform platform;
+  final SecurityKeyPlatform keyPlatform;
   final DateTime Function() _now;
   final PinHasher _hasher;
 
@@ -125,6 +142,28 @@ class AppLock extends ChangeNotifier {
   /// Whether this device can ask for a fingerprint or a face, as it last said ([askCanBiometric]).
   bool canBiometric = false;
 
+  /// Whether this device can talk to a security key, as it last said ([askCanKey]). A key added on a device stays in
+  /// its record whatever this says: the lock screen says the key can't be reached rather than leaving it out.
+  bool canKey = false;
+
+  /// Why the last ask of a security key ([unlockWithKey], [addKey]) came to nothing, where the system said: one of
+  /// [SecurityKey.errors], or 'bad' for an answer that didn't check out; null where it was put away or went through.
+  String? keyError;
+
+  /// An authenticator app is set up as a second step.
+  bool get hasCode => _record?.code != null;
+
+  /// The security keys added as a second step, in the order they were added.
+  List<LockKey> get keys => _record?.keys ?? const [];
+
+  /// A second step is set: a code, a key, or both.
+  bool get hasSecond => hasCode || keys.isNotEmpty;
+
+  /// Locked, with the first step (the PIN, or the fingerprint or face) given and the second still to come: the lock
+  /// screen asks for the code or the key.
+  bool get second => _locked && _firstGiven;
+  bool _firstGiven = false;
+
   /// When the app last left the screen, while it is away and not locked yet; [_soft] where it only went behind
   /// another window on a computer.
   DateTime? _left;
@@ -152,6 +191,7 @@ class AppLock extends ChangeNotifier {
     loaded = true;
     if (isSet) {
       await askCanBiometric();
+      if (keys.isNotEmpty) await askCanKey();
       unawaited(platform.secure(true));
     }
     _say();
@@ -166,6 +206,16 @@ class AppLock extends ChangeNotifier {
       canBiometric = false;
     }
     return canBiometric;
+  }
+
+  /// Asks the device whether it can talk to a security key.
+  Future<bool> askCanKey() async {
+    try {
+      canKey = await keyPlatform.can();
+    } catch (_) {
+      canKey = false;
+    }
+    return canKey;
   }
 
   /// How long until a PIN is taken again after wrong tries; zero where one is taken now. Never longer than the wait
@@ -189,7 +239,9 @@ class AppLock extends ChangeNotifier {
     final rnd = Random.secure();
     final salt = Uint8List.fromList([for (var i = 0; i < 16; i++) rnd.nextInt(256)]);
     final hash = await _hasher(pin, salt, memoryKiB, passes);
-    final next = LockRecord(salt: _hex(salt), hash: _hex(hash), memoryKiB: memoryKiB, passes: passes, after: after, bio: biometric);
+    final r = _record;
+    // A new PIN keeps the choices and the second step.
+    final next = LockRecord(salt: _hex(salt), hash: _hex(hash), memoryKiB: memoryKiB, passes: passes, after: after, bio: biometric, code: r?.code, codeStep: r?.codeStep ?? 0, keyUser: r?.keyUser, keys: r?.keys ?? const []);
     await store.write(jsonEncode(next.toJson()));
     _record = next;
     unawaited(platform.secure(true));
@@ -197,7 +249,9 @@ class AppLock extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether [pin] is the PIN. A wrong one is counted and may start a wait; none is looked at during a wait.
+  /// Whether [pin] is the PIN. A wrong one is counted and may start a wait; none is looked at during a wait. A right
+  /// one lets go of the wrong tries, except on the lock screen with a second step still to come: there only the
+  /// second step does, or the PIN alone would hand out fresh tries at the code.
   Future<bool> check(String pin) async {
     final r = _record;
     if (r == null) return true;
@@ -211,21 +265,34 @@ class AppLock extends ChangeNotifier {
     // Set aside or changed while the hash was worked out.
     if (!identical(_record, r)) return false;
     if (right) {
-      if (r.fails != 0 || r.until != 0) await _keep(r.copyWith(fails: 0, until: 0));
+      if ((r.fails != 0 || r.until != 0) && !(_locked && r.hasSecond)) await _keep(r.copyWith(fails: 0, until: 0));
     } else {
-      final fails = r.fails + 1;
-      final w = waitAfter(fails);
-      await _keep(r.copyWith(fails: fails, until: w == Duration.zero ? 0 : _now().add(w).millisecondsSinceEpoch));
+      await _wrong(r);
     }
     notifyListeners();
     return right;
   }
 
-  /// [check], and the app opened where it is right.
+  /// A wrong try counted (a PIN, a code, a key's answer that doesn't check out), and the wait it earns started.
+  Future<void> _wrong(LockRecord r) async {
+    final fails = r.fails + 1;
+    final w = waitAfter(fails);
+    await _keep(r.copyWith(fails: fails, until: w == Duration.zero ? 0 : _now().add(w).millisecondsSinceEpoch));
+  }
+
+  /// [check], and the app opened where it is right, or the second step asked for where one is set. True where the
+  /// PIN was right.
   Future<bool> unlockWith(String pin) async {
     if (!await check(pin)) return false;
-    _open();
+    _firstStep();
     return true;
+  }
+
+  /// The first step given: the app open, or the second step to come.
+  void _firstStep() {
+    if (!hasSecond) return _open();
+    _firstGiven = true;
+    notifyListeners();
   }
 
   /// The device's fingerprint or face in the PIN's place, where the person switched it on. False where it was not
@@ -234,8 +301,184 @@ class AppLock extends ChangeNotifier {
     if (!_locked || !biometric || !canBiometric || _asking) return false;
     if (!await askBiometric('Unlock Uplink')) return false;
     if (!isSet) return false;
+    _firstStep();
+    return true;
+  }
+
+  /// The second step by an authenticator app's code, after the first ([second]). A wrong code (or one already used)
+  /// counts toward the wait as a wrong PIN does; none is looked at during a wait.
+  Future<bool> unlockWithCode(String typed) async {
+    final r = _record;
+    if (r == null || !second || r.code == null) return false;
+    if (wait > Duration.zero) return false;
+    final secret = Totp.unbase32(r.code!);
+    final step = secret == null ? null : Totp.match(secret, typed, _now(), after: r.codeStep);
+    if (step == null) {
+      await _wrong(r);
+      notifyListeners();
+      return false;
+    }
+    await _keep(r.copyWith(codeStep: step, fails: 0, until: 0));
     _open();
     return true;
+  }
+
+  /// The second step by a security key, after the first ([second]): a fresh challenge, the key asked to sign it, and
+  /// the signature checked here against the key kept ([SecurityKey.verify]), with its counter where it keeps one. False
+  /// where the key was not touched or the prompt put away (not counted), or where what came back doesn't check out
+  /// (counted, as a wrong PIN is).
+  Future<bool> unlockWithKey() async {
+    final r = _record;
+    if (r == null || !second || r.keys.isEmpty || _asking) return false;
+    if (wait > Duration.zero) return false;
+    keyError = null;
+    final challenge = _random(32);
+    Map<String, Object?>? got;
+    _asking = true;
+    try {
+      got = await keyPlatform.ask(challenge: challenge, ids: [for (final k in r.keys) k.id]);
+    } catch (_) {
+      got = null;
+    } finally {
+      _asking = false;
+    }
+    if (got == null) return false;
+    // Set aside or changed while the key was asked.
+    if (!identical(_record, r) || !second) return false;
+    // The system's own refusal (no key, the key's PIN, a key not added here): told, not counted.
+    keyError = SecurityKey.errorOf(got);
+    if (keyError != null) {
+      notifyListeners();
+      return false;
+    }
+    final key = _answer(r.keys, got, challenge);
+    if (key == null) {
+      keyError = 'bad';
+      await _wrong(r);
+      notifyListeners();
+      return false;
+    }
+    final counter = SecurityKey.counterOf(SecurityKey.unb64(got['authData'] as String));
+    await _keep(r.copyWith(keys: [for (final k in r.keys) k.id == key.id ? k.copyWith(counter: counter) : k], fails: 0, until: 0));
+    _open();
+    return true;
+  }
+
+  /// The key of [keys] whose signature [got] is, over [challenge], with a counter that went up where it keeps one;
+  /// null where none.
+  static LockKey? _answer(List<LockKey> keys, Map<String, Object?> got, Uint8List challenge) {
+    try {
+      final id = got['id'], auth = got['authData'], sig = got['sig'], client = got['clientData'];
+      if (id is! String || auth is! String || sig is! String) return null;
+      final key = keys.where((k) => k.id == id).firstOrNull;
+      if (key == null) return null;
+      final authData = SecurityKey.unb64(auth);
+      final ok = SecurityKey.verify(
+        xy: _unhex(key.xy),
+        authData: authData,
+        sig: SecurityKey.unb64(sig),
+        challenge: challenge,
+        clientData: client is String ? SecurityKey.unb64(client) : null,
+        // Where the system signed the hash the app gave it: the app's own, worked out again, never one sent back.
+        clientDataHash: client is String ? null : SecurityKey.clientDataHashFor(challenge),
+      );
+      if (!ok) return null;
+      // A key that keeps a counter counts up at every signature: one that didn't go up is a signature made before,
+      // or a copy of the key.
+      final counter = SecurityKey.counterOf(authData);
+      if ((counter != 0 || key.counter != 0) && counter <= key.counter) return null;
+      return key;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // --- setting the second step up (Settings › Lock the app › Second step, after the PIN) ---------------------------
+
+  /// A new authenticator secret, in base 32, for [turnOnCode]. Nothing is kept until a right code is typed for it.
+  String newCodeSecret() => Totp.base32(Totp.newSecret());
+
+  /// The authenticator app with [secret] as a second step, where [typed] is its code now: so it is known the app
+  /// reads the secret as this one does before the lock asks for it. False where the code is not right. Throws where
+  /// no PIN is set: a second step comes after a first.
+  Future<bool> turnOnCode(String secret, String typed) async {
+    final r = _record;
+    if (r == null) throw StateError('A second step needs a PIN set first.');
+    final bytes = Totp.unbase32(secret);
+    final step = bytes == null ? null : Totp.match(bytes, typed, _now());
+    if (step == null) return false;
+    await _keepOrThrow(r.copyWith(code: Totp.base32(bytes!), codeStep: step));
+    notifyListeners();
+    return true;
+  }
+
+  /// The authenticator app set aside as a second step.
+  Future<void> turnOffCode() async {
+    final r = _record;
+    if (r == null || r.code == null) return;
+    await _keepOrThrow(r.copyWith(clearCode: true, codeStep: 0));
+    notifyListeners();
+  }
+
+  /// A security key added, called [name]: the key asked to make a credential for the app ([SecurityKeyPlatform.make])
+  /// and its public half kept. Null where the prompt was put away or what came back is not a P-256 key. Throws where
+  /// no PIN is set.
+  ///
+  /// The key's attestation is not checked: what is kept is the key the person touched just now, whatever made it. The
+  /// lock only ever asks that the same key sign again.
+  Future<LockKey?> addKey(String name, {String userName = 'Uplink'}) async {
+    var r = _record;
+    if (r == null) throw StateError('A second step needs a PIN set first.');
+    if (_asking) return null;
+    keyError = null;
+    final user = r.keyUser ?? _hex(_random(16));
+    Map<String, Object?>? got;
+    _asking = true;
+    try {
+      got = await keyPlatform.make(userId: _unhex(user), userName: userName, challenge: _random(32));
+    } catch (_) {
+      got = null;
+    } finally {
+      _asking = false;
+    }
+    if (got == null) return null;
+    r = _record;
+    if (r == null) return null;
+    keyError = SecurityKey.errorOf(got);
+    if (keyError != null) return null;
+    try {
+      final id = got['id'], pub = got['pub'], auth = got['authData'];
+      if (id is! String || id.isEmpty) return null;
+      final authData = auth is String ? SecurityKey.unb64(auth) : null;
+      final cose = pub is String ? SecurityKey.unb64(pub) : authData == null ? null : SecurityKey.coseFromAuthData(authData);
+      final xy = cose == null ? null : SecurityKey.coseToXY(cose);
+      if (xy == null) return null;
+      final key = LockKey(id: id, xy: _hex(xy), name: name.trim().isEmpty ? 'Security key' : name.trim(), counter: authData == null ? 0 : SecurityKey.counterOf(authData));
+      await _keepOrThrow(r.copyWith(keyUser: user, keys: [for (final k in r.keys) if (k.id != id) k, key]));
+      if (!canKey) await askCanKey();
+      notifyListeners();
+      return key;
+    } on StateError {
+      rethrow;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The key [id] called [name] from here on.
+  Future<void> renameKey(String id, String name) async {
+    final r = _record;
+    if (r == null || name.trim().isEmpty) return;
+    await _keepOrThrow(r.copyWith(keys: [for (final k in r.keys) k.id == id ? k.copyWith(name: name.trim()) : k]));
+    notifyListeners();
+  }
+
+  /// The key [id] set aside; the last one gone, the lock asks for no key.
+  Future<void> removeKey(String id) async {
+    final r = _record;
+    if (r == null) return;
+    await _keepOrThrow(r.copyWith(keys: [for (final k in r.keys) if (k.id != id) k]));
+    notifyListeners();
   }
 
   /// Asks for a fingerprint or a face, saying [reason]; true where the device took one.
@@ -253,6 +496,7 @@ class AppLock extends ChangeNotifier {
 
   void _open() {
     _locked = false;
+    _firstGiven = false;
     _left = null;
     _timer?.cancel();
     _say();
@@ -263,6 +507,7 @@ class AppLock extends ChangeNotifier {
   void lockNow() {
     if (!isSet || _locked) return;
     _locked = true;
+    _firstGiven = false;
     _left = null;
     _timer?.cancel();
     _say();
@@ -274,6 +519,7 @@ class AppLock extends ChangeNotifier {
     await store.write('');
     _record = null;
     _locked = false;
+    _firstGiven = false;
     _left = null;
     _timer?.cancel();
     unawaited(platform.secure(false));
@@ -300,6 +546,18 @@ class AppLock extends ChangeNotifier {
     try {
       await store.write(jsonEncode(next.toJson()));
     } catch (_) {}
+  }
+
+  /// [_keep] where the person is told if it wasn't kept: a change to the second step, which they would otherwise
+  /// believe made.
+  Future<void> _keepOrThrow(LockRecord next) async {
+    await store.write(jsonEncode(next.toJson()));
+    _record = next;
+  }
+
+  static Uint8List _random(int n) {
+    final rnd = Random.secure();
+    return Uint8List.fromList([for (var i = 0; i < n; i++) rnd.nextInt(256)]);
   }
 
   /// How long away locks the app, as it left: "Lock after", and on a computer at least [behindGrace] for a window that
@@ -388,10 +646,16 @@ class PinHash {
   }
 }
 
-/// What is kept of the lock: the hash and what made it, the person's two choices, and the wrong tries so far (kept so
-/// that closing the app does not hand out fresh ones).
+/// What is kept of the lock: the hash and what made it, the person's two choices, the wrong tries so far (kept so
+/// that closing the app does not hand out fresh ones), and the second step where one is set.
+///
+/// Version 2 (2026-12-16) added the second step: `code` (the authenticator's secret, base 32) and `codeStep` (the
+/// last step a code was taken for), `keyUser` (the user id the keys' credentials were made under, hex) and `keys`.
+/// A version 1 record has none of them and reads as a lock with no second step. A build from before version 2 reads a
+/// version 2 record as a PIN alone: its second step is not asked for there, and is kept as it was only until that
+/// build writes the record again.
 class LockRecord {
-  const LockRecord({required this.salt, required this.hash, required this.memoryKiB, required this.passes, this.after = 60, this.bio = false, this.fails = 0, this.until = 0});
+  const LockRecord({required this.salt, required this.hash, required this.memoryKiB, required this.passes, this.after = 60, this.bio = false, this.fails = 0, this.until = 0, this.code, this.codeStep = 0, this.keyUser, this.keys = const []});
   final String salt, hash;
   final int memoryKiB, passes;
   final int after;
@@ -401,12 +665,52 @@ class LockRecord {
   /// When a PIN is taken again, in milliseconds; 0 for now.
   final int until;
 
-  LockRecord copyWith({int? after, bool? bio, int? fails, int? until}) =>
-      LockRecord(salt: salt, hash: hash, memoryKiB: memoryKiB, passes: passes, after: after ?? this.after, bio: bio ?? this.bio, fails: fails ?? this.fails, until: until ?? this.until);
+  /// The authenticator app's secret in base 32; null where none is set up.
+  final String? code;
 
-  Map<String, Object> toJson() => {'v': 1, 'kdf': 'argon2id', 'salt': salt, 'hash': hash, 'm': memoryKiB, 't': passes, 'after': after, 'bio': bio, 'fails': fails, 'until': until};
+  /// The last step a code was taken for: none at or before it is taken again.
+  final int codeStep;
 
-  /// The record in [text]; null where there is none or it is not one this build can check a PIN against.
+  /// The user id (16 bytes, hex) the security keys' credentials were made under: the same for every key added here.
+  final String? keyUser;
+  final List<LockKey> keys;
+
+  bool get hasSecond => code != null || keys.isNotEmpty;
+
+  LockRecord copyWith({int? after, bool? bio, int? fails, int? until, String? code, bool clearCode = false, int? codeStep, String? keyUser, List<LockKey>? keys}) => LockRecord(
+        salt: salt,
+        hash: hash,
+        memoryKiB: memoryKiB,
+        passes: passes,
+        after: after ?? this.after,
+        bio: bio ?? this.bio,
+        fails: fails ?? this.fails,
+        until: until ?? this.until,
+        code: clearCode ? null : code ?? this.code,
+        codeStep: codeStep ?? this.codeStep,
+        keyUser: keyUser ?? this.keyUser,
+        keys: keys ?? this.keys,
+      );
+
+  Map<String, Object> toJson() => {
+        'v': 2,
+        'kdf': 'argon2id',
+        'salt': salt,
+        'hash': hash,
+        'm': memoryKiB,
+        't': passes,
+        'after': after,
+        'bio': bio,
+        'fails': fails,
+        'until': until,
+        'code': ?code,
+        if (code != null) 'codeStep': codeStep,
+        'keyUser': ?keyUser,
+        if (keys.isNotEmpty) 'keys': [for (final k in keys) k.toJson()],
+      };
+
+  /// The record in [text]; null where there is none or it is not one this build can check a PIN against. A part of the
+  /// second step that can't be read is left out (a code that is not base 32, a key that is not one), and the rest kept.
   static LockRecord? tryParse(String? text) {
     if (text == null || text.isEmpty) return null;
     try {
@@ -417,6 +721,7 @@ class LockRecord {
       final hex = RegExp(r'^([0-9a-f]{2})+$');
       if (!hex.hasMatch(salt) || !hex.hasMatch(hash) || m < 8 || t < 1) return null;
       final after = j['after'];
+      final code = j['code'], user = j['keyUser'], keys = j['keys'];
       return LockRecord(
         salt: salt,
         hash: hash,
@@ -426,10 +731,33 @@ class LockRecord {
         bio: j['bio'] == true,
         fails: j['fails'] is int ? max(0, j['fails'] as int) : 0,
         until: j['until'] is int ? max(0, j['until'] as int) : 0,
+        code: code is String && (Totp.unbase32(code)?.length ?? 0) >= 10 ? code : null,
+        codeStep: j['codeStep'] is int ? max(0, j['codeStep'] as int) : 0,
+        keyUser: user is String && user.length == 32 && hex.hasMatch(user) ? user : null,
+        keys: keys is List ? [for (final k in keys) ?LockKey.tryParse(k)] : const [],
       );
     } catch (_) {
       return null;
     }
+  }
+}
+
+/// A security key added as a second step: its credential's id (base64url, as the key gave it), its P-256 public key
+/// (x and y, hex), the name the person gave it, and the signature counter it last showed (0 where it keeps none).
+class LockKey {
+  const LockKey({required this.id, required this.xy, required this.name, this.counter = 0});
+  final String id, xy, name;
+  final int counter;
+
+  LockKey copyWith({String? name, int? counter}) => LockKey(id: id, xy: xy, name: name ?? this.name, counter: counter ?? this.counter);
+
+  Map<String, Object> toJson() => {'id': id, 'xy': xy, 'name': name, 'n': counter};
+
+  static LockKey? tryParse(Object? j) {
+    if (j is! Map) return null;
+    final id = j['id'], xy = j['xy'], name = j['name'], n = j['n'];
+    if (id is! String || id.isEmpty || xy is! String || !RegExp(r'^[0-9a-f]{128}$').hasMatch(xy)) return null;
+    return LockKey(id: id, xy: xy, name: name is String && name.isNotEmpty ? name : 'Security key', counter: n is int ? max(0, n) : 0);
   }
 }
 
@@ -498,15 +826,16 @@ class FolderLockStore implements AppLockStore {
 }
 
 /// What the lock asks of the device itself: a fingerprint or a face (Android's BiometricPrompt, AppLock.kt; Touch ID
-/// and Face ID through LocalAuthentication, DeskChannels.swift), and on Android that the app switcher and screenshots
-/// show nothing of the app while a PIN is set. Windows and Linux have neither: the PIN alone.
+/// and Face ID through LocalAuthentication, DeskChannels.swift; Windows Hello on Windows, its face, fingerprint or its
+/// own PIN, windows/runner), and on Android that the app switcher and screenshots show nothing of the app while a PIN
+/// is set. Linux has none of these: the PIN alone, and the second step where one is set ([SecurityKeyPlatform]).
 class AppLockPlatform {
   const AppLockPlatform();
 
   static const _phone = MethodChannel('ghost_messaging/sms');
   static const _system = MethodChannel('ghost_desktop/system');
 
-  MethodChannel? get _channel => kIsWeb ? null : PlatformInfo.isAndroid ? _phone : (PlatformInfo.isMacOS || PlatformInfo.isIOS) ? _system : null;
+  MethodChannel? get _channel => kIsWeb ? null : PlatformInfo.isAndroid ? _phone : (PlatformInfo.isMacOS || PlatformInfo.isIOS || PlatformInfo.isWindows) ? _system : null;
 
   Future<bool> canBiometric() async {
     try {

@@ -45,6 +45,19 @@ Future<void> showEmojiPicker(BuildContext context, {required ValueChanged<String
   ));
 }
 
+/// The picker for one reaction (GMFB-175: the + after the reactions offered): put away as soon as one is picked, which
+/// goes to [onPick].
+Future<void> pickReaction(BuildContext context, {required ValueChanged<String> onPick}) {
+  final navigator = Navigator.of(context);
+  var picked = false;
+  return showEmojiPicker(context, onPick: (emoji) {
+    if (picked) return;
+    picked = true;
+    navigator.pop();
+    onPick(emoji);
+  });
+}
+
 /// The picker's sheet: the search, the groups' tabs, the skin tone, and the emoji under their headings.
 class EmojiSheet extends StatefulWidget implements UsagePage {
   const EmojiSheet({super.key, required this.onPick, this.data});

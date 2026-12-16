@@ -1,0 +1,638 @@
+[
+ {
+  "file": "11-programs.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the whole Uplink system at a glance. At the top sits the app, written once in Dart and Flutter and run on six platforms. From it, lines lead down to four helpers: the network core in Rust, which handles direct links, Tor, M-L-KEM and the VPN; the voice library in C, for noise removal, gain and voice effects; the platform halves in Kotlin, Swift and C plus plus; and the bridges in Go, one child process per outside network. Below them, a WebSocket hub and HTTPS connect the app to the relay, which holds the hub, rooms, files, accounts and names. At the bottom left, the browser extension, used for sign-ins, also has an arrow leading to the relay."
+ },
+ {
+  "file": "11-programs.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows the app as a stack of layers, from the screens at the top to storage at the bottom. The screens, such as conversations, spaces, settings and calls, talk only to the calls object, which answers requests like the conversations, send this, mark read, and who am I. Under it, the calls object splits four ways: Android's own side with texts, a device on its own without texts, a device using a linked phone's texts, and a computer paired before version 0.13.62 acting as the phone's self. Below that come the features, such as friends, groups, circles, voice, notes, wallet and bridges. Then identity, with the account, keys and device names, then the network layer with the switchboard, routes, sealing and the own room, and finally storage."
+ },
+ {
+  "file": "12-switchboard.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how the switchboard sits between the features and the routes. At the top, features such as friends, groups, calls and notes hand it an envelope to send, and it hands back what has arrived. Going out, the switchboard seals the envelope, wraps it as a packet, chooses a route and waits for an acknowledgement. Coming in, it joins parts, opens the packet, drops copies, answers and hands it up. Below it, arrows lead to the routes: the relay, direct peer to peer, the local network, SMS and LoRa, with the named own room beside them. The routes are tried in that order, and each is skipped if it can't carry the message."
+ },
+ {
+  "file": "12-switchboard.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows the fields of an envelope, the small unit of everything said between installs. First is the name, sixteen random hex digits made by the sender. Then the kind, saying what it is, such as text, acknowledgement, typing, voice or group. Then the time on the sender's clock, and the body holding the kind's own fields, left out when empty. Last come the no-ack flag, set when no answer is wanted, and the prekey, the sending device's forward-secrecy offer, if it has one."
+ },
+ {
+  "file": "12-switchboard.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows the layout of a packet, in two forms. A whole packet starts with one byte for the version and flags, then the sender's sixteen-byte name, and then the rest, which is the sealed envelope. Below it is a part, used when a packet is too long for its route. A part keeps the version and flags and the sender's name, then adds which packet it belongs to, its part number, and how many parts there are, followed by its piece of the whole packet."
+ },
+ {
+  "file": "12-switchboard.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows how sending to Maya walks through the routes. The envelope is sealed first, then the relay is tried: is it up, does it reach her, does the packet fit? If not, the arrow leads on to Direct, then the local network, then SMS. If the relay passed the packet, the app waits up to four seconds for an acknowledgement; if one arrives, sending is done, and if none does, the next route is tried. If the relay held the packet for someone away, that is good enough, unless the message is urgent, in which case the other routes are tried too."
+ },
+ {
+  "file": "13-identities-and-devices.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how every key of an account grows from its twelve recovery words. The words make a BIP-39 seed, which branches four ways. The first branch is a secp256k1 key on Ethereum's path, giving the account address that signs account requests. The second, made with HKDF and its own label, is the P-256 identity, whose name is thirty-two hex digits and a did-key. The third is the copies key, which seals what the account's own devices pass each other, and the fourth is the backup seal key. The identity is the same on every device of the account, and at the bottom it leads to the phone, the computer and the browser, each with its own device names."
+ },
+ {
+  "file": "13-identities-and-devices.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows how a computer and a phone pair. On the left, the computer shows a QR code holding a one-time public key, a sixteen-byte secret, its name, how to connect, and the relay address. On the right, the phone scans it, asks whether to pair, and makes its own key pair. The two then connect, over the local network first and the relay second, and both run P-256 key agreement and HKDF, salted with both keys and mixed with the secret. Six digits appear on both screens, and the person confirms they match. Finally each side keeps the pairing key, in the Keychain on the computer and the Keystore on the phone."
+ },
+ {
+  "file": "13-identities-and-devices.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows why an account's own devices need their own room. The phone is on relay A and the computer on relay B. When the phone sends a copy, a read mark, or asks what it missed to its own name on relay A, relay B never sees it. So the phone also sends it to the account's own room, which is kept for a month, and since rooms are kept in one place for all of Uplink's relays, the arrow leads across to the computer's own room on relay B."
+ },
+ {
+  "file": "14-storage-and-platforms.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the four kinds of storage on every Uplink device, and what reaches the relay. Inside the device box are choices, meaning settings, lists and small state, which the system may back up; the secret store, holding the identity key, recovery words, forward-secrecy keys, circle keys and the Direct node key, never in any backup; conversations, which on Android live in its own SMS database and elsewhere in the app's own file; and files kept out of any backup, such as each space's messages and a paired computer's sealed cache. An arrow marked sealed only leads down to the relay, which holds a sealed backup, sealed packets for a while, usernames and handles as hashes, and rooms' kept messages, sealed."
+ },
+ {
+  "file": "21-keys-and-the-seal.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the family of keys behind an account. From the twelve recovery words, one line leads through the BIP-39 seed to a secp256k1 key and the account address, which signs account records on the relay. Another line, through HKDF with the label identity, makes the P-256 identity key and the install name; that key signs relay sign-ins, vouches, circle manifests and move statements, and key agreement with a friend's identity gives a pair key. Further HKDF lines make the key for copies between your own devices, and keys for My files, files sent to friends, and the backup seal. Below, separate from the words, each device makes random prekeys every six hours and a circle inbox every seven days, both P-256 plus M-L-KEM 768, never backed up. And each packet gets a one-off key pair and a random content key that are never stored."
+ },
+ {
+  "file": "21-keys-and-the-seal.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows what the app signs to sign in to a relay, in two versions. Version one is the text ghost-hub v1 followed by the relay's random thirty-two-byte number. Version two is the text ghost-hub v2, then the length of the host name, the host name itself, and then the relay's number. Adding the host in version two ties the signature to one relay's own name."
+ },
+ {
+  "file": "21-keys-and-the-seal.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows the layout of a packet and its flags. A whole packet is one byte holding the version in its high bits and flags in its low bits, then the sender's sixteen-byte install name, then the sealed envelope. The flags mean: one, sealed; two, a part of a larger packet; four, sealed for forward secrecy; and eight, which with four means passed on unopened by a sibling device, and without four means pair-sealed with the key of its own direction. At the bottom is a part, for routes that carry little at a time, which adds which packet it belongs to, its part number and how many parts there are, before its piece."
+ },
+ {
+  "file": "21-keys-and-the-seal.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows how a packet is sealed under a key for its direction. First, the direction key is made with H-MAC SHA-256 from the pair key, a label, the sender's name and the receiver's name, so each end has its own key. Then the packet body is a twelve-byte nonce, the AES 256 GCM output, and a sixteen-byte tag. The additional data checked with it is a label plus the from and to names, each a sixteen-byte install name."
+ },
+ {
+  "file": "22-forward-secrecy-and-post-quantum.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the three layers of key in the forward-secret seal, each shorter-lived than the one above. At the top is the pair key, made from both identities and lasting as long as the friendship; it is used only as a salt, to prove who sent the packet. Next is the prekey of each recipient device, current for six hours and deleted at thirty-eight days. Key agreement between it and a one-off key pair, made for this packet and forgotten once it is sealed, leads through HKDF to a wrapping key for each recipient device. At the bottom, that wraps a random content key, which seals the envelope with AES 256 GCM."
+ },
+ {
+  "file": "22-forward-secrecy-and-post-quantum.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows the layout of a forward-secret packet body. It begins with the number of recipient devices and the one-off public key. Then, for each device, comes the device's name, the id of the prekey used, and the content key sealed for that device. Last comes the envelope itself, sealed once under the content key, so every device opens the same envelope with its own copy of the key."
+ },
+ {
+  "file": "22-forward-secrecy-and-post-quantum.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows the post-quantum version of the forward-secret packet and how its wrapping key is made. The body starts with a zero byte, the scheme number, one or two, the device count, and the one-off public key. For each device it carries the device name, the prekey id, an M-L-KEM ciphertext of about a thousand bytes, and the sealed content key, followed by the envelope sealed under the content key. Below, the wrapping key is made with HKDF SHA-256: salted with the pair key, its input is the classic key agreement joined with the M-L-KEM secret, and its info binds a label, the sender, receiver, device, prekey id, one-off key and a hash of the ciphertext, and in scheme two, hashes of both public keys as well."
+ },
+ {
+  "file": "23-groups-circles-files-calls.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how a circle's keys are made and how its messages are sealed. The seed in the invite link gives the room name, the room token and a base key, which only get you in the door. The epoch key, random and numbered, leads through HKDF with a purpose and the epoch number to separate keys: one for space chat, one for call setup, one for file entries, and one for the room's own chat. At the bottom is a sealed message: the letters G E 1, the epoch number, the first bytes of a commitment, a nonce, the AES 256 GCM output and a tag."
+ },
+ {
+  "file": "23-groups-circles-files-calls.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows how each chunk of a file is sealed. The nonce for chunk i is an eight-byte file prefix followed by the chunk number. The additional data is a label, the file's id, the chunk number and whether it is the last chunk. The data is up to 256 kibibytes sealed, followed by a sixteen-byte tag, so chunks can't be swapped, reordered or cut short unnoticed."
+ },
+ {
+  "file": "23-groups-circles-files-calls.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows the two halves of a call. On the left is setup, meaning offers, answers and ways to connect, sealed like any message: for friends with forward secrecy and post-quantum keys, and for circles with the epoch key for the call purpose. An arrow leads from setup down to the relay, which passes the sealed envelopes. On the right is the media, sound and video, protected with D-T-L-S S-R-T-P using keys made per call. Its arrow leads to the relay's TURN server, which passes the sealed media, or, for friends only, straight from device to device."
+ },
+ {
+  "file": "24-devices-metadata-threats.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows what sits where, and who can see what. At the top is your device, with the secret store for words, identity, prekeys and inboxes, the app data such as history and choices, readable when unlocked, and the app lock, which is a door on the screens rather than encryption. A line leads down, optionally through Tor, another relay, or the VPN, to the relay. The relay sees who connects, to whom, when and how much, and keeps sealed packets up to thirty days. From the relay, lines lead on to friends' devices, circle rooms, other relays and the chain."
+ },
+ {
+  "file": "24-devices-metadata-threats.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture lists the fields of the statement that moves an account to a new identity. It holds a version, the old identity's name and public key, the new identity's name and public key, the time in milliseconds, and which listed device of the old account made it, if any. Then the old key signs all of that, and finally the new key signs everything, including the old signature, so both keys vouch for the move."
+ },
+ {
+  "file": "24-devices-metadata-threats.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture compares two ways to hide your address from your relay. On the left, through another relay, your device connects over TLS to a hop relay, which sees your address but not the content, and the hop passes it on to your relay, which sees only the hop's address. On the right, through Tor, your device goes to Arti, the Tor client inside the app, and out through Tor circuits, one circuit per service, with onion relays reached inside Tor."
+ },
+ {
+  "file": "31-message-path.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the four layers a message passes through between the composer and the network. At the top, the composer hands plain words down to the conversation layer, which keeps the message's row and sends it again until it is answered. That layer passes an envelope down to the switchboard, which seals it, picks a route, and waits for an answer. The switchboard hands a packet to the route, which may be the relay, Direct, the local network, SMS, or LoRa. At the bottom, the route passes a frame to the network, which is usually a WebSocket to the relay. Each layer knows only the one just below it."
+ },
+ {
+  "file": "31-message-path.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture lists the fields of an envelope, the small JSON unit that carries a message's meaning. First comes the name, a random sixteen-digit hex value made by the sender. Then the kind, saying what it is, such as text, an acknowledgement, typing, voice, or a group change. Next is the sender's clock time in milliseconds, then the body, whose shape depends on the kind. Two optional fields end the list: a no-answer mark, present only when no acknowledgement is wanted, and the sending device's forward-secrecy offer, where it has one."
+ },
+ {
+  "file": "31-message-path.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows the layout of a whole packet, a sealed envelope as a route carries it. It starts with one byte holding the version in its high four bits and flags in its low four. Next comes the sender's sixteen-byte install name, and the rest is the sealed envelope. Below, the flags are listed: one means sealed, two means a piece, four means forward-secret. The flag eight means a sibling device passed it on when the packet is forward-secret, and on any other sealed packet it means it is sealed under the key of its own direction."
+ },
+ {
+  "file": "31-message-path.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows the layout of one piece of a packet that was too long for its route. It begins like a whole packet, with the version and flags byte, now with the piece flag set, followed by the sender's install name. Then come three additions: a random number saying which packet this piece belongs to, the piece's number, and how many pieces there are in all. The rest is a slice of the sealed envelope."
+ },
+ {
+  "file": "31-message-path.md",
+  "n": 4,
+  "kind": "picture",
+  "text": "This picture compares the two frames the relay route uses, side by side. On the left, going to the relay, the frame starts with a kind byte, one, or eight for a quiet packet, then a sequence number, then the sixteen-byte name of who it is for, and then the packet. On the right, coming from the relay, the frame starts with kind one, then the name of who it is from, and then the packet. Each frame travels as one binary WebSocket message."
+ },
+ {
+  "file": "32-relay-wire.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows a device signing in to a relay, drawn as arrows between the device on the left and the relay on the right. First the device dials the relay's hub over a secure WebSocket. The relay answers with a hello carrying a random number and what it supports. The device signs that number with its key and sends who it is, its key, and the signature. The relay replies ok, with how much it keeps, its clock, and its start time. The device then sends its first words, its home record, followed by its watch, away, push, join and look requests, repeated at every sign-in. The relay sends back the packets it kept, then live traffic, and from then on binary frames and JSON words flow both ways for as long as the connection lasts."
+ },
+ {
+  "file": "32-relay-wire.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows why a phone and a computer on different relays missed each other's copies, and how the account's own room fixes it. At the top, the phone is on relay A and the computer is on relay B. A copy sent by the relay goes only to connections on the same relay, so that path misses. Below, both devices instead connect with arrows to the account's own room, which is kept for thirty days on the rooms' relay and shared by A and B."
+ },
+ {
+  "file": "33-files-calls.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows three side-by-side paths out of the app: messages, files, and calls. Messages go through the switchboard and a route as packets, ending at the relay hub. Files go over HTTPS to a file store as sealed chunks fetched with range requests, ending at the relay's file store. Calls use a Web-R-T-C peer connection carrying Opus audio and video, protected by D-T-L-S S-R-T-P. A call is set up through a relay room, and its media then flows straight between devices, or through a TURN server."
+ },
+ {
+  "file": "33-files-calls.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows how a file is sealed in chunks. Across the top, the sealed file is a row of chunks, each a quarter megabyte of content plus a sixteen-byte tag, with the last chunk possibly shorter. Below that, each chunk's nonce is made of eight random bytes chosen for this file followed by the chunk number. Finally, each chunk is bound to a fixed label, the file's id, its chunk number, and whether it is the last one, so chunks cannot be swapped or cut off unnoticed."
+ },
+ {
+  "file": "33-files-calls.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows how a group call is wired. At the top is a relay room, which carries only sealed signalling. Lines lead down from it to three devices, A, B and C. Below them, lines join every pair of devices, forming a full mesh, where each pair has its own Web-R-T-C connection for the call itself."
+ },
+ {
+  "file": "34-other-routes-vpn.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the Direct route between my device and a friend's device. Each side runs an iroh node, drawn as a box. Between them a two-way arrow shows a QUIC connection, hole-punched through routers where possible. Failing that, lines from both nodes lead down to a link helper, which passes the traffic along. A note says the link helper sees node ids, addresses and sizes, but never accounts or content."
+ },
+ {
+  "file": "34-other-routes-vpn.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture lists the fields of the beacon a device broadcasts over UDP every five seconds on its local networks. It begins with the letters G L and a version byte. Then comes this run's random name, the TCP port the device listens on, and the current ten-minute time window. Last is a count of how many marks follow, and then the marks themselves, eight bytes each."
+ },
+ {
+  "file": "34-other-routes-vpn.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows how a message travels over a LoRa mesh. The app sends a sealed packet to its board, connected by USB, serial, or TCP over Wi-Fi. An arrow leads down from the board, noting that Meshtastic adds its channel encryption on top, uses a private app port, and the mesh relays it. At the bottom, the friend's board receives it and hands it on to the friend's app."
+ },
+ {
+  "file": "34-other-routes-vpn.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows the layers of Uplink's VPN, from top to bottom. At the top are Uplink's own connections. They go into a SOCKS5 proxy on the loopback address, which accepts only this app's username. Below that is WireGuard inside the app's core, using boringtun for the protocol and a TCP/IP stack written in Rust. From there, traffic goes over UDP to a VPN node on a relay, and an arrow leads from that node out to the internet."
+ },
+ {
+  "file": "41-relay-program.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how a relay is laid out. At the top is the internet, reaching the machine over T-L-S on port 443. That leads into Caddy or nginx, which holds the certificate and proxies requests. Below it, plain HTTP and WebSocket traffic passes on the loopback address to the relay process, drawn as a large box. Inside are its services: the hub for sign-in, packets, rooms, presence, usernames, accounts and links to other relays; a channel for a phone and its paired computer; Files spaces' sealed blobs; fetch helpers for the app; a hop service to carry a connection on to another relay; the VPN's authority; and a mesh view of links to other relays. At the bottom, all of them share one memory budget and one data folder."
+ },
+ {
+  "file": "41-relay-program.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows the sign-in exchange between the hub and the app as three lines. First the hub sends the app a hello with a random number and the features it offers, such as reactions, quiet packets, hop, onion and pass phrase. Then the app sends its name, public key, signature, version, the host it dialed, its device, and its presence mode. Finally the hub answers ok, or sends an error and closes the connection."
+ },
+ {
+  "file": "41-relay-program.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows exactly what the app signs in the second form of sign-in. It is a fixed phrase, ghost-hub v2, followed by the length of the host name, the host name itself, and then the hub's random number. Including the host the app dialed is what stops another relay from passing the number along and reusing the signature."
+ },
+ {
+  "file": "41-relay-program.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows how the relay keeps its backlog on disk. When it holds a packet, the packet goes onto a list and is appended to the newest segment file every fifth of a second, while memory notes where it is. When the packet is handed over, it is read back and a drop record is appended. Below, a segment file is shown as a run of records, each with its length and a C-R-C checksum. At the bottom, compaction runs when the files grow to more than twice what still stands plus sixteen megabytes: what still stands in the oldest file is copied into the newest, synced, and the oldest file is deleted."
+ },
+ {
+  "file": "42-rooms-and-keeping.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the three frames used when sending a packet to a person. To a person, the frame holds a kind byte, the sender's own number for the packet, the recipient's name, and the sealed packet. When handed over, the frame holds a kind byte, who it is from, and the sealed packet. The answer is either an ack with the number and whether the person is here, or a nak with the number and an error."
+ },
+ {
+  "file": "42-rooms-and-keeping.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows what happens after a packet is held for someone, here called X, as a branching tree. If it is a quiet packet, nothing more happens. If X has an iPhone that gave a push token, the relay sends an Apple push alert saying New message, at most once a minute. If X has an Android phone, the phone looks for itself every so often, with a request called a look."
+ },
+ {
+  "file": "42-rooms-and-keeping.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows the exchange for joining a room, as four lines. The join gives the room name and token, optionally a read-only proof, and optionally the time it last joined. The answer says ok, lists the members, gives the role of writer or reader, call relay credentials, and the hub's time. Then the room's kept messages since that last time are delivered at the reader's pace. Finally, the others in the room are told that someone came, but only for that person's first device."
+ },
+ {
+  "file": "43-network-of-relays.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how a message crosses between two linked relays. At the top, Ana's app signs in to relay A, her home, and Ben's app signs in to relay B, his home. Between the two relays a two-way arrow shows the link, where each proves its key over the address it dialed. Relay A holds Ana's home record, signed by Ana to say she lives at A. At the bottom, an arrow carries a sealed packet from Ana to Ben across to relay B, where it is handed to Ben, or held in his mailbox there."
+ },
+ {
+  "file": "43-network-of-relays.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows the two-step greeting when one relay links to another. First, the dialer sends the hub a relay hello with its name, key, its own address, a random number it made up, whether it wants to stay, and a signature. That signature covers a fixed phrase, the hub's number, both names, the dialer's number, the stay choice, the address dialed, and its own address. Then the hub answers ok with its name, key, whether staying is allowed, and its own signature, covering a fixed phrase, the dialer's number, both names, and the address dialed."
+ },
+ {
+  "file": "43-network-of-relays.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture lists the fields of a home record, which says where an account lives and is signed by the account. It holds a version, the account name, and its public key. Then come one to three addresses with their count, the time it was made, and finally the signature."
+ },
+ {
+  "file": "43-network-of-relays.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows how the official relays act as one network. On the left is any official relay, which handles your connection, packets, your mailbox, and hops. A kept link, drawn as an arrow, carries username messages and room traffic to the main server in Seattle on the right. The main server holds the shared things: usernames, including claiming, releasing and looking them up; rooms for circles, spaces and calls; presence; and accounts, invites, and Files."
+ },
+ {
+  "file": "44-hosting-and-limits.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the shape of a relay deployment. At the top is the internet. Traffic on port 443 over T-L-S goes to Caddy or nginx, which holds the certificate and handles WebSockets. Alongside it, on optional ports for calls, sits a coturn TURN server that shares a secret with the relay. Below the web server, traffic passes on the loopback address to the relay, a single executable that runs as its own unprivileged user and writes only to its data folder. At the bottom is that data folder, holding keys, usernames, Files, the backlog log, and home records."
+ },
+ {
+  "file": "51-layers-keys-hub.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the layers of the Uplink SDK, stacked from top to bottom. At the top, for use on a web page, sit the web component, which puts a space's chat on a page in one tag, and a dashboard, a static page you host yourself. These are built on the layer below, the libraries used in a program: the Rust core, which is the reference, then TypeScript for the browser and Node, Go, and Dart for Flutter. An arrow leads down from the libraries to the bottom layer, which they are held to byte for byte: the written protocol and its test vectors, covering keys, names, signatures, sign-in, sealed and signed packets, rosters, feeds, the automod, threads, groups, push hints, and what must be refused. Off to the side, for use from a shell, is the command line, built on the Rust core."
+ },
+ {
+  "file": "51-layers-keys-hub.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows how a program signs in to a relay's hub. First the program opens a WebSocket to the hub. The hub answers with a hello carrying a fresh random number and what it supports. The program then signs a short text made of the words ghost-hub v2, the host's name and its length, and that random number, so the signature is bound to this one host. It sends back its id, its public key, the signature and a device name. Finally the hub replies OK, with its clock and how many packets it has been holding for this id."
+ },
+ {
+  "file": "52-spaces-rosters-chat.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how everything about a space comes from one seed of 32 random bytes. Five lines lead down from the seed, each labeled with a different word: voice room, voice token, voice key, hangout room and hangout token. They produce a call room, a call token, a sealing key, a chat room and a chat token. The call room and token, and the chat room and token, are what the relay gets to see. The sealing key in the middle never leaves the members' devices."
+ },
+ {
+  "file": "52-spaces-rosters-chat.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows the parts of a space's join link. The link is a satellite dot I-M join address, and after the hash sign come the seed, the name, the owner, the kind, and after an at sign, the relay. The seed, sixty-four hex digits, is always there. The name is optional. The owner's public key is left out when nobody owns the space. The kind, text, files or open, is left out for a voice space. And the relay's host name appears only when the space lives on another relay."
+ },
+ {
+  "file": "52-spaces-rosters-chat.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows what a chat message signs and what it says. The signed line begins with ghost-hangout signed v1, then the space's chat room, then the kind of packet, then the message's fields, including the writer's key. Below it, the message as sent carries the kind, the signature, and the same fields with the writer's key among them. So the signature covers the room, the kind and every field."
+ },
+ {
+  "file": "52-spaces-rosters-chat.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows how a newcomer catches up on a space's chat, between the newcomer, the relay's hub, and the devices already there. First the newcomer joins the room with its token, and the hub answers OK with who is present, then hands over the room's kept packets: messages, edits and the roster. Next the newcomer says hello to the others and asks to be answered, and they say hello back. The newcomer then sends a sync request, asking for everything since a time and naming its roster version. The device with the lowest id answers, sending history in lots under about forty-eight thousand bytes, and the roster too if its own is newer."
+ },
+ {
+  "file": "52-spaces-rosters-chat.md",
+  "n": 4,
+  "kind": "picture",
+  "text": "This picture shows how a feed is shaped, as a tree of posts and the talk under them. At the top is a post, written by a host, which needs the send messages permission. Under it hang comments, which anyone with the comment permission may write. Under a comment can come a reply, and under that a reply to the reply, three levels in all. Then another comment hangs from the same post, and below, a second post starts its own tree the same way."
+ },
+ {
+  "file": "52-spaces-rosters-chat.md",
+  "n": 5,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "52-spaces-rosters-chat.md",
+  "n": 6,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "53-web-cards-dashboard.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how the web component fits into a web page. Your page holds an uplink-chat tag pointing at a space's link. Inside it, a shadow DOM draws the message list, threads, the composer and cards. Beneath that sits the TypeScript library, which keeps the visitor's key in the site's storage, signs, seals and opens packets, and checks the roster and the automod. An arrow leads down over a WebSocket carrying only sealed packets to the relay's hub. On the other side, the Uplink app on phones and computers reaches the same room with the same key."
+ },
+ {
+  "file": "53-web-cards-dashboard.md",
+  "n": 1,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "53-web-cards-dashboard.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows the layout of a card, using a trade as the example. A colored accent runs along the top edge. First comes the host of the card's link, then the title, Long B-T-C perp, then a line of words about it. Below that is a row of facts, each a name and a value: entry, stop and target. Then come buttons, Open trade and Chart, and a footer at the bottom. Under the card, the app's own data travels sealed with it and is never shown."
+ },
+ {
+  "file": "53-web-cards-dashboard.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows how a message with cards is laid out so older readers still make sense of it. Like any message, it has an id, a time and the writer's name. Its text field holds one line per card, the card's title and link, followed by the words, and that is what an older reader shows. A separate words field holds just the words, which a newer reader shows. And a cards field holds the cards themselves, up to four."
+ },
+ {
+  "file": "53-web-cards-dashboard.md",
+  "n": 4,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "53-web-cards-dashboard.md",
+  "n": 5,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "54-members-only.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows where a members-only space's pieces come from. At the top, the owner's key signs the member list, which holds its version, epoch, history policy, a digest, who was removed and the list admins, along with pages of up to four hundred members, each with a public key, the epoch they joined in and when. Next, the space's seed leads to a base, and the base together with the owner's public key is hashed to give the members room. Then the seed also leads to the epoch zero key, which seals the list, its pages, the key boxes and requests, while random keys made fresh become epoch one, epoch two and onward, which seal everything people say. At the bottom, an arrow leads to one box per member and epoch, sealed under a key derived from the conversation key between the issuer and that member."
+ },
+ {
+  "file": "54-members-only.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows the layout of a packet in a members-only room. First, in the clear, comes the epoch, four bytes, which tells a reader which epoch's key to use. After it comes the sealed part, encrypted with A-E-S two fifty six G-C-M under that epoch's key: a twelve byte nonce, then the ciphertext, then a sixteen byte tag at the end. The associated data is the same label as for any other packet."
+ },
+ {
+  "file": "54-members-only.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows how someone is let into a members-only space, as an exchange between three parties: the owner or a list admin on the left, the relay in the middle, and Alice on the right. First the owner signs a new version of the list with Alice in it. Then the list and its pages, sealed under epoch zero, go to the room, where they are kept, and the list also goes to the hub so the relay can check it. Next an invite goes to Alice's id, and the relay holds it while she is away. Alice opens the invite with her own key and finds the seed, name, owner and kind of the space, the list, and her key boxes. Finally an arrow leads from Alice back to the relay as she joins the room with its token, as a member."
+ },
+ {
+  "file": "54-members-only.md",
+  "n": 3,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "54-members-only.md",
+  "n": 4,
+  "kind": "picture",
+  "text": "This picture shows which old epochs a newcomer may read under each history policy. Across the top runs time, cut into epochs a day long, epoch one through epoch five, started by daily ticks. Dana is added partway through epoch five. Under the policy all, she gets every epoch from epoch one on. Under last days two, she gets epoch three onward, because epoch three ended within two days of her join, though it started up to three days back. Under from join, she gets only epoch six onward, the new epoch that adding her started."
+ },
+ {
+  "file": "54-members-only.md",
+  "n": 5,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "55-threads-groups-push.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows a thread three levels deep and the two fields each message carries. At the top is the post, at depth zero, with neither field set. Under it a comment, at depth one, names the post as its thread, with no parent. Under the comment a reply, at depth two, names the post as its thread and the comment as its parent. Under that, a reply at depth three names the post and the reply above it. A fourth level is refused by writers and dropped by readers. Further down, another reply and another comment hang at depths two and one."
+ },
+ {
+  "file": "55-threads-groups-push.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows the layout of a reaction packet, written as J-SON. It starts with its type, react, then a signature, then the id of the message being reacted to. Next comes the emoji, here a thumbs up, then a flag saying whether the reaction is being added or taken away, the time in milliseconds, and finally the signer's key."
+ },
+ {
+  "file": "55-threads-groups-push.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows how each comment is judged by its own time when comments are switched on and off. Time runs left to right. First the post is sent with comments off, so a comment written then is not shown. Later a moderator turns comments on, and a comment written after that is shown. Later still the post's writer turns them off again, and a comment written after that is set aside."
+ },
+ {
+  "file": "55-threads-groups-push.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows how a group's channel gets its seed and its room. On the left, the group's seed is derived with the label channel and the channel's name, here general, which leads down to the channel's seed, and from that its token and key, just like any space's seed. On the right, the group's chat room is hashed together with the channel name, and its first sixteen bytes become the channel's room. At the bottom, the picture notes that the group's roster is believed in every channel, and that the channel list is signed by the owner and said in the group's room."
+ },
+ {
+  "file": "55-threads-groups-push.md",
+  "n": 4,
+  "kind": "picture",
+  "text": "This picture shows how a push notification travels with no words in it, across four parties: the writer's device, the relay, Apple's and Google's push services, and the phone. First the writer's device sends the message, sealed, to the room on the relay. Then it sends a hint carrying a scope, a token, the kinds, buckets, and a sealed hint. The relay matches it against registrations and passes the scope and hint on to the push service. The push service wakes the app on the phone, which opens the hint, checks the roster, and shows a notification. Only when the person opens the chat does the phone read the message itself."
+ },
+ {
+  "file": "56-examples-tests-roadmap.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the shape of a real deployment. At the top, the owner's key, kept offline, signs once that the bot is an admin, hosts are members, and newcomers may comment. An arrow leads down to your server, which holds the bot's key, posts cards and runs the keeper. Your server swaps sealed packets with the relay's hub, which holds the feed space's room and the lobby space's room. Below, two clients connect up to the hub: your app or site, with the chat component in feed mode and each visitor's own key, and the Uplink app, which uses the same link and the same spaces."
+ },
+ {
+  "file": "56-examples-tests-roadmap.md",
+  "n": 1,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "56-examples-tests-roadmap.md",
+  "n": 2,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "56-examples-tests-roadmap.md",
+  "n": 3,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "56-examples-tests-roadmap.md",
+  "n": 4,
+  "kind": "picture",
+  "text": "This picture shows what happens when someone taps a trade card. The path splits in two. Inside the trading desk's own web app, the tap raises the uplink-embed event, the page cancels it, and opens its trade screen from the card's kind and data. In the Uplink app, the system is handed the card's web link instead, which opens the desk's mobile app if it is installed, or the desk's site otherwise."
+ },
+ {
+  "file": "56-examples-tests-roadmap.md",
+  "n": 5,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "56-examples-tests-roadmap.md",
+  "n": 6,
+  "kind": "code",
+  "text": null
+ },
+ {
+  "file": "61-why-a-chain.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows who holds which key, and where each one talks to the chain. On the device, the app holds an identity key, which signs names, and a built-in wallet, which signs Stardust spends, receipts and its own transactions. Two arrows lead down from the device to the relay: signed asks, and chain reads sent as J-SON R-P-C. The relay holds the rules for who may claim and how much, a payer key that submits transactions and pays gas, a signer key for mint vouchers, a guardian key that can only pause, a chain pass that forwards reads, and a watcher that compares chain events with its own records. From the relay, arrows lead to Monad, which holds the UplinkNames contract, the Stardust token and bridge, and CirclePass."
+ },
+ {
+  "file": "61-why-a-chain.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows how a chain read travels through the relay. The app sends one J-SON R-P-C request to the relay's chain pass, which passes it on to a public Monad server. The answer comes back the same way, from the server to the relay and then to the app. So the public server never sees the device's network address."
+ },
+ {
+  "file": "61-why-a-chain.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows where an account's chain keys come from. At the top are the twelve recovery words. Using the BIP-39 standard, they become a 64-byte seed. From that seed, BIP-32 derivation branches into two keys on two neighboring paths: the first is the account's own key, whose address is the account's id, and the second is the built-in wallet."
+ },
+ {
+  "file": "62-usernames-on-chain.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how usernames move between the relay, devices and the chain. At the top is the relay's name directory, which maps a name's hash to an identity, along with its rules and the seven-day wait. On the left, the holder's device sends a signed name-chain claim up to the relay, which submits it to the chain and pays the gas with its payer key, acting as registrar. The holder's device also reads its own name and nonce straight from the chain. On the right, someone looking a name up asks the relay with whois, reads the record straight from Monad, and compares the two. At the bottom is the UplinkNames contract, which maps a name's hash to an identity key, an id and a since time, and checks every change with a P-256 signature check."
+ },
+ {
+  "file": "62-usernames-on-chain.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows what a username claim or release signs, field by field. It starts with the text ghost-name-chain v1. Then come the chain id and the contract's address, which tie it to one chain and one contract. Next is the operation, one for claim or two for release, then the name's hash and the identity key. It ends with a nonce, so it can't be replayed, and a deadline in Unix seconds."
+ },
+ {
+  "file": "62-usernames-on-chain.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows how the app compares what the relay says about a username with what the chain says. Here the relay says at-maya belongs to id A with key K. Then the chain is read straight from Monad, with four possible results. If it shows the same id and key, the app shows On Monad. If it shows nobody, the name isn't on chain yet, which is nothing alarming. If it shows an old id and the relay shows a valid move from it to A, the move is expected and will reach the chain soon. And if it shows a different key, the chain wins."
+ },
+ {
+  "file": "62-usernames-on-chain.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows how the app finds the block where a name was claimed, from the claim's timestamp alone. It starts at the latest block and steps back in growing jumps, once, twice, four times as far, galloping until it reaches a block older than the since time. Then, between those two points, it guesses from the chain's pace and halves the gap, again and again, until two neighboring blocks straddle the since time."
+ },
+ {
+  "file": "63-stardust.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how Stardust flows between the app, the relay and the chain. At the top, the app shows the balance, the shop, VPN data and sending to a friend, and its built-in wallet signs one exact Spend or Transfer. The app asks the relay, then sends the signed Spend or Transfer down, and the relay sends back the balance and what is coming, locked or held. The relay holds the rules for what was earned, prices and limits, plus a signer key for mint vouchers, a payer key that claims vouchers and submits spends, a watcher that checks every event is one it made, and a guardian key that pauses everything if not. At the bottom, on Monad testnet, the Stardust bridge checks vouchers within a mint budget and mints into the Stardust token, which keeps balances, burns, and signed sends."
+ },
+ {
+  "file": "63-stardust.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows the two things a Stardust holder can sign, side by side. A Spend names the holder, an amount, a hash of the item's id saying what it buys, a nonce and a deadline. A Transfer names the holder, the friend's wallet it goes to, an amount, a nonce and a deadline. Both are E-I-P 712 typed data under the token's own domain."
+ },
+ {
+  "file": "63-stardust.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows what a mint voucher holds. It names the wallet that receives, the amount, an id of 32 random bytes that can be used only once, and a deadline in Unix seconds. It is signed by the relay's signer key under the bridge's own domain, Stardust Bridge version 2, with the chain id and the bridge's address."
+ },
+ {
+  "file": "63-stardust.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows the seven steps of spending Stardust, between the app, the relay and the token. First the app says buy this, and the relay checks the price and limits. Second, the relay sends back the Spend to sign. Third, the app checks it and signs it, and fourth sends the signature to the relay. Fifth, the relay submits it to the token, paying the gas itself, and the token burns the amount and emits an event. Sixth, the relay waits until that is three blocks deep, and seventh it tells the app the item is yours."
+ },
+ {
+  "file": "64-paid-circles.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how paid circles work through the CirclePass contract. On the left, the circle owner's device sets the terms, signed by the owner's identity, and they go to CirclePass along with the owner's wallet. On the right, a member's device pays from its own wallet, buying or depositing, and asks for the circle's key. In the middle, CirclePass keeps the terms for each owner and tag, how long each member's access lasts, and post balances, and it sends payment straight to the payee, less five percent to the treasury. At the bottom, any member's device that holds the key asks the contract until when this member has paid, and hands the key on only if they have."
+ },
+ {
+  "file": "64-paid-circles.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows what a receipt holds when a circle charges by the post. It is E-I-P 712 typed data under the Uplink Circle Pass domain. It names the circle owner's wallet, the circle's tag, the member's hash, the epoch, meaning which deposit period it belongs to, and the total Stardust spent there so far."
+ },
+ {
+  "file": "71-plugins.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how plugins plug into the app. At the top, a screen, such as the list, a chat, a call, or Settings, asks what there is for this place. That question goes down to the plugin registry, which asks only the plugins that are switched on, in a fixed order. Three kinds of plugin sit beneath it: built-in plugins compiled into the app, reviewed packs from the Marketplace that are checked and signature verified, and packs in development, on this device only, in Developer mode. All of them take facts in and give values out, such as tags, a tab, a button or a rule. At the bottom, a host does the actual work, holding each verb to what that plugin is allowed."
+ },
+ {
+  "file": "71-plugins.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows what is inside a plugin file, which is one J-SON object. It starts with the format name, ghost-plugin slash 1, then the plugin's id and version. Next come its name, tagline, description and look, where it sits in the Marketplace, the permissions, which are exactly the verbs its rules use, at most one web link, and details about the developer and support. It can carry up to 24 settings. Finally come the rules: tag rules that turn phrases into tags, up to four tabs or kinds, up to twelve buttons and menu lines, and up to eight rules for texts as they arrive."
+ },
+ {
+  "file": "71-plugins.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows what a reviewer signs to approve a plugin. The signed text has four lines: the words ghost-market approve v1, the plugin's id, its version, and the SHA-256 hash of its canonical file. Alongside it come the reviewer's public key and the signature."
+ },
+ {
+  "file": "72-bridges.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how another network's chats reach Uplink, all on one device, a computer or an Android phone. At the top, the Uplink app shows the network's chats in Messages, a chat page, threads and sign-in pages. An arrow leads down, as J-SON lines over standard in and standard out, to a helper process, one per network, a Go program built on an open-source client library. Beside the helper is its folder, holding its session, device keys, logs and pictures. From the helper, an arrow leads out of the device to the network's own servers, speaking the network's protocol as its website or desktop app would. No Uplink relay is in the path."
+ },
+ {
+  "file": "72-bridges.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows the messages the app and a helper trade, in two columns. On the left are the requests from the app to the helper: status, sign in and unlink; chats and history; send and send media; read, react and delete; download and who; and, where cheap, people and open. On the right are the events from the helper to the app: ready, linked and unlinked; connected and disconnected; chat and message; edited, deleted and reaction; and receipt and name."
+ },
+ {
+  "file": "72-bridges.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows how a helper is fetched and checked when a network is switched on. First the app asks whether the helper is already here. If it is, the app reads it whole and checks its SHA-256 fingerprint against the one pinned in this build: if it matches, the helper starts; if not, it is deleted and fetched again. If the helper isn't here, the app fetches it from Uplink's server, picking up from any part already downloaded. Then it checks the size and fingerprint. If they match, it keeps the helper and starts it. If not, it throws it away, says so, and runs nothing."
+ },
+ {
+  "file": "72-bridges.md",
+  "n": 3,
+  "kind": "picture",
+  "text": "This picture shows a Slack workspace or Discord server opened from the navigation rail. On the left is the rail, with Me at the top, circles below it, and then the S for a Slack workspace and D for a Discord server. An arrow from the rail opens the workspace like a circle. Its sidebar lists channels, including ones not yet joined, direct messages, and people. The main area shows a channel with messages, threads, reactions and files, along with the topic, pins, search, who's typing, presence and profiles."
+ },
+ {
+  "file": "73-browser-extension.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows how the browser extension passes sign-ins to the account's devices. On the left, in Chrome or a similar browser, the person is signed in to sites like Messenger, Instagram, Discord, X and Slack as usual. Their cookies, and for Discord and Slack a token taken from their own requests, go down to the Uplink keys background worker, which is signed in to the Uplink account and seals the sign-ins. It sends one sealed blob per account down to the Uplink relay hub, which keeps the sealed slot but can't open it. On the right, each device of the account reads the slot back when it reaches the relay, and for each network not signed in there, switches it on and hands the helper the cookies."
+ },
+ {
+  "file": "74-ai.md",
+  "n": 0,
+  "kind": "picture",
+  "text": "This picture shows the two ways Uplink uses language models, side by side. On the left, labeled on the device only, a small Qwen model runs inside the app through llama dot C-P-P, writing one-line summaries, three suggested replies, and the TL;DR dashboard; until it is fetched, the platform's own small model stands in. It reads what is on the device and sends nothing. On the right, labeled to Anthropic with your key, are Claude in a circle, where the admin's device asks for the whole circle, and the Claude chat, where the phone writes a task and a computer of the same account asks the API and runs tools on that computer. That side sends the question or task, the context, and tool results."
+ },
+ {
+  "file": "74-ai.md",
+  "n": 1,
+  "kind": "picture",
+  "text": "This picture shows how Claude answers a question in a circle. On the left, a member's app sends a message like at Claude, why. It travels as sealed packets through the relay to the admin's device, which hears the question along with the chat before it. The admin's device asks the Anthropic API using its key. Then it writes the answer as a reply marked Claude, which travels back through the relay and appears in the question's thread."
+ },
+ {
+  "file": "74-ai.md",
+  "n": 2,
+  "kind": "picture",
+  "text": "This picture shows how a task in the Claude chat travels from a phone to a computer and back. On the left, the phone, or any device of the account, writes a task, sends pictures and files with it, and reads the thread. The task goes through the account's own sealed room on the relay to a computer that has Run tasks here switched on. That computer takes the task, keeps its whole conversation, and runs the tools: a shell in the code's folder, a text editor kept to that folder, a headless Chrome of its own, and send files to the thread. It talks to the Anthropic Messages API with the key from its own keychain. Progress, questions, the answer and files flow back to the phone."
+ }
+]

@@ -27,6 +27,8 @@ add_executable(${BINARY_NAME} WIN32
   "spotify.cpp"
   "spotify_sound.cpp"
   "music_sink.cpp"
+  "app_lock.cpp"
+  "security_key.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
   "Runner.rc"
   "runner.exe.manifest"
@@ -67,6 +69,9 @@ target_link_libraries(${BINARY_NAME} PRIVATE "runtimeobject.lib" "oleaut32.lib" 
 set_source_files_properties("spotify_sound.cpp" PROPERTIES COMPILE_DEFINITIONS "RTC_DESKTOP_DEVICE")
 # C++/WinRT's headers take C++20's coroutines, or in C++17 the experimental ones Visual Studio refuses from 2026 on.
 set_source_files_properties("spotify.cpp" PROPERTIES COMPILE_OPTIONS "/std:c++20")
+# The app lock (app_lock.cpp): Windows Hello is C++/WinRT too (its runtimeobject.lib is linked above). The security key
+# (security_key.cpp) links nothing: webauthn.dll is loaded when first asked for, so the app starts where it is missing.
+set_source_files_properties("app_lock.cpp" PROPERTIES COMPILE_OPTIONS "/std:c++20")
 
 # voicefx (native/voicefx): RNNoise and the microphone's gain, for calls (voice_fx.cpp), built as C into the app.
 set(VOICEFX "${CMAKE_SOURCE_DIR}/../native/voicefx")

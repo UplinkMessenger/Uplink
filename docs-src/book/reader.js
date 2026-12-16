@@ -56,6 +56,7 @@
     if ($(id).classList.contains('part')) { state.read[id] = 1; }
     if (id !== 'cover') { state.pos = { ch: id, frac: opts.frac || 0, at: Date.now() }; save(); }
     paint();
+    document.dispatchEvent(new CustomEvent('book:chapter', { detail: id }));
   }
   function chapterOf(el) { while (el && !(el.classList && el.classList.contains('chapter'))) el = el.parentNode; return el; }
   function route(hash, opts) {
@@ -93,14 +94,49 @@
   function openToc() { $('toc').hidden = false; $('scrim').hidden = false; $('open-toc').setAttribute('aria-expanded', 'true');
     var on = $('toc').querySelector('[aria-current="true"]'); if (on) on.scrollIntoView({ block: 'center' }); }
   function closeToc() { $('toc').hidden = true; $('scrim').hidden = true; $('open-toc').setAttribute('aria-expanded', 'false'); }
-  $('open-toc').onclick = function () { $('toc').hidden ? openToc() : closeToc(); };
+  // On a wide screen the contents button folds the sidebar away and back, remembered across reloads; Full screen folds
+  // it too and hides the browser's own frame (Matt, 2026-12-15: "collapse the sidebar and have a full screen reading
+  // experience").
+  var wide = matchMedia('(min-width: 840px)'), SIDE = 'uplink-book-side-off';
+  function sideOff(on, keep) { document.body.classList.toggle('side-off', on); $('open-toc').setAttribute('aria-expanded', String(!on));
+    if (!keep) try { localStorage.setItem(SIDE, on ? '1' : ''); } catch (e) {} }
+  try { if (localStorage.getItem(SIDE)) sideOff(true, true); } catch (e) {}
+  $('open-toc').onclick = function () {
+    if (wide.matches) return sideOff(!document.body.classList.contains('side-off'));
+    $('toc').hidden ? openToc() : closeToc(); };
+  var sideBefore = false;
+  function setFull(on) {
+    if (on) { sideBefore = document.body.classList.contains('side-off'); document.body.classList.add('full', 'side-off');
+      if (window.UplinkBook) window.UplinkBook.full(true);
+      else if (document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(function () {}); }
+    else { document.body.classList.remove('full'); sideOff(sideBefore, true); if (window.UplinkBook) window.UplinkBook.full(false);
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {}); }
+    $('full').setAttribute('aria-pressed', String(on)); $('full').setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
+  }
+  document.addEventListener('mousemove', function (e) { if (document.body.classList.contains('full')) document.body.classList.toggle('bar-peek', e.clientY < 60); });
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+  $('full').onclick = function () { setFull(!document.body.classList.contains('full')); };
+  document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement && document.body.classList.contains('full')) setFull(false); });
   $('close-toc').onclick = closeToc; $('scrim').onclick = closeToc;
 
   // Light or dark, as the docs do, and the text's size.
+  // The installed app's title bar (and a phone's browser bar) in the page's own ground, black or white with the theme,
+  // never the browser's grey (Matt, 2026-12-15).
+  function barColour() { var m = $('theme-color'); if (m) m.content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#040406';
+    if (window.UplinkBook && m) window.UplinkBook.bar(m.content); } // the Android app's bars (tool/book-apk)
+  barColour();
+  // The reading themes, as an e-reader's (Matt, 2026-12-15: "appear more like an ebook with color"): paper, white and
+  // night, in turn. Paper and white are the docs' light look with warm grounds; night is the docs' dark.
+  var THEMES = ['paper', 'white', 'dark'], NAMES = { paper: 'Paper', white: 'White', dark: 'Night' }; // white, not sepia (Matt)
+  function themeNow() { var r = document.documentElement; return r.dataset.theme === 'dark' ? 'dark' : (THEMES.indexOf(r.dataset.paper) >= 0 ? r.dataset.paper : 'paper'); }
+  function themeLabel() { var n = THEMES[(THEMES.indexOf(themeNow()) + 1) % 3]; $('theme').setAttribute('aria-label', 'Theme: ' + NAMES[themeNow()] + '. Switch to ' + NAMES[n]); $('theme').title = NAMES[themeNow()] + ' (switch to ' + NAMES[n] + ')'; }
   $('theme').onclick = function () {
-    var r = document.documentElement; var next = r.dataset.theme === 'light' ? 'dark' : 'light';
-    r.dataset.theme = next; store.set('uplink-book-theme', next);
+    var r = document.documentElement, next = THEMES[(THEMES.indexOf(themeNow()) + 1) % 3];
+    r.dataset.theme = next === 'dark' ? 'dark' : 'light';
+    if (next === 'dark') delete r.dataset.paper; else r.dataset.paper = next;
+    store.set('uplink-book-theme', next); barColour(); themeLabel(); toast(NAMES[next]);
   };
+  themeLabel();
   var size = parseInt(store.get('uplink-book-size') || '17', 10);
   $('size-now').textContent = size;
   $('size').onclick = function () { $('sizes').hidden = !$('sizes').hidden; $('size').setAttribute('aria-expanded', String(!$('sizes').hidden)); };
@@ -118,9 +154,14 @@
     var i = ids.indexOf(current);
     if (e.key === 'ArrowRight' && ids[i + 1]) show(ids[i + 1]);
     if (e.key === 'ArrowLeft' && ids[i - 1]) show(ids[i - 1]);
+    if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey) $('full').click();
+    if (e.key === '\\' && wide.matches) $('open-toc').click();
     if (e.key === 'Escape') { closeToc(); $('sizes').hidden = true; }
   });
   addEventListener('hashchange', function () { route(location.hash); });
+
+  // For Read along (listen.js): open a chapter, and which is open.
+  window.bookReader = { show: show, current: function () { return current; } };
 
   $('start').onclick = function () { show(ids[1]); };
   $('resume-go').onclick = function () { if (state.pos) show(state.pos.ch, { frac: state.pos.frac }); };

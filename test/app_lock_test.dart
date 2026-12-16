@@ -327,6 +327,46 @@ void main() {
     });
   });
 
+  group('the record', () {
+    test('keeps the second step through a round trip, and a new PIN keeps it too', () async {
+      final key = LockKey(id: 'a2V5LW9uZQ', xy: List.filled(64, 'ab').join(), name: 'Blue YubiKey', counter: 7);
+      final r = LockRecord(salt: 'aa' * 16, hash: 'bb' * 32, memoryKiB: 16, passes: 1, after: 300, bio: true, fails: 2, code: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', codeStep: 59000000, keyUser: 'cd' * 16, keys: [key]);
+      final j = jsonDecode(jsonEncode(r.toJson())) as Map;
+      expect(j['v'], 2);
+      final back = LockRecord.tryParse(jsonEncode(j))!;
+      expect([back.after, back.bio, back.fails, back.code, back.codeStep, back.keyUser], [300, true, 2, r.code, 59000000, r.keyUser]);
+      expect([for (final k in back.keys) [k.id, k.xy, k.name, k.counter]], [[key.id, key.xy, 'Blue YubiKey', 7]]);
+      expect(back.hasSecond, isTrue);
+
+      final store = MemoryStore()..value = jsonEncode(j);
+      final lock = lockOn(store);
+      await lock.load();
+      expect([lock.hasCode, lock.keys.length], [true, 1]);
+      lock.lockNow();
+      await lock.setPin('8642');
+      final again = LockRecord.tryParse(store.value)!;
+      expect([again.code, again.keyUser, again.keys.single.name], [r.code, r.keyUser, 'Blue YubiKey']);
+    });
+
+    test('a version 1 record, from before the second step, still loads, as a lock with none', () async {
+      final v1 = jsonEncode({'v': 1, 'kdf': 'argon2id', 'salt': 'aa' * 16, 'hash': 'bb' * 32, 'm': 16, 't': 1, 'after': 0, 'bio': false, 'fails': 1, 'until': 0});
+      final r = LockRecord.tryParse(v1)!;
+      expect([r.after, r.fails, r.code, r.keyUser, r.keys, r.hasSecond], [0, 1, null, null, isEmpty, false]);
+      final lock = lockOn(MemoryStore()..value = v1);
+      await lock.load();
+      expect([lock.isSet, lock.locked, lock.hasSecond], [true, true, false]);
+    });
+
+    test('a part of the second step that can\'t be read is left out, and the PIN still stands', () {
+      final r = LockRecord.tryParse(jsonEncode({
+        'v': 2, 'kdf': 'argon2id', 'salt': 'aa' * 16, 'hash': 'bb' * 32, 'm': 16, 't': 1,
+        'code': 'not base 32!', 'keyUser': 'zz',
+        'keys': [{'id': 'x', 'xy': 'short'}, 'junk', {'id': 'good', 'xy': 'ab' * 64, 'name': 'Key', 'n': 3}],
+      }))!;
+      expect([r.code, r.keyUser, [for (final k in r.keys) k.id]], [null, null, ['good']]);
+    });
+  });
+
   group('with no PIN set', () {
     test('nothing is asked of the device, written or said', () async {
       final store = MemoryStore();

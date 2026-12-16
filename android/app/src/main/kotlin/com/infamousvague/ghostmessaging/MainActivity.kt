@@ -521,6 +521,11 @@ open class MainActivity : FlutterActivity() {
                 "lockBioCan" -> result.success(AppLock.canBiometric(this))
                 "lockBioAsk" -> AppLock.askBiometric(this, call.argument<String>("reason") ?: "Unlock Uplink") { ok -> try { result.success(ok) } catch (_: Exception) {} }
                 "lockSecure" -> { AppLock.secure(this, call.argument<Boolean>("on") ?: false); result.success(null) }
+                // The lock's optional second step, a security key held to the phone or plugged in (SecurityKey.kt; the
+                // contract in lib/app_lock/security_key.dart): whether one can be spoken to, one added, one asked to sign.
+                "lockKeyCan" -> result.success(SecurityKey.can(this))
+                "lockKeyMake" -> SecurityKey.make(this, (call.arguments as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()) { r -> try { result.success(r) } catch (_: Exception) {} }
+                "lockKeyAsk" -> SecurityKey.ask(this, (call.arguments as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()) { r -> try { result.success(r) } catch (_: Exception) {} }
                 "restartApp" -> {
                     // Every choice on the disk first (an empty commit writes what apply() still holds), then this task
                     // started again and the process ended, so the new identity is read from nothing.

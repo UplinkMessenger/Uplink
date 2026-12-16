@@ -48,6 +48,7 @@ import '../sms.dart' show Person;
 import 'circles/circle_face.dart' show SpaceKindBadge, TitleBarMark, spaceKindIcon;
 import 'circles/blend_ui.dart' show BlendBadge, BlendCircleHeading, BlendOutFoot, BlendWritingAs, CircleTagChip, blendPeopleByCircle, shownTag, withBlendStrip;
 import '../circles/blend.dart' show BlendTag;
+import '../reaction_usage.dart';
 import '../reactions.dart' show reactionChoices;
 import 'reaction_stickers.dart' show ReactionChips, ReactionPickRow;
 import 'circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, CircleWelcomeCard, greetWords, waveWords, ReadOnlyAdminLine, ReadOnlyFoot;
@@ -1975,15 +1976,22 @@ class _Message extends StatelessWidget {
     final reacted = room.reactionsOn(m);
     void react(String emoji) {
       HapticFeedback.selectionClick();
+      // Counted, so the reactions given most are offered first (GMFB-175); taking one off is not.
+      if (!reacted.any((r) => r.mine && r.emoji == emoji)) ReactionUsage.note(AppState.of(context), emoji);
       room.react(m, emoji);
     }
+
+    void more() => pickReaction(context, onPick: react);
 
     void menu() {
       HapticFeedback.mediumImpact();
       final mineSet = {for (final r in reacted) if (r.mine) r.emoji};
-      showChoices(context, header: room.mayReact ? ReactionPickRow(emojis: reactionChoices, mine: mineSet, onPick: (emoji) {
+      showChoices(context, header: room.mayReact ? ReactionPickRow(emojis: ReactionUsage.ordered(AppState.of(context), reactionChoices), mine: mineSet, onPick: (emoji) {
         Navigator.of(context, rootNavigator: true).pop();
         react(emoji);
+      }, onMore: () {
+        Navigator.of(context, rootNavigator: true).pop();
+        more();
       }) : null, choices: [
         if (room.mayWrite && onReply != null) Choice('Reply', LucideMore.reply, () => onReply!.call()),
         // Not in the thread's own view, where the message it hangs from is at the top and the box below is the reply.
@@ -2124,8 +2132,9 @@ extension on _Message {
     final m = message;
     return MessageHoverBar(
       onMore: menu,
-      quick: room.mayReact ? reactionChoices.take(3).toList() : const [],
+      quick: room.mayReact ? ReactionUsage.quick(AppState.of(context), reactionChoices) : const [],
       onReact: room.mayReact ? react : null,
+      onMoreReactions: room.mayReact ? () => pickReaction(context, onPick: react) : null,
       onReply: room.mayWrite ? onReply : null,
       onEdit: room.canEdit(m) && onEdit != null ? onEdit : null,
       onThread: m.thread == null && !inThread ? () => onThread != null ? onThread!() : openThread(context, room, m) : null,

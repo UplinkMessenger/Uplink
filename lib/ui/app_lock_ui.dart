@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import 'package:glacier/glacier.dart';
 
 import '../account/account.dart';
 import '../app_lock/app_lock.dart';
+import '../app_lock/totp.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -18,12 +20,29 @@ import '../sms.dart';
 import '../voice/channels.dart';
 import 'common.dart';
 import 'computers.dart' show PairButton;
+import '../desktop/ui/qr.dart';
 import '../desktop/ui/windows_caption.dart';
+import '../me/me.dart';
 import 'window_chrome.dart';
 import '../l10n/words.dart';
 
 /// The app's lock on the screens (GMFB-46; lib/app_lock/app_lock.dart): [AppLockGate] stands over every page and draws
-/// [AppLockScreen] in their place while the app is locked; [AppLockPane] is Settings › Lock the app.
+/// [AppLockScreen] in their place while the app is locked; [AppLockPane] is Settings › Lock the app, with the optional
+/// second step under it ([AuthenticatorSetupScreen], [SecurityKeyNameScreen]).
+
+/// Where the device's own way in is Windows Hello, which is a face, a fingerprint or Windows' own PIN: named so.
+bool get _hello => !kIsWeb && PlatformInfo.isWindows;
+
+/// Why a security key came to nothing, as [AppLock.keyError] has it.
+String appLockKeyErrorWords(String? error) => switch (error) {
+      'pin' => 'This key needs its PIN'.t,
+      'noKey' => 'No security key found. Plug it in and try again'.t,
+      'otherKey' => 'That\'s not a key added to this lock'.t,
+      _ => 'That key didn\'t check out. Try again.'.t,
+    };
+
+/// The fingerprint or face's switch, by its name on this system.
+String appLockBioLabel() => _hello ? 'Unlock with Windows Hello'.t : 'Unlock with fingerprint or face'.t;
 
 /// Over the whole app (lib/main.dart, lib/desktop/main.dart): [child] as it is while the app is open, and while it is
 /// locked the lock screen drawn over it, opaque, with [child] taking no touch, no key and no part in what a screen
@@ -120,7 +139,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 /// A row of dots for the digits typed and a number pad under it, with the keyboard's digits, Backspace and Enter
 /// taken too. Nothing typed is ever drawn as a digit.
 class PinPad extends StatefulWidget {
-  const PinPad({super.key, required this.onSubmit, this.enabled = true, this.submitLabel = 'Unlock', this.submitIcon = Lucide.lock, this.corner});
+  const PinPad({super.key, required this.onSubmit, this.enabled = true, this.submitLabel = 'Unlock', this.submitIcon = Lucide.lock, this.corner, this.digits});
 
   /// Given the digits when the button under the pad (or Enter) is pressed with four to eight typed; the pad is
   /// cleared first.
@@ -133,6 +152,9 @@ class PinPad extends StatefulWidget {
 
   /// What stands at the pad's bottom left, beside the 0: the fingerprint's key on the lock screen.
   final Widget? corner;
+
+  /// Exactly this many digits, where it is not a PIN's four to eight: an authenticator's code is six.
+  final int? digits;
 
   @override
   State<PinPad> createState() => _PinPadState();
@@ -158,8 +180,10 @@ class _PinPadState extends State<PinPad> {
     super.dispose();
   }
 
+  bool _valid(String s) => widget.digits == null ? PinHash.valid(s) : s.length == widget.digits && RegExp(r'^[0-9]+$').hasMatch(s);
+
   void _digit(String d) {
-    if (!widget.enabled || _digits.length >= 8) return;
+    if (!widget.enabled || _digits.length >= (widget.digits ?? 8)) return;
     setState(() => _digits += d);
   }
 
@@ -169,7 +193,7 @@ class _PinPadState extends State<PinPad> {
   }
 
   void _submit() {
-    if (!widget.enabled || !PinHash.valid(_digits)) return;
+    if (!widget.enabled || !_valid(_digits)) return;
     final pin = _digits;
     setState(() => _digits = '');
     widget.onSubmit(pin);
@@ -235,8 +259,9 @@ class _PinPadState extends State<PinPad> {
               key: const ValueKey('pin-dots'),
               height: t.lenOf('1.5rem'),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                // Four to start with, since four are always asked for; more as more are typed.
-                for (var i = 0; i < (_digits.length < 4 ? 4 : _digits.length); i++)
+                // Four to start with, since four are always asked for; more as more are typed. A code's six from the
+                // start.
+                for (var i = 0; i < max(widget.digits ?? 4, _digits.length); i++)
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: t.space(1)),
                     child: Container(
@@ -267,7 +292,7 @@ class _PinPadState extends State<PinPad> {
           SizedBox(height: t.space(5)),
           SizedBox(
             width: side * 3 + t.space(4) * 2,
-            child: PairButton(key: const ValueKey('pin-submit'), label: widget.submitLabel, icon: widget.submitIcon, onPressed: widget.enabled && PinHash.valid(_digits) ? _submit : null),
+            child: PairButton(key: const ValueKey('pin-submit'), label: widget.submitLabel, icon: widget.submitIcon, onPressed: widget.enabled && _valid(_digits) ? _submit : null),
           ),
         ]),
       ),
@@ -300,10 +325,14 @@ class _AppLockScreenState extends State<AppLockScreen> {
   /// Draws the wait's line again each second while one runs.
   Timer? _tick;
 
+  /// On the second step: the security key asked for, else the authenticator's code.
+  bool _useKey = false;
+
   @override
   void initState() {
     super.initState();
     _watchWait();
+    if (widget.lock.second) WidgetsBinding.instance.addPostFrameCallback((_) => _startSecond());
     // The fingerprint or face is asked for as the lock comes up, once: put away, its key on the pad asks again.
     final state = WidgetsBinding.instance.lifecycleState;
     if (widget.lock.biometric && widget.lock.canBiometric && (state == null || state == AppLifecycleState.resumed)) {
@@ -342,11 +371,55 @@ class _AppLockScreenState extends State<AppLockScreen> {
       _wrong = !right;
     });
     _watchWait();
+    if (right) _startSecond();
   }
 
   Future<void> _biometric() async {
     if (!mounted || _busy) return;
-    await widget.lock.unlockWithBiometric();
+    if (await widget.lock.unlockWithBiometric()) _startSecond();
+  }
+
+  /// The second step come up: the key where there is one this device can reach (asked for at once, as the fingerprint
+  /// is), else the code.
+  void _startSecond() {
+    final lock = widget.lock;
+    if (!mounted || !lock.second) return;
+    setState(() {
+      _wrong = false;
+      _useKey = lock.keys.isNotEmpty && (lock.canKey || !lock.hasCode);
+    });
+    if (_useKey && lock.canKey) unawaited(_key());
+  }
+
+  Future<void> _key() async {
+    if (_busy || !widget.lock.canKey) return;
+    setState(() {
+      _busy = true;
+      _wrong = false;
+    });
+    final right = await widget.lock.unlockWithKey();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      // Put away or not touched says nothing; the system's refusal, or an answer that didn't check out, says why.
+      _wrong = !right && widget.lock.keyError != null;
+    });
+    _watchWait();
+  }
+
+  Future<void> _code(String code) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _wrong = false;
+    });
+    final right = await widget.lock.unlockWithCode(code);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _wrong = !right;
+    });
+    _watchWait();
   }
 
   /// Signs out and deletes everything this device keeps (Account.signOut with everything), where the app can: the
@@ -390,7 +463,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
                 padding: EdgeInsetsDirectional.fromSTEB(t.space(6), pad.top + t.space(6), t.space(6), pad.bottom + t.space(6)),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(minHeight: (box.maxHeight - pad.vertical - t.space(6) * 2).clamp(0, double.infinity)),
-                  child: Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: t.lenOf('24rem')), child: _forgot ? _forgotPage(t) : _padPage(t))),
+                  child: Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: t.lenOf('24rem')), child: _forgot ? _forgotPage(t) : widget.lock.second ? _secondPage(t) : _padPage(t))),
                 ),
               ),
             ),
@@ -432,7 +505,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
             ? GlacierPressable(
                 key: const ValueKey('lock-biometric'),
                 onPressed: _biometric,
-                semanticLabel: 'Unlock with fingerprint or face',
+                semanticLabel: appLockBioLabel(),
                 canRequestFocus: false,
                 builder: (context, state) => SizedBox(
                   width: t.lenOf('4rem'),
@@ -443,7 +516,11 @@ class _AppLockScreenState extends State<AppLockScreen> {
             : null,
       ),
       SizedBox(height: t.space(4)),
-      GlacierPressable(
+      _forgotLink(t),
+    ]);
+  }
+
+  Widget _forgotLink(Tokens t) => GlacierPressable(
         key: const ValueKey('lock-forgot'),
         onPressed: () => setState(() => _forgot = true),
         semanticLabel: 'Forgot your PIN?',
@@ -452,7 +529,72 @@ class _AppLockScreenState extends State<AppLockScreen> {
           padding: EdgeInsets.all(t.space(2)),
           child: Text('Forgot your PIN?', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')).copyWith(decoration: TextDecoration.underline)),
         ),
-      ),
+      );
+
+  /// The second step, after the PIN or the fingerprint: the security key touched, or the authenticator's code typed,
+  /// with a way between the two where both are set. The way out for someone who has neither is the PIN's: signing out
+  /// with everything.
+  Widget _secondPage(Tokens t) {
+    final lock = widget.lock;
+    final wait = lock.wait;
+    final waiting = wait > Duration.zero;
+    final useKey = _useKey && lock.keys.isNotEmpty || !lock.hasCode;
+    final both = lock.hasCode && lock.keys.isNotEmpty;
+    final String line;
+    if (waiting) {
+      line = 'Too many wrong tries. Try again in ${AppLock.waitWords(wait)}.';
+    } else if (useKey) {
+      line = !lock.canKey
+          ? 'This device can\'t reach a security key right now.'.t
+          : _busy
+              ? 'Waiting for your security key…'.t
+              : _wrong
+                  ? appLockKeyErrorWords(lock.keyError)
+                  : 'Touch your security key'.t;
+    } else {
+      line = _busy
+          ? 'Checking…'
+          : _wrong
+              ? 'Wrong code. Try again.'.t
+              : 'Enter the 6-digit code from your authenticator app'.t;
+    }
+    return Column(mainAxisSize: MainAxisSize.min, key: const ValueKey('lock-second'), children: [
+      AppIcon(useKey ? Lucide.usb : Lucide.smartphone, size: 28, wash: false, color: t.color('app-ink')),
+      SizedBox(height: t.space(3)),
+      Text('One more step'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
+      SizedBox(height: t.space(2)),
+      Text(line, key: const ValueKey('lock-line'), textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: waiting || _wrong ? t.danger : t.color('app-ink-2'), height: 1.4)),
+      SizedBox(height: t.space(5)),
+      if (useKey)
+        SizedBox(
+          width: t.lenOf('4rem') * 3 + t.space(4) * 2,
+          child: PairButton(key: const ValueKey('lock-key-again'), label: 'Try again'.t, icon: Lucide.rotateCcw, onPressed: !_busy && !waiting && lock.canKey ? () => unawaited(_key()) : null),
+        )
+      else
+        PinPad(key: const ValueKey('lock-code-pad'), digits: Totp.digits, enabled: !_busy && !waiting, onSubmit: _code),
+      if (both) ...[
+        SizedBox(height: t.space(3)),
+        SizedBox(
+          width: t.lenOf('4rem') * 3 + t.space(4) * 2,
+          child: PairButton(
+            key: const ValueKey('lock-second-switch'),
+            label: useKey ? 'Use your authenticator app instead'.t : 'Use your security key instead'.t,
+            icon: useKey ? Lucide.smartphone : Lucide.usb,
+            quiet: true,
+            onPressed: _busy
+                ? null
+                : () {
+                    setState(() {
+                      _useKey = !useKey;
+                      _wrong = false;
+                    });
+                    if (_useKey && lock.canKey && !waiting) unawaited(_key());
+                  },
+          ),
+        ),
+      ],
+      SizedBox(height: t.space(4)),
+      _forgotLink(t),
     ]);
   }
 
@@ -586,6 +728,8 @@ String appLockAfterWords(int seconds) => switch (seconds) {
       _ => 'Locks after 1 hour'.t,
     };
 
+String _bioHint() => _hello ? 'Your face, fingerprint or Windows Hello PIN, as Windows knows them. Your app PIN always works too.'.t : 'The one this device already knows. Your PIN always works too.'.t;
+
 /// Settings › Lock the app: a PIN set and confirmed, then how long away locks the app, the fingerprint or face where
 /// the device has one, and the lock now. Changing the PIN or setting it aside asks for it first.
 class AppLockPane extends StatefulWidget implements PaneFindable {
@@ -603,8 +747,11 @@ class AppLockPane extends StatefulWidget implements PaneFindable {
       ('Lock the app'.t, ''),
       ('Change PIN'.t, 'After your PIN now'.t),
       ('Lock after'.t, ''),
-      if (l.canBiometric) ('Unlock with fingerprint or face'.t, 'The one this device already knows. Your PIN always works too.'.t),
+      if (l.canBiometric) (appLockBioLabel(), _bioHint()),
       ('Lock now'.t, ''),
+      ('Second step'.t, ''),
+      ('Authenticator app'.t, 'A 6-digit code from Authy, Google Authenticator, 1Password or the like, asked for after your PIN.'.t),
+      if (l.canKey || l.keys.isNotEmpty) ('Security keys'.t, 'A YubiKey or another FIDO2 key, touched after your PIN.'.t),
     ];
   }
 
@@ -623,13 +770,61 @@ class _AppLockPaneState extends State<AppLockPane> {
     unawaited(_lock.askCanBiometric().then((_) {
       if (mounted) setState(() {});
     }));
+    // And whether it can reach a security key: the keys' rows are offered only where it can.
+    unawaited(_lock.askCanKey().then((_) {
+      if (mounted) setState(() {});
+    }));
+  }
+
+  /// The PIN asked for before any change to the second step; true where it was given.
+  Future<bool> _askPin() async => await push<bool>(context, (_) => PinSetScreen(lock: _lock, mode: PinSetMode.ask)) == true;
+
+  Future<void> _setCode(bool on) async {
+    if (!await _askPin() || !mounted) return;
+    if (on) {
+      await push<void>(context, (_) => AuthenticatorSetupScreen(lock: _lock));
+      return;
+    }
+    try {
+      await _lock.turnOffCode();
+      if (mounted) toast(context, 'The authenticator app is no longer asked for'.t);
+    } catch (_) {
+      if (mounted) toast(context, 'That couldn\'t be kept on this device. Nothing changed.'.t);
+    }
+  }
+
+  Future<void> _addKey() async {
+    if (!await _askPin() || !mounted) return;
+    await push<void>(context, (_) => SecurityKeyNameScreen(lock: _lock));
+  }
+
+  Future<void> _keyChoices(LockKey key) async {
+    await showChoices(context, title: key.name, choices: [
+      Choice('Rename', Lucide.pencil, () => unawaited(_renameKey(key))),
+      Choice('Remove', Lucide.trash2, () => unawaited(_removeKey(key)), danger: true),
+    ]);
+  }
+
+  Future<void> _renameKey(LockKey key) async {
+    if (!await _askPin() || !mounted) return;
+    await push<void>(context, (_) => SecurityKeyNameScreen(lock: _lock, renaming: key));
+  }
+
+  Future<void> _removeKey(LockKey key) async {
+    if (!await _askPin() || !mounted) return;
+    try {
+      await _lock.removeKey(key.id);
+      if (mounted) toast(context, 'The security key is removed'.t);
+    } catch (_) {
+      if (mounted) toast(context, 'That couldn\'t be kept on this device. Nothing changed.'.t);
+    }
   }
 
   Future<void> _setBiometric(bool on) async {
     final lock = _lock;
     // Switched on only once the device has taken a fingerprint or a face, so it is known to work here.
-    if (on && !await lock.askBiometric('Unlock Uplink with your fingerprint or face')) {
-      if (mounted) toast(context, 'Your fingerprint or face wasn\'t taken, so this stays off.');
+    if (on && !await lock.askBiometric(_hello ? 'Unlock Uplink with Windows Hello' : 'Unlock Uplink with your fingerprint or face')) {
+      if (mounted) toast(context, _hello ? 'Windows Hello wasn\'t given, so this stays off.'.t : 'Your fingerprint or face wasn\'t taken, so this stays off.');
       return;
     }
     await lock.setBiometric(on);
@@ -706,9 +901,9 @@ class _AppLockPaneState extends State<AppLockPane> {
               if (lock.canBiometric)
                 SettingRow(
                   icon: icon(Lucide.shieldCheck),
-                  label: 'Unlock with fingerprint or face',
-                  hint: const Tr('The one this device already knows. Your PIN always works too.'),
-                  control: GlacierSwitch(checked: lock.biometric, onCheckedChange: (v) => unawaited(_setBiometric(v)), ariaLabel: 'Unlock with fingerprint or face'),
+                  label: appLockBioLabel(),
+                  hint: Text(_bioHint()),
+                  control: GlacierSwitch(checked: lock.biometric, onCheckedChange: (v) => unawaited(_setBiometric(v)), ariaLabel: appLockBioLabel()),
                 ),
               SettingRow(
                 key: const ValueKey('lock-now'),
@@ -718,6 +913,37 @@ class _AppLockPaneState extends State<AppLockPane> {
               ),
             ],
           ),
+          SizedBox(height: context.tokens.space(6)),
+          PaneSection(
+            title: 'Second step',
+            footer: const Tr(
+                'Asked for after your PIN or your fingerprint, so the PIN alone doesn\'t open the app. It is the same kind of lock as the PIN: it keeps people out of the app\'s screens and scrambles nothing the app keeps. It is kept on this device only. Lost both, the way back in is the same as for a forgotten PIN.'),
+            children: [
+              SettingRow(
+                key: const ValueKey('lock-code'),
+                icon: icon(Lucide.smartphone),
+                label: 'Authenticator app',
+                hint: const Tr('A 6-digit code from Authy, Google Authenticator, 1Password or the like, asked for after your PIN.'),
+                control: GlacierSwitch(checked: lock.hasCode, onCheckedChange: (v) => unawaited(_setCode(v)), ariaLabel: 'Authenticator app'),
+              ),
+              for (final k in lock.keys)
+                SettingRow(
+                  key: ValueKey('lock-key-${k.id}'),
+                  icon: icon(Lucide.usb),
+                  label: k.name,
+                  hint: Text(lock.canKey ? 'Security key'.t : 'Security key · This device can\'t reach it right now'.t),
+                  onPress: () => unawaited(_keyChoices(k)),
+                ),
+              if (lock.canKey)
+                SettingRow(
+                  key: const ValueKey('lock-key-add'),
+                  icon: icon(Lucide.plus),
+                  label: lock.keys.isEmpty ? 'Add a security key'.t : 'Add another security key'.t,
+                  hint: const Tr('A YubiKey or another FIDO2 key, touched after your PIN.'),
+                  onPress: () => unawaited(_addKey()),
+                ),
+            ],
+          ),
         ]);
       },
     );
@@ -725,10 +951,11 @@ class _AppLockPaneState extends State<AppLockPane> {
 }
 
 /// What [PinSetScreen] is opened for.
-enum PinSetMode { set, change, off }
+enum PinSetMode { set, change, off, ask }
 
 /// A page with the number pad: a new PIN typed and typed again ([PinSetMode.set]); the PIN now, then a new one twice
-/// ([PinSetMode.change]); or the PIN now, and the lock set aside ([PinSetMode.off]).
+/// ([PinSetMode.change]); the PIN now, and the lock set aside ([PinSetMode.off]); or the PIN now and nothing else, the
+/// page closing with true once it is given ([PinSetMode.ask]: before a change to the second step).
 class PinSetScreen extends StatefulWidget {
   const PinSetScreen({super.key, required this.lock, required this.mode});
   final AppLock lock;
@@ -781,6 +1008,10 @@ class _PinSetScreenState extends State<PinSetScreen> {
           _watchWait();
           return;
         }
+        if (widget.mode == PinSetMode.ask) {
+          if (mounted) Navigator.of(context).pop(true);
+          return;
+        }
         if (widget.mode == PinSetMode.off) {
           await lock.remove();
           if (mounted) {
@@ -826,7 +1057,7 @@ class _PinSetScreenState extends State<PinSetScreen> {
             ? 'One moment…'
             : _problem ?? (!_known ? 'Enter your PIN now' : (_first == null ? 'Choose a PIN of 4 to 8 digits' : 'Type it again'));
     return GhostPage(
-      title: switch (widget.mode) { PinSetMode.set => 'Set a PIN', PinSetMode.change => 'Change PIN', PinSetMode.off => 'Turn off the lock' },
+      title: switch (widget.mode) { PinSetMode.set => 'Set a PIN', PinSetMode.change => 'Change PIN', PinSetMode.off => 'Turn off the lock', PinSetMode.ask => 'Confirm with your PIN'.t },
       body: SingleChildScrollView(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(6), t.space(6), t.space(6), t.space(8) + MediaQuery.paddingOf(context).bottom),
         child: Center(
@@ -840,6 +1071,199 @@ class _PinSetScreenState extends State<PinSetScreen> {
               submitIcon: !_known || _first == null ? Lucide.check : Lucide.lock,
             ),
           ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The name an authenticator app shows for the code: the person's username where they have one, else this device.
+String _codeWho() {
+  final name = Me.instance.username;
+  if (name != null && name.isNotEmpty) return name;
+  if (kIsWeb) return 'Uplink';
+  if (PlatformInfo.isAndroid) return 'Android';
+  if (PlatformInfo.isIOS) return 'iPhone';
+  if (PlatformInfo.isMacOS) return 'Mac';
+  if (PlatformInfo.isWindows) return 'Windows';
+  return 'Linux';
+}
+
+/// Setting the authenticator app up as a second step (opened after the PIN): a new secret as a QR code and as text to
+/// copy, then the code the app makes from it typed back, and only then kept ([AppLock.turnOnCode]). Put away before
+/// that, nothing changes.
+class AuthenticatorSetupScreen extends StatefulWidget {
+  const AuthenticatorSetupScreen({super.key, required this.lock, this.who});
+  final AppLock lock;
+
+  /// The name in the authenticator's list; the person's username or this device where not given.
+  final String? who;
+
+  @override
+  State<AuthenticatorSetupScreen> createState() => _AuthenticatorSetupScreenState();
+}
+
+class _AuthenticatorSetupScreenState extends State<AuthenticatorSetupScreen> {
+  late final String _secret = widget.lock.newCodeSecret();
+  bool _busy = false;
+  String? _problem;
+
+  Future<void> _typed(String code) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      if (await widget.lock.turnOnCode(_secret, code)) {
+        if (mounted) {
+          toast(context, 'Your authenticator app is set up'.t);
+          Navigator.of(context).maybePop();
+        }
+        return;
+      }
+      _problem = 'That code isn\'t right. Check the time on both devices and try again.'.t;
+    } catch (_) {
+      _problem = 'That couldn\'t be kept on this device. Nothing changed.'.t;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final link = Totp.link(Totp.unbase32(_secret)!, widget.who ?? _codeWho());
+    // In fours, as authenticator apps print a key; read left to right in every language.
+    final grouped = [for (var i = 0; i < _secret.length; i += 4) _secret.substring(i, min(i + 4, _secret.length))].join(' ');
+    Widget words(String s) => Text(s, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45));
+    return GhostPage(
+      title: 'Set up an authenticator app'.t,
+      body: SingleChildScrollView(
+        padding: EdgeInsetsDirectional.fromSTEB(t.space(6), t.space(6), t.space(6), t.space(8) + MediaQuery.paddingOf(context).bottom),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: t.lenOf('24rem')),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              words('Scan this with Authy, Google Authenticator, 1Password or another authenticator app, or paste the key into it.'.t),
+              SizedBox(height: t.space(4)),
+              QrView(key: const ValueKey('lock-code-qr'), data: link, size: 200, label: 'The authenticator key, as a QR code'.t),
+              SizedBox(height: t.space(3)),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(grouped, key: const ValueKey('lock-code-secret'), textAlign: TextAlign.center, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink')).copyWith(fontFamily: 'monospace', letterSpacing: 1)),
+              ),
+              SizedBox(height: t.space(2)),
+              PairButton(
+                key: const ValueKey('lock-code-copy'),
+                label: 'Copy the key'.t,
+                icon: Lucide.copy,
+                quiet: true,
+                onPressed: () {
+                  unawaited(Clipboard.setData(ClipboardData(text: _secret)));
+                  toast(context, 'Copied'.t);
+                },
+              ),
+              SizedBox(height: t.space(6)),
+              Text(
+                _problem ?? (_busy ? 'One moment…'.t : 'Enter the 6-digit code it shows'.t),
+                key: const ValueKey('lock-code-line'),
+                textAlign: TextAlign.center,
+                style: pageText(t, t.fontSize('md'), color: _problem != null ? t.danger : t.color('app-ink'), height: 1.4),
+              ),
+              SizedBox(height: t.space(4)),
+              PinPad(digits: Totp.digits, enabled: !_busy, onSubmit: _typed, submitLabel: 'Turn on'.t, submitIcon: Lucide.check),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A security key named and added ([AppLock.addKey]: touched as the page asks), or one added before renamed
+/// ([renaming]). Opened after the PIN.
+class SecurityKeyNameScreen extends StatefulWidget {
+  const SecurityKeyNameScreen({super.key, required this.lock, this.renaming});
+  final AppLock lock;
+  final LockKey? renaming;
+
+  @override
+  State<SecurityKeyNameScreen> createState() => _SecurityKeyNameScreenState();
+}
+
+class _SecurityKeyNameScreenState extends State<SecurityKeyNameScreen> {
+  late final _name = TextEditingController(text: widget.renaming?.name ?? (widget.lock.keys.isEmpty ? 'YubiKey' : 'YubiKey ${widget.lock.keys.length + 1}'));
+  bool _busy = false;
+  String? _problem;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _go() async {
+    final name = _name.text.trim();
+    if (_busy || name.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      final r = widget.renaming;
+      if (r != null) {
+        await widget.lock.renameKey(r.id, name);
+      } else if (await widget.lock.addKey(name, userName: _codeWho()) == null) {
+        final e = widget.lock.keyError;
+        _problem = e == null ? 'The key wasn\'t added. Try again.'.t : appLockKeyErrorWords(e);
+        return;
+      }
+      if (mounted) {
+        toast(context, r != null ? 'The security key is renamed'.t : 'Your security key is added'.t);
+        Navigator.of(context).maybePop();
+      }
+    } catch (_) {
+      _problem = 'That couldn\'t be kept on this device. Nothing changed.'.t;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final adding = widget.renaming == null;
+    return GhostPage(
+      title: adding ? 'Add a security key'.t : 'Rename the security key'.t,
+      body: SingleChildScrollView(
+        padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(4), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
+        child: PaneSection(
+          title: 'Name',
+          footer: _problem != null
+              ? Text(_problem!, key: const ValueKey('lock-key-problem'), style: pageText(t, t.fontSize('sm'), color: t.danger))
+              : adding
+                  ? const Tr('Your key is asked to make a sign-in for Uplink on this device. Its public half is kept with the lock; the key keeps the rest.')
+                  : null,
+          children: [
+            SettingRowBox(
+              child: GlacierInput(
+                key: const ValueKey('lock-key-name'),
+                controller: _name,
+                ariaLabel: 'Name',
+                maxLength: 40,
+                size: GlacierFieldSize.md,
+                onSubmitted: (_) => unawaited(_go()),
+              ),
+            ),
+            SettingRow(
+              key: const ValueKey('lock-key-go'),
+              icon: AppIcon(adding ? Lucide.usb : Lucide.check, size: 18),
+              label: _busy ? (adding ? 'Touch your security key'.t : 'One moment…'.t) : (adding ? 'Add this key'.t : 'Save'),
+              disabled: _busy,
+              onPress: () => unawaited(_go()),
+            ),
+          ],
         ),
       ),
     );

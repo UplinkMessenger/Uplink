@@ -14,6 +14,7 @@
 #include "title_strip.h"
 #include "music_sink.h"
 #include "spotify.h"
+#include "app_lock.h"
 
 #include <optional>
 #include <utility>
@@ -56,6 +57,9 @@ bool FlutterWindow::OnCreate() {
   RegisterDucking(flutter_controller_->engine()->messenger());
   // Windows' own default microphone and speaker, which a call's "System default" opens (default_devices.cpp).
   RegisterDefaultDevices(flutter_controller_->engine()->messenger());
+  // The app lock's Windows Hello and security key, their prompts over this window (app_lock.cpp), answered on the
+  // clipboard's channel below.
+  RegisterAppLock(GetHandle());
   // A picture on the clipboard, for the message field (clipboard.cpp).
   RegisterClipboard(flutter_controller_->engine()->messenger());
   // Circles' invite links opened into the app (links.cpp).
@@ -80,6 +84,7 @@ void FlutterWindow::OnDestroy() {
   // Its threads and its track go before the engine does.
   ShutdownSpotify();
   ShutdownMusicSink();
+  ShutdownAppLock();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

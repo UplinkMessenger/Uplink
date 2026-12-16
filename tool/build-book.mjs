@@ -18,6 +18,7 @@
 // '| tables |', **bold**, *italic*, `code`, '---'. A figure is raw HTML from a line '<figure>' to a line '</figure>',
 // holding the docs' mock tags (tool/build-docs.mjs) and a <figcaption>. A file named like '07-part.md' is a part's page.
 // A fenced block, from a line '```' to the next, is code, kept as written (the technical book's excerpts and diagrams).
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -44,6 +45,7 @@ const BOOKS = {
     description: `A book-length guide to the Uplink messaging app, by ${AUTHOR}: every part of the app, from your first message to the relays that carry it. Read it here a chapter at a time, or download it for a Kindle.`,
     version: 'Uplink 0.13.43',
     progress: 'uplink-book-progress',
+    short: 'Uplink Guide',
     source: 'https://github.com/UplinkMessenger/uplink-docs/tree/main/book',
     bookId: 'urn:uuid:6b1f6b8e-5d0b-4c55-9a43-1e2f0c0d1343',
   },
@@ -51,6 +53,8 @@ const BOOKS = {
     chapters: join(ROOT, 'docs-src/book-tech/chapters'),
     cover: join(ROOT, 'docs-src/book-tech/cover.jpg'), // drawn by docs-src/book-tech/cover.cjs from the site's look
     dir: 'under_the_hood',
+    pictures: join(ROOT, 'docs-src/book-tech/pictures.json'), // each drawn block's spoken description
+    audio: join(ROOT, 'build/audiobook/under_the_hood'), // the chapters read aloud, with each line's start (Read along)
     epub: 'Uplink-Under-the-Hood.epub',
     md: 'uplink-under-the-hood.md',
     title: 'Uplink: Under the Hood',
@@ -58,6 +62,8 @@ const BOOKS = {
     description: `The technical book of the Uplink messaging app, by ${AUTHOR}: how it is built, how its security works, how data travels, the relays, the SDK and Monad. Six parts of half an hour to an hour each; read it here a chapter at a time, or download it for a Kindle.`,
     version: 'Uplink 0.13.65',
     progress: 'uplink-tech-book-progress',
+    short: 'Under the Hood',
+    apk: '/downloads/uplink-under-the-hood.apk', // built by tool/book-apk/build.sh
     source: 'https://github.com/UplinkMessenger/uplink-docs/tree/main/book-tech',
     bookId: 'urn:uuid:3c0d7f52-8a1e-4b6f-9d2a-5e7c1b4a9f60',
   },
@@ -107,7 +113,7 @@ function convert(md, figures) {
   const flushTable = () => {
     if (!table.length) return;
     const rows = table.filter((r) => !/^\|?\s*:?-{2,}/.test(r)).map((r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
-    out.push(`<div class="table"><table><thead><tr>${rows[0].map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+    out.push(`<div class="table"><table><thead><tr>${rows[0].map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map((r) => `<tr>${r.map((c, i) => `<td data-label="${esc(rows[0][i] ?? '').replace(/"/g, '&quot;')}">${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
     table = [];
   };
   const flushAll = () => { flushPara(); flushList(); flushQuote(); flushTable(); };
@@ -206,10 +212,58 @@ const readerJs = readFileSync(join(HERE, 'reader.js'), 'utf8').replace("'uplink-
 const logo = `data:image/webp;base64,${readFileSync(join(ROOT, 'site/art/uplink-logo.webp')).toString('base64')}`;
 const minutes = (w) => Math.max(1, Math.round(w / 230));
 
+// Read along (Matt, 2026-12-15: "add a 'read along' button that will read each page ... and remember the place we're
+// at on reloads"): each chapter read aloud (Kokoro's Heart voice, made on the Mac), with when each line starts. The
+// audio is too big for git: it is copied into site/docs/<dir>/audio/ (ignored) and goes up with the site's deploy.
+const AUDIO_SRC = BOOK.audio && existsSync(BOOK.audio) ? BOOK.audio : null;
+const listen = {};
+if (AUDIO_SRC) {
+  mkdirSync(join(OUT, 'audio'), { recursive: true });
+  const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 40);
+  for (const c of chapters) {
+    const base = c.file.replace(/\.md$/, '');
+    const a = join(AUDIO_SRC, `${base}.m4a`), j = join(AUDIO_SRC, `${base}.json`), t = join(AUDIO_SRC, `${base}.txt`);
+    if (!existsSync(a) || !existsSync(j) || !existsSync(t)) continue;
+    writeFileSync(join(OUT, 'audio', `${base}.m4a`), readFileSync(a));
+    const lines = readFileSync(t, 'utf8').split('\n').filter((x) => x.trim());
+    const at = JSON.parse(readFileSync(j, 'utf8'));
+    listen[c.id] = { src: `audio/${base}.m4a`, t: at, k: lines.map((x) => [norm(x), norm(x.split('. ').map((seg) => (seg.includes(': ') ? seg.split(': ').slice(1).join(': ') : seg)).join(''))]) };
+  }
+}
+// The pictures said aloud (Matt, 2026-12-15: "if we click on a picture it can say 'this picture explains ...'"): each
+// drawn block's description (BOOK.pictures, written beside the chapters) read in the same voice, played on a press.
+const pics = {};
+const picText = BOOK.pictures && existsSync(BOOK.pictures) ? JSON.parse(readFileSync(BOOK.pictures, 'utf8')) : [];
+if (AUDIO_SRC) {
+  for (const p of picText) {
+    if (p.kind !== 'picture' || !p.text) continue;
+    const key = `${p.file.replace(/\.md$/, '')}-${p.n}`;
+    const a = join(AUDIO_SRC, 'pictures', `${key}.m4a`);
+    if (!existsSync(a)) continue;
+    writeFileSync(join(OUT, 'audio', `pic-${key}.m4a`), readFileSync(a));
+    pics[key] = { src: `audio/pic-${key}.m4a`, text: p.text };
+  }
+  for (const c of chapters) {
+    const base = c.file.replace(/\.md$/, '');
+    let n = 0;
+    c.html = c.html.replace(/<pre class="code">/g, () => {
+      const key = `${base}-${n++}`;
+      return pics[key] ? `<pre class="code pic" data-pic="${key}" tabindex="0" role="button" aria-label="${esc(pics[key].text.slice(0, 120))}…"><button type="button" class="pic-say" tabindex="-1" aria-hidden="true">▶ Describe</button>` : '<pre class="code">';
+    });
+  }
+}
+const listening = Object.keys(listen).length > 0;
+const listenJs = listening ? readFileSync(join(HERE, 'listen.js'), 'utf8').replace("'uplink-book-listen'", JSON.stringify(`${BOOK.progress}-listen`)) : '';
+
 const toc = [];
 for (const c of chapters) {
   if (c.isPart) toc.push(`<li class="toc-part"><a href="#${c.id}" data-ch="${c.id}">${esc(c.title)}</a></li>`);
-  else toc.push(`<li><a href="#${c.id}" data-ch="${c.id}"><span class="toc-t">${esc(c.title)}</span><span class="toc-m"><span class="toc-bar"><i></i></span><small>${minutes(c.words)} min</small></span></a></li>`);
+  else {
+    // Its sections under it (Matt, 2026-12-15: "a sidebar of chapters and sections"), opened for the chapter being read.
+    const secs = c.heads.filter((h) => h.n === 2);
+    const sub = secs.length ? `<ol class="toc-secs">${secs.map((h) => `<li><a href="#${h.id}">${inline(h.text)}</a></li>`).join('')}</ol>` : '';
+    toc.push(`<li><a href="#${c.id}" data-ch="${c.id}"><span class="toc-t">${esc(c.title)}</span><span class="toc-m"><span class="toc-bar"><i></i></span><small>${minutes(c.words)} min</small></span></a>${sub}</li>`);
+  }
 }
 const sections = chapters.map((c) => {
   const body = c.html.replace(/@@FIG(\d+)@@/g, (_, i) => figureBlock(+i));
@@ -226,6 +280,7 @@ ${body}
 </section>`;
 }).join('\n');
 
+
 const reader = `<!doctype html>
 <html lang="en">
 <head>
@@ -234,6 +289,14 @@ const reader = `<!doctype html>
 <title>${esc(TITLE)}</title>
 <meta name="description" content="${esc(DESCRIPTION)}">
 <link rel="canonical" href="${URL}">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#040406" id="theme-color">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="${esc(BOOK.short || TITLE)}">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="alternate" type="text/markdown" href="${MD_NAME}" title="The book as Markdown">
 <meta property="og:type" content="book">
 <meta property="og:site_name" content="Uplink">
@@ -263,9 +326,9 @@ const reader = `<!doctype html>
 <meta name="theme-color" content="#040406">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,600;0,700;1,700;1,800;1,900&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&amp;family=Saira:ital,wght@0,500;0,600;0,700;1,700;1,800;1,900&amp;display=swap">
 <script src="/stats.js" defer></script>
-<script>try{var t=localStorage.getItem('uplink-book-theme');if(t)document.documentElement.dataset.theme=t;var z=localStorage.getItem('uplink-book-size');if(z)document.documentElement.style.setProperty('--read-size',z+'px')}catch(e){}</script>
+<script>try{var t=localStorage.getItem('uplink-book-theme')||'paper';if(t==='light'||t==='sepia')t='paper';var h=document.documentElement;h.dataset.theme=t==='dark'?'dark':'light';if(t!=='dark')h.dataset.paper=t;var z=localStorage.getItem('uplink-book-size');if(z)document.documentElement.style.setProperty('--read-size',z+'px')}catch(e){}</script>
 <style>${css('packages/glacier/assets/css/tokens.css')}</style>
 <style>${css('docs-src/docs.css')}</style>
 <style>${readerCss}</style>
@@ -274,9 +337,11 @@ const reader = `<!doctype html>
 ${sprite}
 <header class="bar">
   <button class="bar-btn" id="open-toc" type="button" aria-label="Contents" aria-controls="toc" aria-expanded="false"><svg class="i"><use href="#list"/></svg></button>
-  <div class="bar-title"><img src="${logo}" alt="" width="40" height="31"><span id="bar-title">${esc(TITLE)}</span></div>
+  <div class="bar-title"><span id="bar-title">${esc(TITLE)}</span></div>
+  ${listening ? '<button class="bar-btn listen-btn" id="listen" type="button" aria-label="Read along" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="listen-word">Read along</span></button>' : ''}
   <button class="bar-btn" id="size" type="button" aria-label="Text size"><svg class="i"><use href="#type"/></svg></button>
   <button class="bar-btn" id="theme" type="button" aria-label="Light or dark"><svg class="i"><use href="#sun-moon"/></svg></button>
+  <button class="bar-btn" id="full" type="button" aria-label="Full screen" aria-pressed="false" title="Full screen (F)"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="fs-on" d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/><path class="fs-off" d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg></button>
   <div class="progress" aria-hidden="true"><i id="progress"></i></div>
 </header>
 <div class="sizes" id="sizes" hidden><button type="button" data-step="-1" aria-label="Smaller text">A−</button><span id="size-now">17</span><button type="button" data-step="1" aria-label="Larger text">A+</button></div>
@@ -297,17 +362,66 @@ ${sprite}
   <p class="meta">Written for ${VERSION} · ${today} · ${chapters.filter((c) => !c.isPart).length} chapters · about ${Math.round(totalWords / 230 / 60 * 10) / 10} hours</p>
   <div class="resume" id="resume" hidden><p>You were reading <b id="resume-title"></b>.</p><button type="button" class="go" id="resume-go">Pick up where you left off</button></div>
   <button type="button" class="go ghost" id="start">Start from the beginning</button>
-  <p class="cover-links"><a href="${EPUB_NAME}" download>Download for Kindle (EPUB)</a> · <a href="/docs/">Back to the docs</a> · <a href="${BOOK.source}">Source on GitHub</a></p>
+  <p class="cover-links"><a href="${EPUB_NAME}" download>Download for Kindle (EPUB)</a> · ${BOOK.apk ? `<a href="${BOOK.apk}" download>Android app (APK)</a> · ` : ''}<a href="/docs/">Back to the docs</a> · <a href="${BOOK.source}">Source on GitHub</a></p>
 </section>
 ${sections}
 <nav class="prevnext" id="prevnext"><a class="prev" id="prev" href="#"><small>Previous</small><span></span></a><a class="next" id="next" href="#"><small>Next</small><span></span></a></nav>
 </main>
 <div class="toast" id="toast" hidden></div>
+${listening ? `<div class="player" id="player" hidden>
+  <button type="button" class="pl-btn" id="pl-back" aria-label="Back 15 seconds">−15</button>
+  <button type="button" class="pl-play" id="pl-play" aria-label="Play"><svg viewBox="0 0 24 24" class="pl-i-play"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg><svg viewBox="0 0 24 24" class="pl-i-pause"><path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" fill="currentColor"/></svg></button>
+  <button type="button" class="pl-btn" id="pl-fwd" aria-label="Forward 15 seconds">+15</button>
+  <div class="pl-mid"><span class="pl-title" id="pl-title"></span><div class="pl-track" id="pl-track"><i id="pl-fill"></i></div><span class="pl-time" id="pl-time">0:00</span></div>
+  <button type="button" class="pl-btn" id="pl-speed" aria-label="Speed">1×</button>
+  <button type="button" class="pl-btn" id="pl-close" aria-label="Stop reading along">✕</button>
+  <audio id="pl-audio" preload="none"></audio>
+</div>
+<script type="application/json" id="listen-data">${JSON.stringify(listen).replace(/</g, '\\u003c')}</script>
+<script type="application/json" id="pic-data">${JSON.stringify(pics).replace(/</g, '\\u003c')}</script>
+<audio id="pic-audio" preload="none"></audio>` : ''}
 <script>${readerJs}</script>
+${listening ? `<script>${listenJs}</script>` : ''}
 </body>
 </html>
 `;
 writeFileSync(join(OUT, 'index.html'), reader);
+// The book as an app to install (Matt, 2026-12-15: "I'd like to be able to install the book as a PWA"): a manifest
+// scoped to the book's folder, and a worker that keeps the page for reading offline, and each chapter's audio and
+// picture once it has been played, so a listened-to chapter plays again with no network.
+writeFileSync(join(OUT, 'manifest.webmanifest'), JSON.stringify({
+  name: TITLE, short_name: BOOK.short || TITLE, description: DESCRIPTION, start_url: './', scope: './', id: './',
+  // The book's own bar where the window's title bar would be, so no grey strip above it (Matt, 2026-12-15).
+  display: 'standalone', display_override: ['window-controls-overlay', 'standalone'], background_color: '#040406', theme_color: '#040406', categories: ['books', 'education'],
+  // The book's own icons, drawn by tool/book-icon.mjs.
+  icons: [{ src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' }, { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }],
+}, null, 1));
+writeFileSync(join(OUT, 'sw.js'), `// ${TITLE}, offline (written by tool/build-book.mjs).
+const PAGE = 'book-page-${createHash('sha256').update(reader).digest('hex').slice(0, 12)}', MEDIA = 'book-media';
+self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(PAGE).then((c) => c.addAll(['./', 'cover.jpg', 'icon-192.png', 'icon-512.png']))); });
+self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('book-page-') && k !== PAGE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('fetch', (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  if (u.pathname.includes('/audio/')) {
+    // Whole files are kept, and a ranged request (seeking) is answered from the kept file.
+    e.respondWith(caches.open(MEDIA).then(async (c) => {
+      let r = await c.match(u.pathname);
+      if (!r) { try { const full = await fetch(u.pathname); if (full.ok) { await c.put(u.pathname, full.clone()); r = full; } } catch (_) {} }
+      if (!r) return fetch(e.request);
+      const range = e.request.headers.get('range');
+      if (!range) return r;
+      const buf = await r.arrayBuffer(), m = /bytes=(\\d*)-(\\d*)/.exec(range) || [], a = +m[1] || 0, b = m[2] ? +m[2] : buf.byteLength - 1;
+      return new Response(buf.slice(a, b + 1), { status: 206, headers: { 'Content-Type': r.headers.get('Content-Type') || 'audio/mp4', 'Content-Range': 'bytes ' + a + '-' + b + '/' + buf.byteLength, 'Content-Length': String(b - a + 1), 'Accept-Ranges': 'bytes' } });
+    }));
+    return;
+  }
+  // The page: the network first, so an update shows, and the kept copy when offline.
+  e.respondWith(fetch(e.request, u.pathname.endsWith('/') ? { cache: 'no-store' } : {}).then((r) => { if (r.ok && (u.pathname.endsWith('/') || u.pathname.endsWith('.jpg'))) { const k = r.clone(); caches.open(PAGE).then((c) => c.put(e.request, k)); } return r; })
+    .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('./'))));
+});
+`);
 writeFileSync(join(OUT, 'cover.jpg'), readFileSync(COVER));
 
 // --- The Markdown --------------------------------------------------------------------------------------------------------

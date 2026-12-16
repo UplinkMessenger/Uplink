@@ -148,12 +148,15 @@ jobs:
           Architecture: amd64
           Installed-Size: $SIZE
           Depends: libgtk-3-0, libgles2, libegl1, libmpv2 | libmpv1
+          Recommends: libfido2-1
           Maintainer: Uplink <hello@satellite.im>
           Homepage: https://satellite.im
           Description: Uplink
            Your texts, friends, circles and spaces, sealed end to end.
           CONTROL
           sed -i 's/^          //' "$PKG/DEBIAN/control"
+          # libfido2-1: the app lock's security key (linux/runner/security_key.cc opens it as the app runs; without it
+          # the key step is not offered), with the udev rule that lets the session open the key.
           # libgles2 and libegl1: Flutter opens OpenGL ES as it starts and stops where there is none ("Couldn't open
           # libGLESv2.so.2", a fresh Ubuntu 22.04 and 24.04, 2026-11-29); a desktop most often has them already.
           # The menu entry names the app's own links (x-scheme-handler/ghostmsg: an add-me link, a circle's invite;

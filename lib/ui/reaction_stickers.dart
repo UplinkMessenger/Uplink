@@ -12,8 +12,11 @@ import 'package:flutter/gestures.dart' show PointerEnterEvent, PointerExitEvent;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../art/app_icon.dart';
+import '../art/lucide.g.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart' show pageText;
+import '../l10n/words.dart';
 
 /// One kind of reaction: its emoji and how many gave it.
 typedef StickerKind = ({String emoji, int count});
@@ -145,10 +148,13 @@ class _Sticker extends StatelessWidget {
 /// where there is no room to put the reactions beside the message (a space's chat; Matt, 2026-11-20: "add reactions
 /// after done to spaces and circles").
 class ReactionPickRow extends StatelessWidget {
-  const ReactionPickRow({super.key, required this.emojis, required this.mine, required this.onPick});
+  const ReactionPickRow({super.key, required this.emojis, required this.mine, required this.onPick, this.onMore});
   final List<String> emojis;
   final Set<String> mine;
   final ValueChanged<String> onPick;
+
+  /// The + at the row's end: the emoji picker, for any other reaction (GMFB-175).
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -183,6 +189,19 @@ class ReactionPickRow extends StatelessWidget {
                     alignment: Alignment.center,
                     child: Text(emoji, style: pageText(t, t.lenOf('1.35rem'), height: 1.15)),
                   ),
+                ),
+              ),
+            if (onMore != null)
+              GlacierPressable(
+                key: const ValueKey('react-more'),
+                onPressed: onMore,
+                semanticLabel: 'More reactions'.t,
+                builder: (context, state) => Container(
+                  width: side,
+                  height: side,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: t.color(state.pressed ? 'app-paper-2' : 'app-paper-3')),
+                  alignment: Alignment.center,
+                  child: AppIcon(Lucide.plus, size: 22, wash: false, color: t.color('app-ink-2')),
                 ),
               ),
           ],

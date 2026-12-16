@@ -102,6 +102,11 @@ class _CombinePickerState extends State<CombinePicker> {
   }
 
   void _pick(_Candidate c) {
+    // Said as it is: nothing kept is no link (GMFB-176), where the toast had said the chats were one all the same.
+    if (!ChatLinks.instance.keeps) {
+      toast(context, 'Couldn\'t link these chats on this device'.t, tone: GlacierToastTone.danger);
+      return;
+    }
     ChatLinks.instance.link(widget.address, c.address);
     toast(context, 'Their chats are one conversation now'.t);
     Navigator.of(context).maybePop();

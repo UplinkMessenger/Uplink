@@ -51,8 +51,10 @@ import 'ui/shell.dart';
 import '../ui/update_banner.dart';
 import '../ui/required_version_gate.dart';
 import 'ui/wizard.dart';
+import '../inbox/chat_links.dart';
 import '../inbox/curl_sync.dart';
 import '../inbox/inbox.dart';
+import '../kept_lists.dart';
 import '../ui/inbox_ui.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart';
@@ -279,6 +281,15 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // Sign-ins synced across the account (the browser extension's, and those made on another device): never set up on a
   // computer before, so none reached one (Matt, 2026-11-21: "the curl should automatically be applied to all devices").
   CurlSync.instance.app = state;
+  // One person's chats linked as one (lib/inbox/chat_links.dart) are kept in this computer's choices. They were kept
+  // only through KeptLists' choices, which the phone's start sets and a computer's never did, so on a computer "Same
+  // person as…" said the chats were one and kept nothing (GMFB-176, Matt, Mac 0.13.72: "says it's going through but it
+  // doesn't combine the chats in the UI").
+  ChatLinks.instance.app = state;
+  // And kept on the account, as a phone keeps them, for its other devices (GMFB-176, Matt, 2026-12-15: "yes", to links
+  // made on a computer syncing): only those. The computer's other lists of the networks stay its own, as they were.
+  KeptLists.instance.shares = (key) => key == ChatLinks.key;
+  KeptLists.instance.app = state;
   // And at once, as the computer starts (the relay's hello may have come before, or never, on a computer paired but
   // without the account), once its networks are up; and whenever the link to its phone comes up.
   unawaited(networksUp.then((_) => CurlSync.instance.pull()));

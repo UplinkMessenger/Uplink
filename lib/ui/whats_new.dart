@@ -72,6 +72,11 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  // 0.13.73: the app lock's second step (lib/app_lock), reactions you give most (lib/reaction_usage.dart), chat links on computers, Deafen on Windows.
+  (['a second step for the app lock'], Lucide.keyRound),
+  (['your reactions first'], LucideMore.smile),
+  (['same person on computers'], Lucide.users),
+  (['deafen on windows'], Lucide.volume2),
   // 0.13.72: PR #2003, private files (lib/desktop/private_files.dart) and the relay's persistence.
   (['safer files on computers'], Lucide.lock),
   (['steadier relays'], Lucide.database),
