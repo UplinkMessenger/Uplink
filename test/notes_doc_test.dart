@@ -215,6 +215,28 @@ void main() {
     });
   });
 
+  test('new devices share one earlier request without repeated hello traffic', () {
+    fakeAsync((async) {
+      final port = _Port();
+      final doc = NotesDoc(port);
+      doc.ask();
+      doc.ask();
+      doc.hello('desktop');
+      doc.hello('phone');
+      async.flushMicrotasks();
+      expect(port.sent, hasLength(1));
+      port.clock += NotesDoc.askRetry.inMilliseconds;
+      async.elapse(NotesDoc.askRetry);
+      expect(port.sent, hasLength(2));
+      doc.hello('phone');
+      doc.hello('desktop');
+      port.clock += NotesDoc.answerEvery.inMilliseconds;
+      async.elapse(NotesDoc.answerEvery);
+      expect(port.sent, hasLength(2));
+      doc.dispose();
+    });
+  });
+
   test('what cannot be read is passed over', () {
     final doc = NotesDoc(_Port());
     doc.heard({'k': 'v', 'i': 3});

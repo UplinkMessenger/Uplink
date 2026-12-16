@@ -39,6 +39,22 @@ void main() {
 
     List<String> rows() => [for (final e in find.byType(FileRow).evaluate()) (e.widget as FileRow).file.name];
 
+    testWidgets('large folders keep the list lazy and count all descendants', (tester) async {
+      store.put(space, [
+        for (var i = 0; i < 5000; i++) file(i + 1, 'photo$i.png', 20, i, folder: 'Photos/D${i % 100}'),
+      ]);
+      final snapshot = store.of(space);
+      expect(snapshot.countsUnder('Photos'), (5000, 100));
+      expect(snapshot.countsUnder('Photos/D1'), (50, 0));
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState());
+      await tester.tap(find.byKey(const ValueKey('folder-Photos')));
+      await settle(tester);
+      final list = tester.widget<ListView>(find.byKey(const ValueKey('files-list')));
+      expect(list.childrenDelegate, isA<SliverChildBuilderDelegate>());
+      expect(find.byType(FolderRow).evaluate().length, inInclusiveRange(1, 40));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('lists, searches, opens a folder, sorts, turns to a grid, and stops an upload', (tester) async {
       final sheet = await loadSheet(tester);
       final state = AppState();

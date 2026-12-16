@@ -426,7 +426,10 @@ void main() {
       helper.event({...msg('T1-C1', '1700000001.000000', 'lunch?', from: 'ann-1', name: 'Ann Lee', ts: 1000), 'group': true});
       helper.event({...msg('T1-C1', '1700000002.000000', 'yes', ts: 5000), 'group': true, 'quote': {'id': '1700000001.000000', 'text': 'lunch?'}});
       await settle();
+      expect(n.chatById('not-here'), isNull);
       var row = n.chats.firstWhere((c) => c.id == 'T1-C1');
+      final open = n.chatById(row.id)!;
+      expect((open.date, open.snippet, open.title), (row.date, row.snippet, row.title));
       expect((row.date.millisecondsSinceEpoch, row.snippet), (1000, 'lunch?'));
       // Replying in it from here: the channel stays where it was too.
       helper.answer = (r) => r['op'] == 'send' ? {'id': '1700000003.000000', 'ts': 6000} : null;
@@ -438,6 +441,7 @@ void main() {
       await settle();
       row = n.chats.firstWhere((c) => c.id == 'T1-C1');
       expect((row.date.millisecondsSinceEpoch, row.snippet), (7000, 'anyone?'));
+      expect(n.chatById(row.id)!.snippet, row.snippet);
       n.dispose();
 
       // Where the service keeps no threads, a quoted message is the chat's newest, as it was.

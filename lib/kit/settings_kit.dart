@@ -218,7 +218,7 @@ class _SettingsRiseState extends State<SettingsRise> with SingleTickerProviderSt
     final delay = _step * widget.index;
     final controller = AnimationController(vsync: this, duration: Duration(milliseconds: delay + _rise));
     _controller = controller;
-    _eased = CurvedAnimation(parent: controller, curve: Interval(delay / (delay + _rise), 1, curve: t.curve('glacier-ease-out')));
+    _eased = controller.drive(CurveTween(curve: Interval(delay / (delay + _rise), 1, curve: t.curve('glacier-ease-out'))));
     if (t.reducedMotion) {
       controller.value = 1;
     } else {

@@ -1056,36 +1056,58 @@ class LinkCalls implements SmsCalls, CapableCalls {
     _partsGoing++;
     try {
       final whole = BytesBuilder(copy: false);
-      var total = -1;
-      while (total < 0 || whole.length < total) {
-        Object? piece;
+      // Establish the length first. Use at most two outstanding reads
+      // per file and assemble by requested offset, never completion order.
+      Future<(int, Uint8List)?> readAt(int offset) async {
         for (var tries = 0;; tries++) {
           try {
-            // A computer that reads no HEIC (Windows, Linux) asks for one as a JPEG, which the phone makes (GMFB-87).
-            piece = await link.request('part', {'id': id, 'offset': whole.length, if (!readsHeic()) 'jpeg': true}, const Duration(seconds: 40));
-            break;
+            final got = await link.request('part', {'id': id, 'offset': offset, if (!readsHeic()) 'jpeg': true}, const Duration(seconds: 40));
+            if (got is! Map) return null;
+            return ((got['total'] as num).toInt(), base64.decode(got['data'] as String));
           } on LinkDown {
             return null;
           } catch (_) {
             if (tries >= 2) return null;
           }
         }
-        if (piece is! Map) return null;
-        total = (piece['total'] as num).toInt();
-        final data = base64.decode(piece['data'] as String);
-        if (data.isEmpty) break;
-        whole.add(data);
+      }
+
+      final first = await readAt(0);
+      if (first == null || first.$2.length > first.$1) return null;
+      final total = first.$1;
+      if (total > 0 && first.$2.isEmpty) return null;
+      whole.add(first.$2);
+      while (whole.length < total) {
+        final at = whole.length;
+        final pair = _caps.contains('putWindow') && first.$2.length == piece && at + piece < total &&
+            _partsGoing < _partsAtOnce && _partsWaiting.isEmpty;
+        if (pair) _partsGoing++;
+        final List<(int, Uint8List)?> parts;
+        try {
+          parts = await Future.wait([readAt(at), if (pair) readAt(at + piece)]);
+        } finally {
+          if (pair) _releasePart();
+        }
+        for (final part in parts) {
+          if (part == null || part.$1 != total || part.$2.isEmpty || whole.length + part.$2.length > total) return null;
+          if (pair && part.$2.length != math.min(piece, total - whole.length)) return null;
+          whole.add(part.$2);
+        }
       }
       return whole.takeBytes();
     } catch (_) {
       return null;
     } finally {
-      _partsGoing--;
-      if (_partsWaiting.isNotEmpty) _partsWaiting.removeAt(0).complete();
+      _releasePart();
     }
   }
 
-  /// How many pictures are fetched from the phone at once; the rest wait their turn, first come first.
+  void _releasePart() {
+    _partsGoing--;
+    if (_partsWaiting.isNotEmpty) _partsWaiting.removeAt(0).complete();
+  }
+
+  /// Maximum outstanding piece requests across all pictures.
   static const _partsAtOnce = 2;
   int _partsGoing = 0;
   final List<Completer<void>> _partsWaiting = [];
@@ -1110,15 +1132,31 @@ class LinkCalls implements SmsCalls, CapableCalls {
   /// A name for something sent, so the phone sends it once however many times it is asked.
   String _name() => DeskCrypto.hex(DeskCrypto.randomBytes(12));
 
-  /// Hands [bytes] over to the phone a piece at a time under a name of their own, which the call that sends them
-  /// gives: a frame carries less than a megabyte, and a picture is more.
+  /// Hands [bytes] over under one upload ID. A phone advertising putWindow
+  /// can process two pieces at a time after accepting the first.
   Future<String> _handOver(Uint8List bytes) async {
     if (bytes.isEmpty) throw const PhoneError('There is nothing in that to send');
     if (bytes.length > mostBytes) throw PhoneError('That is too large to send (${mostBytes ~/ (1024 * 1024)} MB at most)');
     final id = DeskCrypto.hex(DeskCrypto.randomBytes(8));
-    for (var at = 0; at < bytes.length; at += piece) {
+    final window = _caps.contains('putWindow') && bytes.length > 2 * piece;
+    Future<int> put(int at) async {
       final end = math.min(bytes.length, at + piece);
-      await link.request('put', {'upload': id, 'offset': at, 'total': bytes.length, 'data': base64.encode(Uint8List.sublistView(bytes, at, end))});
+      final result = await link.request('put', {
+        'upload': id, 'offset': at, 'total': bytes.length,
+        if (window) 'window': true,
+        'data': base64.encode(Uint8List.sublistView(bytes, at, end)),
+      });
+      return window ? (result['have'] as num).toInt() : end;
+    }
+
+    // Reserve the upload before pipelining any pieces. Both responses
+    // must arrive and cover the entire pair before the next one starts.
+    for (var at = 0; at < bytes.length;) {
+      final pair = window && at > 0 && at + piece < bytes.length;
+      final end = math.min(bytes.length, at + (pair ? 2 : 1) * piece);
+      final replies = await Future.wait([put(at), if (pair) put(at + piece)]);
+      if (replies.reduce(math.max) != end) throw const PhoneError('The phone did not receive the whole file');
+      at = end;
     }
     return id;
   }

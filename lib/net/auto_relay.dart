@@ -101,7 +101,7 @@ class AutoRelay {
     if (_looking || !onIn(_app ?? net.app) || net.hub == null || (_busy?.call() ?? false)) return null;
     _looking = true;
     try {
-      await relays.refresh();
+      await relays.forSelection();
       // Asked again after the asking: someone may have chosen a relay, or a call begun, meanwhile.
       if (!onIn(_app ?? net.app) || net.hub == null || (_busy?.call() ?? false)) return null;
       final to = fasterRelay(net.hubUrl, relays.statusOf);

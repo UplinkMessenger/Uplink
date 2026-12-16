@@ -207,7 +207,11 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from satellite.im, silently; Linux swaps in the
   // folder's new archive, or for the .deb says the command that installs it (GMFB-32).
   final macUpdates = updates && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) ? MacUpdates.fromEnvironment(env, windows: PlatformInfo.isWindows, linux: PlatformInfo.isLinux) : null;
-  if (macUpdates != null) await checkAtLaunch(macUpdates, step);
+  InstalledPlugins.instance = InstalledPlugins(root: Directory('${store.dir.path}${PlatformInfo.pathSeparator}plugins'));
+  if (macUpdates != null) {
+    InstalledPlugins.instance.prepare(appVersion);
+    await checkAtLaunch(macUpdates, step);
+  }
   step.value = (words: 'Starting Uplink', progress: null);
   // Google Messages on this computer (gm_web.dart): its helper started where this copy carries it, and what changes
   // there told to the screens as the phone's changes are.
@@ -271,7 +275,6 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // Plugins from the Marketplace and in development (lib/plugins/pack; Matt, 2026-11-20: "I would like users to be able
   // to develop and submit their own plugins to our plugin marketplace"), read while the splash shows, from a plugins
   // folder beside everything else this computer keeps: GHOST_DESK_DIR's when it is set, as the store's is.
-  InstalledPlugins.instance = InstalledPlugins(root: Directory('${store.dir.path}${PlatformInfo.pathSeparator}plugins'));
   await InstalledPlugins.instance.load(state, appVersion: appVersion);
   // Usage events to PostHog, under the username (lib/analytics), as the phone's start does (lib/main.dart).
   Analytics.instance.start(state, appVersion: appVersion);

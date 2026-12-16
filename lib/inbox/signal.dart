@@ -499,7 +499,7 @@ class Signal extends InboxNetwork with HelperWatch {
         final chat = '${m['chat']}';
         _messages[chat]?.removeWhere((x) => '${x['ts']}' == '${m['target_ts']}');
         _save();
-        notifyListeners();
+        notifyChat(chat);
       case 'edited':
         // Its words changed by whoever wrote it: what it said before kept, the first first, so the original can be shown.
         final held = _messages['${m['chat']}']?.where((x) => '${x['ts']}' == '${m['target_ts']}').firstOrNull;
@@ -518,7 +518,7 @@ class Signal extends InboxNetwork with HelperWatch {
         held['edited'] = true;
         _nameMentioned(m['mentions'] as List?);
         _save();
-        notifyListeners();
+        notifyChat(m['chat'].toString());
     }
   }
 
@@ -558,7 +558,7 @@ class Signal extends InboxNetwork with HelperWatch {
     c['last'] = ts;
     if (m['mine'] != true) c['unread'] = ((c['unread'] as int?) ?? 0) + 1;
     _save();
-    notifyListeners();
+    notifyChat(chat);
   }
 
   /// A reaction someone put on a message, or took off (sidecar/signal's reaction event): one reaction a person, as
@@ -578,7 +578,7 @@ class Signal extends InboxNetwork with HelperWatch {
     }
     msg['reactions'] = reactions;
     _save();
-    notifyListeners();
+    notifyChat(m['chat'].toString());
   }
 
   /// Who wrote the message [ts] of [chatId], as Signal names them: their ACI, or this account's own for yours.
@@ -615,7 +615,7 @@ class Signal extends InboxNetwork with HelperWatch {
     final local = <String, Object?>{'ts': DateTime.now().millisecondsSinceEpoch, 'from': '', 'mine': true, 'text': text, 'media': const [], 'state': 'sending', 'quote': quote};
     _messages.putIfAbsent(chatId, () => []).add(local);
     _chats.putIfAbsent(chatId, () => {'unread': 0})['last'] = local['ts'];
-    notifyListeners();
+    notifyChat(chatId);
     try {
       final r = (await _ask('send', {'to': chatId, 'text': text, 'quote': {'ts': ts, 'author': author}}) as Map?) ?? const {};
       local['ts'] = (r['ts'] as num?)?.toInt() ?? local['ts'];
@@ -641,24 +641,32 @@ class Signal extends InboxNetwork with HelperWatch {
   }
 
   @override
+  InboxChat? chatById(String chatId) {
+    final c = _chats[chatId];
+    if (c == null) return null;
+    return _chatRow(chatId, c);
+  }
+
+  InboxChat _chatRow(String chatId, Map<String, Object?> c) {
+    final msgs = _messages[chatId] ?? const <Map<String, Object?>>[];
+    final last = msgs.isEmpty ? null : msgs.last;
+    final group = _groups.contains(chatId);
+    return InboxChat(
+      network: id,
+      id: chatId,
+      title: _titleOf(chatId, group),
+      date: DateTime.fromMillisecondsSinceEpoch((c['last'] as int?) ?? 0),
+      snippet: last == null ? '' : _snippet(last),
+      unread: (c['unread'] as int?) ?? 0,
+      group: group,
+      avatar: _avatars[chatId],
+      lastFromMe: last?['mine'] == true,
+    );
+  }
+
+  @override
   List<InboxChat> get chats {
-    final out = <InboxChat>[];
-    for (final e in _chats.entries) {
-      final msgs = _messages[e.key] ?? const <Map<String, Object?>>[];
-      final last = msgs.isEmpty ? null : msgs.last;
-      final group = _groups.contains(e.key);
-      out.add(InboxChat(
-        network: id,
-        id: e.key,
-        title: _titleOf(e.key, group),
-        date: DateTime.fromMillisecondsSinceEpoch((e.value['last'] as int?) ?? 0),
-        snippet: last == null ? '' : _snippet(last),
-        unread: (e.value['unread'] as int?) ?? 0,
-        group: group,
-        avatar: _avatars[e.key],
-        lastFromMe: last?['mine'] == true,
-      ));
-    }
+    final out = <InboxChat>[for (final e in _chats.entries) _chatRow(e.key, e.value)];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -809,7 +817,7 @@ class Signal extends InboxNetwork with HelperWatch {
     final local = <String, Object?>{'ts': DateTime.now().millisecondsSinceEpoch, 'from': '', 'mine': true, 'text': text, 'media': const [], 'state': 'sending'};
     _messages.putIfAbsent(chatId, () => []).add(local);
     _chats.putIfAbsent(chatId, () => {'unread': 0})['last'] = local['ts'];
-    notifyListeners();
+    notifyChat(chatId);
     try {
       final r = (await _ask('send', {'to': chatId, 'text': text}) as Map?) ?? const {};
       local['ts'] = (r['ts'] as num?)?.toInt() ?? local['ts'];
@@ -941,7 +949,7 @@ class Signal extends InboxNetwork with HelperWatch {
     if (c == null || (c['unread'] as int? ?? 0) == 0) return;
     c['unread'] = 0;
     _save();
-    notifyListeners();
+    notifyChat(chatId);
     final unread = [for (final m in _messages[chatId] ?? const <Map<String, Object?>>[]) if (m['mine'] != true) m].reversed.take(20).toList();
     final byAuthor = <String, List<int>>{};
     for (final m in unread) {
@@ -969,7 +977,7 @@ class Signal extends InboxNetwork with HelperWatch {
     }
     _messages[chatId]?.removeWhere((m) => '${m['ts']}' == messageId);
     _save();
-    notifyListeners();
+    notifyChat(chatId);
   }
 
   @override
@@ -1072,6 +1080,7 @@ class Signal extends InboxNetwork with HelperWatch {
   }
 
   /// The app's preferences, for later use (a chat's own settings).
+  @override
   AppState? get app => _app;
 }
 

@@ -349,9 +349,10 @@ class FileStream implements StreamedMedia {
   }
 
   /// Fetches ahead of the player: the chunks from [from] to [readAhead] past it that aren't here or coming.
-  void _readAhead(int from) {
+  void _readAhead(int from, {int? cap}) {
     if (_closed && _wholes == 0) return;
-    final until = math.min(_count - 1, from + math.max<int>(1, readAhead ~/ _chunk) - 1);
+    final window = math.max<int>(1, readAhead ~/ _chunk);
+    final until = math.min<int>(_count - 1, from + math.min<int>(window, cap ?? window) - 1);
     for (var i = from; i <= until; i++) {
       if (_here(i) || _coming.containsKey(i)) continue;
       unawaited(_ensure(i, upTo: until).catchError((_) {}));
@@ -552,8 +553,12 @@ class FileStream implements StreamedMedia {
       var i = start ~/ _chunk;
       final lastChunk = end ~/ _chunk;
       // The first chunk before anything is said: one that can't be had is an error status, not a body cut short.
-      var plain = await _chunkAt(i, upTo: math.min(lastChunk, i + runChunks - 1));
-      _readAhead(i + 1);
+      // A seek waits for one authenticated chunk. Subsequent reads
+      // still fill the normal sequential window.
+      var plain = await _chunkAt(i, upTo: i);
+      // A short probe after a distant seek should not fetch the
+      // entire speculative window. Grow it once the player continues.
+      _readAhead(i + 1, cap: start == 0 ? runChunks : math.min(4, runChunks));
       head();
       started = true;
       var at = start;

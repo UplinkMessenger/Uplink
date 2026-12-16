@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Flutter's built-in widgets can reference both system icon families.
+  cupertino_icons: ^1.0.9
   # The Glacier UI kit in Flutter: github.com/Satellite-im/glacier-flutter, a git submodule here (its home since
   # 2026-12-05; before, vendored from Ghost.md, packages/glacier/VENDORED.md).
   glacier:
@@ -86,6 +88,7 @@ dependency_overrides:
     path: packages/uplink_crypto
 
 dev_dependencies:
+  fake_async: ^1.3.3
   flutter_test:
     sdk: flutter
   # Starts the real Mac app and drives it against a phone on an emulator (integration_test/desk_live_test.dart).
@@ -95,7 +98,7 @@ dev_dependencies:
   video_player_platform_interface: ^6.9.0
 
 flutter:
-  uses-material-design: false
+  uses-material-design: true
   # GPU shaders (FragmentProgram): the Ion Thruster name effect (lib/ui/ion_name.dart).
   shaders:
     - shaders/ion_name.frag

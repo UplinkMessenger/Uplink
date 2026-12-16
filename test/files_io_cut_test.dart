@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/files/files_api.dart';
+import 'package:ghost_messaging/files/files_http.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 
 class _Signer implements NetSigner {
@@ -18,6 +19,28 @@ class _Signer implements NetSigner {
 }
 
 void main() {
+  test('stalled headers and a stalled body release the queue without closing the client', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final http = IoFilesHttp(HttpClient()..maxConnectionsPerHost = 1, const Duration(milliseconds: 250));
+    addTearDown(() async {
+      http.close(force: true);
+      await server.close(force: true);
+    });
+    final url = Uri.http('127.0.0.1:${server.port}', '/');
+    server.listen((r) async {
+      if (r.uri.path == '/silent') return;
+      r.response.write('ok');
+      await r.response.flush();
+      if (r.uri.path != '/stalled') await r.response.close();
+    });
+    final offline = throwsA(isA<FilesError>().having((e) => e.offline, 'offline', isTrue));
+    await expectLater(http.send('GET', url.resolve('silent'), {}, null), offline);
+    final response = await http.send('GET', url.resolve('stalled'), {}, null);
+    await expectLater(response.body.toList(), offline);
+    final next = await http.send('GET', url, {}, null);
+    expect(await next.body.expand((e) => e).toList(), 'ok'.codeUnits);
+  });
+
   test('a connection cut while a JSON answer or a blob is read is the relay out of reach (FilesError, status 0)', () async {
     final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);

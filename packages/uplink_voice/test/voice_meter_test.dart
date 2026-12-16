@@ -6,6 +6,16 @@ import 'package:uplink_voice/rtc.dart';
 /// others couldn't hear you) and the copy was played (you heard yourself). Matt, 2026-11-16: "I can hear myself also
 /// if I mute and unmute in a space"; "I cant hear the other person that joined the space".
 void main() {
+  test('large calls rotate through fallback meters while small calls sample everyone', () {
+    final peers = List.generate(8, (i) => 'peer$i');
+    expect(RtcMedia.levelBatch([], 0), isEmpty);
+    expect(RtcMedia.levelBatch(peers.take(3).toList(), 1), peers.take(3).toSet());
+    final first = RtcMedia.levelBatch(peers, 0), second = RtcMedia.levelBatch(peers, 4);
+    expect(first, hasLength(4));
+    expect(second, hasLength(4));
+    expect(first.union(second), peers.toSet());
+  });
+
   const offer = 'v=0\r\n'
       'a=group:BUNDLE 0\r\n'
       'a=msid-semantic: WMS stream-abc\r\n'

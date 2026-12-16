@@ -651,7 +651,32 @@ class FilesList {
   }
 
   /// The plain size of every file listed, in bytes.
-  int get bytes => files.values.fold(0, (n, f) => n + f.size);
+  late final int bytes = files.values.fold<int>(0, (n, f) => n + f.size);
+
+  // This list is a snapshot. Count each descendant once for each of
+  // its ancestors, shared by every list and grid rebuild.
+  late final Map<String, (int, int)> _counts = _countContents();
+
+  (int, int) countsUnder(String path) => _counts[path] ?? (0, 0);
+
+  Map<String, (int, int)> _countContents() {
+    final counts = <String, (int, int)>{};
+    void add(String? path, int files, int folders) {
+      while (path != null) {
+        final (n, m) = counts[path] ?? (0, 0);
+        counts[path] = (n + files, m + folders);
+        path = SpaceFile.folderParent(path);
+      }
+    }
+
+    for (final f in files.values) {
+      add(f.folder, 1, 0);
+    }
+    for (final path in folders) {
+      add(SpaceFile.folderParent(path), 0, 1);
+    }
+    return counts;
+  }
 }
 
 /// How a space's files are listed.

@@ -7,13 +7,13 @@ import 'store.dart';
 
 /// [StandaloneStore] on a computer and an iPhone: a folder of this app's, and the Keychain where the build has it.
 ///
-/// - `standalone.json` is the JSON, written beside itself and moved into place.
+/// - `standalone.json` holds settings, friends and conversations, replaced atomically.
 /// - The identity's key is in the Keychain ([keychain]: a build for a device), or in `identity.key` (a test, a build
 ///   signed to run on one Mac alone, a Keychain that would not take it).
 /// - A secret is in the Keychain as `standalone-secret-<name>`, or in `secret-<name>.key`. The names of the secrets
 ///   kept (never their values) are listed in `secret-names.json`, so that [wipe] can find every one in the Keychain,
 ///   which can't be asked what it holds.
-class StandaloneFiles implements StandaloneStore {
+class StandaloneFiles implements StandaloneStore, SplitHistory {
   StandaloneFiles(this.dir, {this.keychain = true});
 
   final Directory dir;
@@ -26,6 +26,8 @@ class StandaloneFiles implements StandaloneStore {
 
   // The files in [dir]. A secret's file is named by its name's small letters, digits and underscores only.
   File get _file => File('${dir.path}/standalone.json');
+  // Only read when the state contains the split-format marker.
+  File get _history => File('${_file.path}.history');
   File get _keyFile => File('${dir.path}/identity.key');
   File get _namesFile => File('${dir.path}/secret-names.json');
   File _secretFile(String name) => File('${dir.path}/secret-${name.replaceAll(RegExp(r'[^a-z0-9_]'), '')}.key');
@@ -71,6 +73,14 @@ class StandaloneFiles implements StandaloneStore {
   @override
   Future<void> unreadableState() async {
     if (_file.existsSync()) _file.renameSync('${_file.path}.unreadable-${DateTime.now().millisecondsSinceEpoch}');
+  }
+
+  @override
+  Future<String?> readHistory() async => _history.existsSync() ? _history.readAsString() : null;
+
+  @override
+  Future<void> removeHistory() async {
+    if (await _history.exists()) await _history.delete();
   }
 
   @override
@@ -129,7 +139,7 @@ class StandaloneFiles implements StandaloneStore {
     // than this. A copy kept aside because it couldn't be read ([unreadableState]) is the person's too.
     // A secret's `.new`, or the writer's `.<pid>.<count>.<random>.tmp` (PrivateFileWriter), is one whose write was cut
     // short, the secret in it as it is.
-    final ours = RegExp(r'^(standalone\.json(\.new|\.unreadable-[0-9]+)?|identity\.key(\.new)?|secret-names\.json|secret-[a-z0-9_]+\.key(\.new)?)(\.[0-9]+\.[0-9]+\.[0-9a-f]{16}\.tmp)?$');
+    final ours = RegExp(r'^(standalone\.json(\.history(\.new)?|\.new|\.unreadable-[0-9]+)?|identity\.key(\.new)?|secret-names\.json|secret-[a-z0-9_]+\.key(\.new)?)(\.[0-9]+\.[0-9]+\.[0-9a-f]{16}\.tmp)?$');
     if (dir.existsSync()) {
       for (final f in dir.listSync().whereType<File>()) {
         if (ours.hasMatch(f.uri.pathSegments.last)) f.deleteSync();

@@ -203,17 +203,16 @@ Future<void> _start(Browser b) async {
   InstalledPlugins.instance = InstalledPlugins(storeAllowed: false, devAllowed: false);
 
   final state = AppState();
-  final loaded = await Future.wait<Object?>([AccentSheets.load(), state.load()]);
-  // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
-  // With it, the emoji set in use: waited for a moment, so a connection that is quick enough never shows a face as an
-  // empty box; a slow one starts the app without it.
+  final accentsReady = AccentSheets.load();
+  final preferences = state.load();
+  // Start the chosen font alongside the language and sheet. FontLoader
+  // invalidates text layout when it arrives, including after first paint.
   ensureEmojiFont = loadEmojiFont;
   String? family() => emojiFamilyOf(state.emoji);
-  await Future.wait<Object?>([
-    Words.instance.follow(state),
-    loadEmojiFont(family()!).timeout(const Duration(seconds: 1), onTimeout: () {}),
-  ]);
-  final accents = loaded[0]! as AccentSheets;
+  final (accents, _) = await (accentsReady, preferences.then((_) {
+    unawaited(loadEmojiFont(family()!));
+    return Words.instance.follow(state);
+  })).wait;
   installSettingsStyles(accents.base);
   // Another emoji set is fetched when it is chosen (emoji.dart).
   state.addListener(() => loadEmojiFont(family()!));

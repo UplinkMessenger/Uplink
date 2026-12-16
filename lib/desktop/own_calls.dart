@@ -125,6 +125,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         if (cut.hasMatch(f.uri.pathSegments.last)) f.deleteSync();
       }
     }
+    chats.forgetPeers();
     _keys = null;
   }
 
@@ -209,7 +210,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
       case 'netSign' when keys != null:
         return NetCrypto.sign(keys, (a['message'] as List).cast<int>());
       case 'netPeers' when keys != null:
-        return UsernameChats.peersOf(buddyList, keys);
+        return chats.peers(keys);
       // An Uplink account on this computer ([accountCalls]): its identity, the account's words and password key kept
       // beside it (the Keychain, or this folder in a build of one's own, as the standalone computer keeps them), and a
       // clean start. None of these reaches the phone.
@@ -221,6 +222,7 @@ class DeskOwnCalls extends UsernameOverlay implements CapableCalls, OwnNetworkCa
         final hex = NetCrypto.hex(made.scalar);
         // The Keychain, or Windows' or Linux's vault; a key left in the folder from before is not read in its place.
         await VaultFiles.keep(_keyFile, _account, hex, vault: keychain);
+        chats.forgetPeers();
         _keys = made;
         return null;
       case 'identityForget':

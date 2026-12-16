@@ -384,7 +384,11 @@ class DeskCalls(private val phone: DeskPhone, private val now: () -> Long = Syst
     private val parts = LinkedHashMap<Long, ByteArray>(8, 0.75f, true)
 
     /** What the computer is handing over, by the name it gave each: filled a piece at a time, taken by what sends it. */
-    private class Upload(val total: Int, var touched: Long) { val bytes = java.io.ByteArrayOutputStream() }
+    private class Upload(val total: Int, var touched: Long) {
+        val bytes = java.io.ByteArrayOutputStream()
+        // At most the second piece of a negotiated pair, included in total.
+        var ahead: ByteArray? = null
+    }
     private val uploads = LinkedHashMap<String, Upload>()
 
     /** Does [method] with the arguments [a] and gives its answer; throws, in words for the computer, where it can't. */
@@ -450,7 +454,7 @@ class DeskCalls(private val phone: DeskPhone, private val now: () -> Long = Syst
         "e2eList" -> phone.e2eList()
         "mmsStatus" -> phone.mmsStatus()
         "voiceLimit" -> phone.voiceLimit()
-        "put" -> put(a.getString("upload"), a.optInt("offset", 0), a.getInt("total"), Base64.getDecoder().decode(a.getString("data")))
+        "put" -> put(a.getString("upload"), a.optInt("offset", 0), a.getInt("total"), Base64.getDecoder().decode(a.getString("data")), a.optBoolean("window", false))
         "drop" -> { synchronized(uploads) { uploads.remove(a.getString("upload")) }; null }
         "sendPictures" -> {
             val listed = a.getJSONArray("files")
@@ -496,11 +500,11 @@ class DeskCalls(private val phone: DeskPhone, private val now: () -> Long = Syst
 
     /**
      * A piece of something the computer is handing over: [data] at [offset] of [total] bytes, under the name [id] it
-     * gave. Pieces come in order; one already had is answered and not kept twice (its answer was lost, and it was sent
-     * again). Answers how much is here. What is never sent is let go after [STALE] milliseconds, or when a newer one
-     * needs the room.
+     * gave. Commit in order, buffering at most one piece ahead when [window] is enabled. A repeated piece already
+     * committed counts only once. Answer with the contiguous byte count. Incomplete uploads expire after [STALE]
+     * milliseconds or when a newer one needs the room.
      */
-    private fun put(id: String, offset: Int, total: Int, data: ByteArray): Map<String, Any?> = synchronized(uploads) {
+    private fun put(id: String, offset: Int, total: Int, data: ByteArray, window: Boolean): Map<String, Any?> = synchronized(uploads) {
         require(Regex("[0-9a-f]{8,32}").matches(id)) { "Not a name for what is handed over" }
         require(total in 1..MOST_BYTES) { "That is too large to hand over (${MOST_BYTES / (1024 * 1024)} MB at most)" }
         require(data.size in 1..PIECE) { "Not a piece" }
@@ -515,10 +519,21 @@ class DeskCalls(private val phone: DeskPhone, private val now: () -> Long = Syst
         }
         require(u.total == total) { "Its length changed on the way" }
         val have = u.bytes.size()
+        require(offset in 0..(total - data.size)) { "Invalid piece offset" }
         when {
             offset == have -> {
-                require(have + data.size <= total) { "More came than it said it holds" }
+                val ahead = u.ahead
+                require(ahead == null || data.size == PIECE) { "A piece came out of its turn" }
                 u.bytes.write(data)
+                if (ahead != null) {
+                    u.bytes.write(ahead)
+                    u.ahead = null
+                }
+            }
+            // The first request reserves the upload. Thereafter either
+            // worker can finish first, but bytes are committed in order.
+            window && have > 0 && offset == have + PIECE && u.ahead == null -> {
+                u.ahead = data
             }
             // A piece already here, come again.
             offset + data.size <= have -> {}
@@ -605,7 +620,7 @@ class DeskCalls(private val phone: DeskPhone, private val now: () -> Long = Syst
         val CAPS = listOf(
             "threadName", "deleteMessage", "deleteThread", "deleteThreads", "editMessage", "resendMms", "setBlocked", "blockedNumbers",
             "e2eOffer", "e2eOff", "e2eVerify", "e2ePlainSeen", "e2eList", "mmsStatus", "voiceLimit",
-            "put", "drop", "sendPictures", "sendVoice", "sendSticker", "ownNumber", "me", "voice", "telegram",
+            "put", "putWindow", "drop", "sendPictures", "sendVoice", "sendSticker", "ownNumber", "me", "voice", "telegram",
             "translate", "buddies", "handover", "rcs", "signins",
         )
     }

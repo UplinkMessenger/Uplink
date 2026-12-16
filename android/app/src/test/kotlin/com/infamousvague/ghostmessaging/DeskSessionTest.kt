@@ -392,6 +392,27 @@ class DeskSessionTest {
         assertEquals(before, phone.did.size)
     }
 
+    @Test
+    fun aWindowCommitsInOrderEvenIfItsSecondPieceArrivesFirst() {
+        val phone = FakePhone()
+        val calls = DeskCalls(phone)
+        val size = DeskCalls.PIECE
+        val all = ByteArray(2 * size + 77) { (it % 251).toByte() }
+        val id = "eeeeeeee00000001"
+        fun send(at: Int, n: Int, window: Boolean = true): Int {
+            val data = Base64.getEncoder().encodeToString(all.copyOfRange(at, at + n))
+            val args = JSONObject().put("upload", id).put("offset", at).put("total", all.size).put("window", window).put("data", data)
+            return (calls.call("put", args) as Map<*, *>)["have"] as Int
+        }
+        assertEquals(size, send(0, size))
+        refused("no negotiated window") { send(2 * size, 77, false) }
+        assertEquals(size, send(2 * size, 77))
+        refused("short intervening piece") { send(size, 1) }
+        assertEquals(all.size, send(size, size))
+        calls.call("sendVoice", JSONObject().put("key", "voice").put("upload", id).put("addresses", JSONArray(listOf("+15550100"))))
+        assertArrayEquals(all, phone.files.single().bytes)
+    }
+
     /** Pieces come in order and add up to what was said; what is let go, too large or never whole is refused. */
     @Test
     fun whatIsHandedOverBadlyIsRefused() {

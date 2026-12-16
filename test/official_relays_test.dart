@@ -31,6 +31,25 @@ void main() {
         },
       );
 
+  test('the quiet pill measures one relay and a fresh map answers selection', () async {
+    final probes = <String>[];
+    final relays = OfficialRelays(ask: (r) {
+      probes.add(r.code);
+      return ask(r);
+    })..current = () => officialRelays.last;
+    addTearDown(relays.dispose);
+    relays.addListener(() {});
+    await Future<void>.delayed(Duration.zero);
+    expect(probes, [officialRelays.last.code]);
+    expect(relays.statusOf(officialRelays.last)?.up, isTrue);
+    await relays.forSelection();
+    expect(probes, hasLength(officialRelays.length + 1));
+    await relays.forSelection();
+    expect(probes, hasLength(officialRelays.length + 1));
+    await relays.refresh();
+    expect(probes, hasLength(2 * officialRelays.length + 1));
+  });
+
   test('the box is Seattle, at deepspaceshipping.co and every name Uplink had for it; the others under it by code', () {
     final sea = officialRelayAt(Net.defaultHub)!;
     expect([sea.code, sea.home, Net.defaultHub], ['sea', true, 'wss://$backendHost/hub']);

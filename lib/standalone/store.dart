@@ -1,5 +1,5 @@
-/// Where a device of its own keeps what it keeps (lib/standalone/standalone.dart, [StandaloneCalls]): one text of
-/// JSON (the choices, the friends by username, the conversations), the key that is who this device is, and the
+/// Where a device of its own keeps what it keeps (lib/standalone/standalone.dart, [StandaloneCalls]): the JSON
+/// for choices, friends and conversations, the key that is who this device is, and the
 /// secrets kept by name beside it (the account's words, forward secrecy's prekeys, circles' keys).
 ///
 /// On a computer and an iPhone it is a folder and the Keychain (store_files.dart, exactly as before there was this).
@@ -56,4 +56,11 @@ class StoreLost implements Exception {
   final String name;
   @override
   String toString() => 'what is kept as $name can\'t be opened';
+}
+
+/// Only for importing a short-lived split layout. All new saves use the
+/// original single state record so earlier releases can read them too.
+abstract interface class SplitHistory {
+  Future<String?> readHistory();
+  Future<void> removeHistory();
 }

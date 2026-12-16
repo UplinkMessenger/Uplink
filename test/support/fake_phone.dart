@@ -316,7 +316,7 @@ class FakePhone {
         return null;
       // What a phone with the newer app does for a computer (android DeskCalls.CAPS); an older one ([old]) does none.
       case 'caps' when !old:
-        return ['deleteMessage', 'deleteThread', 'deleteThreads', 'editMessage', 'resendMms', 'setBlocked', 'blockedNumbers', 'e2eOffer', 'e2eOff', 'e2eVerify', 'e2ePlainSeen', 'e2eList', 'mmsStatus', 'voiceLimit', 'put', 'drop', 'sendPictures', 'sendVoice', 'sendSticker', 'ownNumber', 'me'];
+        return ['deleteMessage', 'deleteThread', 'deleteThreads', 'editMessage', 'resendMms', 'setBlocked', 'blockedNumbers', 'e2eOffer', 'e2eOff', 'e2eVerify', 'e2ePlainSeen', 'e2eList', 'mmsStatus', 'voiceLimit', 'put', 'putWindow', 'drop', 'sendPictures', 'sendVoice', 'sendSticker', 'ownNumber', 'me'];
       case 'put' when !old:
         final id = a['upload'] as String, offset = (a['offset'] as num).toInt(), total = (a['total'] as num).toInt();
         final data = base64.decode(a['data'] as String);

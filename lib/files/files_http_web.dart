@@ -18,10 +18,12 @@ import 'files_http_fetch.dart';
 Future<FilesAnswer> pageFetch(String method, Uri url, Map<String, String> headers, Uint8List? body) async {
   final sent = web.Headers();
   headers.forEach((name, value) => sent.set(name, value));
+  final abort = web.AbortController();
   final res = await web.window
       .fetch(
         url.toString().toJS,
         web.RequestInit(
+          signal: abort.signal,
           method: method,
           headers: sent,
           body: body?.toJS,
@@ -32,7 +34,10 @@ Future<FilesAnswer> pageFetch(String method, Uri url, Map<String, String> header
           referrerPolicy: 'no-referrer',
         ),
       )
-      .toDart;
+      .toDart.timeout(filesHeaderWait(body?.length ?? 0, filesIdle), onTimeout: () {
+        abort.abort();
+        throw TimeoutException('Waiting for files response');
+      });
   final stream = res.body;
   if (stream == null) return (status: res.status, body: const Stream<List<int>>.empty());
   final reader = stream.getReader() as web.ReadableStreamDefaultReader;
@@ -43,7 +48,10 @@ Future<FilesAnswer> pageFetch(String method, Uri url, Map<String, String> header
     reading = true;
     try {
       while (!stopped && !out.isPaused) {
-        final r = await reader.read().toDart;
+        final r = await reader.read().toDart.timeout(filesIdle, onTimeout: () {
+          abort.abort();
+          throw TimeoutException('Waiting for files data');
+        });
         if (r.done) {
           await out.close();
           return;

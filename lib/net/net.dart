@@ -35,7 +35,7 @@ import 'p2p/p2p.dart';
 import 'p2p/p2p_carrier.dart' show P2pCarrier;
 import 'packet.dart';
 import 'seen.dart';
-import 'official_relays.dart' show roomsKeptAt;
+import 'official_relays.dart' show roomsKeptAt, OfficialRelays, officialRelayAt;
 import 'own_room.dart';
 import 'auto_relay.dart';
 import 'relay_choice.dart';
@@ -832,6 +832,7 @@ class Net extends ChangeNotifier implements PeerBook {
     _mineGone = false;
     // The relay the invite links made here name, where it is not Uplink's own (lib/invites/link_relay.dart).
     LinkRelay.here = () => relayHostForLinks(hubUrl);
+    if (identical(this, instance)) OfficialRelays.instance.current = () => officialRelayAt(hubUrl);
     // The way out changing (lib/net/tunnel/tunnel.dart) dials the relay again and has Direct follow.
     Tunnel.onChanged = tunnelChanged;
     final wantDirect = directOn;
@@ -1296,13 +1297,25 @@ class Net extends ChangeNotifier implements PeerBook {
   Future<void> _readPeers({bool? direct}) async {
     final list = await Sms.instance.netPeers();
     final found = <String, Peer>{};
-    for (final p in list) {
-      // Their name as the phone's contacts have it, where they do.
-      String? name;
+    // Bound platform calls and preserve order when a peer occurs twice.
+    final names = <String, Future<String?>>{};
+    Future<String?> contact(String address) async {
+      if (address.isEmpty) return null;
       try {
-        name = (await Sms.instance.contact(p.address)).name;
-      } catch (_) {}
-      found[p.id] = Peer(id: p.id, key: p.key, address: p.address, name: name);
+        return (await Sms.instance.contact(address)).name;
+      } catch (_) {
+        return null;
+      }
+    }
+    for (var i = 0; i < list.length; i += 8) {
+      final batch = list.getRange(i, (i + 8).clamp(0, list.length));
+      final resolved = await Future.wait(batch.map((p) async {
+        final name = await names.putIfAbsent(p.address, () => contact(p.address));
+        return Peer(id: p.id, key: p.key, address: p.address, name: name);
+      }));
+      for (final p in resolved) {
+        found[p.id] = p;
+      }
     }
     // Who of them is a friend, which is the direct route's question and the local network route's, asked only where one
     // of them is switched on: whom the

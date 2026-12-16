@@ -328,9 +328,10 @@ void main() {
       expect((await installed.installReviewed(bytes, approval)).ok, isTrue);
     }
 
-    Future<InstalledPlugins> reload({List<String>? keys}) async {
+    Future<InstalledPlugins> reload({List<String>? keys, bool prepare = false}) async {
       registry = PluginRegistry([TicketsPlugin()]);
       final again = make(keys: keys);
+      if (prepare) again.prepare('0.10.1');
       await again.load(app, appVersion: '0.10.1');
       return again;
     }
@@ -381,7 +382,7 @@ void main() {
     test('verified on an isolate of its own, as in the app', () async {
       await installBills();
       InstalledPlugins.verifyInIsolate = true;
-      final again = await reload();
+      final again = await reload(prepare: true);
       expect(again.storeOf('bills')!.running, isTrue);
     });
 

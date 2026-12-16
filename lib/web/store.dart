@@ -6,8 +6,8 @@ import 'browser.dart';
 /// What is kept here, and what that is worth (said the same way in Settings › About in a browser, lib/web/settings.dart,
 /// web/index.html and docs/OPEN_NETWORK.md, part 6):
 ///
-/// - **Every record is sealed**: the JSON (`state`: the conversations, the choices, friends, the circles' and spaces'
-///   keys, the password-sealed copy of the account's backup), the key that is who this device is, and every secret
+/// - **Every record is sealed**, including conversations, choices and friends (`state`), the circles' and spaces'
+///   keys, the password-sealed copy of the account's backup, the key that is who this device is, and every secret
 ///   (forward secrecy's prekeys, circles' keys, the key the account's devices seal copies to each other with). Sealed
 ///   with AES-256-GCM under a key the browser made for this page as not extractable: the page's own code can't read
 ///   the key's bytes out.
@@ -26,12 +26,12 @@ import 'browser.dart';
 ///   the browser after; but the browser may keep its bytes among the profile's files for a while (Chrome did, the key
 ///   among them, until the clearing above took them away). On a shared computer, a private window, or clearing the
 ///   browser's data for the app, is safer.
-class WebStandaloneStore implements StandaloneStore {
+class WebStandaloneStore implements StandaloneStore, SplitHistory {
   WebStandaloneStore(this.store);
   final BrowserStore store;
 
   /// The records' names in the browser's store: the JSON, the identity's key, and each secret by its name.
-  static const stateName = 'state', identityName = 'identity';
+  static const stateName = 'state', historyName = 'history', identityName = 'identity';
   static String secretName(String name) => 'secret:$name';
 
   /// The JSON was there as the page started: a store in use, which has an identity too.
@@ -65,6 +65,12 @@ class WebStandaloneStore implements StandaloneStore {
 
   @override
   Future<void> writeState(String text) => store.writeSealed(stateName, text);
+
+  @override
+  Future<String?> readHistory() => store.readSealed(historyName);
+
+  @override
+  Future<void> removeHistory() => store.delete(historyName);
 
   /// Opened and makes no sense: what else this store holds can't be trusted either.
   @override

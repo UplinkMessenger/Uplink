@@ -99,6 +99,36 @@ void main() {
       expect(await c.invokeMethod('secretRead', {'name': 'account-words'}), isNull);
     });
 
+    test('a sealed split record returns to the format older tabs read, and their updates survive', () async {
+      final profile = MemoryBrowserProfile();
+      final first = await page(profile);
+      first.chats.textOut('@sam', 'before');
+      await first.flushed();
+      final db = profile.store;
+      final header = jsonEncode({'prefs': {'language': 'en'}, 'buddies': '[]', 'history': 1});
+      await db.writeSealed(WebStandaloneStore.stateName, header);
+      await db.writeSealed(WebStandaloneStore.historyName, '{}');
+      await expectLater(page(profile), throwsFormatException);
+      expect(await db.readSealed(WebStandaloneStore.stateName), header);
+      await db.writeSealed(WebStandaloneStore.historyName, jsonEncode(first.chats.toJson()));
+      final current = await page(profile);
+      expect(await db.readSealed(WebStandaloneStore.historyName), isNull);
+      expect((jsonDecode((await db.readSealed(WebStandaloneStore.stateName))!) as Map)['threads'], first.chats.toJson()['threads']);
+      current.chats.textOut('@sam', 'after');
+      await current.invokeMethod('setPref', {'key': 'theme', 'value': 'dark'});
+      await current.flushed();
+      final legacy = jsonDecode((await db.readSealed(WebStandaloneStore.stateName))!) as Map;
+      expect(legacy['threads'], current.chats.toJson()['threads']);
+      expect(legacy['next'], current.chats.toJson()['next']);
+      expect(legacy['prefs'], {'language': 'en', 'theme': 'dark'});
+      (legacy['prefs'] as Map)['theme'] = 'light';
+      await db.writeSealed(WebStandaloneStore.stateName, jsonEncode(legacy));
+      final reopened = await page(profile);
+      expect(reopened.chats.threads.values.single.rows, hasLength(2));
+      expect(await reopened.invokeMethod('prefs'), containsPair('theme', 'light'));
+      expect(db.plain, isEmpty);
+    });
+
     test('a JSON record a build from before kept plain is read, and sealed in its place', () async {
       final profile = MemoryBrowserProfile();
       final first = await (await page(profile)).invokeMethod<Map>('netIdentity');

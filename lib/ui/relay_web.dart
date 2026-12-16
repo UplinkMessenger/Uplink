@@ -217,8 +217,9 @@ class RelayWeb extends StatelessWidget {
   Set<String> _named(BuildContext context, Offset Function(OfficialRelay) of, OfficialRelay? here, OfficialRelays rs, {List<Rect>? rects}) {
     final t = context.tokens;
     final scaler = MediaQuery.textScalerOf(context);
-    double widthOf(String s, TextStyle style) =>
-        (TextPainter(text: TextSpan(text: s, style: style), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1)..layout()).width;
+    double widthOf(String s, TextStyle style) => TextPainter.computeWidth(
+      text: TextSpan(text: s, style: style), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1,
+    );
     Rect dotRect(OfficialRelay r) {
       final d = r == here ? 14.0 : 10.0;
       return Rect.fromCenter(center: of(r), width: d, height: d).inflate(1);

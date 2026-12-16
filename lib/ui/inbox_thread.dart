@@ -83,6 +83,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
   int _had = 0;
 
   InboxNetwork get _n => widget.network;
+  late final _updates = _n.changesFor(widget.chatId);
 
   /// The thread's replies, oldest first: those the chat keeps under the message ([InboxThreads]), or, where the
   /// message itself is not held (the thread was opened from one of its replies), every message that names it.
@@ -98,12 +99,12 @@ class _InboxThreadViewState extends State<InboxThreadView> {
     super.initState();
     _had = _replies().length;
     // Its newest reply first: drawn from its foot up (ThreadList), a thread opens at what was said last.
-    _n.addListener(_changed);
+    _updates.addListener(_changed);
   }
 
   @override
   void dispose() {
-    _n.removeListener(_changed);
+    _updates.removeListener(_changed);
     _scroll.dispose();
     super.dispose();
   }
@@ -132,7 +133,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return ListenableBuilder(
-      listenable: _n,
+      listenable: _updates,
       builder: (context, _) {
         final all = _n.shownMessages(widget.chatId);
         // The message as the network holds it now (edited since, reacted to), or as the thread was opened.
@@ -140,7 +141,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
         final replies = _replies();
         final myId = all.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '';
         // With one person, the one the network gives no name is the chat's.
-        final chat = _n.chats.where((c) => c.id == widget.chatId).firstOrNull;
+        final chat = _n.chatById(widget.chatId);
         final unnamed = chat == null || chat.group ? null : chat.title;
         final inset = MediaQuery.viewInsetsOf(context).bottom;
         Widget line(InboxMessage m, {required bool first}) => InboxLine(

@@ -229,7 +229,7 @@ class CircleFallback extends ChangeNotifier {
     if (given != null) return given();
     final hub = net.hub;
     if (hub != null && hub.state.value == CarrierState.up && _official(hub.url)) return [hub.url];
-    await relays.refresh();
+    await relays.forSelection();
     final asked = [for (final r in officialRelays) (r, relays.statusOf(r))].where((e) => e.$2 != null).toList();
     if (asked.isEmpty) return null;
     return [for (final e in asked) if (e.$2!.up) e.$1.hub];

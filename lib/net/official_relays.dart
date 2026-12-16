@@ -137,7 +137,8 @@ class RelayStatus {
 }
 
 /// What one ask of a relay brought: the time there and back and what `/mesh` said, or null where nothing answered.
-typedef RelayAsk = Future<({int ms, Map<String, Object?>? mesh})?> Function(OfficialRelay relay);
+typedef RelayAnswer = ({int ms, Map<String, Object?>? mesh});
+typedef RelayAsk = Future<RelayAnswer?> Function(OfficialRelay relay);
 
 /// How the official relays stand, asked again while anything listens: every [every] while something shows them all
 /// as they change (the web of relays, open: [closely]), every [everyQuiet] while only the title bar's pill or a row
@@ -157,7 +158,11 @@ class OfficialRelays extends ChangeNotifier {
   final bool Function() _outOfSight;
   Timer? _timer;
   int _listeners = 0, _close = 0;
-  bool _asking = false;
+  OfficialRelay? Function()? current;
+  Future<void>? _round, _quiet;
+  OfficialRelay? _quietRelay;
+  bool _disposed = false;
+  DateTime? _completed;
   DateTime? _askedAt;
 
   /// The same news for what shows every relay as it stands: while anything listens here they are asked every [every].
@@ -200,7 +205,7 @@ class OfficialRelays extends ChangeNotifier {
   void addListener(VoidCallback listener) {
     super.addListener(listener);
     if (_listeners++ == 0) {
-      unawaited(refresh());
+      unawaited(_poll());
       _retime();
     }
   }
@@ -225,34 +230,102 @@ class OfficialRelays extends ChangeNotifier {
   void _retime() {
     _timer?.cancel();
     _timer = _listeners == 0 ? null : Timer.periodic(_close > 0 ? every : everyQuiet, (_) {
-      if (!_outOfSight()) unawaited(refresh());
+      if (!_outOfSight()) unawaited(_poll());
     });
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _timer?.cancel();
     super.dispose();
   }
 
-  /// Asks every relay at once, and says what they answered once all have (or given up).
-  Future<void> refresh() async {
-    if (_asking) return;
-    _asking = true;
-    try {
-      final now = _askedAt = DateTime.now();
-      final ask = _ask;
-      final answers = ask != null
-          ? await Future.wait(officialRelays.map((r) => ask(r).timeout(const Duration(seconds: 8), onTimeout: () => null).catchError((Object _) => null)))
-          : await io.askRelays(officialRelays).timeout(const Duration(seconds: 12), onTimeout: () => [for (final _ in officialRelays) null]).catchError((Object _) => [for (final _ in officialRelays) null]);
-      for (var i = 0; i < officialRelays.length; i++) {
-        final a = answers[i];
-        _status[officialRelays[i].code] = a == null ? RelayStatus(up: false, at: now) : RelayStatus(up: true, ms: a.ms, links: linksFrom(a.mesh), at: now);
-      }
-    } finally {
-      _asking = false;
+  Future<void> _poll() {
+    if (_close > 0 || current == null) return refresh();
+    final relay = current!();
+    if (relay == null) return Future.value();
+    if (_round != null) return _round!;
+    if (_quiet != null) return _quiet!;
+    _quietRelay = relay;
+    return _quiet = _measure([relay]).whenComplete(() {
+      _quiet = null;
+      _quietRelay = null;
+    });
+  }
+
+  /// Selection can reuse a recent full round. A pill sample alone is
+  /// never sufficient, even if the relay it measures is the fastest.
+  Future<void> forSelection() {
+    final at = _completed;
+    if (_round == null && at != null && DateTime.now().difference(at) < const Duration(seconds: 8)) return Future.value();
+    return refresh();
+  }
+
+  Future<void> refresh() => _round ??= _all().whenComplete(() => _round = null);
+
+  Future<void> _all() async {
+    _askedAt = DateTime.now();
+    await Future.wait([
+      ?_quiet,
+      _measure([for (final r in officialRelays) if (r != _quietRelay) r]),
+    ]);
+    _completed = DateTime.now();
+  }
+
+  Future<void> _measure(List<OfficialRelay> relays) async {
+    final pending = relays.toSet();
+    Timer? batch;
+    var dirty = false;
+    void publish() {
+      batch?.cancel();
+      batch = null;
+      if (dirty && !_disposed) notifyListeners();
+      dirty = false;
     }
-    notifyListeners();
+    void accept(int index, RelayAnswer? answer) {
+      final relay = relays[index];
+      if (!pending.remove(relay) || _disposed) return;
+      final first = !asked;
+      final now = DateTime.now();
+      _status[relay.code] = answer == null
+          ? RelayStatus(up: false, at: now)
+          : RelayStatus(up: true, ms: answer.ms, links: linksFrom(answer.mesh), at: now);
+      dirty = true;
+      if (first || current?.call() == relay) {
+        publish();
+      } else {
+        batch ??= Timer(const Duration(milliseconds: 80), publish);
+      }
+    }
+
+    try {
+      final ask = _ask;
+      if (ask != null) {
+        await Future.wait(relays.indexed.map((entry) async {
+          try {
+            accept(entry.$1, await ask(entry.$2).timeout(const Duration(seconds: 8)));
+          } catch (_) {
+            accept(entry.$1, null);
+          }
+        }));
+      } else {
+        final answers = await io.askRelays(relays, onAnswer: accept).timeout(const Duration(seconds: 12));
+        for (final (i, answer) in answers.indexed) {
+          accept(i, answer);
+        }
+      }
+    } catch (_) {
+      // A worker deadline gives no evidence about outstanding probes.
+      // Leave those unknown, retaining every answer already published.
+      for (final r in pending) {
+        _status.remove(r.code);
+      }
+      dirty = true;
+    } finally {
+      pending.clear();
+      publish();
+    }
   }
 
   /// What a relay's `/mesh` says of its links, by the other relay's code; links to relays that are not official passed
@@ -290,8 +363,8 @@ class _Closely implements Listenable {
 
   @override
   void addListener(VoidCallback listener) {
-    _relays.addListener(listener);
     _relays._looking(1);
+    _relays.addListener(listener);
   }
 
   @override

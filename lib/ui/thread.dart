@@ -699,13 +699,46 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   String? _firstNewKey;
   bool _newKnown = false;
 
+  Future<void>? _reading;
+  bool _again = false, _wantRead = false;
+
+  Future<void> _load({bool markRead = false}) {
+    _again = true;
+    _wantRead |= markRead;
+    return _reading ??= _drainReads();
+  }
+
+  Future<void> _drainReads() async {
+    try {
+      while (mounted && _again) {
+        _again = false;
+        final mark = _wantRead;
+        _wantRead = false;
+        try {
+          await _loadOnce(markRead: mark);
+        } catch (_) {
+          if (!_again) rethrow;
+          _wantRead |= mark;
+        }
+      }
+    } finally {
+      _reading = null;
+    }
+  }
+
   /// Reads the newest [_limit] messages and folds them for drawing; run as the conversation opens and at every
   /// change to it. [markRead] also marks what came as read, once where the unread began has been noted.
-  Future<void> _load({bool markRead = false}) async {
+  Future<void> _loadOnce({required bool markRead}) async {
     _loadE2e();
     final asked = _limit;
     final list = await Sms.instance.messages(widget.thread, limit: asked);
     if (!mounted) return;
+    // A larger window requested while waiting replaces this one. Do
+    // publish same-size reads under continuous traffic to avoid starvation.
+    if (_again && asked < _limit) {
+      _wantRead |= markRead;
+      return;
+    }
     final edits = foldCorrections(list);
     // Tip lines first, onto the messages they name; only in a chat by username, where this app writes them.
     final tipped = _foldOn && _byName ? foldTips(edits.messages) : (messages: edits.messages, tips: const <String, List<TipSaid>>{});

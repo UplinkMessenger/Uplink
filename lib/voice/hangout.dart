@@ -665,7 +665,44 @@ class HangoutRoom extends ChangeNotifier {
   String? username;
 
   late Roster roster;
-  late List<HangoutMessage> messages;
+  late List<HangoutMessage> _messages;
+  List<HangoutMessage> get messages => _messages;
+  set messages(List<HangoutMessage> value) {
+    _messages = value;
+    _timeline = null;
+    _threads = null;
+    _indexed = false;
+  }
+
+  List<HangoutMessage>? _timeline;
+  bool _indexed = false;
+  bool _ordered = false;
+  Map<String, ({int count, HangoutMessage last})>? _threads;
+  final _messageIds = <String>{};
+  final _senderCounts = <String, int>{};
+
+  static int _compareMessages(HangoutMessage a, HangoutMessage b) =>
+      a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id);
+
+  void _countMessage(HangoutMessage m) {
+    _messageIds.add(m.id);
+    _senderCounts[m.from] = (_senderCounts[m.from] ?? 0) + 1;
+  }
+
+  void _indexMessages() {
+    if (_indexed) return;
+    _messageIds.clear();
+    _senderCounts.clear();
+    messages.forEach(_countMessage);
+    _ordered = true;
+    for (var i = 1; i < messages.length; i++) {
+      if (_compareMessages(messages[i - 1], messages[i]) > 0) {
+        _ordered = false;
+        break;
+      }
+    }
+    _indexed = true;
+  }
 
   /// Who is in the chat room now, with what they said of themselves.
   final Map<String, HangoutPerson> present = {};
@@ -962,13 +999,16 @@ class HangoutRoom extends ChangeNotifier {
   bool send(String text, {List<Mention> mentions = const [], SpaceReply? reply, String? thread}) => sendWith(text: text, mentions: mentions, reply: reply, thread: thread);
 
   /// The chat itself: every message but those in a thread (GMFB-36).
-  List<HangoutMessage> get timeline => [for (final m in messages) if (m.thread == null) m];
+  List<HangoutMessage> get timeline {
+    return _timeline ??= List.unmodifiable(messages.where((m) => m.thread == null));
+  }
 
   /// The messages in [root]'s thread, oldest first.
   List<HangoutMessage> threadOf(String root) => [for (final m in messages) if (m.thread == root) m];
 
   /// How many are in each thread, by the message it hangs from, and the newest of each: for the line under it.
   Map<String, ({int count, HangoutMessage last})> get threads {
+    if (_threads != null) return _threads!;
     final out = <String, ({int count, HangoutMessage last})>{};
     for (final m in messages) {
       final root = m.thread;
@@ -976,7 +1016,7 @@ class HangoutRoom extends ChangeNotifier {
       final had = out[root];
       out[root] = (count: (had?.count ?? 0) + 1, last: m);
     }
-    return out;
+    return _threads = Map.unmodifiable(out);
   }
 
   /// Whether this device may write here at all: the roster's Send messages, and not put out. Files and stickers are
@@ -1869,20 +1909,41 @@ class HangoutRoom extends ChangeNotifier {
   /// Takes in messages sent here or heard: those not held are added in order of time, the newest [keep] are kept and
   /// saved, and [onFresh] is told of the new ones.
   void _add(Iterable<HangoutMessage> fresh) {
-    final have = {for (final m in messages) m.id};
-    var more = [for (final m in fresh) if (have.add(m.id) && !_refused.contains('${m.id}|${m.from}') && _gone[m.id] != m.from) m];
+    _indexMessages();
+    final batch = <String>{};
+    var more = [for (final m in fresh) if (!_messageIds.contains(m.id) && batch.add(m.id) && !_refused.contains('${m.id}|${m.from}') && _gone[m.id] != m.from) m];
     if (_pendingDeletes.isNotEmpty) more = [for (final m in more) if (!_deletedEarly(m)) m];
     if (more.isEmpty) return;
     if (_pendingEdits.isNotEmpty) more = [for (final m in more) _withPendingEdit(m)];
     // By when they were written, and two written in the same millisecond by id: each device kept those in the order it
     // happened to hear them, so the writer saw its own first and everyone else the other's (hangout_test's chat case
     // caught the two devices disagreeing).
-    final known = {for (final m in messages) m.from};
-    messages = [...messages, ...more]..sort((a, b) => a.at != b.at ? a.at.compareTo(b.at) : a.id.compareTo(b.id));
-    messages = kept(messages);
+    final changedPeople = more.any((m) => m.from == me || !_senderCounts.containsKey(m.from));
+    final all = [...messages, ...more];
+    // A normal append is already in order. Only late or unordered
+    // arrivals pay for a sort, using the same tie-breaker on every device.
+    for (var i = !_ordered || messages.isEmpty ? 1 : messages.length; i < all.length; i++) {
+      if (_compareMessages(all[i - 1], all[i]) > 0) {
+        all.sort(_compareMessages);
+        break;
+      }
+    }
+    _ordered = true;
+    messages = kept(all);
+    more.forEach(_countMessage);
+    for (var i = 0; i < all.length - messages.length; i++) {
+      final m = all[i];
+      _messageIds.remove(m.id);
+      final left = _senderCounts[m.from]! - 1;
+      if (left == 0) {
+        _senderCounts.remove(m.from);
+      } else {
+        _senderCounts[m.from] = left;
+      }
+    }
+    _indexed = true;
     store.keepMessages(channel.chatRoom, messages);
-    // Someone who hadn't written here, or this person (whose wait in slow mode begins again): more than words ([shape]).
-    more.any((m) => m.from == me || !known.contains(m.from)) ? notifyListeners() : _said(came: true);
+    changedPeople ? notifyListeners() : _said(came: true);
     onFresh?.call(more);
   }
 

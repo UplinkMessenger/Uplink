@@ -24,3 +24,8 @@ abstract class FilesHttp {
   /// Lets its connections go: at once, whatever is under way ([force]), or once what is under way is done.
   void close({bool force = false});
 }
+
+/// A silent response is retried through the ordinary offline path.
+/// Allow extra time before headers when sending a large request body.
+const filesIdle = Duration(seconds: 45);
+Duration filesHeaderWait(int bytes, Duration idle) => idle + Duration(seconds: bytes ~/ 16384);

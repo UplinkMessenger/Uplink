@@ -377,6 +377,14 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
   }
 
   bool _reading = false;
+  int _levelStart = 0;
+
+  /// Cap expensive fallback samples per tick in larger calls. Link
+  /// quality still samples all connections at its slower cadence.
+  @visibleForTesting
+  static Set<String> levelBatch(List<String> peers, int start) => {
+        for (var i = 0; i < math.min(4, peers.length); i++) peers[(start + i) % peers.length],
+      };
 
   /// Connected, or poor where a word takes longer than [poorAfter] there and back.
   static const poorAfter = 0.4;
@@ -446,11 +454,18 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
     final now = DateTime.now();
     final linksDue = _linksReadAt == null || now.difference(_linksReadAt!) >= linkEvery;
     if (linksDue) _linksReadAt = now;
+    final fallback = [for (final id in _peers.keys) if (!tapped.contains(id)) id];
+    final batch = levelBatch(fallback, _levelStart);
+    if (!linksDue && fallback.isNotEmpty) _levelStart = (_levelStart + batch.length) % fallback.length;
     for (final e in _peers.entries.toList()) {
       final made = e.value._pc;
       if (made == null) continue;
       final byStats = !tapped.contains(e.key);
-      if (!byStats && !linksDue) continue;
+      if (!linksDue && !batch.contains(e.key)) {
+        // A skipped peer keeps the previous meter reading for this tick.
+        if (byStats && levels.value.containsKey(e.key)) next[e.key] = levels.value[e.key]!;
+        continue;
+      }
       try {
         final pc = await made;
         double? rtt;
@@ -464,7 +479,7 @@ class RtcMedia implements VoiceMedia, FallbackMedia, ScreenMedia, ScreenSoundMed
           if (r.type == 'media-source' && v['kind'] == 'audio' && v['audioLevel'] is num && !next.containsKey('me')) next['me'] = (v['audioLevel'] as num).toDouble();
         }
         final link = links.value[e.key];
-        if (rtt != null && (link == PeerLink.connected || link == PeerLink.poor)) _link(e.key, linkFor(rtt));
+        if (linksDue && rtt != null && (link == PeerLink.connected || link == PeerLink.poor)) _link(e.key, linkFor(rtt));
       } catch (_) {}
     }
     // The microphone has been heard, or is known to be off: it has started ([micLive]).

@@ -716,7 +716,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     try {
       await s._ensure(api);
       final seq = await _append(c, api, s, op);
-      await s.refresh();
+      await s._catchUp(seq);
       _ping(c, seq);
       return true;
     } on FilesError catch (e) {
@@ -754,7 +754,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
           if (utf8.encode(jsonEncode(rj)).length <= _rosterMost) {
             try {
               wrote = await api.append(await sealed(FileOp.roster(rj), roster.version), after: s.seq);
-              await s.refresh();
+              await s._catchUp(wrote);
             } on FilesError catch (e) {
               // Only a log that moved on, or a relay out of reach, is tried again; a roster the relay won't take (too
               // big, the list full) is left out until this device holds a newer one, rather than tried again first
@@ -826,7 +826,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       if (s.error != null) return;
       if (roster.version > s._list.rosterVersion) {
         final seq = await _append(c, api, s, null);
-        await s.refresh();
+        await s._catchUp(seq);
         if (seq > 0) _ping(c, seq);
       }
     } on FilesError catch (_) {
@@ -1302,7 +1302,7 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
       // This device has the file already: kept as if it had come down, so it opens at once.
       await _keepLocal(t, f);
       // Listed before it is called done: whoever watches the upload finds the file in the list once it is.
-      await s.refresh();
+      await s._catchUp(seq);
       t.state = TransferState.done;
       t.done = t.size;
       _ping(c, seq);
@@ -2092,6 +2092,9 @@ class FilesSpace {
   Iterable<SpaceFile> filesUnder(String path) => _list.filesUnder(path);
   Iterable<String> foldersUnder(String path) => _list.foldersUnder(path);
   int get bytes => _list.bytes;
+  (int, int) countsUnder(String path) => _list.countsUnder(path);
+  bool hasFolder(String path) => _list.folders.contains(path);
+  bool get hasFolders => _list.folders.isNotEmpty;
 
   /// Where this space's log, its last number and the relay's last word are kept between runs.
   File get _file => File('${_store._data().path}/spaces/${FileSeal.filesRoom(channel.seed)}.json');
@@ -2108,7 +2111,13 @@ class FilesSpace {
       _log = [
         for (final e in (j['log'] as List? ?? const [])) ?switch (LoggedOp.fromJson(e)) { final o? when o.trust == OpTrust.unchecked => o.checked(room), final o => o },
       ];
-      seq = (j['seq'] as num?)?.toInt() ?? 0;
+      // Older clients could persist a cursor beyond a missing page.
+      var prefix = 0;
+      while (prefix < _log.length && _log[prefix].seq == prefix + 1) {
+        prefix++;
+      }
+      if (prefix < _log.length) _log = _log.take(prefix).toList();
+      seq = prefix;
       _strictAfter = (j['sa'] as num?)?.toInt();
       if (j['info'] is Map) info = FilesInfo.from((j['info'] as Map).cast<String, dynamic>());
       _kept = true;
@@ -2141,10 +2150,26 @@ class FilesSpace {
   @visibleForTesting
   bool get keptWaiting => !_store.browser && _writer.waiting;
 
-  /// Reads the list again from the log: each signed entry under the roster it was written under where that is known
-  /// (the log's own rosters, or this device's), the rest under the roster as it is now (FilesList.read).
-  void _reread() => _list = FilesList.read(_log, _store._rulesOf(channel),
-      rosters: (j, previous) => _store._logged(channel, j, previous), rulesVersion: _store._trusted(channel)?.version ?? 0, strictAfter: _strictAfter);
+  Object? _replayed;
+
+  /// Applies each signed entry under the roster it was written under when
+  /// known, and the remaining entries under the current roster.
+  void _reread() {
+    final rules = _store._rulesOf(channel);
+    final trusted = _store._trusted(channel);
+    // Custom rules may be mutable. Include changes to built-in rules
+    // even when the revision number did not change.
+    final inputs = switch (rules) {
+      OwnerRules() => (rules.ownerId, null),
+      RosterRules() => (null, jsonEncode(rules.roster.toJson())),
+      _ => null,
+    };
+    final revision = (_log, _strictAfter, channel.owner, inputs, trusted?.sig);
+    if (inputs != null && _replayed == revision) return;
+    _list = FilesList.read(_log, rules, rosters: (j, previous) => _store._logged(channel, j, previous),
+        rulesVersion: trusted?.version ?? 0, strictAfter: _strictAfter);
+    _replayed = revision;
+  }
 
   /// The relay's list has started again, behind what this device kept (swept after ninety days unused, or its data
   /// lost): what was kept is let go and the list read from its start (Matt, 2026-11-17: "Finish the missing pieces that
@@ -2198,6 +2223,14 @@ class FilesSpace {
   /// Reads what the log has after [seq], and what the relay says of the space.
   Future<void> refresh() => _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
 
+  // A notification arriving after the current request was sent can
+  // describe a newer log. All waiters share the follow-up read.
+  Future<void> _catchUp(int? target) async {
+    final pending = _refreshing;
+    if (pending != null) await pending;
+    if (!_gone && (target == null || target > seq)) await refresh();
+  }
+
   Future<void> _refresh() async {
     _tried = DateTime.now();
     final api = _store._api(channel);
@@ -2214,6 +2247,7 @@ class FilesSpace {
     _waiting = false;
     _store._changed();
     try {
+      final oldLog = _log, oldStrict = _strictAfter, oldInfo = info;
       for (var tries = 0;; tries++) {
         try {
           await _read(api);
@@ -2225,9 +2259,11 @@ class FilesSpace {
         }
       }
       error = null;
-      _kept = true;
       _reread();
-      _save();
+      if (!_kept || oldLog != _log || oldStrict != _strictAfter || jsonEncode(oldInfo?.toJson()) != jsonEncode(info?.toJson())) {
+        _save();
+      }
+      _kept = true;
     } on FilesError catch (e) {
       error = e;
       _reread();
@@ -2241,20 +2277,27 @@ class FilesSpace {
   Future<void> _read(FilesApi api) async {
     await _ensure(api);
     final key = FileSeal.filesKey(channel.seed);
+    var cursor = seq;
+    var base = _log;
+    FilesInfo? metadata;
     var fresh = <LoggedOp>[];
     var more = true;
     var waiting = false;
     while (more && !waiting) {
-      final page = await api.log(after: seq);
-      if (page.seq < seq) {
+      final before = cursor;
+      final page = await api.log(after: cursor);
+      if (page.seq < cursor) {
         // Behind what this device kept: the relay's list started again.
         _startOver();
+        base = _log;
+        cursor = 0;
         fresh = [];
         continue;
       }
       for (final o in page.ops) {
         final s = (o['s'] as num).toInt();
-        if (s <= seq) continue;
+        if (s <= cursor) continue;
+        if (s != cursor + 1) throw FilesError(0, 'Incomplete files log.');
         List<int> sealed;
         try {
           sealed = base64Decode(o['o'] as String);
@@ -2277,9 +2320,11 @@ class FilesSpace {
           sh: FileOp.sealedHash(sealed),
           cas: o['c'] == 1,
         ));
-        seq = s;
+        cursor = s;
       }
-      more = page.more && page.ops.isNotEmpty;
+      metadata = page.info;
+      more = page.more;
+      if (more && !waiting && cursor == before) throw FilesError(0, 'Incomplete files log.');
     }
     _waitKey(waiting);
     // Each entry's signature, author and place checked as it comes (FileOp.check): a few at once here, a page of them
@@ -2290,8 +2335,13 @@ class FilesSpace {
     } else {
       fresh = checkAll(fresh, room);
     }
-    info = await api.info();
+    // Older relays return metadata separately. Publish the cursor only
+    // when every page and its verified operations are ready.
+    final got = metadata ?? await api.info();
+    if (!identical(base, _log)) throw FilesError(0, 'Files log changed during refresh.');
     if (fresh.isNotEmpty) _log = [..._log, ...fresh];
+    seq = cursor;
+    info = got;
     // Heard for the first time that this relay takes `?after=`: from here on, a signed entry out of its place was moved.
     if (info!.cas && _strictAfter == null) _strictAfter = seq;
   }
@@ -2310,7 +2360,7 @@ class FilesSpace {
     }
     k.missing(circle);
     _keySub ??= k.taken.where((s) => s == circle).listen((_) {
-      if (!_gone) unawaited(refresh());
+      if (!_gone) unawaited(_catchUp(null));
     });
   }
 
@@ -2324,7 +2374,7 @@ class FilesSpace {
       if (clear == null) return;
       try {
         final m = jsonDecode(utf8.decode(clear)) as Map;
-        if (m['t'] == 'files' && (m['seq'] is! int || (m['seq'] as int) > seq)) unawaited(refresh());
+        if (m['t'] == 'files') unawaited(_catchUp(m['seq'] is int ? m['seq'] as int : null));
       } catch (_) {}
     });
   }

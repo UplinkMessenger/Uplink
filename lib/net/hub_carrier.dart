@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 import 'package:uplink_crypto/signer.dart';
@@ -98,7 +99,8 @@ class RoomEvent {
 /// names and sizes, never contents. It also keeps rooms ([join]), which a voice room and a group are made on.
 class HubCarrier implements Carrier, QuietSender {
   HubCarrier({required this.url, required this.signer, Duration? retry, HubDial? dial, DateTime Function()? now})
-      : _retry = retry ?? const Duration(seconds: 3),
+      : _spread = retry == null,
+        _retry = retry ?? const Duration(seconds: 3),
         _dial = dial ?? dialHub,
         _now = now ?? DateTime.now;
 
@@ -133,6 +135,8 @@ class HubCarrier implements Carrier, QuietSender {
   final String url;
   final NetSigner signer;
   final Duration _retry;
+  final bool _spread;
+  static final _random = Random();
 
   /// How the hub is reached (hub_link.dart): a WebSocket to [url] where nothing else was given.
   final HubDial _dial;
@@ -636,7 +640,9 @@ class HubCarrier implements Carrier, QuietSender {
     // Sooner at first, then every half minute: a phone that is offline for hours does not hammer at it.
     final wait = _retry * (_tries < 4 ? 1 << _tries : 10);
     _tries++;
-    _again = Timer(wait, _connect);
+    // Spread reconnects after a common outage. Leave explicit delays
+    // and server-specified waits unchanged.
+    _again = Timer(_spread ? wait * (0.9 + _random.nextDouble() * 0.2) : wait, _connect);
   }
 
   /// What the hub said on [ws]: bytes are a packet, by their first byte (1 to this account, 2 in a room, 4 a room's

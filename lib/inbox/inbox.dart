@@ -607,6 +607,10 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// The chats, the newest first.
   List<InboxChat> get chats;
 
+  /// An open conversation needs only its own row. Networks that build the
+  /// sorted list on demand can look it up directly in their underlying map.
+  InboxChat? chatById(String chatId) => chats.where((c) => c.id == chatId).firstOrNull;
+
   /// The messages of [chatId] that are held, the oldest first. [load] fetches them.
   List<InboxMessage> messagesOf(String chatId);
 
@@ -680,10 +684,31 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Goes up each time this network tells its listeners anything: what was worked out from it is worked out again.
   int stamp = 0;
 
+  // List and merged-chat listeners still see every event. Open timelines
+  // can skip work when an adapter knows only one conversation changed.
+  Listenable changesFor(String chatId) => _ChatChanges(this, chatId);
+  String? _nextChat, _notifyingChat;
+
+  void notifyChat(String chatId) {
+    _nextChat = chatId;
+    try {
+      notifyListeners();
+    } finally {
+      _nextChat = null;
+    }
+  }
+
   @override
   void notifyListeners() {
     stamp++;
-    super.notifyListeners();
+    final previous = _notifyingChat;
+    _notifyingChat = _nextChat;
+    _nextChat = null;
+    try {
+      super.notifyListeners();
+    } finally {
+      _notifyingChat = previous;
+    }
   }
 
   /// Moves [chatId] into the archive, or out of it.
@@ -809,7 +834,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Where Uplink's own lists are kept: the app's preferences on this device, given as the network starts.
   AppState? listStore;
 
-  /// One of Uplink's own lists for this network ("archived", "deleted", "deleted_msg_<chat>").
+  /// One of Uplink's own lists for this network ("archived", "deleted", `deleted_msg_<chat>`).
   ///
   /// Read from its kept form once for each form it has had: rows ask for these lists while they are built, a chat a
   /// time, and splitting the same string for every row was most of a build of the list.
@@ -1185,4 +1210,28 @@ class Inbox {
   /// Official networks, then plugins the person switched on.
   List<InboxNetwork> get official => [for (final n in networks) if (n.official) n];
   List<InboxNetwork> get plugins => [for (final n in networks) if (!n.official) n];
+}
+
+class _ChatChanges extends ChangeNotifier {
+  _ChatChanges(this.network, this.id);
+  final InboxNetwork network;
+  final String id;
+
+  void _changed() {
+    final target = network._notifyingChat;
+    if (target == null || target == id) notifyListeners();
+  }
+
+  @override
+  void addListener(VoidCallback listener) {
+    if (!hasListeners) network.addListener(_changed);
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    final listening = hasListeners;
+    super.removeListener(listener);
+    if (listening && !hasListeners) network.removeListener(_changed);
+  }
 }

@@ -847,8 +847,10 @@ void main() {
     await again.start();
     await until(() => again.online, what: 'never connected under the new key');
     await until(() => !_same(store.kept!.link!, first), what: 'it changed again');
-    expect(phone.linkNow.values.single, store.kept!.link);
+    // Online means the desktop sent 'rekeyed'. A reply to the next frame
+    // confirms that the phone has processed it too.
     expect((await again.request('conversations') as List).length, 2);
+    expect(phone.linkNow.values.single, store.kept!.link);
     links.removeLast().dispose();
     await Future<void>.delayed(const Duration(milliseconds: 50));
 

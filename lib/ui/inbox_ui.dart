@@ -233,6 +233,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   bool _loadingOlder = false;
 
   InboxNetwork get _n => widget.network;
+  late final _updates = _n.changesFor(widget.chatId);
 
   /// Unread as the chat was opened, and the message the New messages divider stands above (a group's): found once,
   /// the first time its messages are there, and kept while the chat is open.
@@ -258,7 +259,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     _n.watching = widget.chatId;
     InboxAlerts.showing = '${_n.id}:${widget.chatId}';
     // How many were unread as it was opened, before they are marked read: where the New messages divider goes.
-    _unreadAtOpen = (_n.chats.where((c) => c.id == widget.chatId).firstOrNull ?? widget.fallback)?.unread ?? 0;
+    _unreadAtOpen = (_n.chatById(widget.chatId) ?? widget.fallback)?.unread ?? 0;
     // Read as it opens where the app is in front of the person; opened behind another window (the app brought back
     // to a chat by the system, not by a press), it is read on coming back ([didChangeAppLifecycleState]).
     _n.load(widget.chatId).then((_) async {
@@ -268,7 +269,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     }).whenComplete(() {
       if (mounted) setState(() => _asked = true);
     });
-    _n.addListener(_changed);
+    _updates.addListener(_changed);
     _scroll.addListener(_nearTop);
     WidgetsBinding.instance.addObserver(this);
   }
@@ -355,7 +356,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _n.removeListener(_changed);
+    _updates.removeListener(_changed);
     _n.watching = null;
     if (InboxAlerts.showing == '${_n.id}:${widget.chatId}') InboxAlerts.showing = null;
     _scroll.dispose();
@@ -393,7 +394,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
   /// Opens the thread that hangs from [root] (lib/ui/thread_aside.dart): in the aside at the window's end in a wide
   /// window, in a panel beside the chat where there is no shell, as its page on a phone. [write]: to reply in.
   void _openThread(InboxMessage root, {bool write = false}) {
-    final title = (_n.chats.where((c) => c.id == widget.chatId).firstOrNull ?? widget.fallback)?.title ?? _n.name;
+    final title = (_n.chatById(widget.chatId) ?? widget.fallback)?.title ?? _n.name;
     switch (threadPlaceOf(context)) {
       case ThreadPlace.aside:
         final taken = AppShell.maybeOf(context)?.openAside(ShellAside(
@@ -419,9 +420,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
     final t = context.tokens;
     final app = AppState.of(context);
     return ListenableBuilder(
-      listenable: _n,
+      listenable: _updates,
       builder: (context, _) {
-        final chat = _n.chats.where((c) => c.id == widget.chatId).firstOrNull ?? widget.fallback;
+        final chat = _n.chatById(widget.chatId) ?? widget.fallback;
         // The chat's own messages, newest first: a thread's replies are in its thread, with a line under the message
         // it hangs from (lib/inbox/threads.dart). Every message, where the network keeps no threads.
         final threads = InboxThreads.of(_n.shownMessages(widget.chatId));
@@ -2373,7 +2374,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     final t = context.tokens;
     final app = AppState.of(context);
     return ListenableBuilder(
-      listenable: _n,
+      listenable: _n.changesFor(widget.chatId),
       builder: (context, _) {
         final style = composerTextStyle(t);
         final strut = composerStrutStyle(t);
@@ -2551,7 +2552,7 @@ class _InboxBusyLineState extends State<InboxBusyLine> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: widget.network,
+        listenable: widget.network.changesFor(widget.chatId),
         builder: (context, _) {
           final busy = widget.network.busyIn(widget.chatId, thread: widget.thread);
           if (busy != null && busy.live) {

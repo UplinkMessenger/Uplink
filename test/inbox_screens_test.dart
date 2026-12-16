@@ -60,7 +60,7 @@ class FakeNetwork extends InboxNetwork {
   Future<void> send(String chatId, String text) async {
     sent.add((chatId, text));
     _messages[chatId] = [...messagesOf(chatId), InboxMessage(id: 'n${sent.length}', text: text, date: DateTime.now(), mine: true)];
-    notifyListeners();
+    notifyChat(chatId);
   }
 
   @override

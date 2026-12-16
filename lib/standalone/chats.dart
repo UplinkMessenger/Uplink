@@ -5,7 +5,9 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+
+import '../aside.dart';
 
 import '../friends/buddies.dart';
 import '../friends/friends.dart';
@@ -100,6 +102,17 @@ class UsernameChats {
 
   Map<String, Object?> toJson() => {'next': _nextRow, 'threads': [for (final t in threads.values) t.toJson()]};
 
+  /// For large histories, serialize a worker's copy of the rows. Keep
+  /// the callback and its platform store out of the isolate message.
+  Future<String> encodeHistory() {
+    final rows = threads.values.fold<int>(0, (n, t) => n + t.rows.length);
+    if (kIsWeb || rows < 1000) return Future.value(jsonEncode(toJson()));
+    return _encodeAside(_nextRow, threads.values.toList());
+  }
+
+  static Future<String> _encodeAside(int next, List<ChatThread> threads) =>
+      runAside(() => jsonEncode({'next': next, 'threads': [for (final t in threads) t.toJson()]}));
+
   /// Joins each conversation kept under `@name@relay` into `@name`'s where the friend is kept as plain `name` now and
   /// nobody as `name@relay` (Matt, 2026-12-06, as Uplink's official relays became one network and friends there lost
   /// the relay after their name: "also make sure all old messages and stuff still load and history and whatnot"). A
@@ -137,21 +150,45 @@ class UsernameChats {
 
   // --- friends by username ---------------------------------------------------------------------------------------
 
+  List<Buddy>? _indexed;
+  int _indexedCount = 0;
+  final _byName = <String, Buddy>{};
+  final _devices = <String, List<String>>{};
+
+  // Both stores replace the entire directory on each revision. Build
+  // the two views together so a pending request can never shadow a friend.
+  void _index() {
+    final list = buddies();
+    if (identical(_indexed, list) && list.length == _indexedCount) return;
+    _byName.clear();
+    _devices.clear();
+    final yes = list.where((b) => b.state == 'yes').toList();
+    for (final b in yes) {
+      (_devices[b.username.toLowerCase()] ??= []).add(b.id);
+    }
+    for (final b in Buddies.onePerUsername(yes)) {
+      _byName[b.username.toLowerCase()] = b;
+    }
+    _indexed = list;
+    _indexedCount = list.length;
+  }
+
   /// The friend by username [address] stands for, as [states] has them: of those who said yes under that username, the
   /// newest (Buddies.onePerUsername). Never a request not yet answered, or someone blocked, whatever username it gave:
   /// one could name itself after a friend and give the conversation with them its own name (found in review,
   /// 2026-11-23). Null for anyone else.
   Buddy? buddyAt(String address) {
     if (!isUsername(address)) return null;
-    final name = address.substring(1).toLowerCase();
-    return Buddies.onePerUsername([for (final b in buddies()) if (b.state == 'yes' && b.username.toLowerCase() == name) b]).firstOrNull;
+    _index();
+    return _byName[address.substring(1).toLowerCase()];
   }
 
   /// The friend at [address] in the shape the phone gives a person of a conversation.
-  Map<String, Object?> person(String address) {
+  Map<String, Object?> person(String address) => _person(address, buddyAt(address));
+
+  Map<String, Object?> _person(String address, Buddy? b) {
     // Notes to self (GMFB-88): the app's own name for it.
     if (isNotes(address)) return {'address': address, 'name': 'Notes'.t};
-    final b = buddyAt(address);
     return {'address': address, 'name': b?.shown, if (photos && b != null && b.picture.isNotEmpty) 'photo': '$photoPrefix${b.id}'};
   }
 
@@ -162,20 +199,24 @@ class UsernameChats {
   /// the routes were given for someone: on Android a member of a group can be there as "@anyone" (found in review,
   /// 2026-11-23).
   List<Map<String, Object?>> states() {
-    final yes = [for (final b in buddies()) if (b.state == 'yes') b];
-    return [
-      for (final b in Buddies.onePerUsername(yes))
-        {
-          'address': addressOf(b.username),
-          'state': 'on',
-          'friend': 'yes',
-          'hasGhost': true,
-          'person': person(addressOf(b.username)),
-          'id': b.id,
-          'others': [for (final o in yes) if (o.id != b.id && o.username.toLowerCase() == b.username.toLowerCase()) o.id],
-        },
-    ];
+    _index();
+    return [for (final b in _byName.values) _state(b)];
   }
+
+  Map<String, Object?> stateOf(String address) {
+    final b = buddyAt(address);
+    return b == null ? {'address': address, 'state': 'none'} : _state(b);
+  }
+
+  Map<String, Object?> _state(Buddy b) => {
+        'address': addressOf(b.username),
+        'state': 'on',
+        'friend': 'yes',
+        'hasGhost': true,
+        'person': _person(addressOf(b.username), b),
+        'id': b.id,
+        'others': [for (final id in _devices[b.username.toLowerCase()]!) if (id != b.id) id],
+      };
 
   /// The phone's own records (android E2e.list) with any whose address is a username's left out: a number's record
   /// can't be one, and a text from a sender named "@maya" (some networks let a sender name itself) would otherwise
@@ -185,22 +226,100 @@ class UsernameChats {
           if (s is Map && !isUsername('${s['address'] ?? ''}')) s,
       ];
 
+  NetKeys? _identity;
+  final _derived = <(String, String), Uint8List>{};
+  Future<List<Map<String, Object>>>? _building;
+  List<Buddy>? _buildingFor;
+
+  void directoryChanged() {
+    _buildingFor = null;
+    _building = null;
+    _indexed = null;
+    _byName.clear();
+    _devices.clear();
+    final active = {for (final b in buddies()) if (_eligible(b)) (b.id, b.key)};
+    _derived.removeWhere((id, _) => !active.contains(id));
+  }
+
+  void forgetPeers() {
+    _identity = null;
+    _building = null;
+    _buildingFor = null;
+    _derived.clear();
+    _indexed = null;
+    _byName.clear();
+    _devices.clear();
+  }
+
+  // Keep only keys for current eligible devices. The worker receives
+  // neither profile pictures nor references to the store or platform.
+  Future<List<Map<String, Object>>> peers(NetKeys keys) {
+    if (!identical(_identity, keys)) {
+      forgetPeers();
+      _identity = keys;
+    }
+    final list = buddies();
+    if (identical(list, _buildingFor) && _building != null) return _building!;
+    _buildingFor = list;
+    final eligible = [for (final b in list) if (_eligible(b)) b];
+    final ids = {for (final b in eligible) (b.id, b.key)};
+    _derived.removeWhere((id, _) => !ids.contains(id));
+    final missing = ids.difference(_derived.keys.toSet()).toList();
+    if (missing.isEmpty) return _resolve(keys, list, eligible, missing);
+    return _building = _resolve(keys, list, eligible, missing);
+  }
+
+  Future<List<Map<String, Object>>> _resolve(NetKeys keys, List<Buddy> list, List<Buddy> eligible, List<(String, String)> missing) async {
+    try {
+      if (missing.isNotEmpty) {
+        final results = await _derive(keys.scalar, missing);
+        if (!identical(_identity, keys)) return [];
+        if (!identical(_buildingFor, list)) return await peers(keys);
+        _derived.addAll(results);
+      }
+      return [
+        for (final b in eligible)
+          if (_derived[(b.id, b.key)] case final key?)
+            {'id': b.id, 'address': b.state == 'yes' ? addressOf(b.username) : '', 'key': Uint8List.fromList(key)},
+      ];
+    } finally {
+      if (identical(_buildingFor, list) && identical(_identity, keys)) _building = null;
+    }
+  }
+
+  static Future<Map<(String, String), Uint8List>> _derive(Uint8List scalar, List<(String, String)> missing) => runAside(() async {
+    final keys = NetKeys.fromScalar(scalar);
+    final result = <(String, String), Uint8List>{};
+    for (final id in missing) {
+      if (kIsWeb) await Future<void>.delayed(Duration.zero);
+      final key = _peerKey(keys, id.$1, id.$2);
+      if (key != null) result[id] = key;
+    }
+    return result;
+  });
+
+  static bool _eligible(Buddy b) => b.state == 'yes' || b.state == 'asked' || b.state == 'invited';
+
+  static Uint8List? _peerKey(NetKeys keys, String id, String encoded) {
+    Uint8List pub;
+    try {
+      pub = base64Decode(encoded);
+    } catch (_) {
+      return null;
+    }
+    if (pub.length != 33 || NetCrypto.idOf(pub) != id) return null;
+    final pair = NetCrypto.conversationKey(keys, pub);
+    return pair == null ? null : NetCrypto.netKey(pair);
+  }
+
   /// Those the routes reach, sealed with [keys] (an iPhone's own; android Buddies.peers works it out on a phone):
   /// friends who said yes, and those asked or asking, so a sealed yes can be opened.
   static List<Map<String, Object>> peersOf(List<Buddy> list, NetKeys keys) {
     final out = <Map<String, Object>>[];
     for (final b in list) {
-      if (b.state != 'yes' && b.state != 'asked' && b.state != 'invited') continue;
-      Uint8List pub;
-      try {
-        pub = base64Decode(b.key);
-      } catch (_) {
-        continue;
-      }
-      if (pub.length != 33 || NetCrypto.idOf(pub) != b.id) continue;
-      final pair = NetCrypto.conversationKey(keys, pub);
-      if (pair == null) continue;
-      out.add({'id': b.id, 'address': b.state == 'yes' ? addressOf(b.username) : '', 'key': NetCrypto.netKey(pair)});
+      if (!_eligible(b)) continue;
+      final key = _peerKey(keys, b.id, b.key);
+      if (key != null) out.add({'id': b.id, 'address': b.state == 'yes' ? addressOf(b.username) : '', 'key': key});
     }
     return out;
   }

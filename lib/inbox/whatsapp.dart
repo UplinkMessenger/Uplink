@@ -468,14 +468,14 @@ class WhatsApp extends InboxNetwork with HelperWatch {
           final chat = '${m['chat']}';
           if (m['mine'] != true) _chats[chat]!['unread'] = ((_chats[chat]!['unread'] as int?) ?? 0) + 1;
           _save();
-          notifyListeners();
+          notifyChat(chat);
         }
       case 'edited':
         final msg = _find('${m['chat']}', '${m['target_id']}');
         if (msg != null) {
           msg['text'] = m['text'] ?? '';
           _save();
-          notifyListeners();
+          notifyChat(m['chat'].toString());
         }
       case 'reaction':
         _reaction(m);
@@ -486,12 +486,12 @@ class WhatsApp extends InboxNetwork with HelperWatch {
           if (x['mine'] == true && ids.contains(x['id']) && x['state'] != 'read') x['state'] = kind;
         }
         _save();
-        notifyListeners();
+        notifyChat(m['chat'].toString());
       case 'deleted':
         _messages['${m['chat']}']?.removeWhere((x) => x['id'] == '${m['target_id']}');
         _ids.remove('${m['chat']}');
         _save();
-        notifyListeners();
+        notifyChat(m['chat'].toString());
     }
   }
 
@@ -512,7 +512,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     if (last > ((c['last'] as int?) ?? 0)) c['last'] = last;
     if (c['last'] == null) c['last'] = 0;
     _save();
-    notifyListeners();
+    notifyChat(chat);
   }
 
   /// Keeps a message (a live one or one from history) in its chat; false if it was here already.
@@ -580,7 +580,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     }
     msg['reactions'] = reactions;
     _save();
-    notifyListeners();
+    notifyChat(m['chat'].toString());
   }
 
   @override
@@ -618,7 +618,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     final local = <String, Object?>{'id': 'local-$now', 'ts': now, 'from': _jid ?? '', 'mine': true, 'text': text, 'media': const [], 'state': 'sending', 'quote': ?quote};
     _messages.putIfAbsent(chatId, () => []).add(local);
     _chats.putIfAbsent(chatId, () => {'unread': 0})['last'] = now;
-    notifyListeners();
+    notifyChat(chatId);
     try {
       final r = (await _ask('send', {'to': chatId, 'text': text, 'quote': ?quote}) as Map?) ?? const {};
       local['id'] = r['id'] ?? local['id'];
@@ -652,24 +652,32 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   }
 
   @override
+  InboxChat? chatById(String chatId) {
+    final c = _chats[chatId];
+    if (c == null) return null;
+    return _chatRow(chatId, c);
+  }
+
+  InboxChat _chatRow(String chatId, Map<String, Object?> c) {
+    final msgs = _messages[chatId] ?? const <Map<String, Object?>>[];
+    final last = msgs.isEmpty ? null : msgs.last;
+    final group = _groups.contains(chatId);
+    return InboxChat(
+      network: id,
+      id: chatId,
+      title: _titleOf(chatId, group),
+      date: DateTime.fromMillisecondsSinceEpoch((c['last'] as int?) ?? 0),
+      snippet: last == null ? '' : _snippet(last),
+      unread: (c['unread'] as int?) ?? 0,
+      group: group,
+      avatar: _avatars[chatId],
+      lastFromMe: last?['mine'] == true,
+    );
+  }
+
+  @override
   List<InboxChat> get chats {
-    final out = <InboxChat>[];
-    for (final e in _chats.entries) {
-      final msgs = _messages[e.key] ?? const <Map<String, Object?>>[];
-      final last = msgs.isEmpty ? null : msgs.last;
-      final group = _groups.contains(e.key);
-      out.add(InboxChat(
-        network: id,
-        id: e.key,
-        title: _titleOf(e.key, group),
-        date: DateTime.fromMillisecondsSinceEpoch((e.value['last'] as int?) ?? 0),
-        snippet: last == null ? '' : _snippet(last),
-        unread: (e.value['unread'] as int?) ?? 0,
-        group: group,
-        avatar: _avatars[e.key],
-        lastFromMe: last?['mine'] == true,
-      ));
-    }
+    final out = <InboxChat>[for (final e in _chats.entries) _chatRow(e.key, e.value)];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -854,7 +862,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     if (c == null || (c['unread'] as int? ?? 0) == 0) return;
     c['unread'] = 0;
     _save();
-    notifyListeners();
+    notifyChat(chatId);
     final unread = [for (final m in _messages[chatId] ?? const <Map<String, Object?>>[]) if (m['mine'] != true) m].reversed.take(20).toList();
     final byAuthor = <String, List<String>>{};
     for (final m in unread) {
@@ -883,7 +891,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
     _messages[chatId]?.removeWhere((m) => m['id'] == messageId);
     _ids.remove(chatId);
     _save();
-    notifyListeners();
+    notifyChat(chatId);
   }
 
   @override
@@ -985,6 +993,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   }
 
   /// The app's preferences, for later use (a chat's own settings).
+  @override
   AppState? get app => _app;
 }
 

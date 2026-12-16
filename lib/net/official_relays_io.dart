@@ -20,6 +20,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
@@ -29,11 +30,45 @@ import 'tunnel/tunnel.dart' show Tunnel;
 
 Future<({int ms, Map<String, Object?>? mesh})?> askRelay(OfficialRelay relay) async => (await askRelays([relay])).single;
 
-/// Every one of [relays] asked at once; null for one that did not answer.
-Future<List<({int ms, Map<String, Object?>? mesh})?>> askRelays(List<OfficialRelay> relays) async {
+typedef _Sample = (int, String?)?;
+
+RelayAnswer? _answer(_Sample r) => r == null ? null : (ms: r.$1, mesh: r.$2 == null ? null : OfficialRelays.meshFrom(r.$2!));
+
+// Only the URLs and send port cross into the measuring isolate.
+Future<List<_Sample>> _direct(List<Uri> urls, SendPort? port) => runAside(() => Future.wait(urls.indexed.map((entry) async {
+  final result = await askMeshDirect(entry.$2);
+  port?.send((entry.$1, result));
+  return result;
+})));
+
+/// Ask in parallel. The resulting list is in request order, with null for
+/// each relay that did not answer. [onAnswer] can publish samples early.
+Future<List<RelayAnswer?>> askRelays(List<OfficialRelay> relays, {void Function(int, RelayAnswer?)? onAnswer}) async {
   final urls = [for (final r in relays) r.meshUrl];
-  final got = Tunnel.instance.on ? await Future.wait(urls.map(_askThroughTunnel)) : await runAside(() => Future.wait(urls.map(askMeshDirect)));
-  return [for (final r in got) r == null ? null : (ms: r.$1, mesh: r.$2 == null ? null : OfficialRelays.meshFrom(r.$2!))];
+  if (Tunnel.instance.on) {
+    return Future.wait(urls.indexed.map((entry) async {
+      final result = _answer(await _askThroughTunnel(entry.$2));
+      onAnswer?.call(entry.$1, result);
+      return result;
+    }));
+  }
+  final port = onAnswer != null && urls.length > 1 ? ReceivePort() : null;
+  final answers = List<RelayAnswer?>.filled(urls.length, null);
+  final received = <int>{};
+  port?.listen((message) {
+    final (index, sample) = message as (int, _Sample);
+    received.add(index);
+    onAnswer!(index, answers[index] = _answer(sample));
+  });
+  try {
+    final results = await _direct(urls, port?.sendPort);
+    for (final (i, sample) in results.indexed) {
+      if (!received.contains(i)) answers[i] = _answer(sample);
+    }
+    return answers;
+  } finally {
+    port?.close();
+  }
 }
 
 /// How long a relay is given to be connected to (TCP, then TLS, each), and to answer everything asked of it.

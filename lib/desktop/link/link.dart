@@ -388,7 +388,7 @@ class PhoneLink extends ChangeNotifier {
 
   /// Opens a session over [transport]: as a pairing (the offer's secret and a fresh key pair) while one is being
   /// made, else under the paired phone's key. Throws where the other end is not that phone.
-  Future<LinkSession> _open(FrameTransport transport) async {
+  Future<LinkSession> _open(FrameTransport transport, {Duration? localWait}) async {
     final session = LinkSession(transport);
     final a = attempt;
     if (_pairing) {
@@ -408,7 +408,7 @@ class PhoneLink extends ChangeNotifier {
         },
         name: name,
         app: app,
-        timeout: helloTimeout,
+        timeout: localWait ?? helloTimeout,
       );
     }
     return session;
@@ -416,13 +416,24 @@ class PhoneLink extends ChangeNotifier {
 
   /// Tries each place the phone may be listening, in turn; true once a session is open with one.
   Future<bool> _tryLocal() async {
+    final started = Stopwatch()..start();
     for (final peer in _candidates) {
+      // Don't start another full local attempt when an established
+      // relay path is ready. A live session can upgrade to local later.
+      final fallback = !_pairing && _session?.live != true && _relay?.joined == true && _relay?.peer == true;
+      final remaining = connectTimeout - started.elapsed;
+      if (fallback && remaining <= Duration.zero) return false;
       if (_disposed || (!_pairing && phone == null)) return false;
       final gen = _pairingGen;
       final wasPairing = _pairing;
       final expectedPhone = phone;
       try {
-        final session = await _open(await TcpTransport.connect(peer.host, peer.port, timeout: connectTimeout));
+        final transport = await TcpTransport.connect(peer.host, peer.port, timeout: fallback ? remaining : connectTimeout);
+        if (_disposed || gen != _pairingGen || wasPairing != _pairing || !identical(phone, expectedPhone)) {
+          await transport.close();
+          return false;
+        }
+        final session = await _open(transport, localWait: fallback && connectTimeout < helloTimeout ? connectTimeout : null);
         if (_disposed || (!wasPairing && _isUnpairing) || gen != _pairingGen || wasPairing != _pairing || (!wasPairing && !identical(phone, expectedPhone))) {
           await session.close();
           return false;

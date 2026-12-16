@@ -263,9 +263,13 @@ class _ScalePainter extends CustomPainter {
     for (final db in const [0, -6, -12, -24, -36, -48]) {
       final y = size.height * (db / _floorDb);
       final tp = TextPainter(text: TextSpan(text: '${-db}', style: style), textDirection: TextDirection.ltr)..layout();
-      if (y + tp.height / 2 > size.height) continue;
-      canvas.drawRect(Rect.fromLTWH(0, y, 3, 1), Paint()..color = _Studio.tick);
-      tp.paint(canvas, Offset(5, math.max(0, y - tp.height / 2)));
+      try {
+        if (y + tp.height / 2 > size.height) continue;
+        canvas.drawRect(Rect.fromLTWH(0, y, 3, 1), Paint()..color = _Studio.tick);
+        tp.paint(canvas, Offset(5, math.max(0, y - tp.height / 2)));
+      } finally {
+        tp.dispose();
+      }
     }
   }
 

@@ -104,6 +104,9 @@ class NotesDoc extends ChangeNotifier {
   /// When each version was last given as an answer, and when the note was last asked for.
   final Map<String, int> _answered = {};
   int _askedAt = -0x10000000000;
+  final _greeted = <(String, String?), int>{};
+  int? _due;
+  bool _newDeviceWaiting = false;
 
   /// Whether nothing has ever been written in the note on this device or heard from another.
   bool get empty => _history.head == null && _typed == null;
@@ -183,15 +186,35 @@ class NotesDoc extends ChangeNotifier {
       if (m.trim().isNotEmpty) m.trimLeft().startsWith('📎 ') ? m.trim().split('\n').first : m.trim(),
   ].join('\n\n');
 
-  /// Asks the account's other devices for the note whole, at most once in [answerEvery]: one asked for sooner goes at
-  /// the end of that time, and one that could not be sent is tried again after [askRetry].
+  /// A newly seen device may have missed the live request made at
+  /// startup. Coalesce hellos across devices, keeping a global 5s floor.
+  Future<void> hello(String device) async {
+    if (device.isEmpty) return ask();
+    final now = _port.now();
+    _greeted.removeWhere((_, at) => now - at >= answerEvery.inMilliseconds);
+    final key = (device, _history.head?.id);
+    if (_greeted.containsKey(key)) return;
+    if (_greeted.length >= 64) _greeted.remove(_greeted.keys.first);
+    _greeted[key] = now;
+    _newDeviceWaiting = true;
+    await ask();
+  }
+
   Future<void> ask() async {
     final now = _port.now();
-    final wait = _askedAt + answerEvery.inMilliseconds - now;
-    if (wait > 0) {
-      _askLater ??= Timer(Duration(milliseconds: wait), _askAgain);
+    final due = _askedAt + (_newDeviceWaiting ? askRetry : answerEvery).inMilliseconds;
+    if (due > now) {
+      if (_askLater == null || (_due != null && due < _due!)) {
+        _askLater?.cancel();
+        _due = due;
+        _askLater = Timer(Duration(milliseconds: due - now), _askAgain);
+      }
       return;
     }
+    _askLater?.cancel();
+    _askLater = null;
+    _due = null;
+    _newDeviceWaiting = false;
     _askedAt = now;
     final sent = await _port.send(NoteAskMessage(_history.head?.id).toJson(), keep: false);
     if (sent) {
@@ -317,7 +340,8 @@ class AppNotesPort implements NotesPort {
       if (r.envelope.kind == NotesDoc.kind) {
         doc.heard(r.envelope.body);
       } else if (r.envelope.kind == OwnRoom.helloKind) {
-        unawaited(doc.ask());
+        final device = r.envelope.body['d'];
+        unawaited(doc.hello(r.device ?? (device is String ? device : '')));
       }
     });
   }

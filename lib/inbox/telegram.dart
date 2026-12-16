@@ -570,7 +570,7 @@ class Telegram extends InboxNetwork {
         final reactions = telegramReactions(m['interaction_info'] as Map?);
         if (messagesOf(chat).any((x) => x.id == id)) {
           _messages[chat] = [for (final x in messagesOf(chat)) x.id == id ? _withReactions(x, reactions) : x];
-          notifyListeners();
+          notifyChat(chat);
         }
       case 'updateMessageContent':
         _edited('${m['chat_id']}', '${m['message_id']}', (raw) => raw..['content'] = m['new_content']);
@@ -581,7 +581,7 @@ class Telegram extends InboxNetwork {
           final chat = '${m['chat_id']}';
           final gone = {for (final i in (m['message_ids'] as List? ?? const [])) '$i'};
           _messages[chat] = [for (final x in messagesOf(chat)) if (!gone.contains(x.id)) x];
-          notifyListeners();
+          notifyChat(chat);
         }
     }
   }
@@ -738,7 +738,7 @@ class Telegram extends InboxNetwork {
     } else {
       _messages[chatId] = [for (final x in messagesOf(chatId)) if (x.id != messageId) x];
     }
-    notifyListeners();
+    notifyChat(chatId);
   }
 
   /// The lists are stale: made again when next asked for ([_settle]), and the listeners told. TDLib says thousands of
@@ -911,7 +911,7 @@ class Telegram extends InboxNetwork {
     }
     final redone = _withReactions(_message(next), held.reactions);
     _messages[chat] = [for (final x in messagesOf(chat)) x.id == id ? redone : x];
-    notifyListeners();
+    notifyChat(chat);
   }
 
   /// Each person's status as Telegram last said it (userStatusOnline and the rest).
@@ -1373,7 +1373,7 @@ class Telegram extends InboxNetwork {
       held[m.id] = m;
     }
     _messages[chat] = held.values.toList()..sort((a, b) => a.date.compareTo(b.date));
-    notifyListeners();
+    notifyChat(chat);
   }
 
   @override

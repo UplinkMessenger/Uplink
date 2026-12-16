@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/chat_notice.dart';
+import 'package:ghost_messaging/standalone/chats.dart';
 import 'package:ghost_messaging/standalone/standalone.dart';
 
 /// An iPhone of its own (lib/standalone; Matt, 2026-11-15: "roll a version of the app that works without sms"): who
@@ -29,6 +30,68 @@ void main() {
   }
 
   Map<String, Object> buddy(String username, Map me, String state) => {'u': username, 'i': me['id'] as String, 'k': me['key'] as String, 'n': '', 'b': '', 's': state, 'a': 0};
+
+  test('an old client can open, edit and return the current conversations and preferences', () async {
+    final first = await install('legacy');
+    final state = File('${root.path}/legacy/standalone.json');
+    first.chats.textOut('@alice', 'earlier');
+    await first.flushed();
+    final identity = await first.invokeMethod<Map>('netIdentity');
+    final directory = jsonEncode([buddy('alice', identity!, 'yes')]);
+    state.writeAsStringSync(jsonEncode({'prefs': {'before': 'yes'}, 'buddies': directory, ...first.chats.toJson()}));
+    // An unfinished copy must never replace the combined record.
+    final side = File('${state.path}.history')..writeAsStringSync('partial migration');
+    final next = await install('legacy');
+    await Future.wait([
+      for (var i = 0; i < 80; i++)
+        next.invokeMethod('netTextIn', {'address': '@alice', 'body': 'incoming $i', 'at': i + 10}),
+    ]);
+    await next.flushed();
+    await next.invokeMethod('setPref', {'key': 'theme', 'value': 'dark'});
+    await next.flushed();
+
+    // The previous reader only knows this file and these four fields.
+    final kept = jsonDecode(state.readAsStringSync()) as Map;
+    expect(kept.keys, unorderedEquals(['prefs', 'buddies', 'threads', 'next']));
+    expect(kept['prefs'], {'before': 'yes', 'theme': 'dark'});
+    expect(kept['buddies'], directory);
+    final old = UsernameChats(save: () {}, buddies: () => [])..load(kept);
+    expect(old.threads.values.single.rows, hasLength(81));
+    final id = old.textOut('@alice', 'written after downgrade');
+    expect(id, kept['next']);
+    state.writeAsStringSync(jsonEncode({'prefs': {'theme': 'light'}, 'buddies': directory, ...old.toJson()}));
+    final again = await install('legacy');
+    expect(again.chats.threads.values.single.rows, hasLength(82));
+    expect(again.chats.threads.values.single.rows.map((r) => r.body), containsAll(['earlier', 'incoming 79', 'written after downgrade']));
+    expect(await again.invokeMethod('prefs'), containsPair('theme', 'light'));
+    expect(await again.invokeMethod('netIdentity'), identity);
+    await again.wipe();
+    expect(side.existsSync(), isFalse);
+  });
+
+  test('a split snapshot is validated and folded back before a downgrade', () async {
+    final first = await install('split');
+    final state = File('${root.path}/split/standalone.json');
+    final side = File('${state.path}.history');
+    first.chats.textOut('@alice', 'from the split build');
+    await first.flushed();
+    final header = jsonEncode({'prefs': {'theme': 'dark'}, 'buddies': '[]', 'history': 1});
+    state.writeAsStringSync(header);
+    await expectLater(install('split'), throwsStateError);
+    side.writeAsStringSync('broken');
+    await expectLater(install('split'), throwsFormatException);
+    expect(state.readAsStringSync(), header);
+    expect(side.readAsStringSync(), 'broken');
+    side.writeAsStringSync(jsonEncode(first.chats.toJson()));
+    final restored = await install('split');
+    expect(restored.chats.threads.values.single.rows.single.body, 'from the split build');
+    expect(side.existsSync(), isFalse);
+    final legacy = jsonDecode(state.readAsStringSync()) as Map;
+    expect(legacy.containsKey('history'), isFalse);
+    expect(legacy['threads'], first.chats.toJson()['threads']);
+    expect(legacy['next'], first.chats.toJson()['next']);
+    expect(legacy['prefs'], {'theme': 'dark'});
+  });
 
   test('who it is stays who it is', () async {
     final a = await install('a');

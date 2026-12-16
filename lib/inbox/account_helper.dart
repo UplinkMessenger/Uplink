@@ -728,7 +728,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             c['unread'] = ((c['unread'] as int?) ?? 0) + 1;
           }
           _save();
-          notifyListeners();
+          notifyChat(chat);
         }
       case 'edited':
         final msg = _find('${m['chat']}', '${m['target']}');
@@ -736,7 +736,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           msg['text'] = m['text'] ?? '';
           msg['edited'] = true;
           _save();
-          notifyListeners();
+          notifyChat(m['chat'].toString());
         }
       case 'cards':
         // An app's cards changed (an alert resolved): the new ones in place of the old.
@@ -754,7 +754,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             msg.remove('cards_only');
           }
           _save();
-          notifyListeners();
+          notifyChat(m['chat'].toString());
         }
       case 'reaction':
         _reaction(m);
@@ -767,7 +767,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             c['unread'] = 0;
             _readTo(chat, c);
             _save();
-            notifyListeners();
+            notifyChat(chat);
           }
           break;
         }
@@ -781,11 +781,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           if (upTo == null ? x['id'] == '${m['id']}' : (x['ts'] as int) <= upTo) x['state'] = kind;
         }
         _save();
-        notifyListeners();
+        notifyChat(chat);
       case 'deleted':
         _messages['${m['chat']}']?.removeWhere((x) => x['id'] == '${m['target']}');
         _save();
-        notifyListeners();
+        notifyChat(m['chat'].toString());
       case 'typing':
         _heardTyping('${m['chat'] ?? ''}', '${m['from'] ?? ''}');
       case 'presence':
@@ -893,8 +893,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (m['avatar'] is String && (m['avatar'] as String).isNotEmpty) _avatars[who] = m['avatar'] as String;
   }
 
+  static int _byTime(Map a, Map b) => (a['ts'] as int).compareTo(b['ts'] as int);
+
   /// Keeps a message in its chat; false if it was here already.
-  bool _take(Map<String, Object?> m) {
+  bool _take(Map<String, Object?> m, {_HistoryPage? page}) {
     final chat = '${m['chat'] ?? ''}';
     if (chat.isEmpty) return false;
     final from = '${m['from'] ?? ''}';
@@ -904,21 +906,27 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final mid = '${m['id'] ?? ''}';
     final ts = (m['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
     if (mid.isNotEmpty) {
-      final had = list.where((x) => x['id'] == mid).firstOrNull;
+      final had = page == null ? list.where((x) => x['id'] == mid).firstOrNull : page.byId[mid];
       if (had != null) {
         // Said again with cards this device kept it without (from before the helper sent them): those added.
         if (m['cards'] is List && (m['cards'] as List).isNotEmpty && had['cards'] == null) {
           had['cards'] = m['cards'];
           if (m['cards_only'] == true) had['cards_only'] = true;
-          _save();
-          notifyListeners();
+          if (page == null) {
+            _save();
+            notifyChat(chat);
+          } else {
+            page.enriched = true;
+          }
         }
         return false;
       }
       // This account's own, sent from here a moment ago and now said back by the service: the one bubble, confirmed.
       if (m['mine'] == true) {
-        final pending = list.where((x) => x['state'] == 'sending' && x['text'] == (m['text'] ?? '')).firstOrNull;
+        final pending = (page?.sending ?? list).where((x) => x['state'] == 'sending' && x['text'] == (m['text'] ?? '')).firstOrNull;
         if (pending != null) {
+          page?.byId.remove(pending['id']);
+          page?.byId[mid] = pending;
           pending['id'] = mid;
           pending['ts'] = ts;
           pending['state'] = 'sent';
@@ -942,7 +950,11 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       if (m['reactions'] is List)
         'reactions': {for (final r in m['reactions'] as List) if (r is Map && '${r['emoji'] ?? ''}'.isNotEmpty) '${r['from'] ?? ''}': '${r['emoji']}'},
     });
-    list.sort((a, b) => (a['ts'] as int).compareTo(b['ts'] as int));
+    if (page != null) {
+      page.byId[list.last['id']] = list.last;
+    } else if (list.length > 1 && ts < (list[list.length - 2]['ts'] as int)) {
+      list.sort(_byTime);
+    }
     final c = _chats.putIfAbsent(chat, () => {'unread': 0, 'last': 0});
     if (m.containsKey('group')) c.putIfAbsent('group', () => m['group'] == true);
     // A reply in a thread leaves its channel where it is, as in Slack's own sidebar ([_inThread]).
@@ -965,7 +977,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     }
     msg['reactions'] = reactions;
     _save();
-    notifyListeners();
+    notifyChat(m['chat'].toString());
   }
 
   // --- people to start a chat with (GMFB-61) ----------------------------------------------------------------------
@@ -1077,7 +1089,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _messages.putIfAbsent(chatId, () => []).add(local);
     final c = _chats.putIfAbsent(chatId, () => {'unread': 0, 'last': 0});
     if (!_inThread(local)) c['last'] = now;
-    notifyListeners();
+    notifyChat(chatId);
     try {
       final r = (await _ask('send', {'to': chatId, 'text': text, 'quote': ?quote}) as Map?) ?? const {};
       // Said back by the service already (its `message` event came first): that took this bubble's place.
@@ -1176,39 +1188,47 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   @override
+  InboxChat? chatById(String chatId) {
+    final c = _chats[chatId];
+    if (c == null || (service.workspaces && _off.contains(_teamOf(chatId, c)))) return null;
+    return _chatRow(chatId, c);
+  }
+
+  InboxChat _chatRow(String chatId, Map<String, Object?> c) {
+    final msgs = _messages[chatId] ?? const <Map<String, Object?>>[];
+    // Where the service keeps threads, the chat's row is its own messages: a reply in a thread is neither its newest
+    // words nor its time (Matt, 2026-12-07: a Slack channel stood over newer Uplink conversations, its line a reply
+    // under an older message). Its time is its newest message of its own, or the newest the service named.
+    final last = service.threads ? msgs.reversed.where((m) => !_inThread(m)).firstOrNull : msgs.lastOrNull;
+    // The newest words: the last message kept, unless the service's own line for the chat is newer.
+    final lastAt = (last?['ts'] as int?) ?? 0;
+    final fromService = ((c['snippet_at'] as int?) ?? 0) > lastAt && '${c['snippet'] ?? ''}'.isNotEmpty;
+    final members = (c['members'] as List? ?? const []);
+    final one = members.length == 1 && members.first is Map ? '${(members.first as Map)['id']}' : null;
+    return InboxChat(
+      network: id,
+      id: chatId,
+      title: _titleOf(chatId, c),
+      date: DateTime.fromMillisecondsSinceEpoch(_rowAt(c, last)),
+      snippet: fromService ? '${c['snippet']}' : (last == null ? '${c['snippet'] ?? ''}' : _snippet(last)),
+      unread: (c['unread'] as int?) ?? 0,
+      group: c['group'] == true,
+      avatar: (c['avatar'] as String?) ?? (one == null ? null : _avatars[one]),
+      lastFromMe: fromService || last == null ? c['snippet_mine'] == true : last['mine'] == true,
+      // Muted in the service (a Discord channel, its category or its server muted there): no notification from
+      // Uplink, nothing counted on the rail (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
+      muted: _mutedThere(chatId, c),
+    );
+  }
+
+  @override
   List<InboxChat> get chats {
-    final out = <InboxChat>[];
-    // A workspace switched off is left out: none of its chats listed, counted or notified.
+    // Read the workspace preference once for the whole list.
     final off = service.workspaces ? _off : const <String>{};
-    for (final e in _chats.entries) {
-      final c = e.value;
-      if (off.isNotEmpty && off.contains(_teamOf(e.key, c))) continue;
-      final msgs = _messages[e.key] ?? const <Map<String, Object?>>[];
-      // Where the service keeps threads, the chat's row is its own messages: a reply in a thread is neither its newest
-      // words nor its time (Matt, 2026-12-07: a Slack channel stood over newer Uplink conversations, its line a reply
-      // under an older message). Its time is its newest message of its own, or the newest the service named.
-      final own = service.threads ? [for (final x in msgs) if (!_inThread(x)) x] : msgs;
-      final last = own.isEmpty ? null : own.last;
-      // The newest words: the last message kept, unless the service's own line for the chat is newer.
-      final lastAt = (last?['ts'] as int?) ?? 0;
-      final fromService = ((c['snippet_at'] as int?) ?? 0) > lastAt && '${c['snippet'] ?? ''}'.isNotEmpty;
-      final members = (c['members'] as List? ?? const []);
-      final one = members.length == 1 && members.first is Map ? '${(members.first as Map)['id']}' : null;
-      out.add(InboxChat(
-        network: id,
-        id: e.key,
-        title: _titleOf(e.key, c),
-        date: DateTime.fromMillisecondsSinceEpoch(_rowAt(c, last)),
-        snippet: fromService ? '${c['snippet']}' : (last == null ? '${c['snippet'] ?? ''}' : _snippet(last)),
-        unread: (c['unread'] as int?) ?? 0,
-        group: c['group'] == true,
-        avatar: (c['avatar'] as String?) ?? (one == null ? null : _avatars[one]),
-        lastFromMe: fromService || last == null ? c['snippet_mine'] == true : last['mine'] == true,
-        // Muted in the service (a Discord channel, its category or its server muted there): no notification from
-        // Uplink, nothing counted on the rail (Matt, 2026-12-09: "a muted server on discord isn't muted on uplink").
-        muted: _mutedThere(e.key, c),
-      ));
-    }
+    final out = <InboxChat>[
+      for (final e in _chats.entries)
+        if (off.isEmpty || !off.contains(_teamOf(e.key, e.value))) _chatRow(e.key, e.value),
+    ];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -1731,25 +1751,30 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Someone typing in [chat]: said for five seconds after the last time the service said so.
   void _heardTyping(String chat, String who) {
     if (chat.isEmpty || who.isEmpty || who == _me) return;
-    _typing.putIfAbsent(chat, () => {})[who] = DateTime.now();
+    final names = _typing.putIfAbsent(chat, () => {});
+    final already = names.containsKey(who);
+    names[who] = DateTime.now();
+    if (already) return;
     _typingSweep ??= Timer.periodic(const Duration(seconds: 1), (_) => _sweepTyping());
-    notifyListeners();
+    notifyChat(chat);
   }
 
   void _sweepTyping() {
     final now = DateTime.now();
-    var changed = false;
-    for (final who in _typing.values) {
+    final changed = <String>[];
+    for (final entry in _typing.entries) {
+      final who = entry.value;
       final before = who.length;
       who.removeWhere((_, at) => now.difference(at) > const Duration(seconds: 5));
-      changed |= who.length != before;
+      if (who.length != before) changed.add(entry.key);
     }
     _typing.removeWhere((_, who) => who.isEmpty);
     if (_typing.isEmpty) {
       _typingSweep?.cancel();
       _typingSweep = null;
     }
-    if (changed) notifyListeners();
+    if (changed.length == 1) notifyChat(changed.single);
+    if (changed.length > 1) notifyListeners();
   }
 
   @override
@@ -1766,7 +1791,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       msg['text'] = text;
       msg['edited'] = true;
       _save();
-      notifyListeners();
+      notifyChat(chatId);
     }
   }
 
@@ -1869,14 +1894,20 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     try {
       // The oldest kept, by its id and by its time: a helper pages by whichever its service does.
       final r = (await _ask('history', {'chat': chatId, if (older && oldest != null) ...{'before': '${oldest['id']}', 'before_ts': oldest['ts']}}) as Map?) ?? const {};
+      final list = _messages.putIfAbsent(chatId, () => []);
+      final page = _HistoryPage(list);
       var took = 0;
-      for (final x in (r['messages'] as List? ?? const [])) {
-        if (_take({...(x as Map).cast<String, Object?>(), 'chat': chatId})) took++;
-      }
-      if (r['more'] != true || (older && took == 0)) _exhausted.add(chatId);
-      if (took > 0) {
-        _save();
-        notifyListeners();
+      try {
+        for (final x in (r['messages'] as List? ?? const [])) {
+          if (_take({...(x as Map).cast<String, Object?>(), 'chat': chatId}, page: page)) took++;
+        }
+        if (r['more'] != true || (older && took == 0)) _exhausted.add(chatId);
+      } finally {
+        if (took > 0) list.sort(_byTime);
+        if (took > 0 || page.enriched) {
+          _save();
+          notifyChat(chatId);
+        }
       }
     } catch (e) {
       _error = _words(e);
@@ -1960,7 +1991,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     c['unread'] = 0;
     _readTo(chatId, c);
     _save();
-    notifyListeners();
+    notifyChat(chatId);
     await _tellRead(chatId);
   }
 
@@ -2013,7 +2044,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     }
     _messages[chatId]?.removeWhere((m) => m['id'] == messageId);
     _save();
-    notifyListeners();
+    notifyChat(chatId);
   }
 
   /// Gone from here only: the chat stays on the service.
@@ -2146,6 +2177,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   /// The app's preferences, for later use.
+  @override
   AppState? get app => _app;
 }
 
@@ -2212,4 +2244,16 @@ String? helperLogLine(String line) {
   const fields = ['op', 'req', 'took', 'error', 'component'];
   final out = [level, message, for (final k in fields) if (m[k] != null) '$k=${m[k]}'].join(' ');
   return out.length > 300 ? out.substring(0, 300) : out;
+}
+
+/// Built only while merging a page. Live edits and removals cannot
+/// leave a stale index behind.
+class _HistoryPage {
+  _HistoryPage(List<Map<String, Object?>> messages)
+      : byId = {for (final m in messages) m['id']: m},
+        sending = messages.where((m) => m['state'] == 'sending').toList();
+
+  final Map<Object?, Map<String, Object?>> byId;
+  final List<Map<String, Object?>> sending;
+  bool enriched = false;
 }

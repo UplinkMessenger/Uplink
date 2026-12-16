@@ -992,12 +992,35 @@ Future<T?> pushOn<T>(NavigatorState navigator, BuildContext context, WidgetBuild
         transitionDuration: still ? Duration.zero : const Duration(milliseconds: 260),
         reverseTransitionDuration: still ? Duration.zero : const Duration(milliseconds: 220),
         pageBuilder: (context, _, _) => builder(context),
-        transitionsBuilder: (context, animation, _, child) => SlideTransition(
-          position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
-          child: child,
-        ),
+        transitionsBuilder: (context, animation, _, child) => _PageSlide(animation: animation, child: child),
       ),
     );
+}
+
+/// A route has one animation for its lifetime. Own the directional
+/// curve here so rebuilding a transition never adds a status listener.
+class _PageSlide extends StatefulWidget {
+  const _PageSlide({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  State<_PageSlide> createState() => _PageSlideState();
+}
+
+class _PageSlideState extends State<_PageSlide> {
+  late final _curve = CurvedAnimation(parent: widget.animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+  late final _slide = Tween(begin: const Offset(1, 0), end: Offset.zero).animate(_curve);
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SlideTransition(position: _slide, child: widget.child);
 }
 
 /// Says [message] in a toast, on the toasts nearest above [context].
@@ -1021,7 +1044,7 @@ Future<void> showChoices(BuildContext context, {String? title, Widget? header, r
       transitionDuration: const Duration(milliseconds: 120),
       reverseTransitionDuration: const Duration(milliseconds: 90),
       pageBuilder: (context, _, _) => _ChoiceMenu(at: at, title: title, header: header, choices: choices),
-      transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: CurvedAnimation(parent: a, curve: Curves.easeOut), child: child),
+      transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a.drive(CurveTween(curve: Curves.easeOut)), child: child),
     ));
   }
   // On the app's outermost navigator, over everything: asked for from the list, whose own navigator stands under the
@@ -1036,7 +1059,7 @@ Future<void> showChoices(BuildContext context, {String? title, Widget? header, r
     reverseTransitionDuration: still ? Duration.zero : const Duration(milliseconds: 180),
     pageBuilder: (context, _, _) => _ChoiceSheet(title: title, header: header, choices: choices, frame: frame),
     transitionsBuilder: (context, a, _, child) => SlideTransition(
-      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(a.drive(CurveTween(curve: Curves.easeOutCubic))),
       child: child,
     ),
   ));

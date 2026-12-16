@@ -556,18 +556,48 @@ class InstalledPlugins extends ChangeNotifier {
     return [for (var i = 0; i < copies.length; i++) (signed[i], keys.contains(copies[i].$1.key) && !retired.contains(copies[i].$1.key))];
   }
 
-  /// Reads `store/<id>/<version>/` for every pack, checks every copy, and puts one copy of each into the registry in
-  /// install order, as far as the caps allow.
-  Future<void> _loadStore() async {
-    final base = Directory('${root.path}/store');
-    if (!base.existsSync()) return;
+  Future<List<(String, List<_Copy>)>>? _prepared;
+  String? _preparedVersion;
+
+  /// Read-only work that can overlap the desktop update check. No
+  /// registry entries are created until load verifies the approvals.
+  void prepare(String appVersion) {
+    if (!storeAllowed || _loading != null || _prepared != null) return;
+    _preparedVersion = appVersion;
+    final scan = _prepared = _readInstalled(root.path, appVersion);
+    scan.ignore();
+  }
+
+  static Future<List<(String, List<_Copy>)>> _readInstalled(String root, String appVersion) async {
+    if (verifyInIsolate) return runAside(() => _scan(root, appVersion));
+    return _scan(root, appVersion);
+  }
+
+  static List<(String, List<_Copy>)> _scan(String root, String appVersion) {
+    final base = Directory('$root/store');
+    if (!base.existsSync()) return [];
     final packs = <(String, List<_Copy>)>[];
     for (final dir in base.listSync().whereType<Directory>()) {
       final id = _nameOf(dir);
       if (packIdOf(registryIdOf(id)) == null) continue;
       final versions = [for (final v in dir.listSync().whereType<Directory>()) if (packVersionPattern.hasMatch(_nameOf(v))) _nameOf(v)]..sort((a, b) => compareVersions(b, a));
       if (versions.isEmpty) continue;
-      packs.add((id, [for (final v in versions) _readCopy(id, v)]));
+      packs.add((id, [for (final v in versions) _readCopy(root, id, v, appVersion)]));
+    }
+    return packs;
+  }
+
+  /// Reads `store/<id>/<version>/` for every pack, checks every copy, and puts one copy of each into the registry in
+  /// install order, as far as the caps allow.
+  Future<void> _loadStore() async {
+    final prepared = _preparedVersion == _appVersion ? _prepared : null;
+    _prepared = null;
+    final packs = await (prepared ?? _readInstalled(root.path, _appVersion));
+    // A launch scan may precede reading the local revocation list.
+    for (final (_, copies) in packs) {
+      for (final c in copies) {
+        if (c.sha256 != null && isRevoked(c.id, c.sha256!)) c.problem = 'revoked';
+      }
     }
     // Every copy still standing after checks 1 to 5 has its approval checked, all at once.
     final asked = [for (final (_, copies) in packs) for (final c in copies) if (c.problem == null) c];
@@ -619,8 +649,8 @@ class InstalledPlugins extends ChangeNotifier {
 
   /// One version of a store pack as it is on disk, held to installReviewed's checks 2 to 5 (6, its approval, is
   /// [_loadStore]'s, for every copy at once).
-  _Copy _readCopy(String id, String version) {
-    final dir = _storeDir(id, version);
+  static _Copy _readCopy(String root, String id, String version, String appVersion) {
+    final dir = '$root/store/$id/$version';
     final listing = _readJson('$dir/listing.json');
     final at = listing is Map && listing['installedAt'] is int ? DateTime.fromMillisecondsSinceEpoch(listing['installedAt'] as int) : _modified(dir);
     final c = _Copy(id: id, version: version, installedAt: at, listing: listing is Map ? Map<String, Object?>.unmodifiable({for (final e in listing.entries) '${e.key}': e.value}) : const {});
@@ -635,8 +665,7 @@ class InstalledPlugins extends ChangeNotifier {
     final sha256 = c.sha256 = sha256Hex(bytes);
     if (bytes.length > PackLimits.packageBytes) return c..problem = 'invalid';
     if (sha256 != c.approval!.sha256) return c..problem = 'bad_approval';
-    final parse = c.parse = parsePack(bytes, appVersion: _appVersion);
-    if (isRevoked(id, sha256)) return c..problem = 'revoked';
+    final parse = c.parse = parsePack(bytes, appVersion: appVersion);
     final errors = parse.errors.toList();
     if (errors.isNotEmpty) return c..problem = errors.every((e) => e.code == 'needs_newer_app') ? 'needs_newer_app' : 'invalid';
     if (parse.pack!.icon == null || !_sameBytes(parse.canonical!, bytes)) return c..problem = 'invalid';

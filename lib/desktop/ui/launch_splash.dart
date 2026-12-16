@@ -78,17 +78,14 @@ Future<void> checkAtLaunch(MacUpdates updates, ValueNotifier<SplashStep> step, {
   step.value = (words: 'Checking for updates', progress: null);
   updates.addListener(said);
   try {
-    var done = false;
-    final first = updates.startChecking().whenComplete(() => done = true);
-    final started = DateTime.now();
-    while (!done) {
-      final waited = DateTime.now().difference(started);
-      // The look alone is not waited on for long: offline, the app opens and the look goes on behind it.
-      if (updates.phase != MacUpdatePhase.downloading && waited > lookFor) break;
-      if (waited > downloadFor) break;
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+    final clock = Stopwatch()..start();
+    final first = updates.startChecking().catchError((_) {});
+    // The feed check may continue behind the shell. A download in
+    // progress at that point keeps the original overall deadline.
+    await first.timeout(lookFor < downloadFor ? lookFor : downloadFor, onTimeout: () {});
+    if (updates.phase == MacUpdatePhase.downloading && clock.elapsed < downloadFor) {
+      await first.timeout(downloadFor - clock.elapsed, onTimeout: () {});
     }
-    unawaited(first.catchError((_) {}));
     // Not where restarting would have the computer ask for a password (Linux from the .deb, GMFB-32): that window
     // comes only of a press, on the update's banner or in Settings, never of opening the app.
     if (updates.phase == MacUpdatePhase.ready && !updates.asksPassword) {

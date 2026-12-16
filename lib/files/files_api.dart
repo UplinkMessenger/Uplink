@@ -125,9 +125,15 @@ class FilesApi {
   Future<FilesInfo> info() async => FilesInfo.from(await _call('GET', ''));
 
   /// The log's entries after [after]: each `{s, by, at, o}` with `o` the sealed operation in base64.
-  Future<({List<Map<String, dynamic>> ops, int seq, bool more})> log({int after = 0}) async {
-    final m = await _call('GET', '/log?after=$after');
-    return (ops: [for (final o in (m['ops'] as List? ?? const [])) (o as Map).cast<String, dynamic>()], seq: (m['seq'] as num?)?.toInt() ?? 0, more: m['more'] == true);
+  Future<({List<Map<String, dynamic>> ops, int seq, bool more, FilesInfo? info})> log({int after = 0}) async {
+    final m = await _call('GET', '/log?after=$after&info=1');
+    if (m['ops'] is! List || m['seq'] is! int) throw FilesError(0, 'Incomplete files log.');
+    return (
+      ops: [for (final o in m['ops'] as List) (o as Map).cast<String, dynamic>()],
+      seq: m['seq'] as int,
+      more: m['more'] == true,
+      info: m['info'] is Map ? FilesInfo.from((m['info'] as Map).cast<String, dynamic>()) : null,
+    );
   }
 
   /// Adds a sealed operation to the log: its number. With [after] (the last entry this device has read, which the

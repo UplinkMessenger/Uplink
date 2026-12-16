@@ -232,7 +232,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
 
   /// What [path] holds, in words: "3 files · 1 folder", or "Empty".
   String _holds(FilesSpace space, String path) {
-    final n = space.filesUnder(path).length, m = space.foldersUnder(path).length;
+    final (n, m) = space.countsUnder(path);
     if (n == 0 && m == 0) return 'Empty';
     return [if (n > 0) '$n ${n == 1 ? 'file' : 'files'}', if (m > 0) '$m ${m == 1 ? 'folder' : 'folders'}'].join(' · ');
   }
@@ -404,6 +404,10 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     );
   }
 
+  Object? _contentsKey;
+  late List<String> _subfolders;
+  late List<SpaceFile> _sorted;
+
   Widget _body(BuildContext context, Tokens t, AppState? app, FilesSpace space) {
     final bevel = isBevelChrome(t);
     final d = bevel ? DialupColors.of(t) : null;
@@ -415,22 +419,25 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     // The folder shown, where it is still there (someone else may have moved or deleted it): else the nearest one it
     // was in that is.
     var here = _folder;
-    while (here != null && !space.folders.contains(here)) {
+    while (here != null && !space.hasFolder(here)) {
       here = SpaceFile.folderParent(here);
     }
     _folder = here;
     // The folders in the one shown, then its files; a search looks through it and every folder in it, and lists the
     // folders whose names match with the files.
     final searching = q.isNotEmpty;
-    final List<String> subs;
-    final List<SpaceFile> shown;
-    if (searching) {
-      subs = [for (final d in space.folders) if (d != here && (here == null || SpaceFile.inFolder(d, here)) && SpaceFile.folderName(d).toLowerCase().contains(q)) d]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-      shown = sort.apply(all.where((f) => (here == null || SpaceFile.inFolder(f.folder, here)) && (f.name.toLowerCase().contains(q) || f.byName.toLowerCase().contains(q))));
-    } else {
-      subs = space.subfolders(here);
-      shown = sort.apply(space.filesIn(here));
+    final key = (space.files, here, q, sort);
+    if (_contentsKey != key) {
+      if (searching) {
+        _subfolders = [for (final d in space.folders) if (d != here && (here == null || SpaceFile.inFolder(d, here)) && SpaceFile.folderName(d).toLowerCase().contains(q)) d]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+        _sorted = sort.apply(all.where((f) => (here == null || SpaceFile.inFolder(f.folder, here)) && (f.name.toLowerCase().contains(q) || f.byName.toLowerCase().contains(q))));
+      } else {
+        _subfolders = space.subfolders(here);
+        _sorted = sort.apply(space.filesIn(here));
+      }
+      _contentsKey = key;
     }
+    final subs = _subfolders, shown = _sorted;
     final going = [for (final x in _store.transfers) if (x.space.seed == _c.seed && x.up && !x.chat) x];
     // Uploads the relay holds part of that nothing here is sending (FilesStore.unfinished): shown at the top of the space
     // wherever its list is, each holding its room until removed.
@@ -490,7 +497,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
 
     // An empty space shows only what can be done in it: its Upload (in the body) and a new folder, not search, sort, list
     // or grid and an "All files 0" over nothing.
-    final empty = all.isEmpty && going.isEmpty && parts.isEmpty && space.folders.isEmpty && !_unread(space);
+    final empty = all.isEmpty && going.isEmpty && parts.isEmpty && !space.hasFolders && !_unread(space);
     // Where the folder shown is, from the top: a chip for the top and one for each folder down to it (pressed, it is
     // shown; long pressed, its menu), then a new folder in it.
     final line = here == null ? const <String>[] : SpaceFile.folderLine(here);
@@ -578,32 +585,38 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
   /// each is in, since they come from more than one.
   Widget _list(Tokens t, FilesSpace space, List<String> subs, List<SpaceFile> files, List<Widget> head, double bottom, bool searching) => LayoutBuilder(builder: (context, box) {
         final columns = box.maxWidth >= 700;
-        return ListView(
+        final header = columns && (files.isNotEmpty || subs.isNotEmpty);
+        final start = head.length + (header ? 1 : 0);
+        return ListView.builder(
           key: const ValueKey('files-list'),
           padding: EdgeInsets.only(top: t.space(1), bottom: bottom),
-          children: [
-            ...head,
-            if (columns && (files.isNotEmpty || subs.isNotEmpty)) FileColumnsHeader(showFolder: searching),
-            for (final d in subs)
-              FolderRow(
+          itemCount: start + subs.length + files.length,
+          itemBuilder: (context, index) {
+            if (index < head.length) return head[index];
+            if (index < start) return FileColumnsHeader(showFolder: searching);
+            final row = index - start;
+            if (row < subs.length) {
+              final d = subs[row];
+              return FolderRow(
                 key: ValueKey('folder-$d'),
                 name: SpaceFile.folderName(d),
                 holds: _holds(space, d),
                 where: searching ? folderWhere(d) : null,
                 onPressed: () => _go(d),
                 onMenu: () => _folderMenu(d),
-              ),
-            for (final f in files)
-              FileRow(
-                key: ValueKey('file-${f.id}'),
-                file: f,
-                store: _store,
-                showFolder: searching,
-                columns: columns,
-                onPressed: () => _openFile(f),
-                onMenu: () => _menu(f),
-              ),
-          ],
+              );
+            }
+            final f = files[row - subs.length];
+            return FileRow(
+              key: ValueKey('file-${f.id}'),
+              file: f,
+              store: _store,
+              showFolder: searching,
+              columns: columns,
+              onPressed: () => _openFile(f),
+              onMenu: () => _menu(f),
+            );
+          },
         );
       });
 

@@ -509,7 +509,7 @@ class Matrix extends InboxNetwork with HelperWatch {
         target['text'] = m['text'];
         target['edited'] = true;
         _save();
-        notifyListeners();
+        notifyChat(room);
       }
       return;
     }
@@ -535,7 +535,7 @@ class Matrix extends InboxNetwork with HelperWatch {
       r['last'] = {'id': m['id'], 'from': m['from'], 'text': m['text'], 'ts': ts, 'mine': m['mine'], 'media': (m['media'] as List? ?? const []).isNotEmpty, 'undecryptable': m['undecryptable'] == true};
     }
     _save();
-    notifyListeners();
+    notifyChat(room);
   }
 
   /// Messages into order of time, oldest first.
@@ -550,7 +550,7 @@ class Matrix extends InboxNetwork with HelperWatch {
     reactions['${m['id']}'] = {'from': '${m['from']}', 'emoji': '${m['emoji']}'};
     msg['reactions'] = reactions;
     _save();
-    notifyListeners();
+    notifyChat(m['room'].toString());
   }
 
   /// [target] taken away in [room]: a message, or a reaction on one.
@@ -566,7 +566,7 @@ class Matrix extends InboxNetwork with HelperWatch {
       }
     }
     _save();
-    notifyListeners();
+    notifyChat(room);
   }
 
   // --- the chats and their messages, as the screens have them -----------------------------------------------------
@@ -591,24 +591,32 @@ class Matrix extends InboxNetwork with HelperWatch {
   }
 
   @override
+  InboxChat? chatById(String chatId) {
+    final r = _rooms[chatId];
+    if (r == null) return null;
+    return _chatRow(r);
+  }
+
+  InboxChat _chatRow(Map<String, Object?> r) {
+    final last = r['last'] as Map?;
+    final invite = r['invite'] == true;
+    return InboxChat(
+      network: id,
+      id: '${r['id']}',
+      title: '${r['title'] ?? ''}'.trim().isEmpty ? 'Matrix room' : '${r['title']}',
+      date: DateTime.fromMillisecondsSinceEpoch((r['ts'] as num?)?.toInt() ?? 0),
+      snippet: invite ? (r['is_direct'] == true ? 'Wants to chat with you' : 'Invited you to this room') : _snippet(last),
+      unread: invite ? 1 : (r['unread'] as num?)?.toInt() ?? 0,
+      group: r['is_direct'] != true,
+      avatar: r['avatar'] as String?,
+      lastFromMe: last?['mine'] == true,
+      stranger: invite,
+    );
+  }
+
+  @override
   List<InboxChat> get chats {
-    final out = <InboxChat>[];
-    for (final r in _rooms.values) {
-      final last = r['last'] as Map?;
-      final invite = r['invite'] == true;
-      out.add(InboxChat(
-        network: id,
-        id: '${r['id']}',
-        title: '${r['title'] ?? ''}'.trim().isEmpty ? 'Matrix room' : '${r['title']}',
-        date: DateTime.fromMillisecondsSinceEpoch((r['ts'] as num?)?.toInt() ?? 0),
-        snippet: invite ? (r['is_direct'] == true ? 'Wants to chat with you' : 'Invited you to this room') : _snippet(last),
-        unread: invite ? 1 : (r['unread'] as num?)?.toInt() ?? 0,
-        group: r['is_direct'] != true,
-        avatar: r['avatar'] as String?,
-        lastFromMe: last?['mine'] == true,
-        stranger: invite,
-      ));
-    }
+    final out = <InboxChat>[for (final r in _rooms.values) _chatRow(r)];
     out.sort((a, b) => b.date.compareTo(a.date));
     return out;
   }
@@ -697,7 +705,7 @@ class Matrix extends InboxNetwork with HelperWatch {
       }
       if (older || !_end.containsKey(chatId)) _end[chatId] = '${r['end'] ?? ''}';
       _save();
-      notifyListeners();
+      notifyChat(chatId);
     } catch (e) {
       _error = '$e';
       notifyListeners();
@@ -745,7 +753,7 @@ class Matrix extends InboxNetwork with HelperWatch {
     final newest = thread == null ? null : (_messages[chatId] ?? const <Map<String, Object?>>[]).lastWhere((x) => x['thread'] == thread && !'${x['id']}'.startsWith('local-'), orElse: () => const {})['id'] as String?;
     final local = <String, Object?>{'id': 'local-$now', 'room': chatId, 'from': _me ?? '', 'mine': true, 'ts': now, 'text': text, 'media': const [], 'state': 'sending', 'reply_to': ?replyTo, 'thread': ?thread};
     _messages.putIfAbsent(chatId, () => []).add(local);
-    notifyListeners();
+    notifyChat(chatId);
     try {
       final r = (await _ask('send', {'room': chatId, 'text': text, 'reply_to': ?(replyTo ?? newest), 'thread': ?thread}) as Map?) ?? const {};
       final eventId = r['id'] as String?;
@@ -777,7 +785,7 @@ class Matrix extends InboxNetwork with HelperWatch {
     r['unread'] = 0;
     r['read_up_to'] = lastId;
     _save();
-    notifyListeners();
+    notifyChat(chatId);
     try {
       await _ask('read', {'room': chatId, 'event': ?lastId});
     } catch (_) {}
@@ -816,7 +824,7 @@ class Matrix extends InboxNetwork with HelperWatch {
       _redacted(chatId, messageId);
     } catch (e) {
       _error = '$e';
-      notifyListeners();
+      notifyChat(chatId);
     }
   }
 
@@ -1034,6 +1042,7 @@ class Matrix extends InboxNetwork with HelperWatch {
   }
 
   /// The app's preferences, for later use (a chat's own settings).
+  @override
   AppState? get app => _app;
 }
 

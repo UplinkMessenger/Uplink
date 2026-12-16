@@ -33,7 +33,7 @@ import 'store_files.dart';
 /// - **Friends by username** ([Buddies]): their list is kept here, and each one's sealing key is made here from it,
 ///   as android Buddies.kt does. Each friend is a conversation, addressed `@username` ([addressOf]), so what
 ///   [Friends] does for a phone-number friend (send, acknowledge, take back) it does for them.
-/// - **The conversations** are kept in a file of this app's (`standalone.json`): what was written and what came, and
+/// - **The conversations** are kept in `standalone.json`, with what was written and what came, and
 ///   each conversation's read, archived, pinned and muted.
 ///
 /// Where all of that is kept is [StandaloneStore] (store.dart): a folder and the Keychain here, a browser's own store
@@ -54,7 +54,15 @@ class StandaloneCalls implements SmsCalls {
   /// [Buddies] gave to be kept.
   NetKeys? _keys;
   Map<String, String> _prefs = {};
-  String _buddies = '[]';
+  String _directory = '[]';
+  List<Buddy>? _decoded;
+  String get _buddies => _directory;
+  set _buddies(String value) {
+    if (_directory == value) return;
+    _directory = value;
+    _decoded = null;
+    chats.directoryChanged();
+  }
 
   /// The conversations: every one an iPhone has is with a friend by username.
   late final UsernameChats chats;
@@ -98,13 +106,16 @@ class StandaloneCalls implements SmsCalls {
   /// have replaced the conversations it couldn't read.
   Future<void> load() async {
     await store.open();
+    _historyFields = null;
+    var split = false;
     final text = await store.readState();
     if (text != null) {
       try {
         final j = jsonDecode(text) as Map;
         _prefs = {for (final e in ((j['prefs'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'};
         _buddies = (j['buddies'] as String?) ?? '[]';
-        chats.load(j);
+        split = j['history'] == 1 && !j.containsKey('threads');
+        if (!split) chats.load(j);
       } catch (_) {
         // Read, and it makes no sense: kept aside (a browser's store is lost instead), and the app starts without it.
         _prefs = {};
@@ -112,6 +123,22 @@ class StandaloneCalls implements SmsCalls {
         chats.load(const {});
         await store.unreadableState();
       }
+    }
+    if (split) {
+      // A missing, unreadable or malformed side record must leave both
+      // originals intact. A newer combined record always wins on restart.
+      final source = store as SplitHistory;
+      final raw = await source.readHistory();
+      if (raw == null) throw StateError('Missing conversation history');
+      final history = jsonDecode(raw);
+      if (history is! Map || history['threads'] is! List) throw const FormatException('Invalid conversation history');
+      chats.load(history);
+      _keys = await _identity();
+      final combined = jsonEncode({'prefs': _prefs, 'buddies': _buddies, 'next': history['next'], 'threads': history['threads']});
+      await store.writeState(combined);
+      if (await store.readState() != combined) throw StateError('Conversation migration was not saved');
+      await source.removeHistory();
+      return;
     }
     _keys = await _identity();
   }
@@ -155,20 +182,67 @@ class StandaloneCalls implements SmsCalls {
   /// (lib/web/app.dart); null where it wasn't.
   String? endNote;
 
-  void _save() {
+  bool _queued = false;
+  Timer? _preferences;
+  Future<String>? _historyFields;
+
+  // Keep the original top-level next and threads fields on every durable
+  // write. Reuse their encoded JSON until a conversation actually changes.
+  Future<String> _encodeFields() async {
+    final json = await chats.encodeHistory();
+    return json.substring(1, json.length - 1);
+  }
+
+  void _save({bool history = true}) {
     if (_closed) return;
-    final text = jsonEncode({'prefs': _prefs, 'buddies': _buddies, ...chats.toJson()});
-    _last = _last.catchError((_) {}).then((_) => store.writeState(text));
+    if (history) _historyFields = null;
+    if (_queued) return;
+    if (history) {
+      _queueWrite();
+    } else {
+      // Group settings changed together, even across awaited platform calls.
+      _preferences ??= Timer(Duration.zero, _queueWrite);
+    }
+  }
+
+  void _queueWrite() {
+    _preferences?.cancel();
+    _preferences = null;
+    _queued = true;
+    _last = _last.catchError((_) {}).then((_) async {
+      _queued = false;
+      final header = jsonEncode({'prefs': _prefs, 'buddies': _buddies});
+      try {
+        final fields = await (_historyFields ??= _encodeFields());
+        await store.writeState('${header.substring(0, header.length - 1)},$fields}');
+      } catch (_) {
+        _historyFields = null;
+        rethrow;
+      }
+    });
+    // The caller can await flushed() for errors. A subsequent save always
+    // captures the entire current state, including any failed write.
+    unawaited(_last.catchError((_) {}));
   }
 
   /// Every write done: before the app starts again, before a page in a browser hands over to another tab of itself
   /// (lib/web), and for a test.
-  Future<void> flushed() => _last;
+  Future<void> flushed() async {
+    while (true) {
+      if (_preferences != null) _queueWrite();
+      final writing = _last;
+      await writing;
+      if (identical(writing, _last) && _preferences == null) return;
+    }
+  }
 
   /// Nothing more is written from here: a page in a browser handing over to another tab, which will write the same
   /// store (lib/web/app.dart). What was asked before is still written ([flushed]).
   void close() {
     _closed = true;
+    _preferences?.cancel();
+    _preferences = null;
+    _historyFields = null;
     store.close();
   }
 
@@ -179,9 +253,13 @@ class StandaloneCalls implements SmsCalls {
   /// nothing at all, and is loaded again with the note instead ([endNote]).
   Future<void> wipe({String? note}) async {
     _closed = true;
+    _preferences?.cancel();
+    _preferences = null;
     await _last.catchError((_) {});
+    _historyFields = null;
     await store.wipe();
     endNote = note;
+    chats.forgetPeers();
     _prefs = {};
     _buddies = '[]';
     chats.load(const {});
@@ -197,7 +275,9 @@ class StandaloneCalls implements SmsCalls {
   /// The pref that carries why the app starts again with nothing ([wipe]), for the welcome to say.
   static const noteKey = 'acct_note';
 
-  List<Buddy> get _buddyList {
+  List<Buddy> get _buddyList => _decoded ??= _decodeBuddies();
+
+  List<Buddy> _decodeBuddies() {
     try {
       return [for (final j in jsonDecode(_buddies) as List) ?Buddy.fromJson(j)];
     } catch (_) {
@@ -224,7 +304,7 @@ class StandaloneCalls implements SmsCalls {
       case 'netSign':
         return NetCrypto.sign(_keys!, (a['message'] as List).cast<int>());
       case 'netPeers':
-        return UsernameChats.peersOf(_buddyList, _keys!);
+        return chats.peers(_keys!);
 
       // An Uplink account (lib/account; Matt, 2026-11-17: "We need to have a way to login to existing accounts"): this
       // install's key to seal into the account's backup, a restored key put in its place, the account's words kept
@@ -236,6 +316,7 @@ class StandaloneCalls implements SmsCalls {
         if (_closed) return null;
         final made = NetKeys.fromScalar((a['scalar'] as List).cast<int>());
         await store.writeIdentity(NetCrypto.hex(made.scalar), imported: true);
+        chats.forgetPeers();
         _keys = made;
         return null;
       case 'secretKeep':
@@ -260,7 +341,7 @@ class StandaloneCalls implements SmsCalls {
         _buddies = (a['json'] as String?) ?? '[]';
         // A friend no longer labelled by their relay: their conversation under that label joins their own.
         chats.joinRelabelled();
-        _save();
+        _save(history: false);
         Sms.instance.prefsChanged.add(null);
         return null;
       case 'buddiesKept':
@@ -269,7 +350,7 @@ class StandaloneCalls implements SmsCalls {
         return chats.states();
       case 'e2e':
         final address = '${a['address']}';
-        return chats.states().firstWhere((s) => s['address'] == address, orElse: () => {'address': address, 'state': 'none'});
+        return chats.stateOf(address);
       case 'friendSet':
         return null;
 
@@ -386,7 +467,7 @@ class StandaloneCalls implements SmsCalls {
         return Map<String, String>.from(_prefs);
       case 'setPref':
         _prefs['${a['key']}'] = '${a['value']}';
-        _save();
+        _save(history: false);
         return null;
 
       // Where it stands: set up (there is nothing to be made the default for), no texts, nothing waiting.

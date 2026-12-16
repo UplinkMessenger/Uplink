@@ -73,16 +73,21 @@ abstract class UsernameOverlay implements SmsCalls {
     } catch (_) {
       _buddies = const [];
     }
+    chats.directoryChanged();
     // A friend no longer labelled by their relay: their conversation under that label joins their own.
     chats.joinRelabelled();
   }
 
   Future<void> _last = Future.value();
+  bool _queued = false;
 
   /// Writes the conversations, one write after another, each to a new file that then takes the old one's place.
   void _save() {
-    final text = jsonEncode(chats.toJson());
+    if (_queued) return;
+    _queued = true;
     _last = _last.catchError((_) {}).then((_) async {
+      _queued = false;
+      final text = await chats.encodeHistory();
       file.parent.createSync(recursive: true);
       final temp = File('${file.path}.new');
       await temp.writeAsString(text, flush: true);
@@ -209,7 +214,7 @@ abstract class UsernameOverlay implements SmsCalls {
         return [...UsernameChats.phoneRecords(await inner.invokeMethod<List>('e2eList')), ...chats.states()];
       case 'e2e' when _isName(a['address']):
         final address = a['address'] as String;
-        return chats.states().firstWhere((s) => s['address'] == address, orElse: () => {'address': address, 'state': 'none'});
+        return chats.stateOf(address);
       case 'friendSet' when _isName(a['address']):
         return null;
       case 'contact' when _isName(a['address']):
