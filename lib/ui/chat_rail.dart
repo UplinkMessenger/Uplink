@@ -34,19 +34,13 @@
 ///  * A wheel, two fingers on a trackpad, or a finger drawn over it at once scroll the chat as they do over the chat
 ///    itself.
 ///
-/// Its topics (asked 2026-12-13): where the device's own model has found what the chat moved between (a new game, then
-/// someone's dog, then being broke, then the game again; lib/chat_topics.dart), each stretch is a band of colour down
-/// the map's right edge, a return to an earlier topic in that topic's colour. While a pointer is over the map, a finger
-/// is on it or it is held, each band's name stands beside it, kept in sight at the map's top while its stretch is on
-/// the map; a press on a name goes to where that stretch begins. With no model, or a chat of one topic, the map is as
-/// it was.
-///
-/// It no longer opens into a list of the chat's stretches (Matt, 2026-11-25: "Lets remove the popover for the
-/// summarized messages on the chat map for now"). The list is in this file as of commit 5cf3f3780, to be brought back
-/// from there; what it was made from, [ChatRail.stretchesOf], is kept here with its tests for when it comes back.
+/// Sections are marked beside the ticks. Point at one or hold to scrub to
+/// preview the exchange, jump to its start or bookmark it. Optional summaries
+/// come from the device’s model. Without one the card quotes the chat itself.
 library;
 
 import 'dart:async' show Timer, unawaited;
+import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -56,16 +50,23 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../app_state.dart';
+import '../art/app_icon.dart';
+import '../art/lucide.g.dart';
 import '../chat_topics.dart';
 import '../kit/settings_type.dart' show pageText;
 import '../summaries.dart';
 import 'chat_rows.dart';
+import 'common.dart' show IconTap, messageWhen;
 import 'dialup/bevel.dart' show isBevelChrome;
 
 /// One message, as the map needs it.
 @immutable
 class RailMark {
-  const RailMark({required this.at, required this.who, required this.mine, this.name = '', this.text = '', this.quiet = false});
+  const RailMark({required this.at, required this.who, required this.mine, this.id = '', this.name = '', this.text = '', this.attachment = '', this.quiet = false});
+
+  /// A stable message id within its chat, for bookmarks across edits and paging.
+  final String id;
 
   /// When it was sent, in milliseconds.
   final int at;
@@ -76,9 +77,19 @@ class RailMark {
 
   /// Their name as the chat shows it.
   final String name;
+  String get author => mine ? 'You' : (name.trim().isEmpty ? 'Them' : name.trim());
 
-  /// Its words, for a stretch's line.
+  /// Only actual message text is sent to the on-device summarizer.
   final String text;
+  final String attachment;
+  static final _spaces = RegExp(r'\s+');
+  String get excerpt {
+    final words = text.trim();
+    if (words.isEmpty) return attachment.isEmpty ? 'Attachment' : attachment;
+    // A pasted document should cost no more to preview than a short message.
+    final head = words.length > 200 ? '${words.characters.take(200)}…' : words;
+    return head.replaceAll(_spaces, ' ');
+  }
 
   /// Something that happened, not something said (a join, a pin): a faint line, and no part of a summary.
   final bool quiet;
@@ -98,29 +109,8 @@ class RailTick {
   final bool quiet;
 }
 
-/// A stretch of a chat: what was said without a long pause.
-@immutable
-class RailStretch {
-  const RailStretch({required this.newest, required this.oldest, required this.people, required this.opening, required this.lines});
-
-  /// Where it is in the chat's messages, newest first: from [newest] to [oldest], both in it.
-  final int newest, oldest;
-
-  /// Who wrote in it, whoever wrote most first: (who, name, mine).
-  final List<({String who, String name, bool mine})> people;
-
-  /// How it began: "Maya: are we still on for Friday".
-  final String opening;
-
-  /// The stretch as a model reads a conversation, oldest first, `<name>: <words>` a line; empty where there is too
-  /// little to sum up.
-  final String lines;
-
-  int get count => oldest - newest + 1;
-}
-
 class ChatRail extends StatefulWidget {
-  const ChatRail({super.key, required this.controller, required this.marks, required this.child, this.chat = '', this.face, this.summarize, this.lead = 0});
+  const ChatRail({super.key, required this.controller, required this.marks, required this.child, this.chat = '', this.face, this.turns = false, this.lead = 0});
 
   /// How many rows the list has before the first of [marks] (messages still going up, at a space's foot): a mark's
   /// row in the list is its place in [marks] and these.
@@ -135,16 +125,16 @@ class ChatRail extends StatefulWidget {
   /// The chat, by anything that tells it from another: another chat's map starts at its foot.
   final String chat;
 
-  /// Someone's face at a size, and what sums a stretch up ([RailStretch.lines]): for the list of stretches, which is
-  /// put away for now, so neither is asked for. Kept so the chats that give them need not change when it is back.
+  /// Start a section at each prompt in an assistant conversation.
+  final bool turns;
+
   final Widget Function(String who, String name, bool mine, double size)? face;
-  final Future<String?> Function(String lines)? summarize;
 
   /// The chat's list, a [ChatListView]: the map asks it which rows are on the screen and sends it to a row.
   final Widget child;
 
-  /// The room beside the map for its topics' names, and a name's height.
-  static const double namesWidth = 230, nameTall = 34;
+  /// Leave enough space for the magnified ticks to the right of the preview.
+  static const double previewWidth = 324, previewGap = 26;
 
   /// Fewer messages than this have no map: there is nothing to find one's way in.
   static const fewest = 12;
@@ -212,9 +202,6 @@ class ChatRail extends StatefulWidget {
   /// This many near a message is as fast as the map shows.
   static const int busiest = 8;
 
-  /// The most stretches a chat is cut into.
-  static const int mostStretches = 12;
-
   /// How long a finger is held still on the map before it takes hold of the chat. A mouse's button takes hold at once:
   /// a mouse does not scroll by dragging, so there is nothing for it to be told apart from (Matt, 2026-11-26: "i can't
   /// click and drag through it").
@@ -275,63 +262,6 @@ class ChatRail extends StatefulWidget {
     ];
   }
 
-  /// The pauses a chat is cut into stretches at, the shortest first: the first that leaves few enough is used.
-  static const _pauses = [20, 60, 3 * 60, 8 * 60, 24 * 60, 3 * 24 * 60, 7 * 24 * 60, 30 * 24 * 60];
-
-  /// [marks] (newest first) as stretches, the newest first, [most] at most.
-  static List<RailStretch> stretchesOf(List<RailMark> marks, {int most = mostStretches}) {
-    final n = marks.length;
-    if (n == 0) return const [];
-    List<int> cuts(int minutes) => [
-          for (var i = 1; i < n; i++)
-            if (marks[i - 1].at - marks[i].at > minutes * 60 * 1000) i,
-        ];
-    var starts = <int>[];
-    var found = false;
-    for (final p in _pauses) {
-      starts = cuts(p);
-      if (starts.length < most) {
-        found = true;
-        break;
-      }
-    }
-    // A chat with no pause long enough to cut at that few: even shares of it.
-    if (!found) starts = [for (var k = 1; k < most; k++) k * n ~/ most];
-    final edges = [0, ...starts, n];
-    return [
-      for (var k = 0; k + 1 < edges.length; k++)
-        if (edges[k + 1] > edges[k]) _stretch(marks, edges[k], edges[k + 1] - 1),
-    ];
-  }
-
-  static RailStretch _stretch(List<RailMark> marks, int newest, int oldest) {
-    final by = <String, ({String who, String name, bool mine, int n})>{};
-    RailMark? first;
-    final said = <RailMark>[];
-    for (var i = oldest; i >= newest; i--) {
-      final m = marks[i];
-      if (m.quiet) continue;
-      final had = by[m.who];
-      by[m.who] = (who: m.who, name: m.name, mine: m.mine, n: (had?.n ?? 0) + 1);
-      if (m.text.trim().isEmpty) continue;
-      first ??= m;
-      said.add(m);
-    }
-    final people = by.values.toList()..sort((a, b) => b.n.compareTo(a.n));
-    String words(RailMark m) => m.text.replaceAll('\n', ' ').trim();
-    String name(RailMark m) => m.mine ? 'You' : (m.name.trim().isEmpty ? 'Them' : m.name.trim());
-    // Worth a summary: a few things said, or one long one.
-    final enough = said.length >= 3 || said.any((m) => m.text.trim().length >= Summaries.long);
-    return RailStretch(
-      newest: newest,
-      oldest: oldest,
-      people: [for (final p in people) (who: p.who, name: p.name, mine: p.mine)],
-      opening: first == null ? '' : '${name(first)}: ${words(first)}',
-      // The newest forty of a long stretch: what a small model can read at once.
-      lines: !enough ? '' : [for (final m in said.length > 40 ? said.sublist(said.length - 40) : said) '${name(m)}: ${words(m)}'].join('\n'),
-    );
-  }
-
   @override
   State<ChatRail> createState() => _ChatRailState();
 }
@@ -359,7 +289,11 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed) _go();
       });
-    _namesShown = AnimationController(vsync: this, duration: const Duration(milliseconds: 160));
+    _previewShown = AnimationController(vsync: this, duration: const Duration(milliseconds: 160));
+    _c.addListener(_previewSoon);
+    _focus.addListener(_previewSoon);
+    _glide.addListener(_previewSoon);
+    _frame.addListener(_previewSoon);
     ChatTopics.instance.addListener(_named);
     Summaries.instance.addListener(_modelMoved);
     _measureSoon();
@@ -368,7 +302,11 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   @override
   void didUpdateWidget(ChatRail old) {
     super.didUpdateWidget(old);
-    if (!identical(old.controller, _c)) _rows = null;
+    if (!identical(old.controller, _c)) {
+      old.controller.removeListener(_previewSoon);
+      _c.addListener(_previewSoon);
+      _rows = null;
+    }
     if (old.chat != widget.chat) {
       _rows = null;
       _at = 0;
@@ -378,8 +316,11 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       _letGo();
       _to = null;
       _run.stop();
-      _topicsAt = null;
-      _showNames(false);
+      _preview.value = null;
+      _previewOff?.cancel();
+      _previewShown.value = 0;
+      _target = null;
+      _focus.value = null;
     }
     _measureSoon();
   }
@@ -388,8 +329,10 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   void dispose() {
     ChatTopics.instance.removeListener(_named);
     Summaries.instance.removeListener(_modelMoved);
-    _namesOff?.cancel();
-    _namesShown.dispose();
+    _previewOff?.cancel();
+    _c.removeListener(_previewSoon);
+    _preview.dispose();
+    _previewShown.dispose();
     _hold?.cancel();
     _pan?.cancel();
     _rollArm?.cancel();
@@ -404,7 +347,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
 
   /// The map's lines and the people's colours, kept until the messages change: a build asks for them each time, and
   /// they are a pass over every message.
-  (int, int, int)? _ticksOf;
+  List<RailMark>? _ticksOf;
+  bool _turns = false;
   List<RailTick> _ticks = const [];
   List<String> _others = const [];
 
@@ -413,22 +357,29 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
 
   /// The same message, as far as the map can tell. (Not by its time alone: a network that dates to the second gives
   /// two messages in one second the same time, and the one that came was not counted.)
-  static bool _same(RailMark a, RailMark b) => a.at == b.at && a.who == b.who && a.mine == b.mine && a.quiet == b.quiet && a.text == b.text;
+  static bool _same(RailMark a, RailMark b) => a.at == b.at && a.id == b.id && a.who == b.who && a.mine == b.mine && a.quiet == b.quiet && a.text == b.text;
 
   void _lines() {
     final m = widget.marks;
-    final now = (m.length, m.isEmpty ? 0 : m.first.at, m.isEmpty ? 0 : m.last.at);
     final was = _newest;
-    if (_ticksOf == now && (was == null || m.isEmpty || _same(m.first, was))) return;
     final had = _ticksOf;
-    if (had != null && had.$1 > 0 && m.isNotEmpty) {
+    // An edit can change a boundary or summary without changing either end.
+    if (had != null && had.length == m.length && _turns == widget.turns) {
+      if (identical(had, m)) return;
+      var i = 0;
+      while (i < m.length && _same(had[i], m[i]) && had[i].name == m[i].name && had[i].attachment == m[i].attachment) {
+        i++;
+      }
+      if (i == m.length) return;
+    }
+    if (had != null && had.isNotEmpty && m.isNotEmpty) {
       // New messages at the foot: every message is that many lines further up the chat. The map goes up with them, so
       // no line moves on it, and what is held (a message under the pointer, a message gone to) is still that message;
       // the chat's list keeps the row it holds on that message by itself (lib/ui/chat_rows.dart, idOf). The map used
       // to glide from where it was, which drew every line a step up and brought it down again.
       var fresh = 0;
       if (was != null) {
-        final grew = now.$1 - had.$1;
+        final grew = m.length - had.length;
         if (grew > 0 && grew <= 64 && grew < m.length && _same(m[grew], was)) {
           fresh = grew;
         } else if (!_same(m.first, was)) {
@@ -449,152 +400,188 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
         if (_to != null) _to = _to! + fresh;
       }
       // More messages in the same chat: the map may now go where it could not, and glides there rather than jumping.
-      if (had.$1 != now.$1 && !context.tokens.reducedMotion) {
+      if (had.length != m.length && !context.tokens.reducedMotion) {
         _glideFrom = _at;
         _glide.forward(from: 0);
       }
       // Held at the map's end with nothing further to roll to, and now there is (older messages read in).
-      if (had.$1 != now.$1) _rollIfDue();
+      if (had.length != m.length) _rollIfDue();
     }
-    _ticksOf = now;
+    _ticksOf = m;
+    _turns = widget.turns;
     _newest = m.isEmpty ? null : m.first;
     // A line a message, however many.
     _ticks = ChatRail.ticksOf(m, m.length);
     _others = {for (final x in m) if (!x.mine && !x.quiet) x.who}.toList()..sort();
-    // Its topics, asked of the device's model a moment from now where any piece has no name yet.
-    ChatTopics.instance.ask(widget.chat, m);
+    _sections = ChatTopics.sectionsOf(m, turns: widget.turns, bookmarks: _bookmarks);
+    _savedMarks = {for (final s in _sections) if (_bookmarks.contains(m[s.oldest].id)) s.oldest};
+    _sectionAt = List.filled(m.length, null);
+    for (final section in _sections) {
+      _sectionAt.fillRange(section.newest, section.oldest + 1, section);
+    }
+    _chunks = null;
+    // While the pointer is on the card (or the finger has lifted), keep
+    // its actions on the same message as the conversation moves under it.
+    final point = _preview.value;
+    if (_target == null && point != null && !_previewShown.isDismissed && had != null && point.mark < had.length) {
+      final mark = had[point.mark];
+      final index = m.indexWhere((x) => mark.id.isNotEmpty ? x.id == mark.id : _same(x, mark));
+      _preview.value = index < 0 ? null : (mark: index, y: point.y);
+    }
+    _previewSoon();
   }
 
-  // ---- Topics -------------------------------------------------------------------------------------------------------
-
-  /// The chat's stretches as the map draws them (lib/chat_topics.dart), oldest first, kept until the messages or their
-  /// names change.
-  List<RailTopic> _topics = const [];
-  Object? _topicsAt;
+  List<ChatSection> _sections = const [];
+  List<ChatSection?> _sectionAt = const [];
+  List<TopicChunk>? _chunks;
+  Map<int, RailTopic> _topicAt = const {};
+  int _version = -1;
 
   void _topicLines() {
-    final at = (_ticksOf, widget.chat, ChatTopics.instance.versionOf(widget.chat), ChatTopics.on);
-    if (at == _topicsAt) return;
-    _topicsAt = at;
-    _topics = ChatTopics.instance.topicsFor(widget.chat, widget.marks);
-  }
-
-  /// A piece of some chat was named: this chat's map is drawn again where it was this one.
-  int _namedAt = -1;
-  bool _onAt = false;
-  void _named() {
-    final v = ChatTopics.instance.versionOf(widget.chat), on = ChatTopics.on;
-    if (!mounted || (v == _namedAt && on == _onAt)) return;
-    // The device's model found: this chat's pieces asked about now.
-    if (on && !_onAt) ChatTopics.instance.ask(widget.chat, widget.marks);
-    _namedAt = v;
-    _onAt = on;
-    setState(() {});
-  }
-
-  /// The device's model came (or went, or summaries were turned off): asked again.
-  void _modelMoved() {
-    if (!mounted) return;
-    ChatTopics.instance.ask(widget.chat, widget.marks);
-    setState(() {});
-  }
-
-  /// Whether the names stand beside the map: while a pointer is over it, a finger is on it or it is held, and a
-  /// moment after.
-  late final AnimationController _namesShown;
-  Timer? _namesOff;
-
-  void _showNames(bool show, {Duration after = Duration.zero}) {
-    _namesOff?.cancel();
-    if (!mounted) return;
-    if (show) {
-      if (context.tokens.reducedMotion) {
-        _namesShown.value = 1;
-      } else {
-        _namesShown.forward();
-      }
+    final model = ChatTopics.instance;
+    if (!ChatTopics.on || widget.chat.isEmpty) {
+      _chunks = null;
+      _topicAt = const {};
       return;
     }
-    void off() {
+    if (_chunks == null) {
+      _chunks = ChatTopics.chunksOf(widget.marks, sections: _sections);
+      model.ask(widget.chat, widget.marks, chunks: _chunks);
+    } else if (_version == model.versionOf(widget.chat)) {
+      return;
+    }
+    _version = model.versionOf(widget.chat);
+    final topics = model.topicsFor(widget.chat, widget.marks, chunks: _chunks);
+    _topicAt = {for (final topic in topics) topic.oldest: topic};
+  }
+
+  void _named() {
+    if (mounted && (_version != ChatTopics.instance.versionOf(widget.chat) || ChatTopics.on != (_chunks != null))) setState(() {});
+  }
+
+  void _modelMoved() {
+    if (mounted) setState(() {});
+  }
+
+  // The pointer can cross from the map to the card without changing its
+  // destination. Follow scrolling and edge rolls even with a still pointer.
+  final _preview = ValueNotifier<({int mark, double y})?>(null);
+  late final AnimationController _previewShown;
+  Timer? _previewOff;
+  bool _previewPending = false;
+
+  void _previewSoon() {
+    if (_previewPending || _target == null || (_byTouch && _grip == null)) return;
+    _previewPending = true;
+    // The list reports its final position during layout. Wait for the map
+    // to paint there before matching the pointer against its magnified ticks.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _previewPending = false;
+      final y = _target;
+      if (!mounted || !_shown || y == null || (_byTouch && _grip == null)) return;
+      final g = _grip;
+      final line = g == null ? _lineAt(y) : _under(g);
+      final mark = line.round();
+      if (mark < 0 || mark >= _sectionAt.length || _sectionAt[mark] == null) {
+        _showPreview(false);
+        return;
+      }
+      _preview.value = (mark: mark, y: y.clamp(0.0, _tall));
+      _showPreview(true);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _showPreview(bool show, {Duration after = Duration.zero}) {
+    _previewOff?.cancel();
+    if (!mounted) return;
+    void change() {
       if (!mounted) return;
       if (context.tokens.reducedMotion) {
-        _namesShown.value = 0;
-      } else {
-        _namesShown.reverse();
+        _previewShown.value = show ? 1 : 0;
+      } else if (show) {
+        if (!_previewShown.isForwardOrCompleted) _previewShown.forward();
+      } else if (_previewShown.isForwardOrCompleted) {
+        _previewShown.reverse();
       }
     }
 
     if (after == Duration.zero) {
-      off();
+      change();
     } else {
-      _namesOff = Timer(after, off);
+      _previewOff = Timer(after, change);
     }
   }
 
-  /// A topic's colour, by the order the chat first came to it.
-  static const _topicHues = ['#5b8def', '#e0a526', '#4cb782', '#d9658b', '#8a6fdf', '#3fb1c6', '#c97a3a', '#7d9c3c'];
+  // Bookmarks store only the opening message ids, never the excerpts or
+  // generated summaries. A saved opening is a boundary even after paging.
+  String get _bookmarkKey => 'map_bookmarks_${widget.chat}';
+  String? _saved;
+  Set<String> _bookmarks = {};
+  Set<int> _savedMarks = const {};
 
-  /// Where the edge [edge] lines from the newest is drawn down the map now, the map scrolled [at] (0 is the newest
-  /// line's foot, 1 its top), as [RailPainter] draws it.
-  double _edgeY(double edge, double at) {
-    final base = _tall - edge * ChatRail.pitch + at;
-    final f = _focus.value;
-    return f == null ? base : f.y + ChatRail.swollen(base - f.y, f.amount);
+  void _readBookmarks(AppState? app) {
+    final saved = app?.choice(_bookmarkKey, '') ?? '';
+    if (_saved == saved) return;
+    _saved = saved;
+    _ticksOf = null;
+    _bookmarks = {};
+    if (saved.isEmpty) return;
+    try {
+      final ids = jsonDecode(saved);
+      if (ids is List) _bookmarks = ids.whereType<String>().toSet();
+    } on FormatException {
+      // A malformed preference shouldn't prevent the chat from opening.
+    }
   }
 
-  /// The names of the stretches on the map now, beside them: each at its stretch's top, or kept at the map's top while
-  /// the stretch goes on below it, never over one another.
-  Widget _names(Tokens t, double height, List<RailTopic> topics, List<Color> hues, Listenable moves) {
+  void _bookmark(AppState app, String id) {
+    setState(() {
+      if (!_bookmarks.remove(id)) _bookmarks.add(id);
+      app.keep(_bookmarkKey, jsonEncode(_bookmarks.toList()));
+    });
+  }
+
+  Widget _card(AppState? app, double height, double width) {
     return SizedBox(
-      width: ChatRail.namesWidth,
+      width: width,
       height: height,
       child: AnimatedBuilder(
-        animation: _namesShown,
+        animation: Listenable.merge([_preview, _previewShown]),
         builder: (context, _) {
-          final shown = _namesShown.value;
-          if (shown == 0) return const SizedBox.shrink();
+          final point = _preview.value;
+          if (point == null || _previewShown.isDismissed || point.mark >= _sectionAt.length) return const SizedBox.shrink();
+          final section = _sectionAt[point.mark];
+          if (section == null) return const SizedBox.shrink();
+          final first = widget.marks[section.oldest];
+          final summary = _topicAt[section.oldest]?.label;
+          final canSave = app != null && widget.chat.isNotEmpty && first.id.isNotEmpty;
           return IgnorePointer(
-            ignoring: _namesShown.status == AnimationStatus.reverse,
-            child: Opacity(
-              opacity: shown,
-              // Placed as the map is painted, at every frame of a scroll, with no build: the chat's list says it has
-              // moved while it is laid out.
-              child: Flow(
-                clipBehavior: Clip.none,
-                delegate: _NamesFlow(topics: topics, tall: height, moves: moves, at: () => _place(height).at, edgeY: _edgeY),
-                children: [
-                  for (final topic in topics)
-                    Semantics(
-                      key: ValueKey('topic-${topic.oldest}'),
-                      button: true,
-                      label: 'Go to: ${topic.label}',
-                      excludeSemantics: true,
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          onTap: () => _goTo(topic.oldest.toDouble()),
-                          child: Container(
-                            height: ChatRail.nameTall,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: t.color('app-paper-2'),
-                              borderRadius: BorderRadius.circular(9),
-                              border: Border.all(color: hues[topic.group % hues.length].withValues(alpha: 0.75)),
-                              boxShadow: t.shadow('glacier-shadow-2'),
-                            ),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Container(width: 6, height: 6, decoration: BoxDecoration(color: hues[topic.group % hues.length], shape: BoxShape.circle)),
-                              const SizedBox(width: 5),
-                              Flexible(
-                                child: Text(topic.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 11.5, weight: 'medium', color: t.color('app-ink'), height: 1.15)),
-                              ),
-                            ]),
-                          ),
-                        ),
-                      ),
+            ignoring: !_previewShown.isForwardOrCompleted,
+            child: FadeTransition(
+              opacity: _previewShown,
+              child: CustomSingleChildLayout(
+                delegate: _PreviewPosition(point.y),
+                child: MouseRegion(
+                  onEnter: (_) => _showPreview(true),
+                  onExit: (_) => _showPreview(false, after: const Duration(milliseconds: 180)),
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: ChatRail.previewGap),
+                    child: _SectionPreview(
+                      key: ValueKey('topic-${section.oldest}'),
+                      opening: first,
+                      count: section.count,
+                      summary: summary,
+                      reply: summary == null ? section.reply(widget.marks) : null,
+                      saved: _bookmarks.contains(first.id),
+                      onSave: canSave ? () => _bookmark(app, first.id) : null,
+                      onJump: () {
+                        _showPreview(false);
+                        _goTo(section.oldest.toDouble());
+                      },
                     ),
-                ],
+                  ),
+                ),
               ),
             ),
           );
@@ -602,6 +589,9 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       ),
     );
   }
+
+  /// A topic's colour, by the order the chat first came to it.
+  static const _topicHues = ['#5b8def', '#e0a526', '#4cb782', '#d9658b', '#8a6fdf', '#3fb1c6', '#c97a3a', '#7d9c3c'];
 
   /// Looks again, once this frame is laid out, at whether there is a map ([_measure]): once a frame however often it
   /// is asked (the list says its length has changed at every frame of some scrolls).
@@ -643,6 +633,9 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     _run.stop();
     _glide.value = 1;
     _target = null;
+    _previewOff?.cancel();
+    _previewShown.value = 0;
+    _preview.value = null;
     _ease.stop();
     _focus.value = null;
   }
@@ -859,7 +852,10 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     // (A finger still down when the page goes is still heard by what it went down on.)
     if (!mounted) return;
     _target = y;
-    if (y != null) _byTouch = touch;
+    if (y != null) {
+      _byTouch = touch;
+      _previewSoon();
+    }
     if (context.tokens.reducedMotion) {
       _focus.value = y == null ? null : (y: y, amount: 1);
       return;
@@ -901,8 +897,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   void _lift(int pointer) {
     if (_touching.remove(pointer) && _touching.isEmpty && !_mouse) {
       _aim(null);
-      // Long enough to press a name after.
-      _showNames(false, after: const Duration(milliseconds: 2500));
+      // Leave the card up long enough to tap after lifting a finger.
+      _showPreview(false, after: const Duration(milliseconds: 2500));
     }
   }
 
@@ -958,6 +954,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     _grip = (at: at, y: y, line: line);
     _gripAt = at;
     _gripY = y;
+    _previewSoon();
     _drawn = false;
     _ticked = _markAt(y);
     if (touch) unawaited(HapticFeedback.selectionClick());
@@ -1113,10 +1110,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       },
       onPointerHover: (e) {
         if (_touching.isEmpty && !_mouse) _aim(e.localPosition.dy);
-        _showNames(true);
       },
       onPointerDown: (e) {
-        _showNames(true);
         if (!_fingers.contains(e.kind)) return;
         _touching.add(e.pointer);
         if (_grip == null) _aim(e.localPosition.dy, touch: true);
@@ -1205,6 +1200,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     // Still over the map, the swell stays under the pointer; let go somewhere else, it goes.
     final over = at != null && at.dy >= 0 && at.dy <= _tall && at.dx >= 0 && at.dx <= ChatRail.gutter;
     if (_touching.isEmpty) _aim(over ? at.dy : null);
+    if (!over) _showPreview(false);
   }
 
   @override
@@ -1214,6 +1210,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     final rows = _rows != null && _rows!.attached ? _rows : null;
     // No map under Dial-Up, whose chat is a transcript: taken away under a pointer, it lets go as it goes.
     final shown = _live && !isBevelChrome(t);
+    final app = AppState.maybeOf(context);
     if (_shown && !shown && _live) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _drop();
@@ -1228,74 +1225,78 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       child: Stack(children: [
         widget.child,
         if (shown)
-          Positioned(
-            top: 0,
-            bottom: 0,
-            right: 0,
+          Positioned.fill(
             child: LayoutBuilder(builder: (context, box) {
+              _readBookmarks(app);
               _lines();
               _topicLines();
-              final ticks = _ticks, others = _others, topics = _topics;
+              final ticks = _ticks, others = _others;
               final hues = [for (final h in _topicHues) t.colorOf(h)];
-              final moves = Listenable.merge([_c, if (rows != null) rows.laid, _focus, _glide, _frame]);
+              final moves = Listenable.merge([_c, if (rows != null) rows.laid, _focus, _glide, _frame, _preview, _previewShown]);
               // Its one size, a whole number of lines, however few the messages: once there are more lines than room
               // the map is scrolled.
               final height = _tall = (math.min(box.maxHeight * ChatRail.share, ChatRail.tallest) / ChatRail.pitch).floor() * ChatRail.pitch;
-              return Center(
-                widthFactor: 1,
-                child: MouseRegion(
-                  onEnter: (_) {
-                    if (_namesShown.value > 0) _showNames(true);
-                  },
-                  onExit: (_) {
-                    if (_touching.isEmpty && !_mouse) _aim(null);
-                    // A moment to reach a name from the map, over the gap between them.
-                    if (_touching.isEmpty && !_mouse) _showNames(false, after: const Duration(milliseconds: 900));
-                  },
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (topics.isNotEmpty) _names(t, height, topics, hues, moves),
-                  _gestures(context, Semantics(
-                    label: 'Map of this chat',
-                    container: true,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: ChatRail.edge),
-                      child: SizedBox(
-                        width: ChatRail.width,
-                        height: height,
-                        // Painted by itself: the map is painted at every frame of a scroll and of the pointer over it,
-                        // and nothing else of the chat need be drawn again for that (the whole page was, header and
-                        // composer and all). Its box is larger than the map by what a swell spills out of it, so all
-                        // of it is inside what is painted.
-                        child: OverflowBox(
-                          // Its right edge [ChatRail.spillRight] past the map's, the rest of what it is wider by to the left.
-                          alignment: const Alignment((ChatRail.spill - ChatRail.spillRight) / (ChatRail.spill + ChatRail.spillRight), 0),
-                          minWidth: ChatRail.width + ChatRail.spill + ChatRail.spillRight,
-                          maxWidth: ChatRail.width + ChatRail.spill + ChatRail.spillRight,
-                          minHeight: height + ChatRail.spillTall * 2,
-                          maxHeight: height + ChatRail.spillTall * 2,
-                          child: RepaintBoundary(
-                            child: CustomPaint(
-                              painter: RailPainter(
-                                ticks: ticks,
-                                tall: height,
-                                place: _place,
-                                focus: _focus,
-                                repaint: moves,
-                                mine: t.color('app-accent'),
-                                theirs: t.color('app-ink-2'),
-                                hues: others.length < 2 ? const {} : {for (var i = 0; i < others.length; i++) others[i]: t.colorOf(_hues[i % _hues.length])},
-                                quiet: t.color('app-ink-3'),
-                                topics: topics,
-                                topicHues: hues,
+              final width = math.min(ChatRail.previewWidth + ChatRail.previewGap, box.maxWidth - ChatRail.gutter - 8);
+              return Align(
+                alignment: Alignment.centerRight,
+                child: Row(mainAxisSize: MainAxisSize.min, textDirection: TextDirection.ltr, children: [
+                  if (width >= 150 && height >= 40 + MediaQuery.textScalerOf(context).scale(40)) _card(app, height, width),
+                  MouseRegion(
+                    onEnter: (e) {
+                      if (_touching.isEmpty && !_mouse) _aim(e.localPosition.dy);
+                    },
+                    onExit: (_) {
+                      if (_touching.isEmpty && !_mouse) {
+                        _aim(null);
+                        _showPreview(false, after: const Duration(milliseconds: 240));
+                      }
+                    },
+                    child: _gestures(context, Semantics(
+                      label: 'Map of this chat',
+                      container: true,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: ChatRail.edge),
+                        child: SizedBox(
+                          width: ChatRail.width,
+                          height: height,
+                          // Painted by itself: the map is painted at every frame of a scroll and of the pointer over it,
+                          // and nothing else of the chat need be drawn again for that (the whole page was, header and
+                          // composer and all). Its box is larger than the map by what a swell spills out of it, so all
+                          // of it is inside what is painted.
+                          child: OverflowBox(
+                            // Its right edge [ChatRail.spillRight] past the map's, the rest of what it is wider by to the left.
+                            alignment: const Alignment((ChatRail.spill - ChatRail.spillRight) / (ChatRail.spill + ChatRail.spillRight), 0),
+                            minWidth: ChatRail.width + ChatRail.spill + ChatRail.spillRight,
+                            maxWidth: ChatRail.width + ChatRail.spill + ChatRail.spillRight,
+                            minHeight: height + ChatRail.spillTall * 2,
+                            maxHeight: height + ChatRail.spillTall * 2,
+                            child: RepaintBoundary(
+                              child: CustomPaint(
+                                painter: RailPainter(
+                                  ticks: ticks,
+                                  tall: height,
+                                  place: _place,
+                                  focus: _focus,
+                                  repaint: moves,
+                                  mine: t.color('app-accent'),
+                                  theirs: t.color('app-ink-2'),
+                                  hues: others.length < 2 ? const {} : {for (var i = 0; i < others.length; i++) others[i]: t.colorOf(_hues[i % _hues.length])},
+                                  quiet: t.color('app-ink-3'),
+                                  sectionAt: _sectionAt,
+                                  preview: _preview,
+                                  shown: _previewShown,
+                                  saved: _savedMarks,
+                                  topicAt: _topicAt,
+                                  topicHues: hues,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  )),
-                  ]),
-                ),
+                    )),
+                  ),
+                ]),
               );
             }),
           ),
@@ -1307,54 +1308,108 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   static const _hues = ['#e08a1e', '#3aa675', '#c45bd6', '#2aa7b8', '#d9534f', '#8a7be8'];
 }
 
-/// Places the names of a chat's topics beside its map ([_ChatRailState._names]), at each paint: each level with the top
-/// of its stretch's band, or kept at the map's top while the stretch goes on below it, never over one another; one
-/// with no room is not drawn (nor pressed).
-class _NamesFlow extends FlowDelegate {
-  _NamesFlow({required this.topics, required this.tall, required Listenable moves, required this.at, required this.edgeY}) : super(repaint: moves);
-
-  final List<RailTopic> topics;
-  final double tall;
-  final double Function() at;
-  final double Function(double edge, double at) edgeY;
-
-  /// How far in from the room's right a name stands, toward the map.
-  static const double inset = 6;
+/// Centre on the pointer unless the card would leave the chat. Measure
+/// the real card first so a short reply and a three-line summary both fit.
+class _PreviewPosition extends SingleChildLayoutDelegate {
+  const _PreviewPosition(this.y);
+  final double y;
 
   @override
-  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) => BoxConstraints(maxWidth: ChatRail.namesWidth - inset, maxHeight: ChatRail.nameTall);
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => constraints.loosen();
 
   @override
-  void paintChildren(FlowPaintingContext context) {
-    final now = at();
-    var below = -double.infinity;
-    for (var i = 0; i < topics.length && i < context.childCount; i++) {
-      final topic = topics[i];
-      final top = edgeY(topic.oldest + 1, now), foot = edgeY(topic.newest.toDouble(), now);
-      if (foot <= 0 || top >= tall) continue;
-      var y = top.clamp(0.0, math.max(0.0, foot - ChatRail.nameTall)).toDouble();
-      if (y < below + 2) y = below + 2;
-      if (y + ChatRail.nameTall > tall) break;
-      below = y + ChatRail.nameTall;
-      final size = context.getChildSize(i)!;
-      context.paintChild(i, transform: Matrix4.translationValues(context.size.width - inset - size.width, y, 0));
-    }
+  Offset getPositionForChild(Size size, Size childSize) => Offset(0, (y - childSize.height / 2).clamp(0.0, size.height - childSize.height));
+
+  @override
+  bool shouldRelayout(_PreviewPosition oldDelegate) => oldDelegate.y != y;
+}
+
+class _SectionPreview extends StatelessWidget {
+  const _SectionPreview({super.key, required this.opening, required this.count, required this.summary, required this.reply, required this.saved, required this.onSave, required this.onJump});
+
+  final RailMark opening;
+  final int count;
+  final String? summary;
+  final RailMark? reply;
+  final bool saved;
+  final VoidCallback? onSave;
+  final VoidCallback onJump;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final title = '${opening.author}: ${opening.excerpt}';
+    final body = summary ?? (reply == null ? null : '${reply!.author}: ${reply!.excerpt}');
+    final when = messageWhen(DateTime.fromMillisecondsSinceEpoch(opening.at));
+    final details = '$when  ·  $count ${count == 1 ? 'message' : 'messages'}';
+    final ink = t.color('app-ink');
+    final secondary = t.color('app-ink-2');
+    final heading = Padding(
+      padding: EdgeInsetsDirectional.only(end: onSave == null ? 0 : 24),
+      child: Text(title, maxLines: body == null ? 3 : 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, weight: 'semibold', color: ink, height: 1.35)),
+    );
+    return Stack(children: [
+      GlacierPressable(
+        key: const ValueKey('chat-rail-preview'),
+        onPressed: onJump,
+        semanticLabel: 'Go to start of section',
+        builder: (context, state) => Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: ink.withValues(alpha: state.focused ? .8 : state.hovered ? .24 : .11)),
+            boxShadow: t.shadow('glacier-shadow-2'),
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (body == null) Flexible(child: heading) else heading,
+            if (body != null) ...[
+              const SizedBox(height: 5),
+              Flexible(child: Text(body, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: secondary, height: 1.45))),
+            ],
+            const SizedBox(height: 8),
+            Row(children: [
+              if (summary != null) ...[
+                Semantics(label: 'On-device summary', child: AppIcon(Lucide.sparkles, size: 12, wash: false, color: secondary)),
+                const SizedBox(width: 4),
+              ],
+              Expanded(child: Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 11, color: secondary, height: 1.25))),
+            ]),
+          ]),
+        ),
+      ),
+      if (onSave != null)
+        PositionedDirectional(
+          top: 0,
+          end: 0,
+          child: IconTap(
+            key: const ValueKey('chat-rail-bookmark'),
+            label: saved ? 'Remove bookmark' : 'Bookmark section',
+            icon: saved ? Lucide.bookmarkCheck : Lucide.bookmark,
+            size: 16,
+            box: 40,
+            color: saved ? t.color('app-accent') : secondary,
+            onPressed: onSave,
+          ),
+        ),
+    ]);
   }
-
-  @override
-  bool shouldRepaint(_NamesFlow old) => !identical(old.topics, topics) || old.tall != tall;
-
-  @override
-  bool shouldRelayout(_NamesFlow old) => !identical(old.topics, topics);
 }
 
 /// Draws the map's lines. Open to tests, which ask it where a message's line is.
 @visibleForTesting
 class RailPainter extends CustomPainter {
-  RailPainter({required this.ticks, required this.tall, required this.place, required this.focus, required Listenable repaint, required this.mine, required this.theirs, required this.hues, required this.quiet, this.topics = const [], this.topicHues = const []}) : super(repaint: repaint);
+  RailPainter({required this.ticks, required this.tall, required this.place, required this.focus, required Listenable repaint, required this.mine, required this.theirs, required this.hues, required this.quiet, required this.sectionAt, required this.preview, required this.shown, required this.saved, required this.topicAt, required this.topicHues}) : super(repaint: repaint);
+
+  final List<ChatSection?> sectionAt;
+  final ValueListenable<({int mark, double y})?> preview;
+  final Animation<double> shown;
+  final Set<int> saved;
 
   /// The chat's stretches by topic, oldest first, each a band down the map's right edge in its topic's colour.
-  final List<RailTopic> topics;
+  final Map<int, RailTopic> topicAt;
+  List<RailTopic> get topics => topicAt.values.toList();
   final List<Color> topicHues;
 
   /// Where the band of [topic] is drawn now, from its top to its foot down the map, if any of it is on the map.
@@ -1424,28 +1479,42 @@ class RailPainter extends CustomPainter {
     // Only the lines in the map now, and those a swell could push into it: a long chat has many more.
     final first = math.max(0, (at / ChatRail.pitch).floor() - _spare), last = math.min(n - 1, ((at + tall) / ChatRail.pitch).ceil() + _spare);
     if (last < first) return;
-    // The topics' bands, down the right edge, a little apart where one meets the next.
-    if (topics.isNotEmpty && topicHues.isNotEmpty) {
-      final band = Paint()
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = 2.4;
-      for (final topic in topics) {
-        final top = _edge(topic.oldest + 1, at) + 1.6, foot = _edge(topic.newest.toDouble(), at) - 1.6;
-        if (foot <= 0 || top >= tall || foot <= top) continue;
-        band.color = topicHues[topic.group % topicHues.length].withValues(alpha: 0.9);
-        canvas.drawLine(Offset(width + 2.4, math.max(1.2, top)), Offset(width + 2.4, math.min(tall - 1.2, foot)), band);
-      }
+    // A short break in the edge bar separates sections without changing
+    // the position or hit target of any message. Visit only visible sections.
+    final hover = shown.value > 0 ? preview.value?.mark : null;
+    final active = hover != null && hover < n ? sectionAt[hover] : null;
+    final band = Paint()..strokeCap = StrokeCap.round;
+    for (var i = first; i <= last;) {
+      final section = sectionAt[i];
+      if (section == null) break;
+      i = section.oldest + 1;
+      final top = _edge(i.toDouble(), at), foot = _edge(section.newest.toDouble(), at);
+      if (foot < 0 || top > tall) continue;
+      final selected = section == active;
+      final topic = topicAt[section.oldest];
+      final color = topic == null ? mine : topicHues[topic.group % topicHues.length];
+      band
+        ..strokeWidth = selected ? 2.8 : 2
+        ..color = color.withValues(alpha: selected ? 1 : topic == null ? .2 : .65);
+      final inset = math.min(3.4, (foot - top) / 2);
+      final start = math.max(0.0, top + inset), end = math.min(tall, foot - inset);
+      if (end >= start) canvas.drawLine(Offset(width + 2.4, start), Offset(width + 2.4, end), band);
     }
     for (var i = first; i <= last; i++) {
       // The newest at the foot.
       final (:y, grow: m) = _line(i, at);
       if (y < 0 || y > tall) continue;
-      paint.strokeWidth = ChatRail.thick * (1 + (m - 1) * 0.6);
+      final opening = sectionAt[i]?.oldest == i;
+      paint.strokeWidth = (opening || i == hover ? ChatRail.thick : 2.7) * (1 + (m - 1) * 0.6);
       final k = ticks[i];
       final seen = i + 1 > lo && i < hi;
-      final colour = k.quiet ? quiet : (k.mine ? mine : (hues[k.who] ?? theirs));
-      final length = k.quiet ? ChatRail.shortest : ChatRail.shortest + (ChatRail.longest - ChatRail.shortest) * k.rate;
-      paint.color = colour.withValues(alpha: seen ? 1 : (k.quiet ? 0.28 : 0.42));
+      final colour = i == hover ? mine : k.quiet ? quiet : (k.mine ? mine : (hues[k.who] ?? theirs));
+      final length = k.quiet ? ChatRail.shortest : opening ? ChatRail.longest : ChatRail.shortest + (ChatRail.longest - ChatRail.shortest) * k.rate;
+      final selected = active != null && active == sectionAt[i];
+      paint.color = colour.withValues(alpha: seen || i == hover ? 1 : k.quiet ? .28 : selected ? .82 : .42);
+      if (saved.contains(i)) {
+        canvas.drawCircle(Offset(width + 2.4, y), 2.5, Paint()..color = mine);
+      }
       // One's own from the right edge and everyone else's from the left, as their bubbles are, so the two are told
       // apart in a look whose accent is its ink.
       // Swollen, a line grows toward the chat, out of the map's left side, as the Dock's icons grow up out of it.
@@ -1459,7 +1528,7 @@ class RailPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(RailPainter old) => !identical(old.ticks, ticks) || !identical(old.topics, topics) || old.tall != tall || old.mine != mine || old.theirs != theirs || old.quiet != quiet;
+  bool shouldRepaint(RailPainter old) => !identical(old.ticks, ticks) || !identical(old.sectionAt, sectionAt) || !identical(old.topicAt, topicAt) || old.tall != tall || old.mine != mine || old.theirs != theirs || old.quiet != quiet;
 }
 
 /// A mouse's button held on the map and drawn along it: a drag of its own kind, so it can stand beside the drag that

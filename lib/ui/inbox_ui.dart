@@ -564,14 +564,17 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               : ChatRail(
                   controller: _scroll,
                   chat: _spot,
+                  turns: _n is ClaudeNetwork,
                   marks: [
                     for (final m in list)
                       RailMark(
+                        id: m.id,
                         at: m.date.millisecondsSinceEpoch,
                         who: m.mine ? 'me' : (m.senderId.isNotEmpty ? m.senderId : m.sender),
                         mine: m.mine,
                         name: m.mine ? 'You' : (m.sender.isNotEmpty ? m.sender : (chat?.title ?? '')),
                         text: m.event ? '' : m.text,
+                        attachment: m.media.firstOrNull?.name ?? m.media.firstOrNull?.kind ?? '',
                         quiet: m.event,
                       ),
                   ],

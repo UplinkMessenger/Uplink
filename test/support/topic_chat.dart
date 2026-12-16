@@ -58,6 +58,7 @@ const _names = {'maya': 'Maya Chen', 'sam': 'Sam Okafor', 'lee': 'Lee Park', 'me
 List<RailMark> topicMarks(int now) => [
       for (var i = topicTalk.length - 1; i >= 0; i--)
         RailMark(
+          id: 'msg-$i',
           at: now - (topicTalk.length - 1 - i) * 60 * 1000,
           who: topicTalk[i].$1,
           mine: topicTalk[i].$1 == 'me',

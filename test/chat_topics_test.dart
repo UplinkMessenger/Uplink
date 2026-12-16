@@ -1,4 +1,3 @@
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/chat_topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
@@ -27,31 +26,29 @@ String? Function(TopicChunk) _named(List<RailMark> marks) {
 
 void main() {
   group('pieces', () {
-    test('four to ten messages each, every message said in one, what happened in none', () {
+    test('every message said in one section, what happened in none', () {
       final marks = [
         ...topicMarks(_now),
         RailMark(at: _now - 100 * 60 * 1000, who: '', mine: false, text: 'Lee joined', quiet: true),
       ];
       final chunks = ChatTopics.chunksOf(marks);
       expect(chunks.expand((c) => c.said).toList(), [for (var i = topicTalk.length - 1; i >= 0; i--) i], reason: 'oldest first, the quiet one left out');
-      for (final c in chunks.take(chunks.length - 1)) {
+      for (final c in chunks) {
         expect(c.size, inInclusiveRange(ChatTopics.fewest, ChatTopics.most));
-        expect(c.open, isFalse);
       }
-      expect(chunks.last.open, isTrue, reason: 'the newest piece is still growing');
       expect(chunks.first.lines.split('\n').first, 'Maya Chen: did anyone try the new game Starfall yet');
     });
 
     test('cut the same way when new messages come below or older ones are read in above: a named piece keeps its name', () {
       final all = topicMarks(_now);
-      final closed = {for (final c in ChatTopics.chunksOf(all)) if (!c.open) c.key};
+      final closed = {for (final c in ChatTopics.chunksOf(all)) c.key};
       // Older ones read in: the newest 30 at first.
       final fewer = ChatTopics.chunksOf(all.sublist(0, 30));
-      final kept = {for (final c in fewer.skip(1)) if (!c.open) c.key};
+      final kept = {for (final c in fewer.skip(1)) c.key};
       expect(closed.containsAll(kept), isTrue, reason: 'every whole piece of the shorter chat is a piece of the longer');
       // New ones come: the oldest 30, then all.
       final before = ChatTopics.chunksOf(all.sublist(all.length - 30));
-      expect(closed.containsAll({for (final c in before) if (!c.open) c.key}), isTrue);
+      expect(closed.containsAll({for (final c in before.take(before.length - 1)) c.key}), isTrue);
     });
 
     test('always cut at a long pause', () {
@@ -62,6 +59,17 @@ void main() {
       final chunks = ChatTopics.chunksOf(marks);
       expect(chunks.any((c) => c.said.contains(5) && c.said.contains(6)), isFalse);
     });
+  });
+
+  test('a different question opens a section and keeps its answer', () {
+    const lines = ['Free on Friday?', 'After 7', 'That works', 'See you then', 'Can you send the invoice?', 'Sent it'];
+    final marks = [
+      for (var i = lines.length - 1; i >= 0; i--)
+        RailMark(at: _now + i * 1000, who: i.isEven ? 'Lee' : 'Sam', mine: false, text: lines[i]),
+    ];
+    final sections = ChatTopics.sectionsOf(marks);
+    expect(sections.map((s) => s.count), [4, 2]);
+    expect(sections.last.reply(marks)?.text, 'Sent it');
   });
 
   group('names', () {
@@ -117,7 +125,7 @@ void main() {
         final said = nameTopic(c.lines, const []);
         names[c.key] = said == 'New game' ? gameNames[games++ % gameNames.length] : said;
       }
-      expect(games, greaterThan(2), reason: 'the game in several pieces, each named differently');
+      expect(games, 2, reason: 'each return to the game is a separate section');
       final topics = ChatTopics.topicsOf(marks, chunks, (c) => names[c.key]);
       expect(topics.map((t) => t.group), [0, 1, 2, 0]);
       expect(topics.first.label, 'Starfall');
@@ -133,21 +141,55 @@ void main() {
       expect(groups, hasLength(3), reason: 'the game, the dog and being broke stay three topics');
     });
 
-    test('pieces not named yet break no stretch apart and join none together', () {
+    test('a single summary can be shown as soon as it is ready', () {
       final marks = topicMarks(_now);
       final chunks = ChatTopics.chunksOf(marks);
       final all = _named(marks);
-      // Only the oldest pieces named: one stretch, nothing to find one's way by.
-      expect(ChatTopics.topicsOf(marks, chunks, (c) => identical(c, chunks.first) ? all(c) : null), isEmpty);
+      // Only the oldest section is ready.
+      expect(ChatTopics.topicsOf(marks, chunks, (c) => identical(c, chunks.first) ? all(c) : null).single.label, 'New game');
       // None: nothing.
       expect(ChatTopics.topicsOf(marks, chunks, (_) => null), isEmpty);
     });
 
-    test('the cut moved to where the words change', () {
-      // The last two of the first are about the second's thing.
-      expect(ChatTopics.refine(['game boss', 'game level', 'boss fight', 'dog sock', 'dog vet'], ['dog puppy', 'vet dog', 'beagle dog']), -2);
-      expect(ChatTopics.refine(['game boss', 'game level', 'boss fight'], ['game boss', 'dog puppy', 'vet dog', 'beagle dog']), 1);
-      expect(ChatTopics.refine(['lol', 'ok', 'hmm'], ['yes', 'sure', 'right']), 0, reason: 'no clearer: it stays');
+    test('finds the subject changes before any summaries arrive', () {
+      final marks = topicMarks(_now);
+      final sections = ChatTopics.sectionsOf(marks);
+      expect([for (final s in sections) marks.length - 1 - s.oldest], topicStarts);
+      expect(sections.map((s) => s.count), [12, 10, 10, 8]);
+      expect(sections[1].reply(marks)?.text, 'oh no is the dog ok');
+    });
+
+    test('an unanswered prompt and each complete assistant exchange have a section', () {
+      final marks = [
+        for (var i = 0; i < 7; i++)
+          RailMark(at: _now - i * 1000, who: i.isEven ? 'me' : 'claude', mine: i.isEven, text: 'message $i'),
+      ];
+      final sections = ChatTopics.sectionsOf(marks, turns: true);
+      expect(sections.map((s) => s.count), [2, 2, 2, 1]);
+      expect(sections.first.reply(marks)?.text, 'message 5');
+      expect(sections.last.reply(marks), isNull);
+    });
+
+    test('pauses, midnight and bookmarks stay boundaries even for the same subject', () {
+      final start = DateTime(2026, 12, 12, 23, 58);
+      final marks = [
+        for (final i in [26, 25, 24, 23, 3, 2, 1, 0])
+          RailMark(id: '$i', at: start.add(Duration(minutes: i)).millisecondsSinceEpoch, who: 'sam', mine: false, text: 'Trip to the beach $i'),
+      ];
+      final sections = ChatTopics.sectionsOf(marks, bookmarks: {'25'});
+      expect(sections.map((s) => marks[s.oldest].id), ['0', '2', '23', '25']);
+      final topics = ChatTopics.topicsOf(marks, ChatTopics.chunksOf(marks, sections: sections), (_) => 'Beach');
+      expect(topics.map((t) => t.group), [0, 0, 0, 0]);
+    });
+
+    test('a long uninterrupted chat has navigable sections throughout, with bounded model work', () {
+      final marks = [for (var i = 0; i < 2000; i++) RailMark(at: _now - i * 1000, who: 'me', mine: true, text: 'line $i')];
+      final sections = ChatTopics.sectionsOf(marks);
+      expect(sections.first.oldest, marks.length - 1);
+      expect(sections.last.newest, 0);
+      expect(sections.every((s) => s.count <= ChatTopics.most), isTrue);
+      expect(sections.fold<int>(0, (n, s) => n + s.count), marks.length);
+      expect(ChatTopics.chunksOf(marks).expand((c) => c.said).length, lessThanOrEqualTo(ChatTopics.reach));
     });
   });
 
@@ -170,59 +212,55 @@ void main() {
       ChatTopics.instance.debugReset();
     });
 
-    test('off the chat\'s way, a piece at a time, each piece once; a new message asks only about what is new', () {
-      fakeAsync((async) {
-        var marks = topicMarks(_now);
-        ChatTopics.instance.ask('group', marks);
-        expect(asked, isEmpty, reason: 'nothing at once');
-        async.elapse(const Duration(seconds: 2));
-        final pieces = ChatTopics.chunksOf(marks).where((c) => c.size >= ChatTopics.fewest).length;
-        expect(asked, hasLength(pieces));
-        expect(ChatTopics.instance.topicsFor('group', marks).map((t) => t.label), ['New game', "Maya's dog", 'Being broke', 'New game']);
-        // Drawn again, nothing more is asked.
-        ChatTopics.instance.ask('group', marks);
-        async.elapse(const Duration(seconds: 2));
-        expect(asked, hasLength(pieces));
-        // A new message: at most the newest piece is asked about again.
-        asked.clear();
-        marks = [RailMark(at: _now + 60 * 1000, who: 'maya', mine: false, name: 'Maya Chen', text: 'the game boss is down'), ...marks];
-        ChatTopics.instance.ask('group', marks);
-        async.elapse(const Duration(seconds: 2));
-        expect(asked.length, lessThanOrEqualTo(1));
-        expect(ChatTopics.instance.topicsFor('group', marks), hasLength(4));
-      });
+    testWidgets('off the chat\'s way, a piece at a time, each piece once; a new message asks only about what is new', (tester) async {
+      var marks = topicMarks(_now);
+      ChatTopics.instance.ask('group', marks);
+      expect(asked, isEmpty, reason: 'nothing at once');
+      await tester.pump(const Duration(seconds: 2));
+      final pieces = ChatTopics.chunksOf(marks).where((c) => c.size >= ChatTopics.fewest).length;
+      expect(asked, hasLength(pieces));
+      expect(asked.first, startsWith('You: ok back to the game'));
+      expect(asked.first, isNot(contains('rent')));
+      expect(ChatTopics.instance.topicsFor('group', marks).map((t) => t.label), ['New game', "Maya's dog", 'Being broke', 'New game']);
+      // Drawn again, nothing more is asked.
+      ChatTopics.instance.ask('group', marks);
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked, hasLength(pieces));
+      // A new message: at most the newest piece is asked about again.
+      asked.clear();
+      marks = [RailMark(at: _now + 60 * 1000, who: 'maya', mine: false, name: 'Maya Chen', text: 'the game boss is down'), ...marks];
+      ChatTopics.instance.ask('group', marks);
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked.length, lessThanOrEqualTo(1));
+      expect(ChatTopics.instance.topicsFor('group', marks), hasLength(4));
     });
 
-    test('with no model, nothing is asked and there are no topics', () {
-      fakeAsync((async) {
-        ChatTopics.debugOn = () => false;
-        final marks = topicMarks(_now);
-        ChatTopics.instance.ask('group', marks);
-        async.elapse(const Duration(seconds: 2));
-        expect(asked, isEmpty);
-        expect(ChatTopics.instance.topicsFor('group', marks), isEmpty);
-      });
+    testWidgets('with no model, nothing is asked and there are no topics', (tester) async {
+      ChatTopics.debugOn = () => false;
+      final marks = topicMarks(_now);
+      ChatTopics.instance.ask('group', marks);
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked, isEmpty);
+      expect(ChatTopics.instance.topicsFor('group', marks), isEmpty);
     });
 
-    test('a model that can\'t say leaves the map as it was', () {
-      fakeAsync((async) {
-        LocalAi.debugCalls = (method, args) async {
-          asked.add(method);
-          return null;
-        };
-        final marks = topicMarks(_now);
-        ChatTopics.instance.ask('group', marks);
-        async.elapse(const Duration(seconds: 2));
-        expect(asked, isNotEmpty);
-        expect(ChatTopics.instance.topicsFor('group', marks), isEmpty);
-      });
+    testWidgets('a model that can\'t say leaves the map as it was', (tester) async {
+      LocalAi.debugCalls = (method, args) async {
+        asked.add(method);
+        return null;
+      };
+      final marks = topicMarks(_now);
+      ChatTopics.instance.ask('group', marks);
+      await tester.pump(const Duration(seconds: 2));
+      expect(asked, isNotEmpty);
+      expect(ChatTopics.instance.topicsFor('group', marks), isEmpty);
     });
   });
 
-  test('a summary as the map shows it: its first sentence, no "Summary:", at most a line and a bit', () {
-    expect(ChatTopics.brief('Summary: Maya asks what everyone is working on today. Sam says a website.'), 'Maya asks what everyone is working on today.');
+  test('a short summary keeps the outcome, trims a prefix and fits the card', () {
+    expect(ChatTopics.brief('Summary: Maya asks what everyone is working on today. Sam says a website.'), 'Maya asks what everyone is working on today. Sam says a website.');
     expect(ChatTopics.brief('  "the group plans a game night on friday"  '), 'The group plans a game night on friday');
-    final long = ChatTopics.brief('Maya and Sam talk through the new game, the ice boss on level four, the patch that fixed it, and who brings the controllers to game night');
+    final long = ChatTopics.brief('Maya and Sam talk through the new game, the ice boss on level four, the patch that fixed it, and who brings the controllers to game night. ' * 3);
     expect(long!.length, lessThanOrEqualTo(ChatTopics.briefMost));
     expect(long, endsWith('…'));
     expect(ChatTopics.brief('  '), isNull);

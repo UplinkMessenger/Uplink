@@ -1756,11 +1756,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           marks: [
             for (final m in msgs)
               RailMark(
+                id: m.key,
                 at: m.date.millisecondsSinceEpoch,
                 who: m.outgoing ? 'me' : m.address,
                 mine: m.outgoing,
                 name: m.outgoing ? 'You' : (_senders[m.address]?.label ?? (_people.length == 1 ? _people.first.label : m.address)),
                 text: _isLine(m) ? '' : FileCard.preview(m.body),
+                attachment: m.attachments.firstOrNull?.name ?? '',
                 quiet: _isLine(m),
               ),
           ],

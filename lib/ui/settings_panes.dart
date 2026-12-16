@@ -1012,13 +1012,12 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           disabledReason: const {'available', 'downloading', 'downloadable', 'unknown'}.contains(Summaries.instance.status) ? null : Sms.remote ? 'Not on this device' : 'Not on this phone',
           control: GlacierSwitch(checked: Summaries.chosen(app), onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
         ),
-        // The chat map's summaries of each stretch of a chat (lib/chat_topics.dart): off unless turned on, still being
-        // worked on (Matt, 2026-12-14).
+        // The map can show excerpts even when summaries are switched off.
         SettingRow(
           key: const ValueKey('settings-map-summaries'),
           icon: _icon(Lucide.listTree),
           label: 'Summaries on the chat map',
-          hint: const Tr('Still being worked on. The map beside a chat sums up each part of it in a line.'),
+          hint: const Tr('Show on-device summaries in chat map previews. When off, previews quote messages from each section.'),
           disabledReason: Summaries.chosen(app) && const {'available', 'downloading', 'downloadable', 'unknown'}.contains(Summaries.instance.status) ? null : 'Needs summaries on',
           control: GlacierSwitch(checked: Summaries.chosen(app) && Summaries.mapChosen(app), onCheckedChange: (v) => app.setFlag('chat_map_summaries', v), ariaLabel: 'Summaries on the chat map'),
         ),

@@ -1358,7 +1358,15 @@ class _HangoutChatState extends State<HangoutChat> {
                     marks: [
                       for (final row in rows)
                         if (row is HangoutMessage)
-                          RailMark(at: row.at, who: row.from == room.me ? 'me' : row.from, mine: row.from == room.me, name: row.from == room.me ? 'You' : (row.name.isEmpty ? Voice.instance.nameOf(row.from) : row.name), text: row.text)
+                          RailMark(
+                            id: row.id,
+                            at: row.at,
+                            who: row.from == room.me ? 'me' : row.from,
+                            mine: row.from == room.me,
+                            name: row.from == room.me ? 'You' : (row.name.isEmpty ? Voice.instance.nameOf(row.from) : row.name),
+                            text: row.text,
+                            attachment: row.text.isEmpty ? row.what : '',
+                          )
                         else if (row is CircleSystemNote)
                           RailMark(at: row.at, who: '', mine: false, quiet: true),
                     ],

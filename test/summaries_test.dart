@@ -69,6 +69,21 @@ void main() {
       });
     });
 
+    test('chat map summaries default on and respect both switches', () async {
+      final app = AppState();
+      await Summaries.instance.start(app);
+      expect(Summaries.mapChosen(app), isTrue);
+      expect(Summaries.instance.topicsChosen, isTrue);
+      app.setFlag('chat_map_summaries', false);
+      expect(Summaries.instance.topicsChosen, isFalse);
+      expect(Summaries.chosen(app), isTrue);
+      app.setFlag('chat_map_summaries', true);
+      app.setFlag('summaries', false);
+      expect(Summaries.instance.topicsChosen, isFalse);
+      app.setFlag('summaries', true);
+      expect(Summaries.instance.topicsChosen, isTrue);
+    });
+
     test('an unread conversation is summed up once for its newest text, kept, and made again for a new one', () async {
       final app = AppState();
       await Summaries.instance.start(app);

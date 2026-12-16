@@ -8,8 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/chat_topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
+import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/chat_rail.dart';
 import 'package:ghost_messaging/ui/chat_rows.dart';
+import 'package:ghost_messaging/ui/common.dart' show Avatar;
+import 'package:ghost_messaging/ui/flat_line.dart';
+import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 import 'support/topic_chat.dart';
@@ -32,6 +36,7 @@ List<RailMark> _chat({int each = 20}) => [
       for (var day = 0; day < 3; day++)
         for (var i = 0; i < each; i++)
           RailMark(
+            id: '$day-$i',
             at: _now - day * 24 * 60 * _minute - i * _minute ~/ 2,
             who: i.isEven ? 'maya' : 'me',
             mine: i.isOdd,
@@ -97,47 +102,28 @@ void main() {
 
     test('nothing for nothing', () {
       expect(ChatRail.ticksOf(const [], 10), isEmpty);
-      expect(ChatRail.stretchesOf(const []), isEmpty);
+      expect(ChatTopics.sectionsOf(const []), isEmpty);
     });
   });
 
-  group('the stretches', () {
-    test('cut where the chat paused, the newest first, each with who wrote in it and how it began', () {
-      final s = ChatRail.stretchesOf(_chat());
-      expect(s, hasLength(3));
-      expect(s.first.newest, 0);
-      expect(s.first.oldest, 19);
-      expect(s.last.oldest, 59);
-      expect(s.first.count, 20);
-      expect(s.first.people.map((p) => p.who).toSet(), {'maya', 'me'});
-      expect(s.first.opening, 'You: day 0 line 1', reason: 'its oldest words');
-      expect(s.first.lines.split('\n').first, 'You: day 0 line 1');
-      expect(s.first.lines.split('\n'), hasLength(20));
-    });
-
-    test('never more than a dozen, however often a chat paused', () {
-      final marks = [for (var i = 0; i < 400; i++) RailMark(at: _now - i * 40 * 24 * 60 * _minute, who: 'maya', mine: false, text: 'hello $i')];
-      final s = ChatRail.stretchesOf(marks);
-      expect(s.length, lessThanOrEqualTo(ChatRail.mostStretches));
-      expect(s.fold<int>(0, (n, x) => n + x.count), 400, reason: 'every message in one');
-    });
-
-    test('too little to sum up has no lines for a model, and something that happened is no part of one', () {
-      final s = ChatRail.stretchesOf([
-        RailMark(at: _now, who: 'maya', mine: false, name: 'Maya', text: 'ok'),
-        RailMark(at: _now - 1000, who: '', mine: false, text: 'Maya joined', quiet: true),
-      ]);
-      expect(s.single.lines, isEmpty);
-      expect(s.single.opening, 'Maya: ok');
-      expect(s.single.people.map((p) => p.who), ['maya']);
-    });
+  test('events have a place on the map but do not open or describe a section', () {
+    final marks = [
+      RailMark(at: _now, who: 'maya', mine: false, name: 'Maya', text: 'ok'),
+      RailMark(at: _now - 1000, who: '', mine: false, text: 'Maya joined', quiet: true),
+      RailMark(at: _now - 2000, who: 'me', mine: true, text: 'bring the charger'),
+    ];
+    final section = ChatTopics.sectionsOf(marks).single;
+    expect(section.count, 2);
+    expect(section.reply(marks)?.text, 'ok');
+    expect(ChatTopics.chunksOf(marks).single.lines, 'You: bring the charger\nMaya: ok');
+    expect(ChatTopics.sectionsOf([marks[1]]), isEmpty);
   });
 
   group('in a chat', () {
     /// A chat's list with its map, 700 by 600 with rows 48 tall unless [tall] says, or [row] makes them. [marks] can
     /// be given again, as when older messages are loaded or a new one comes. Every row built is noted in [built]. A
     /// row is keyed by its message's place from the oldest (`row-1` the oldest), which no newer message changes.
-    Future<ScrollController> openOn(WidgetTester tester, ValueNotifier<List<RailMark>> marks, {double Function(int i)? tall, Widget Function(int fromOldest)? row, ScrollPhysics? physics, List<int>? built}) async {
+    Future<ScrollController> openOn(WidgetTester tester, ValueNotifier<List<RailMark>> marks, {double Function(int i)? tall, Widget Function(int fromOldest)? row, ScrollPhysics? physics, List<int>? built, Size size = const Size(700, 600), AppState? app, String theme = 'light'}) async {
       final sheet = await loadSheet(tester);
       final c = ScrollController();
       addTearDown(c.dispose);
@@ -165,8 +151,9 @@ void main() {
             ),
           ),
         ),
-        AppState(),
-        size: const Size(700, 600),
+        app ?? AppState(),
+        size: size,
+        theme: theme,
         platform: 'desktop',
       );
       await tester.pump();
@@ -230,17 +217,14 @@ void main() {
       expect(tester.getRect(row).center.dy, closeTo(300, 1), reason: 'in the middle of the screen');
     });
 
-    // Matt, 2026-11-25: "Lets remove the popover for the summarized messages on the chat map for now and remove the tap
-    // and hold".
-    testWidgets('no list of stretches opens from it, under a mouse or a press, and a finger held on it moves nothing', (tester) async {
+    testWidgets('one preview at a time and no card over empty space at the foot', (tester) async {
       final c = await open(tester, _chat());
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: tester.getCenter(rail));
       addTearDown(mouse.removePointer);
       await mouse.moveTo(tester.getCenter(rail) + const Offset(0, 1));
       await settle(tester);
-      expect(find.byKey(const ValueKey('chat-rail-list')), findsNothing);
-      expect(find.textContaining('20 messages'), findsNothing);
+      expect(find.byKey(const ValueKey('chat-rail-preview')), findsOneWidget);
       await mouse.moveTo(const Offset(100, 300));
       await tester.pump();
       // Held at its foot, where the chat is already: nothing moves, nothing opens.
@@ -248,12 +232,12 @@ void main() {
       final touch = await tester.startGesture(tester.getRect(rail).bottomCenter - const Offset(0, 2));
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
       await settle(tester);
-      expect(find.byKey(const ValueKey('chat-rail-list')), findsNothing);
+      expect(find.byKey(const ValueKey('chat-rail-preview')), findsNothing);
       expect(c.offset, 0);
       expect(tester.getSize(rail), size);
       await touch.up();
       await settle(tester);
-      expect(find.byKey(const ValueKey('chat-rail-list')), findsNothing);
+      expect(find.byKey(const ValueKey('chat-rail-preview')), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -759,15 +743,69 @@ void main() {
         return (c, marks);
       }
 
-      Future<void> hover(WidgetTester tester) async {
+      Future<TestGesture> hover(WidgetTester tester, {int? mark}) async {
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-        await mouse.addPointer(location: tester.getRect(rail).center);
+        await mouse.addPointer(location: const Offset(10, 10));
         addTearDown(mouse.removePointer);
-        await mouse.moveTo(tester.getRect(rail).center + const Offset(0, 1));
+        final box = tester.getRect(rail);
+        await mouse.moveTo(Offset(box.center.dx, box.top + (mark == null ? box.height / 2 + 1 : painter(tester).yOf(mark))));
         await settle(tester);
+        return mouse;
       }
 
-      testWidgets('four stretches as bands on the map, the game twice in one colour, each named beside the map under a pointer', (tester) async {
+      final card = find.byKey(const ValueKey('chat-rail-preview'));
+      final bookmark = find.byKey(const ValueKey('chat-rail-bookmark'));
+
+      testWidgets('a summary replaces just the excerpt and is invalidated by a mid-section edit', (tester) async {
+        const summary = 'Maya’s beagle swallowed a sock. The vet says he’ll be fine, and Maya is sending a picture of him wearing the cone.';
+        final answer = Completer<String?>();
+        LocalAi.debugCalls = (method, args) async {
+          if (method != 'summarize') return null;
+          final text = args['text'] as String;
+          if (text.contains('an update')) return 'Maya sent an update.';
+          return text.contains('sock') ? answer.future : null;
+        };
+        final marks = ValueNotifier(topicMarks(_now));
+        await openOn(tester, marks, theme: 'dark', size: const Size(650, 392), row: (n) {
+          final mark = marks.value[marks.value.length - n];
+          return Builder(builder: (context) {
+            final t = context.tokens;
+            return ColoredBox(
+              color: t.color('app-paper'),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12, right: ChatRail.gutter),
+                child: FlatLine(
+                  name: mark.author,
+                  at: DateTime.fromMillisecondsSinceEpoch(mark.at),
+                  first: true,
+                  face: (size) => Avatar(people: [Person(address: mark.who, name: mark.name)], size: size, presence: false),
+                  body: (_, _) => Text(mark.text, style: t.textAt(14, color: t.color('app-ink'))),
+                ),
+              ),
+            );
+          });
+        });
+        await hover(tester);
+        expect(card, findsOneWidget);
+        final center = tester.getCenter(card);
+        expect(find.text(summary), findsNothing);
+        answer.complete('Summary: $summary');
+        await settle(tester);
+        expect(find.text(summary), findsOneWidget);
+        expect(tester.getCenter(card), center);
+        expect(tester.getRect(card).right, lessThan(tester.getRect(rail).left));
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/summary.png'));
+
+        final m = marks.value[24];
+        marks.value = [...marks.value]..[24] = RailMark(id: m.id, at: m.at, who: m.who, mine: m.mine, name: m.name, text: 'an update about the dog');
+        await tester.pump();
+        expect(find.text(summary), findsNothing);
+        await tester.pump(ChatTopics.settle);
+        await settle(tester);
+        expect(find.text('Maya sent an update.'), findsOneWidget);
+      });
+
+      testWidgets('four bands, with one preview beside the active section', (tester) async {
         final (_, marks) = await openNamed(tester);
         final topics = painter(tester).topics;
         expect(topics.map((t) => t.label), ['New game', "Maya's dog", 'Being broke', 'New game']);
@@ -779,26 +817,36 @@ void main() {
           expect(band.top, lessThan(painter(tester).yOf(t.oldest)));
           expect(band.foot, greaterThan(painter(tester).yOf(t.newest)));
         }
-        // No names until a pointer is over the map: they stand over the chat.
-        expect(find.text('Being broke'), findsNothing);
-        await hover(tester);
+        expect(card, findsNothing);
+        final mouse = await hover(tester);
+        expect(card, findsOneWidget);
         expect(find.text("Maya's dog"), findsOneWidget);
-        expect(find.text('Being broke'), findsOneWidget);
-        expect(find.text('New game'), findsNWidgets(2));
-        // Beside the map, level with where each stretch begins.
+        expect(find.text('Maya Chen: unrelated but my dog ate a whole sock today'), findsOneWidget);
+        expect(find.text('Being broke'), findsNothing);
+        expect(find.text('New game'), findsNothing);
         final box = tester.getRect(rail);
-        final dog = tester.getRect(find.byKey(ValueKey('topic-${topics[1].oldest}')));
-        expect(dog.right, lessThanOrEqualTo(box.left));
-        expect(dog.top, closeTo(box.top + painter(tester).bandOf(topics[1])!.top, 4));
+        expect(tester.getRect(card).right, lessThan(box.left));
+        expect(tester.getRect(card).center.dy, closeTo(box.center.dy + 1, 1));
+        await mouse.moveTo(tester.getCenter(card));
+        await settle(tester);
+        expect(card, findsOneWidget);
         if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/topics.png'));
       });
 
-      testWidgets('a press on a name goes to where its stretch begins', (tester) async {
+      testWidgets('a press on the preview goes to where its section begins', (tester) async {
         final (c, marks) = await openNamed(tester);
         final topics = painter(tester).topics;
-        await hover(tester);
+        final mouse = await hover(tester);
         for (final k in [1, 2, 0]) {
-          await tester.tap(find.byKey(ValueKey('topic-${topics[k].oldest}')));
+          await mouse.moveTo(const Offset(10, 10));
+          await settle(tester);
+          final box = tester.getRect(rail);
+          await mouse.moveTo(Offset(box.center.dx, box.top + painter(tester).yOf(topics[k].oldest - 2)));
+          await settle(tester);
+          expect(find.byKey(ValueKey('topic-${topics[k].oldest}')), findsOneWidget);
+          await mouse.moveTo(tester.getCenter(card));
+          await settle(tester);
+          await tester.tap(card);
           await settle(tester);
           final row = find.byKey(ValueKey('row-${marks.length - topics[k].oldest}'));
           expect(row, findsOneWidget);
@@ -813,13 +861,97 @@ void main() {
         }
       });
 
-      testWidgets('with no model the map is as it was: no bands, no names, nothing asked', (tester) async {
+      testWidgets('without a model the preview quotes an exchange and never requests a summary', (tester) async {
         ChatTopics.debugOn = () => false;
         await openNamed(tester);
         expect(asked, isEmpty);
         expect(painter(tester).topics, isEmpty);
         await hover(tester);
         expect(find.text('Being broke'), findsNothing);
+        expect(find.text('Maya Chen: unrelated but my dog ate a whole sock today'), findsOneWidget);
+        expect(find.text('Sam Okafor: oh no is the dog ok'), findsOneWidget);
+        expect(card, findsOneWidget);
+        expect(asked, isEmpty);
+      });
+
+      testWidgets('the bookmark stays on the opening across new messages and toggles without jumping', (tester) async {
+        ChatTopics.debugOn = () => false;
+        final app = AppState();
+        final marks = ValueNotifier(_chat(each: 12));
+        final c = await openOn(tester, marks, app: app);
+        final mouse = await hover(tester);
+        await mouse.moveTo(tester.getCenter(bookmark));
+        await settle(tester);
+        await tester.tap(bookmark);
+        await settle(tester);
+        expect(c.offset, 0);
+        expect(painter(tester).saved, {23});
+        expect(app.choice('map_bookmarks_test', ''), '["1-11"]');
+        await mouse.moveTo(const Offset(20, 20));
+        await settle(tester);
+        expect(card, findsNothing);
+        marks.value = [RailMark(id: 'fresh', at: _now + _minute, who: 'me', mine: true, text: 'fresh'), ...marks.value];
+        await settle(tester);
+        expect(painter(tester).saved, {24});
+        await mouse.moveTo(tester.getCenter(rail));
+        await settle(tester);
+        await tester.tap(bookmark);
+        await settle(tester);
+        expect(painter(tester).saved, isEmpty);
+      });
+
+      testWidgets('an incoming message while the pointer is on the card keeps the bookmark target', (tester) async {
+        ChatTopics.debugOn = () => false;
+        final marks = ValueNotifier(_chat(each: 12));
+        final app = AppState();
+        await openOn(tester, marks, app: app);
+        final mouse = await hover(tester, mark: 12);
+        await mouse.moveTo(tester.getCenter(bookmark));
+        await settle(tester);
+        expect(find.byKey(const ValueKey('topic-23')), findsOneWidget);
+        marks.value = [RailMark(id: 'fresh', at: _now + _minute, who: 'me', mine: true, text: 'fresh'), ...marks.value];
+        await settle(tester);
+        expect(find.byKey(const ValueKey('topic-24')), findsOneWidget);
+        await tester.tap(bookmark);
+        await settle(tester);
+        expect(app.choice('map_bookmarks_test', ''), '["1-11"]');
+      });
+
+      testWidgets('the preview follows the section under a still pointer when scrolling through older history', (tester) async {
+        ChatTopics.debugOn = () => false;
+        final c = await open(tester, long(800));
+        await hover(tester);
+        final before = tester.widget<Text>(find.descendant(of: card, matching: find.byType(Text)).first).data;
+        c.jumpTo(48 * 550);
+        await settle(tester);
+        final p = painter(tester);
+        final section = p.sectionAt[_nearest(p, p.tall / 2 + 1)]!;
+        final title = tester.widget<Text>(find.descendant(of: card, matching: find.byType(Text)).first).data!;
+        expect(section.oldest, greaterThan(ChatTopics.reach));
+        expect(title, isNot(before));
+        expect(title, endsWith('line ${800 - section.oldest}'));
+      });
+
+      testWidgets('no card during a normal swipe, a clamped card on a hold over a narrow chat', (tester) async {
+        ChatTopics.debugOn = () => false;
+        await openOn(tester, ValueNotifier(long(200)), size: const Size(320, 480));
+        final box = tester.getRect(rail);
+        final swipe = await tester.startGesture(box.center);
+        await swipe.moveBy(const Offset(0, 65));
+        await settle(tester);
+        expect(card, findsNothing);
+        await swipe.up();
+        await settle(tester);
+        final touch = await tester.startGesture(box.topCenter + const Offset(0, 4));
+        await tester.pump(ChatRail.holdFor + const Duration(milliseconds: 5));
+        await settle(tester);
+        expect(card, findsOneWidget);
+        expect(tester.getRect(card).top, greaterThanOrEqualTo(box.top));
+        expect(tester.getRect(card).left, greaterThanOrEqualTo(0));
+        await touch.up();
+        await tester.pump(const Duration(seconds: 3));
+        await settle(tester);
+        expect(card, findsNothing);
       });
     });
   });
