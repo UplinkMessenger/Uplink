@@ -51,6 +51,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       image: ${{ steps.version.outputs.image }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -60,6 +61,9 @@ jobs:
           sdk: '3.11.6'
       - name: The version, and the image's name
         id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version="$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' pubspec.yaml | head -n 1)"
           test -n "$version" || { echo "No version in pubspec.yaml."; exit 1; }
@@ -67,6 +71,19 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/$owner/ghost-relay" >> "$GITHUB_OUTPUT"
           echo "Relay $version, as ghcr.io/$owner/ghost-relay"
+          # Keep a later push from replacing the downloads and images for an
+          # already tagged version. A manual release remains an explicit choice.
+          publish=true
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            tag="relay-$version"
+            tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" |
+              jq -r --arg ref "refs/tags/$tag" '.[] | select(.ref == $ref) | .object.sha')
+            if [[ -n "$tagged" && "$tagged" != "$GITHUB_SHA" ]]; then
+              echo "$tag already exists at $tagged. Running builds and tests only."
+              publish=false
+            fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
       - name: Analyze
         working-directory: relay
         run: |
@@ -87,7 +104,7 @@ jobs:
 
   program:
     name: Program (${{ matrix.arch }})
-    needs: check
+    # Prepare the unsigned artifacts while check runs. Both publishing jobs need both results.
     timeout-minutes: 30
     permissions:
       contents: read
@@ -120,9 +137,10 @@ jobs:
           (cd "$smoke_dir" && timeout 10 "$bin" --help > /dev/null)
       - name: Pack
         env:
-          VERSION: ${{ needs.check.outputs.version }}
           ARCH: ${{ matrix.arch }}
         run: |
+          VERSION="$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' pubspec.yaml | head -n 1)"
+          test -n "$VERSION"
           name="ghost-relay-$VERSION-linux-$ARCH"
           mkdir -p "out/$name"
           cp relay/ghost-relay LICENSE "out/$name/"
@@ -142,6 +160,7 @@ jobs:
   release:
     name: Release
     needs: [check, program]
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -151,6 +170,7 @@ jobs:
         with:
           pattern: program-*
           merge-multiple: true
+      - run: sha256sum -c ghost-relay-*.tar.gz.sha256
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -180,7 +200,8 @@ jobs:
 
   image:
     name: Image (${{ matrix.platform }})
-    needs: check
+    needs: [check, program]
+    if: needs.check.outputs.publish == 'true'
     timeout-minutes: 30
     permissions:
       contents: read
@@ -191,7 +212,7 @@ jobs:
         include:
           - runner: ubuntu-24.04
             platform: linux/amd64
-            arch: amd64
+            arch: x64
           - runner: ubuntu-24.04-arm
             platform: linux/arm64
             arch: arm64
@@ -200,6 +221,27 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: program-${{ matrix.arch }}
+      # Package the exact executable already tested on this architecture. Take
+      # runtime files, ownership, user and entrypoint from the normal Dockerfile.
+      - name: Use the smoke-tested program
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          name="ghost-relay-$VERSION-linux-$ARCH"
+          sha256sum -c "$name.tar.gz.sha256"
+          mkdir -p relay/out/data
+          tar -xzf "$name.tar.gz" -C relay/out --strip-components=1 "$name/ghost-relay"
+          test -x relay/out/ghost-relay
+          grep -qx 'FROM scratch' relay/Dockerfile
+          {
+            grep -E '^FROM dart:[^ ]+ AS build$' relay/Dockerfile
+            echo 'COPY out /out'
+            sed -n '/^FROM scratch$/,$p' relay/Dockerfile
+          } > relay/Dockerfile.ci
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
@@ -212,6 +254,7 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: relay
+          file: relay/Dockerfile.ci
           platforms: ${{ matrix.platform }}
           labels: |
             org.opencontainers.image.title=Uplink relay

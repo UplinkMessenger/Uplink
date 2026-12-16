@@ -81,7 +81,16 @@ const flag = (name) => {
   return at < 0 ? undefined : args[at + 1];
 };
 const has = (name) => args.includes(`--${name}`);
-const say = (line) => console.log(line);
+const startedAt = performance.now();
+let stageAt = startedAt;
+const say = (line) => {
+  if (line.startsWith('>') || line.startsWith('ok live:')) {
+    const now = performance.now();
+    console.log(`[${new Date().toISOString()}] +${((now - stageAt) / 1000).toFixed(1)}s (${((now - startedAt) / 1000).toFixed(1)}s elapsed)`);
+    stageAt = now;
+  }
+  console.log(line);
+};
 const fail = (why) => {
   console.error(`x ${why}`);
   process.exit(1);
@@ -165,6 +174,7 @@ if (has('no-p2p')) {
 }
 const telegram = telegramDefines();
 say(telegram.said);
+say('> Building the Flutter app');
 run('flutter', ['build', 'macos', '--release', `--build-name=${versionName}`, `--build-number=${versionCode}`, ...telegram.args], { cwd: ROOT });
 const built = join(ROOT, 'build/macos/Build/Products/Release', APP);
 if (!existsSync(join(built, 'Contents/Info.plist'))) fail(`No app at ${built}.`);
@@ -442,6 +452,7 @@ function notariseApp(app) {
   run('xcrun', ['stapler', 'staple', app]);
   if (spawnSync('xcrun', ['stapler', 'validate', app], { encoding: 'utf8' }).status !== 0) fail('The app has no notarisation ticket stapled to it.');
   say('ok notarised, and the ticket stapled');
+  say('> Packaging the update zip');
 }
 
 let notarised = false;

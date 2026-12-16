@@ -27,6 +27,11 @@ on:
         description: The direct network's core (no leaves it out, and the app has no direct route)
         required: false
         default: 'yes'
+      rebuild_native:
+        description: Recompile Rust libraries with no cache reads or writes
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - 'linux-*'
@@ -65,7 +70,21 @@ jobs:
       - name: Build tools and libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf
+          packages=(clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev libmpv-dev mpv patchelf)
+          # Bound only downloads. Never interrupt dpkg or change the runner's system sources.
+          options=()
+          if ! sudo timeout -k 15s 180s apt-get -y --download-only install "${packages[@]}"; then
+            echo "::warning::Retrying downloads with an alternate Ubuntu mirror"
+            sources="$RUNNER_TEMP/ubuntu-mirror"
+            mkdir -p "$sources"
+            for src in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
+              [[ -s "$src" ]] || continue
+              sed -E 's@(https?://)azure\.archive\.ubuntu\.com@\1archive.ubuntu.com@g; t; s@(https?://)archive\.ubuntu\.com@\1azure.archive.ubuntu.com@g' "$src" > "$sources/${src##*/}"
+            done
+            options=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$sources" -o Acquire::Retries=2)
+            sudo apt-get "${options[@]}" update
+          fi
+          sudo apt-get "${options[@]}" install -y "${packages[@]}"
 
       # The Flutter the Mac builds with (pubspec.yaml's environment; tool/release.mjs).
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
@@ -101,8 +120,11 @@ jobs:
         id: core
         if: inputs.p2p != 'no' && steps.rust.outcome == 'success'
         continue-on-error: ${{ github.event_name == 'push' }}
-        working-directory: native/p2p
-        run: cargo build --release --locked
+        uses: ./.github/actions/uplink-rust
+        with:
+          crate: native/p2p
+          library: libghost_p2p.so
+          rebuild: ${{ inputs.rebuild_native || false }}
 
       # Nothing in the folder asks for a libmpv by its number: built here the video plugin asked for libmpv.so.1,
       # which Ubuntu 24.04 does not have, and the app would not start there (2026-11-29). It asks for libghost_mpv.so.

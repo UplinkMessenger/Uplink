@@ -7,6 +7,8 @@
  * that into ghost-sms.com's own block).
  *
  *   node tool/deploy-relay.mjs                    builds it for the box, installs it, (re)starts the service
+ *   node tool/deploy-relay.mjs --restart          force a restart even if healthy and unchanged
+ *   node tool/deploy-relay.mjs --gzip             compress only the binary in transit (requires gzip on the box)
  *   node tool/deploy-relay.mjs --keep-connection  the same, and leaves the login open for the next script
  *   node tool/deploy-relay.mjs --print            the script the box would run, and nothing sent
  *   node tool/deploy-relay.mjs --env <file>       the same, and puts <file> on the box as /etc/ghost-relay/env
@@ -36,6 +38,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -54,6 +57,7 @@ const DOMAIN = 'satellite.im'; // gogho.st before 2026-12-04 and ghost-sms.com b
 const ENV = '/etc/ghost-relay/env';
 const args = process.argv.slice(2);
 const printOnly = args.includes('--print');
+const compress = args.includes('--gzip');
 const fail = (message) => { console.error(`x ${message}`); process.exit(1); };
 
 // What the relay reads from its environment (relay/lib/handles.dart `HandlesConfig.fromEnvironment`), and the
@@ -295,12 +299,13 @@ WantedBy=multi-user.target
 // the program. What is staged is in a folder only this account reads, and is gone however the script ends.
 const REMOTE = `set -e
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
-STAGE="$HOME/.ghost-relay-stage"
-rm -rf "$STAGE"; mkdir -p "$STAGE"; chmod 700 "$STAGE"
+exec 9>"$HOME/.uplink-relay.lock"
+flock -w 60 9
+STAGE=$(mktemp -d "$HOME/.ghost-relay-stage.XXXXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 ${secrets ? `dd bs=1 count=${secrets.bytes.length} of="$STAGE/env" 2>/dev/null
 [ "$(sha256sum "$STAGE/env" | cut -d' ' -f1)" = "${secretsSum}" ] || { echo "x the values arrived changed"; exit 1; }
-` : ''}cat > "$STAGE/ghost-relay"
+` : ''}${compress ? 'gzip -dc' : 'cat'} > "$STAGE/ghost-relay"
 [ "$(sha256sum "$STAGE/ghost-relay" | cut -d' ' -f1)" = "${sum}" ] || { echo "x the relay arrived changed"; exit 1; }
 [ "$(uname -m)" = x86_64 ] || { echo "x this box is $(uname -m); the relay was built for x86_64"; exit 1; }
 chmod +x "$STAGE/ghost-relay"
@@ -313,6 +318,22 @@ if $SUDO ss -ltnp 2>/dev/null | grep -q ":${PORT} "; then
   OURS=$($SUDO systemctl show -p MainPID --value ghost-relay 2>/dev/null || true)
   { [ -n "$HOLDER" ] && [ "$HOLDER" = "$OURS" ]; } || { echo "x port ${PORT} is in use by something else:"; $SUDO ss -ltnp | grep ":${PORT} "; exit 1; }
 fi
+printf '%s' '${SERVICE.replace(/'/g, "'\\''")}' > "$STAGE/unit"
+# Skip only if the actual running program and the desired on-disk configuration agree.
+if [ "${args.includes('--restart') ? 1 : 0}" = 0 ] &&
+   $SUDO systemctl is-enabled --quiet ghost-relay &&
+   $SUDO systemctl is-active --quiet ghost-relay &&
+   [ "$($SUDO systemctl show -p NeedDaemonReload --value ghost-relay)" = no ] &&
+   $SUDO cmp -s "$STAGE/unit" ${UNIT} &&
+   $SUDO cmp -s "$STAGE/ghost-relay" ${DIR}/ghost-relay &&
+   $SUDO cmp -s "$STAGE/ghost-relay" "/proc/$($SUDO systemctl show -p MainPID --value ghost-relay)/exe" &&
+   ${secrets ? `$SUDO cmp -s "$STAGE/env" ${ENV} &&` : ''}
+   started=$(date -d "$($SUDO systemctl show -p ExecMainStartTimestamp --value ghost-relay)" +%s) &&
+   { ! $SUDO test -e ${ENV} || [ "$($SUDO stat -c %Y ${ENV})" -le "$started" ]; } &&
+   [ "$(curl -fsS --max-time 5 http://127.0.0.1:${PORT}/)" = "Ghost Messaging relay" ]; then
+  echo 'ok healthy and unchanged, keeping active connections'
+  exit 0
+fi
 id ghost-relay >/dev/null 2>&1 || $SUDO useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin ghost-relay
 $SUDO mkdir -p ${DIR} ${DATA}
 $SUDO chown ghost-relay:ghost-relay ${DATA}
@@ -320,7 +341,7 @@ $SUDO chmod 750 ${DATA}
 $SUDO cp "$STAGE/ghost-relay" ${DIR}/ghost-relay.next
 $SUDO chmod 755 ${DIR}/ghost-relay.next
 $SUDO mv ${DIR}/ghost-relay.next ${DIR}/ghost-relay
-printf '%s' '${SERVICE.replace(/'/g, "'\\''")}' | $SUDO tee ${UNIT} >/dev/null
+$SUDO install -m 644 "$STAGE/unit" ${UNIT}
 ${secrets ? `# The values: root's alone, in a folder that is root's alone. The service reads them as it starts.
 $SUDO mkdir -p ${dirname(ENV)}
 $SUDO chmod 700 ${dirname(ENV)}
@@ -341,6 +362,11 @@ if (printOnly) {
   process.exit(0);
 }
 
+// Leave the optional environment prefix and its byte count alone. Check the original
+// program's SHA-256 on the box after decompression, before running or installing it.
+const payload = compress ? gzipSync(program, { level: 1 }) : program;
+if (compress) console.log(`  sending ${(payload.length / 1e6).toFixed(1)} MB compressed`);
+
 const { BOX_ENV_KEYS, boxSshOptions, openBox } = await import('./lib/box.mjs');
 const { loadEnv } = await import('./lib/box.mjs');
 const env = loadEnv(BOX_ENV_KEYS);
@@ -348,7 +374,7 @@ const box = openBox(env, boxSshOptions({ connectTimeout: 20, knownHosts: join(ho
 console.log('> Logging in to the box');
 box.logIn();
 console.log('> Installing the relay (one ssh session)');
-const result = box.exec(REMOTE, { input: secrets ? Buffer.concat([secrets.bytes, program]) : program, stdio: ['pipe', 'inherit', 'inherit'] });
+const result = box.exec(REMOTE, { input: secrets ? Buffer.concat([secrets.bytes, payload]) : payload, stdio: ['pipe', 'inherit', 'inherit'] });
 if (!args.includes('--keep-connection')) box.close();
 if (result.status !== 0) fail(result.status === 5 ? 'ssh refused the password: if .env is right, this is the box\'s lockout; wait it out.' : 'The remote step failed (output above).');
 

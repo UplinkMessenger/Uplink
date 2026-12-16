@@ -6,6 +6,7 @@
  * the same server ghost kbd uses").
  *
  *   node tool/deploy-site.mjs            the site's files into /opt/ghost-sms-site
+ *   Add --full to disable reuse of live files, or --app-only with --app to leave the site and admin alone.
  *   node tool/deploy-site.mjs --caddy    that, and the site's block written to /etc/caddy/Caddyfile: added, or put in
  *                                        place of the one there. Needed once, and again when the block below changes.
  *   node tool/deploy-site.mjs --app build/web-app
@@ -51,9 +52,11 @@
  * validate, or any site answering differently, puts the backup back. Caddy gets the certificate by itself, once the
  * domain's DNS points at the box. The box counts logins: this spends one.
  */
+import { randomUUID } from 'node:crypto';
+import { stageSite, verifySite } from './lib/site_delta.mjs';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sdkRoute } from './lib/sdk_route.mjs';
@@ -141,8 +144,9 @@ const APP_BUILD = appAt >= 0 ? resolve(args[appAt + 1]) : null;
 const adminAt = args.indexOf('--admin');
 if (adminAt >= 0 && (adminAt + 1 >= args.length || args[adminAt + 1].startsWith('--'))) fail('--admin takes the built folder: node tool/build-web.mjs --admin, then --admin build/web-admin.');
 const ADMIN_BUILD = adminAt >= 0 ? resolve(args[adminAt + 1]) : null;
-// The site goes under site/ in the tarball, beside the app's or the admin's build, where either is shipped.
-const SPLIT = Boolean(APP_BUILD || ADMIN_BUILD);
+const appOnly = args.includes('--app-only');
+if (appOnly && (!APP_BUILD || ADMIN_BUILD || withCaddy)) fail('--app-only requires --app without --admin or --caddy.');
+if (APP_BUILD && existsSync(join(APP_BUILD, 'admin'))) fail('The app folder must not include admin. Use --admin for a separate build.');
 
 // The app's policy: the page's own (web/index.html) with satellite.im's hub, and frame-ancestors, which only a header
 // can say. Written out in APP_BLOCK, where a test reads it (test/web_build_test.dart), and held here to the page.
@@ -183,10 +187,10 @@ if (ADMIN_BUILD) {
   if (!readdirSync(ADMIN_BUILD).some((n) => /^main\.dart\.[0-9a-f]{8,}\.js$/.test(n))) fail(`${ADMIN_BUILD} has no main.dart.<hash>.js: it is not what tool/build-web.mjs builds.`);
 }
 
-if (!existsSync(join(SITE_DIR, 'index.html'))) fail('No site/index.html to ship.');
-// The App Links file goes with the rest (the tarball takes dot folders too): without it, installed copies stop
+if (!appOnly && !existsSync(join(SITE_DIR, 'index.html'))) fail('No site/index.html to ship.');
+// The App Links file goes with the rest (rsync takes dot folders too): without it, installed copies stop
 // opening satellite.im/join (and gogho.st/join) links straight away the next time Android checks.
-if (!existsSync(join(SITE_DIR, '.well-known', 'assetlinks.json'))) fail('No site/.well-known/assetlinks.json to ship.');
+if (!appOnly && !existsSync(join(SITE_DIR, '.well-known', 'assetlinks.json'))) fail('No site/.well-known/assetlinks.json to ship.');
 
 // www answers with a redirect to the bare name. The release's two files come from the release's own folder; every
 // other address is the site's. Nothing is cached hard: the site is small and changes with the app.
@@ -561,29 +565,42 @@ const dom = `(${[DOMAIN, FORMER, OLD, ...ALSO, APP_HOST].map(escaped).join('|')}
 // new one goes in: with a name's DNS not pointing here just now (or a lookup that failed for a moment) the block it
 // has, if any, stays as it is.
 const domCore = [DOMAIN, FORMER, OLD].map(escaped).join('|');
-// Run on the box. Reads the site as a tarball on stdin; with --app, the site under site/ and the app under app/.
+// Hold the swap lock only after the entire upload has been checked.
+const stage = '/tmp/uplink-site-' + randomUUID();
 const REMOTE = `set -e
 SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
-STAGE="$HOME/.ghost-sms-site-stage"
-rm -rf "$STAGE"; mkdir -p "$STAGE"; tar xzf - -C "$STAGE"
-SRC="$STAGE${SPLIT ? '/site' : ''}"
-[ -f "$SRC/index.html" ] || { echo "x the site arrived without its index.html"; exit 1; }
-[ -f "$SRC/.well-known/assetlinks.json" ] || { echo "x the site arrived without .well-known/assetlinks.json"; exit 1; }
-$SUDO mkdir -p ${SITE}.next
-$SUDO rm -rf ${SITE}.next/*
-$SUDO cp -a "$SRC"/. ${SITE}.next/
-$SUDO chmod -R a+rX ${SITE}.next
-# The newsletter's count (tool/deploy-newsletter.mjs), kept outside the site by a timer and linked into each copy of it.
-[ -f /var/lib/uplink-newsletter/newsletter.json ] && $SUDO ln -sfn /var/lib/uplink-newsletter/newsletter.json ${SITE}.next/newsletter.json || true
-# Uplink Admin's downloads (tool/release-admin.mjs), linked the same way where they are published.
-for f in ${ADMIN_APPS.join(' ')}; do
-  if [ -f ${RELEASE}/$f ]; then $SUDO ln -sfn ${RELEASE}/$f ${SITE}.next/$f; fi
-done
-# Swapped in whole, so a visitor never gets a page of one version with scripts of another.
-if [ -d ${SITE} ]; then $SUDO rm -rf ${SITE}.old; $SUDO mv ${SITE} ${SITE}.old; fi
-$SUDO mv ${SITE}.next ${SITE}
-$SUDO rm -rf ${SITE}.old
-echo "ok site in ${SITE}: $(ls ${SITE} | tr '\\n' ' ')"
+STAGE="${stage}"
+trap 'rm -rf "$STAGE"' EXIT
+${verifySite}
+exec 9>"$HOME/.uplink-site.lock"
+flock -w 120 9
+swap() {
+  $SUDO rm -rf "$1.old"
+  if [ -d "$1" ]; then $SUDO mv "$1" "$1.old"; fi
+  if ! $SUDO mv "$1.next" "$1"; then
+    if [ -d "$1.old" ]; then $SUDO mv "$1.old" "$1"; fi
+    exit 1
+  fi
+  $SUDO rm -rf "$1.old"
+}
+SRC="$STAGE/site"
+if [ -d "$SRC" ]; then
+  [ -f "$SRC/index.html" ] || { echo "x the site arrived without its index.html"; exit 1; }
+  [ -f "$SRC/.well-known/assetlinks.json" ] || { echo "x the site arrived without .well-known/assetlinks.json"; exit 1; }
+  $SUDO rm -rf ${SITE}.next
+  $SUDO mkdir -p ${SITE}.next
+  $SUDO cp -a "$SRC"/. ${SITE}.next/
+  $SUDO chmod -R a+rX ${SITE}.next
+  # The newsletter's count (tool/deploy-newsletter.mjs), kept outside the site by a timer and linked into each copy of it.
+  [ -f /var/lib/uplink-newsletter/newsletter.json ] && $SUDO ln -sfn /var/lib/uplink-newsletter/newsletter.json ${SITE}.next/newsletter.json || true
+  # Uplink Admin's downloads (tool/release-admin.mjs), linked the same way where they are published.
+  for f in ${ADMIN_APPS.join(' ')}; do
+    if [ -f ${RELEASE}/$f ]; then $SUDO ln -sfn ${RELEASE}/$f ${SITE}.next/$f; fi
+  done
+  # Swapped in whole, so a visitor never gets a page of one version with scripts of another.
+  swap ${SITE}
+  echo "ok site in ${SITE}: $(ls ${SITE} | tr '\\n' ' ')"
+fi
 # The app in a browser, for ${APP_HOST}: swapped in whole as the site is, so a page of one build never loads the
 # engine or the code of another.
 if [ -d "$STAGE/app" ]; then
@@ -592,24 +609,24 @@ if [ -d "$STAGE/app" ]; then
   $SUDO mkdir -p ${APP_DIR}.next
   $SUDO cp -a "$STAGE/app"/. ${APP_DIR}.next/
   # Uplink Admin, in the app's folder: the one there carried over, where none comes with this.
-  if [ ! -d "$STAGE/admin" ] && [ -d ${APP_DIR}/admin ]; then $SUDO cp -a ${APP_DIR}/admin ${APP_DIR}.next/admin; fi
+  if [ -d "$STAGE/admin" ]; then
+    $SUDO cp -a "$STAGE/admin" ${APP_DIR}.next/admin
+  elif [ -d ${APP_DIR}/admin ]; then
+    $SUDO cp -a ${APP_DIR}/admin ${APP_DIR}.next/admin
+  fi
   $SUDO chmod -R a+rX ${APP_DIR}.next
-  if [ -d ${APP_DIR} ]; then $SUDO rm -rf ${APP_DIR}.old; $SUDO mv ${APP_DIR} ${APP_DIR}.old; fi
-  $SUDO mv ${APP_DIR}.next ${APP_DIR}
-  $SUDO rm -rf ${APP_DIR}.old
+  swap ${APP_DIR}
   echo "ok app in ${APP_DIR}: $(find ${APP_DIR} -type f | wc -l | tr -d ' ') files"
 fi
 # Uplink Admin in a browser, for ${DOMAIN}/app/admin/: swapped in whole inside the app's folder.
-if [ -d "$STAGE/admin" ]; then
+if [ -d "$STAGE/admin" ] && [ ! -d "$STAGE/app" ]; then
   [ -f "$STAGE/admin/index.html" ] || { echo "x Uplink Admin arrived without its index.html"; exit 1; }
   $SUDO mkdir -p ${APP_DIR}
   $SUDO rm -rf ${APP_DIR}/admin.next
   $SUDO mkdir -p ${APP_DIR}/admin.next
   $SUDO cp -a "$STAGE/admin"/. ${APP_DIR}/admin.next/
   $SUDO chmod -R a+rX ${APP_DIR}/admin.next
-  if [ -d ${APP_DIR}/admin ]; then $SUDO rm -rf ${APP_DIR}/admin.old; $SUDO mv ${APP_DIR}/admin ${APP_DIR}/admin.old; fi
-  $SUDO mv ${APP_DIR}/admin.next ${APP_DIR}/admin
-  $SUDO rm -rf ${APP_DIR}/admin.old
+  swap ${APP_DIR}/admin
   echo "ok Uplink Admin in ${APP_DIR}/admin: $(find ${APP_DIR}/admin -type f | wc -l | tr -d ' ') files"
 fi
 rm -rf "$STAGE"
@@ -751,45 +768,29 @@ if (printOnly) {
   process.exit(0);
 }
 
-const { BOX_ENV_KEYS, boxSshOptions, openBox, tarball } = await import('./lib/box.mjs');
-const { loadEnv } = await import('./lib/box.mjs');
-/** The site and the app in one tarball, under site/ and app/ (links to the two folders, followed by tar). */
-const both = (siteDir) => {
-  const stage = mkdtempSync(join(tmpdir(), 'ghost-site-'));
-  try {
-    symlinkSync(siteDir, join(stage, 'site'));
-    if (APP_BUILD) symlinkSync(APP_BUILD, join(stage, 'app'));
-    if (ADMIN_BUILD) symlinkSync(ADMIN_BUILD, join(stage, 'admin'));
-    const tar = spawnSync('tar', ['-czhf', '-', '--no-xattrs', '--no-mac-metadata', '-C', stage, 'site', ...(APP_BUILD ? ['app'] : []), ...(ADMIN_BUILD ? ['admin'] : [])], { maxBuffer: 1024 * 1024 * 1024 });
-    if (tar.status !== 0) fail(`tar failed: ${String(tar.stderr)}`);
-    return tar.stdout;
-  } finally {
-    rmSync(stage, { recursive: true, force: true });
-  }
-};
-if (existsSync(SITE_PRIVATE)) {
-  cpSync(SITE_PRIVATE, SITE_DIR, { recursive: true });
-  console.log(`+ ${SITE_PRIVATE} laid over the site: ${readdirSync(SITE_PRIVATE, { recursive: true }).filter((f) => statSync(join(SITE_PRIVATE, String(f))).isFile()).join(', ')}`);
-} else {
-  console.log(`! no ${SITE_PRIVATE}: the site ships without the hero's phone model, and draws its own plain phone there.`);
-}
-// What ships is a copy of the site made for readers that don't run its scripts (tool/lib/site_ship.mjs): the pages
-// without their comments, and the home page with the versions out now written in. site/ itself is left as it is.
+const { BOX_ENV_KEYS, boxSshOptions, openBox, loadEnv } = await import('./lib/box.mjs');
 const { readFeeds, shipCopy } = await import('./lib/site_ship.mjs');
-const shipped = shipCopy(SITE_DIR, await readFeeds());
-console.log(`+ shipped as a copy: ${shipped.words}`);
-let site;
-try {
-  site = SPLIT ? both(shipped.dir) : tarball(shipped.dir, 1024 * 1024 * 1024); // the technical book's audio is about 290 MB (2026-12-15)
-} finally {
-  rmSync(shipped.temp, { recursive: true, force: true });
-}
-const env = loadEnv(BOX_ENV_KEYS);
-const box = openBox(env, boxSshOptions({ connectTimeout: 20, knownHosts: join(homedir(), '.ssh', 'known_hosts') }));
+const box = openBox(loadEnv(BOX_ENV_KEYS), boxSshOptions({ connectTimeout: 20, knownHosts: join(homedir(), '.ssh', 'known_hosts') }));
 box.logIn();
-const result = box.exec(REMOTE, { input: site, stdio: ['pipe', 'inherit', 'inherit'] });
-if (!args.includes('--keep-connection')) box.close();
-if (result.status !== 0) fail(result.status === 5 ? 'ssh refused the password: if .env is right, this is the box\'s lockout; wait it out.' : 'The remote step failed (output above).');
+const trees = [];
+let shipped;
+try {
+  if (!appOnly) {
+    shipped = shipCopy(SITE_DIR, await readFeeds());
+    if (existsSync(SITE_PRIVATE)) cpSync(SITE_PRIVATE, shipped.dir, { recursive: true });
+    else console.log('! no private overlay, the site will draw its own phone');
+    console.log('+ shipped as a copy: ' + shipped.words);
+    trees.push({ name: 'site', dir: shipped.dir, live: SITE });
+  }
+  if (APP_BUILD) trees.push({ name: 'app', dir: APP_BUILD, live: APP_DIR });
+  if (ADMIN_BUILD) trees.push({ name: 'admin', dir: ADMIN_BUILD, live: APP_DIR + '/admin' });
+  const input = stageSite(box, stage, trees, args.includes('--full'));
+  const result = box.exec(REMOTE, { input });
+  if (result.status !== 0) throw new Error('The remote deployment failed (output above).');
+} finally {
+  if (shipped) rmSync(shipped.temp, { recursive: true, force: true });
+  if (!args.includes('--keep-connection')) box.close();
+}
 
 // From here, as a visitor would: the page, the version, and the download's headers.
 const curl = (a) => spawnSync('curl', ['-s', '--max-time', '15', ...a], { encoding: 'utf8' });

@@ -2,7 +2,7 @@
 /**
  * Uplink for Windows on ghost-sms.com (Matt, 2026-11-14: "Add a mac and windows build to ghost-sms.com").
  *
- *   node tool/release-windows.mjs [--run <id>] [--keep-connection] [--again] [--no-p2p] [--on uplink|glyph]
+ *   node tool/release-windows.mjs [--run <id>] [--sha <commit>] [--rebuild-native] [--keep-connection] [--again] [--no-p2p] [--on uplink|glyph]
  *
  * A Mac cannot build the Windows app: a Windows runner on GitHub does, for the version in pubspec.yaml (this starts
  * it, unless --run names one that already ran). Its installer is fetched with `gh`, then put beside the APK and the
@@ -19,6 +19,7 @@
  * here with the release key before it goes up (tool/lib/update_sign.mjs; `node tool/update-key.mjs` makes it once):
  * an installed copy takes an update only as that key vouches for it.
  */
+import { resumed } from './lib/built_ref.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -98,20 +99,22 @@ if (on !== 'uplink' && on !== 'glyph') fail(`--on ${on}: uplink (Satellite-im/Up
 
 // The build: started here for this version, or one that already ran (--run, with --on where it ran elsewhere).
 let run = flag('run');
-let built = { run, repo: runnerFor(on, 'windows').repo, sha: null };
+const expected = flag('sha');
+const runner = runnerFor(on, 'windows');
+let built = run ? resumed({ root: ROOT, ...runner, run, expected }) : runner;
 if (!run) {
   say(`> Building Uplink for Windows ${versionName} (${versionCode}) on GitHub, in ${built.repo}`);
   // The runner builds what its repository holds, never what is here: Satellite-im/Uplink's main is brought up to this
   // release first and the build held to that commit; the old repository's main is refused unless it is this release
   // (tool/lib/built_ref.mjs: 0.12.24 and 0.12.25 were 0.12.23's code under their numbers).
-  built = await started({ root: ROOT, on, name: 'windows', versionName, versionCode, noP2p: has('no-p2p'), ref: flag('ref'), out, say, fail, sleep });
+  built = await started({ root: ROOT, on, name: 'windows', versionName, versionCode, noP2p: has('no-p2p'), ref: flag('ref'), expected, rebuild: has('rebuild-native'), out, say, fail });
   run = built.run;
 }
-say(`  run ${run}`);
+say(`  run ${run} at ${built.sha}`);
 await finished({ run, repo: built.repo, sha: built.sha, what: 'Windows', out, fail, sleep });
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
-out('gh', ['run', 'download', run, '--repo', built.repo, '--dir', OUT]);
+out('gh', ['run', 'download', run, '--repo', built.repo, '--name', `ghost-messaging-windows-${versionName}`, '--dir', OUT]);
 // The installer, wherever in the downloaded artifacts it lies.
 const found = (function find(dir) {
   for (const n of readdirSync(dir)) {

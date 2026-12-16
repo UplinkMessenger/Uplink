@@ -1,0 +1,62 @@
+name: Uplink native release library
+description: Build a locked Rust crate, reusing its unsigned library on a matching main build
+inputs:
+  crate:
+    description: Crate directory relative to the repository root
+    required: true
+  library:
+    description: File to keep from target/release
+    required: true
+  rebuild:
+    description: Bypass cache reads and writes
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Identify compiler, runner and inputs
+      id: fingerprint
+      if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.rebuild != 'true'
+      shell: bash
+      working-directory: ${{ inputs.crate }}
+      env:
+        CRATE: ${{ inputs.crate }}
+      run: |
+        set -euo pipefail
+        # Without a known image, build locally and do not fill the cache.
+        if [[ -z "${ImageVersion:-}" ]]; then exit 0; fi
+        test -s Cargo.lock
+        workflow=${GITHUB_WORKFLOW_REF#"$GITHUB_REPOSITORY/"}
+        {
+          git rev-parse "HEAD:$CRATE" "HEAD:${workflow%@*}" HEAD:.github/actions/uplink-rust
+          rustc -vV
+          cargo -V
+          printf '%s\n' "${ImageOS:-}" "$ImageVersion"
+          env | LC_ALL=C awk -F= '/^(RUSTFLAGS|RUSTC|RUSTUP_TOOLCHAIN|CARGO_(BUILD_|PROFILE_|TARGET_|ENCODED_RUSTFLAGS)|CC=|CXX=|CFLAGS=|CXXFLAGS=|LDFLAGS=)/' | LC_ALL=C sort
+        } | sha256sum | awk '{print "digest=" $1}' >> "$GITHUB_OUTPUT"
+
+    - name: Cache the unsigned library
+      id: library
+      if: steps.fingerprint.outputs.digest != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: uplink-release-${{ runner.os }}-${{ runner.arch }}-${{ inputs.library }}-${{ steps.fingerprint.outputs.digest }}
+        path: |
+          ${{ inputs.crate }}/target/release/${{ inputs.library }}
+          ${{ inputs.crate }}/target/release/${{ inputs.library }}.sha256
+
+    - name: Verify or build the library
+      shell: bash
+      working-directory: ${{ inputs.crate }}
+      env:
+        FILE: target/release/${{ inputs.library }}
+        EXACT_HIT: ${{ steps.library.outputs.cache-hit }}
+      run: |
+        set -euo pipefail
+        if [[ "$EXACT_HIT" == true && -s "$FILE" && -s "$FILE.sha256" ]] &&
+           [[ "$(sha256sum "$FILE")" == "$(cat "$FILE.sha256")" ]]; then
+          echo "Verified cached $FILE"
+        else
+          cargo build --release --locked
+          test -s "$FILE"
+          sha256sum "$FILE" > "$FILE.sha256"
+        fi

@@ -30,6 +30,11 @@ on:
         description: The direct network's core (no leaves it out, and the app has no direct route)
         required: false
         default: 'yes'
+      rebuild_native:
+        description: Recompile Rust libraries with no cache reads or writes
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: windows-${{ github.ref }}
@@ -71,8 +76,11 @@ jobs:
       # DeepFilterNet for calls (native/voicefx/deepfilter), by the runner's own Rust: windows/runner/CMakeLists.txt
       # links it where it is there, and the app offers RNNoise alone where it is not.
       - name: Build DeepFilterNet
-        working-directory: native/voicefx/deepfilter
-        run: cargo build --release
+        uses: ./.github/actions/uplink-rust
+        with:
+          crate: native/voicefx/deepfilter
+          library: voicefx_deepfilter.lib
+          rebuild: ${{ inputs.rebuild_native || false }}
 
       - name: Build the app
         shell: pwsh
@@ -95,8 +103,11 @@ jobs:
 
       - name: Build the direct network's core
         if: inputs.p2p != 'no'
-        working-directory: native/p2p
-        run: cargo build --release --locked
+        uses: ./.github/actions/uplink-rust
+        with:
+          crate: native/p2p
+          library: ghost_p2p.dll
+          rebuild: ${{ inputs.rebuild_native || false }}
 
       - name: Put the direct network's core beside the app
         if: inputs.p2p != 'no'

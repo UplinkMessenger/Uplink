@@ -3,7 +3,7 @@
  * Uplink for Linux on satellite.im (Matt, 2026-11-20: "add support on the website for linux based systems and
  * downloads").
  *
- *   node tool/release-linux.mjs [--run <id>] [--ref <branch>] [--keep-connection] [--again] [--no-p2p] [--on uplink|glyph]
+ *   node tool/release-linux.mjs [--run <id>] [--sha <commit>] [--rebuild-native] [--ref <branch>] [--keep-connection] [--again] [--no-p2p] [--on uplink|glyph]
  *
  * A Mac cannot build the Linux app: an Ubuntu runner on GitHub does, for the version in pubspec.yaml (this starts it,
  * unless --run names one that already ran), in Satellite-im/Uplink, the app's own repository
@@ -19,6 +19,7 @@
  * release key (tool/lib/update_sign.mjs; `node tool/update-key.mjs` makes it once): an installed copy updates itself
  * only to a package that key vouches for, the .deb's put in place as root.
  */
+import { resumed } from './lib/built_ref.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -93,20 +94,22 @@ if (on !== 'uplink' && on !== 'glyph') fail(`--on ${on}: uplink (Satellite-im/Up
 
 // The build: started here for this version, or one that already ran (--run, with --on where it ran elsewhere).
 let run = flag('run');
-let built = { run, repo: runnerFor(on, 'linux').repo, sha: null };
+const expected = flag('sha');
+const runner = runnerFor(on, 'linux');
+let built = run ? resumed({ root: ROOT, ...runner, run, expected }) : runner;
 if (!run) {
   say(`> Building Uplink for Linux ${versionName} (${versionCode}) on GitHub, in ${built.repo}`);
   // The runner builds what its repository holds, never what is here: Satellite-im/Uplink's main is brought up to this
   // release first and the build held to that commit; the old repository's main is refused unless it is this release
   // (tool/lib/built_ref.mjs: 0.12.24 and 0.12.25 were 0.12.23's code under their numbers).
-  built = await started({ root: ROOT, on, name: 'linux', versionName, versionCode, noP2p: has('no-p2p'), ref: flag('ref'), out, say, fail, sleep });
+  built = await started({ root: ROOT, on, name: 'linux', versionName, versionCode, noP2p: has('no-p2p'), ref: flag('ref'), expected, rebuild: has('rebuild-native'), out, say, fail });
   run = built.run;
 }
-say(`  run ${run}`);
+say(`  run ${run} at ${built.sha}`);
 await finished({ run, repo: built.repo, sha: built.sha, what: 'Linux', out, fail, sleep });
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
-out('gh', ['run', 'download', run, '--repo', built.repo, '--dir', OUT]);
+out('gh', ['run', 'download', run, '--repo', built.repo, '--name', 'ghost-messaging-linux', '--dir', OUT]);
 // The workflow names the .deb with its version; it is published under one name, so the site's link never changes.
 const files = [];
 (function find(dir) {
@@ -116,7 +119,7 @@ const files = [];
     else files.push(p);
   }
 })(OUT);
-const debFound = files.find((p) => /ghost-messaging_.*_amd64\.deb$/.test(p));
+const debFound = files.find((p) => p.endsWith(`/ghost-messaging_${versionName}_amd64.deb`));
 const tarFound = files.find((p) => p.endsWith(TAR));
 if (!debFound || !tarFound) fail(`No .deb and .tar.gz in run ${run}'s artifacts.`);
 // A file as the feed lists it: the name it is served under, its size and its SHA-256.

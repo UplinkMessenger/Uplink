@@ -8,6 +8,7 @@
  *                                        build (tool/build-web.mjs --app --base /app/ --hub wss://satellite.im/hub, into
  *                                        build/web-app) and ship it with the site (tool/deploy-site.mjs --app
  *                                        build/web-app), as satellite.im/app was first deployed on 2026-11-23
+ *   node tool/release-web.mjs --app-only    ship the app alone, preserving the live site and admin
  *   node tool/release-web.mjs --no-deploy   the build alone, nothing sent
  *   node tool/release-web.mjs --no-build    ship build/web-app as it is (built before, by this or by hand)
  *   node tool/release-web.mjs --print       the build, then what the box would run (deploy-site.mjs --print); nothing sent
@@ -54,5 +55,5 @@ if (has('no-deploy')) {
   console.log(`ok the web client is built in ${OUT}; nothing was sent (--no-deploy).`);
   process.exit(0);
 }
-run('tool/deploy-site.mjs', ['--app', OUT, ...(has('keep-connection') ? ['--keep-connection'] : []), ...(has('print') ? ['--print'] : [])]);
+run('tool/deploy-site.mjs', ['--app', OUT, ...(has('app-only') ? ['--app-only'] : []), ...(has('keep-connection') ? ['--keep-connection'] : []), ...(has('print') ? ['--print'] : [])]);
 if (!has('print')) console.log(`ok the web client is live: https://satellite.im${BASE}`);

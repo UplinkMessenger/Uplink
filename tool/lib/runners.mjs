@@ -26,7 +26,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { refLacksRelease } from './built_ref.mjs';
+import { desktopSha } from './built_ref.mjs';
 
 export const UPLINK = 'Satellite-im/Uplink';
 export const GLYPH = 'InfamousVague/glyph';
@@ -85,10 +85,10 @@ export function uplinkHolds(root) {
 
 /**
  * Starts the build of [versionName] ([versionCode]) for [name] and gives `{ run, repo, sha }`: the run's id, the
- * repository it runs in, and, built in Satellite-im/Uplink, the commit it must be of ([finished] holds it to it).
+ * repository it runs in and the commit it must be of ([finished] holds it to it).
  * [out] runs a command for what it prints and stops the release where it fails; [fail] stops it with words.
  */
-export async function started({ root, on, name, versionName, versionCode, noP2p, ref, out, say, fail, sleep }) {
+export async function started({ root, on, name, versionName, versionCode, noP2p, ref, expected, rebuild, out, say, fail }) {
   const { repo, workflow } = runnerFor(on, name);
   // Never a build that lacks one of the app's keys: it would install and run, and only its users would find out.
   const lacks = secretsLack(repo, APP_SECRETS);
@@ -106,21 +106,13 @@ export async function started({ root, on, name, versionName, versionCode, noP2p,
     sha = held.sha;
     at = 'main';
   } else {
-    const lacks = refLacksRelease(root, at);
-    if (lacks) fail(`${lacks} Nothing was built.`);
+    sha = desktopSha(root, repo, at);
   }
-  const listed = () => JSON.parse(out('gh', ['run', 'list', '--repo', repo, '--workflow', workflow, '--limit', '20', '--json', 'databaseId'])).map((r) => r.databaseId);
-  const before = new Set(listed());
-  // --no-p2p: the runner leaves the direct network's core out (the workflow's own `p2p` input; the app then has no
-  // direct route). Not said at all otherwise, so a workflow from before the core is asked nothing it doesn't know.
-  out('gh', ['workflow', 'run', workflow, '--repo', repo, '--ref', at, '-f', `version=${versionName}`, '-f', `build=${versionCode}`, ...(noP2p ? ['-f', 'p2p=no'] : [])]);
-  let run = null;
-  for (let i = 0; i < 30 && !run; i++) {
-    await sleep(4000);
-    const fresh = listed().find((id) => !before.has(id));
-    if (fresh) run = String(fresh);
-  }
-  if (!run) fail(`The build did not start on GitHub (${repo}, ${workflow}).`);
+  if (expected && sha !== expected) fail('The desktop source has moved since this release started.');
+  const result = out('gh', ['workflow', 'run', workflow, '--repo', repo, '--ref', at, '-f', `version=${versionName}`, '-f', `build=${versionCode}`,
+    ...(noP2p ? ['-f', 'p2p=no'] : []), ...(rebuild ? ['-f', 'rebuild_native=true'] : [])]);
+  const run = result.match(/\/actions\/runs\/(\d+)/)?.[1];
+  if (!run) fail('No run URL returned. Resume with --run <id> from GitHub Actions to avoid selecting another build.');
   return { run, repo, sha };
 }
 

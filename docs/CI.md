@@ -26,7 +26,7 @@ in `tool/ci/security.mjs`:
    | `helpers-check.yml` | `contents: read` | None |
    | `windows-video-check.yml` | `contents: read` | None |
 
-2. **Immutable SHA pinning.** Every `uses:` reference in `.github/workflows/` is pinned to a verified 40-character Git
+2. **Immutable SHA pinning.** Every external `uses:` reference in `.github/workflows/` is pinned to a verified 40-character Git
    commit SHA (dereferenced from annotated tags via `git ls-remote --tags`), with the corresponding version tag noted in
    an inline comment.
 3. **No persisted git credentials.** Every `actions/checkout` sets `persist-credentials: false` so `GITHUB_TOKEN` is not
@@ -72,10 +72,55 @@ with `--enforce-lockfile`, and every test suite runs in full on a compatible run
 ## Relay release workflow (`.github/workflows/relay.yml`)
 
 `relay.yml` runs on pushes to `main` touching `relay/**` or `.github/workflows/relay.yml` (and via `workflow_dispatch`).
-Before building Linux `x64`/`arm64` binaries or pushing multi-arch container images to `ghcr.io/<owner>/ghost-relay`, its
-`check` job runs `dart pub get --enforce-lockfile`, `dart analyze lib bin test` (warnings fatal, infos non-fatal), the
-full `TZ=UTC` relay test suite (including `self_host_test.dart`), and the `TZ=Europe/Rome` timezone regression checks
-(`stardust_locks_test.dart` and `handles_utc_date_test.dart`).
+Linux x64 and arm64 programs compile on native runners while `check` runs analysis, the full UTC suite and the
+Europe/Rome regression tests. The release and container jobs both wait for all checks and both native smoke tests.
+Each job verifies the program archive before using it. The container uses the same executable as the download.
+If the version already has a relay tag at another commit, a push runs the builds and checks without replacing
+the published downloads or container images. Manual dispatch still runs the full publication workflow.
+
+## Releasing Uplink
+
+Use a clean release checkout with all submodules at the commits pinned by the release. Prepare the release notes,
+helper pins and the matching `messaging/` source on glyph as for a standalone desktop release.
+
+- `node tool/release-all.mjs --status` reads live versions and reports saved desktop runs that finished ahead of their feeds.
+- `node tool/release-all.mjs` publishes the source once, starts the independent platform scripts, and updates one GitHub
+  draft as results arrive. Repeat the command from the same checkout to resume. Preserve `build/releases/<version>.json`
+  across cleanups. It records the source commits, CI runs, step timestamps, feed hashes and build numbers.
+- When an upgrade needs compatible relays first, start with `node tool/release-all.mjs --relay-first`. This rolls the
+  regions, then Seattle, before shipping any clients. For changes with other compatibility requirements, deploy the
+  services separately in the required order. An app release otherwise leaves running relays alone.
+- For a replacement CI run, supply `--windows-run <id>` or `--linux-run <id>`. The selected workflow and commit must
+  match the release. A failed upload can be retried with the saved run. Standalone desktop scripts still take
+  `--on glyph --run <id>`. Use a recent GitHub CLI that prints the dispatched run URL.
+- On main, each unsigned Rust library is cached under its locked source, compiler, flags, workflow and runner image.
+  Use `--rebuild-native` on a fresh build to bypass both cache reads and writes. An existing run already has its artifacts.
+  Keep the install and signing checks. Observe cold and warm timings on the same runner image.
+
+The browser build verifies cached Brotli and gzip data against the original bytes before reusing it. Delete
+`build/web-compression/` to reclaim space. `node tool/deploy-site.mjs --app build/web-app --app-only` updates just
+the client. Omit `--app-only` to regenerate and deploy the site too, including feed data and the private overlay.
+The server needs rsync, Python 3 and flock. Each deploy uses an empty stage, copies unchanged files from the live
+tree, verifies the SHA-256 manifest, and carries over admin unless a new admin build was requested. `--full`
+transfers all files with the same checks. Once all feeds agree, the coordinator runs
+`node tool/release-site-versions.mjs` to refresh the static home and download labels without republishing site content.
+Use `--dry-run` on that command to check what needs updating.
+
+## Updating running relays
+
+`node tool/deploy-relays.mjs` checks the regional inventory in `~/.config/uplink/relays.tsv` (code, city and IP in
+the first three columns), using the existing `relays_ed25519` key and known hosts. Add `--primary` to check only
+Seattle through the usual box login. Both commands are read-only by default.
+
+Add `--deploy` to update binaries on provisioned hosts. The tool records each architecture's binary hash under
+`build/relay/`, transfers gzip data in parallel, verifies and smoke-tests every staged file, then activates one
+canary. Select a region with `--canary ewr`. Remaining regions restart in batches of two (`--batch 1` through
+`--batch 3`). It checks service health and waits for mesh recovery between batches. A failing activation restores
+the previous executable and stops the rollout. Healthy unchanged nodes stay connected unless `--restart` is set.
+For provisioning or changing the primary's configuration, use `node tool/deploy-relay.mjs --gzip` and its existing
+`--env` option. A restart disconnects active clients.
+
+Run `node --test tool/ci/release*.test.mjs tool/ci/site_delta.test.mjs` to exercise the local release checks.
 
 ## Validating workflow changes locally
 

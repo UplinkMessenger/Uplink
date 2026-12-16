@@ -62,7 +62,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { packWeb } from './lib/web_pack.mjs';
 import { APP_HUB, connectFor, goodHub, pageWithHub, policyOf } from './lib/web_site.mjs';
 import { posthogDefine } from './telegram-defines.mjs';
 import { checkArgon2 } from './web/check-argon2.mjs';
@@ -195,25 +195,8 @@ writeFileSync(bootstrapPath, bootstrap.replace('"mainJsPath":"main.dart.js"', `"
 if (existsSync(`${mainPath}.map`)) renameSync(`${mainPath}.map`, join(out, `${named}.map`));
 
 // 7. Packed beforehand, for the relay to send as they are.
-const packable = /\.(js|mjs|wasm|json|html|css|ttf|otf|svg|map|txt|bin|frag)$|\/NOTICES$/;
-const sizes = new Map();
-for (const file of walk(out)) {
-  const name = relative(out, file).split('\\').join('/');
-  const bytes = readFileSync(file);
-  let br = null;
-  if (packable.test(`/${name}`) && bytes.length >= 1024) {
-    br = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length } });
-    const gz = gzipSync(bytes, { level: 9 });
-    // Only where packing gains something: a font of pictures doesn't.
-    if (br.length < bytes.length * 0.95) {
-      writeFileSync(`${file}.br`, br);
-      writeFileSync(`${file}.gz`, gz);
-    } else {
-      br = null;
-    }
-  }
-  sizes.set(name, { raw: bytes.length, sent: br ? br.length : bytes.length });
-}
+const { sizes, hits, built: packed } = await packWeb(out, walk(out), join(ROOT, 'build', 'web-compression'));
+console.log(`Web compression: ${hits} files reused, ${packed} packed.`);
 
 // 8. How big.
 const mb = (n) => `${(n / 1048576).toFixed(2)} MB`;

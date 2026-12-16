@@ -7,6 +7,7 @@
  *   node tool/release-github.mjs              this version (pubspec.yaml), as far as it is out
  *   node tool/release-github.mjs --dry-run    says what it would do; nothing is made, sent or fetched but the feeds
  *   node tool/release-github.mjs --publish    publishes it though a platform is not out at this version
+ *   node tool/release-github.mjs --target <sha>  pin the tag to the published source commit
  *   node tool/release-github.mjs --draft      fills it and leaves it a draft, whatever is out
  *   node tool/release-github.mjs --version 0.12.51 --tag v0.12.51-check    another version, another tag (for a try)
  *
@@ -60,6 +61,10 @@ const fail = (why) => {
 
 const version = flag('version') ?? (readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8').match(/^version:\s*([0-9.]+)\+\d+/m) ?? fail('No version in pubspec.yaml.'))[1];
 if (!/^\d+\.\d+\.\d+$/.test(version)) fail(`"${version}" is not a version.`);
+const target = flag('target');
+if (has('target') && !/^[0-9a-f]{40}$/.test(target)) fail('--target must be a full public commit SHA.');
+const record = flag('record') ? JSON.parse(readFileSync(flag('record'), 'utf8')) : null;
+if (record && (record.version !== version || !target || record.public !== target)) fail('Release record and tag target differ.');
 const tag = flag('tag') ?? `v${version}`;
 if (!/^[A-Za-z0-9._-]+$/.test(tag)) fail(`"${tag}" is not a tag.`);
 
@@ -159,14 +164,23 @@ const must = (a) => {
 // --- what is out ------------------------------------------------------------------------------------------------------
 
 const out = [];
-for (const platform of PLATFORMS) {
-  const d = await feed(platform.feed);
+const feeds = await Promise.all(PLATFORMS.map(p => feed(p.feed)));
+for (const [index, platform] of PLATFORMS.entries()) {
+  const d = feeds[index];
+  if (record) {
+    const expected = record.feeds[platform.feed];
+    if (!expected) continue;
+    if (!d || d.version !== version || d.versionCode !== expected.versionCode || d.sha256 !== expected.sha256 ||
+        d.run !== expected.run || d.tar?.sha256 !== expected.tar?.sha256 || d.dmg?.sha256 !== expected.dmg?.sha256)
+      fail(platform.feed + ' has changed since it was verified.');
+  }
   const list = d && d.version === version ? platform.files(d) : [];
   if (list.length) out.push({ ...platform, list });
 }
 const wanted = out.flatMap((p) => p.list);
 for (const f of wanted) if (!/^[0-9a-f]{64}$/.test(f.sha256) || !(f.bytes > 0) || !/^[A-Za-z0-9._-]+$/.test(f.url)) fail(`The feed's account of ${f.name} is not whole.`);
 const whole = out.length === PLATFORMS.length;
+if (record && !whole && !has('draft')) fail('Waiting for all four verified feeds.');
 say(`> Uplink ${version} on GitHub (${REPO}, ${tag}): out on ${out.length ? out.map((p) => p.on).join(', ') : 'no platform yet'}`);
 if (!wanted.length) {
   say(`ok nothing is out at ${version} yet, so there is nothing to put there.`);
@@ -202,12 +216,22 @@ function words() {
 
 // --- the release as it stands ------------------------------------------------------------------------------------------
 
-const seen = gh(['release', 'view', tag, '--repo', REPO, '--json', 'isDraft,assets,url']);
+const seen = gh(['release', 'view', tag, '--repo', REPO, '--json', 'isDraft,assets,url,targetCommitish']);
 if (seen.status !== 0 && !/release not found|not found/i.test(seen.stderr || '')) fail(`gh release view ${tag} failed: ${(seen.stderr || '').trim().slice(0, 300)}`);
 let release = seen.status === 0 ? JSON.parse(seen.stdout) : null;
-const there = (name, bytes) => (release?.assets ?? []).some((a) => a.name === name && a.size === bytes);
-const missing = wanted.filter((f) => !there(f.name, f.bytes));
-const sumsStale = !there(SUMS, Buffer.byteLength(sums)) || missing.length > 0;
+if (target) {
+  const refs = JSON.parse(must(['api', `repos/${REPO}/git/matching-refs/tags/${tag}`]));
+  const ref = refs.find(r => r.ref === 'refs/tags/' + tag);
+  if (ref && ref.object.sha !== target) fail('The existing tag points at a different commit.');
+  if (release && !release.isDraft && !ref) fail('Cannot confirm the published tag.');
+  if (release?.isDraft && ![target, 'main'].includes(release.targetCommitish)) fail('Another release already owns this draft.');
+}
+const there = (name, bytes, sha) => (release?.assets ?? []).some(a =>
+  a.name === name && a.size === bytes && a.digest === 'sha256:' + sha);
+const missing = wanted.filter(f => !there(f.name, f.bytes, f.sha256));
+const sumsHash = createHash('sha256').update(sums).digest('hex');
+const sumsStale = !there(SUMS, Buffer.byteLength(sums), sumsHash) || missing.length > 0;
+if (record && release && !release.isDraft && sumsStale) fail('The published release differs from the release record.');
 const publish = !has('draft') && (whole || has('publish'));
 
 if (dry) {
@@ -221,9 +245,12 @@ const work = mkdtempSync(join(tmpdir(), 'uplink-release-'));
 try {
   if (!release) {
     writeFileSync(join(work, 'words.md'), words());
-    must(['release', 'create', tag, '--repo', REPO, '--target', 'main', '--title', `Uplink ${version}`, '--notes-file', join(work, 'words.md'), '--draft']);
-    release = { isDraft: true, assets: [] };
+    must(['release', 'create', tag, '--repo', REPO, '--target', target ?? 'main', '--title', `Uplink ${version}`, '--notes-file', join(work, 'words.md'), '--draft']);
+    release = { isDraft: true, assets: [], targetCommitish: target };
     say(`ok ${tag} made, a draft`);
+  }
+  if (target && release.isDraft && release.targetCommitish !== target) {
+    must(['release', 'edit', tag, '--repo', REPO, '--target', target]);
   }
   if (missing.length || sumsStale) {
     const files = [];
@@ -240,6 +267,11 @@ try {
     writeFileSync(join(work, 'words.md'), words());
     must(['release', 'edit', tag, '--repo', REPO, '--notes-file', join(work, 'words.md')]);
     if (publish) {
+      release = JSON.parse(must(['release', 'view', tag, '--repo', REPO, '--json', 'isDraft,assets,targetCommitish']));
+      if (!release.isDraft || (target && release.targetCommitish !== target) ||
+          !there(SUMS, Buffer.byteLength(sums), sumsHash) || wanted.some(f => !there(f.name, f.bytes, f.sha256))) {
+        fail('Could not verify the draft target and asset digests. Left unpublished.');
+      }
       must(['release', 'edit', tag, '--repo', REPO, '--draft=false', '--latest']);
       say(`ok ${tag} published, as the latest: https://github.com/${REPO}/releases/tag/${tag}`);
     } else {
