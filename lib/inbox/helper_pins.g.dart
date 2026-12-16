@@ -6,11 +6,11 @@
 import 'helper_store.dart' show HelperPin;
 
 const Map<String, HelperPin> helperPins = {
-  'linux-x64/discord': HelperPin(file: 'discord-sidecar', version: '6023e9153e52', sha256: '8b798208fea5898a998f74d469772a55c0843f893eae0a9c3c70917469902d85', bytes: 19017890),
+  'linux-x64/discord': HelperPin(file: 'discord-sidecar', version: '4ee533c1ae2a', sha256: 'ffec25d7970ad073936284456e7dc89c26649847bdb3342b5c99dab16aff5b83', bytes: 19054754),
   'linux-x64/gm': HelperPin(file: 'gmsidecar', version: '90c0e520a570', sha256: 'd815997a5a9c0d1ad9fd007a8caf4b22b16551c2904834c60530aa73ed630182', bytes: 9490594),
   'linux-x64/instagram': HelperPin(file: 'instagram-sidecar', version: 'd9fb6c885f2a', sha256: 'e038ff3411f25cb27db05e2daee73d3fbe9dd64c8c5f29148fa7b11ded3b79c8', bytes: 16470178),
   'linux-x64/messenger': HelperPin(file: 'messenger-sidecar', version: '2f20452c0b74', sha256: '755f2f3a99e20202cfc45bb047e25ecb100576ddbe1e07d983d8fb6bf88e0fb5', bytes: 26419362),
-  'linux-x64/slack': HelperPin(file: 'slack-sidecar', version: '016def273298', sha256: '8d7120a95890220cdae84d26b12319ef893ffaeb1192a74580861495d37e21dc', bytes: 8016034),
+  'linux-x64/slack': HelperPin(file: 'slack-sidecar', version: '5803ed210f80', sha256: '4ee16bbb3eafa8c7b95c4e69a7cd8b3a0ceea4be3f61138e5ced002a3ecd9dc2', bytes: 8052898),
   'linux-x64/twitter': HelperPin(file: 'twitter-sidecar', version: '442891082eb3', sha256: '3b527af6acc195a471b0e06bcf102e20cfb99254e3ca3a392df39d50bc1bb2a3', bytes: 14397602),
   'mac-arm64/discord': HelperPin(file: 'discord-sidecar', version: '6023e9153e52', sha256: 'ecc8c0fc4e2b66f76726fef34964a57577abfbb85fd2541225b3a68f27d7ae25', bytes: 18084432),
   'mac-arm64/gm': HelperPin(file: 'gmsidecar', version: '90c0e520a570', sha256: '2d299a5fe916c4ca13f998d831e938fdab48b57b8b8d6e556640ad5f10549c6f', bytes: 9063152),
