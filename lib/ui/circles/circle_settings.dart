@@ -1,20 +1,5 @@
-/// A circle's settings over the whole window, with a sidebar of its own (Matt, 2026-11-17: "there are no server settings
-/// we should be able to manage roles users etc and other basic circle settings with a full screen sidebar and main page
-/// settings"), shaped like a Discord server's settings since 2026-11-18 (Matt: "The roles and settings in circles can
-/// be cleaned up a lot to be closer to discord server settings please overhaul them and make it easier to use with tri
-/// toggles for permissions and permission hierarchy"):
-///
-/// - **Circle:** Overview (who owns it, how many people and spaces, its name, picture, colour and icon) and Roles (in
-///   their order, highest first, dragged by a handle or moved from a row's menu, with everyone last; each opened in an
-///   editor of three tabs: Display, Permissions and Members).
-/// - **People:** Members (searched, each with their roles as coloured chips, given and taken away) and Invites.
-/// - **Spaces:** each space's name, kind and heading, and its Permissions: for everyone and each role, Deny, As the
-///   circle says or Allow (lib/ui/circles/perm_toggle.dart), as Discord's channel overrides.
-/// - At the foot, Leave circle, and Delete circle for its owner.
-///
-/// Beside one another on a wide window, where a role, a space or a person opens in the section's own pane; on a phone
-/// the sidebar is the first page and each section, and each thing in one, opens over it. Whoever may not change
-/// something reads what it is, with a word on why.
+/// Circle administration. The sidebar groups related sections only after
+/// checking permissions. Each section remains independently addressable.
 library;
 
 import 'dart:async';
@@ -55,6 +40,8 @@ import '../shell.dart';
 import 'arrange_spaces.dart';
 import 'blend_ui.dart';
 import 'circle_face.dart';
+import 'circle_list.dart' show CircleBanner;
+import '../settings.dart' show SettingsSectionRow;
 import 'circle_invite.dart';
 import 'circle_paid.dart';
 import 'circle_picture.dart';
@@ -64,27 +51,38 @@ import 'perm_toggle.dart';
 import '../../l10n/words.dart';
 import '../automod_screens.dart' show CircleAutomodSection;
 
-/// The sections of a circle's settings, in the sidebar's order, each under its heading ([group]).
+/// Stable section names are also used by direct links and usage events.
 enum CircleSettingsSection {
-  overview('Overview', Lucide.layoutGrid, 'blue', 'Circle'),
-  roles('Roles', Lucide.shieldCheck, 'indigo', 'Circle'),
-  plugins('Plugins', Lucide.puzzle, 'rose', 'Circle'),
-  members('Members', Lucide.users, 'green', 'People'),
-  invite('Invites', Lucide.link, 'purple', 'People'),
-  welcome('Welcome', Lucide.doorOpen, 'mint', 'People'),
+  overview(Lucide.layoutGrid),
+  roles(Lucide.shieldCheck),
+  plugins(Lucide.puzzle),
+  members(Lucide.users),
+  invite(Lucide.doorOpen),
+  welcome(Lucide.doorOpen),
+  paid(Lucide.ticket),
+  automod(Lucide.shield),
+  spaces(Lucide.listTree);
 
-  /// What the circle costs (lib/ui/circles/circle_paid.dart): not on iOS (Matt, 2026-12-09: "skip iOS features for now").
-  paid('Paid', Lucide.ticket, 'amber', 'People'),
-
-  /// What the automod holds and blocks in every space, and what waits for review (lib/ui/automod_screens.dart).
-  automod('Automod', Lucide.shield, 'red', 'People'),
-  spaces('Spaces', Lucide.listTree, 'amber', 'Spaces');
-
-  const CircleSettingsSection(this.label, this.icon, this.hue, this.group);
-  final String label;
+  const CircleSettingsSection(this.icon);
+  String get label => switch (this) {
+    overview => 'Overview'.t,
+    roles => 'Roles'.t,
+    plugins => 'Plugins'.t,
+    members => 'Members'.t,
+    invite => 'Invites'.t,
+    welcome => 'Welcome'.t,
+    paid => 'Pricing'.t,
+    automod => 'Moderation'.t,
+    spaces => 'Spaces'.t,
+  };
   final LucideIcon icon;
-  final String hue;
-  final String group;
+
+  CircleSettingsSection get home => switch (this) {
+    paid => overview,
+    roles => members,
+    welcome => invite,
+    _ => this,
+  };
 
   /// What one's roles must let one do for the section to be shown (GMFB-120, tintin: "normal member shouldn't access
   /// circle settings, overview, roles, plugins, ... if user doesn't have a permission to do so (shouldn't even be
@@ -97,13 +95,50 @@ enum CircleSettingsSection {
       };
 }
 
-/// The sections of [c]'s settings this device's person may change, in the sidebar's order: only those are shown, and a
-/// member who may change none sees only Leave circle (Matt, 2026-12-03: "Only what they can use").
+/// Only the overview can be shown on the strength of key renewal alone.
 List<CircleSettingsSection> circleSettingsShown(Circle c) => [
-      for (final s in CircleSettingsSection.values)
-        // Overview also to an admin whose roles don't let them change the circle: Renew this circle's key is there (B6).
-        if ((_isOwner(c) || Circles.instance.can(c, s.perm) || (s == CircleSettingsSection.overview && Circles.instance.mayRenewKey(c))) && (s != CircleSettingsSection.paid || !PlatformInfo.isIOS)) s,
-    ];
+  for (final s in const [
+    CircleSettingsSection.overview, CircleSettingsSection.paid,
+    CircleSettingsSection.members, CircleSettingsSection.roles,
+    CircleSettingsSection.spaces,
+    CircleSettingsSection.invite, CircleSettingsSection.welcome,
+    CircleSettingsSection.automod, CircleSettingsSection.plugins,
+  ])
+    if ((s != CircleSettingsSection.paid || !PlatformInfo.isIOS) &&
+        (_isOwner(c) || Circles.instance.can(c, s.perm) ||
+        (s == CircleSettingsSection.overview && Circles.instance.mayRenewKey(c)))) s,
+];
+
+/// The first allowed view is the landing page. A member with only one
+/// permission gets that view's name and no redundant switcher.
+List<CircleSettingsSection> _views(Circle c, CircleSettingsSection section) =>
+    circleSettingsShown(c).where((s) => s.home == section.home).toList();
+
+String _title(Circle c, CircleSettingsSection section) {
+  if (_views(c, section).length == 1) return section.label;
+  return switch (section.home) {
+    CircleSettingsSection.members => 'Members & roles'.t,
+    CircleSettingsSection.invite => 'Invites & welcome'.t,
+    _ => section.home.label,
+  };
+}
+
+class _CircleSurface extends StatelessWidget {
+  const _CircleSurface({required this.child, this.sidebar = false});
+  final Widget child;
+  final bool sidebar;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return GlacierScope(
+      attrs: const {'hue': 'graphite'},
+      classes: t.isDark && !t.attrs.containsKey('theme-preset')
+          ? {sidebar ? 'settingsGraphiteList' : 'settingsGraphiteDetail'} : const {},
+      child: child,
+    );
+  }
+}
 
 /// How wide a window must be for the sidebar and a section side by side.
 const double circleSettingsWideAt = 720;
@@ -145,8 +180,9 @@ class CircleSettingsPage extends StatefulWidget implements UsagePage {
 }
 
 class _CircleSettingsPageState extends State<CircleSettingsPage> {
-  late CircleSettingsSection _section = widget.section;
+  late CircleSettingsSection _section = widget.qr ? CircleSettingsSection.invite : widget.section;
   late bool _qr = widget.qr;
+  bool _placed = false;
 
   /// What is open in the section's pane on a wide window; null for the section itself.
   _Open? _open;
@@ -160,42 +196,57 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
         final c = circles.bySeed(widget.seed);
         if (c == null) return GhostPage(title: 'Circle', body: const Center(child: Tr('You left this circle.')));
         return LayoutBuilder(builder: (context, box) {
-          if (box.maxWidth < circleSettingsWideAt) {
+          final sections = circleSettingsShown(c);
+          final narrow = box.maxWidth < circleSettingsWideAt;
+          if (!_placed && narrow && !widget.embedded && (widget.qr || widget.section != CircleSettingsSection.overview)) {
+            final target = widget.qr ? CircleSettingsSection.invite : widget.section;
+            if (sections.contains(target)) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && context.mounted) push<void>(context, (_) => _SectionPage(seed: c.seed, section: target, qr: widget.qr));
+              });
+            }
+          }
+          _placed = true;
+          if (narrow) {
             // A phone: the sidebar is the page; a section opens over it with its way back.
-            return GhostPage(
+            return _CircleSurface(sidebar: true, child: GhostPage(
               title: 'Circle settings',
+              back: !widget.embedded,
               body: _Sidebar(circle: c, chosen: null, onChoose: (s) => push<void>(context, (_) => _SectionPage(seed: c.seed, section: s))),
-            );
+            ));
           }
           final t = context.tokens;
-          final open = _open;
+          final open = sections.contains(_section) ? _open : null;
           final shown = open == null ? null : _openTitle(c, open);
           // A section not shown (its permission not had, or taken away while open): the first that is, or none.
-          final sections = circleSettingsShown(c);
           final CircleSettingsSection? section = sections.contains(_section) ? _section : sections.firstOrNull;
           return ColoredBox(
             color: t.color('glacier-bg'),
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               SizedBox(
                 key: const ValueKey('circle-settings-sidebar'),
-                width: 260,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(color: t.color('app-paper'), border: Border(right: BorderSide(color: t.color('app-rule')))),
+                width: (box.maxWidth * .26).clamp(246.0, 304.0),
+                child: _CircleSurface(sidebar: true, child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(border: BorderDirectional(end: BorderSide(color: t.color('app-rule')))),
                   child: GhostPage(
                     title: 'Circle settings',
+                    titleWidget: SettingsTitle('Circle settings'.t, sidebar: true),
                     back: !widget.embedded,
                     body: _Sidebar(circle: c, chosen: section, onChoose: (s) => setState(() {
                       _section = s;
                       _open = null;
                     })),
                   ),
-                ),
+                )),
               ),
               Expanded(
-                child: open != null && shown != null
+                child: _CircleSurface(child: open != null && shown != null
                     ? GhostPage(
                         key: ValueKey('circle-settings-open-${open.kind}-${open.id}'),
                         title: shown,
+                        titleWidget: SettingsTitle(shown),
+                        rule: true,
                         onBack: () => setState(() => _open = null),
                         actions: [if (!widget.embedded) _close(context)],
                         body: _OpenBody(circle: c, open: open, onGone: () => setState(() => _open = null)),
@@ -204,17 +255,22 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
                         ? GhostPage(
                             key: const ValueKey('circle-settings-none'),
                             title: c.name,
+                            titleWidget: SettingsTitle(c.name),
                             back: false,
                             actions: [if (!widget.embedded) _close(context)],
                             body: const Center(child: Tr('Your roles don\'t let you change this circle\'s settings.')),
                           )
                         : GhostPage(
-                            key: ValueKey('circle-settings-${section.name}'),
-                            title: section.label,
+                            key: ValueKey('circle-settings-${section.home.name}'),
+                            title: _title(c, section),
+                            titleWidget: SettingsTitle(_title(c, section)),
+                            rule: true,
                             back: false,
                             actions: [if (!widget.embedded) _close(context)],
-                            body: _SectionBody(circle: c, section: section, qr: _qr, onQr: () => setState(() => _qr = !_qr), onOpen: (o) => setState(() => _open = o)),
-                          ),
+                            body: _SectionViews(circle: c, section: section, qr: _qr,
+                              onSelect: (s) => setState(() => _section = s),
+                              onQr: () => setState(() => _qr = !_qr), onOpen: (o) => setState(() => _open = o)),
+                          )),
               ),
             ]),
           );
@@ -223,15 +279,19 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
     );
   }
 
-  Widget _close(BuildContext context) => IconTap(key: const ValueKey('circle-settings-close'), icon: Lucide.x, label: 'Close settings', onPressed: () => Navigator.of(context).maybePop());
+  Widget _close(BuildContext context) => IconTap(key: const ValueKey('circle-settings-close'), icon: const LucideIcon('x', ['M6 6L18 18M18 6L6 18'], []), size: 18, label: 'Close settings', onPressed: () => Navigator.of(context).maybePop());
 }
 
 /// The title of what [o] opens; null where it is gone (a role deleted, a space taken out).
-String? _openTitle(Circle c, _Open o) => switch (o.kind) {
+String? _openTitle(Circle c, _Open o) {
+  final required = o.kind == 'space' ? CirclePerm.spaces : CirclePerm.roles;
+  if (!_isOwner(c) && !Circles.instance.can(c, required)) return null;
+  return switch (o.kind) {
       'role' => o.id == CircleManifest.everyoneId ? '@everyone' : c.manifest.roles.where((r) => r.id == o.id).firstOrNull?.name,
       'space' => c.space(o.id)?.name,
       _ => circlePeople(c).where((p) => p.id == o.id).firstOrNull?.name,
     };
+}
 
 /// The sidebar: the circle at its head (its face, name and how many spaces and people), then each section under its
 /// heading, then leaving it (and, for its owner, deleting it) at the foot.
@@ -247,83 +307,59 @@ class _Sidebar extends StatelessWidget {
     final c = circle;
     final people = circlePeople(c);
     final owner = _isOwner(c);
-    final caps = t.lenOf('0.72rem');
-    Widget heading(String words) => Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(4), t.space(3), t.space(1)),
-          child: Semantics(header: true, label: words, child: ExcludeSemantics(child: Text(isBevelChrome(t) ? words : words.toUpperCase(), style: pageText(t, caps, weight: 'semibold', color: t.color('app-ink-3'), tracking: t.len('app-tracking-caps', em: caps))))),
-        );
-    String? last;
+    final groups = <CircleSettingsSection, CircleSettingsSection>{};
+    for (final section in circleSettingsShown(c)) {
+      groups.putIfAbsent(section.home, () => section);
+    }
     return ListView(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(8)),
+      padding: EdgeInsetsDirectional.fromSTEB(9, 6, 9, t.space(5) + MediaQuery.paddingOf(context).bottom),
       children: [
-        Row(children: [
-          CircleFace.of(c, size: 44, selected: c.picture == null),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 9), child: Row(children: [
+          CircleFace.of(c, size: 34, selected: c.picture == null),
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold')),
+              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 14, weight: 'semibold')),
               Text('${_count(c.spaces.length, 'space')} · ${_count(people.length, 'person', 'people')}', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
             ]),
           ),
-        ]),
-        SizedBox(height: t.space(1)),
-        for (final s in circleSettingsShown(c)) ...[
-          if (s.group != last) heading(last = s.group),
-          GlacierScope(
-            attrs: {'hue': s.hue},
-            child: _SidebarRow(key: ValueKey('circle-settings-tab-${s.name}'), icon: s.icon, label: s.label, chosen: chosen == s, onPressed: () => onChoose(s)),
+        ])),
+        const SizedBox(height: 16),
+        for (final MapEntry(key: home, value: first) in groups.entries)
+          SettingsSectionRow(
+            key: ValueKey('circle-settings-tab-${home.name}'),
+            flat: true, index: 0, summary: null, hue: 'graphite',
+            label: _title(c, first), icon: AppIcon(first.icon, size: 17),
+            selected: chosen?.home == home, chevron: chosen == null,
+            onPress: () => onChoose(chosen?.home == home ? chosen! : first),
           ),
-        ],
         Padding(padding: EdgeInsets.symmetric(vertical: t.space(3)), child: Container(height: t.len('glacier-hairline'), color: t.color('app-rule'))),
-        _SidebarRow(key: const ValueKey('circle-leave'), icon: Lucide.logOut, label: 'Leave circle', danger: true, chosen: false, onPressed: () => _leave(context, c)),
-        if (owner) _SidebarRow(key: const ValueKey('circle-delete'), icon: Lucide.trash2, label: 'Delete circle', danger: true, chosen: false, onPressed: () => _delete(context, c)),
+        _ExitAction(key: const ValueKey('circle-leave'), icon: Lucide.logOut, label: 'Leave circle'.t, onPressed: () => _leave(context, c)),
+        if (owner) _ExitAction(key: const ValueKey('circle-delete'), icon: Lucide.trash2, label: 'Delete circle'.t, onPressed: () => _delete(context, c)),
       ],
     );
   }
 }
 
-/// One row of the sidebar: a section, marked when it is the one showing, or Leave and Delete at the foot ([danger]).
-class _SidebarRow extends StatelessWidget {
-  const _SidebarRow({super.key, required this.icon, required this.label, required this.chosen, required this.onPressed, this.danger = false});
+class _ExitAction extends StatelessWidget {
+  const _ExitAction({super.key, required this.icon, required this.label, required this.onPressed});
   final LucideIcon icon;
   final String label;
-  final bool chosen;
-  final bool danger;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    final bevel = isBevelChrome(t);
-    return GlacierPressable(
-      onPressed: onPressed,
-      semanticLabel: label,
-      selected: chosen,
-      builder: (context, state) => GlacierFocusRing(
-        visible: state.focused,
-        radius: bevel ? 0 : t.radius('md'),
-        offset: -2,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 2),
-          padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2) + 2),
-          decoration: BoxDecoration(
-            color: chosen ? t.color('app-paper-3') : (state.hovered || state.pressed ? t.color('app-paper-2') : const Color(0x00000000)),
-            borderRadius: BorderRadius.circular(bevel ? 0 : t.radius('md')),
-          ),
-          child: Row(children: [
-            AppIcon(icon, size: 18, color: danger ? t.danger : t.color('app-ink-2')),
-            SizedBox(width: t.space(3)),
-            Expanded(child: Text(label, style: pageText(t, t.fontSize('sm'), weight: chosen ? 'semibold' : 'medium', color: danger ? t.danger : t.color('app-ink')))),
-          ]),
-        ),
-      ),
+    return SettingsSectionRow(
+      flat: true, danger: true, chevron: false, index: 0, summary: null, hue: 'graphite',
+      icon: AppIcon(icon, size: 17), label: label, onPress: onPressed,
     );
   }
 }
 
 /// A section as a page of its own: a phone's, over the sidebar.
 class _SectionPage extends StatefulWidget implements UsagePage {
-  const _SectionPage({required this.seed, required this.section});
+  const _SectionPage({required this.seed, required this.section, this.qr = false});
+  final bool qr;
   final String seed;
   final CircleSettingsSection section;
 
@@ -336,7 +372,8 @@ class _SectionPage extends StatefulWidget implements UsagePage {
 }
 
 class _SectionPageState extends State<_SectionPage> {
-  bool _qr = false;
+  late bool _qr = widget.qr;
+  late CircleSettingsSection _section = widget.section;
 
   @override
   Widget build(BuildContext context) {
@@ -345,11 +382,15 @@ class _SectionPageState extends State<_SectionPage> {
       builder: (context, _) {
         final c = Circles.instance.bySeed(widget.seed);
         if (c == null) return GhostPage(title: widget.section.label, body: const Center(child: Tr('You left this circle.')));
-        if (!circleSettingsShown(c).contains(widget.section)) return GhostPage(title: widget.section.label, body: const Center(child: Tr('Your roles don\'t let you change this circle\'s settings.')));
-        return GhostPage(
-          title: widget.section.label,
-          body: _SectionBody(circle: c, section: widget.section, qr: _qr, onQr: () => setState(() => _qr = !_qr), onOpen: (o) => push<void>(context, (_) => _OpenPage(seed: c.seed, open: o))),
-        );
+        final views = _views(c, widget.section);
+        if (views.isEmpty) return GhostPage(title: widget.section.label, body: const Center(child: Tr("Your roles don't let you change this circle's settings.")));
+        final section = views.contains(_section) ? _section : views.first;
+        return _CircleSurface(child: GhostPage(
+          title: _title(c, section), rule: true,
+          body: _SectionViews(circle: c, section: section, qr: _qr,
+            onSelect: (s) => setState(() => _section = s),
+            onQr: () => setState(() => _qr = !_qr), onOpen: (o) => push<void>(context, (_) => _OpenPage(seed: c.seed, open: o))),
+        ));
       },
     );
   }
@@ -369,7 +410,7 @@ class _OpenPage extends StatelessWidget {
         final c = Circles.instance.bySeed(seed);
         final title = c == null ? null : _openTitle(c, open);
         if (c == null || title == null) return GhostPage(title: 'Circle', body: const Center(child: Tr('This is gone.')));
-        return GhostPage(title: title, body: _OpenBody(circle: c, open: open, onGone: () => Navigator.of(context).maybePop()));
+        return _CircleSurface(child: GhostPage(title: title, body: _OpenBody(circle: c, open: open, onGone: () => Navigator.of(context).maybePop())));
       },
     );
   }
@@ -396,10 +437,60 @@ class _Scroll extends StatelessWidget {
         finder: SettingsFinder(),
         child: ListView(
           padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
-          children: [Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 680), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)))],
+          children: [Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 698), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)))],
         ),
       ),
     );
+  }
+}
+
+/// Preserve form state while switching between paired views. A revoked
+/// permission removes its subtree immediately, even if it was offstage.
+class _SectionViews extends StatelessWidget {
+  const _SectionViews({required this.circle, required this.section, required this.qr, required this.onQr, required this.onOpen, required this.onSelect});
+  final Circle circle;
+  final CircleSettingsSection section;
+  final bool qr;
+  final VoidCallback onQr;
+  final ValueChanged<_Open> onOpen;
+  final ValueChanged<CircleSettingsSection> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final views = _views(circle, section);
+    return Column(children: [
+      if (views.length > 1)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 698),
+            child: Align(alignment: AlignmentDirectional.centerStart, child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: GlacierSegmentedControl(
+              fullWidth: true,
+              size: context.tokens.attrs['platform'] == 'desktop' ? GlacierSegmentedSize.sm : GlacierSegmentedSize.md,
+              value: section.name,
+              onValueChange: (value) {
+                FocusScope.of(context).unfocus();
+                onSelect(views.byName(value));
+              },
+              options: [
+                for (final s in views)
+                  GlacierSegmentedOption(value: s.name, label: Text(s.label, key: ValueKey('circle-view-${s.name}'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ],
+            ))),
+          ),
+        ),
+      Expanded(child: Stack(fit: StackFit.expand, children: [
+        for (final s in views)
+          Visibility(
+            key: ValueKey('circle-view-body-${s.name}'),
+            visible: section == s,
+            maintainState: true,
+            child: _SectionBody(circle: circle, section: s, qr: qr, onQr: onQr, onOpen: onOpen),
+          ),
+      ])),
+    ]);
   }
 }
 
@@ -416,16 +507,19 @@ class _SectionBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = circle;
     return switch (section) {
-      CircleSettingsSection.overview => _Scroll(hue: section.hue, children: _overview(context, c)),
-      CircleSettingsSection.roles => _Scroll(hue: section.hue, children: [_RolesList(circle: c, onOpen: onOpen)]),
-      CircleSettingsSection.plugins => _Scroll(hue: section.hue, children: _plugins(context, c)),
-      CircleSettingsSection.members => _Members(circle: c, hue: section.hue, onOpen: onOpen),
-      CircleSettingsSection.invite => _Scroll(hue: section.hue, children: _invites(context, c)),
+      CircleSettingsSection.overview => _Scroll(hue: 'graphite', children: _overview(context, c)),
+      CircleSettingsSection.roles => _Scroll(hue: 'graphite', children: [_RolesList(circle: c, onOpen: onOpen)]),
+      CircleSettingsSection.plugins => _Scroll(hue: 'graphite', children: _plugins(context, c)),
+      CircleSettingsSection.members => _Members(circle: c, hue: 'graphite', onOpen: onOpen),
+      CircleSettingsSection.invite => _Scroll(hue: 'graphite', children: _invites(context, c)),
       // Welcome messages, the welcome space and read-only spaces (Matt, 2026-11-20; circle_welcome.dart).
-      CircleSettingsSection.welcome => _Scroll(hue: section.hue, children: circleWelcomeSection(context, c, onOpenSpace: (seed) => onOpen((kind: 'space', id: seed)))),
-      CircleSettingsSection.spaces => _Scroll(hue: section.hue, children: _spaces(context, c)),
-      CircleSettingsSection.paid => _Scroll(hue: section.hue, children: [CirclePaidSection(circle: c)]),
-      CircleSettingsSection.automod => _Scroll(hue: section.hue, children: [CircleAutomodSection(circle: c)]),
+      CircleSettingsSection.welcome => _Scroll(hue: 'graphite', children: [
+        if (c.manifest.welcomeText.isNotEmpty) CircleWelcomeCard(circle: c, name: circlePeople(c).where((p) => p.me).firstOrNull?.name ?? 'You'.t),
+        ...circleWelcomeSection(context, c, onOpenSpace: (seed) => onOpen((kind: 'space', id: seed))),
+      ]),
+      CircleSettingsSection.spaces => _Scroll(hue: 'graphite', children: _spaces(context, c)),
+      CircleSettingsSection.paid => _Scroll(hue: 'graphite', children: [CirclePaidSection(circle: c)]),
+      CircleSettingsSection.automod => _Scroll(hue: 'graphite', children: [CircleAutomodSection(circle: c)]),
     };
   }
 
@@ -435,21 +529,38 @@ class _SectionBody extends StatelessWidget {
     final edit = circles.can(c, CirclePerm.circle);
     final people = circlePeople(c);
     final owner = people.where((p) => p.owner).firstOrNull;
-    final gap = SizedBox(height: t.space(6));
+    final gap = SizedBox(height: t.space(4));
     // Who owns it and how big it is, in words (Matt, 2026-11-18: "make it easier to use").
     final who = owner == null ? 'No one can change it: it was made without an owner\'s key.' : (owner.me ? 'You own this circle.' : '${owner.name} owns this circle.');
     return [
-      Center(child: CircleFace.of(c, size: 76, selected: c.picture == null)),
-      SizedBox(height: t.space(2)),
-      Text(c.name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xl'), weight: 'bold')),
-      SizedBox(height: t.space(1)),
-      Text(
-        key: const ValueKey('circle-overview-summary'),
-        '$who ${_count(people.length, 'person', 'people')} · ${_count(c.spaces.length, 'space')} · ${_count(c.manifest.roles.length, 'role')}',
-        textAlign: TextAlign.center,
-        style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
+      Container(
+        key: const ValueKey('circle-identity-preview'),
+        decoration: BoxDecoration(
+          color: t.color('app-paper-2'),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: t.color('app-rule')),
+        ),
+        child: Column(children: [
+          if (c.banner != null) SizedBox(height: 104, child: CircleBanner(circle: c)),
+          Padding(
+            padding: EdgeInsets.fromLTRB(14, c.banner == null ? 14 : 4, 14, 14),
+            child: Row(children: [
+              CircleFace.of(c, size: 50, selected: c.picture == null),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 18, weight: 'semibold')),
+                const SizedBox(height: 3),
+                Text(
+                  key: const ValueKey('circle-overview-summary'),
+                  '$who ${_count(people.length, 'person', 'people')} · ${_count(c.spaces.length, 'space')} · ${_count(c.manifest.roles.length, 'role')}',
+                  style: pageText(t, 13, color: t.color('app-ink-3')),
+                ),
+              ])),
+            ]),
+          ),
+        ]),
       ),
-      SizedBox(height: t.space(5)),
+      SizedBox(height: t.space(3)),
       if (!edit) ...[SettingsCallout(child: Text('Your roles in ${c.name} don\'t let you change it. Whoever has Change the circle can.')), gap],
       if (edit) ...[
         PaneSection(title: 'Circle', children: [
@@ -478,12 +589,14 @@ class _SectionBody extends StatelessWidget {
           ),
           if (c.banner != null) SettingRow(icon: AppIcon(Lucide.trash2, size: 18), label: 'Remove the banner', onPress: () => circles.edit(c, clearBanner: true)),
         ]),
+      ],
+      if (circles.mayRenewKey(c)) ...[gap, CircleRenewKeySection(circle: c)],
+      if (edit) ...[
         gap,
         PaneSection(title: 'Colour', children: [SettingRowBox(child: CircleHuePicker(value: c.hue, onChanged: (h) => circles.edit(c, hue: h)))]),
         gap,
         PaneSection(title: 'Icon', children: [SettingRowBox(child: CircleIconPicker(hue: c.hue, value: c.icon, onChanged: (i) => circles.edit(c, icon: i)))]),
       ],
-      if (circles.mayRenewKey(c)) ...[gap, CircleRenewKeySection(circle: c)],
     ];
   }
 
@@ -494,19 +607,20 @@ class _SectionBody extends StatelessWidget {
     final circles = Circles.instance;
     final edit = circles.can(c, CirclePerm.circle);
     final list = PluginRegistry.instance.circlePlugins;
+    bool enabled(String id) => c.manifest.pluginOn(id) ?? false;
+    final ordered = [...list.where((p) => enabled(p.id)), ...list.where((p) => !enabled(p.id))];
     return [
-      if (!edit) ...[SettingsCallout(child: Text('Whoever has Change the circle turns plugins on or off for everyone in ${c.name}.')), SizedBox(height: context.tokens.space(4))],
       PaneSection(
-        title: 'For everyone in the circle',
-        description: const Tr('Turned on here, a plugin works in this circle\'s spaces for every member, without anyone adding it.'),
+        title: 'For everyone in this circle',
+        description: const Tr("Turned on here, a plugin works in this circle's spaces for every member, without anyone adding it."),
         children: [
           if (list.isEmpty) const SettingRowBox(child: Tr('No plugin works for a whole circle yet.')),
-          for (final p in list)
+          for (final p in ordered) ...[
             SettingRow(
               key: ValueKey('circle-plugin-${p.id}'),
               icon: p.id == ClaudeCircle.pluginId ? const ClaudeMark(size: 18) : AppIcon(p.icon, size: 18),
               label: p.name,
-              hint: Text(p.scopes.contains(PluginScope.server) ? '${p.description} ${PluginScope.server.hint}.' : p.description),
+              hint: Text(p.scopes.contains(PluginScope.server) ? '${p.tagline} ${PluginScope.server.hint}.' : p.tagline),
               control: GlacierSwitch(
                 checked: c.manifest.pluginOn(p.id) ?? false,
                 disabled: !edit,
@@ -517,41 +631,26 @@ class _SectionBody extends StatelessWidget {
                 },
               ),
             ),
+            if (p.id == 'recordcall') _recordingsTo(context, c, edit),
+            if (p.id == NotionPlugin.pluginId) NotionCircleSection(key: const ValueKey('circle-notion-config'), circle: c, edit: edit),
+            if (p.id == ClaudeCircle.pluginId) ClaudeCircleSection(key: const ValueKey('circle-claude-config'), circle: c, edit: edit),
+            if (p.id == SoundboardPlugin.pluginId)
+              PaneSection(
+                title: 'Soundboard',
+                description: Text(edit ? 'Sounds of ${c.name}\'s own, beside the app\'s, for everyone in a call here.' : 'Sounds of ${c.name}\'s own, beside the app\'s. Whoever has Change the circle adds them.'),
+                children: [
+                  SettingRow(
+                    key: const ValueKey('circle-soundboard'),
+                    icon: AppIcon(Lucide.megaphone, size: 18),
+                    label: edit ? 'Its sounds' : 'Hear its sounds',
+                    value: Text('${circleSounds(c).length} of $boardCircleMost'),
+                    onPress: () => push(context, (_) => SoundboardScreen(circle: c)),
+                  ),
+                ],
+              ),
+          ],
         ],
       ),
-      // Record call's save location (Matt, 2026-11-19: "allow for changing settings like save location (expect saving to
-      // have at least one file space in a circle we'll save to a folder in a given space within the circle)").
-      if (list.any((p) => p.id == 'recordcall')) ...[
-        SizedBox(height: context.tokens.space(5)),
-        _recordingsTo(context, c, edit),
-      ],
-      // Notion's token for the circle (Matt, 2026-11-25: "only requires the circle to have the plugin configured").
-      if (list.any((p) => p.id == NotionPlugin.pluginId)) ...[
-        SizedBox(height: context.tokens.space(5)),
-        NotionCircleSection(circle: c, edit: edit),
-      ],
-      // Claude for the circle: the device that answers, its key and who may ask (lib/circles/claude.dart).
-      if (list.any((p) => p.id == ClaudeCircle.pluginId)) ...[
-        SizedBox(height: context.tokens.space(5)),
-        ClaudeCircleSection(circle: c, edit: edit),
-      ],
-      // Soundboard's own sounds for the circle (Matt, 2026-11-20: "build a soundboards plugin for circles").
-      if (list.any((p) => p.id == SoundboardPlugin.pluginId)) ...[
-        SizedBox(height: context.tokens.space(5)),
-        PaneSection(
-          title: 'Soundboard',
-          description: Text(edit ? 'Sounds of ${c.name}\'s own, beside the app\'s, for everyone in a call here.' : 'Sounds of ${c.name}\'s own, beside the app\'s. Whoever has Change the circle adds them.'),
-          children: [
-            SettingRow(
-              key: const ValueKey('circle-soundboard'),
-              icon: AppIcon(Lucide.megaphone, size: 18),
-              label: edit ? 'Its sounds' : 'Hear its sounds',
-              value: Text('${circleSounds(c).length} of $boardCircleMost'),
-              onPress: () => push(context, (_) => SoundboardScreen(circle: c)),
-            ),
-          ],
-        ),
-      ],
     ];
   }
 
@@ -611,6 +710,34 @@ class _SectionBody extends StatelessWidget {
     final word = c.inviteWord;
     final mayChange = circles.can(c, CirclePerm.circle);
     return [
+      PaneSection(
+        title: 'Invite link',
+        description: const Tr('Whoever has the link is in the circle, so share it with people you know.'),
+        children: [
+          if (circles.can(c, CirclePerm.invite)) SettingRow(key: const ValueKey('circle-settings-invite-people'), icon: AppIcon(Lucide.userPlus, size: 18), label: 'Invite people', hint: const Tr('Friends in the app, anyone by a text, or the link.'), onPress: () => showCircleInvite(context, c)),
+          SettingRow(
+            key: const ValueKey('circle-copy-link'),
+            icon: AppIcon(Lucide.copy, size: 18),
+            label: word == null ? 'Copy invite link' : 'uplinkmessenger.com/c/$word',
+            value: word == null ? null : const Tr('Copy'),
+            onPress: () {
+              Clipboard.setData(ClipboardData(text: circleInviteLink(c)));
+              toast(context, 'Invite link copied');
+            },
+          ),
+          SettingRow(key: const ValueKey('circle-qr'), icon: AppIcon(Lucide.scanText, size: 18), label: qr ? 'Hide the QR code' : 'Show a QR code', onPress: onQr),
+          if (qr)
+            SettingRowBox(
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.all(t.space(2)),
+                  child: Semantics(label: 'The invite link to ${c.name}, as a QR code', child: ExcludeSemantics(child: QrView(data: c.link, size: 200, radius: isBevelChrome(t) ? 0 : 14))),
+                ),
+              ),
+            ),
+        ],
+      ),
+      SizedBox(height: t.space(4)),
       // An invite word, as a Discord server's vanity invite, for every circle (Matt, 2026-11-19: "add the custom invite
       // code word as a default feature"; lib/circles/invite_word.dart).
       PaneSection(
@@ -619,17 +746,6 @@ class _SectionBody extends StatelessWidget {
             ? 'A short link to the circle, like uplinkmessenger.com/c/bookclub, in place of the long one. Anyone who knows the word can join.'
             : 'Anyone who opens uplinkmessenger.com/c/$word, or types $word into Join a circle, can join.'),
         children: [
-          if (word != null)
-            SettingRow(
-              key: const ValueKey('circle-word-copy'),
-              icon: AppIcon(Lucide.link, size: 18),
-              label: 'uplinkmessenger.com/c/$word',
-              value: const Tr('Copy'),
-              onPress: () {
-                Clipboard.setData(ClipboardData(text: inviteWordLink(word)));
-                toast(context, 'Invite link copied');
-              },
-            ),
           if (mayChange) ...[
             SettingRow(
               key: const ValueKey('circle-word-choose'),
@@ -650,32 +766,6 @@ class _SectionBody extends StatelessWidget {
             const SettingRow(label: 'No invite word yet', hint: Tr('Whoever may change the circle can choose one.')),
         ],
       ),
-      PaneSection(
-        title: 'Invite link',
-        description: const Tr('Whoever has the link is in the circle, so share it with people you know.'),
-        children: [
-          if (circles.can(c, CirclePerm.invite)) SettingRow(key: const ValueKey('circle-settings-invite-people'), icon: AppIcon(Lucide.userPlus, size: 18), label: 'Invite people', hint: const Tr('Friends in the app, anyone by a text, or the link.'), onPress: () => showCircleInvite(context, c)),
-          SettingRow(
-            key: const ValueKey('circle-copy-link'),
-            icon: AppIcon(Lucide.copy, size: 18),
-            label: 'Copy invite link',
-            onPress: () {
-              Clipboard.setData(ClipboardData(text: c.link));
-              toast(context, 'Invite link copied');
-            },
-          ),
-          SettingRow(key: const ValueKey('circle-qr'), icon: AppIcon(Lucide.scanText, size: 18), label: qr ? 'Hide the QR code' : 'Show a QR code', onPress: onQr),
-          if (qr)
-            SettingRowBox(
-              child: Center(
-                child: Padding(
-                  padding: EdgeInsets.all(t.space(2)),
-                  child: Semantics(label: 'The invite link to ${c.name}, as a QR code', child: ExcludeSemantics(child: QrView(data: c.link, size: 200, radius: isBevelChrome(t) ? 0 : 14))),
-                ),
-              ),
-            ),
-        ],
-      ),
     ];
   }
 
@@ -684,13 +774,21 @@ class _SectionBody extends StatelessWidget {
     final circles = Circles.instance;
     final edit = circles.can(c, CirclePerm.spaces);
     final m = c.manifest;
+    final grouped = <String?, List<CircleSpace>>{};
+    for (final space in c.spaces) {
+      grouped.putIfAbsent(space.section, () => []).add(space);
+    }
     return [
       if (!edit) ...[SettingsCallout(child: Text('Your roles in ${c.name} don\'t let you change its spaces. Whoever has Manage spaces can.')), SizedBox(height: t.space(6))],
-      PaneSection(
-        title: _count(c.spaces.length, 'space'),
-        description: Text(edit ? 'Press a space to rename it, change its kind or grouping, or set what each role may do in it.' : 'The spaces in ${c.name}.'),
-        children: [
-          for (final s in c.spaces)
+      if (edit)
+        PaneSection(children: [
+            SettingRow(key: const ValueKey('circle-settings-new-space'), icon: AppIcon(Lucide.plus, size: 18), label: 'New space', hint: const Tr('A chat, a voice chat, or a files space'), onPress: () => push<void>(context, (_) => NewCircleSpaceScreen(circle: c))),
+            SettingRow(key: const ValueKey('circle-arrange'), icon: AppIcon(Lucide.chevronsUpDown, size: 18), label: 'Arrange spaces', hint: const Tr('Their order and headings'), onPress: () => push<void>(context, (_) => ArrangeCircleSpacesScreen(seed: c.seed))),
+        ]),
+      for (final MapEntry(key: group, value: spaces) in grouped.entries) ...[
+        SizedBox(height: t.space(3)),
+        PaneSection(title: group ?? 'Spaces', children: [
+          for (final s in spaces)
             SettingRow(
               key: ValueKey('circle-settings-space-${s.seed}'),
               icon: s.isBlended ? const BlendMark(size: 18) : AppIcon(spaceKindIcon(s.kind), size: 18),
@@ -699,17 +797,14 @@ class _SectionBody extends StatelessWidget {
                 spaceKindTitle(s.kind),
                 // Shared with another circle, or only opened to it so far (lib/circles/blend.dart isBlended).
                 if (s.isBlended) 'Blend'.t else if (s.isBlend) 'Open to blend'.t,
-                if (s.section != null) s.section!,
+                if (s.adminsOnly) 'Admins only'.t else if (readOnlyOf(s)) 'Read only'.t,
                 if (m.overrides[s.seed] case final per?) _count(per.length, 'role changed', 'roles changed'),
               ].join(' · ')),
+              value: s.adminsOnly || readOnlyOf(s) ? const AppIcon(Lucide.lock, size: 15) : null,
               onPress: edit ? () => onOpen((kind: 'space', id: s.seed)) : null,
             ),
-          if (edit) ...[
-            SettingRow(key: const ValueKey('circle-settings-new-space'), icon: AppIcon(Lucide.plus, size: 18), label: 'New space', hint: const Tr('A chat, a voice chat, or a files space'), onPress: () => push<void>(context, (_) => NewCircleSpaceScreen(circle: c))),
-            SettingRow(key: const ValueKey('circle-arrange'), icon: AppIcon(Lucide.chevronsUpDown, size: 18), label: 'Arrange spaces', hint: const Tr('Their order and headings'), onPress: () => push<void>(context, (_) => ArrangeCircleSpacesScreen(seed: c.seed))),
-          ],
-        ],
-      ),
+        ]),
+      ],
     ];
   }
 }
@@ -1554,6 +1649,7 @@ class _MembersState extends State<_Members> {
     final all = circlePeople(c);
     final q = _find.trim().toLowerCase();
     final people = q.isEmpty ? all : [for (final p in all) if (p.name.toLowerCase().contains(q) || m.rolesOf(p.id).any((r) => r.name.toLowerCase().contains(q))) p];
+    final banned = m.removed.where((id) => q.isEmpty || id.toLowerCase().contains(q) || Voice.instance.nameOf(id).toLowerCase().contains(q)).toList();
     final manage = circles.can(c, CirclePerm.roles) || _isOwner(c);
     return _Scroll(hue: widget.hue, children: [
       GlacierSearchField(key: const ValueKey('circle-members-search'), placeholder: 'Search members or roles'.t, value: _find, onValueChange: (v) => setState(() => _find = v)),
@@ -1583,18 +1679,18 @@ class _MembersState extends State<_Members> {
               // anyone, as the members' drawer has it.
               onMenu: () => circlePersonMenu(context, c, p),
             ),
-          if (people.isEmpty) SettingRow(label: 'No one matches "$_find"', disabled: true),
+          if (people.isEmpty && banned.isEmpty) SettingRow(label: 'No one matches "$_find"', disabled: true),
         ],
       ),
       // Banned (CircleManifest.removed), each let back with Unban by whoever may change the circle.
-      if (m.removed.isNotEmpty && q.isEmpty) ...[
+      if (banned.isNotEmpty) ...[
         SizedBox(height: t.space(6)),
         PaneSection(
           key: const ValueKey('circle-banned'),
           title: 'Banned',
           description: const Tr('Kept out of the circle, and not heard in it. Unbanned, they can come back if invited again.'),
           children: [
-            for (final id in m.removed)
+            for (final id in banned)
               SettingRow(
                 key: ValueKey('circle-banned-$id'),
                 icon: AppIcon(Lucide.ban, size: 18),

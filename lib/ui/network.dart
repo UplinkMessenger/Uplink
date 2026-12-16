@@ -624,8 +624,9 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
   final lately = net.recent.isNotEmpty || (board?.used.isNotEmpty ?? false);
 
   return [
+    if (settingsDesktop(context.tokens)) const PaneCaps('Messages'),
     const RoutesSummary(),
-    PaneSection(
+    if (board != null || net.error != null) PaneSection(
       footer: board == null || routesNote == null ? null : Text(routesNote),
       children: [
         if (net.error != null) SettingRow(key: const ValueKey('routes-error'), icon: icon(Lucide.circleAlert), label: 'The routes could not be set up', hint: Text(net.error!)),
@@ -643,7 +644,7 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
         ],
       ],
     ),
-    PaneSection(children: [
+    PaneSection(title: 'Diagnostics', children: [
       if (board != null)
         SettingRow(key: const ValueKey('routes-check'), icon: icon(Lucide.shieldCheck), label: 'Checking the relay', hint: Text(_checkLine(net)), onPress: () => open('routes-check')),
       SettingRow(
@@ -1000,6 +1001,26 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
         final count = '{n} of {total} routes ready'.tf({'n': ready, 'total': marks.length});
         final whole = net.on && marks.isNotEmpty && ready > 0;
         final hue = settingsHue(t);
+        if (settingsDesktop(t)) {
+          return SettingsFindableMark(
+            name: routesOnLabel.t,
+            child: LayoutBuilder(
+              key: const ValueKey('routes-summary'),
+              builder: (context, box) => SettingRow(
+                label: 'Reach other phones with Uplink',
+                hint: Text(marks.isEmpty ? title.t : '${title.t} · $count', key: const ValueKey('routes-state')),
+                control: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (box.maxWidth >= 500) ...[
+                    const SizedBox(width: 138, height: 50, child: ClipRect(child: IgnorePointer(child: RelayWeb.behind(key: ValueKey('routes-relay-map'))))),
+                    const SizedBox(width: 16),
+                  ],
+                  GlacierSwitch(key: const ValueKey('routes-on'), size: GlacierSwitchSize.sm,
+                      checked: net.on, onCheckedChange: net.setOn, ariaLabel: routesOnLabel),
+                ]),
+              ),
+            ),
+          );
+        }
         final side = t.lenOf('3.25rem');
         return SettingsFindableMark(
           name: routesOnLabel.t,

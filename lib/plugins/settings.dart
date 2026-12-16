@@ -69,7 +69,7 @@ Widget pluginsScreen([PluginRegistry? registry, String? open]) {
 /// Plugins' shelves (Discover, Added, In development): the app's plugins with those from other developers, the
 /// checked listings among them, so a plugin's own settings still show on its page once it is added. [shelf] is the chip
 /// chosen at first; [head] false is that shelf alone, with no band, search or chips; [lead] stands above it.
-Widget marketPluginsScreen({String title = 'Discover', String? shelf, String? open, bool openListing = false, bool head = true, Widget? lead, String? search}) => PluginsPage(
+Widget marketPluginsScreen({String title = 'Discover', String? shelf, String? open, bool openListing = false, bool head = true, Widget? lead, String? search, ValueChanged<String>? onCatalogSearch}) => PluginsPage(
       registry: PluginRegistry.instance,
       title: title,
       shelf: shelf,
@@ -78,6 +78,7 @@ Widget marketPluginsScreen({String title = 'Discover', String? shelf, String? op
       head: head,
       lead: lead,
       search: search,
+      onCatalogSearch: onCatalogSearch,
       market: MarketState.instance,
       settingsOf: (context, p) => _ownOf(context, p, PluginRegistry.instance),
       summaryOf: (context, p) => _summaryOf(context, p, PluginRegistry.instance),
@@ -140,7 +141,7 @@ List<SettingsSection> pluginPages([PluginRegistry? registry]) {
                     key: ValueKey('plugin-page-switch-${p.id}'),
                     icon: _icon(p),
                     label: p.name,
-                    hint: Text(on ? p.description : 'Off. ${p.description}'),
+                    hint: on ? null : Text('Off. ${p.description}'),
                     control: GlacierSwitch(checked: on, onCheckedChange: (yes) => switchPlugin(context, r, p, yes), ariaLabel: p.name),
                   ),
                 ],

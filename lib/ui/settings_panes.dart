@@ -69,6 +69,8 @@ import 'vpn_page.dart';
 import 'host_relay.dart' show hostRelayPage, hostRelaySummary;
 import 'network.dart';
 import 'settings.dart';
+import 'account_screens.dart' show DevicesScreen;
+import '../account/account.dart' show Account;
 import 'settings_shortcuts.dart';
 import 'custom_css_editor.dart';
 import 'custom_theme_editor.dart';
@@ -145,11 +147,11 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     each.remove('voice')!,
     folder('look', 'Appearance', Lucide.palette, 'preferences', ['appearance'], inline: {'appearance'}),
     folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'usage'], inline: {'security-switches', 'usage'}),
-    folder('devices', 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'rcs', 'gmessages', 'connections', 'keyboard']),
+    folder('devices', 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'keyboard']),
     folder('network', 'Routes & VPN', Lucide.route, 'system', ['routes-switches', 'vpn', 'host-relay'], inline: {'routes-switches'}),
     folder('about-app', 'General', Lucide.slidersHorizontal, 'system', ['language', 'shortcuts', 'kept', 'updates', 'mac-updates', 'about', 'mac-about', 'browser-about', 'developer']),
   ]);
-  for (final id in ['manage-looks', 'background', 'emoji', 'effects']) {
+  for (final id in ['manage-looks', 'background', 'emoji-effects', 'emoji', 'effects']) {
     part(id, 'look');
   }
   part('processing', 'voice');
@@ -189,7 +191,7 @@ List<SettingsSection> _sectionsEach() => [
   ),
   SettingsSection(
     id: 'friends-joining',
-    label: 'Friends joining',
+    label: 'Find friends',
     icon: _icon(Lucide.userPlus),
     hue: 'green',
     group: 'me',
@@ -204,7 +206,7 @@ List<SettingsSection> _sectionsEach() => [
     where: SettingsWhere.phone, page: _messageMarks,
   ),
   SettingsSection(
-    id: 'android-alerts', label: 'Android alerts', icon: _icon(Lucide.bell), hue: 'graphite', group: 'preferences',
+    id: 'android-alerts', label: 'Android alerts', icon: _icon(Lucide.smartphone), hue: 'graphite', group: 'preferences',
     where: SettingsWhere.phone, page: _androidAlerts,
   ),
   if (!StoreBuild.on)
@@ -257,6 +259,10 @@ List<SettingsSection> _sectionsEach() => [
     summary: (m) => ChatBackground.everyChat(m.app).label,
     page: (context, m) => const [],
     screen: (context, m) => const BackgroundPicker(),
+  ),
+  SettingsSection(
+    id: 'emoji-effects', label: 'Emoji & effects', icon: _icon(Lucide.sparkles), hue: 'graphite', group: 'look',
+    page: (context, m) => [..._emoji(context, m), ..._effects(context, m)],
   ),
   SettingsSection(
     id: 'emoji',
@@ -531,6 +537,12 @@ List<SettingsSection> _sectionsEach() => [
     page: _keyboard,
   ),
   SettingsSection(
+    id: 'account-sessions', label: 'Account sessions', icon: _icon(Lucide.circleUser),
+    group: 'phone', hue: 'graphite',
+    when: (_) => Sms.ownNetwork && Account.instance.address != null,
+    screen: (_, _) => const DevicesScreen(), page: (_, _) => const [],
+  ),
+  SettingsSection(
     id: 'computers',
     // The computers paired with the phone: a computer has "Your phone" (lib/desktop/ui/desk_settings.dart).
     where: SettingsWhere.phone,
@@ -724,9 +736,9 @@ class _ConversationSample extends StatelessWidget {
         color: t.isDark ? const Color(0xff101010) : t.color('app-paper-2'),
       ),
       child: Column(children: [
-        line('Maya', '6:48', 'Are we still on for tonight?'.t),
+        line('Maya', '6:48', 'The desktop version is ready.'.t),
         const SizedBox(height: 10),
-        line('You'.t, '6:49', 'Yes! See you at 7'.t, outgoing: true),
+        line('You'.t, '6:49', 'Great, I’ll share it in the launch room.'.t, outgoing: true),
       ]),
     );
   }
@@ -735,7 +747,7 @@ class _ConversationSample extends StatelessWidget {
 List<Widget> _appearance(BuildContext context, SettingsModel m) {
   final app = m.app;
   final t = context.tokens;
-  final compact = t.attrs['platform'] == 'desktop' && !t.attrs.containsKey('theme-preset');
+  final compact = settingsDesktop(t);
   final size = compact ? GlacierSegmentedSize.sm : GlacierSegmentedSize.md;
   final background = ChatBackground.everyChat(app);
   final palette = PhonePalette.current != null;
@@ -837,13 +849,10 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
         value: Text(ChatBackground.everyChat(app).label),
         onPress: () => push<void>(context, (_) => const BackgroundPicker()),
       ),
-      SettingRow(label: 'Emoji', value: Text(emojiSetInUse(app.emoji).name), onPress: () => _openSection(context, m, 'emoji')),
-      SettingRow(label: 'Effects', value: Text(_onOff(app.effects).t), onPress: () => _openSection(context, m, 'effects')),
+      SettingRow(label: 'Emoji & effects', value: Text(emojiSetInUse(app.emoji).name), onPress: () => _openSection(context, m, 'emoji-effects')),
       // Matt, 2026-12-03: "always show avatar frames unless disabled in apperance".
       SettingRow(
-        icon: _icon(Lucide.circleUser),
-        label: 'Profile picture borders in chats',
-        hint: const Tr('The border someone wears round their profile picture, by their messages in a space. Off, it shows only while you point at their picture.'),
+        label: 'Profile picture borders',
         control: GlacierSwitch(key: const ValueKey('chat-picture-frames'), checked: app.flag(ChatFace.framesKey), onCheckedChange: (v) => app.setFlag(ChatFace.framesKey, v), ariaLabel: 'Profile picture borders in chats'),
       ),
     ]),
@@ -989,35 +998,36 @@ List<Widget> _effects(BuildContext context, SettingsModel m) {
 List<Widget> _sounds(BuildContext context, SettingsModel m) {
   final s = Sounds.instance;
   final t = context.tokens;
+  final quiet = pluginPages().where((p) => p.id == 'plugin-quiet' && settingsHere(p, m)).firstOrNull;
   return [
-    PaneSection(children: [
+    PaneSection(title: 'Sounds', children: [
       SettingRow(
-        icon: _icon(Lucide.audioLines),
-        label: 'Sounds',
-        // A page in a browser says nothing of a new message.
-        hint: Sms.browser ? null : const Tr('Messages, invites, calls, muting and push to talk.'),
-        control: GlacierSwitch(checked: s.on, onCheckedChange: s.setOn, ariaLabel: 'Sounds'),
+        label: 'In-app sounds',
+        control: GlacierSwitch(checked: s.on, onCheckedChange: s.setOn, ariaLabel: 'In-app sounds'),
       ),
-    ]),
-    PaneSection(
-      description: const Tr('Tap one to hear it.'),
-      children: [
-        if (!Sms.browser) SettingRow(icon: _icon(Lucide.messageSquare), label: 'New message', onPress: () => s.play(UiSound.messageIn)),
-        SettingRow(icon: _icon(Lucide.bell), label: 'Ringing', onPress: () => s.play(UiSound.ringIn)),
-      ],
-    ),
-    PaneSection(
-      title: 'Everything else',
-      footer: Text('How loud the other sounds are next to a new message and ringing: ${Sounds.quietDefault}% unless changed.'),
-      children: [
-        SettingRowBox(
-          child: Row(children: [
-            Expanded(child: VolumeSlider(value: s.quiet / 100, max: 1, label: 'Loudness of the other sounds', onChanged: (x) => s.setQuiet((x * 100).round()))),
-            SizedBox(width: t.space(3)),
-            SizedBox(width: t.lenOf('3rem'), child: Text('${s.quiet}%', textAlign: TextAlign.end, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
-          ]),
+      if (s.on) SettingRow(
+        label: 'Other sounds',
+        layout: SettingRowLayout.adaptive,
+        control: Row(children: [
+          Expanded(child: VolumeSlider(value: s.quiet / 100, max: 1, label: 'Loudness of the other sounds', onChanged: (x) => s.setQuiet((x * 100).round()))),
+          SizedBox(width: t.space(3)),
+          SizedBox(width: t.lenOf('3rem'), child: Text('${s.quiet}%', textAlign: TextAlign.end, style: pageText(t, 13, color: t.color('app-ink-3')))),
+        ]),
+      ),
+      if (quiet != null)
+        SettingRow(
+          label: 'Quiet hours', icon: _icon(Lucide.clock),
+          value: Text(quiet.summary?.call(m) ?? ''),
+          onPress: () => _openSection(context, m, quiet.id),
         ),
-        SettingRow(icon: _icon(Lucide.volume2), label: 'Hear it', hint: const Tr('The sound of muting, at this loudness.'), onPress: () => s.play(UiSound.mute)),
+    ]),
+    if (s.on) PaneSection(
+      title: 'Preview sounds',
+      footer: const Tr('Other sounds are relative to new messages and ringing.'),
+      children: [
+        if (!Sms.browser) SettingRow(icon: _icon(Lucide.play), label: 'New message', onPress: () => s.play(UiSound.messageIn)),
+        SettingRow(icon: _icon(Lucide.play), label: 'Ringing', onPress: () => s.play(UiSound.ringIn)),
+        SettingRow(icon: _icon(Lucide.play), label: 'Mute', onPress: () => s.play(UiSound.mute)),
       ],
     ),
   ];
@@ -1032,39 +1042,25 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
   return [
     PaneSection(title: 'Writing', children: [
       SettingRow(
-        icon: _icon(LucideMore.keyboard),
         label: 'Enter sends',
-        hint: const Tr('The keyboard\'s Enter key sends the message. Off, it starts a new line.'),
+        hint: app.enterSends ? const Tr('Shift + Enter starts a new line.') : const Tr('Enter starts a new line.'),
         control: GlacierSwitch(checked: app.enterSends, onCheckedChange: (v) => app.setFlag('enter_sends', v), ariaLabel: 'Enter sends'),
       ),
       // GMFB-128 (tintin): ":D" and the like become emoji as they are typed (lib/emoticons.dart). On unless switched off.
       SettingRow(
-        icon: _icon(LucideMore.smile),
         label: 'Faces to emoji',
-        hint: const Tr('Faces typed as letters, like :D, :P or <3, become emoji as you write.'),
         control: GlacierSwitch(key: const ValueKey('emoticons'), checked: app.flag(Emoticons.key, fallback: true), onCheckedChange: (v) => app.setFlag(Emoticons.key, v), ariaLabel: 'Faces to emoji'),
       ),
-      // Turned off by "Delete, and don't ask again" on the question a slide asks (lib/ui/inbox_ui.dart deleteAskOff).
       SettingRow(
-        icon: _icon(Lucide.trash2),
-        label: 'Ask before a slide deletes',
-        hint: const Tr('A conversation slid all the way asks first. Off, it is deleted straight away.'),
-        control: GlacierSwitch(checked: app.flag('delete_ask', fallback: true), onCheckedChange: (v) => app.setFlag('delete_ask', v), ariaLabel: 'Ask before a slide deletes'),
+        label: 'Attach reactions to messages',
+        control: GlacierSwitch(checked: app.foldReactions, onCheckedChange: (v) => app.setFlag('fold_reactions', v), ariaLabel: 'Attach reactions to messages'),
+      ),
+      SettingRow(
+        label: 'Confirm swipe to delete',
+        hint: app.flag('delete_ask', fallback: true) ? null : const Tr('Swiping all the way deletes immediately.'),
+        control: GlacierSwitch(checked: app.flag('delete_ask', fallback: true), onCheckedChange: (v) => app.setFlag('delete_ask', v), ariaLabel: 'Confirm swipe to delete'),
       ),
     ]),
-    // Summaries of unread conversations by the phone's own model (lib/summaries.dart; Matt, 2026-11-14: "Use a local
-    // AI to summarize unread message conversations like apple does").
-    PaneSection(
-      title: 'Reactions',
-      footer: const Tr('Other phones send a reaction as a text, like Loved “See you at 7”. On, it is drawn as a ❤️ on the message it names. Off, every text is shown as it came.'),
-      children: [
-        SettingRow(
-          icon: _icon(Lucide.messageSquare),
-          label: 'Attach reactions to messages',
-          control: GlacierSwitch(checked: app.foldReactions, onCheckedChange: (v) => app.setFlag('fold_reactions', v), ariaLabel: 'Attach reactions to messages'),
-        ),
-      ],
-    ),
     PaneSection(
       title: 'Summaries',
       footer: Text(switch (Summaries.instance.status) {
@@ -1078,7 +1074,6 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
       }),
       children: [
         SettingRow(
-          icon: _icon(Lucide.sparkles),
           label: 'Summarize unread conversations',
           disabledReason: const {'available', 'downloading', 'downloadable', 'unknown'}.contains(Summaries.instance.status) ? null : Sms.remote ? 'Not on this device' : 'Not on this phone',
           control: GlacierSwitch(checked: Summaries.chosen(app), onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
@@ -1088,7 +1083,6 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           key: const ValueKey('settings-map-summaries'),
           icon: _icon(Lucide.listTree),
           label: 'Summaries on the chat map',
-          hint: const Tr('Show on-device summaries in chat map previews. When off, previews quote messages from each section.'),
           disabledReason: Summaries.chosen(app) && const {'available', 'downloading', 'downloadable', 'unknown'}.contains(Summaries.instance.status) ? null : 'Needs summaries on',
           control: GlacierSwitch(checked: Summaries.chosen(app) && Summaries.mapChosen(app), onCheckedChange: (v) => app.setFlag('chat_map_summaries', v), ariaLabel: 'Summaries on the chat map'),
         ),
@@ -1125,7 +1119,7 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
     ),
     if (!Sms.remote && !StoreBuild.on)
       PaneSection(children: [
-        SettingRow(label: 'Phone messaging', value: const Text('RCS'), onPress: () => _openSection(context, m, 'rcs')),
+        SettingRow(label: 'Phone messaging', icon: _icon(Lucide.smartphone), value: const Text('RCS'), onPress: () => _openSection(context, m, 'rcs')),
       ]),
   ];
 }
@@ -1169,26 +1163,20 @@ List<Widget> _receipts(BuildContext context, SettingsModel m) {
   final app = m.app;
   return [
     PaneSection(
-      title: 'Ask for',
-      footer: const Tr('Delivered is your carrier saying the message reached the other phone. Read exists only for picture and group messages, and only from phones that answer; a plain text has no way to say it was read.'),
+      title: 'Text messages',
       children: [
         SettingRow(
-          icon: _icon(Lucide.check),
           label: 'Delivery reports',
-          hint: const Tr('On every message you send.'),
           control: GlacierSwitch(checked: app.flag('delivery_reports'), onCheckedChange: (v) => app.setFlag('delivery_reports', v), ariaLabel: 'Delivery reports'),
         ),
         SettingRow(
-          icon: _icon(Lucide.checkCheck),
           label: 'Read receipts',
           hint: const Tr('On picture and group messages.'),
           control: GlacierSwitch(checked: app.readReports, onCheckedChange: app.setReadReports, ariaLabel: 'Read receipts'),
         ),
+        SettingRow(label: 'What the marks mean', icon: _icon(Lucide.checkCheck), onPress: () => _openSection(context, m, 'message-marks')),
       ],
     ),
-    PaneSection(children: [
-      SettingRow(label: 'What the marks mean', icon: _icon(Lucide.checkCheck), onPress: () => _openSection(context, m, 'message-marks')),
-    ]),
   ];
 }
 
@@ -1286,9 +1274,11 @@ List<Widget> _notifications(BuildContext context, SettingsModel m) {
     else
       _NotificationSample(showMessage: app.flag('notif_preview')),
     PaneSection(
+      title: 'Notifications',
       children: [
         SettingRow(
           label: 'Message previews',
+          hint: app.flag('notif_preview') ? null : const Tr('The sender’s name stays visible.'),
           control: GlacierSwitch(checked: app.flag('notif_preview'), onCheckedChange: (v) => app.setFlag('notif_preview', v), ariaLabel: 'Message previews'),
         ),
         SettingRow(
@@ -1307,7 +1297,7 @@ List<Widget> _notifications(BuildContext context, SettingsModel m) {
         ),
         if (!StoreBuild.on)
           SettingRow(
-            label: 'Android alerts', icon: _icon(Lucide.bell),
+            label: 'Android alerts', icon: _icon(Lucide.smartphone),
             value: s == null ? null : Text((s.notifications ? 'Allowed' : 'Off').t),
             onPress: () => _openSection(context, m, 'android-alerts'),
           ),
@@ -1348,6 +1338,9 @@ class _NotificationSample extends StatelessWidget {
       liveRegion: true,
       label: 'Message previews'.t,
       child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
+        decoration: BoxDecoration(color: t.isDark ? const Color(0xff101010) : t.color('app-paper-2'), borderRadius: BorderRadius.circular(10), border: Border.all(color: t.color('app-rule'))),
+        child: Container(
         key: const ValueKey('settings-notification-preview'),
         decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(10), border: Border.all(color: t.color('app-rule'))),
         padding: const EdgeInsets.all(14),
@@ -1356,9 +1349,12 @@ class _NotificationSample extends StatelessWidget {
           const SizedBox(width: 11),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Maya Chen', style: pageText(t, 14, weight: 'semibold')),
-            Text((showMessage ? 'Are we still on for tonight?' : 'New message').t, style: pageText(t, 14)),
+            Text(showMessage ? 'The desktop version is ready.'.t : 'New message'.t, style: pageText(t, 14)),
           ])),
+          const SizedBox(width: 10),
+          Text('now'.t, style: pageText(t, 12, color: t.color('app-ink-3'))),
         ]),
+        ),
       ),
     );
   }

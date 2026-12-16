@@ -201,6 +201,7 @@ class _ReviewQueueScreenState extends State<ReviewQueueScreen> {
     return GhostPage(
       key: const ValueKey('market-review'),
       title: 'Review queue',
+      titleWidget: SettingsTitle('Review queue'.t), rule: true,
       actions: [IconTap(key: const ValueKey('market-review-refresh'), icon: Lucide.refreshCw, label: 'Refresh', onPressed: _loading ? null : () => unawaited(_read()))],
       body: ListView(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),

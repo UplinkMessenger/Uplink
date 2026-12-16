@@ -8,6 +8,8 @@ import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart' show UsageLabeled;
 import '../l10n/words.dart';
+import '../art/app_icon.dart';
+import '../art/lucide.g.dart';
 import 'fold.dart';
 import 'settings_icons.dart';
 import 'settings_type.dart';
@@ -23,6 +25,31 @@ import 'settings_type.dart';
 //   found by its name and lit (`[data-found]`);
 // - a card (`.setk__card`) is a `GlacierScope(classes: {'setk__card'})`, which is how a segmented control on it gets
 //   the deeper track settings.css gives it (../settings_css.dart).
+
+/// Common title metrics for the navigation column and its detail pane.
+class SettingsTitle extends StatelessWidget {
+  const SettingsTitle(this.text, {super.key, this.sidebar = false});
+  final String text;
+  final bool sidebar;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Text(text, maxLines: 1, overflow: TextOverflow.ellipsis,
+      style: pageText(t, t.lenOf(sidebar ? '1.25rem' : '1rem'),
+          weight: sidebar ? 'bold' : 'semibold', tracking: sidebar ? -.6 : -.28));
+  }
+}
+
+bool settingsDesktop(Tokens t) => t.attrs['platform'] == 'desktop' && !t.attrs.containsKey('theme-preset');
+
+/// Standard desktop track, retaining the switch's focus node and semantics.
+GlacierSwitch _compactSwitch(GlacierSwitch toggle) => GlacierSwitch(
+  key: toggle.key, size: GlacierSwitchSize.sm, label: toggle.label,
+  checked: toggle.checked, defaultChecked: toggle.defaultChecked, disabled: toggle.disabled,
+  onCheckedChange: toggle.onCheckedChange, ariaLabel: toggle.ariaLabel,
+  focusNode: toggle.focusNode, autofocus: toggle.autofocus, thumbColor: toggle.thumbColor, glass: toggle.glass,
+);
 
 /// 1rem: the page's own text size, which a rule that sets no `font-size` inherits.
 double _rem(Tokens t) => t.lenOf('1rem');
@@ -444,7 +471,8 @@ class PaneCaps extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final size = t.lenOf('0.72rem');
+    final desktop = settingsDesktop(t);
+    final size = t.lenOf(desktop ? '0.6875rem' : '0.72rem');
     return Semantics(
       label: title.t,
       child: ExcludeSemantics(
@@ -452,7 +480,7 @@ class PaneCaps extends StatelessWidget {
         // written, as the era's group boxes had them. In the language drawn (lib/l10n/words.dart).
         child: Text(
           _bevel(t) ? title.t : title.t.toUpperCase(),
-          style: pageText(t, size, weight: 'semibold', color: t.color('app-ink-3'), tracking: t.len('app-tracking-caps', em: size)),
+          style: pageText(t, size, weight: 'semibold', color: t.color('app-ink-3'), tracking: desktop ? 1.15 : t.len('app-tracking-caps', em: size)),
         ),
       ),
     );
@@ -597,19 +625,24 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final gap = t.space(3);
     final inPane = SettingsPaneScope.maybeOf(context) != null;
     final compact = inPane && !_bevel(t);
+    final graphite = compact && settingsDesktop(t);
+    final gap = graphite ? 11.0 : t.space(3);
     final desktop = compact && t.attrs['platform'] == 'desktop';
     final padding = compact
         ? EdgeInsets.symmetric(horizontal: t.attrs.containsKey('theme-preset') ? 10 : 0, vertical: desktop ? 6 : 8)
         : EdgeInsets.all(gap);
     final sm = desktop ? t.lenOf('0.8125rem') : t.fontSize('sm');
     final labelSize = desktop ? t.lenOf('0.875rem') : t.fontSize('md');
-    Widget? chip = icon;
-    if (icon != null && compact) {
-      chip = IconTheme.merge(data: IconThemeData(color: t.color('app-ink-3')), child: icon!);
-    }
+    final glyph = icon;
+    final chip = graphite && glyph is AppIcon
+        ? AppIcon(settingsOutline(glyph.icon), color: glyph.color ?? t.color('app-ink-3'), size: 17,
+            strokeWidth: 1.8, wash: false, semanticLabel: glyph.semanticLabel)
+        : glyph != null && compact ? IconTheme.merge(data: IconThemeData(color: t.color('app-ink-3')), child: glyph) : glyph;
+    final field = control;
+    final trailing = graphite && field is GlacierSwitch ? _compactSwitch(field) : field;
+    final hintSize = graphite ? t.lenOf('0.75rem') : sm;
 
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -627,7 +660,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
           ),
         if (hint != null) ...[
           SizedBox(height: t.lenOf('0.15rem')),
-          DefaultTextStyle(style: pageText(t, sm, height: t.len('glacier-leading-sm'), color: t.color('app-ink-2')), child: ExactLines(lineHeight: sm * t.len('glacier-leading-sm'), child: hint!)),
+          DefaultTextStyle(style: pageText(t, hintSize, height: t.len('glacier-leading-sm'), color: t.color(graphite ? 'app-ink-3' : 'app-ink-2')), child: ExactLines(lineHeight: hintSize * t.len('glacier-leading-sm'), child: hint!)),
         ],
         if (disabledReason != null && disabledReason!.isNotEmpty) ...[
           SizedBox(height: t.lenOf('0.15rem')),
@@ -654,11 +687,16 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
                 ),
               ),
             ],
-            if (control != null && !stacked(width)) ...[
+            if (trailing != null && !stacked(width)) ...[
               SizedBox(width: gap),
-              if (layout == SettingRowLayout.adaptive) SizedBox(width: math.min(width * .58, t.lenOf('19rem')), child: control!) else control!,
+              if (layout == SettingRowLayout.adaptive) SizedBox(width: math.min(width * .55, t.lenOf(graphite ? '17rem' : '19rem')), child: trailing) else trailing,
             ],
-            if (onPress != null) ...[SizedBox(width: gap), ExcludeSemantics(child: SettingsIcon(SettingsGlyph.chevronRight, size: 18, color: t.color('app-ink-4')))],
+            if (onPress != null) ...[
+              SizedBox(width: graphite ? 6 : gap),
+              ExcludeSemantics(child: graphite
+                  ? AppIcon(settingsOutline(Lucide.chevronRight), size: 16, strokeWidth: 1.8, color: t.color('app-ink-3'))
+                  : SettingsIcon(SettingsGlyph.chevronRight, size: 18, color: t.color('app-ink-4'))),
+            ],
           ],
         );
 
@@ -673,7 +711,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               main(box.maxWidth),
-              if (control != null && stacked(box.maxWidth)) Padding(padding: EdgeInsets.only(top: gap), child: control!),
+              if (trailing != null && stacked(box.maxWidth)) Padding(padding: EdgeInsets.only(top: gap), child: trailing),
             ],
           ),
         ),

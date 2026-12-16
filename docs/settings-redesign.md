@@ -2,7 +2,7 @@
 
 **Give everyday tasks nine predictable places.** Put a labelled Plugins button beside the Settings title. Keep direct links to enabled plugins below the main list. On a phone, make it possible to find notification previews, pair a computer or change the theme without scrolling past unrelated controls.
 
-This proposal records the design targets for the Uplink client. The first implementation covers the main Settings navigation, shared controls, previews and plugin shortcuts. The separate circle administration and catalog proposals describe later work. The order below is a design judgment, based on the work each task takes in the current UI. It has not been validated against usage data. All counts refer to destinations, including the Plugins button and profile row. They exclude the variable list of enabled plugins and developer-only entries.
+This proposal records the design targets for the Uplink client. The app now shares Graphite navigation, controls and spacing across Settings, Circle settings and the plugin catalog. The voice test shows the last 42 microphone samples while it runs. The catalog opens on Discover, keeps search across tabs and shows Updates while updates are pending or that tab is open. The order below is a design judgment, based on the work each task takes in the current UI. It has not been validated against usage data. All counts refer to destinations, including the Plugins button and profile row. They exclude the variable list of enabled plugins and developer-only entries.
 
 | Reference configuration | Today | Proposed |
 | --- | ---: | ---: |

@@ -764,6 +764,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
     return GhostPage(
       key: const ValueKey('market-submit'),
       title: 'Submit a plugin',
+      titleWidget: SettingsTitle('Submit a plugin'.t), rule: true,
       actions: [docsButton('plugin-submit')],
       body: SettingsPaneScope(
         finder: SettingsFinder(),

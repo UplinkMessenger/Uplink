@@ -32,7 +32,7 @@ import '../../voice/channels.dart' show Voice;
 import '../common.dart';
 import '../plugins_page/market_parts.dart' show MarketButton, MarketButtonLook;
 import '../plugins_page/plugin_art.dart';
-import '../plugins_page/plugins_page.dart' show pluginsHere;
+import '../plugins_page/plugins_page.dart' show pluginsHere, pluginMatches;
 import 'market_forms.dart' show MarketLengthLimit;
 import '../../plugins/plugin_sync.dart';
 import '../../l10n/words.dart';
@@ -344,7 +344,9 @@ class _ReportPageState extends State<_ReportPage> {
 /// Plugins › Updates: each waiting update, from the version here to the new one with what's new, and Update;
 /// Update all for those that can do nothing new. Stays, saying so, once the last is done.
 class MarketUpdatesPage extends StatefulWidget {
-  const MarketUpdatesPage({super.key, this.market});
+  const MarketUpdatesPage({super.key, this.market, this.embedded = false, this.query = ''});
+  final bool embedded;
+  final String query;
   final MarketState? market;
 
   @override
@@ -384,18 +386,17 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
       listenable: Listenable.merge([m, InstalledPlugins.instance]),
       builder: (context, _) {
         final t = context.tokens;
-        final ups = m.updates;
+        final query = widget.query.trim();
+        final ups = m.updates.where((u) => query.isEmpty || pluginMatches(u.listing, query)).toList();
         final quiet = [for (final u in ups) if (() { final g = packGrew(u.listing.pack, u.installed.pack); return g.reaches.isEmpty && g.adds.isEmpty; }()) u];
-        return GhostPage(
-          key: const ValueKey('market-updates'),
-          title: 'Updates',
-          body: ListView(
+        final list = ListView(
+            key: const ValueKey('market-updates-list'),
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
             children: [
               if (ups.isEmpty)
                 Padding(
                   padding: EdgeInsets.all(t.space(4)),
-                  child: Text('Everything\'s up to date.', key: const ValueKey('market-updates-none'), textAlign: TextAlign.center, style: pageText(t, t.fontSize('md'), color: t.color('app-ink-2'))),
+                  child: Text(query.isEmpty ? "Everything's up to date." : 'Nothing called “$query”.', key: const ValueKey('market-updates-none'), textAlign: TextAlign.center, style: pageText(t, t.fontSize('md'), color: t.color('app-ink-2'))),
                 )
               else ...[
                 PaneSection(children: [
@@ -411,7 +412,7 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
                       control: MarketButton(label: m.adding(u.installed.id) ? 'Updating…' : 'Update', look: MarketButtonLook.ring, onPress: m.adding(u.installed.id) || _all ? null : () => updateStorePack(context, u.listing, market: m)),
                     ),
                 ]),
-                if (ups.length > 1 && quiet.isNotEmpty)
+                if (query.isEmpty && ups.length > 1 && quiet.isNotEmpty)
                   Padding(
                     padding: EdgeInsets.only(top: t.space(4)),
                     child: PaneSection(children: [
@@ -427,8 +428,11 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
                   ),
               ],
             ],
-          ),
         );
+        if (widget.embedded) {
+          return SettingsPaneScope(key: const ValueKey('market-updates'), finder: SettingsFinder(), child: list);
+        }
+        return GhostPage(key: const ValueKey('market-updates'), title: 'Updates', titleWidget: SettingsTitle('Updates'.t), rule: true, body: list);
       },
     );
   }

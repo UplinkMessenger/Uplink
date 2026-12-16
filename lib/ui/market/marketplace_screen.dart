@@ -1,15 +1,5 @@
-/// Settings › Plugins (Matt, 2026-12-04: "remove shop and rename it to plugins and place it under settings"): what was
-/// the Marketplace (Matt, 2026-11-20: "Move plugins out of settings into a marketplace button on the navigation rail
-/// with a marketplace icon", and "I would like users to be able to develop and submit their own plugins to our plugin
-/// marketplace and I'd like to be able to verify them for the store through a review process"), its ring gone and its
-/// list of sections the page Settings' Plugins opens in the pane, beside Settings' list in a wide window and over it on
-/// a phone. A row's page opens over it, with its way back. The store itself, its catalog and its review, keeps the
-/// Marketplace's name.
-///
-/// The band and a search over its sections and every plugin; then Discover, Added and Updates; under "Make your own",
-/// Submit a plugin, My submissions, In development (in developer mode) and the way to the docs; under "Admin", the
-/// Review queue. From outside Settings (a link, a toast, a tab's menu) one of its pages opens in the pane in its place,
-/// Plugins marked on Settings' list (AppShellState.plugins).
+/// Settings › Plugins. Discover, Added and pending updates share one search.
+/// Submission and review still go through their role-gated routes.
 library;
 
 import 'dart:async';
@@ -22,8 +12,6 @@ import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
-import '../../kit/settings_type.dart';
-import '../../market/listing_plugin.dart';
 import '../../market/market_state.dart';
 import '../../me/me.dart';
 import '../../plugins/pack/pack.dart' show InstalledPlugins;
@@ -32,6 +20,7 @@ import '../../plugins/settings.dart' show marketPluginsScreen;
 import 'admin_sign_in.dart' show adminOfferedFor;
 import '../common.dart';
 import '../plugins_page/plugins_page.dart';
+import '../plugins_page/market_parts.dart' show MarketButton, MarketButtonLook;
 import '../settings.dart';
 import '../shell.dart';
 import 'market_flows.dart';
@@ -50,7 +39,7 @@ class MarketSection {
   final String group;
 }
 
-/// Every section, in the list's order (SPEC D.2). Which are offered now is [marketOffered]'s.
+/// Tab order, followed by author and reviewer tools. See [marketOffered].
 const List<MarketSection> marketSections = [
   MarketSection('discover', 'Discover', Lucide.compass, 'indigo'),
   MarketSection('added', 'Added', Lucide.checkCheck, 'green'),
@@ -62,11 +51,11 @@ const List<MarketSection> marketSections = [
 ];
 
 // The headings sections are grouped under in the list.
-const String _make = 'Make your own';
+const String _make = 'Make a plugin';
 const String _admin = 'Admin';
 
 /// Whether the section [id] is offered now, as the app's choices and this device stand ([current]: the section whose
-/// page is open, which an emptied Updates page stays for). On an iPhone nothing of Make your own is (SPEC G.5).
+/// page is open, which an emptied Updates page stays for). On an iPhone no author tools are offered (SPEC G.5).
 bool marketOffered(String id, AppState app, {String? current}) => switch (id) {
       'discover' || 'added' => true,
       'updates' => MarketState.instance.updates.isNotEmpty || current == 'updates',
@@ -119,7 +108,7 @@ List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [for (
   return (text: '', danger: false);
 }
 
-/// Plugins' list of sections: Settings › Plugins' page.
+/// The catalog opens on Discover, with the other shelves one press away.
 class MarketplaceScreen extends StatefulWidget implements UsagePage {
   const MarketplaceScreen({super.key});
 
@@ -134,6 +123,7 @@ class MarketplaceScreen extends StatefulWidget implements UsagePage {
 
 class _MarketplaceScreenState extends State<MarketplaceScreen> {
   String _query = '';
+  String _tab = 'discover';
 
   @override
   void initState() {
@@ -142,111 +132,133 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     unawaited(MarketState.instance.opened());
   }
 
-  /// Opens a section's page over this one, in the pane it is in (Settings', beside its list or over it).
-  void _open(String id, {String? plugin, String? arg}) => unawaited(openPluginsPage(context, id, plugin: plugin, arg: arg));
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([InstalledPlugins.instance, MarketState.instance, PluginRegistry.instance, Me.instance]),
+    builder: (context, _) {
+      final t = context.tokens;
+      final app = AppState.of(context);
+      final tabs = marketSectionsNow(app, current: _tab).where((s) => s.group.isEmpty);
+      final updates = MarketState.instance.updates.length;
+      final desktop = t.attrs['platform'] == 'desktop';
+      final compact = desktop ? GlacierFieldSize.sm : GlacierFieldSize.md;
+      void search(String query) => setState(() => _query = query);
+      void tools() => unawaited(AppShell.pushOver<void>(context, (_) => const _AuthorTools()));
+      final switcher = GlacierSegmentedControl(
+        fullWidth: true,
+        size: desktop ? GlacierSegmentedSize.sm : GlacierSegmentedSize.md,
+        ariaLabel: 'Plugins'.t,
+        value: _tab,
+        onValueChange: (tab) => setState(() => _tab = tab),
+        options: [
+          for (final s in tabs)
+            GlacierSegmentedOption(
+              value: s.id,
+              label: Text(
+                s.id == 'updates' && updates > 0 ? '${s.label.t} · $updates' : s.label.t,
+                key: ValueKey('market-row-${s.id}'), maxLines: 1, overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+      );
+      final field = GlacierScope(
+        classes: const {'settingsCatalogField'},
+        child: GlacierSearchField(
+          key: const ValueKey('market-search'), value: _query,
+          placeholder: 'Search plugins'.t, size: compact, onValueChange: search,
+        ),
+      );
+      return GlacierScope(
+        classes: t.isDark && !t.attrs.containsKey('theme-preset') ? const {'settingsGraphiteDetail'} : const {},
+        child: GhostPage(
+          title: 'Plugins', rule: true,
+          titleWidget: Row(children: [
+            if (PaneRoot.beside(context) && AppShell.maybeOf(context) != null)
+              IconTap(icon: Lucide.panelLeft, size: 18, label: 'Toggle sidebar', onPressed: () => AppShell.maybeOf(context)?.toggleSide()),
+            Expanded(child: SettingsTitle('Plugins'.t)),
+          ]),
+          actions: [
+            if (marketOffered('submit', app))
+              if (AppShell.wideOf(context) && MediaQuery.textScalerOf(context).scale(14) < 19)
+                MarketButton(key: const ValueKey('market-tools'), icon: Lucide.code, label: 'Make a plugin'.t, look: MarketButtonLook.ring, onPress: tools)
+              else
+                IconTap(key: const ValueKey('market-tools'), icon: Lucide.code, label: 'Make a plugin'.t, onPressed: tools),
+            if (marketOffered('review', app))
+              IconTap(key: const ValueKey('market-row-review'), icon: Lucide.shieldCheck, label: 'Review queue'.t,
+                onPressed: () => openPluginsPage(context, 'review')),
+            docsButton('plugins'),
+          ],
+          body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: LayoutBuilder(builder: (context, box) {
+                final track = t.lenOf(tabs.length == 3 ? '20rem' : '14rem');
+                return box.maxWidth >= track + t.lenOf('15rem')
+                    ? Row(children: [SizedBox(width: track, child: switcher), const SizedBox(width: 16), Expanded(child: field)])
+                    : Column(children: [switcher, const SizedBox(height: 10), field]);
+              }),
+            ),
+            Expanded(
+              child: _tab == 'updates'
+                  ? MarketUpdatesPage(embedded: true, query: _query)
+                  : marketPluginsScreen(
+                      title: _tab == 'added' ? 'Added' : 'Discover',
+                      shelf: _tab == 'added' ? 'added' : null,
+                      head: _tab == 'discover',
+                      search: _query, onCatalogSearch: search,
+                    ),
+            ),
+          ]),
+        ),
+      );
+    },
+  );
+}
+
+/// Keep author tools reachable without interleaving them with the catalog.
+class _AuthorTools extends StatelessWidget {
+  const _AuthorTools();
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([InstalledPlugins.instance, MarketState.instance, PluginRegistry.instance, Me.instance]),
-        builder: (context, _) => _build(context),
-      );
-
-  Widget _build(BuildContext context) {
-    final t = context.tokens;
-    final app = AppState.of(context);
-    final sections = marketSectionsNow(app);
-    final query = _query.trim();
-    var index = 0;
-    Widget row(MarketSection s) {
-      final said = marketSummary(s.id, app);
-      return SettingsSectionRow(
-        key: ValueKey('market-row-${s.id}'),
-        label: s.label,
-        icon: AppIcon(s.icon, size: 18),
-        hue: s.hue,
-        summary: said.text,
-        summaryDanger: said.danger,
-        index: index++,
-        onPress: () => _open(s.id),
-      );
-    }
-
-    Widget heading(String words) => Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(t.space(2), 0, t.space(2), t.space(2)),
-          child: Semantics(header: true, child: Text(words.toUpperCase(), style: pageText(t, t.lenOf('0.72rem'), weight: 'semibold', color: t.color('app-ink-3'), tracking: t.len('app-tracking-caps', em: t.lenOf('0.72rem'))))),
+    listenable: Listenable.merge([MarketState.instance, InstalledPlugins.instance]),
+    builder: (context, _) {
+      final app = AppState.of(context);
+      final t = context.tokens;
+      final sections = marketSectionsNow(app).where((s) => s.group == _make);
+      Widget row(MarketSection section) {
+        final summary = marketSummary(section.id, app);
+        return SettingRow(
+          key: ValueKey('market-row-${section.id}'),
+          icon: AppIcon(section.icon, size: 18), label: section.label,
+          hint: Text(summary.text, style: summary.danger ? TextStyle(color: t.color('app-danger')) : null),
+          onPress: () => openPluginsPage(context, section.id),
         );
-
-    final groups = <String, List<MarketSection>>{};
-    for (final s in sections) {
-      groups.putIfAbsent(s.group, () => []).add(s);
-    }
-    // Make your own has its docs row after its sections, and is not there at all on an iPhone.
-    if (!marketOnIphone) groups.putIfAbsent(_make, () => []);
-    final list = <Widget>[
-      PluginsEntry(registry: PluginRegistry.instance, onOpen: () => _open('discover'), extra: [for (final p in marketPlugins(PluginRegistry.instance, MarketState.instance)) if (p is ListingPlugin || p is StuckPackPlugin) p]),
-      SizedBox(height: t.space(4)),
-      for (final g in groups.entries) ...[
-        if (g.key.isNotEmpty) heading(g.key),
-        SettingsGroup(rows: [
-          for (final s in g.value) row(s),
-          if (g.key == _make)
-            SettingsSectionRow(key: const ValueKey('market-docs'), label: 'How to build a plugin', icon: const AppIcon(Lucide.bookOpen, size: 18), hue: 'amber', summary: 'Step by step, at uplinkmessenger.com/docs', index: index++, onPress: () => openDocs('build-a-plugin')),
-        ]),
-        SizedBox(height: t.space(5)),
-      ],
-    ];
-
-    List<Widget> found() {
-      final rows = [for (final s in sections) if (settingsMatch(query, '${s.label} ${marketSummary(s.id, app).text}')) s];
-      final plugins = [for (final p in marketPlugins(PluginRegistry.instance, MarketState.instance)) if (pluginMatches(p, query)) p];
-      if (rows.isEmpty && plugins.isEmpty) {
-        return [
-          Padding(
-            padding: EdgeInsets.all(t.space(4)),
-            child: Text('Nothing called “$query”.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
-          ),
-        ];
       }
-      return [
-        SettingsGroup(rows: [
-          for (final s in rows) row(s),
-          for (final p in plugins)
-            SettingsSectionRow(
-              key: ValueKey('market-hit-${p.id}'),
-              label: p.name,
-              icon: AppIcon(p.icon, size: 18),
-              hue: p.hue,
-              summary: [if (p.developer != null) 'By @${p.developer}', p.tagline].join(' · '),
-              index: index++,
-              // A listing says it is one: a new version by another developer has the id of the copy on this device.
-              onPress: () => _open('discover', plugin: p.id, arg: p is ListingPlugin ? 'listing' : null),
-            ),
-        ]),
-      ];
-    }
-
-    // A page of Settings', as a section's own is (SectionPage): its back arrow where it is over the list, none where it
-    // stands beside it.
-    return GhostPage(
-      title: 'Plugins',
-      actions: [docsButton('plugins')],
-      body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(3)),
-          child: GlacierSearchField(key: const ValueKey('market-search'), placeholder: 'Search plugins'.t, size: GlacierFieldSize.md, onValueChange: (v) => setState(() => _query = v)),
-        ),
-        const HeaderEnd(),
-        Expanded(
+      return GhostPage(
+        title: _make.t, titleWidget: SettingsTitle(_make.t), rule: true,
+        body: SettingsPaneScope(
+          finder: SettingsFinder(),
           child: ListView(
-            key: const ValueKey('marketplace-list'),
-            padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            children: query.isEmpty ? list : found(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (!marketOnIphone)
+                Center(child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child: PaneSection(children: [
+                    for (final s in sections) row(s),
+                    SettingRow(
+                      key: const ValueKey('market-docs'), label: 'How to build a plugin',
+                      icon: const AppIcon(Lucide.bookOpen, size: 18), onPress: () => openDocs('build-a-plugin'),
+                    ),
+                  ]),
+                )),
+            ],
           ),
         ),
-      ]),
-    );
-  }
+      );
+    },
+  );
 }
 
 /// Opens one of Plugins' pages ([MarketSectionScreen]) over the page [context] is on, in the navigator it is in: a row
@@ -298,7 +310,7 @@ class _MarketSectionScreenState extends State<MarketSectionScreen> {
           }
           return ColoredBox(color: context.tokens.color('glacier-bg'), child: const SizedBox.expand());
         }
-        return switch (widget.id) {
+        final page = switch (widget.id) {
           'discover' => SettingsSeek(seek: widget.seek, child: marketPluginsScreen(title: 'Discover', open: widget.plugin, openListing: widget.plugin != null && widget.arg == 'listing', search: widget.plugin == null ? widget.arg : null)),
           'added' => marketPluginsScreen(title: 'Added', shelf: 'added', head: false),
           'updates' => const MarketUpdatesPage(),
@@ -311,6 +323,11 @@ class _MarketSectionScreenState extends State<MarketSectionScreen> {
           'review' => const ReviewQueueScreen(),
           _ => const MarketplaceScreen(),
         };
+        final t = context.tokens;
+        return GlacierScope(
+          classes: t.isDark && !t.attrs.containsKey('theme-preset') ? const {'settingsGraphiteDetail'} : const {},
+          child: page,
+        );
       },
     );
   }

@@ -271,7 +271,7 @@ void main() {
       for (final wide in [false, true]) {
         for (final dark in [false, true]) {
           await pump(tester, CircleSettingsPage(seed: c.seed, section: CircleSettingsSection.welcome), size: wide ? const Size(1180, 900) : const Size(412, 892), dark: dark, key: 'welcome');
-          if (!wide) await tap(tester, find.byKey(const ValueKey('circle-settings-tab-welcome')));
+          expect(find.byKey(const ValueKey('circle-view-welcome')), findsOneWidget);
           if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/circle-welcome-settings-${wide ? 'wide' : 'phone'}-${dark ? 'dark' : 'light'}.png'));
         }
       }

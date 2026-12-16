@@ -11,6 +11,8 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../app_state.dart';
+import '../settings_hover.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
@@ -94,7 +96,7 @@ Widget? pluginLabelTags(BuildContext context, GhostPlugin plugin) {
 /// One plugin on a shelf: its tile, its name, its line, and Add or that it is added; pressed, its page. [wide] is a
 /// card standing in a grid, its colour across its head; otherwise a row, a phone's, its tile at its start.
 class PluginCard extends StatelessWidget {
-  const PluginCard({super.key, required this.plugin, required this.added, required this.onAdd, required this.onOpen, this.onMenu, this.wide = false, this.selected = false, this.adding = false});
+  const PluginCard({super.key, required this.plugin, required this.added, required this.onAdd, required this.onOpen, this.onMenu, this.wide = false, this.selected = false, this.adding = false, this.compact = false});
 
   /// Held, or pressed with a mouse's other button: open it, add it or take it off, report it.
   final VoidCallback? onMenu;
@@ -107,14 +109,63 @@ class PluginCard extends StatelessWidget {
   final VoidCallback onOpen;
   final bool wide;
 
+  final bool compact;
+
   /// A listing on its way: "Adding…".
   final bool adding;
 
   /// Its page is the one open beside the shelves.
   final bool selected;
 
+  Widget _compact(BuildContext context) {
+    final t = context.tokens;
+    final motion = t.reducedMotion || MediaQuery.maybeDisableAnimationsOf(context) == true
+        ? 'off' : AppState.maybeOf(context)?.choice('interface_motion', 'subtle') ?? 'subtle';
+    final from = pluginSourceLine(context, plugin, labels: true);
+    return GlacierPressable(
+      key: ValueKey('plugins-card-${plugin.id}'),
+      onPressed: onOpen, onLongPress: onMenu,
+      semanticLabel: plugin.name, selected: selected,
+      builder: (context, state) {
+        final active = selected || state.pressed;
+        return GlacierFocusRing(
+          visible: state.focused, radius: 8, offset: -1,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SettingsHover(
+              active: active, motion: motion, color: t.color('app-paper-2'),
+              child: Container(
+                color: active ? t.color('app-paper-3') : null,
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+                child: Row(children: [
+                  PluginTile(plugin: plugin, size: 35),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(plugin.name, style: pageText(t, 14, weight: 'semibold')),
+                    const SizedBox(height: 2),
+                    Text(plugin.tagline, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, 13, height: 1.35, color: t.color('app-ink-2'))),
+                    if (from != null) ...[const SizedBox(height: 3), from],
+                  ])),
+                  const SizedBox(width: 10),
+                  if (added || adding || plugin is StuckPackPlugin)
+                    addOrAdded(context, plugin, added: added, onAdd: onAdd, adding: adding)
+                  else
+                    MarketButton(
+                      key: ValueKey('plugins-add-${plugin.id}'), label: 'Add'.t,
+                      semantics: 'Add ${plugin.name}', icon: Lucide.plus, look: MarketButtonLook.ring, onPress: onAdd,
+                    ),
+                ]),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (compact) return _compact(context);
     final t = context.tokens;
     final bevel = isBevelChrome(t);
     final ink = bevel ? DialupColors.of(t).onChrome : t.color('app-ink');

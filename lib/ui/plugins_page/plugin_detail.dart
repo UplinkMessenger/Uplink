@@ -162,7 +162,8 @@ class PluginDetail extends StatelessWidget {
     final t = context.tokens;
     final bevel = isBevelChrome(t);
     final c = PluginHues.of(t, plugin.hue);
-    final gap = t.space(4);
+    final compact = !bevel && !t.attrs.containsKey('theme-preset');
+    final gap = t.space(compact ? 3 : 4);
     final ink = t.color('app-ink');
     final body = pageText(t, t.fontSize('md'), height: 1.45, color: ink);
     final quiet = pageText(t, t.fontSize('sm'), height: 1.4, color: t.color('app-ink-3'));
@@ -228,6 +229,7 @@ class PluginDetail extends StatelessWidget {
     final stuck = p?.kind == PackKind.stuck;
     final status = stuck ? ((p!.stuck?.startsWith('Withdrawn') ?? false) ? 'Withdrawn' : 'Not working') : (added ? 'Added' : 'Not added');
     final listing = p?.kind == PackKind.listing;
+    final builtInSwitch = compact && p == null && added;
     final buttons = <Widget>[
       // Dial-Up's head has no tags: whether it is added stands by its button, not on the title bar.
       if (bevel && added && !listing && !stuck) MarketAdded(key: const ValueKey('plugins-detail-status'), name: plugin.name),
@@ -247,7 +249,7 @@ class PluginDetail extends StatelessWidget {
               )
       else if (stuck)
         MarketButton(key: ValueKey('plugins-remove-${plugin.id}'), label: 'Remove', semantics: 'Remove ${plugin.name}', icon: Lucide.minus, look: MarketButtonLook.ring, color: c.start, onColor: c.on, large: true, onPress: () => onSwitch(false))
-      else
+      else if (!builtInSwitch)
         MarketButton(
           key: ValueKey(added ? 'plugins-remove-${plugin.id}' : 'plugins-add-${plugin.id}'),
           label: added ? 'Remove' : 'Add to Uplink',
@@ -277,33 +279,19 @@ class PluginDetail extends StatelessWidget {
       key: ValueKey('plugins-detail-${plugin.id}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        bevel ? _window(t, status) : _hero(t, c, status),
+        if (compact) _compactHeader(t, status, builtInSwitch) else if (bevel) _window(t, status) else _hero(t, c, status),
         if (stuck && p!.stuck != null) notice(p.stuck!, key: const ValueKey('plugins-detail-withdrawn')),
         if (p != null && p.paused)
           notice('Paused: it was slowing the app down.', key: const ValueKey('plugins-detail-paused'), icon: Lucide.pause, then: MarketButton(key: ValueKey('market-unpause-${plugin.id}'), label: 'Turn it back on', look: MarketButtonLook.ring, onPress: p.onUnpause)),
         if (p != null && p.nohere) notice('This plugin sorts texts, which this computer doesn\'t have.', key: const ValueKey('plugins-detail-nohere'), icon: Lucide.info),
         if (p?.takenFrom != null) notice(p!.takenFrom!.isEmpty ? 'This is now by @${plugin.developer}. Adding it removes your copy of it here, and your choices for it.' : 'This is now by @${plugin.developer}. Adding it removes your copy by @${p.takenFrom}, and your choices for it.', key: const ValueKey('market-developer-changed'), icon: Lucide.info),
-        SizedBox(height: gap),
-        Wrap(spacing: t.space(2), runSpacing: t.space(2), crossAxisAlignment: WrapCrossAlignment.center, children: buttons),
+        if (buttons.isNotEmpty) ...[
+          SizedBox(height: gap),
+          Wrap(spacing: t.space(2), runSpacing: t.space(2), crossAxisAlignment: WrapCrossAlignment.center, children: buttons),
+        ],
         if (p?.whyNot != null) Padding(padding: EdgeInsets.only(top: t.space(2)), child: Text(p!.whyNot!, key: const ValueKey('plugins-detail-whynot'), style: quiet)),
         SizedBox(height: t.space(2)),
         Text(hint, key: const ValueKey('plugins-detail-hint'), style: quiet),
-        section('What it does', [Text(plugin.description, style: body)]),
-        if (preview != null)
-          section('How it looks', [
-            SizedBox(height: t.space(1)),
-            MarketCard(key: const ValueKey('plugins-detail-preview'), padding: EdgeInsets.all(t.space(3)), child: preview),
-          ])
-        else if (shots.isNotEmpty)
-          section('How it looks', [SizedBox(height: t.space(1)), _Shots(key: const ValueKey('plugins-detail-shots'), shots: shots, shotOf: p!.shotOf!)]),
-        if (whatsNew != null && whatsNew.isNotEmpty) section('What\'s new in ${pk!.version}', [Text(whatsNew, style: body)], key: const ValueKey('plugins-detail-whatsnew')),
-        if (plugin.adds.isNotEmpty) section('What it adds', [for (final add in plugin.adds) point(Lucide.check, add)]),
-        if (p != null && hasSection) Padding(padding: EdgeInsets.only(top: t.space(3)), child: Tr('Built-in plugins sort first: a text Codes, Spam filter or a kind of Kinds of text takes stays theirs.', key: const ValueKey('plugins-detail-first'), style: quiet)),
-        section('What it reads and keeps', [
-          for (final r in plugin.reaches) point(r.icon, r.label, hint: r.hint),
-          // A pack's card is its package's lines and nothing else: they say where it runs and that it reaches nothing.
-          if (p == null) point(Lucide.shieldCheck, 'Runs on this $here', hint: plugin.reaches.isEmpty ? 'It works on what is on the screen, here, and sends nothing anywhere.' : 'Nothing else leaves it, and nothing is kept past the app being closed unless it says so above.'),
-        ], key: const ValueKey('plugins-detail-privacy')),
         if (added && settings.isNotEmpty && !stuck)
           Padding(
             key: const ValueKey('plugins-detail-settings'),
@@ -333,6 +321,22 @@ class PluginDetail extends StatelessWidget {
           section('Its settings', [for (final s in pk.settings) if (s.type != 'heading') point(Lucide.slidersHorizontal, s.label)], key: const ValueKey('plugins-detail-settings-names'))
         else if (!added && hasSettings && !stuck)
           section('Its settings', [Tr('Once it is added, its settings are here.', style: quiet)]),
+        if (!added || settings.isEmpty) section('What it does', [Text(plugin.description, style: body)]),
+        if (preview != null)
+          section('How it looks', [
+            SizedBox(height: t.space(1)),
+            MarketCard(key: const ValueKey('plugins-detail-preview'), padding: EdgeInsets.all(t.space(3)), child: preview),
+          ])
+        else if (shots.isNotEmpty)
+          section('How it looks', [SizedBox(height: t.space(1)), _Shots(key: const ValueKey('plugins-detail-shots'), shots: shots, shotOf: p!.shotOf!)]),
+        if (whatsNew != null && whatsNew.isNotEmpty) section('What\'s new in ${pk!.version}', [Text(whatsNew, style: body)], key: const ValueKey('plugins-detail-whatsnew')),
+        if (plugin.adds.isNotEmpty) section('What it adds', [for (final add in plugin.adds) point(Lucide.check, add)]),
+        if (p != null && hasSection) Padding(padding: EdgeInsets.only(top: t.space(3)), child: Tr('Built-in plugins sort first: a text Codes, Spam filter or a kind of Kinds of text takes stays theirs.', key: const ValueKey('plugins-detail-first'), style: quiet)),
+        section('What it reads and keeps', [
+          for (final r in plugin.reaches) point(r.icon, r.label, hint: r.hint),
+          // A pack's card is its package's lines and nothing else: they say where it runs and that it reaches nothing.
+          if (p == null) point(Lucide.shieldCheck, 'Runs on this $here', hint: plugin.reaches.isEmpty ? 'It works on what is on the screen, here, and sends nothing anywhere.' : 'Nothing else leaves it, and nothing is kept past the app being closed unless it says so above.'),
+        ], key: const ValueKey('plugins-detail-privacy')),
         if (pk?.support != null)
           section('Help from the developer', [
             Padding(
@@ -387,7 +391,41 @@ class PluginDetail extends StatelessWidget {
           ),
       ];
 
-  /// The head: the plugin's colour, its icon large and faint as its picture, and its name and line on it.
+  /// Keep the mark, status, provenance and controls visible above settings.
+  Widget _compactHeader(Tokens t, String status, bool builtInSwitch) {
+    final p = pack;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        PluginTile(plugin: plugin, size: 42),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Semantics(header: true, child: Text(plugin.name, style: pageText(t, 17, weight: 'semibold'))),
+          _source(t, t.color('app-ink-3')),
+        ])),
+        if (builtInSwitch) ...[
+          const SizedBox(width: 6),
+          GlacierSwitch(
+            key: ValueKey('plugins-remove-${plugin.id}'),
+            checked: added, ariaLabel: plugin.name, onCheckedChange: onSwitch,
+          ),
+        ],
+        if (onClose != null)
+          IconTap(key: const ValueKey('plugins-detail-close'), icon: Lucide.x, size: 16,
+              label: 'Close ${plugin.name}', onPressed: onClose),
+      ]),
+      if (p != null) ...[
+        const SizedBox(height: 10),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          if (p.kind != PackKind.listing) MarketTag(key: const ValueKey('plugins-detail-status'), label: status),
+          if (p.reviewed) _ReviewedTag(key: const ValueKey('plugins-detail-reviewed'), ink: t.color('app-ink-2')),
+          if (p.kind == PackKind.dev) const MarketTag(key: ValueKey('plugins-detail-dev'), label: 'In development · not reviewed'),
+          ..._labels(t),
+        ]),
+      ],
+    ]);
+  }
+
+  /// Alternate presets retain their original coloured header.
   Widget _hero(Tokens t, PluginHues c, String status) {
     final radius = pluginCorner(t, t.radius('lg') * 1.5);
     final p = pack;
@@ -579,7 +617,7 @@ class _ShotsState extends State<_Shots> {
       if (mounted && _asked.containsKey(sha)) setState(() => _asked[sha] = true);
     }
 
-    widget.shotOf(sha).then((bytes) {
+    widget.shotOf(sha).then<void>((bytes) {
       if (mounted && bytes != null && sha256Hex(bytes) == sha && widget.shots.contains(sha)) _got[sha] = bytes;
       done();
     }).catchError((Object _) => done());
@@ -637,7 +675,7 @@ class PluginDetailPage extends StatelessWidget implements UsagePage {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return GhostPage(
-      title: title,
+      title: title, titleWidget: SettingsTitle(title), rule: true,
       body: ListView(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
         children: [Builder(builder: body)],

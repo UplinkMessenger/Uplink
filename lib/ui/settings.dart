@@ -22,6 +22,7 @@ import '../effects.dart';
 import '../kit/fold.dart';
 import '../l10n/words.dart';
 import '../kit/settings_icons.dart';
+import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../net/net.dart';
@@ -381,19 +382,38 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
   if (parts.length == 1 && !parts.single.apart && parts.single.screen == null) return parts.single.page(context, model);
   final out = <Widget>[];
   final rows = <Widget>[];
+  String? heading;
+  // Group only the links that survived the platform and permission checks.
+  String? groupOf(SettingsSection part) => switch ((part.inside, part.id)) {
+    ('about-app', 'language' || 'shortcuts' || 'kept') => 'Preferences'.t,
+    ('about-app', _) => 'Uplink'.t,
+    ('devices', 'computers' || 'phone' || 'rcs' || 'account-sessions') => 'Your devices'.t,
+    ('devices', 'keyboard') => 'Keyboard'.t,
+    ('devices', _) => 'Chat apps'.t,
+    ('security', 'blocked' || 'pay-to-dm' || 'reports') => 'People & data'.t,
+    ('network', _) => 'Services'.t,
+    _ => null,
+  };
   void rowsDone() {
     if (rows.isEmpty) return;
-    out.add(PaneSection(children: [...rows]));
+    out.add(PaneSection(title: heading, children: [...rows]));
     rows.clear();
   }
 
   for (final p in parts) {
     if (p.apart || p.screen != null) {
+      final group = groupOf(p);
+      if (group != heading) rowsDone();
+      heading = group;
       final summary = p.summary?.call(model) ?? '';
       rows.add(SettingRow(
         key: ValueKey('settings-part-${p.id}'),
         icon: p.icon,
-        label: p.english,
+        label: switch (p.id) {
+          'about' || 'mac-about' || 'browser-about' => 'About Uplink'.t,
+          'archived' => 'Archived chats'.t,
+          _ => p.english,
+        },
         value: summary.isEmpty ? null : summary == settingsWaiting ? BonedText(boneWords(12), label: null) : Text(translatedParts(summary), maxLines: 2, overflow: TextOverflow.ellipsis),
         onPress: () => push<void>(context, (context) => p.screen != null ? SettingsSeek(seek: null, child: Builder(builder: (context) => p.screen!(context, model))) : SectionPage(section: p, model: model)),
       ));
@@ -404,7 +424,7 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
     if (widgets.isEmpty) continue;
     // The first part already has the page header. Keep a search anchor
     // without inserting a second header or an empty gap before the preview.
-    if (out.isEmpty || p.english == title) {
+    if (out.isEmpty || p.english == title || p.id == 'sounds' || p.id == 'receipts' || p.id == 'usage') {
       out.add(SettingsFindableMark(key: ValueKey('settings-part-${p.id}'), name: p.label, child: widgets.first));
       out.addAll(widgets.skip(1));
     } else {
@@ -439,7 +459,7 @@ class SettingsPartHeading extends StatelessWidget {
     final t = context.tokens;
     return SettingsFindableMark(
       name: label,
-      child: Padding(
+      child: settingsDesktop(t) ? Semantics(header: true, child: PaneCaps(label)) : Padding(
         padding: EdgeInsetsDirectional.only(start: t.space(2), end: t.space(2), top: t.space(2)),
         child: Semantics(header: true, child: Text(label, style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink')))),
       ),
@@ -563,8 +583,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           classes: _graphite(t) ? const {'settingsGraphiteList'} : const {},
           child: GhostPage(
             title: 'Settings',
-            titleWidget: Text('Settings'.t, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: pageText(t, t.lenOf('1.3125rem'), weight: 'semibold', tracking: -.6)),
+            titleWidget: SettingsTitle('Settings'.t, sidebar: true),
             onBack: beside ? shell.closeSettings : null,
             bigTitle: beside ? true : null,
             actions: actions,
@@ -638,7 +657,7 @@ class SettingsCatalogAction extends StatelessWidget {
             borderRadius: BorderRadius.circular(7),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            AppIcon(Lucide.puzzle, size: 16, color: t.color('app-ink-2'), wash: false),
+            AppIcon(settingsDesktop(t) ? settingsOutline(Lucide.puzzle) : Lucide.puzzle, size: 16, color: t.color('app-ink-2'), wash: false),
             const SizedBox(width: 6),
             Flexible(child: Text('Plugins'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('.8125rem'), weight: 'medium'))),
             if (updates > 0) Text(' $updates', semanticsLabel: status, style: pageText(t, 12, weight: 'semibold')),
@@ -703,15 +722,15 @@ class _SectionPageState extends State<SectionPage> {
                 titleWidget: Row(children: [
                   if (PaneRoot.beside(context) && AppShell.maybeOf(context) != null)
                     IconTap(icon: Lucide.panelLeft, size: 18, label: 'Toggle sidebar', onPressed: () => AppShell.maybeOf(context)?.toggleSide()),
-                  Expanded(child: Text(section.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('1rem'), weight: 'semibold'))),
+                  Expanded(child: SettingsTitle(section.label)),
                 ]),
                 body: Stack(children: [
                   Positioned.fill(
                     child: ListView(
-                      padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
+                      padding: EdgeInsetsDirectional.fromSTEB(t.space(4), settingsDesktop(t) ? 19 : t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       children: [Center(child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 720),
+                        constraints: const BoxConstraints(maxWidth: 698),
                         child: Builder(builder: (context) => PaneBody(children: section.page(context, model))),
                       ))],
                     ),
@@ -837,7 +856,7 @@ class SettingsList extends StatelessWidget {
       for (final MapEntry(key: name, value: group) in groups.entries) ...[
         if (name == pluginPagesGroup || name == 'preferences' || name == 'system')
           Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(9, 12, 9, 4),
+            padding: const EdgeInsetsDirectional.fromSTEB(9, 15, 9, 5),
             child: Row(children: [
               Expanded(child: name == pluginPagesGroup
                   ? const PaneCaps('Plugin settings', key: ValueKey('settings-plugins-heading'))
@@ -851,7 +870,7 @@ class SettingsList extends StatelessWidget {
           SettingsSectionRow(
             key: const ValueKey('settings-plugins-expand'), flat: true, chevron: false,
             label: expanded ? 'Show less'.t : 'Show all'.t,
-            icon: RotatedBox(quarterTurns: expanded ? 3 : 1, child: const SettingsIcon(SettingsGlyph.chevronRight, size: 16)),
+            icon: RotatedBox(quarterTurns: expanded ? 2 : 0, child: AppIcon(settingsDesktop(t) ? settingsOutline(Lucide.chevronDown) : Lucide.chevronDown, size: 17, color: t.color('app-ink-3'))),
             index: index++, summary: null, hue: 'graphite',
             onPress: () => model.app.setFlag('settings_all_plugins', !expanded),
           ),
@@ -952,10 +971,11 @@ class SettingsGroup extends StatelessWidget {
 /// `.settingsScreen__row`: the section's chip in its colour, its name and a line under it, and a chevron. Plugins'
 /// page draws its sections with it (lib/ui/market/marketplace_screen.dart).
 class SettingsSectionRow extends StatelessWidget {
-  const SettingsSectionRow({super.key, required this.label, required this.icon, required this.hue, required this.summary, required this.index, required this.onPress, this.selected = false, this.chevron = true, this.summaryDanger = false, this.flat = false, this.count = 0});
+  const SettingsSectionRow({super.key, required this.label, required this.icon, required this.hue, required this.summary, required this.index, required this.onPress, this.selected = false, this.chevron = true, this.danger = false, this.summaryDanger = false, this.flat = false, this.count = 0});
 
   /// Sidebar and search rows use the clipped hover fill and keep selection solid.
   final bool flat;
+  final bool danger;
 
   final String label;
   final Widget icon;
@@ -1039,11 +1059,11 @@ class SettingsSectionRow extends StatelessWidget {
   Widget _navigation(BuildContext context, Tokens t) {
     final item = icon;
     final avatar = item is ProfileFace;
-    final ink = t.color('app-ink');
-    final secondary = t.color('app-ink-3');
+    final ink = danger ? t.danger : t.color('app-ink');
+    final secondary = danger ? t.danger : t.color('app-ink-3');
     final motion = t.reducedMotion || MediaQuery.maybeDisableAnimationsOf(context) == true
         ? 'off' : AppState.maybeOf(context)?.choice('interface_motion', 'subtle') ?? 'subtle';
-    final radius = lookCorner(t, '0.4375rem');
+    final radius = settingsDesktop(t) ? 7.0 : lookCorner(t, '0.4375rem');
     final desktop = t.attrs['platform'] == 'desktop';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -1068,12 +1088,14 @@ class SettingsSectionRow extends StatelessWidget {
                     child: Row(children: [
                       ExcludeSemantics(child: IconTheme.merge(
                         data: IconThemeData(color: highlighted ? ink : secondary),
-                        child: item is AppIcon ? AppIcon(item.icon, size: 17, wash: false, strokeWidth: 1.8) : item,
+                        child: item is AppIcon ? SizedBox.square(dimension: 18, child: Center(
+                          child: AppIcon(settingsDesktop(t) ? settingsOutline(item.icon) : item.icon, size: 17, wash: false, strokeWidth: 1.8),
+                        )) : item,
                       )),
                       const SizedBox(width: 11),
                       Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(label, style: pageText(t, t.lenOf(desktop ? '0.875rem' : '0.9375rem'),
-                          color: highlighted || avatar ? ink : t.color('app-ink-2'), weight: selected || avatar ? 'semibold' : 'medium')),
+                          color: highlighted || avatar || danger ? ink : t.color('app-ink-2'), weight: selected || avatar ? 'semibold' : 'medium')),
                         if (summary?.isNotEmpty == true)
                           Text(summary!, style: pageText(t, t.lenOf('0.75rem'), color: secondary), maxLines: 2, overflow: TextOverflow.ellipsis),
                       ])),
@@ -1158,19 +1180,25 @@ List<SettingsHit> searchSettings(BuildContext context, SettingsModel model, List
   final folded = {for (final s in sections) ?s.inside};
   final destinations = {for (final s in sections) s.id: s};
   // Shortcut rows are also destinations. Prefer a direct search result.
-  const shortcuts = {'background', 'emoji', 'effects', 'android-alerts', 'message-marks', 'rcs'};
+  const shortcuts = {'background', 'emoji-effects', 'emoji', 'effects', 'plugin-quiet', 'android-alerts', 'message-marks', 'rcs'};
   final direct = {for (final s in sections) if (shortcuts.contains(s.id)) s.label};
   for (final s in sections) {
     // A network that is a plugin, on, has its page in Settings (GMFB-174): found there, not again at the page
     // Connections leads to.
     if (s.id.startsWith('inbox-') && destinations.containsKey('plugin-net${s.id.substring(6)}')) continue;
-    final alias = s.id == 'voice' ? 'voice and video' : '';
+    final alias = switch (s.id) {
+      'voice' => 'voice and video',
+      'friends-joining' => 'Friends joining'.t,
+      'about' || 'mac-about' || 'browser-about' => 'About Uplink'.t,
+      _ => '',
+    };
     final duplicate = !s.apart && destinations[s.inside]?.label == s.label;
     if (settingsMatch(query, '${s.label} $alias ${s.summary?.call(model) ?? ''}') &&
         !(duplicate && settingsMatch(query, s.label))) {
       found.add(SettingsHit(s));
     }
-    if (folded.contains(s.id) && s.id != 'developer' && s.id != 'voice') continue;
+    // The combined emoji page uses the two original, searchable routes.
+    if (s.id == 'emoji-effects' || (folded.contains(s.id) && s.id != 'developer' && s.id != 'voice')) continue;
     // A section with a screen of its own is searched by its page too, which is empty for most (Archived), and for
     // the Plugins page is every plugin by name: a hit opens the screen at it ([SettingsSeek]).
     for (final (label, detail) in pageEntries(s.page(context, model))) {

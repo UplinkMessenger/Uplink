@@ -201,12 +201,18 @@ void main() {
     // circle settings with a full screen sidebar and main page settings").
     await pumpScreen(tester, sheet, CircleSettingsScreen(seed: c.seed), AppState(), size: const Size(412, 1400));
     expect(find.text('Circle settings'), findsOneWidget);
-    for (final s in CircleSettingsSection.values) {
+    final destinations = circleSettingsShown(c).map((s) => s.home).toSet();
+    expect(destinations.map((s) => s.name), ['overview', 'members', 'spaces', 'invite', 'automod', 'plugins']);
+    for (final s in destinations) {
       expect(find.byKey(ValueKey('circle-settings-tab-${s.name}')), findsOneWidget);
     }
     Future<void> open(CircleSettingsSection s) async {
-      await tester.tap(find.byKey(ValueKey('circle-settings-tab-${s.name}')));
+      await tester.tap(find.byKey(ValueKey('circle-settings-tab-${s.home.name}')));
       await settle(tester);
+      if (s != s.home) {
+        await tester.tap(find.byKey(ValueKey('circle-view-${s.name}')));
+        await settle(tester);
+      }
     }
 
     Future<void> back() async {
@@ -256,7 +262,7 @@ void main() {
     for (final section in [CircleSettingsSection.overview, CircleSettingsSection.spaces, CircleSettingsSection.roles]) {
       await pumpScreen(tester, sheet, CircleSettingsPage(key: ValueKey(section), seed: c.seed, section: section), AppState(), size: const Size(1100, 760));
       expect(find.byKey(const ValueKey('circle-settings-sidebar')), findsOneWidget);
-      expect(find.byKey(ValueKey('circle-settings-${section.name}')), findsOneWidget);
+      expect(find.byKey(ValueKey('circle-settings-${section.home.name}')), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
   });
@@ -273,7 +279,7 @@ void main() {
     GlacierSwitch perm(String wire) => tester.widget<GlacierSwitch>(find.descendant(of: find.byKey(ValueKey('role-perm-$wire')), matching: find.byType(GlacierSwitch)));
     expect(perm('w').disabled, isFalse);
     expect(perm('c').disabled, isTrue, reason: 'changing the circle is never everyone\'s');
-    await tester.tap(find.byKey(const ValueKey('circle-settings-tab-roles')));
+    await tester.tap(find.byKey(const ValueKey('circle-settings-tab-members')));
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('circle-role-new')));
     await settle(tester);
@@ -289,7 +295,7 @@ void main() {
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('role-perm-s')), matching: find.byType(GlacierSwitch)));
     await _until(tester, () => Circles.instance.bySeed(c.seed)!.manifest.roles.single.perms.contains(CirclePerm.spaces));
     expect(Circles.instance.bySeed(c.seed)!.manifest.roles.single.perms, {CirclePerm.spaces});
-    await tester.tap(find.byKey(const ValueKey('circle-settings-tab-roles')));
+    await tester.tap(find.byKey(const ValueKey('circle-settings-tab-members')));
     await settle(tester);
     expect(find.byKey(ValueKey('circle-role-${Circles.instance.bySeed(c.seed)!.manifest.roles.single.id}')), findsOneWidget);
     expect(tester.takeException(), isNull);

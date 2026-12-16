@@ -196,6 +196,7 @@ class _MySubmissionsScreenState extends State<MySubmissionsScreen> {
     return GhostPage(
       key: const ValueKey('market-mine'),
       title: 'My submissions',
+      titleWidget: SettingsTitle('My submissions'.t), rule: true,
       actions: [
         if (_api.signer != null) IconTap(key: const ValueKey('market-mine-refresh'), icon: Lucide.refreshCw, label: 'Refresh', onPressed: _loading ? null : () => unawaited(_read())),
         docsButton('plugin-submit'),
@@ -217,11 +218,12 @@ class _MySubmissionsScreenState extends State<MySubmissionsScreen> {
         ]),
       ];
     }
-    // A plugin each, in the order of its newest submission.
-    final order = <String>[];
-    for (final s in mine.submissions) {
-      if (!order.contains(s.plugin)) order.add(s.plugin);
-    }
+    // Keep the newest version first within a plugin. Surface requests for
+    // changes before the rest, preserving server order in each group.
+    final order = {
+      for (final s in mine.submissions) if (s.status == 'changes_requested') s.plugin,
+      for (final s in mine.submissions) s.plugin,
+    };
     return [
       if (mine.blocked) ...[const MarketBlock(key: ValueKey('market-mine-blocked'), words: 'This account can\'t submit plugins.', icon: Lucide.ban), gap],
       for (final id in order) ...[
@@ -389,6 +391,7 @@ class _MySubmissionScreenState extends State<MySubmissionScreen> {
     return GhostPage(
       key: ValueKey('market-mine-item-${s.sid}'),
       title: '${s.name.ifEmpty(s.plugin)} ${s.version}',
+      titleWidget: SettingsTitle('${s.name.ifEmpty(s.plugin)} ${s.version}'), rule: true,
       body: ListView(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
         children: [

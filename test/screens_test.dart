@@ -874,20 +874,21 @@ void main() {
         joined: [Joined('discord', 'maya', DateTime.now().subtract(const Duration(minutes: 12))), Joined('bluesky', 'priya.bsky.social', DateTime.now().subtract(const Duration(days: 2)), seen: true)],
       );
       await _shoot(tester, sheet, const SettingsSectionScreen('me'), '5-settings-me', dark: dark);
+      expect(find.text('@matt'), findsNothing, reason: 'Linked handles belong in Find friends.');
+      // The number, as a code texted to it showed it to be: said so under it, and not counted among what friends
+      // are told.
+      expect(find.text('+1 (555) 010-0199'), findsOneWidget);
+      expect(find.text('Verified'), findsOneWidget);
+      // Profile links to Friends joining, which shows each handle and its New badge.
+      expect(find.byKey(const ValueKey('settings-part-friends-joining')), findsOneWidget);
+      expect(find.text('Find friends'), findsOneWidget);
+      await _shoot(tester, sheet, const SettingsSectionScreen('friends-joining'), '5-settings-friends-joining', dark: dark);
       expect(find.text('@matt'), findsOneWidget);
       expect(find.textContaining('isn\'t set up on the relay server yet'), findsOneWidget);
       // Bluesky, Mastodon and GitHub: not yet (Matt: "remove mastadon and the other options to link or mark them as
       // 'coming soon'").
       expect(find.text('Coming soon'), findsNWidgets(3));
-      // The number, as a code texted to it showed it to be: said so under it, and not counted among what friends
-      // are told.
-      expect(find.text('+1 (555) 010-0199'), findsOneWidget);
-      expect(find.text('Verified'), findsOneWidget);
       expect(find.textContaining('People watching for one of your accounts'), findsOneWidget);
-      // Profile links to Friends joining, which shows each handle and its New badge.
-      expect(find.byKey(const ValueKey('settings-part-friends-joining')), findsOneWidget);
-      expect(find.text('Friends joining'), findsOneWidget);
-      await _shoot(tester, sheet, const SettingsSectionScreen('friends-joining'), '5-settings-friends-joining', dark: dark);
       expect(find.textContaining('@maya', findRichText: true), findsOneWidget);
       expect(find.text('New'), findsOneWidget);
       await _shoot(tester, sheet, ProofScreen(network: networkOf('bluesky')), '5-settings-me-proof', dark: dark);
@@ -1160,7 +1161,7 @@ void main() {
       // their own dedicated plugins page with a marketplace like look how ghostmd has"), a card for each plugin (Codes
       // and the Spam filter featured too), and a plugin's settings on its own page.
       await _shoot(tester, sheet, const MarketplaceScreen(), '12-plugins-marketplace', dark: dark);
-      expect(find.byKey(const ValueKey('plugins-entry')), findsOneWidget, reason: 'the band, on a phone\'s list');
+      expect(find.byKey(const ValueKey('plugins-featured')), findsOneWidget, reason: 'Discover opens immediately');
       expect(find.byKey(const ValueKey('market-row-discover')), findsOneWidget);
       expect(find.byKey(const ValueKey('market-row-added')), findsOneWidget);
       await _shoot(tester, sheet, marketPluginsScreen(), '12-plugins-settings', dark: dark);

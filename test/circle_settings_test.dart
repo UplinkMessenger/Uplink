@@ -249,7 +249,7 @@ void main() {
     await _until(tester, () => Circles.instance.bySeed(c.seed)!.manifest.roles.firstWhere((r) => r.id == cast.mods.id).perms.contains(CirclePerm.files));
     expect(Circles.instance.bySeed(c.seed)!.manifest.roles.firstWhere((r) => r.id == cast.mods.id).perms, contains(CirclePerm.files));
     // Her own Leads: read only, every switch off, saying why.
-    await tap(tester, find.byKey(const ValueKey('circle-settings-tab-roles')));
+    await tap(tester, find.byKey(const ValueKey('circle-settings-tab-members')));
     await tap(tester, find.byKey(ValueKey('circle-role-${cast.leads.id}')));
     await tap(tester, find.text('Permissions'));
     expect(find.textContaining('at or above your own highest role'), findsWidgets);
@@ -381,27 +381,49 @@ void main() {
     }
   });
 
+  testWidgets('Graphite keeps paired views together and remembers a member search', (tester) async {
+    final c = await join(tester, _Cast());
+    await pump(tester, CircleSettingsPage(seed: c.seed), dark: true);
+    Finder key(String value) => find.byKey(ValueKey(value));
+    expect(key('circle-settings-tab-roles'), findsNothing);
+    expect(key('circle-settings-tab-paid'), findsNothing);
+    expect(key('circle-settings-tab-welcome'), findsNothing);
+    expect(key('circle-identity-preview'), findsOneWidget);
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/circle-graphite.png'));
+    await tap(tester, key('circle-settings-tab-members'));
+    final field = find.descendant(of: key('circle-members-search'), matching: find.byType(EditableText));
+    await tester.enterText(field, 'sam');
+    await settle(tester);
+    await tap(tester, key('circle-view-roles'));
+    expect(key('circle-role-new'), findsOneWidget);
+    await tap(tester, key('circle-view-members'));
+    expect(tester.widget<EditableText>(field).controller.text, 'sam');
+    await tap(tester, key('circle-settings-tab-invite'));
+    await tap(tester, key('circle-view-welcome'));
+    expect(key('circle-welcome-space'), findsOneWidget);
+    expect(key('circle-copy-link'), findsNothing);
+  });
+
+  testWidgets('a phone invite link opens the QR view immediately', (tester) async {
+    final c = await join(tester, _Cast());
+    await pump(tester, CircleSettingsPage(seed: c.seed, qr: true), size: const Size(390, 844));
+    expect(find.text('Hide the QR code'), findsOneWidget);
+    expect(find.byKey(const ValueKey('circle-copy-link')), findsOneWidget);
+  });
+
   testWidgets('pictures of the settings', (tester) async {
     final cast = _Cast();
     final c = await join(tester, cast);
     final views = <String, Future<void> Function(bool wide)>{
       'overview': (wide) async {},
-      'roles': (wide) async {
-        if (!wide) await tap(tester, find.byKey(const ValueKey('circle-settings-tab-roles')));
-      },
+      'roles': (wide) async {},
       'role': (wide) async {
-        if (!wide) await tap(tester, find.byKey(const ValueKey('circle-settings-tab-roles')));
         await tap(tester, find.byKey(ValueKey('circle-role-${cast.mods.id}')));
         await tap(tester, find.text('Permissions'));
       },
-      'members': (wide) async {
-        if (!wide) await tap(tester, find.byKey(const ValueKey('circle-settings-tab-members')));
-      },
-      'plugins': (wide) async {
-        if (!wide) await tap(tester, find.byKey(const ValueKey('circle-settings-tab-plugins')));
-      },
+      'members': (wide) async {},
+      'plugins': (wide) async {},
       'space': (wide) async {
-        if (!wide) await tap(tester, find.byKey(const ValueKey('circle-settings-tab-spaces')));
         await tap(tester, find.byKey(ValueKey('circle-settings-space-${cast.general.seed}')));
         await tap(tester, find.byKey(ValueKey('space-perm-role-${cast.readers.id}')));
       },

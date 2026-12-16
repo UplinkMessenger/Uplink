@@ -10,6 +10,7 @@ import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../kit/settings_kit.dart';
+import '../kit/settings_icons.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
@@ -35,11 +36,13 @@ class VoicePane extends StatefulWidget implements PaneFindable {
 
   @override
   List<(String, String)> get findable => [
-    ('Microphone'.t, 'Input'.t),
-    ('Test your microphone'.t, 'Microphone level'.t),
-    if (CallSound.canChooseOutput) ('Speaker or headset'.t, 'Output'.t),
+    ('Input'.t, 'Microphone'.t),
+    if (!Sms.browser) ('Input level'.t, 'Microphone'.t),
+    ('Test mic'.t, 'Microphone level'.t),
+    if (CallSound.canChooseOutput) ('Output'.t, 'Speaker or headset'.t),
+    ('Output level'.t, 'Volume'.t),
     if (RtcMedia.choosesCamera) ('Camera'.t, ''),
-    ('Quality'.t, 'Video quality'.t),
+    ('Video quality'.t, 'Camera'.t),
     ('Noise suppression'.t, ''),
     ('Music mode'.t, ''),
     if (Ducking.here) ('Lower other sounds in calls'.t, ''),
@@ -94,7 +97,7 @@ class _VoicePaneState extends State<VoicePane> {
   /// The chosen device's name for its row: an empty [id] is the system's own; one found again by [name] (its id
   /// changed) is that one; one not there at all is unplugged, and a call uses the system's own until it is back.
   static String _name(List<MediaDeviceInfo> list, String id, String name) {
-    if (id.isEmpty) return 'The system\'s own';
+    if (id.isEmpty) return 'System default'.t;
     final c = DeviceChoice.resolve(id, name, list);
     if (c.missing) return name.isEmpty ? 'Not connected: using the system\'s own' : '$name is not connected: using the system\'s own';
     for (final d in list) {
@@ -134,7 +137,7 @@ class _VoicePaneState extends State<VoicePane> {
   /// The Mac lists the system's own as a device of its own ("default"): offered once, as the first choice.
   void _pick(String title, List<MediaDeviceInfo> list, String current, Future<void> Function(String id, {String name}) use, {LucideIcon icon = Lucide.mic}) {
     showChoices(context, title: title, choices: [
-      Choice(current.isEmpty ? '✓  The system\'s own' : 'The system\'s own', Lucide.laptop, () => use('').then((_) => setState(() {}))),
+      Choice(current.isEmpty ? "✓  ${'System default'.t}" : 'System default'.t, Lucide.laptop, () => use('').then((_) => setState(() {}))),
       for (final d in list)
         if (d.deviceId != 'default')
           Choice('${d.deviceId == current ? '✓  ' : ''}${d.label.isEmpty ? 'A device' : d.label}', icon, () => use(d.deviceId, name: d.label).then((_) => setState(() {}))),
@@ -162,36 +165,30 @@ class _VoicePaneState extends State<VoicePane> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PaneSection(
         title: 'Microphone',
+        footer: !Sms.browser && v.inputVolume > 100 ? const Tr('Input is boosted above 100%.') : null,
         children: [
-          SettingRow(icon: icon(Lucide.mic), label: 'Microphone', value: _named('audioinput', _inputs, v.input, v.inputName), onPress: () => _pick('Microphone', _inputs, v.input, _useInput)),
-          if (!Sms.browser) _Level(icon: icon(Lucide.mic), label: 'Microphone', value: v.inputVolume, onChanged: (p) => set('voice_in_volume', '$p')),
+          SettingRow(icon: icon(Lucide.mic), label: 'Input', value: _named('audioinput', _inputs, v.input, v.inputName), onPress: () => _pick('Microphone', _inputs, v.input, _useInput)),
+          if (!Sms.browser) _Level(label: 'Input level', value: v.inputVolume, onChanged: (p) => set('voice_in_volume', '$p')),
           const AudioTest(),
         ],
       ),
       if (Sms.browser) ...[gap, SettingsCallout(child: const Text(callsInBrowser))],
       gap,
       PaneSection(
-        title: 'Speaker',
-        footer: Sms.browser ? const Tr('How loud everyone is in a call. A browser plays nobody louder than they arrive.') : const Tr('Over 100% is boosted: your microphone louder than it picks up, or everyone louder than the device plays.'),
+        title: 'Speaker & video',
+        footer: Sms.browser ? const Tr('How loud everyone is in a call. A browser plays nobody louder than they arrive.') : v.outputVolume > 100 ? const Tr('Output is boosted above 100%.') : null,
         children: [
           // A browser that can't send a page's sound to a speaker of its choosing (Safari) plays through the computer's.
           if (CallSound.canChooseOutput)
-            SettingRow(icon: icon(LucideMore.headphones), label: 'Speaker or headset', value: _named('audiooutput', _outputs, v.output, v.outputName), onPress: () => _pick('Speaker or headset', _outputs, v.output, _useOutput)),
-          _Level(icon: icon(Lucide.volume2), label: 'Output', value: v.outputVolume, most: Sms.browser ? 100 : VoiceSettings.maxVolume, onChanged: (p) => set('voice_out_volume', '$p')),
-        ],
-      ),
-      gap,
-      PaneSection(
-        title: 'Video',
-        footer: const Tr('The most a picture is sent at. With more people in a call each copy is smaller, so it keeps moving. 4K needs a camera that films it, and a fast connection.'),
-        children: [
+            SettingRow(icon: icon(LucideMore.headphones), label: 'Output', value: _named('audiooutput', _outputs, v.output, v.outputName), onPress: () => _pick('Speaker or headset', _outputs, v.output, _useOutput)),
+          _Level(label: 'Output level', value: v.outputVolume, most: Sms.browser ? 100 : VoiceSettings.maxVolume, onChanged: (p) => set('voice_out_volume', '$p')),
           // The camera, beside them (GMFB-68, Matt: "There is no way to switch or select a video device in the app or
           // actively during a call"). A phone's two are changed between in the call (Flip camera).
           if (RtcMedia.choosesCamera)
             SettingRow(icon: icon(Lucide.video), label: 'Camera', value: _named('videoinput', _cameras, v.camera, v.cameraName), onPress: () => _pick('Camera', _cameras, v.camera, Voice.instance.useCamera, icon: Lucide.video)),
           SettingRow(
             icon: icon(Lucide.video),
-            label: 'Quality',
+            label: 'Video quality',
             value: Text(VoiceSettings.videoLabel(v.video)),
             onPress: () => showChoices(context, title: 'Video quality', choices: [
               for (final q in VoiceSettings.videoChoices)
@@ -205,16 +202,10 @@ class _VoicePaneState extends State<VoicePane> {
       // call-only switch there: "Yes, add it"). Off, every call is through the relay alone.
       gap,
       PaneSection(
-        title: 'Sound',
+        title: 'In calls',
         children: [
           SettingRow(
-            icon: icon(LucideMore.music),
-            label: 'Music mode',
-            hint: const Tr('The microphone as it is, for music: no echo cancellation, noise suppression or gain, 510 kb/s stereo at a constant rate. Use headphones.'),
-            control: GlacierSwitch(checked: v.music, onCheckedChange: (on) => flag('voice_music', on), ariaLabel: 'Music mode'),
-          ),
-          SettingRow(
-            icon: icon(Lucide.waves),
+            icon: icon(Lucide.audioLines),
             label: 'Noise suppression',
             value: Text(v.music ? 'Off in Music mode' : _noiseName(v)),
             disabled: v.music,
@@ -223,6 +214,11 @@ class _VoicePaneState extends State<VoicePane> {
                 if (_offered(m))
                   Choice('${m == v.noise ? '✓  ' : ''}${m.label} · ${m.hint}', Lucide.waves, () => set('voice_noise_mode', m.name)),
             ]),
+          ),
+          SettingRow(
+            label: 'Music mode',
+            hint: v.music ? const Tr('510 kb/s stereo. Use headphones.') : null,
+            control: GlacierSwitch(checked: v.music, onCheckedChange: (on) => flag('voice_music', on), ariaLabel: 'Music mode'),
           ),
           if (widget.processing != null)
             SettingRow(
@@ -324,8 +320,7 @@ List<Widget> audioProcessing(BuildContext context, AppState app) {
 }
 
 class _Level extends StatelessWidget implements PaneRow {
-  const _Level({required this.icon, required this.label, required this.value, required this.onChanged, this.most = VoiceSettings.maxVolume});
-  final Widget icon;
+  const _Level({required this.label, required this.value, required this.onChanged, this.most = VoiceSettings.maxVolume});
   final String label;
   final int value;
 
@@ -337,7 +332,6 @@ class _Level extends StatelessWidget implements PaneRow {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return SettingRow(
-      icon: icon,
       label: label,
       layout: SettingRowLayout.adaptive,
       control: Row(children: [
@@ -424,18 +418,36 @@ class _AudioTestState extends State<AudioTest> {
       description: inCall ? const Tr('Leave the call to test your microphone and speaker here.') : null,
       footer: _problem == null ? null : Text(_problem!, style: TextStyle(color: t.danger)),
       children: [
-        SettingRow(
-          key: const ValueKey('audio-test'),
-          icon: icon(Lucide.mic),
-          label: media == null ? 'Test your microphone' : 'Stop the test',
-          disabled: inCall || _starting,
-          onPress: media == null ? _start : _stop,
-          value: SizedBox(
-            width: 180,
-            child: media == null ? const _Meter(level: 0) : ValueListenableBuilder<Map<String, double>>(
-              valueListenable: media.levels,
-              builder: (context, loud, _) => _Meter(level: (loud['me'] ?? 0).clamp(0.0, 1.0)),
-            ),
+        SettingsFindableMark(
+          name: 'Test mic'.t,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: LayoutBuilder(builder: (context, box) => Row(children: [
+              Expanded(child: _Meter(key: ObjectKey(media), media: media)),
+              const SizedBox(width: 11),
+              ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .55), child: GlacierPressable(
+                key: const ValueKey('audio-test'),
+                onPressed: inCall || _starting ? null : media == null ? _start : _stop,
+                semanticLabel: media == null ? 'Test mic'.t : 'Stop test'.t,
+                builder: (context, state) => GlacierFocusRing(
+                  visible: state.focused, radius: 7,
+                  child: Container(
+                    constraints: BoxConstraints(minHeight: settingsDesktop(t) ? 32 : 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+                      border: Border.all(color: t.color('app-rule')), borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      AppIcon(settingsOutline(media == null ? Lucide.play : Lucide.circleStop), size: 16, color: t.color('app-ink-2')),
+                      const SizedBox(width: 6),
+                      Flexible(child: Text(_starting ? 'Starting…'.t : media == null ? 'Test mic'.t : 'Stop test'.t,
+                          style: pageText(t, 13, weight: 'medium', color: t.color(inCall || _starting ? 'app-ink-3' : 'app-ink')))),
+                    ]),
+                  ),
+                ),
+              )),
+            ])),
           ),
         ),
         if (media != null) ...[
@@ -459,30 +471,57 @@ class _AudioTestState extends State<AudioTest> {
   }
 }
 
-/// How loud the microphone is, as a bar: green while it hears you speak, red near the top.
-class _Meter extends StatelessWidget {
-  const _Meter({required this.level});
-  final double level;
+/// One bar per real microphone sample. The keyed meter drops its history
+/// and detaches from the media as soon as the test stops.
+class _Meter extends StatefulWidget {
+  const _Meter({super.key, required this.media});
+  final RtcMedia? media;
+
+  @override
+  State<_Meter> createState() => _MeterState();
+}
+
+class _MeterState extends State<_Meter> {
+  final _levels = List<double>.filled(42, 0);
+
+  @override
+  void initState() {
+    super.initState();
+    _levels.last = _sample;
+    widget.media?.levels.addListener(_record);
+  }
+
+  double get _sample => (widget.media?.levels.value['me'] ?? 0.0).clamp(0.0, 1.0);
+
+  void _record() => setState(() {
+    _levels.setRange(0, _levels.length - 1, _levels, 1);
+    _levels.last = _sample;
+  });
+
+  @override
+  void dispose() {
+    widget.media?.levels.removeListener(_record);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final colour = level > 0.85 ? t.danger : (level > 0.04 ? t.colorOf('#2fb35a') : t.color('app-ink-4'));
+    final live = widget.media != null;
+    final colour = live ? (t.isDark ? const Color(0xff78dba5) : const Color(0xff25754b)) : t.color('app-paper-3');
     return Semantics(
-      label: 'Microphone level',
-      value: '${(level * 100).round()}%',
-      child: LayoutBuilder(
-        builder: (context, box) => Stack(children: [
-          Container(height: 10, decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(5))),
-          AnimatedContainer(
-            key: const ValueKey('audio-test-level'),
-            duration: const Duration(milliseconds: 120),
-            width: box.maxWidth * level,
-            height: 10,
-            decoration: BoxDecoration(color: colour, borderRadius: BorderRadius.circular(5)),
-          ),
-        ]),
-      ),
+      key: const ValueKey('audio-test-level'),
+      label: 'Microphone level'.t, value: '${(_levels.last * 100).round()}%',
+      child: SizedBox(height: 29, child: LayoutBuilder(builder: (context, box) {
+        final gap = (box.maxWidth / 84).clamp(0.0, 3.0);
+        return Row(spacing: gap, children: [
+          for (final sample in _levels)
+            Expanded(child: Container(
+              height: 29 * (live ? .15 + .82 * sample : .18),
+              decoration: BoxDecoration(color: sample > .85 ? t.danger : colour, borderRadius: BorderRadius.circular(3)),
+            )),
+        ]);
+      })),
     );
   }
 }

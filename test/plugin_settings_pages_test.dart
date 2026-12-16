@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart' show EventChannel;
 import 'package:ghost_messaging/ui/settings_hover.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -104,6 +105,20 @@ void main() {
     expect(settingsGroupLabel(pluginPagesGroup), 'Plugins');
   });
 
+  testWidgets('Graphite desktop destinations', (tester) async {
+    await ready();
+    await frame(tester, size: _wide, dark: true);
+    await openSettings(tester);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockStreamHandler(const EventChannel('FlutterWebRTC.Event'), MockStreamHandler.inline(onListen: (_, _) {}));
+    for (final id in ['you', 'conversations', 'alerts', 'voice', 'look', 'security', 'devices', 'network', 'about-app']) {
+      shell().settings(id);
+      await settle(tester);
+      expect(_key('settings-nav-$id'), findsOneWidget);
+      if (autoUpdateGoldenFiles) await expectLater(find.byType(AppShell), matchesGoldenFile('../build/settings-$id.png'));
+    }
+  });
+
   testWidgets('Graphite keeps the hover separate from selection and follows the motion setting', (tester) async {
     await ready();
     await frame(tester, size: _wide, dark: true);
@@ -132,7 +147,7 @@ void main() {
     await tester.tap(row('Notifications & sounds'));
     await settle(tester);
     final sample = _key('settings-notification-preview');
-    expect(find.descendant(of: sample, matching: find.text('Are we still on for tonight?')), findsOneWidget);
+    expect(find.descendant(of: sample, matching: find.text('The desktop version is ready.')), findsOneWidget);
     await tester.tap(find.descendant(of: find.byType(SectionPage), matching: find.byType(GlacierSwitch)).first);
     await settle(tester);
     expect(find.descendant(of: sample, matching: find.text('New message')), findsOneWidget);

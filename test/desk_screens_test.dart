@@ -403,9 +403,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 120));
         await section('Plugins');
         await tester.pump(const Duration(milliseconds: 400));
-        await tester.tap(find.byKey(const ValueKey('market-row-discover')));
-        await tester.pump(const Duration(milliseconds: 120));
-        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const ValueKey('market-search')), findsOneWidget);
         final codes = find.descendant(of: find.byType(PluginsPage), matching: find.text('Codes')).last;
         await tester.ensureVisible(codes);
         await tester.pump(const Duration(milliseconds: 60));

@@ -96,6 +96,20 @@ PaneSection _switches(BuildContext context, void Function(String id, {String? se
 
   return PaneSection(
     children: [
+      if (lock != null)
+        SettingRow(
+          key: const ValueKey('security-lock'),
+          icon: _icon(Lucide.lockKeyhole),
+          label: 'Lock the app',
+          hint: Text(lock.isSet ? appLockAfterWords(lock.after) : 'A PIN when you open Uplink'.t),
+          control: GlacierSwitch(
+            checked: lock.isSet,
+            // Set, or set aside, on the PIN's own page: setting it aside asks for it first.
+            onCheckedChange: (v) => push<void>(context, (_) => PinSetScreen(lock: lock, mode: v ? PinSetMode.set : PinSetMode.off)),
+            ariaLabel: 'Lock the app',
+          ),
+          onPress: () => open('app-lock'),
+        ),
       SettingRow(
         key: const ValueKey('security-pq'),
         icon: _icon(Lucide.atom),
@@ -155,20 +169,6 @@ PaneSection _switches(BuildContext context, void Function(String id, {String? se
           onPress: () => open('ip-mask', seek: 'Through another relay'.t),
         ),
       ],
-      if (lock != null)
-        SettingRow(
-          key: const ValueKey('security-lock'),
-          icon: _icon(Lucide.lockKeyhole),
-          label: 'Lock the app',
-          hint: Text(lock.isSet ? appLockAfterWords(lock.after) : 'A PIN when you open Uplink'.t),
-          control: GlacierSwitch(
-            checked: lock.isSet,
-            // Set, or set aside, on the PIN's own page: setting it aside asks for it first.
-            onCheckedChange: (v) => push<void>(context, (_) => PinSetScreen(lock: lock, mode: v ? PinSetMode.set : PinSetMode.off)),
-            ariaLabel: 'Lock the app',
-          ),
-          onPress: () => open('app-lock'),
-        ),
     ],
   );
 }
@@ -187,6 +187,17 @@ class SecurityShield extends StatelessWidget {
         final on = all.where((p) => p.state == ProtectionState.on).length;
         final whole = on == all.length;
         final hue = settingsHue(t);
+        if (settingsDesktop(t)) {
+          return Wrap(
+            key: const ValueKey('security-shield'), alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center, spacing: 10, runSpacing: 4,
+            children: [
+              const PaneCaps('Protection'),
+              Text('{n} of {total} protections on'.tf({'n': on, 'total': all.length}),
+                  key: const ValueKey('security-count'), style: pageText(t, 12, color: t.color('app-ink-3'))),
+            ],
+          );
+        }
         final side = t.lenOf('4.5rem');
         return Semantics(
           container: true,

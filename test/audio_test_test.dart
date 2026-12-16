@@ -53,24 +53,31 @@ void main() {
     await settle(tester);
     final start = find.byKey(const ValueKey('audio-test'));
     await tester.scrollUntilVisible(start, 200, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Test your microphone'), findsOneWidget);
-    await tester.tap(find.text('Test your microphone'));
+    expect(find.text('Test mic'), findsOneWidget);
+    await tester.tap(find.text('Test mic'));
     await settle(tester);
     expect(made?.started, isTrue);
     expect(made!.settings.input, 'mic-1', reason: 'the microphone chosen is the one tested');
-    final bar = tester.getSize(find.byKey(const ValueKey('audio-test-level'))).width;
-    final track = tester.getSize(find.ancestor(of: find.byKey(const ValueKey('audio-test-level')), matching: find.byType(Stack)).first).width;
-    expect(bar / track, closeTo(0.5, 0.05), reason: 'the bar is as loud as the microphone hears');
+    final meter = find.byKey(const ValueKey('audio-test-level'));
+    final bars = find.descendant(of: meter, matching: find.byType(Container));
+    expect(bars, findsNWidgets(42));
+    expect(tester.getSize(bars.last).height, closeTo(29 * (.15 + .82 * .5), .01));
+    made!.levels.value = const {'me': .9};
+    await tester.pump();
+    expect(tester.getSize(bars.at(40)).height, closeTo(29 * (.15 + .82 * .5), .01));
+    expect(tester.getSize(bars.last).height, greaterThan(25));
+    expect(tester.widget<Semantics>(meter).properties.value, '90%');
 
     expect(made!.hearMyself, isFalse, reason: 'nobody hears themselves unless they ask');
     await tester.tap(find.bySemanticsLabel('Hear yourself').last);
     await settle(tester);
     expect(made!.hearMyself, isTrue);
 
-    await tester.tap(find.text('Stop the test'));
+    await tester.tap(find.text('Stop test'));
     await settle(tester);
     expect(made!.stopped, isTrue, reason: 'the microphone is let go of');
-    expect(find.text('Test your microphone'), findsOneWidget);
+    expect(tester.getSize(bars.last).height, closeTo(29 * .18, .01));
+    expect(find.text('Test mic'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -95,8 +102,8 @@ void main() {
     await settle(tester);
     expect(find.text(callsInBrowser), findsOneWidget);
     // The microphone as a device, and no volume of its own beside Output's.
-    expect(find.text('Microphone'), findsOneWidget);
-    expect(find.text('Output'), findsOneWidget);
+    expect(find.text('Input level'), findsNothing);
+    expect(find.text('Output level'), findsOneWidget);
     expect(find.text('How loud everyone is in a call. A browser plays nobody louder than they arrive.'), findsOneWidget);
     // The browser's own, whatever was chosen elsewhere; and only it, or none, to choose from.
     expect(find.text('Standard'), findsOneWidget);
@@ -111,13 +118,13 @@ void main() {
     await tester.tapAt(const Offset(5, 5));
     await settle(tester);
     expect(find.textContaining('Standard ·'), findsNothing, reason: 'the choices put away');
-    await tester.ensureVisible(find.text('Test your microphone'));
+    await tester.ensureVisible(find.text('Test mic'));
     await settle(tester);
-    await tester.tap(find.text('Test your microphone'));
+    await tester.tap(find.text('Test mic'));
     await settle(tester);
     expect(made?.started, isTrue);
     expect(find.bySemanticsLabel('Hear yourself'), findsNothing);
-    await tester.tap(find.text('Stop the test'));
+    await tester.tap(find.text('Stop test'));
     await settle(tester);
     expect(tester.takeException(), isNull);
   });
@@ -128,8 +135,9 @@ void main() {
     await pumpScreen(tester, sheet, const SettingsSectionScreen('voice'), AppState());
     await settle(tester);
     expect(find.text(callsInBrowser), findsNothing);
-    expect(find.text('Microphone'), findsNWidgets(2));
-    expect(find.text('Speaker or headset'), findsOneWidget);
+    expect(find.text('Input'), findsOneWidget);
+    expect(find.text('Input level'), findsOneWidget);
+    expect(find.text('Output'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -156,7 +164,7 @@ void main() {
     await tester.tap(find.text('USB Microphone is not connected: using the system\'s own'));
     await settle(tester);
     // The system's own, then the one real microphone: "default" is the system's own, not listed twice.
-    expect(find.text('The system\'s own'), findsWidgets);
+    expect(find.text('System default'), findsWidgets);
     expect(find.textContaining('MacBook Air Microphone'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

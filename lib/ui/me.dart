@@ -25,6 +25,8 @@ import '../friends/handover.dart' show DeskHandover;
 import 'account_screens.dart';
 import 'common.dart';
 import 'profile.dart';
+import 'profile_card.dart' show ProfileFace;
+import '../account/account.dart' show Account;
 import 'settings.dart';
 import '../kit/semantic_colors.dart';
 import '../l10n/words.dart';
@@ -169,8 +171,7 @@ String friendsSummary(SettingsModel m) {
 /// Settings › Me: the profile, the number, and each network's account to link.
 List<Widget> mePane(BuildContext context, SettingsModel m) {
   final me = Me.instance;
-  return [
-    const _Wake(),
+  final sections = <Widget>[
     // A username and a profile, and friends by username (lib/ui/profile.dart; Matt, 2026-11-14: "create a profile
     // and username under "me" to register a username and add friends on the platform").
     if (!Sms.followsPhone)
@@ -178,15 +179,17 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
         title: 'Profile',
         children: [
           SettingRow(
-            icon: _icon(Lucide.atSign),
-            label: me.username == null ? 'Choose a username' : '@${me.username}',
-            hint: Text(me.username == null ? 'So friends can find and add you' : (me.displayName.isEmpty ? 'Add your name and a line about you' : me.displayName)),
+            icon: ProfileFace(name: me.displayName.isEmpty ? me.username ?? 'You'.t : me.displayName, picture: me.pictureSharp, size: 34),
+            label: me.username == null ? 'Choose a username' : me.displayName.isEmpty ? '@${me.username}' : me.displayName,
+            hint: Text(me.username == null ? 'So friends can find and add you' : me.displayName.isEmpty ? 'Add your name and a line about you' : '@${me.username}'),
+            value: Account.instance.address == null ? null : const Tr('Signed in'),
             onPress: () => unawaited(openProfileEditor(context)),
           ),
+          if (!StoreBuild.on) bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
           SettingRow(
             icon: _icon(Lucide.users),
             label: 'Friends',
-            hint: Text(Buddies.instance.requests.isNotEmpty
+            value: Text(Buddies.instance.requests.isNotEmpty
                 ? '${Buddies.instance.requests.length} asked you'
                 : Buddies.instance.shownFriends.isEmpty
                     ? 'Add friends by username'
@@ -205,59 +208,18 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
     // (lib/store_build.dart), so neither, and no section of them.
     if (!StoreBuild.on)
       PaneSection(
-        title: 'You',
+        title: 'Identity',
         children: [
-          bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
+          if (Sms.followsPhone) bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
           SettingRow(icon: _icon(Lucide.keyRound), label: 'Encryption key', value: m.waiting('myKey') ? const BonedText('ABCD EFGH', label: null) : Text(m.myKey ?? 'Made when first used')),
         ],
       ),
-    if (Sms.followsPhone)
-      SettingsCallout(child: Text(me.ready ? 'Accounts are linked on your phone. Your number can be verified from here: the code is texted to your phone.' : me.phoneSaid ?? 'Asking your phone…'))
-    else if (!me.ready)
-      SettingsCallout(child: Text(me.reachable ? 'Asking the relay server…' : 'Linking an account needs the relay server, which isn\'t connected right now (Settings › Routes).')),
-    if (_linkable.isNotEmpty) PaneSection(
-      title: 'Linked accounts',
-      description: const Tr('Show that an account is yours. Friends who asked to hear about that account are then told you\'re on Uplink, if you turn that on below.'),
-      children: [for (final n in _linkable) _LinkRow(network: n)],
-    ),
-    if (_linkable.isNotEmpty) PaneSection(
-      title: 'Being found',
-      footer: const Tr(
-          'Off, nobody is told anything. On, someone who already knows one of your linked handles, and asked to hear about it, is told that it is on Uplink. They are not given your number, your name or your other accounts, and nobody is told about your number, verified or not. The relay server keeps a scrambled form of each linked handle, never the handle itself.'),
-      children: [
-        SettingRow(
-          icon: _icon(Lucide.megaphone),
-          label: 'Tell friends I\'m here',
-          hint: Text(me.accounts.isEmpty ? 'Link an account first.' : 'People watching for ${me.accounts.length == 1 ? 'your account' : 'one of your accounts'} hear that you joined.'),
-          control: GlacierSwitch(checked: me.listed, onCheckedChange: me.setListed, ariaLabel: 'Tell friends I\'m here', disabled: Sms.followsPhone && !me.ready),
-        ),
-      ],
-    ),
-    PaneSection(
-      title: 'Your data',
-      children: [
-        SettingRow(
-          icon: _icon(Lucide.trash2),
-          label: 'Remove everything about me',
-          // The App Store build has no number, and runs on an iPhone or an iPad.
-          hint: Text(StoreBuild.on
-              ? 'Unlinks every account and clears the people you watch for, on this device and on the relay server.'.t
-              : 'Unlinks every account and your number, and clears the people you watch for, on this phone and on the relay server.'.t),
-          disabled: !me.ready || (me.links.isEmpty && me.watch.isEmpty && !me.listed),
-          onPress: () => showChoices(context, title: 'Unlink every account and clear your watch list? Friends will no longer be told you\'re here.', choices: [
-            Choice('Remove everything', Lucide.trash2, () async {
-              try {
-                await me.forgetEverything();
-                if (context.mounted) toast(context, 'Removed');
-              } catch (e) {
-                if (context.mounted) toast(context, 'Cleared on this ${StoreBuild.on ? 'device' : 'phone'}. The relay server will be told when it next answers.', tone: GlacierToastTone.danger);
-              }
-            }, danger: true),
-          ]),
-        ),
-      ],
-    ),
   ];
+  // Keep profile loading bound to the first visible section without
+  // reserving a separate row for the lifecycle widget.
+  if (sections.isEmpty) return [const _Wake()];
+  sections.first = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [const _Wake(), sections.first]);
+  return sections;
 }
 
 /// This phone's number on the Me page: what the phone says it is, and whether a code texted to it has shown it to
@@ -692,12 +654,34 @@ class _ProofScreenState extends State<ProofScreen> {
 
 String _when(DateTime at) => listWhen(at);
 
-/// Settings › Friends joining: who of the watched has come, the handles watched for, and ways to add more.
+/// Find friends keeps linked accounts, visibility and watches together.
 List<Widget> friendsPane(BuildContext context, SettingsModel m) {
   final me = Me.instance;
   final importable = [for (final n in networks) if (n.follows && me.links.containsKey(n.id)) n];
   return [
     const _Wake(seen: true),
+    if (Sms.followsPhone)
+      SettingsCallout(child: Text(me.ready ? 'Accounts are linked on your phone. Your number can be verified from here: the code is texted to your phone.' : me.phoneSaid ?? 'Asking your phone…'))
+    else if (!me.ready)
+      SettingsCallout(child: Text(me.reachable ? 'Asking the relay server…' : 'Linking an account needs the relay server, which isn\'t connected right now (Settings › Routes).')),
+    if (_linkable.isNotEmpty) PaneSection(
+      title: 'Who can find me',
+      description: const Tr('Show that an account is yours. Friends who asked to hear about that account are then told you\'re on Uplink, if you turn that on below.'),
+      children: [for (final n in _linkable) _LinkRow(network: n)],
+    ),
+    if (_linkable.isNotEmpty) PaneSection(
+      title: 'Being found',
+      footer: const Tr(
+          'Off, nobody is told anything. On, someone who already knows one of your linked handles, and asked to hear about it, is told that it is on Uplink. They are not given your number, your name or your other accounts, and nobody is told about your number, verified or not. The relay server keeps a scrambled form of each linked handle, never the handle itself.'),
+      children: [
+        SettingRow(
+          icon: _icon(Lucide.megaphone),
+          label: 'Tell friends I\'m here',
+          hint: Text(me.accounts.isEmpty ? 'Link an account first.' : 'People watching for ${me.accounts.length == 1 ? 'your account' : 'one of your accounts'} hear that you joined.'),
+          control: GlacierSwitch(checked: me.listed, onCheckedChange: me.setListed, ariaLabel: 'Tell friends I\'m here', disabled: Sms.followsPhone && !me.ready),
+        ),
+      ],
+    ),
     PaneSection(
       title: 'On Uplink',
       children: [
@@ -724,6 +708,30 @@ List<Widget> friendsPane(BuildContext context, SettingsModel m) {
               value: Text('${me.watch.where((w) => w.network == n.id).length}'),
               onPress: () => push<void>(context, (_) => WatchListScreen(network: n)),
             ),
+      ],
+    ),
+    PaneSection(
+      title: 'Your data',
+      children: [
+        SettingRow(
+          icon: _icon(Lucide.trash2),
+          label: 'Clear linked details and watch list',
+          // The App Store build has no number, and runs on an iPhone or an iPad.
+          hint: Text(StoreBuild.on
+              ? 'Unlinks every account and clears the people you watch for, on this device and on the relay server.'.t
+              : 'Unlinks every account and your number, and clears the people you watch for, on this phone and on the relay server.'.t),
+          disabled: !me.ready || (me.links.isEmpty && me.watch.isEmpty && !me.listed),
+          onPress: () => showChoices(context, title: 'Unlink every account and clear your watch list? Friends will no longer be told you\'re here.', choices: [
+            Choice('Remove everything', Lucide.trash2, () async {
+              try {
+                await me.forgetEverything();
+                if (context.mounted) toast(context, 'Removed');
+              } catch (e) {
+                if (context.mounted) toast(context, 'Cleared on this ${StoreBuild.on ? 'device' : 'phone'}. The relay server will be told when it next answers.', tone: GlacierToastTone.danger);
+              }
+            }, danger: true),
+          ]),
+        ),
       ],
     ),
   ];
