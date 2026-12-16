@@ -208,6 +208,9 @@ void main() {
       expect(hub.channel, P2pChannel.hub);
       // In place of what it was allowed before. (The real node also closes the stream on the channel it lost.)
       final lost = _Heard(hub);
+      // The remote stream arrives asynchronously, even after the opener has its handle.
+      await _until(() => opened.isNotEmpty, 'the hub stream never reached the other node');
+      expect(opened.single.channel, P2pChannel.hub);
       b.allow(a.nodeId!, {_ch});
       await expectLater(a.open(b.nodeId!, P2pChannel.hub), _refused);
       final s = await a.open(b.nodeId!, _ch);

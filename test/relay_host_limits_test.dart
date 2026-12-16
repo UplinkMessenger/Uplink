@@ -99,7 +99,12 @@ void main() {
       expect([s.given, s.monthCap], [2 * _gb, 100 * _gb]);
       expect(s.resets, DateTime(DateTime.now().day < 3 ? DateTime.now().year : (DateTime.now().month == 12 ? DateTime.now().year + 1 : DateTime.now().year), DateTime.now().day < 3 ? DateTime.now().month : (DateTime.now().month % 12) + 1, 3));
       expect(host.runningSince, isNotNull);
-      expect(host.activity.first.event, RelayEvent.started);
+      // Activity is newest first. Sampling the real drive can add a warning after startup.
+      expect(s.diskLow, traffic.diskLow);
+      expect(host.activity.map((entry) => entry.event), [
+        if (s.diskLow) RelayEvent.diskLow,
+        RelayEvent.started,
+      ]);
     });
 
     test('rates change in place; a new disk starts it again; forgotten, it is not set up', () async {

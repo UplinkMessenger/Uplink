@@ -7,7 +7,6 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/recording_float.dart';
 import 'package:ghost_messaging/ui/recording_ui.dart' show RecordingBanner;
@@ -194,10 +193,13 @@ void main() {
         expect(rec.mix.gain('a1b2c3d4'), 0);
         expect(rec.mix.points('a1b2c3d4').single.gain, 0);
         // A moment marked: a flag on the ruler, kept by the recorder.
+        // The recorder uses wall time, including the time spent loading assets and drawing the mixer.
+        double elapsed() => DateTime.now().difference(rec.since!).inMilliseconds / 1000;
+        final beforeTap = elapsed();
         await tester.tap(find.byKey(const ValueKey('recording-mark')));
         await tester.pump(const Duration(milliseconds: 100));
         expect(rec.markers, hasLength(2));
-        expect(rec.markers.last, closeTo(47, 2));
+        expect(rec.markers.last, inInclusiveRange(beforeTap, elapsed()));
         await _keep(tester, '$size-timeline-${dark ? 'dark' : 'light'}');
         // The mixer: a strip per track, a fader per voice.
         await tester.tap(find.byKey(const ValueKey('recording-view')));

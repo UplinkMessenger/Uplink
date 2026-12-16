@@ -10,6 +10,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/crypto.dart';
@@ -203,15 +204,15 @@ class _Member {
   Future<void> leave() => session.leave() as Future<void>;
 }
 
-late _Hub hub;
+late _Hub _hub;
 const _seed = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 final members = <String, _Member>{};
 
 String get room => cur.VoiceChannel(seed: _seed, name: 'Lounge').room;
 
 /// [space]: as in a space's call, relink asked on every change (lib/voice/channels.dart _enforce).
-_Member make(String id, Build b, {bool space = true, cur.MendTimes? curTimes, v19.MendTimes? v19Times}) {
-  final r = _Route(hub, id), m = _Media(id);
+_Member _make(String id, Build b, {bool space = true, cur.MendTimes? curTimes, v19.MendTimes? v19Times}) {
+  final r = _Route(_hub, id), m = _Media(id);
   dynamic s;
   switch (b) {
     case Build.head:
@@ -266,7 +267,7 @@ void main() {
 
   setUp(() {
     latency = const int.fromEnvironment('LAT', defaultValue: 2);
-    hub = _Hub()..key = cur.VoiceChannel(seed: _seed, name: 'Lounge').key;
+    _hub = _Hub()..key = cur.VoiceChannel(seed: _seed, name: 'Lounge').key;
     members.clear();
   });
   tearDown(() async {
@@ -288,15 +289,15 @@ void main() {
         final inId = lowerFirst ? 'a' : 'b', newId = lowerFirst ? 'b' : 'a';
         final name = '${first.name} in as $inId, ${second.name} comes in as $newId (space)';
         test(name, () async {
-          await make(inId, first).join();
+          await _make(inId, first).join();
           await Future<void>.delayed(const Duration(milliseconds: 5));
-          await make(newId, second).join();
+          await _make(newId, second).join();
           final t = await healed();
           final before = offers();
           // Twenty real seconds more: nothing should offer again (no loop, no flapping).
           await Future<void>.delayed(Duration(milliseconds: (20 * 1000 / _scale).round()));
           final extra = offers() - before;
-          results.add('$name: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'}, offers after: $extra, still through: ${allThrough()}  [${hub.log.join('; ')}]');
+          results.add('$name: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'}, offers after: $extra, still through: ${allThrough()}  [${_hub.log.join('; ')}]');
           expect(t, isNotNull, reason: 'connected');
           expect(t!, lessThan(8), reason: 'at once, or after a moment\'s giving way: not after a mend');
           expect(extra, 0, reason: 'no loop');
@@ -314,16 +315,16 @@ void main() {
         final cutId = cutLower ? 'a' : 'b', otherId = cutLower ? 'b' : 'a';
         final name = '${cutB.name} as $cutId cut from the relay and back, ${other.name} as $otherId stays';
         test(name, () async {
-          await make(otherId, other).join();
+          await _make(otherId, other).join();
           await Future<void>.delayed(const Duration(milliseconds: 5));
-          await make(cutId, cutB).join();
+          await _make(cutId, cutB).join();
           expect(await healed(), isNotNull, reason: 'the call as it starts');
           members[cutId]!.route.cut(room);
           await Future<void>.delayed(const Duration(milliseconds: 20));
-          hub.log.clear();
+          _hub.log.clear();
           await members[cutId]!.route.back(room);
           final t = await healed();
-          results.add('$name: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'}  [${hub.log.join('; ')}]');
+          results.add('$name: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'}  [${_hub.log.join('; ')}]');
           expect(t, isNotNull);
         });
       }
@@ -333,29 +334,29 @@ void main() {
   // Two HEAD builds whose mends offer again at the same moment (their failures were seen ~7 s apart, so the higher's
   // 10 s turn lands on the lower's 3 s one): both offers marked a, each always answered.
   test('head vs head: two mending offers (a) that cross', () async {
-    await make('a', Build.head).join();
-    await make('b', Build.head, curTimes: const cur.MendTimes(every: Duration(milliseconds: 40), first: Duration(milliseconds: 60), second: Duration(milliseconds: 60), finding: Duration(milliseconds: 300))).join();
+    await _make('a', Build.head).join();
+    await _make('b', Build.head, curTimes: const cur.MendTimes(every: Duration(milliseconds: 40), first: Duration(milliseconds: 60), second: Duration(milliseconds: 60), finding: Duration(milliseconds: 300))).join();
     expect(await healed(), isNotNull);
-    hub.log.clear();
+    _hub.log.clear();
     members['a']!.media.peers['b']!.closed = true;
     members['a']!.media.peers.remove('b');
     members['b']!.media.peers['a']!.closed = true;
     members['b']!.media.peers.remove('a');
     final t = await healed();
-    results.add('head vs head, crossing a-offers: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'} [${hub.log.join('; ')}]');
+    results.add('head vs head, crossing a-offers: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'} [${_hub.log.join('; ')}]');
     expect(t, isNotNull);
     expect(t!, lessThan(8), reason: 'healed by the first mend, not a later one');
   });
 
   // Three in a space: a 0.12.19 and a 0.12.18 already in, a browser (HEAD) comes in with the highest id.
   test('v19 a + v18 b in, head c comes in', () async {
-    await make('a', Build.v19).join();
-    await make('b', Build.v18).join();
+    await _make('a', Build.v19).join();
+    await _make('b', Build.v18).join();
     expect(await healed(), isNotNull);
-    hub.log.clear();
-    await make('c', Build.head).join();
+    _hub.log.clear();
+    await _make('c', Build.head).join();
     final t = await healed();
-    results.add('v19 a + v18 b, head c: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'} [${hub.log.join('; ')}]');
+    results.add('v19 a + v18 b, head c: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'} [${_hub.log.join('; ')}]');
     expect(t, isNotNull);
     expect(t!, lessThan(8));
   });
@@ -363,17 +364,17 @@ void main() {
   // Realistic crossing: the connection breaks; b (higher, 10 s turn) notices at once, a (lower, 3 s turn) 7 s later, so
   // both mending offers (a) go at about 10 s and cross.
   test('head vs head: the break noticed 7 s apart, mending offers cross', () async {
-    await make('a', Build.head).join();
-    await make('b', Build.head).join();
+    await _make('a', Build.head).join();
+    await _make('b', Build.head).join();
     expect(await healed(), isNotNull);
-    hub.log.clear();
+    _hub.log.clear();
     members['a']!.media.blindUntil['b'] = DateTime.now().add(Duration(milliseconds: (7 * 1000 / _scale).round()));
     for (final x in [('a', 'b'), ('b', 'a')]) {
       members[x.$1]!.media.peers[x.$2]!.closed = true;
       members[x.$1]!.media.peers.remove(x.$2);
     }
     final t = await healed(within: 120);
-    results.add('head vs head, break seen 7 s apart: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'} [${hub.log.join('; ')}]');
+    results.add('head vs head, break seen 7 s apart: ${t == null ? 'NEVER' : '${t.toStringAsFixed(1)} s'} [${_hub.log.join('; ')}]');
     expect(t, isNotNull);
     expect(t!, lessThan(14), reason: 'healed by the first mending round');
   });
@@ -382,7 +383,7 @@ void main() {
   test('stage: rosters disagree for a moment as c3 comes in', () async {
     final listeningAt = {'a1': {'b2', 'c3'}, 'b2': {'b2', 'c3'}, 'c3': {'b2', 'c3'}};
     _Member stageMember(String id) {
-      final m = make(id, Build.head, space: false);
+      final m = _make(id, Build.head, space: false);
       final s = m.session as cur.VoiceSession;
       s.listens = (x) => listeningAt[id]!.contains(x);
       s.addListener(s.relink);
@@ -412,21 +413,26 @@ void main() {
 
   // From the last review: a crossed offer kept for a moment ([_keep]) is not answered once a stage has put both in the
   // audience within that moment; two listeners make no connection.
-  test('a kept offer is not answered once the stage holds the two apart', () async {
-    var stage = false;
-    final a = make('a', Build.v19);
-    (a.session as dynamic).listens = (String _) => stage;
-    await a.join();
-    await Future<void>.delayed(const Duration(milliseconds: 5));
-    final b = make('b', Build.head);
-    (b.session as dynamic).listens = (String _) => stage;
-    await b.join();
-    // b keeps a's crossing offer; before it gives way (30 ms here) both become listeners on a stage.
-    await Future<void>.delayed(const Duration(milliseconds: 8));
-    stage = true;
-    (a.session as dynamic).relink();
-    (b.session as dynamic).relink();
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    expect(b.media.peers.containsKey('a'), isFalse, reason: 'no connection between two listeners');
+  test('a kept offer is not answered once the stage holds the two apart', () {
+    fakeAsync((clock) {
+      // Both offers must cross before the 30 ms timer fires, independent of machine load.
+      latency = 2;
+      var stage = false;
+      final a = _make('a', Build.v19);
+      (a.session as v19.VoiceSession).listens = (_) => stage;
+      unawaited(a.join());
+      clock.elapse(const Duration(milliseconds: 5));
+      final b = _make('b', Build.head);
+      (b.session as cur.VoiceSession).listens = (_) => stage;
+      unawaited(b.join());
+      clock.elapse(const Duration(milliseconds: 8));
+      expect(_hub.log, containsAll(['a offer -> b', 'b offer -> a']));
+
+      stage = true;
+      (a.session as v19.VoiceSession).relink();
+      (b.session as cur.VoiceSession).relink();
+      clock.elapse(const Duration(milliseconds: 200));
+      expect(b.media.peers.containsKey('a'), isFalse, reason: 'no connection between two listeners');
+    });
   });
 }

@@ -972,6 +972,7 @@ void main() {
     });
 
     // In a circle of hundreds, one message's reactions with everyone's seals are more than the relay takes at once.
+    // Generating 420 identities and signing 840 entries can exceed 30 seconds on a busy runner.
     test('hundreds of reactions on one message, and hundreds of votes in one poll, are handed on signed in packets the relay takes', () async {
       final o = owner.room(channel);
       await o.open();
@@ -996,7 +997,7 @@ void main() {
       expect(b.tally(poll).counts, [210, 210]);
       expect(hub.biggest, lessThan(60 * 1024));
       expect(b.reactions.sealsJson()[poll.id], hasLength(420));
-    });
+    }, timeout: const Timeout(Duration(minutes: 2)));
 
     // A person whose device took on another identity (a computer paired since, or new keys): what they wrote under the
     // old one is signed with the old key, and an edit of it made since with the new.

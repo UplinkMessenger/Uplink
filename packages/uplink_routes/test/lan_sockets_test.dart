@@ -128,11 +128,22 @@ void main() {
   const here = ['127.0.0.1'];
   bool allowed(String x) => x == '127.0.0.1';
 
-  Future<int> free() async {
-    final s = await RawDatagramSocket.bind(loop, 0);
-    final p = s.port;
-    s.close();
-    return p;
+  // Reserve distinct ports together. On macOS close() can return before the
+  // socket is released, so wait for both streams to finish before rebinding.
+  Future<(int, int)> freePair() async {
+    final a = await RawDatagramSocket.bind(loop, 0, reuseAddress: false);
+    try {
+      final b = await RawDatagramSocket.bind(loop, 0, reuseAddress: false);
+      final ports = (a.port, b.port);
+      final closed = b.drain<void>();
+      b.close();
+      await closed;
+      return ports;
+    } finally {
+      final closed = a.drain<void>();
+      a.close();
+      await closed;
+    }
   }
 
   group('a beacon that can\'t be sent (finding 1)', () {
@@ -142,7 +153,7 @@ void main() {
     /// to 192.0.2.1 from a socket at loopback can't be sent (this Mac answers "Can't assign requested address", and
     /// nothing leaves the machine): the same path any failed send takes.
     Future<(LanCarrier, LanCarrier)> pairOf(List<InternetAddress> annSaysTo) async {
-      final pa = await free(), pb = await free();
+      final (pa, pb) = await freePair();
       final a = LanCarrier(me: ann.id, ground: LanSockets(port: pa, sayPort: pb, bind: loop, beaconTo: annSaysTo, local: here), people: () => [benPeer], policy: policy, allowed: allowed);
       final b = LanCarrier(me: ben.id, ground: LanSockets(port: pb, sayPort: pa, bind: loop, beaconTo: [loop], local: here), people: () => [annPeer], policy: policy, allowed: allowed);
       addTearDown(a.dispose);
@@ -195,7 +206,7 @@ void main() {
     const policy = LanPolicy(beatEvery: Duration(milliseconds: 200), sleepsAway: false);
 
     test('a stranger\'s beacons, however fast they come, do not stop the app\'s isolate', () async {
-      final port = await free(), other = await free();
+      final (port, other) = await freePair();
       // Ben's device, with one friend. The stranger holds no key.
       final b = LanCarrier(me: ben.id, ground: LanSockets(port: port, sayPort: other, bind: loop, beaconTo: [loop], local: here), people: () => [annPeer], policy: policy, allowed: allowed);
       addTearDown(b.dispose);
@@ -223,7 +234,7 @@ void main() {
     }, timeout: const Timeout(Duration(seconds: 60)));
 
     test('a friend\'s device, however much it says on a link, does not stop the app\'s isolate, and is held to what a link may bring', () async {
-      final port = await free(), other = await free();
+      final (port, other) = await freePair();
       final b = LanCarrier(me: ben.id, ground: LanSockets(port: port, sayPort: other, bind: loop, beaconTo: [loop], local: here), people: () => [annPeer], policy: policy, allowed: allowed);
       addTearDown(b.dispose);
       // What Ben's device says to everyone: its run and its door's port.
