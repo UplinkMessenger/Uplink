@@ -2397,7 +2397,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       listenable: _n.changesFor(widget.chatId),
       builder: (context, _) {
         final style = composerTextStyle(t);
-        final strut = composerStrutStyle(t);
+        final strut = composerStrutStyle(style);
         final enterSends = app.enterSends;
         // Laid out as a conversation of texts is (Matt, 2026-11-15: "The compose window should also use the exact same
         // layout as messages"): + at its start, the microphone while it is empty, Send once there is something.

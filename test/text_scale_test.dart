@@ -65,16 +65,19 @@ void main() {
       return got;
     }
 
-    testWidgets('at 100% the device\'s own scaling is left exactly as it is', (tester) async {
+    testWidgets('100% includes the 5% larger baseline and respects the device setting', (tester) async {
       const device = TextScaler.linear(1.3);
-      expect(await scalerWith(tester, AppState(), device: device), same(device));
+      final app = AppState();
+      expect((await scalerWith(tester, app)).scale(10), closeTo(10.5, 0.001));
+      expect((await scalerWith(tester, app, device: device)).scale(10), closeTo(13.65, 0.001));
+      expect(app.textPercent, 100);
     });
 
     testWidgets('a size chosen multiplies the device\'s own', (tester) async {
       final app = AppState()..setTextPercent(150);
-      expect((await scalerWith(tester, app)).scale(10), 15);
-      expect((await scalerWith(tester, app, device: const TextScaler.linear(1.2))).scale(10), closeTo(18, 0.001));
-      expect((await scalerWith(tester, AppState()..set('text_size', 'small'))).scale(10), 9);
+      expect((await scalerWith(tester, app)).scale(10), closeTo(15.75, 0.001));
+      expect((await scalerWith(tester, app, device: const TextScaler.linear(1.2))).scale(10), closeTo(18.9, 0.001));
+      expect((await scalerWith(tester, AppState()..set('text_size', 'small'))).scale(10), closeTo(9.45, 0.001));
     });
   });
 
@@ -135,7 +138,7 @@ void main() {
       await pumpScreen(tester, sheet, const AppTextScale(child: ConversationsScreen(key: ValueKey('large'))), large(), size: small);
       expect(tester.getSize(find.text('Dad')).height, closeTo(plain * 1.5, 1.5));
       expect(find.byType(ConversationRow), findsNWidgets(4));
-      expect(MediaQuery.textScalerOf(tester.element(find.byType(ConversationRow).first)).scale(10), 15);
+      expect(MediaQuery.textScalerOf(tester.element(find.byType(ConversationRow).first)).scale(10), closeTo(15.75, 0.001));
       expect(tester.takeException(), isNull);
     });
 

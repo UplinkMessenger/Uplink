@@ -9,15 +9,15 @@ import '../app_state.dart';
 /// the device itself asks for (Android's and iOS's own font size, a browser's). Put under each app's root (lib/main.dart,
 /// lib/desktop/main.dart, lib/web/app.dart), above the pages, so sheets, menus and toasts are sized with them.
 ///
-/// At 100% nothing is put in the way: the page is drawn exactly as it was before there was a choice.
+/// The slider and stored preferences stay relative to Uplink's default type size.
 class AppTextScale extends StatelessWidget {
   const AppTextScale({super.key, required this.child});
   final Widget child;
+  static const _baseline = 1.05;
 
   @override
   Widget build(BuildContext context) {
-    final by = (AppState.maybeOf(context)?.textPercent ?? 100) / 100;
-    if (by == 1) return child;
+    final by = _baseline * (AppState.maybeOf(context)?.textPercent ?? 100) / 100;
     final media = MediaQuery.of(context);
     return MediaQuery(data: media.copyWith(textScaler: ScaledBy(media.textScaler, by)), child: child);
   }

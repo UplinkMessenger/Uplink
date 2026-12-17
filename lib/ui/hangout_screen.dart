@@ -1945,6 +1945,9 @@ class _SpaceGround extends StatelessWidget {
   }
 }
 
+// Channel drafts, replies and posted messages share the same type size.
+double _channelTextSize(Tokens t) => t.graphite ? t.lenOf('0.875rem') : t.fontSize('md');
+
 /// One message of a space's chat: a bubble, as in a conversation, or a channel's line ([flat]) in a circle.
 class _Message extends StatelessWidget {
   const _Message({super.key, required this.room, required this.message, required this.first, required this.last, required this.mineBg, required this.mineInk, this.onDelete, this.onEdit, this.onReply, this.onThread, this.flat = false, this.onMention, this.onPerson, this.inThread = false});
@@ -2311,7 +2314,7 @@ extension on _Message {
         if (m.text.isNotEmpty) SizedBox(height: t.space(1)),
       ],
       if (shown != null) OriginalCard(view: shown, maxWidth: maxWidth),
-      if (m.text.isNotEmpty) _words(t, shown, pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), color: ink, height: 1.4), ink),
+      if (m.text.isNotEmpty) _words(t, shown, pageText(t, _channelTextSize(t), color: ink, height: 1.4), ink),
       // Notion links, opened out where the circle has Notion (lib/ui/notion_card.dart).
       ...notionCardsUnder(context, room.channel, m.text, maxWidth: math.min(maxWidth, t.lenOf('30rem'))),
       // Every other link's card, and a GIF's or a picture's link as the picture (lib/ui/link_cards.dart).
@@ -3850,7 +3853,14 @@ class SpaceComposerState extends State<SpaceComposer> {
               focusNode: _focus,
               enabled: attach && _editing == null && _picked.length < HangoutMessage.mostFiles,
               onImage: (path) => setState(() => _picked.add((path: path, owned: false))),
-              child: ComposerField(controller: _text, focusNode: _focus, hint: widget.thread != null ? 'Reply in thread' : 'Message ${room.channel.name}', onSubmitted: _send, enterSends: AppState.of(context).enterSends),
+              child: ComposerField(
+                controller: _text,
+                focusNode: _focus,
+                hint: widget.thread != null ? 'Reply in thread' : 'Message ${room.channel.name}',
+                fontSize: room.channel.circle != null || widget.thread != null ? _channelTextSize(t) : null,
+                onSubmitted: _send,
+                enterSends: AppState.of(context).enterSends,
+              ),
             ),
           ),
         ]);

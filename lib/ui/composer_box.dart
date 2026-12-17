@@ -224,11 +224,11 @@ final _fieldTokens = Expando<Tokens>('a composer field\'s tokens');
 
 /// What the words' line of a [ComposerBox] is set in (type, strut, leading), shared by every field put in one, so the
 /// words sit centred on the buttons' middle.
-TextStyle composerTextStyle(Tokens page) {
+TextStyle composerTextStyle(Tokens page, {double? fontSize}) {
   final t = composerTokens(page);
-  return pageText(t, t.fontSize('md'), color: t.color('app-ink'), height: 1.3);
+  return pageText(t, fontSize ?? t.fontSize('md'), color: t.color('app-ink'), height: 1.3);
 }
-StrutStyle composerStrutStyle(Tokens t) => StrutStyle.fromTextStyle(composerTextStyle(t), forceStrutHeight: true, leadingDistribution: TextLeadingDistribution.even);
+StrutStyle composerStrutStyle(TextStyle style) => StrutStyle.fromTextStyle(style, forceStrutHeight: true, leadingDistribution: TextLeadingDistribution.even);
 const composerLeading = TextHeightBehavior(leadingDistribution: TextLeadingDistribution.even);
 
 /// A composer's words field as a screen reader finds it in a browser (lib/web), where an element of the page stands for
@@ -247,12 +247,13 @@ Widget composerHint(Widget hint) => PlatformInfo.isWeb ? ExcludeSemantics(child:
 /// [hint] while there are none, and Enter as Settings › Messages › Enter sends says. A conversation of texts has its
 /// own, with more in it (lib/ui/thread.dart).
 class ComposerField extends StatefulWidget {
-  const ComposerField({super.key, required this.controller, required this.focusNode, required this.hint, required this.onSubmitted, this.enterSends = false});
+  const ComposerField({super.key, required this.controller, required this.focusNode, required this.hint, required this.onSubmitted, this.enterSends = false, this.fontSize});
   final TextEditingController controller;
   final FocusNode focusNode;
   final String hint;
   final VoidCallback onSubmitted;
   final bool enterSends;
+  final double? fontSize;
 
   @override
   State<ComposerField> createState() => _ComposerFieldState();
@@ -288,8 +289,8 @@ class _ComposerFieldState extends State<ComposerField> with WidgetsBindingObserv
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final style = composerTextStyle(t);
-    final strut = composerStrutStyle(t);
+    final style = composerTextStyle(t, fontSize: widget.fontSize);
+    final strut = composerStrutStyle(style);
     final controller = widget.controller, focusNode = widget.focusNode, hint = widget.hint, enterSends = widget.enterSends;
     // A finger down and up close by (a tap gesture here loses to the field's own).
     return Listener(

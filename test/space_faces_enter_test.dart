@@ -11,10 +11,12 @@ import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/thread.dart' show LinkedText;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
+import 'support/list_harness.dart' show pumpScreen;
 import 'support/space_call_harness.dart';
 
 /// Enter in a space's box, and people's pictures by their messages (Matt, 2026-11-19: "Pressing enter isn't sending
@@ -93,6 +95,25 @@ class _Computer implements SmsCalls {
 }
 
 void main() {
+  for (final circle in [true, false]) {
+    testWidgets('Graphite matches the hint, draft and caret to the ${circle ? "channel" : "bubble"} text', (tester) async {
+      final h = await SpaceHarness.load(tester);
+      final (:room, route: _) = _room(circle: circle);
+      await room.open();
+      await pumpScreen(tester, h.sheet, GhostPage(title: 'general', body: HangoutChat(room: room)),
+          AppState()..setTheme('dark'), size: SpaceHarness.computer, platform: 'desktop', theme: 'dark');
+      await tester.pump(const Duration(milliseconds: 500));
+      final message = tester.widgetList<LinkedText>(find.byType(LinkedText)).firstWhere((w) => w.text == 'Morning all!');
+      final size = message.style.fontSize;
+      expect(size, isNotNull);
+      expect(tester.widget<Text>(find.text('Message general')).style!.fontSize, size);
+      await _type(tester, 'Morning all!');
+      final draft = tester.widget<EditableText>(find.byType(EditableText));
+      expect(draft.style.fontSize, size);
+      expect(draft.strutStyle!.fontSize, size);
+    });
+  }
+
   testWidgets('on a computer, Emoji opens the app\'s own picker, and what is picked goes into the box (Matt, 2026-11-19: "roll an in house emoji picker")', (tester) async {
     final h = await SpaceHarness.load(tester);
     final (:room, route: _) = _room();
