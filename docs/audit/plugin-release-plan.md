@@ -1,6 +1,6 @@
 # Uplink plugin decisions and release plan
 
-17 December 2026 · [Original audit](plugins.md) · [Decision wizard](plugin-decisions.html)
+17 December 2026 · [Original audit](plugins.md) · [Decision wizard](plugin-decisions.html) · [Implementation and verification](../plugin-workspaces.md)
 
 **The returned sheet supersedes the audit’s recommendations.** All 54 questions were answered. F2 is explicitly open. The selected answers below are the product direction. The proposed destinations, acceptance checks and sequencing within the work are implementation guidance. This record does not start a pilot or change any app settings.
 
@@ -88,7 +88,7 @@ Verify a clean install, a customized upgrade and rollback. Test a device with re
 
 Use **Connect**, **Manage** and **Disconnect** from both discovery routes. Core can list a network and manage its lifecycle. Each provider's implementation and runtime belong in its own optional download. Maintain one state across the two entry points. Show availability, download progress, failure and retry before presenting a connection as usable.
 
-**Implementation gaps in the inspected checkout**
+**Gaps at the time of the audit**
 
 - The [desktop helper store](../../lib/inbox/helper_store.dart#L1) handles on-demand binaries, but it can also use bundled files. [The pinned artifacts](../../lib/inbox/helper_pins.g.dart#L8) cover different sets of platforms. Telegram, Signal, WhatsApp, Matrix, Messenger, Instagram, Discord, X and Slack use a library or helper. The [app still constructs the adapters](../../lib/inbox/inbox.dart#L1164). Externalizing the binary alone leaves provider code in the base app.
 - [Teams](../../lib/inbox/teams.dart) and [Google Chat](../../lib/inbox/google_chat.dart) have app-resident clients. They need a separate delivery path to satisfy N1.
