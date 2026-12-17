@@ -12,8 +12,11 @@ import '../net/crypto.dart';
 import '../net/required_version.dart';
 import '../net/tunnel/tunnel.dart' show directClient;
 import 'linux_voice.dart' show findProgram;
+import 'update_download.dart';
 import 'update_keys.dart';
 import '../site.dart';
+
+export 'update_download.dart' show UpdateProblem;
 
 /// The Mac app's own updates, so a copy that is installed is never installed again by hand (Matt, 2026-11-13:
 /// "install the app on my mac and make sure it has OTA updates so we don't need to reinstall again").
@@ -520,37 +523,26 @@ class MacUpdates extends ChangeNotifier {
     final dot = name.lastIndexOf('.');
     final file = File('${dir.path}${PlatformInfo.pathSeparator}${dot > 0 ? '${name.substring(0, dot)}-${release.build}${name.substring(dot)}' : '$name-${release.build}'}');
     final client = _client()..connectionTimeout = const Duration(seconds: 15);
-    IOSink? out;
     try {
-      final request = await client.getUrl(release.url).timeout(const Duration(seconds: 20));
-      final response = await request.close().timeout(const Duration(seconds: 20));
-      if (response.statusCode != 200) {
-        await response.drain<void>();
-        throw UpdateProblem('${release.url.host} answered ${response.statusCode} for the download');
-      }
-      out = file.openWrite();
-      var got = 0, said = 0.0;
-      await for (final chunk in response.timeout(const Duration(seconds: 60))) {
-        got += chunk.length;
-        if (got > release.bytes) throw const UpdateProblem('The download is larger than the release says');
-        out.add(chunk);
-        _progress = got / release.bytes;
-        if (_progress - said >= 0.01) {
-          said = _progress;
-          notifyListeners();
-        }
-      }
-      await out.flush();
-      await out.close();
-      out = null;
-      if (got != release.bytes) throw const UpdateProblem('The download stopped before it was whole');
+      var said = 0.0;
+      await downloadUpdate(
+        client: client,
+        url: release.url,
+        bytes: release.bytes,
+        file: file,
+        parallel: _host is LinuxUpdateHost,
+        onProgress: (got) {
+          _progress = got / release.bytes;
+          if (_progress - said >= 0.01) {
+            said = _progress;
+            notifyListeners();
+          }
+        },
+      );
       _progress = 1;
       notifyListeners();
       return file;
     } catch (_) {
-      try {
-        await out?.close();
-      } catch (_) {}
       try {
         if (file.existsSync()) file.deleteSync();
       } catch (_) {}
@@ -918,13 +910,4 @@ class LinuxUpdateHost implements UpdateHost {
     quit();
     return 'restarting';
   }
-}
-
-/// Why an update did not come, in words for the person.
-class UpdateProblem implements Exception {
-  const UpdateProblem(this.words);
-  final String words;
-
-  @override
-  String toString() => words;
 }
