@@ -14,6 +14,7 @@
 //   "noKey"    no security key is plugged in;
 //   "otherKey" (lockKeyAsk) the key touched doesn't hold the credential added: another key.
 #include "security_key.h"
+#include "clipboard.h"
 
 #include <dlfcn.h>
 #include <string.h>
@@ -509,6 +510,10 @@ void respond_null(FlMethodCall* call) {
 
 void method_call(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
   const gchar* name = fl_method_call_get_name(call);
+  if (strcmp(name, "pasteImage") == 0) {
+    paste_image(call);
+    return;
+  }
   if (strcmp(name, "lockKeyCan") == 0) {
     g_autoptr(FlValue) can = fl_value_new_bool(fido() != nullptr);
     fl_method_call_respond_success(call, can, nullptr);

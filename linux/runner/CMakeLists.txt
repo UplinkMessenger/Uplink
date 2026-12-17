@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
+  "clipboard.cc"
   "links.cc"
   "security_key.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"

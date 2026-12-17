@@ -225,7 +225,7 @@ class MacPlatform {
   }
 
   /// A picture on the clipboard as a file to send: an image file copied, or a copied picture written out (Mac:
-  /// DeskChannels.swift, Windows: clipboard.cpp). Null where there is none. Windows hands a copied picture over as
+  /// DeskChannels.swift, Windows: clipboard.cpp, Linux: clipboard.cc). Null where there is none. Windows hands a copied picture over as
   /// the PNG the app that copied it put beside it, or else as a BMP, which a phone may not send: that is made a PNG
   /// here (GMFB-109).
   static Future<String?> pasteImage() async {
