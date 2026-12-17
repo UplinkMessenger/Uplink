@@ -58,13 +58,17 @@ import 'send_to_chat.dart';
 import '../../l10n/words.dart';
 
 part 'files_views.dart';
+part 'files_sidebar.dart';
 
 /// The page of the Files space [channel]. It holds the space's room open while it shows, for its chat.
 ///
 /// An account's own drive (My files; lib/files/drive.dart, GMFB-37) is shown by this same page: it has no room, so no
 /// chat, invite or roles, and its words say whose it is.
 class FilesSpaceScreen extends StatefulWidget implements UsagePage {
-  const FilesSpaceScreen({super.key, required this.channel, this.store, this.above});
+  const FilesSpaceScreen({super.key, required this.channel, this.store, this.above, this.sidebar});
+
+  /// The shell's resizable list, only when My files is beside it.
+  final ValueNotifier<Widget?>? sidebar;
   final VoiceChannel channel;
 
   /// Shown over the files, under the folders' row: My files' "Sync a folder" on a computer (GMFB-38).
@@ -107,6 +111,13 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
 
   /// The folder shown, as its path; null for the space's top.
   String? _folder;
+  FileKind? _kind;
+  bool get _hasSidebar => _mine && widget.sidebar != null;
+
+  /// The drive's All files shortcut includes nested files, even if the window is then narrowed.
+  bool get _driveRoot => _mine && _folder == null;
+  Object? _sidebarKey;
+
   StreamSubscription<List<String>>? _drops;
 
   /// Files dropped on the page, in a browser (lib/files/browser_files.dart).
@@ -217,8 +228,9 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
   void _menu(SpaceFile f) => showFileMenu(context, _c, f, store: _store, onOpen: () => _openFile(f), here: _folder);
 
   /// Shows [folder] (null for the top), and puts any search away.
-  void _go(String? folder) => setState(() {
+  void _go(String? folder, {FileKind? kind}) => setState(() {
         _folder = folder;
+        _kind = kind;
         _selectedId = null;
         _query = '';
         _searching = false;
@@ -374,7 +386,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
               child: SizedBox(width: (box.maxWidth * .26).clamp(190, 340), child: _searchField(t)),
             ),
           // A deal room's links to this space's files (lib/ui/files_space/deal_room.dart), in My files too.
-          if (!_chat) IconTap(color: headerInk, key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
+          if (!_chat && !_hasSidebar) IconTap(color: headerInk, key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
           if (!_mine) ...[
             IconTap(color: headerInk, key: const ValueKey('files-chat'), icon: _chat ? Lucide.folder : LucideMore.messageCircle, label: _chat ? 'Show the files' : 'Chat', onPressed: () => setState(() => _chat = !_chat)),
             if (room == null || room.can(Perm.invite)) IconTap(color: headerInk, icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, _c)),
@@ -385,11 +397,11 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
           return GhostPage(title: _c.name, body: Padding(padding: EdgeInsets.all(t.space(4)), child: SettingsCallout(child: Text(room!.putOut!))));
         }
         // Back goes up a folder first, as a file browser's does; from the top it leaves the space.
-        final up = !_chat && _folder != null;
+        final up = !_chat && (_folder != null || _kind != null);
         return PopScope(
           canPop: !up,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && _folder != null) _go(SpaceFile.folderParent(_folder!));
+            if (!didPop && up) _go(_folder == null ? null : SpaceFile.folderParent(_folder!));
           },
           child: GhostPage(
             title: _c.name,
@@ -449,12 +461,16 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     // The grid's top level is a gallery of everything. Activity and search include descendants at any depth.
     // Rebuild the indices when the snapshot or filter changes, never on every transfer tick.
     final searching = q.isNotEmpty;
-    final key = (space.files, here, q, sort, view);
+    final kind = _kind;
+    final key = (space.files, here, kind, q, sort, view);
     if (_contentsKey != key) {
-      final recursive = searching || view == _FilesView.activity || (view == _FilesView.grid && here == null);
+      final recursive = _driveRoot || kind != null || searching || view == _FilesView.activity || (view == _FilesView.grid && here == null);
       final source = !recursive ? space.filesIn(here) : here == null ? all : space.filesUnder(here);
-      _sorted = sort.apply(searching ? source.where((f) => f.name.toLowerCase().contains(q) || f.byName.toLowerCase().contains(q)) : source);
-      if (searching) {
+      _sorted = sort.apply(source.where((f) => (kind == null || f.kind == kind) &&
+          (!searching || f.name.toLowerCase().contains(q) || f.byName.toLowerCase().contains(q))));
+      if (kind != null) {
+        _subfolders = const [];
+      } else if (searching) {
         final folders = here == null ? space.folders : space.foldersUnder(here);
         _subfolders = folders.where((d) => SpaceFile.folderName(d).toLowerCase().contains(q)).toList()
           ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
@@ -472,7 +488,8 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     final canFolder = _store.canFolder(_c);
     final canUpload = _store.canUpload(_c);
 
-    final empty = all.isEmpty && going.isEmpty && parts.isEmpty && !space.hasFolders && !_unread(space);
+    _publishSidebar(space, canFolder);
+    final empty = kind == null && all.isEmpty && going.isEmpty && parts.isEmpty && !space.hasFolders && !_unread(space);
     final toolbar = _toolbar(t, app, view, sort, width, headerSearch, empty, canUpload, canFolder && SpaceFile.folderNames(here).length < SpaceFile.maxDepth);
 
     final err = space.error;
@@ -494,7 +511,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
       };
       // Restore each folder's scroll position when switching back. Search results always start at the top.
       final browser = KeyedSubtree(
-        key: searching ? ValueKey((view, here, q)) : PageStorageKey((view, here)),
+        key: searching ? ValueKey((view, here, kind, q)) : PageStorageKey((view, here, kind)),
         child: body,
       );
       // In columns the lists scroll independently. Keep upload controls across the full width in every view.
@@ -522,7 +539,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
           ),
         ),
       Expanded(child: content),
-      if (quota != null && quota.quota > 0) _QuotaLine(used: quota.used, quota: quota.quota, bottom: MediaQuery.paddingOf(context).bottom),
+      if (!_hasSidebar && quota != null && quota.quota > 0) _QuotaLine(used: quota.used, quota: quota.quota, bottom: MediaQuery.paddingOf(context).bottom),
     ]);
   }
 
@@ -627,7 +644,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
               ...actions,
             ],
           ]),
-          if (narrow && (folder != null || tabs)) trail,
+          if (narrow && (folder != null || tabs || _kind != null)) trail,
         ],
       ]),
     );
@@ -832,10 +849,14 @@ class _BrowserEntry extends StatelessWidget {
               Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
           ])),
           if (cached) AppIcon(Lucide.circleCheck, size: 15, color: t.color('app-ink-3'), semanticLabel: 'On this device'),
-          if (card || state.hovered)
-            IconTap(icon: Lucide.ellipsis, label: 'More for $name', box: 30, size: 17, onPressed: onMenu)
-          else if (folder)
-            AppIcon(Lucide.chevronRight, size: 14, color: t.color('app-ink-3'), wash: false),
+          // Reserve the same slot for the resting chevron, the menu and an empty file end.
+          // Inserting a 30px button on hover used to grow both the row and its text inset.
+          SizedBox.square(
+            dimension: card ? 30 : 24,
+            child: card || state.hovered || state.focused
+                ? IconTap(icon: Lucide.ellipsis, label: 'More for $name', box: card ? 30 : 24, size: 17, onPressed: onMenu)
+                : folder ? Center(child: AppIcon(Lucide.chevronRight, size: 14, color: t.color('app-ink-3'), wash: false)) : null,
+          ),
         ]),
       ),
     );

@@ -103,6 +103,7 @@ extension _FileViews on _FilesSpaceScreenState {
   // The top-level folders serve as filters in the gallery and in place of Activity's rail on phones.
   // Deeper down, show the path and keep child folders in the scrolling content.
   bool _showTabs(_FilesView view, bool narrow, bool searching) =>
+      !_hasSidebar &&
       !searching &&
       _neighbors.isNotEmpty &&
       SpaceFile.folderNames(_folder).length <= 1 &&
@@ -121,17 +122,17 @@ extension _FileViews on _FilesSpaceScreenState {
         scrollDirection: Axis.horizontal,
         primary: false,
         padding: EdgeInsets.zero,
-        itemCount: paths.length + 1,
+        itemCount: paths.length + 1 + (_kind == null ? 0 : 1),
         itemBuilder: (context, index) {
           if (index == 0) {
             return _FolderChip(
               key: const ValueKey('folder-all'),
               label: view == _FilesView.activity
                   ? 'Recent files'
-                  : tabs
+                  : tabs || _mine
                   ? 'All files'
                   : 'Files',
-              chosen: folder == null,
+              chosen: folder == null && _kind == null,
               icon: view == _FilesView.activity
                   ? Lucide.clock
                   : tabs
@@ -139,6 +140,10 @@ extension _FileViews on _FilesSpaceScreenState {
                   : Lucide.folder,
               onPressed: () => _go(null),
             );
+          }
+          final kind = _kind;
+          if (kind != null) {
+            return _FolderChip(key: const ValueKey('files-type-clear'), label: kind.plural, icon: Lucide.x, chosen: true, onPressed: () => _go(null));
           }
           final path = paths[index - 1];
           final active = path == folder;
@@ -168,6 +173,10 @@ extension _FileViews on _FilesSpaceScreenState {
       child: Text(
         searching
             ? 'Nothing here matches "$_query".'
+            : _kind != null
+            ? 'No files of this type.'
+            : _driveRoot
+            ? 'No files yet'
             : _folder == null
             ? 'No files at the top of the space. Add files while it is shown and they go here.'
             : 'This folder is empty. Add files or folders while it is open and they go in it.',
@@ -190,19 +199,22 @@ extension _FileViews on _FilesSpaceScreenState {
   Widget _columns(Tokens t, FilesSpace space, bool searching, double bottom) {
     final here = _folder;
     final parent = here == null ? null : SpaceFile.folderParent(here);
+    final sidebar = _hasSidebar && !searching;
     final children = here != null && !searching ? _subfolders : const <String>[];
     final requested = space.files[_selectedId];
-    final selected = requested != null && (searching ? _sorted.contains(requested) : requested.folder == here) ? requested : _sorted.firstOrNull;
-    if (_neighbors.isEmpty && selected == null) return _noItems(t, searching);
+    final selected = requested != null && (searching || _kind != null ? _sorted.contains(requested) : _driveRoot || requested.folder == here)
+        ? requested
+        : _sorted.firstOrNull;
+    if ((sidebar ? children : _neighbors).isEmpty && selected == null) return _noItems(t, searching);
     return LayoutBuilder(
       builder: (context, box) {
-        final stacked = box.maxWidth < 740;
+        final stacked = box.maxWidth < (sidebar ? 560 : 740);
         final preview = selected != null && (!stacked || box.maxHeight >= 300);
         final rule = BorderSide(color: t.color('app-rule'), width: t.len('glacier-hairline'));
         final panes = Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_neighbors.isNotEmpty)
+            if (!sidebar && _neighbors.isNotEmpty)
               Expanded(
                 flex: 26,
                 child: _BrowserPane(
@@ -222,12 +234,14 @@ extension _FileViews on _FilesSpaceScreenState {
             Expanded(
               flex: 32,
               child: _BrowserPane(
-                title: searching
-                    ? 'Files'
-                    : here == null
-                    ? 'Top level'
-                    : SpaceFile.folderName(here),
-                menu: here == null || searching ? null : () => _folderMenu(here),
+                title:
+                    _kind?.plural ??
+                    (searching
+                        ? 'Files'
+                        : here == null
+                        ? (_driveRoot ? 'All files' : 'Top level')
+                        : SpaceFile.folderName(here)),
+                menu: here == null || searching || box.maxWidth >= 700 ? null : () => _folderMenu(here),
                 child: children.isEmpty && _sorted.isEmpty
                     ? SingleChildScrollView(child: _noItems(t, searching))
                     : ListView.builder(
@@ -244,7 +258,7 @@ extension _FileViews on _FilesSpaceScreenState {
                             file: file,
                             store: _store,
                             selected: active,
-                            showFolder: searching,
+                            showFolder: searching || _driveRoot,
                             onPressed: () => !preview || active ? _openFile(file) : _selectFile(file),
                             onMenu: () => _menu(file),
                           );
@@ -258,7 +272,7 @@ extension _FileViews on _FilesSpaceScreenState {
         final inspector = Container(
           key: const ValueKey('files-inspector'),
           decoration: stacked ? BoxDecoration(border: Border(top: rule)) : null,
-          child: _inspector(t, selected, stacked, bottom),
+          child: _inspector(t, selected, stacked, bottom, box.maxHeight),
         );
         return stacked
             ? Column(
@@ -278,7 +292,7 @@ extension _FileViews on _FilesSpaceScreenState {
     );
   }
 
-  Widget _inspector(Tokens t, SpaceFile f, bool stacked, double bottom) {
+  Widget _inspector(Tokens t, SpaceFile f, bool stacked, double bottom, double height) {
     final author = _mine ? 'You' : fileWho(f);
     final folder = f.folder;
     final location = folder == null ? _c.name : folderWhere(folder);
@@ -309,7 +323,10 @@ extension _FileViews on _FilesSpaceScreenState {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            FileTilePicture(file: f),
+            if (f.kind == FileKind.image && FileKind.drawsAsPicture(f.name, f.mime))
+              InspectorPicture(key: ValueKey((f.id, f.name)), channel: _c, file: f, store: _store)
+            else
+              FileTilePicture(file: f),
             PositionedDirectional(
               top: 8,
               end: 8,
@@ -403,7 +420,13 @@ extension _FileViews on _FilesSpaceScreenState {
           ? Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(flex: 43, child: AspectRatio(aspectRatio: 1, child: image)),
+                Expanded(
+                  flex: 43,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: (height / 2 - 2 * gap - bottom).clamp(80, double.infinity)),
+                    child: AspectRatio(aspectRatio: 1, child: image),
+                  ),
+                ),
                 SizedBox(width: gap),
                 Expanded(flex: 57, child: text),
               ],
@@ -472,7 +495,7 @@ extension _FileViews on _FilesSpaceScreenState {
     final parent = here == null ? null : SpaceFile.folderParent(here);
     return LayoutBuilder(
       builder: (context, box) {
-        final rail = !searching && box.maxWidth >= 700 && _neighbors.isNotEmpty;
+        final rail = !_hasSidebar && !searching && box.maxWidth >= 700 && _neighbors.isNotEmpty;
         final gap = t.space(rail ? 5 : 3);
         final stream = CustomScrollView(
           key: const ValueKey('files-activity'),

@@ -201,6 +201,12 @@ class AppShell extends StatefulWidget {
   /// Whether the list and the pane are side by side. The page asking is built again when that changes.
   static bool wideOf(BuildContext context) => context.dependOnInheritedWidgetOfExactType<_ShellScope>()?.wide ?? false;
 
+  /// The sidebar belonging to the current My files route. Null on a phone or when the sidebar is hidden.
+  static ValueNotifier<Widget?>? filesSidebarOf(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<_ShellScope>();
+    return scope != null && ModalRoute.of(context) == scope.shell._open ? scope.filesSidebar : null;
+  }
+
   /// Opens [builder]'s page over the page [context] is on, in the navigator it is in, slid in from the end as [push]
   /// does (still under Dial-Up's look), and where it is over the list a finger can pull it back off, as the pane's own
   /// pages can (SwipeBackRoute, GMFB-79): Plugins' pages over its list (lib/ui/market/marketplace_screen.dart), which
@@ -342,6 +348,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// The pane's page as [show] was given it, and the section it was said to be: what a step back to it opens again.
   Widget? _page;
+
+  // One per opening, so a departing page cannot publish its folders into the next account's sidebar.
+  ValueNotifier<Widget?>? _filesSidebar;
   String? _section;
 
   /// A step is being made: the place the frame comes to rest on is the one stepped to, not a new one.
@@ -1096,6 +1105,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       _thread = thread;
       _showing = showing;
       _page = page;
+      _filesSidebar = page is MyFilesScreen ? ValueNotifier<Widget?>(null) : null;
       _section = section;
       // What was beside the page before goes with it.
       _aside = null;
@@ -1118,6 +1128,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         _thread = null;
         _showing = null;
         _page = null;
+        _filesSidebar = null;
         _section = null;
         _sideHidden = false;
         _aside = null;
@@ -1959,8 +1970,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // Keep profile and Settings in the rail, leaving the entire list available.
       final panel = railed && !hidden && !Sms.followsPhone && !t.graphite;
       final panelRoom = panel ? ProfilePanel.roomOf(t) : 0.0;
+      final filesSidebar = wide && !hidden ? _filesSidebar : null;
       return _ShellScope(
         shell: this,
+        filesSidebar: filesSidebar,
         wide: wide,
         rail: rail,
         panel: panel,
@@ -2034,13 +2047,16 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                               if (n.canHandlePop != _sideBack) setState(() => _sideBack = n.canHandlePop);
                               return false;
                             },
-                            child: NotificationListener<ScrollNotification>(
-                              onNotification: _pillHeard,
-                              child: AppShell._apart(Navigator(
-                              key: _side,
-                              observers: _sideObservers,
-                              onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (context, _, _) => const ConversationsScreen()),
-                            )),
+                            child: _WithFilesSidebar(
+                              sidebar: filesSidebar,
+                              child: NotificationListener<ScrollNotification>(
+                                onNotification: _pillHeard,
+                                child: AppShell._apart(Navigator(
+                                  key: _side,
+                                  observers: _sideObservers,
+                                  onGenerateRoute: (_) => PageRouteBuilder<void>(pageBuilder: (context, _, _) => const ConversationsScreen()),
+                                )),
+                              ),
                             ),
                           ),
                         ),
@@ -2415,10 +2431,38 @@ class ShellAside {
   static const least = 300.0;
 }
 
+/// Keep the conversations navigator and its scroll position alive behind My files.
+class _WithFilesSidebar extends StatelessWidget {
+  const _WithFilesSidebar({required this.sidebar, required this.child});
+  final ValueNotifier<Widget?>? sidebar;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final link = sidebar;
+    if (link == null) return child;
+    return ValueListenableBuilder<Widget?>(
+      valueListenable: link,
+      child: child,
+      builder: (context, files, conversations) => Stack(fit: StackFit.expand, children: [
+        Offstage(
+          offstage: files != null,
+          child: ExcludeFocus(excluding: files != null, child: TickerMode(enabled: files == null, child: conversations!)),
+        ),
+        if (files != null)
+          Padding(
+            padding: EdgeInsets.only(bottom: AppShell.pillRoom(context) + MediaQuery.paddingOf(context).bottom),
+            child: GhostPage(title: 'Browse', onBack: AppShell.maybeOf(context)?.close, body: files),
+          ),
+      ]),
+    );
+  }
+}
+
 /// What the frame tells the pages under it, and tells again only when one of these changes: found by [AppShell]'s
 /// static lookups.
 class _ShellScope extends InheritedWidget {
-  const _ShellScope({required this.shell, required this.wide, required this.rail, this.panel = false, required this.docked, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
+  const _ShellScope({this.filesSidebar, required this.shell, required this.wide, required this.rail, this.panel = false, required this.docked, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
 
   /// What is in the aside at the window's end, by its [ShellAside.id]; null with nothing there (the members are not
   /// said here).
@@ -2430,6 +2474,7 @@ class _ShellScope extends InheritedWidget {
   /// What else is open in the pane, by its name ([AppShell.show]'s `showing`): a Signal or Telegram chat is
   /// `inbox:<network>:<chat>`.
   final String? showing;
+  final ValueNotifier<Widget?>? filesSidebar;
   final AppShellState shell;
   final bool wide;
   final bool rail;
@@ -2440,7 +2485,7 @@ class _ShellScope extends InheritedWidget {
   final int? thread;
 
   @override
-  bool updateShouldNotify(_ShellScope old) => old.wide != wide || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
+  bool updateShouldNotify(_ShellScope old) => old.filesSidebar != filesSidebar || old.wide != wide || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
 }
 
 /// A page open in the pane: it draws its way back only while the list is not beside it.

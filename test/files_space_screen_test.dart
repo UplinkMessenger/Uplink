@@ -1,9 +1,11 @@
 // The Files space screen (Matt, 2026-11-17: "add full functionality for filesharing in a space when the space is
 // designated a Files Space"). Apart from test/files_space_test.dart: a widget test's binding answers every HTTP request
 // with a 400, and those tests talk to a real relay.
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,10 +16,24 @@ import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart' show circleSpacePage;
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
+import 'package:ghost_messaging/ui/files_space/file_preview.dart' show InspectorPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
+
+class _PictureStore extends Fake implements FilesStore {
+  @override
+  bool browser = false;
+
+  final requests = <String, Completer<String>>{};
+
+  @override
+  String? cached(SpaceFile f) => null;
+
+  @override
+  Future<String> fetch(VoiceChannel c, SpaceFile f) => (requests[f.id] = Completer<String>()).future;
+}
 
 void main() {
   group('the Files space screen', () {
@@ -39,6 +55,62 @@ void main() {
     });
 
     List<String> rows() => [for (final e in find.byType(FileRow).evaluate()) (e.widget as FileRow).file.name];
+
+    testWidgets('hovering reveals file actions without moving or resizing any row', (tester) async {
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState(), size: const Size(1230, 810), platform: 'desktop');
+      final first = find.byType(FileRow).first, second = find.byType(FileRow).last;
+      final rows = [first, second, find.byType(FolderRow)];
+      final bounds = rows.map(tester.getRect).toList();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      for (final target in rows) {
+        await mouse.moveTo(tester.getCenter(target));
+        await settle(tester);
+        expect(find.descendant(of: target, matching: find.byType(IconTap)), findsOneWidget);
+        expect(rows.map(tester.getRect).toList(), bounds);
+      }
+      await mouse.moveTo(Offset.zero);
+      await settle(tester);
+      expect(rows.map(tester.getRect).toList(), bounds);
+    });
+
+    testWidgets('the inspector uses the original cached picture and fits it inside a short pane', (tester) async {
+      final photo = store.of(space).files.values.firstWhere((f) => f.name == 'b.png');
+      final original = File(store.cachedPath(photo))..parent.createSync(recursive: true);
+      original.writeAsBytesSync(File('assets/art/ghost-mark.png').readAsBytesSync());
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), AppState(), size: const Size(710, 620));
+      final image = find.byKey(ValueKey('original-${photo.id}'));
+      final picture = tester.widget<Image>(image);
+      expect(picture.fit, BoxFit.contain);
+      expect(((picture.image as ResizeImage).imageProvider as FileImage).file.path, original.path);
+      expect(tester.getRect(image).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey('files-inspector'))).bottom));
+      expect(store.transfers, isEmpty);
+      await tester.tap(find.byKey(ValueKey('file-${file(3, '', 0, 0).id}')));
+      await settle(tester);
+      expect(image, findsNothing);
+    });
+
+    testWidgets('the selected image fetch ignores old responses and respects browser preview sizes', (tester) async {
+      final sheet = await loadSheet(tester);
+      final images = _PictureStore();
+      final older = file(1, 'older.png', 1200, 1), latest = file(2, 'latest.png', 1000, 2);
+      final state = AppState();
+      Future<void> select(SpaceFile f) => pumpScreen(tester, sheet,
+          InspectorPicture(key: ValueKey(f.id), channel: space, file: f, store: images), state);
+      await select(older);
+      await select(latest);
+      expect(images.requests.keys, [older.id, latest.id]);
+      images.requests[latest.id]!.complete('assets/art/ghost-mark.png');
+      await settle(tester);
+      images.requests[older.id]!.complete('assets/art/profile-panorama.webp');
+      await settle(tester);
+      expect(find.byKey(ValueKey('original-${latest.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('original-${older.id}')), findsNothing);
+      images.browser = true;
+      await select(file(3, 'large.png', 9 << 20, 3));
+      expect(images.requests.length, 2);
+    });
 
     testWidgets('large folders keep the list lazy and count all descendants', (tester) async {
       store.put(space, [
@@ -199,7 +271,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('columns select without downloading, search and selection survive view changes', (tester) async {
+    testWidgets('columns select a document without downloading it, search and selection survive view changes', (tester) async {
       final state = AppState()..set('files_view', 'list');
       await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), state, size: const Size(1280, 800));
       final inspector = find.byKey(const ValueKey('files-inspector'));

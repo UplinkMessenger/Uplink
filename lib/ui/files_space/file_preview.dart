@@ -55,6 +55,63 @@ bool browserShowsHere(SpaceFile f) => switch (f.kind) {
       _ => false,
     };
 
+/// The column browser's selected picture. Use the original, preserving its aspect ratio and decoding
+/// only the pixels the inspector can display. A thumbnail stands in while the original is on its way.
+class InspectorPicture extends StatefulWidget {
+  const InspectorPicture({super.key, required this.channel, required this.file, required this.store});
+
+  final VoiceChannel channel;
+  final SpaceFile file;
+  final FilesStore store;
+
+  @override
+  State<InspectorPicture> createState() => _InspectorPictureState();
+}
+
+class _InspectorPictureState extends State<InspectorPicture> {
+  late final Future<ImageProvider?> _picture = _load();
+
+  Future<ImageProvider?> _load() async {
+    final store = widget.store, file = widget.file;
+    var path = store.cached(file);
+    if (path == null) {
+      if (store.browser && !browserShowsHere(file)) return null;
+      // Let quick changes of selection pass without starting a transfer for every file crossed.
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      if (!mounted) return null;
+      path = await store.fetch(widget.channel, file);
+    }
+    if (!store.browser) return FileImage(File(path));
+    final bytes = await HeldFiles.bytes(path);
+    return bytes == null ? null : MemoryImage(bytes);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = FileTilePicture(file: widget.file, fit: BoxFit.contain);
+    return FutureBuilder<ImageProvider?>(
+      future: _picture,
+      builder: (context, snapshot) {
+        final provider = snapshot.data;
+        if (provider == null) return placeholder;
+        return LayoutBuilder(builder: (context, box) {
+          final ratio = MediaQuery.devicePixelRatioOf(context);
+          return Image(
+            key: ValueKey('original-${widget.file.id}'),
+            image: ResizeImage(provider, policy: ResizeImagePolicy.fit,
+              width: (box.maxWidth * ratio).ceil().clamp(1, 4096),
+              height: (box.maxHeight * ratio).ceil().clamp(1, 4096)),
+            filterQuality: FilterQuality.high,
+            fit: BoxFit.contain,
+            frameBuilder: (context, child, frame, sync) => frame == null ? placeholder : child,
+            errorBuilder: (_, _, _) => placeholder,
+          );
+        });
+      },
+    );
+  }
+}
+
 /// Opens [f]: a video straight into the player, played as it comes down (lib/files/file_stream.dart; Matt, 2026-11-18:
 /// "do we need to download the whole file to play? would it be possible to setup streaming and buffering of the
 /// file?"), or from the disk where it is here already; anything else in its preview.

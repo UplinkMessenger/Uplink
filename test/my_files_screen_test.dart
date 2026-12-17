@@ -60,8 +60,8 @@ void main() {
   group('the drive\'s page', () {
     late Directory dir;
     late FilesStore store;
-    SpaceFile file(int n, String name, int size) =>
-        SpaceFile(id: n.toRadixString(16).padLeft(32, '0'), name: name, size: size, mime: FileKind.mimeOf(name), sha: '', key: Uint8List(32), prefix: Uint8List(8), by: Drive.signerOf(drive)!.id, byName: 'Matt', at: n);
+    SpaceFile file(int n, String name, int size, {String? folder}) =>
+        SpaceFile(id: n.toRadixString(16).padLeft(32, '0'), name: name, size: size, mime: FileKind.mimeOf(name), sha: '', key: Uint8List(32), prefix: Uint8List(8), by: Drive.signerOf(drive)!.id, byName: 'Matt', at: n, folder: folder);
 
     setUp(() {
       ListPhone([]).install();
@@ -118,6 +118,76 @@ void main() {
       await tester.tap(_key('files-search-close'));
       await settle(tester);
       expect(find.byType(FileRow), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the shell sidebar navigates the drive, filters every view and gives way on a phone', (tester) async {
+      store.put(drive, [
+        file(1, 'receipt.pdf', 900, folder: 'Work/Bills'),
+        file(2, 'travel.zip', 300),
+        file(3, 'draft.md', 150, folder: 'Work'),
+      ], info: const FilesInfo(used: 1350, quota: 1 << 30));
+      final state = AppState()..set(NavStyle.pref, NavStyle.rail.name);
+      final shell = GlobalKey<AppShellState>();
+      await pumpScreen(tester, await loadSheet(tester), AppShell(key: shell), state, size: const Size(1290, 880), platform: 'desktop');
+      shell.currentState!.show(MyFilesScreen(drive: () async => drive, store: store), showing: 'files:mine');
+      await settle(tester);
+      final sidebar = _key('drive-sidebar');
+      expect(find.descendant(of: _key('shell-side'), matching: sidebar), findsOneWidget);
+      expect(find.descendant(of: sidebar, matching: _key('files-quota')), findsOneWidget);
+      expect(find.descendant(of: sidebar, matching: _key('files-deal-links')), findsOneWidget);
+      expect(find.byType(FileRow), findsNWidgets(3), reason: 'All files includes nested files');
+      expect(_key('drive-folder-Work/Bills'), findsNothing);
+      await tester.tap(_key('drive-toggle-Work'));
+      await settle(tester);
+      await tester.tap(_key('drive-folder-Work/Bills'));
+      await settle(tester);
+      expect(_key('crumb-Work/Bills'), findsOneWidget);
+      expect(find.text('receipt.pdf'), findsWidgets);
+      expect(find.text('travel.zip'), findsNothing);
+      await tester.tap(_key('drive-type-archive'));
+      await settle(tester);
+      for (final mode in ['Cover grid', 'Activity', 'Column browser']) {
+        await tester.tap(find.bySemanticsLabel(mode));
+        await settle(tester);
+        expect(find.text('travel.zip'), findsWidgets);
+        expect(find.text('receipt.pdf'), findsNothing);
+        expect(find.text('draft.md'), findsNothing);
+      }
+      expect(shell.currentState!.toggleSide(), isTrue);
+      await settle(tester);
+      expect(sidebar, findsNothing);
+      expect(_key('files-quota'), findsOneWidget);
+      await tester.tap(_key('files-type-clear'));
+      await settle(tester);
+      expect(_key('folder-Work'), findsOneWidget);
+      shell.currentState!.toggleSide();
+      await settle(tester);
+      expect(sidebar, findsOneWidget);
+      await tester.tap(_key('drive-folder-Work'));
+      await settle(tester);
+      tester.view.physicalSize = const Size(412, 892) * 2;
+      await settle(tester);
+      expect(sidebar, findsNothing);
+      expect(_key('crumb-Work'), findsOneWidget);
+      expect(find.text('draft.md'), findsWidgets);
+      tester.view.physicalSize = const Size(1290, 880) * 2;
+      await settle(tester);
+      expect(sidebar, findsOneWidget);
+      expect(_key('drive-folder-Work/Bills'), findsOneWidget);
+      await tester.tap(_key('drive-root'));
+      await settle(tester);
+      expect(_key('crumb-Work'), findsNothing);
+      expect(find.byType(FileRow), findsNWidgets(3));
+      store.put(drive, [file(4, 'new.pdf', 100, folder: 'Inbox')]);
+      await settle(tester);
+      expect(_key('drive-type-archive'), findsNothing);
+      expect(_key('drive-folder-Inbox'), findsOneWidget);
+      expect(find.text('new.pdf'), findsWidgets);
+      shell.currentState!.close();
+      await settle(tester);
+      expect(sidebar, findsNothing);
+      expect(find.byType(MyFilesScreen), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

@@ -151,7 +151,8 @@ class _VideoMark extends StatelessWidget {
 
 /// A picture's small copy, from its bytes; [fallback] where they can't be drawn.
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.bytes, required this.width, required this.height, required this.fallback});
+  const _Thumb({required this.bytes, required this.width, required this.height, required this.fallback, this.fit = BoxFit.cover});
+  final BoxFit fit;
   final Uint8List bytes;
   final double width, height;
   final Widget fallback;
@@ -161,14 +162,15 @@ class _Thumb extends StatelessWidget {
   // that draws the space's list.
   Widget build(BuildContext context) {
     final px = (width.isFinite ? width : 400) * MediaQuery.devicePixelRatioOf(context);
-    return Image.memory(bytes, width: width, height: height, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: px.round().clamp(16, 1024), errorBuilder: (_, _, _) => fallback);
+    return Image.memory(bytes, width: width, height: height, fit: fit, gaplessPlayback: true, cacheWidth: px.round().clamp(16, 1024), errorBuilder: (_, _, _) => fallback);
   }
 }
 
 /// A file's tile in the grid: its picture, or a large mark of its kind on its colour with its ending ("PDF") under the
 /// mark, scaled to fit the available cover or preview area.
 class FileTilePicture extends StatelessWidget {
-  const FileTilePicture({super.key, required this.file});
+  const FileTilePicture({super.key, required this.file, this.fit = BoxFit.cover});
+  final BoxFit fit;
   final SpaceFile file;
 
   @override
@@ -181,7 +183,7 @@ class FileTilePicture extends StatelessWidget {
         return _VideoMark(
           on: file.kind == FileKind.video,
           size: (side * 0.28).clamp(28.0, 56.0),
-          child: _Thumb(bytes: thumb, width: side, height: box.maxHeight, fallback: const SizedBox.shrink()),
+          child: _Thumb(bytes: thumb, width: side, height: box.maxHeight, fit: fit, fallback: const SizedBox.shrink()),
         );
       }
       return GlacierScope(

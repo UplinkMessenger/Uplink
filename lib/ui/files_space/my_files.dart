@@ -88,7 +88,7 @@ class _MyFilesScreenState extends State<MyFilesScreen> {
         }
         // On a computer: a folder of its own kept in step with the drive (GMFB-38).
         final sync = widget.sync ?? (widget.store == null && FolderSync.here ? FolderSync.instance : null);
-        return FilesSpaceScreen(key: ValueKey('files-space-${c.seed}'), channel: c, store: widget.store, above: sync == null ? null : FolderSyncEntry(sync: sync, pick: widget.pickFolder));
+        return FilesSpaceScreen(key: ValueKey('files-space-${c.seed}'), channel: c, store: widget.store, sidebar: AppShell.filesSidebarOf(context), above: sync == null ? null : FolderSyncEntry(sync: sync, pick: widget.pickFolder));
       },
     );
   }
