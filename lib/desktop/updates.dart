@@ -530,7 +530,6 @@ class MacUpdates extends ChangeNotifier {
         url: release.url,
         bytes: release.bytes,
         file: file,
-        parallel: _host is LinuxUpdateHost,
         onProgress: (got) {
           _progress = got / release.bytes;
           if (_progress - said >= 0.01) {

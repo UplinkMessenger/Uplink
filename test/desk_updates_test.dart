@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
 import 'package:ghost_messaging/desktop/updates.dart';
+import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/required_version.dart';
 
 /// The Mac app's own updates (lib/desktop/updates.dart), against a server standing in for satellite.im and a
@@ -58,10 +59,18 @@ void main() {
         } else {
           request.response.write(description is String ? description : jsonEncode(description));
         }
-      } else if (request.uri.path == '/ghost-messaging-mac.zip') {
+      } else if (request.uri.path == '/ghost-messaging-mac.zip' || request.uri.path == '/ghost-messaging-setup.exe') {
         zipAsked++;
-        request.response.contentLength = -1;
-        request.response.add(zip);
+        final range = request.headers.value(HttpHeaders.rangeHeader);
+        if (range == null) {
+          request.response.contentLength = -1;
+          request.response.add(zip);
+        } else {
+          final bounds = range.substring('bytes='.length).split('-').map(int.parse);
+          request.response.statusCode = HttpStatus.partialContent;
+          request.response.headers.set(HttpHeaders.contentRangeHeader, 'bytes ${bounds.first}-${bounds.last}/${zip.length}');
+          request.response.add(Uint8List.sublistView(zip, bounds.first, bounds.last + 1));
+        }
       } else {
         request.response.statusCode = 404;
       }
@@ -157,6 +166,36 @@ void main() {
     expect(mac.restarts, 1);
     expect(updates.phase, MacUpdatePhase.restarting);
   });
+
+  for (final windows in [false, true]) {
+    test('${windows ? 'Windows' : 'macOS'} assembles a large update from ranges before handing it to the installer', () async {
+      zip = Uint8List((8 << 20) + 1)..last = 123;
+      zip[4 << 20] = 45;
+      final mac = _FakeMac(here());
+      final keys = <String>[];
+      UpdateHost host = mac;
+      if (windows) {
+        final local = '${dir.path}/local';
+        host = WindowsUpdateHost(env: {'LOCALAPPDATA': local}, exe: '$local\\Programs\\Ghost Messaging\\ghost_messaging.exe', build: 400);
+        final installer = File('${dir.path}/source.exe')..writeAsBytesSync(zip);
+        final d = says(url: 'ghost-messaging-setup.exe')..['sha256'] = await fileSha256(installer);
+        final key = NetKeys.generate();
+        keys.add(NetCrypto.hex(key.public));
+        final statement = UpdateSignature.statement(UpdateSignature.windows, MacRelease.parse(jsonEncode(d), feed)!);
+        d['sig'] = NetCrypto.hex(NetCrypto.sign(key, statement));
+        description = d;
+      } else {
+        description = says();
+      }
+      final updates = MacUpdates(feed: feed, host: host, keys: keys);
+      addTearDown(updates.dispose);
+      await updates.startChecking();
+      expect(updates.phase, MacUpdatePhase.ready, reason: updates.problem);
+      expect(zipAsked, 3);
+      expect(updates.progress, 1);
+      if (!windows) expect(listEquals(await File(mac.handed.single.$1).readAsBytes(), zip), isTrue);
+    });
+  }
 
   test('the same version, an older one, or nothing published: nothing is fetched', () async {
     for (final d in <Object?>[says(build: 400), says(build: 399), null]) {

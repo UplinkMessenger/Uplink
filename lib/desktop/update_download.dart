@@ -15,14 +15,13 @@ const _blockSize = 4 << 20;
 const _requestTimeout = Duration(seconds: 20);
 const _readTimeout = Duration(seconds: 60);
 
-/// The caller owns the client and removes incomplete files. The install host
-/// still checks the entire file against the signed size and SHA-256.
+/// All desktop platforms use ranges for large updates. The caller owns the
+/// client and removes incomplete files. Each host verifies the assembled file.
 Future<void> downloadUpdate({
   required HttpClient client,
   required Uri url,
   required int bytes,
   required File file,
-  required bool parallel,
   required void Function(int) onProgress,
 }) async {
   Future<HttpClientResponse> get({int? start, int? end, String? validator}) async {
@@ -37,7 +36,7 @@ Future<void> downloadUpdate({
 
   // Probe with a useful first block. A server ignoring Range sends the whole
   // file in this very response, so don't start three more copies of it.
-  final ranged = parallel && bytes >= 2 * _blockSize;
+  final ranged = bytes >= 2 * _blockSize;
   var first = ranged ? await get(start: 0, end: _blockSize - 1) : await get();
   if (ranged && first.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
     await first.listen(null).cancel();
@@ -67,9 +66,20 @@ Future<void> downloadUpdate({
   final etag = first.headers.value(HttpHeaders.etagHeader);
   final validator = etag != null && etag.startsWith('"') ? etag : null;
 
-  Future<void> fetchBlock(RandomAccessFile out, int start) async {
+  // Keep one file handle across platforms. Serialize each seek with its write
+  // while all four HTTP streams can keep receiving data independently.
+  final out = await file.open(mode: FileMode.writeOnly);
+  var pending = Future<void>.value();
+  Future<void> writeAt(int offset, List<int> chunk) {
+    pending = pending.then((_) async {
+      await out.setPosition(offset);
+      await out.writeFrom(chunk);
+    });
+    return pending;
+  }
+
+  Future<void> fetchBlock(int start) async {
     final end = min(start + _blockSize, bytes) - 1;
-    await out.setPosition(start);
     var offset = start;
     for (var attempt = 0; offset <= end; attempt++) {
       try {
@@ -79,7 +89,7 @@ Future<void> downloadUpdate({
         }
         await for (final chunk in response.timeout(_readTimeout)) {
           if (offset + chunk.length > end + 1) throw const UpdateProblem('The download block is too large');
-          await out.writeFrom(chunk);
+          await writeAt(offset, chunk);
           offset += chunk.length;
           got += chunk.length;
           onProgress(got);
@@ -93,28 +103,26 @@ Future<void> downloadUpdate({
     }
   }
 
-  // Each worker has its own file position. Open without truncating, then seek
-  // before each block. Faster connections pick up more of the remaining blocks.
-  await file.create(exclusive: true);
+  // Faster connections pick up more of the remaining blocks.
   var next = 0;
   Future<void> worker() async {
-    final out = await file.open(mode: FileMode.writeOnlyAppend);
     try {
       while (next < bytes) {
         final start = next;
         next += _blockSize;
-        await fetchBlock(out, start);
+        await fetchBlock(start);
       }
     } catch (_) {
-      // Cancel the other requests. Future.wait still waits for all file
-      // handles to close before the caller removes an incomplete file.
+      // Cancel other requests. Future.wait lets pending writes finish.
       client.close(force: true);
       rethrow;
-    } finally {
-      await out.close();
     }
   }
 
   final count = min(4, (bytes + _blockSize - 1) ~/ _blockSize);
-  await Future.wait(List.generate(count, (_) => worker()));
+  try {
+    await Future.wait(List.generate(count, (_) => worker()));
+  } finally {
+    await out.close();
+  }
 }

@@ -27,7 +27,7 @@ void main() {
     file.parent.deleteSync(recursive: true);
   });
 
-  Future<void> fetch(Future<void> Function(HttpRequest, String?) serve, {bool parallel = true}) async {
+  Future<void> fetch(Future<void> Function(HttpRequest, String?) serve, {int bytes = size}) async {
     server.listen((request) async {
       final range = request.headers.value(HttpHeaders.rangeHeader);
       requests.add(range);
@@ -41,15 +41,14 @@ void main() {
         client: client,
         url: Uri.parse('http://127.0.0.1:${server.port}/archive'),
         file: file,
-        bytes: size,
-        parallel: parallel,
+        bytes: bytes,
         onProgress: (got) {
-          expect(got, inInclusiveRange(last + 1, size));
+          expect(got, inInclusiveRange(last + 1, bytes));
           last = got;
         },
       );
-      expect(last, size);
-      expect(listEquals(data, await file.readAsBytes()), isTrue);
+      expect(last, bytes);
+      expect(listEquals(Uint8List.sublistView(data, 0, bytes), await file.readAsBytes()), isTrue);
     } finally {
       client.close(force: true);
     }
@@ -96,8 +95,9 @@ void main() {
     expect(requests, ['bytes=0-${block - 1}', null]);
   });
 
-  test('other platforms keep using one ordinary GET', () async {
-    await fetch((r, _) async => r.response.add(data), parallel: false);
+  test('desktop updates below 8 MiB use one ordinary GET', () async {
+    const bytes = 2 * block - 1;
+    await fetch((r, _) async => r.response.add(Uint8List.sublistView(data, 0, bytes)), bytes: bytes);
     expect(requests, [null]);
   });
 
