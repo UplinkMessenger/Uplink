@@ -214,8 +214,14 @@ class Snoozed extends ChangeNotifier {
     _save();
   }
 
-  /// A notification of message [id]'s snooze in [chat] was pressed: it is shown as its conversation opens ([takeShow]).
-  void showOnOpen(String chat, String id) => _show = message(chat, id);
+  /// A reminder or a search result can target a chat already on screen.
+  /// Those chats listen here. Newly opened chats consume the same request at startup.
+  final showRequests = ValueNotifier<int>(0);
+
+  void showOnOpen(String chat, String id) {
+    _show = message(chat, id);
+    showRequests.value++;
+  }
 
   /// The message to show in [chat] as it opens, once: its id, or null.
   String? takeShow(String chat) {

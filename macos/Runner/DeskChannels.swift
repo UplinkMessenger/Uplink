@@ -48,12 +48,16 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
         // the sandbox and has no folder of its own there otherwise.
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
         result(caches?.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.infamousvague.ghostmessaging.mac", isDirectory: true).path)
-      case "keyRead":
-        result(DeskChannels.keychain(read: args["account"] as? String ?? ""))
-      case "keyWrite":
-        result(DeskChannels.keychain(write: args["account"] as? String ?? "", value: args["value"] as? String ?? ""))
-      case "keyDelete":
-        result(DeskChannels.keychain(delete: args["account"] as? String ?? ""))
+      case "hasSigningTeam":
+        result(DeskChannels.hasSigningTeam)
+      case "keyRead", "keyWrite", "keyDelete":
+        let method = call.method
+        let account = args["account"] as? String ?? ""
+        let value = args["value"] as? String
+        DeskChannels.keychainQueue.async {
+          let answer = DeskChannels.keychain(method, account: account, value: value)
+          DispatchQueue.main.async { result(answer) }
+        }
       // The app's own lock (lib/app_lock/app_lock.dart, GMFB-46): Touch ID or Face ID in the PIN's place, where the
       // person switched that on. Only ever yes or no; the PIN is checked in Dart and always works too.
       case "lockBioCan":
@@ -228,37 +232,54 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
     picker.show(relativeTo: at, of: view, preferredEdge: .minY)
   }
 
-  // MARK: The Keychain: the pairing's key, as a generic password of this app's.
+  // MARK: The login Keychain
 
   private static let service = Bundle.main.bundleIdentifier ?? "com.infamousvague.ghostmessaging.mac"
+  private static let hasSigningTeam = UpdatesChannel.ownTeam()?.isEmpty == false
+  // Serialize callers off the UI thread. Once access is denied, even requests
+  // already queued by other services must stop asking until the next launch.
+  private static let keychainQueue = DispatchQueue(label: "im.satellite.uplink.keychain")
+  private static var keychainBlocked = false
 
-  private static func query(_ account: String) -> [String: Any] {
-    [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+  private static func unavailable(_ status: OSStatus) -> FlutterError {
+    if status == errSecAuthFailed || status == errSecUserCanceled || status == errSecInteractionNotAllowed || status == errSecInteractionRequired {
+      keychainBlocked = true
+    }
+    return FlutterError(code: "keychain_unavailable", message: "Could not access the login keychain.", details: Int(status))
   }
 
-  private static func keychain(read account: String) -> String? {
-    var q = query(account)
-    q[kSecReturnData as String] = true
-    q[kSecMatchLimit as String] = kSecMatchLimitOne
-    var out: AnyObject?
-    guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
-    return String(data: data, encoding: .utf8)
-  }
-
-  /// Replaces what was kept. Readable once the device has been unlocked after a restart, and never carried to
-  /// another device.
-  private static func keychain(write account: String, value: String) -> Bool {
-    SecItemDelete(query(account) as CFDictionary)
-    var q = query(account)
-    q[kSecValueData as String] = value.data(using: .utf8)
-    q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
-  }
-
-  /// True where nothing is kept under [account] any more, whether or not anything was.
-  private static func keychain(delete account: String) -> Bool {
-    let status = SecItemDelete(query(account) as CFDictionary)
-    return status == errSecSuccess || status == errSecItemNotFound
+  private static func keychain(_ method: String, account: String, value: String?) -> Any? {
+    guard hasSigningTeam, !keychainBlocked else { return unavailable(errSecInteractionNotAllowed) }
+    guard !account.isEmpty else { return unavailable(errSecParam) }
+    var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+    switch method {
+    case "keyRead":
+      q[kSecReturnData as String] = true
+      q[kSecMatchLimit as String] = kSecMatchLimitOne
+      var out: AnyObject?
+      let status = SecItemCopyMatching(q as CFDictionary, &out)
+      if status == errSecItemNotFound { return nil }
+      guard status == errSecSuccess else { return unavailable(status) }
+      guard let data = out as? Data, let text = String(data: data, encoding: .utf8) else { return unavailable(errSecDecode) }
+      return text
+    case "keyWrite":
+      // Preserve the item's access list. Never delete an existing key to replace it.
+      guard let data = value?.data(using: .utf8) else { return unavailable(errSecParam) }
+      var status = SecItemUpdate(q as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+      if status == errSecItemNotFound {
+        q[kSecValueData as String] = data
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        status = SecItemAdd(q as CFDictionary, nil)
+      }
+      guard status == errSecSuccess else { return unavailable(status) }
+      return true
+    case "keyDelete":
+      let status = SecItemDelete(q as CFDictionary)
+      guard status == errSecSuccess || status == errSecItemNotFound else { return unavailable(status) }
+      return true
+    default:
+      return FlutterMethodNotImplemented
+    }
   }
 
   // MARK: Bonjour: phones announcing _ghostmsg._tcp on this network (android DeskService.kt).

@@ -647,6 +647,7 @@ class GlacierPopover extends StatefulWidget {
     this.defaultOpen = false,
     this.onOpenChange,
     this.openOn = PopoverOpenOn.press,
+    this.showArrow = true,
     this.ariaLabel,
     this.minWidth,
     this.maxWidth,
@@ -670,6 +671,9 @@ class GlacierPopover extends StatefulWidget {
   /// trigger that already does something of its own. The panel does not take focus when it opens that way; Tab from
   /// the trigger hands focus over.
   final PopoverOpenOn openOn;
+
+  /// Draw a small tip on the edge facing the trigger.
+  final bool showArrow;
 
   /// Accessible label for the panel when it has no heading.
   final String? ariaLabel;
@@ -804,6 +808,7 @@ class _GlacierPopoverState extends State<GlacierPopover> {
       child: GlacierArrowGlass(
         placement: position?.placement,
         tipAt: position?.arrowOffset,
+        tip: widget.showArrow ? 6 : 0,
         child: DefaultTextStyle(
           style: glacierPanelTextStyle(context),
           child: Padding(padding: widget.padding ?? EdgeInsets.all(t.space(2)), child: widget.child),

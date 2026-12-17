@@ -49,6 +49,7 @@ import 'common.dart';
 import 'gm_guide_screen.dart';
 import 'gm_web_screen.dart';
 import 'look_picker.dart';
+import 'theme_picker.dart';
 import 'resource_packs_ui.dart';
 import '../packs/resource_pack.dart';
 import 'market/dev_plugins.dart' show devPluginsPane;
@@ -755,19 +756,16 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
   // A look of one's own in use (GMFB-41, lib/custom_theme.dart): it has one brightness, as some of the app's do.
   final own = CustomTheme.used(app);
   return [
-    if (compact && background.isNone && own == null && look == Look.ghost)
-      const _ConversationSample()
-    else
-      BackgroundPreview(background: background),
+    ThemePicker(app: app),
     PaneSection(title: 'Display', children: [
       if (own != null)
         SettingRow(
-          label: 'Theme',
+          label: 'Mode',
           hint: Text('${own.name} is always ${own.dark ? 'dark' : 'light'}, whatever the phone is set to.'),
         )
       else if (look.forced == null)
         SettingRow(
-          label: 'Theme',
+          label: 'Mode',
           layout: SettingRowLayout.adaptive,
           control: GlacierSegmentedControl(
             size: size,
@@ -781,9 +779,21 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
             ],
           ),
         )
+      else if (Look.themes.contains(look))
+        SettingRow(
+          label: 'Mode',
+          value: Text(look.dark ? 'Dark'.t : 'Light'.t),
+          control: RowAction(
+            onPress: () {
+              CustomTheme.chooseLook(app, Look.ghost);
+              app.setTheme('system');
+            },
+            child: const Tr('Use system'),
+          ),
+        )
       else
         SettingRow(
-          label: 'Theme',
+          label: 'Mode',
           hint: Text('${look.label} is always ${look.forced}, whatever the phone is set to.'),
         ),
       SettingRow(
@@ -827,8 +837,8 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
         control: GlacierSegmentedControl(
           size: size,
           fullWidth: true,
-          value: app.choice('interface_motion', 'subtle'),
-          onValueChange: (value) => app.set('interface_motion', value),
+          value: app.motion,
+          onValueChange: app.setMotion,
           options: const [
             GlacierSegmentedOption(value: 'off', label: Tr('Off')),
             GlacierSegmentedOption(value: 'subtle', label: Tr('Subtle')),
@@ -837,6 +847,10 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
         ),
       ),
     ]),
+    if (compact && background.isNone && own == null && look == Look.ghost)
+      const _ConversationSample()
+    else
+      BackgroundPreview(background: background),
     PaneSection(title: 'Chats', children: [
       SettingRow(
         label: 'Your bubbles',
@@ -2021,8 +2035,7 @@ void versionTapped(BuildContext context, AppState app, {DateTime? now, String up
 void _showUpdates(BuildContext context, String name, Future<void> Function()? check) {
   final found = SettingsPaneScope.maybeOf(context)?.finder.find(name.t);
   if (found != null) {
-    Scrollable.ensureVisible(found.context, alignment: 0.5, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
-    found.light();
+    found.reveal(alignment: 0.5);
     return;
   }
   if (check == null) return;

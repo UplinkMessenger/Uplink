@@ -23,6 +23,7 @@ import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
+import 'support/profile_art.dart';
 
 /// The island: your profile at the sidebar's foot as one capsule that grows out of your face (Matt, 2026-12-11: "I
 /// like the "from your face" version with the settings cog included to the right"; lib/ui/profile_island.dart). At
@@ -381,13 +382,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // Pictures of the window's bottom left with the island holding each thing, dark and light.
+  // Graphite uses the compact rail and its popup. Other looks keep the island.
   for (final dark in [true, false]) {
     final look = dark ? 'dark' : 'light';
     testWidgets('pictures: pressed ($look)', (tester) async {
       await frame(tester, size: const Size(760, 620), dark: dark, status: 'Heads down until 3');
       await tester.tap(_key('profile-bubble-face'));
       await settle(tester);
+      if (dark) await settleProfileArt(tester);
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-me-$look.png'));
     });
 
@@ -395,6 +397,7 @@ void main() {
       await frame(tester, size: const Size(760, 520), dark: dark);
       IslandNotices.say(1, 'Maya Chen', 'See you at 7', people: _maya);
       await settle(tester);
+      if (dark) await settleProfileArt(tester);
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-said-$look.png'));
       await tester.pump(const Duration(seconds: 7));
       await settle(tester);
@@ -404,6 +407,7 @@ void main() {
       await frame(tester, size: const Size(760, 520), dark: dark);
       _join(_circle.channels.first);
       await settle(tester);
+      if (dark) await settleProfileArt(tester);
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-call-$look.png'));
     });
   }
@@ -413,6 +417,7 @@ void main() {
     await frame(tester, size: const Size(760, 620), dark: true, status: 'Heads down until 3', wearing: const Cosmetics(nameplate: 'galaxy-5-prismatic-uplink'));
     await tester.tap(_key('profile-bubble-face'));
     await settle(tester);
+    await settleProfileArt(tester);
     await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-island-me-dark-plate.png'));
   });
 

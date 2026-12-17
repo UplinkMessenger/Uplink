@@ -1,4 +1,4 @@
-// A Files space drawn in every look (test/themes_test.dart): its list on a phone and a wide window, its grid, files
+// A Files space drawn in every look (test/themes_test.dart): its three views on a phone and wide window, files
 // going up, an empty one, and a picture opened. Matt, 2026-11-17: "add full functionality for filesharing in a space
 // when the space is designated a Files Space ... use iconography and color where possible".
 import 'dart:io';
@@ -87,6 +87,9 @@ final filesThemeScreens = <ThemeScreen>[
   ThemeScreen('files', () => FilesSpaceScreen(channel: _space, store: _store), before: _put),
   ThemeScreen('files-grid', () => FilesSpaceScreen(channel: _space, store: _store), before: _put, choices: (s) => s.set('files_view', 'grid')),
   ThemeScreen('files-wide', () => FilesSpaceScreen(channel: _space, store: _store), size: ThemeScreen.wide, before: _put),
+  ThemeScreen('files-grid-wide', () => FilesSpaceScreen(channel: _space, store: _store), size: ThemeScreen.wide, before: _put, choices: (s) => s.set('files_view', 'grid')),
+  ThemeScreen('files-activity', () => FilesSpaceScreen(channel: _space, store: _store), before: _put, choices: (s) => s.set('files_view', 'activity')),
+  ThemeScreen('files-activity-wide', () => FilesSpaceScreen(channel: _space, store: _store), size: ThemeScreen.wide, before: _put, choices: (s) => s.set('files_view', 'activity')),
   ThemeScreen('files-uploading', () => FilesSpaceScreen(channel: _space, store: _store), before: _going, after: _stopGoing),
   ThemeScreen('files-empty', () => FilesSpaceScreen(channel: _empty, store: _store), before: _put),
   ThemeScreen('files-preview', () => FilePreviewScreen(channel: _space, file: _files.first, store: _store), before: _put),

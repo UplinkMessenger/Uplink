@@ -15,6 +15,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/graphite.dart';
 import '../kit/picture_decode.dart';
 import '../kit/settings_type.dart';
 import 'common.dart' show messageWhen;
@@ -109,7 +110,7 @@ class FlatLine extends StatelessWidget {
   static bool apart(DateTime a, DateTime b) => a.difference(b).abs() > pause;
 
   // A little larger than it was at 2.25rem (Matt, 2026-12-03: "bump the size of profile pictures a bit in spaces").
-  static double faceSize(Tokens t) => t.lenOf('2.5rem');
+  static double faceSize(Tokens t) => t.lenOf(t.graphite ? '2rem' : '2.5rem');
 
   /// Where the words start, from the line's left edge.
   static double wordsLeft(Tokens t) => faceSize(t) + t.space(4);
@@ -139,7 +140,8 @@ class FlatLine extends StatelessWidget {
     final plated = first && nameplate.isNotEmpty && nameplateStyle(nameplate) != null;
     final roomy = plated && NameTag.standsOutOf(nameplate);
     // The light plates (a line under the name, brackets) at the name's own size, as other names in the chat are.
-    final plateSize = t.fontSize('md') * (roomy ? 0.72 : 1);
+    final authorSize = t.graphite ? t.lenOf('0.875rem') : t.fontSize('md');
+    final plateSize = authorSize * (roomy ? 0.72 : 1);
     final pull = plated && Directionality.of(context) == TextDirection.ltr ? math.min(NameTag.leftRoomOf(nameplate, plateSize), gutter - size - 2) : 0.0;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -153,7 +155,7 @@ class FlatLine extends StatelessWidget {
         margin: EdgeInsets.only(top: first && mentionsMe ? t.space(2) : 0),
         padding: mentionsMe
             ? EdgeInsetsDirectional.fromSTEB(t.space(1), first ? t.space(1) : 2, t.space(1), first ? t.space(1) : 2)
-            : EdgeInsetsDirectional.only(top: first ? t.space(3) : 2, start: t.space(1), end: t.space(1)),
+            : EdgeInsetsDirectional.only(top: first ? (t.graphite ? t.space(5) : t.space(3)) : 2, start: t.space(1), end: t.space(1)),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(
             width: gutter,
@@ -171,14 +173,14 @@ class FlatLine extends StatelessWidget {
                       Flexible(
                         child: _toPerson(plated
                             ? FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: NameTag(name, key: const ValueKey('flat-line-plate'), id: nameplate, style: pageText(t, plateSize, weight: 'semibold')))
-                            : NameEffectText(name, key: const ValueKey('flat-line-name'), id: nameEffect, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: nameInk ?? t.color('app-ink')))),
+                            : NameEffectText(name, key: const ValueKey('flat-line-name'), id: nameEffect, style: pageText(t, authorSize, weight: 'semibold', color: nameInk ?? t.color('app-ink')))),
                       ),
                       // A little larger than the 15 it was (Matt, 2026-12-03: "increase the size of the badges like team
                       // uplink next to nametags"), its middle where it was against the name.
                       if (badge != null) Baseline(baseline: 20, baselineType: TextBaseline.alphabetic, child: badge!(19)),
                       SizedBox(width: t.space(2)),
                       // Cut short rather than past the line's end where the pane is narrow (the members beside it).
-                      Flexible(child: Text(messageWhen(at), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+                      Flexible(child: Text(messageWhen(at), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.6875rem') : t.fontSize('xs'), color: t.color('app-ink-3')))),
                     ]),
                   ),
                 ),
@@ -219,7 +221,14 @@ class DayTurn extends StatelessWidget {
     final t = context.tokens;
     return Padding(
       padding: EdgeInsets.only(top: t.space(4), bottom: t.space(1)),
-      child: Text(words, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),
+      child: t.graphite ? Row(children: [
+        Expanded(child: Container(height: 1, color: t.color('app-rule'))),
+        Flexible(child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textAt(t.lenOf('0.6875rem'), color: t.color('app-ink-3'))),
+        )),
+        Expanded(child: Container(height: 1, color: t.color('app-rule'))),
+      ]) : Text(words, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'))),
     );
   }
 }

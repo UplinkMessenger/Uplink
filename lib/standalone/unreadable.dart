@@ -4,10 +4,11 @@ import 'package:flutter/widgets.dart';
 /// (StandaloneCalls.loadAgain): said, and nothing started, so nothing is written over what is there. Drawn with no
 /// stylesheet, since it stands before anything is loaded.
 class StoreUnreadableNotice extends StatelessWidget {
-  const StoreUnreadableNotice({super.key, required this.device});
+  const StoreUnreadableNotice({super.key, required this.device, this.keychain = false});
 
   /// What this is called in the words: 'iPhone', 'computer'.
   final String device;
+  final bool keychain;
 
   @override
   Widget build(BuildContext context) {
@@ -23,9 +24,9 @@ class StoreUnreadableNotice extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(32),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text('Uplink couldn\'t read what it keeps on this $device just now.', textAlign: TextAlign.center, style: face.copyWith(fontSize: 20, height: 1.35, fontWeight: FontWeight.w600)),
+                Text(keychain ? 'Uplink couldn’t access your login keychain.' : 'Uplink couldn\'t read what it keeps on this $device just now.', textAlign: TextAlign.center, style: face.copyWith(fontSize: 20, height: 1.35, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 10),
-                Text('Nothing was changed. Quit it and open it again; if this keeps happening, the $device may be short of space.', textAlign: TextAlign.center, style: face.copyWith(fontSize: 15, height: 1.45, color: soft)),
+                Text(keychain ? 'Quit Uplink and reopen it when you’re ready to allow access. Uplink won’t replace your saved keys.' : 'Nothing was changed. Quit it and open it again; if this keeps happening, the $device may be short of space.', textAlign: TextAlign.center, style: face.copyWith(fontSize: 15, height: 1.45, color: soft)),
               ]),
             ),
           ),

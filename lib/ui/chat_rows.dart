@@ -31,6 +31,7 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart' show GlacierTheme;
 
+import 'interaction_motion.dart';
 import '../kit/semantic_colors.dart';
 import '../sms.dart' show Sms;
 
@@ -304,7 +305,11 @@ class ChatListView extends ListView {
     super.keyboardDismissBehavior,
     this.chat,
     this.idOf,
+    this.sentAt,
   }) : super.builder();
+
+  /// Time of the first row, only if it is an outgoing message.
+  final DateTime? sentAt;
 
   /// The chat, as ScrollMemory keys it: its rows' heights are kept under it between one opening and the next
   /// ([RowHeights.named]). None, and they are kept only while the list is on the page.
@@ -319,7 +324,17 @@ class ChatListView extends ListView {
 
   /// The messages' words chosen with the mouse on a computer ([ChatSelection]).
   @override
-  Widget build(BuildContext context) => ChatSelection(child: super.build(context));
+  Widget build(BuildContext context) {
+    final count = semanticChildCount ?? 0;
+    return ChatSelection(child: _SendTransition(
+      chat: chat,
+      newest: count > 0 ? idOf?.call(0) : null,
+      previous: count > 1 ? idOf?.call(1) : null,
+      sentAt: sentAt,
+      scroll: controller,
+      child: super.build(context),
+    ));
+  }
 
   @override
   Widget buildChildLayout(BuildContext context) {
@@ -334,6 +349,111 @@ class ChatListView extends ListView {
     };
     final chat = this.chat;
     return SliverChatRows(delegate: childrenDelegate, heights: chat == null ? null : RowHeights.named(chat), after: after, idOf: idOf);
+  }
+}
+
+/// The sliver keeps its final row heights throughout a send. Only paint
+/// moves, with a short, capped displacement even for a very tall attachment.
+class _SendTransition extends StatefulWidget {
+  const _SendTransition({this.chat, this.newest, this.previous, this.sentAt, this.scroll, required this.child});
+  final String? chat;
+  final Object? newest, previous;
+  final DateTime? sentAt;
+  final ScrollController? scroll;
+  final Widget child;
+
+  @override
+  State<_SendTransition> createState() => _SendTransitionState();
+}
+
+class _SendTransitionState extends State<_SendTransition> with SingleTickerProviderStateMixin {
+  late final clock = AnimationController(vsync: this, duration: const Duration(milliseconds: 250), value: 1);
+  late UiMotion _motion;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _motion = UiMotion.of(context);
+    if (_motion == UiMotion.off) clock.value = 1;
+  }
+
+  @override
+  void didUpdateWidget(_SendTransition old) {
+    super.didUpdateWidget(old);
+    if (widget.chat != old.chat) {
+      clock.value = 1;
+      return;
+    }
+    // The former head must still be here, now one row back. Replacing
+    // a pending id, loading older history and delivery updates don't qualify.
+    final sent = widget.sentAt;
+    if (_motion == UiMotion.off || widget.newest == old.newest) return;
+    if (sent == null) {
+      // A reply can arrive before the send has finished.
+      if (clock.isAnimating) clock.value = 1;
+      return;
+    }
+    if (widget.previous != old.newest) return;
+    if (DateTime.now().difference(sent).abs() > const Duration(seconds: 15)) return;
+    final position = widget.scroll?.positions.singleOrNull;
+    if (position == null || !position.hasPixels || position.pixels.abs() > 48) return;
+    clock.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ClipRect(child: AnimatedBuilder(
+    animation: clock,
+    child: widget.child,
+    builder: (context, child) => Transform.translate(
+      offset: Offset(0, (_motion == UiMotion.playful ? 48 : 32) * (1 - Curves.easeOutCubic.transform(clock.value))),
+      child: child,
+    ),
+  ));
+}
+
+/// Paint just the new bubble over the list’s short settling motion.
+class SendBubble extends StatefulWidget {
+  const SendBubble({super.key, required this.newest, required this.child});
+  final bool newest;
+  final Widget child;
+
+  /// A reaction added to a visible message can pop even when it's the
+  /// first one. Scrolling an existing reaction into view stays quiet.
+  static bool alreadyShown(BuildContext context) => context.findAncestorStateOfType<_SendBubbleState>()?._updated ?? false;
+
+  @override
+  State<SendBubble> createState() => _SendBubbleState();
+}
+
+class _SendBubbleState extends State<SendBubble> {
+  bool _updated = false;
+
+  @override
+  void didUpdateWidget(SendBubble old) {
+    super.didUpdateWidget(old);
+    _updated = true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final send = widget.newest ? context.findAncestorStateOfType<_SendTransitionState>() : null;
+    return AnimatedBuilder(
+      animation: send?.clock ?? kAlwaysCompleteAnimation,
+      child: widget.child,
+      builder: (context, child) {
+        final p = send == null ? 1.0 : send._motion.curve.transform(send.clock.value);
+        return Opacity(
+          opacity: p.clamp(0, 1),
+          child: Transform.scale(scale: .94 + .06 * p, alignment: AlignmentDirectional.bottomEnd, child: child),
+        );
+      },
+    );
   }
 }
 

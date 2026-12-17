@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode;
 import '../platform_info.dart';
 
 import 'link/link.dart';
@@ -35,13 +35,29 @@ class DeskStore implements LinkStore {
   static const _account = 'pairing-key';
   static const _linkAccount = 'pairing-link';
 
-  /// The app's own folder: inside its sandbox container on a Mac, the person's AppData on Windows.
+  /// A local `flutter build macos --release` is still signed ad hoc. Decide once
+  /// before opening any store, including the helpers that use [defaultDir].
+  static Future<DeskStore> forLaunch({
+    required bool macOS,
+    String? folder,
+    bool keychain = const bool.fromEnvironment('GHOST_DESK_KEYCHAIN', defaultValue: kReleaseMode),
+  }) async {
+    _localMac = macOS && (!keychain || !await MacPlatform.hasSigningTeam());
+    final dir = folder == null || folder.isEmpty ? defaultDir() : Directory(folder);
+    return DeskStore(dir, keychain: keychain && !_localMac);
+  }
+
+  static bool _localMac = false;
+
+  /// A preview without the Keychain needs its own profile. Otherwise it could
+  /// open a signed install's conversations without its identity or lock.
   static Directory defaultDir() {
+    final name = _localMac ? 'Ghost Messaging Local' : 'Ghost Messaging';
     final appData = PlatformInfo.environment['APPDATA'];
-    if (PlatformInfo.isWindows && appData != null) return Directory('$appData\\Ghost Messaging');
+    if (PlatformInfo.isWindows && appData != null) return Directory('$appData\\$name');
     // iOS gives a Flutter app no HOME: the container is the parent of its tmp folder.
     final home = PlatformInfo.environment['HOME'] ?? (PlatformInfo.isIOS ? Directory.systemTemp.parent.path : Directory.systemTemp.path);
-    return Directory('$home/Library/Application Support/Ghost Messaging');
+    return Directory('$home/Library/Application Support/$name');
   }
 
   /// The two files: the paired phone, and this computer's choices.
@@ -146,6 +162,8 @@ class DeskStore implements LinkStore {
           } catch (_) {}
         }
         return phone;
+      } on KeychainUnavailable {
+        rethrow;
       } catch (_) {
         return null;
       }

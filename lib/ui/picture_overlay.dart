@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import 'skeleton.dart' show SkeletonPicture;
 import '../analytics/analytics.dart';
@@ -14,6 +15,15 @@ import '../kit/settings_type.dart';
 import '../platform_info.dart';
 import 'common.dart';
 
+/// Browser file caches hold local blob or data URLs. A path supplied by the
+/// cache must never turn into a request to a remote server.
+ImageProvider? localPictureSource(String? path) {
+  if (path == null) return null;
+  if (!kIsWeb) return FileImage(File(path));
+  if (path.startsWith('blob:') || path.startsWith('data:')) return NetworkImage(path);
+  return null;
+}
+
 /// A picture over everything, full screen (Matt, 2026-11-19: "when clicking a picture in a chat, like in a circle make
 /// it a full screen overlay"): on a dark ground, pinched or scrolled to zoom, a tap or Escape or the cross to go back.
 /// [thumb] shows at once while [file] comes ([coming]), so the picture is there the moment it is pressed. [more] is a
@@ -22,24 +32,67 @@ import 'common.dart';
 /// and give us options to copy, download, etc"); [name] is what it is saved as. One smaller than [least] is drawn that
 /// large, the window allowing: a profile picture, kept at a face's size (GMFB-170).
 Future<void> showPictureOverlay(BuildContext context, {Uint8List? bytes, String? path, Future<String?>? coming, Uint8List? thumb, String? title, String? name, VoidCallback? more, double least = 0}) {
-  return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final motion = UiMotion.of(context);
+  final box = context.findRenderObject();
+  final overlay = navigator.overlay?.context.findRenderObject();
+  // Some callers (e.g. profiles) pass the whole page's context. Use a
+  // centered fade when there's no visible thumbnail to follow.
+  Rect? origin;
+  if (least == 0 && box is RenderBox && overlay is RenderBox && box.hasSize && overlay.hasSize && !box.size.isEmpty) {
+    final bounds = Offset.zero & overlay.size;
+    final thumbRect = (overlay.globalToLocal(box.localToGlobal(Offset.zero)) & box.size).intersect(bounds);
+    if (!thumbRect.isEmpty && thumbRect.width < bounds.width * .95 && thumbRect.height < bounds.height * .95) {
+      origin = thumbRect;
+    }
+  }
+  return navigator.push(PageRouteBuilder<void>(
     opaque: false,
     barrierDismissible: true,
     barrierColor: const Color(0xF2000000),
-    transitionDuration: const Duration(milliseconds: 180),
-    reverseTransitionDuration: const Duration(milliseconds: 140),
-    pageBuilder: (context, _, _) => PictureOverlay(bytes: bytes, path: path, coming: coming, thumb: thumb, title: title, name: name, more: more, least: least),
-    // Grown a little into place over the darkening, as the texts' viewer always did.
+    transitionDuration: motion.time(),
+    reverseTransitionDuration: motion.time(140),
+    pageBuilder: (context, _, _) => PictureOverlay(bytes: bytes, path: path, coming: coming, thumb: thumb, title: title, name: name, more: more, least: least, origin: origin),
     transitionsBuilder: (context, a, _, child) => FadeTransition(
-      opacity: a,
-      child: ScaleTransition(scale: Tween(begin: 0.94, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)), child: child),
+      opacity: a.drive(CurveTween(curve: const Interval(0, .45, curve: Curves.easeOut))),
+      child: child,
     ),
   ));
 }
 
+/// Move only the image. The delegate sees its fitted size after layout, so
+/// a portrait image and a landscape thumbnail can share the same transition.
+class _PictureFlight extends FlowDelegate {
+  _PictureFlight(this.origin, this.animation) : super(repaint: animation);
+  final Rect? origin;
+  final Animation<double> animation;
+
+  @override
+  BoxConstraints getConstraintsForChild(int i, BoxConstraints constraints) => constraints.loosen();
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final picture = context.getChildSize(0)!;
+    if (picture.isEmpty) return;
+    final source = origin;
+    final p = Curves.easeOutCubic.transform(animation.value);
+    final end = context.size.center(Offset.zero);
+    final center = Offset.lerp(source?.center ?? end, end, p)!;
+    final start = source == null ? .94 : applyBoxFit(BoxFit.contain, picture, source.size).destination.width / picture.width;
+    final scale = start + (1 - start) * p;
+    context.paintChild(0, transform: Matrix4.identity()
+      ..translateByDouble(center.dx - picture.width * scale / 2, center.dy - picture.height * scale / 2, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1));
+  }
+
+  @override
+  bool shouldRepaint(_PictureFlight old) => old.origin != origin || old.animation != animation;
+}
+
 /// The overlay's page ([showPictureOverlay] raises it): the picture from [bytes], or the file at [path] once there.
 class PictureOverlay extends StatefulWidget implements UsagePage {
-  const PictureOverlay({super.key, this.bytes, this.path, this.coming, this.thumb, this.title, this.name, this.more, this.least = 0});
+  const PictureOverlay({super.key, this.bytes, this.path, this.coming, this.thumb, this.title, this.name, this.more, this.least = 0, this.origin});
+  final Rect? origin;
   final Uint8List? bytes;
   final String? path;
   final Future<String?>? coming;
@@ -137,8 +190,8 @@ class _PictureOverlayState extends State<PictureOverlay> {
     Widget? picture;
     if (widget.bytes != null) {
       picture = Image.memory(widget.bytes!, fit: BoxFit.contain, gaplessPlayback: true);
-    } else if (_path != null) {
-      picture = Image.file(File(_path!), fit: BoxFit.contain, gaplessPlayback: true, errorBuilder: (_, _, _) => small ?? const SizedBox.shrink());
+    } else if (localPictureSource(_path) case final source?) {
+      picture = Image(image: source, fit: BoxFit.contain, gaplessPlayback: true, errorBuilder: (_, _, _) => small ?? const SizedBox.shrink());
     }
     final shown = picture ?? small;
     // Copy and Save once the picture itself is here, not its small stand-in.
@@ -160,13 +213,14 @@ class _PictureOverlayState extends State<PictureOverlay> {
             child: InteractiveViewer(
               key: const ValueKey('picture-overlay'),
               maxScale: 6,
-              child: Center(
-                child: Stack(alignment: Alignment.center, children: [
+              child: Flow(
+                delegate: _PictureFlight(widget.origin, ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation),
+                children: [Stack(alignment: Alignment.center, children: [
                   if (shown != null) ConstrainedBox(constraints: BoxConstraints(minWidth: widget.least, minHeight: widget.least), child: shown),
                   // Nothing of it here yet, not its small stand-in either: a picture's shape, coming.
                   if (shown == null) const FractionallySizedBox(widthFactor: 0.9, child: AspectRatio(aspectRatio: 4 / 3, child: SkeletonPicture(radius: 12)))
                   else if (picture == null) const GhostSpinner(size: 24),
-                ]),
+                ])],
               ),
             ),
           ),

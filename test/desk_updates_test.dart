@@ -234,6 +234,11 @@ void main() {
     expect(updates.phase, MacUpdatePhase.idle);
     expect(zipAsked, 0);
     expect(MacUpdates.fromEnvironment(const {'GHOST_DESK_UPDATES': 'off'}), isNull);
+    if (const String.fromEnvironment('GHOST_DESK_UPDATES') == 'off') {
+      expect(MacUpdates.fromEnvironment(const {}), isNull);
+      expect(MacUpdates.fromEnvironment(const {'GHOST_DESK_UPDATES': 'http://127.0.0.1:8123/mac.json', 'GHOST_DESK_UPDATE_RESTART': 'now'}), isNull);
+      return;
+    }
     expect(MacUpdates.fromEnvironment(const {})!.feed, Uri.parse('https://deepspaceshipping.co/mac.json'));
     expect(MacUpdates.fromEnvironment(const {'GHOST_DESK_UPDATES': 'http://127.0.0.1:8123/mac.json'})!.feed, Uri.parse('http://127.0.0.1:8123/mac.json'));
     expect(MacUpdates.fromEnvironment(const {'GHOST_DESK_UPDATES': 'nonsense'})!.feed, Uri.parse('https://deepspaceshipping.co/mac.json'));
@@ -345,6 +350,11 @@ void main() {
     });
 
     test('fromEnvironment reads windows.json on Windows, and GHOST_DESK_UPDATES still names another', () {
+      if (const String.fromEnvironment('GHOST_DESK_UPDATES') == 'off') {
+        expect(MacUpdates.fromEnvironment(const {}, windows: true), isNull);
+        expect(MacUpdates.fromEnvironment(const {}, linux: true), isNull);
+        return;
+      }
       expect(MacUpdates.fromEnvironment(const {}, windows: true)!.feed.toString(), windowsFeed);
       expect(MacUpdates.fromEnvironment(const {})!.feed.toString(), macFeed);
       expect(MacUpdates.fromEnvironment(const {'GHOST_DESK_UPDATES': 'http://127.0.0.1:9/w.json'}, windows: true)!.feed.toString(), 'http://127.0.0.1:9/w.json');

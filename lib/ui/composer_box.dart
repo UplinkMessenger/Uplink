@@ -1,8 +1,12 @@
-import 'package:flutter/rendering.dart';
+import 'dart:async';
+
+import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, TextCapitalization, TextInputAction, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
+import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../backgrounds.dart' show lookCorner, lookRim;
@@ -51,27 +55,19 @@ class ComposerBox extends StatefulWidget {
   final List<Widget> below;
 
   static const move = Duration(milliseconds: 220);
-  static const curve = Curves.easeOutCubic;
 
   @override
   State<ComposerBox> createState() => _ComposerBoxState();
 }
 
 class _ComposerBoxState extends State<ComposerBox> {
-  /// How wide the buttons beside the words are, as last laid out: the room the words leave them on one line. The
-  /// buttons at the end are measured apart, empty ([ComposerBox.ends]) and typing ([ComposerBox.below]).
-  double _plusWidth = 0, _endsWidth = 0, _belowWidth = 0;
+  // Only animate the final action when exchanging button sets, never on entry.
+  bool _hasSwitched = false;
 
-  /// Keeps the width just measured of the + (0), the empty box's buttons (1) or the typing box's (2), and draws again
-  /// where it changed.
-  void _measured(int which, Size size) {
-    final w = size.width;
-    if (w == switch (which) { 0 => _plusWidth, 1 => _endsWidth, _ => _belowWidth }) return;
-    // Told during layout: taken up for the next frame.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      setState(() => switch (which) { 0 => _plusWidth = w, 1 => _endsWidth = w, _ => _belowWidth = w });
-    });
+  @override
+  void didUpdateWidget(ComposerBox old) {
+    super.didUpdateWidget(old);
+    if (widget.typing != old.typing) _hasSwitched = true;
   }
 
   @override
@@ -87,11 +83,16 @@ class _ComposerBoxState extends State<ComposerBox> {
   Widget _box(BuildContext context) {
     final t = context.tokens;
     if (isBevelChrome(t)) return _dialup(context, t);
+    final motion = UiMotion.of(context);
+    final move = motion == UiMotion.off ? Duration.zero : ComposerBox.move;
     final typing = widget.typing;
     final plus = widget.plus;
     final gap = t.space(1);
     final buttons = typing ? widget.below : widget.ends;
     final words = t.space(3);
+    final shape = t.raw('app-compose-shape');
+    final styled = t.graphite || shape != null;
+    final edge = styled ? t.color('app-graphite-edge') : null;
     return _whole(Padding(
       padding: EdgeInsets.symmetric(horizontal: widget.flush ? 0 : t.space(1)),
       child: Container(
@@ -99,38 +100,56 @@ class _ComposerBoxState extends State<ComposerBox> {
         padding: EdgeInsets.all(t.lenOf('0.25rem')),
         // Its corners under the look's radius scale, and a rule round it where the look draws them (Sharp's paper-2
         // field on white was 1.2:1 and all but vanished beside its ruled search field).
-        decoration: BoxDecoration(color: widget.ground ?? t.color('app-paper-2'), border: lookRim(t), borderRadius: BorderRadius.circular(lookCorner(t, '1.375rem', most: 1))),
-        child: Stack(children: [
-          // The box's whole width, however little the words take.
-          Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            AnimatedPadding(
-              duration: ComposerBox.move,
-              curve: ComposerBox.curve,
-              padding: EdgeInsetsDirectional.only(
-                start: plus == null ? words : _plusWidth + gap,
-                end: buttons.isEmpty ? words : (typing ? _belowWidth : _endsWidth),
+        decoration: BoxDecoration(
+          color: widget.ground ?? t.color(styled ? 'app-graphite-compose' : 'app-paper-2'),
+          border: edge == null ? lookRim(t) : switch (shape) {
+            'line' => Border(bottom: BorderSide(color: edge, width: 2)),
+            'top' => Border(top: BorderSide(color: edge)),
+            _ => Border.all(color: edge),
+          },
+          borderRadius: BorderRadius.circular(styled ? t.lenOf('var(--app-compose-radius, 10px)') : lookCorner(t, '1.375rem', most: 1)),
+          boxShadow: shape == 'lift' ? t.shadowOf('var(--app-compose-shadow)') : null,
+        ),
+        // Lay out both button groups before the field. The hint, draft and caret
+        // have their final inset on the first frame, even with custom controls.
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          if (plus != null) _inOrder(1, plus),
+          SizedBox(width: plus == null ? words : gap),
+          Expanded(key: const ValueKey('composer-field'), child: _inOrder(0, widget.field)),
+          _inOrder(2, AnimatedSwitcher(
+            duration: move,
+            // The buttons going fade out in the first half and the ones coming in fade in over the second, so the
+            // two sets are never drawn over each other.
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: ScaleTransition(
+                alignment: Directionality.of(context) == TextDirection.ltr ? Alignment.centerRight : Alignment.centerLeft,
+                scale: Tween(begin: motion == UiMotion.playful ? .82 : .94, end: 1.0).animate(animation),
+                child: child,
               ),
-              child: _inOrder(0, widget.field),
             ),
-          ]),
-          if (plus != null) PositionedDirectional(start: 0, bottom: 0, child: _inOrder(1, _Measure(onSize: (s) => _measured(0, s), child: plus))),
-          PositionedDirectional(
-            end: 0,
-            bottom: 0,
-            child: _inOrder(2, AnimatedSwitcher(
-              duration: ComposerBox.move,
-              // The buttons going fade out in the first half and the ones coming in fade in over the second, so the
-              // two sets are never drawn over each other.
-              switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
-              switchOutCurve: const Interval(0.5, 1, curve: Curves.easeIn),
-              layoutBuilder: (current, previous) => Stack(alignment: AlignmentDirectional.bottomEnd, children: [...previous, ?current]),
-              child: _Measure(
-                key: ValueKey(typing ? 'below' : 'ends'),
-                onSize: (s) => _measured(typing ? 2 : 1, s),
-                child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: buttons),
-              ),
-            )),
-          ),
+            switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+            switchOutCurve: const Interval(0.5, 1, curve: Curves.easeIn),
+            layoutBuilder: (current, previous) => Stack(alignment: AlignmentDirectional.bottomEnd, children: [...previous, ?current]),
+            child: Row(
+              key: ValueKey(typing),
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (buttons.isEmpty) SizedBox(width: words) else ...[
+                  ...buttons.take(buttons.length - 1),
+                  MotionCue(
+                    cue: Cue.swap,
+                    value: buttons.last.key,
+                    onInsert: _hasSwitched,
+                    delay: 100,
+                    ms: 120,
+                    child: buttons.last,
+                  ),
+                ],
+              ],
+            ),
+          )),
         ]),
       ),
     ));
@@ -186,30 +205,6 @@ extension on _ComposerBoxState {
         ]),
       ),
     );
-  }
-}
-
-/// Says the size its child was laid out at.
-class _Measure extends SingleChildRenderObjectWidget {
-  const _Measure({super.key, required this.onSize, super.child});
-  final ValueChanged<Size> onSize;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderMeasure(onSize);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderMeasure renderObject) => renderObject.onSize = onSize;
-}
-
-/// Lays its child out as usual and calls [onSize] with the size, on every layout.
-class _RenderMeasure extends RenderProxyBox {
-  _RenderMeasure(this.onSize);
-  ValueChanged<Size> onSize;
-
-  @override
-  void performLayout() {
-    super.performLayout();
-    onSize(size);
   }
 }
 
@@ -398,12 +393,56 @@ class ComposerNewLine extends StatelessWidget {
 /// dock's own. It was a small step, the same as its sides, and still is under Dial-Up, whose taskbar stands on the
 /// screen's foot with no room under it at all. A whole number of points, so the box lands on the same pixel in every
 /// conversation whatever sums the pages above it make.
-EdgeInsets composerFootPadding(Tokens t, {double bottom = 0}) => EdgeInsets.fromLTRB(
+EdgeInsets composerFootPadding(Tokens t, {double bottom = 0}) => t.graphite ? EdgeInsets.fromLTRB(12, 8, 12, 12 + bottom) : EdgeInsets.fromLTRB(
       t.space(2),
       t.space(2),
       t.space(2),
       (isBevelChrome(t) ? t.space(2) : (NavPill.inset(t) * (Sms.computer ? pillScrolledScale : 1)).roundToDouble()) + bottom,
     );
+
+/// Keep the plus turned while its sheet or system picker owns the interaction.
+class _AttachmentButton extends StatefulWidget {
+  const _AttachmentButton(this.open, this.box, this.ink);
+  final FutureOr<void> Function()? open;
+  final double box;
+  final Color ink;
+
+  @override
+  State<_AttachmentButton> createState() => _AttachmentButtonState();
+}
+
+class _AttachmentButtonState extends State<_AttachmentButton> {
+  bool _open = false;
+
+  Future<void> _show() async {
+    if (_open) return;
+    setState(() => _open = true);
+    try {
+      await widget.open!();
+    } finally {
+      if (mounted) setState(() => _open = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = UiMotion.of(context);
+    return AnimatedRotation(
+      turns: _open && !isBevelChrome(context.tokens) ? .125 : 0,
+      duration: motion.time(),
+      curve: motion.curve,
+      child: IconTap(
+        key: const ValueKey('composer-plus'),
+        icon: Lucide.plus,
+        label: 'Add an attachment',
+        size: 19,
+        box: widget.box,
+        color: widget.ink,
+        onPressed: widget.open == null ? null : _show,
+      ),
+    );
+  }
+}
 
 /// The buttons of every conversation's composer, in the same places whatever the conversation is: Add an attachment at
 /// its start; emoji (on a computer), stickers and the microphone at its end while nothing is written, Send in the
@@ -416,7 +455,7 @@ EdgeInsets composerFootPadding(Tokens t, {double bottom = 0}) => EdgeInsets.from
 ({Widget plus, List<Widget> ends, List<Widget> below}) composerButtons(
   Tokens t, {
   required bool hasSomething,
-  required VoidCallback? onAttach,
+  required FutureOr<void> Function()? onAttach,
   required VoidCallback? onSticker,
   required VoidCallback? onRecord,
   required VoidCallback? onSend,
@@ -428,14 +467,14 @@ EdgeInsets composerFootPadding(Tokens t, {double bottom = 0}) => EdgeInsets.from
   bool stickers = true,
   bool voice = true,
 }) {
-  final box = t.lenOf('2.25rem');
+  final box = t.lenOf(t.graphite ? '2rem' : '2.25rem');
   final ink = t.color('app-ink-2');
   Widget tap(LucideIcon icon, String label, VoidCallback? on, {String? key}) => IconTap(key: key == null ? null : ValueKey(key), icon: icon, label: label, size: 19, box: box, color: ink, onPressed: on);
-  final sendTap = send ?? IconTap(key: const ValueKey('composer-send'), icon: Lucide.arrowUp, label: 'Send', filled: true, size: 19, box: box, onPressed: onSend);
+  final sendTap = send ?? IconTap(key: const ValueKey('composer-send'), icon: t.graphite ? Lucide.send : Lucide.arrowUp, label: 'Send', filled: true, size: 19, box: box, onPressed: onSend);
   final sendButton = send != null || onSendMenu == null || onSend == null ? sendTap : GestureDetector(key: const ValueKey('composer-send-hold'), onLongPress: onSendMenu, onSecondaryTap: onSendMenu, child: sendTap);
   Widget emojiButton() => tap(LucideMore.smile, 'Emoji', onEmoji, key: 'composer-emoji');
   return (
-    plus: tap(Lucide.plus, 'Add an attachment', onAttach, key: 'composer-plus'),
+    plus: _AttachmentButton(onAttach, box, ink),
     ends: [
       // A plugin's own button where a conversation has one (the Wallet's), before the app's own.
       ...extra,
@@ -445,7 +484,9 @@ EdgeInsets composerFootPadding(Tokens t, {double bottom = 0}) => EdgeInsets.from
       SizedBox(width: t.space(1)),
       // Nothing written: the microphone, but in a browser, which records no voice messages yet (Sms.browser), where
       // Send stands there, waiting for something to send.
-      if (hasSomething || Sms.browser || !voice) sendButton else tap(Lucide.mic, 'Record a voice message', onRecord, key: 'composer-mic'),
+      if (t.graphite && !Sms.browser && voice && !hasSomething)
+        tap(Lucide.mic, 'Record a voice message', onRecord, key: 'composer-mic'),
+      if (t.graphite || hasSomething || Sms.browser || !voice) sendButton else tap(Lucide.mic, 'Record a voice message', onRecord, key: 'composer-mic'),
     ],
     below: [
       ...extra,

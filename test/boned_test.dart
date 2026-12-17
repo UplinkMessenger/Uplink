@@ -58,10 +58,14 @@ void main() {
     final sheet = await loadSheet(tester);
     const maya = Person(address: '+15551230009', name: 'Maya');
     final phone = ListPhone([ListPhone.conversation(9, maya.address, 'hi', name: maya.name)])..held.add('messages');
+    // Keep this single-day fixture clear of midnight. A date separator is
+    // known only once messages arrive and would shift the older bubbles.
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
     phone.messages[9] = [
       for (var i = 0; i < 16; i++)
         if (StandIn.nth(i) case final m)
-          {'id': i + 1, 'kind': 'sms', 'address': maya.address, 'body': m.text, 'date': m.at.millisecondsSinceEpoch, 'outgoing': m.mine, 'state': 'sent', 'read': true, 'attachments': const []},
+          {'id': i + 1, 'kind': 'sms', 'address': maya.address, 'body': m.text, 'date': noon.subtract(Duration(minutes: i * 2)).millisecondsSinceEpoch, 'outgoing': m.mine, 'state': 'sent', 'read': true, 'attachments': const []},
     ];
     phone.install();
     await pumpScreen(tester, sheet, const ThreadScreen(thread: 9, people: [maya]), AppState());

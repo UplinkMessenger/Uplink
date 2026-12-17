@@ -42,7 +42,7 @@ import 'voice/channels.dart';
 /// On a computer paired with a phone that has handed over its identity (lib/desktop/own_calls.dart): the routes, the
 /// directory and friends by username run here, beside the phone, under the same identity; texts stay the phone's, and
 /// voice and circles are started as a paired computer's (lib/desktop/main.dart).
-void startOwnFriends(AppState app) {
+Future<void> startOwnFriends(AppState app) {
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
   // The rail's order and folders, the same on every device too (lib/ui/rail_sync.dart).
@@ -52,7 +52,7 @@ void startOwnFriends(AppState app) {
   // Friends' words go by the routes ([Friends]): a friend by username's, here; a number's, still by the phone's texts.
   FriendDevices.instance ??= FriendDevices(AppMeStore(app));
   _startMoves(app);
-  Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(() => _checkRelay(app))).then((_) => _watchStrangers(app));
+  final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(() => _checkRelay(app))).then((_) => _watchStrangers(app));
   // The fastest of Uplink's relays, used by itself unless someone chose one (lib/net/auto_relay.dart); not mid-call.
   AutoRelay.instance.start(app, busy: () => Voice.instance.session != null);
   // Onto a circle's relays where none of Uplink's answers for 30 s, and back as one does (lib/net/circle_fallback.dart).
@@ -67,7 +67,7 @@ void startOwnFriends(AppState app) {
   Scheduled.instance.start(app);
   // Conversations snoozed from Messages (lib/snooze.dart): back at the top as their times come, with a notification.
   startSnoozed(app);
-  _hearBuddies();
+  return Future.wait<void>([rooms, _hearBuddies()]);
 }
 
 /// Looks for a device using the account that isn't on its list (lib/account/strangers.dart), once the routes have
@@ -115,13 +115,13 @@ const strangerKey = 'account:devices';
 
 /// Friends by username are heard over the hub: it is dialled while there are any, or a username of one's own, and
 /// each friend is watched on it for their presence. Asked again whenever the friends or the username change.
-void _hearBuddies() {
+Future<void> _hearBuddies() {
   void hear() {
     Net.instance.want('buddies', Buddies.instance.all.isNotEmpty || Me.instance.username != null);
     Net.instance.watchToo([for (final b in Buddies.instance.friends) if (!Buddies.instance.apart(b)) b.id]);
   }
 
-  Buddies.instance.start().then((_) {
+  return Buddies.instance.start().then((_) {
     hear();
     Buddies.instance.addListener(hear);
     Me.instance.addListener(hear);
@@ -131,7 +131,7 @@ void _hearBuddies() {
 /// Starts everything about people where the app's own network runs whole (a phone, a device of its own): the
 /// routes, then friends, groups, voice and circles in that order, each built on the one before; and beside them
 /// who this is, the account, scheduled messages and friends by username.
-void startPeople(AppState app) {
+Future<void> startPeople(AppState app) {
   // Notes, the one note on every device of the account (lib/notes/notes_doc.dart).
   NotesDoc.startApp(app);
   // The rail's order and folders, the same on every device too (lib/ui/rail_sync.dart).
@@ -143,7 +143,7 @@ void startPeople(AppState app) {
   // any prekey.
   FriendDevices.instance ??= FriendDevices(AppMeStore(app));
   _startMoves(app);
-  Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(() => _checkRelay(app))).then((_) => Groups.instance.start()).then((_) => Voice.instance.start(app)).then((_) => Circles.instance.start(app)).then((_) => _watchStrangers(app)).then((_) => RelayOffers.instance.watch(here: () => Net.instance.relayHost, remotes: RemoteRelays.instance));
+  final rooms = Net.instance.start(app).then((_) => Friends.instance.start(app)).then((_) => quietly(() => _checkRelay(app))).then((_) => Groups.instance.start()).then((_) => Voice.instance.start(app)).then((_) => Circles.instance.start(app)).then((_) => _watchStrangers(app)).then((_) => RelayOffers.instance.watch(here: () => Net.instance.relayHost, remotes: RemoteRelays.instance));
   // The fastest of Uplink's relays, used by itself unless someone chose one (lib/net/auto_relay.dart); not mid-call.
   AutoRelay.instance.start(app, busy: () => Voice.instance.session != null);
   // Onto a circle's relays where none of Uplink's answers for 30 s, and back as one does (lib/net/circle_fallback.dart).
@@ -163,17 +163,7 @@ void startPeople(AppState app) {
   // Friends by username (lib/friends/buddies.dart): heard over the hub, so it is dialled while any are kept, and from
   // the moment there is a username of your own, so a first friend request reaches you (Matt, 2026-11-16: "We need a
   // way to add friends on the network by username on the contacts page and see friend requests").
-  void hearBuddies() {
-    Net.instance.want('buddies', Buddies.instance.all.isNotEmpty || Me.instance.username != null);
-    // Friends by username watched on the hub, so their faces say when they are on (lib/presence.dart).
-    Net.instance.watchToo([for (final b in Buddies.instance.friends) if (!Buddies.instance.apart(b)) b.id]);
-  }
-
-  Buddies.instance.start().then((_) {
-    hearBuddies();
-    Buddies.instance.addListener(hearBuddies);
-    Me.instance.addListener(hearBuddies);
-  });
+  return Future.wait<void>([rooms, _hearBuddies()]);
 }
 
 /// Runs [step], and whatever goes wrong in it, at once or later, stays in it (the review, S5): what checks the relay sits

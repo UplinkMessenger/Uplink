@@ -259,7 +259,8 @@ Color _folderInk(Tokens t, String hue) => hue.isEmpty ? t.color('app-ink-2') : s
 /// A folder's face: closed, a rounded square of its tint with the faces of its first four things in two rows of two;
 /// open, the folder's mark in its colour.
 class _FolderFace extends StatelessWidget {
-  const _FolderFace({required this.folder, required this.things, required this.open});
+  const _FolderFace({this.hovered = false, required this.folder, required this.things, required this.open});
+  final bool hovered;
   final RailFolder folder;
   final List<_Thing> things;
   final bool open;
@@ -287,13 +288,13 @@ class _FolderFace extends StatelessWidget {
       height: ring,
       padding: EdgeInsets.all(pad),
       decoration: BoxDecoration(
-        color: bevel ? DialupColors.of(t).chrome : Color.alphaBlend(ink.withValues(alpha: 0.22), t.color('glacier-bg')),
-        borderRadius: BorderRadius.circular(bevel ? 0 : ring * 0.3),
+        color: bevel ? DialupColors.of(t).chrome : open && t.graphite ? (hovered ? t.color('app-paper-3') : null) : Color.alphaBlend(ink.withValues(alpha: 0.22), t.color('glacier-bg')),
+        borderRadius: BorderRadius.circular(bevel ? 0 : open && t.graphite ? ring / 2 : ring * 0.3),
         border: bevel ? Border.all(color: DialupColors.of(t).dark) : null,
       ),
       child: open
           ? Center(
-              child: AppIcon(Lucide.folder, size: ring * 0.5, color: ink, wash: false),
+              child: AppIcon(t.graphite ? Lucide.folderOpen : Lucide.folder, size: ring * (t.graphite ? 0.6 : 0.5), color: ink, wash: false),
             )
           : Column(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -330,7 +331,7 @@ class _FolderRing extends StatelessWidget {
   Widget _ring(BuildContext context) {
     final t = context.tokens;
     final ring = t.len('app-rail-ring');
-    final fast = t.duration('glacier-duration-fast');
+    final fast = t.graphite ? Duration.zero : t.duration('glacier-duration-fast');
     final ease = t.curve('glacier-ease-out');
     const gap = _CircleRing.gap, halo = _CircleRing.halo;
     final side = ring + (gap + halo) * 2;
@@ -357,7 +358,7 @@ class _FolderRing extends StatelessWidget {
                 clipBehavior: Clip.none,
                 alignment: Alignment.center,
                 children: [
-                  AnimatedContainer(
+                  if (!t.graphite) AnimatedContainer(
                     key: ValueKey('rail-folder-halo-${folder.id}'),
                     duration: fast,
                     curve: ease,
@@ -376,10 +377,10 @@ class _FolderRing extends StatelessWidget {
                     offset: gap + halo + 2,
                     color: t.color('app-ink'),
                     child: AnimatedScale(
-                      scale: state.pressed ? 0.94 : (state.hovered ? 1.05 : 1),
+                      scale: t.graphite ? 1 : state.pressed ? 0.94 : (state.hovered ? 1.05 : 1),
                       duration: fast,
                       curve: ease,
-                      child: _FolderFace(folder: folder, things: things, open: open),
+                      child: _FolderFace(folder: folder, things: things, open: open, hovered: state.hovered),
                     ),
                   ),
                   // Closed, the sum of its things' counts; open, each of them wears its own.

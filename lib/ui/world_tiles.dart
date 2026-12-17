@@ -6,19 +6,21 @@
 /// the relay hop where those are on, as every request is).
 ///
 /// [WorldMap] lays out a part of the world and says where each longitude and latitude falls in it, by the same camera
-/// the tiles are drawn with, so what is drawn over it lands on its place. Until the tiles come (or where they can't: no
-/// network, the tests) the coasts of lib/ui/world_land.dart stand in, by the same camera.
+/// the tiles are drawn with, so what is drawn over it lands on its place. The same source's zoom-2 tiles ship with
+/// the app for the web, offline use and the first frame before the native provider is available.
 library;
 
 import 'dart:io' show Directory;
 import 'dart:math' as math;
 
+import 'package:archive/archive.dart' show ZipDecoder;
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:vector_map_tiles/vector_map_tiles.dart';
 import 'package:vector_map_tiles_pmtiles/vector_map_tiles_pmtiles.dart';
 import 'package:vector_tile_renderer/vector_tile_renderer.dart' as vtr;
@@ -47,7 +49,7 @@ String? worldTilesForTests;
 Future<Directory> Function()? worldTilesCacheForTests;
 
 /// The tiles, opened once and kept; asked again next time where opening them failed (no network). None under the tests,
-/// and none in a browser, where vector_map_tiles can't keep its pieces (it keeps them in files): the coasts stand in.
+/// and none in a browser, where vector_map_tiles needs a file cache. Both use the bundled vector tiles.
 Future<PmTilesVectorTileProvider>? worldTiles() {
   if (kIsWeb) return null;
   final source = PlatformInfo.environment.containsKey('FLUTTER_TEST') ? worldTilesForTests : worldTilesUrl;
@@ -77,7 +79,7 @@ typedef WorldAt = Offset Function(double lon, double lat);
 /// The world as tiles, [box] of it fitted in the space given (all of it seen; where the space is taller than its
 /// shape, more of the north and south), and whatever [over] draws laid over it by where [WorldAt] says.
 class WorldMap extends StatefulWidget {
-  const WorldMap({super.key, required this.box, required this.land, this.sea, this.border, required this.over, this.moves = false});
+  const WorldMap({super.key, required this.box, required this.land, this.sea, this.border, required this.over, this.moves = false, this.scrollWheelZoom = true});
   final WorldBox box;
 
   /// The land's colour, and the sea's (none: the sea is what is behind the map, and lakes are not drawn).
@@ -94,6 +96,7 @@ class WorldMap extends StatefulWidget {
   /// [box] (as near out as it goes) to [nearer] steps in; what [over] draws follows, at its own size. Else it stands
   /// still, the whole of [box].
   final bool moves;
+  final bool scrollWheelZoom;
 
   /// How many steps of zoom in from the whole of it it goes, each twice as near.
   static const nearer = 4.0;
@@ -148,7 +151,8 @@ class _WorldMapState extends State<WorldMap> {
           return Stack(clipBehavior: Clip.none, children: [
             Positioned.fill(
               child: ClipRect(
-                child: _Tiles(key: ValueKey(size), camera: camera, land: widget.land, sea: widget.sea, border: widget.border, fallback: CustomPaint(painter: _CoastPainter(at: at, land: widget.land, sea: widget.sea))),
+                child: _Tiles(key: ValueKey(size), camera: camera, land: widget.land, sea: widget.sea, border: widget.border,
+                    fallback: _Overview(at: at, land: widget.land, sea: widget.sea, border: widget.border)),
               ),
             ),
             Positioned.fill(child: widget.over(context, at)),
@@ -182,8 +186,9 @@ class _WorldMapState extends State<WorldMap> {
                   backgroundColor: const Color(0x00000000),
                   // Its middle stays over the part of the world it shows whole: it can't be dragged off into the poles.
                   cameraConstraint: CameraConstraint.containCenter(bounds: box.bounds),
-                  interactionOptions: const InteractionOptions(
-                    flags: InteractiveFlag.drag | InteractiveFlag.flingAnimation | InteractiveFlag.pinchMove | InteractiveFlag.pinchZoom | InteractiveFlag.doubleTapZoom | InteractiveFlag.scrollWheelZoom,
+                  interactionOptions: InteractionOptions(
+                    flags: InteractiveFlag.drag | InteractiveFlag.flingAnimation | InteractiveFlag.pinchMove | InteractiveFlag.pinchZoom | InteractiveFlag.doubleTapZoom |
+                        (widget.scrollWheelZoom ? InteractiveFlag.scrollWheelZoom : 0),
                   ),
                   onPositionChanged: (p, _) {
                     final moved = (p.zoom - camera.zoom).abs() > 0.01 || (p.center.latitude - camera.center.latitude).abs() > 0.01 || (p.center.longitude - camera.center.longitude).abs() > 0.01;
@@ -212,8 +217,7 @@ class _WorldMapState extends State<WorldMap> {
       });
 }
 
-/// The world under a map that moves: the tiles where they can be had, else the coasts the app carries, by the map's
-/// camera as it stands.
+/// Both providers follow the same camera, including when panning and zooming.
 class _Ground extends StatelessWidget {
   const _Ground({required this.land, required this.sea, required this.border, required this.at});
   final Color land;
@@ -222,14 +226,14 @@ class _Ground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final coasts = Builder(builder: (context) => CustomPaint(size: Size.infinite, painter: _CoastPainter(at: at(MapCamera.of(context)), land: land, sea: sea, always: true)));
+    final overview = Builder(builder: (context) => _Overview(at: at(MapCamera.of(context)), land: land, sea: sea, border: border));
     final tiles = worldTiles();
-    if (tiles == null) return coasts;
+    if (tiles == null) return overview;
     return FutureBuilder<PmTilesVectorTileProvider>(
       future: tiles,
       builder: (context, got) {
         final provider = got.data;
-        if (provider == null) return coasts;
+        if (provider == null) return overview;
         return VectorTileLayer(
           tileProviders: TileProviders({'protomaps': provider}),
           theme: _theme(land, sea, border),
@@ -310,22 +314,112 @@ vtr.Theme _theme(Color land, Color? sea, Color? border) {
   });
 }
 
-/// The coasts the app carries (lib/ui/world_land.dart), by the tiles' own camera, while the tiles can't be had.
-class _CoastPainter extends CustomPainter {
-  _CoastPainter({required this.at, required this.land, required this.sea, this.always = false});
+// tool/map-overview.py packages the original MVTs. Keep just three paths
+// per tile after decoding so changing theme or zoom needs no further I/O.
+typedef _Tile = ({int x, int y, int extent, Path land, Path water, Path borders});
+Future<List<_Tile>>? _overview;
+List<_Tile>? _decoded;
+
+Future<List<_Tile>> _loadOverview() async {
+  final data = await rootBundle.load('assets/art/world-z2.zip');
+  final archive = ZipDecoder().decodeBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+  const opaque = Color(0xffffffff);
+  final factory = vtr.TileFactory(_theme(opaque, opaque, opaque), const vtr.Logger.noop());
+  final reader = vtr.VectorTileReader();
+  final result = <_Tile>[];
+  for (var y = 0; y < 4; y++) {
+    for (var x = 0; x < 4; x++) {
+      final file = archive.findFile('$x/$y.mvt')!;
+      final tile = factory.create(reader.read(file.content));
+      final land = Path(), water = Path(), borders = Path();
+      for (final layer in tile.layers) {
+        for (final feature in layer.features) {
+          final target = switch (layer.name) {
+            'earth' when feature.type == vtr.TileFeatureType.polygon => land,
+            'water' when feature.type == vtr.TileFeatureType.polygon => water,
+            'boundaries' when feature.hasPaths && feature.properties['kind'] == 'country' => borders,
+            _ => null,
+          };
+          target?.addPath(feature.compoundPath.path, Offset.zero);
+        }
+      }
+      if (tile.layers.isNotEmpty) {
+        result.add((x: x, y: y, extent: tile.layers.first.extent, land: land, water: water, borders: borders));
+      }
+      // Give Flutter web a chance to paint between tiles on first use.
+      if (kIsWeb) await Future<void>.delayed(Duration.zero);
+    }
+  }
+  return _decoded = result;
+}
+
+/// Preload the actual bundled geometry for deterministic map screenshots.
+@visibleForTesting
+Future<void> loadWorldOverview() async {
+  await (_overview ??= _loadOverview());
+}
+
+class _Overview extends StatelessWidget {
+  const _Overview({required this.at, required this.land, this.sea, this.border});
   final WorldAt at;
   final Color land;
-  final Color? sea;
+  final Color? sea, border;
 
-  /// Drawn again every time it is asked: on a map that moves, [at] is the camera's as it stands.
-  final bool always;
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<_Tile>>(
+    initialData: _decoded,
+    future: _overview ??= _loadOverview(),
+    builder: (context, snapshot) => RepaintBoundary(
+      child: CustomPaint(
+        size: Size.infinite,
+        key: snapshot.hasData ? const ValueKey('world-overview-tiles') : null,
+        painter: _OverviewPainter(at, snapshot.data, land, sea, border, snapshot.hasError),
+      ),
+    ),
+  );
+}
+
+class _OverviewPainter extends CustomPainter {
+  _OverviewPainter(this.at, this.tiles, this.land, this.sea, this.border, this.failed);
+  final WorldAt at;
+  final List<_Tile>? tiles;
+  final Color land;
+  final Color? sea, border;
+  final bool failed;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (sea != null) canvas.drawRect(Offset.zero & size, Paint()..color = sea!);
-    canvas.drawPath(worldPath(at), Paint()..color = land);
+    final viewport = Offset.zero & size;
+    final fill = Paint()..color = land;
+    final water = sea == null ? null : (Paint()..color = sea!);
+    if (water != null) canvas.drawRect(viewport, water);
+    if (failed) canvas.drawPath(worldPath(at), fill);
+    if (tiles == null) return;
+    // Four square Web Mercator tiles span the world at z2. (0°, 0°) is
+    // exactly the corner shared by the four central tiles.
+    final origin = at(0, 0);
+    final side = at(90, 0).dx - origin.dx;
+    final line = Paint()..style = PaintingStyle.stroke;
+    for (final tile in tiles!) {
+      final rect = Rect.fromLTWH(origin.dx + (tile.x - 2) * side, origin.dy + (tile.y - 2) * side, side, side);
+      if (!rect.overlaps(viewport)) continue;
+      canvas.save();
+      // MVT geometries include a small buffer outside their own tile.
+      canvas.clipRect(rect, doAntiAlias: false);
+      canvas.translate(rect.left, rect.top);
+      canvas.scale(side / tile.extent);
+      canvas.drawPath(tile.land, fill);
+      if (water != null) canvas.drawPath(tile.water, water);
+      if (border != null) {
+        line.color = border!;
+        line.strokeWidth = .65 * tile.extent / side;
+        canvas.drawPath(tile.borders, line);
+      }
+      canvas.restore();
+    }
   }
 
   @override
-  bool shouldRepaint(_CoastPainter old) => always || old.land != land || old.sea != sea;
+  bool shouldRepaint(_OverviewPainter old) => tiles != old.tiles || failed != old.failed ||
+      old.land != land || old.sea != sea || old.border != border || at(0, 0) != old.at(0, 0) || at(90, 0) != old.at(90, 0);
 }

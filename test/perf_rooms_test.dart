@@ -82,7 +82,7 @@ Circle _circle(String digit, String name, List<String> spaces) => Circle(
 /// What was built while [during] ran: how many widgets, and under which part of the window.
 Future<Map<String, int>> _built(WidgetTester tester, Future<void> Function() during) async {
   const parts = {
-    'CircleMembersList', 'NavRail', 'ConversationsScreen', 'CircleScreen', 'SpaceComposer', 'HangoutChat', 'HangoutScreen', 'ProfilePanel', 'TypingLine', 'WindowTitle', 'AppShell', //
+    'CircleMembersList', 'NavRail', 'ConversationsScreen', 'CircleScreen', 'SpaceComposer', 'HangoutChat', 'HangoutScreen', 'ProfilePanel', 'TypingLine', 'WindowTitle', 'TldrDashboard', 'AppShell', //
   };
   final out = <String, int>{};
   debugOnRebuildDirtyWidget = (e, once) {
@@ -195,6 +195,8 @@ void main() {
         expect(of(part), 0, reason: '$part, $why');
       }
       expect(of('ConversationsScreen'), lessThan(20), reason: why);
+      // The visible queue reflects new messages. It stays idle under an open space.
+      expect(of('TldrDashboard'), inSpace ? 0 : lessThan(40), reason: why);
       // The circle's own ring, for its count, and no other: none where the space is being read.
       expect(of('NavRail'), inSpace ? 0 : lessThan(60), reason: why);
       // Its space's row in the circle's list, for the last line.

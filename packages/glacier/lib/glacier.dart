@@ -13,6 +13,7 @@ export 'src/tokens/tokens.dart';
 export 'src/haptics/haptics.dart';
 export 'src/motion/motion.dart';
 export 'src/components/pressable.dart';
+export 'src/components/liquid.dart';
 export 'src/components/anchored_position.dart';
 export 'src/components/command_palette.dart';
 export 'src/components/density_selector.dart';

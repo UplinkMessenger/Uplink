@@ -13,12 +13,14 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../island_notice.dart';
 import '../kit/semantic_colors.dart';
+import '../kit/graphite.dart';
 import '../kit/settings_type.dart';
 import '../me/me.dart';
 import '../packs/pack_paint.dart';
@@ -39,6 +41,7 @@ import 'nav_rail.dart';
 import 'plugins_page/plugin_art.dart' show PluginHues;
 import 'profile.dart' show ModeMark, profileEditorOpen;
 import 'profile_card.dart' show ProfileFace;
+import 'profile_panorama.dart';
 import 'shell.dart' show AppShell;
 import 'souls.dart' show SoulFlame, showSouls;
 import 'verified_badge.dart';
@@ -85,7 +88,7 @@ class _ProfileBubbleState extends State<ProfileBubble> {
     super.dispose();
   }
 
-  /// Your face, with how you are shown at its shoulder; ringed while its card or the profile is open.
+  /// Your face and presence in the rail. Graphite keeps the face bare even when the card is open.
   Widget _face(Tokens t, PressState state, Me me, String mode) {
     // The rail's own ring in the bevelled chrome's panel too (ProfilePanel.faceOf), the only panel this face is still
     // in: under every other look the island draws its own, larger (lib/ui/profile_island.dart).
@@ -106,27 +109,23 @@ class _ProfileBubbleState extends State<ProfileBubble> {
           color: t.color('app-ink'),
           child: AnimatedScale(
             // No growing under the pointer in the panel (Matt, 2026-12-10: "remove the hover effects profile").
-            scale: state.pressed ? 0.94 : (state.hovered && !lit && !widget.panel ? 1.05 : 1),
+            scale: t.graphite ? 1 : state.pressed ? 0.94 : (state.hovered && !lit && !widget.panel ? 1.05 : 1),
             duration: t.duration('glacier-duration-fast'),
             curve: t.curve('glacier-ease-out'),
             child: Container(
-              // A line of ink round it while its card or the profile is open, as the ring shown is filled.
-              // Not round a resource pack's orb, which is its own ring (lib/ui/dialup/parts.dart's PackOrb),
-              // until it is the one open. Under Uplink's own look the rail's marks wear no ring
-              // (`--app-rail-marks: plain`), so nor does the face until it is open; nor in the panel, whose own
-              // edge is round it.
-              foregroundDecoration: !lit && (widget.panel || packOf(t)?['other/minimap_orb_frame_small'] != null || t.raw('app-rail-marks')?.trim() == 'plain')
+              // Some other looks draw their own frame around an idle face.
+              foregroundDecoration: t.graphite || (!lit && (widget.panel || packOf(t)?['other/minimap_orb_frame_small'] != null || t.raw('app-rail-marks')?.trim() == 'plain'))
                   ? null
                   : BoxDecoration(
                       shape: BoxShape.circle,
                       border: Border.all(color: t.color(lit ? 'app-ink' : 'glacier-border-strong'), width: lit ? 2 : t.len('app-line')),
                     ),
-              child: ProfileFace(key: const ValueKey('profile-bubble-face'), name: me.shownName, picture: me.pictureOwn, size: ring),
+              child: ProfileFace(key: const ValueKey('profile-bubble-face'), name: me.shownName, picture: me.pictureOwn, size: ring, outlined: !t.graphite),
             ),
           ),
         ),
         // Its middle where it has always been, 5 in from the face's corner.
-        PositionedDirectional(end: markAt - mark / 2, bottom: markAt - mark / 2, child: ModeMark(key: ValueKey('profile-bubble-mode-$mode'), mode: mode, size: mark)),
+        PositionedDirectional(end: markAt - mark / 2, bottom: markAt - mark / 2, child: MotionCue(cue: Cue.pulse, value: mode, child: ModeMark(key: ValueKey('profile-bubble-mode-$mode'), mode: mode, size: mark))),
       ]),
     );
   }
@@ -183,7 +182,7 @@ class _ProfileBubbleState extends State<ProfileBubble> {
     final t = context.tokens;
     final screen = MediaQuery.sizeOf(context);
     // As wide as Discord's, less where the window has no room beside the rail (a phone).
-    final width = math.max(t.lenOf('15rem'), math.min(t.lenOf('20rem'), screen.width - NavRail.width(t) - t.space(6)));
+    final width = math.max(t.lenOf('15rem'), math.min(t.graphite ? ProfilePanorama.width : t.lenOf('20rem'), screen.width - NavRail.width(t) - t.space(6)));
     return ListenableBuilder(
       listenable: Listenable.merge([Me.instance, profileEditorOpen, if (widget.panel) SpecialBadges.instance]),
       builder: (context, _) {
@@ -195,6 +194,7 @@ class _ProfileBubbleState extends State<ProfileBubble> {
           onOpenChange: _set,
           // From the panel, above it, as Discord's hangs over its own; from the rail's face, beside it.
           placement: widget.panel ? Placement.topStart : Placement.rightEnd,
+          showArrow: false,
           ariaLabel: 'Your profile',
           minWidth: width,
           maxWidth: width,
@@ -211,7 +211,7 @@ class _ProfileBubbleState extends State<ProfileBubble> {
               ? CardFrame(id: me.cosmetics.frame, child: ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: math.max(t.lenOf('12rem'), screen.height - t.space(8))),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(t.radius('lg')),
+                    borderRadius: BorderRadius.circular(t.radius(t.graphite ? 'xl' : 'lg')),
                     child: SingleChildScrollView(
                       child: _Peek(
                         host: context,
@@ -418,7 +418,7 @@ class _PeekState extends State<_Peek> {
         final mode = me.presenceMode;
         final dress = me.cosmetics;
         final name = me.shownName;
-        final face = t.lenOf('4.5rem');
+        final face = t.graphite ? ProfilePanorama.faceSize : t.lenOf('4.5rem');
         final ringW = t.lenOf('0.3125rem');
         final bannerH = t.lenOf('4.75rem');
         final ground = t.color('glacier-bg');
@@ -433,6 +433,32 @@ class _PeekState extends State<_Peek> {
               ]),
             );
         final body = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (t.graphite)
+            ProfilePanorama(
+              key: const ValueKey('profile-peek-banner'),
+              framed: dress.frame.isNotEmpty,
+              banner: dress.banner,
+              picture: me.banner,
+              face: DressedFace(size: face, cosmetics: dress, face: ProfileFace(name: name, picture: me.pictureOwn, size: face)),
+              dot: MotionCue(cue: Cue.pulse, value: mode, child: ModeMark(key: ValueKey('profile-peek-mark-$mode'), mode: mode, size: 17)),
+              name: PanoramaName(name.isEmpty ? 'You'.t : name, dress: dress, peek: true, marks: [
+                if (me.username != null) VerifiedBadge(id: '', username: me.username!, me: true, size: 20, special: false),
+                if (specialBadgesOf(me.special).isNotEmpty) _badgePick(t),
+              ]),
+              usernameKey: const ValueKey('profile-peek-username'),
+              subtitle: [me.username == null ? 'No username yet'.t : '@${me.username}', 'Uplink', profileModeLabel(mode).t].join(' · '),
+              onClose: widget.close,
+              leading: PanoramaButton(
+                key: const ValueKey('profile-peek-banner-change'),
+                icon: _banners ? Lucide.x : Lucide.pencil,
+                label: 'Change your banner',
+                onPressed: () => setState(() => _banners = !_banners),
+              ),
+              copy: me.username == null ? null : PanoramaButton(
+                key: const ValueKey('profile-peek-copy'), icon: Lucide.copy, label: 'Copy @${me.username}', square: true, onPressed: _copyUsername,
+              ),
+            )
+          else
           SizedBox(
             height: bannerH + face / 2 + ringW,
             child: Stack(clipBehavior: Clip.none, children: [
@@ -480,16 +506,16 @@ class _PeekState extends State<_Peek> {
                   PositionedDirectional(
                     end: ringW + Avatar.dotAt(face, Avatar.dotOnProfile(face)),
                     bottom: ringW + Avatar.dotAt(face, Avatar.dotOnProfile(face)),
-                    child: ModeMark(key: ValueKey('profile-peek-mark-$mode'), mode: mode, size: Avatar.dotOnProfile(face)),
+                    child: MotionCue(cue: Cue.pulse, value: mode, child: ModeMark(key: ValueKey('profile-peek-mark-$mode'), mode: mode, size: Avatar.dotOnProfile(face))),
                   ),
                 ]),
               ),
             ]),
           ),
           Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(4)),
+            padding: t.graphite ? const EdgeInsets.fromLTRB(18, 0, 18, 18) : EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(4)),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
+              if (!t.graphite) Row(children: [
                 Flexible(
                   // On your nameplate where you wear one, as anyone's profile shows theirs (lib/ui/profile_card.dart),
                   // with room above and below for what it draws past its box (Matt, 2026-12-11, asked whether to draw
@@ -509,7 +535,7 @@ class _PeekState extends State<_Peek> {
                 if (me.username != null) VerifiedBadge(id: '', username: me.username!, me: true, size: 20, special: false),
                 if (specialBadgesOf(me.special).isNotEmpty) _badgePick(t),
               ]),
-              Text(
+              if (!t.graphite) Text(
                 me.username == null ? 'No username yet' : '@${me.username}',
                 key: const ValueKey('profile-peek-username'),
                 maxLines: 1,
@@ -532,23 +558,23 @@ class _PeekState extends State<_Peek> {
               if (!widget.island) group([
                 _PeekRow(
                   key: const ValueKey('profile-peek-mode'),
-                  icon: Center(child: ModeMark(mode: mode)),
+                  icon: Center(child: MotionCue(cue: Cue.pulse, value: mode, child: ModeMark(mode: mode))),
                   label: profileModeLabel(mode),
                   end: AppIcon(_modes ? Lucide.chevronDown : Lucide.chevronRight, size: 16, color: t.color('app-ink-3')),
                   onPress: () => setState(() => _modes = !_modes),
                 ),
                 if (_modes)
-                  for (final (id, label) in profileModes)
+                  for (final (i, (id, label)) in profileModes.indexed)
                     if (id != mode)
-                      _PeekRow(
-                        key: ValueKey('profile-peek-mode-$id'),
-                        icon: Center(child: ModeMark(mode: id)),
-                        label: label,
-                        onPress: () {
-                          me.setPresenceMode(id);
-                          setState(() => _modes = false);
-                        },
-                      ),
+                      MotionCue(delay: i * 30, ms: 150, child: _PeekRow(
+                          key: ValueKey('profile-peek-mode-$id'),
+                          icon: Center(child: ModeMark(mode: id)),
+                          label: label,
+                          onPress: () {
+                            me.setPresenceMode(id);
+                            setState(() => _modes = false);
+                          },
+                        )),
               ]),
               group([
                 _PeekRow(
@@ -570,7 +596,7 @@ class _PeekState extends State<_Peek> {
                     unawaited(showSouls(host));
                   },
                 ),
-                if (me.username != null)
+                if (!t.graphite && me.username != null)
                   _PeekRow(
                     key: const ValueKey('profile-peek-copy'),
                     icon: AppIcon(Lucide.copy, size: 18, color: t.color('app-ink-2')),
@@ -601,8 +627,9 @@ class _PeekState extends State<_Peek> {
             ]),
           ),
         ]);
-        if (dress.effect.isEmpty) return body;
-        return Stack(children: [body, Positioned.fill(child: ProfileEffectLayer(id: dress.effect))]);
+        final card = t.graphite ? ColoredBox(color: ProfilePanorama.paper, child: body) : body;
+        if (dress.effect.isEmpty) return card;
+        return Stack(children: [card, Positioned.fill(child: IgnorePointer(child: ProfileEffectLayer(id: dress.effect)))]);
       },
     );
   }

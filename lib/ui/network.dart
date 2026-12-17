@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -624,9 +623,9 @@ List<Widget> networkPane(BuildContext context, SettingsModel m) {
   final lately = net.recent.isNotEmpty || (board?.used.isNotEmpty ?? false);
 
   return [
-    if (settingsDesktop(context.tokens)) const PaneCaps('Messages'),
     const RoutesSummary(),
     if (board != null || net.error != null) PaneSection(
+      title: settingsDesktop(context.tokens) ? 'Routes' : null,
       footer: board == null || routesNote == null ? null : Text(routesNote),
       children: [
         if (net.error != null) SettingRow(key: const ValueKey('routes-error'), icon: icon(Lucide.circleAlert), label: 'The routes could not be set up', hint: Text(net.error!)),
@@ -1002,22 +1001,49 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
         final whole = net.on && marks.isNotEmpty && ready > 0;
         final hue = settingsHue(t);
         if (settingsDesktop(t)) {
+          final here = officialRelayAt(net.hubUrl);
+          final accent = whole ? t.online : net.error != null ? t.danger : settingsIconInk(t, settingsAccent(t, 'network')!);
           return SettingsFindableMark(
             name: routesOnLabel.t,
-            child: LayoutBuilder(
+            child: Container(
               key: const ValueKey('routes-summary'),
-              builder: (context, box) => SettingRow(
-                label: 'Reach other phones with Uplink',
-                hint: Text(marks.isEmpty ? title.t : '${title.t} · $count', key: const ValueKey('routes-state')),
-                control: Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (box.maxWidth >= 500) ...[
-                    const SizedBox(width: 138, height: 50, child: ClipRect(child: IgnorePointer(child: RelayWeb.behind(key: ValueKey('routes-relay-map'))))),
-                    const SizedBox(width: 16),
-                  ],
-                  GlacierSwitch(key: const ValueKey('routes-on'), size: GlacierSwitchSize.sm,
-                      checked: net.on, onCheckedChange: net.setOn, ariaLabel: routesOnLabel),
-                ]),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: t.color('app-rule')),
               ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                  child: Row(children: [
+                    Container(
+                      width: 40, height: 40, alignment: Alignment.center,
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: .13)),
+                      child: AppIcon(Lucide.route, color: accent, size: 21, wash: false),
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(title.t, key: const ValueKey('routes-state'), style: pageText(t, 18, weight: 'semibold')),
+                      const SizedBox(height: 4),
+                      Text(marks.isEmpty ? 'Reach other phones with Uplink'.t : count,
+                          key: const ValueKey('routes-count'), style: pageText(t, 13, color: t.color('app-ink-2'))),
+                    ])),
+                    const SizedBox(width: 12),
+                    GlacierSwitch(key: const ValueKey('routes-on'), size: GlacierSwitchSize.sm,
+                        checked: net.on, onCheckedChange: net.setOn, ariaLabel: routesOnLabel),
+                  ]),
+                ),
+                const RelayWeb.behind(overview: true, key: ValueKey('routes-relay-map')),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 14, runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center, children: [
+                      Text([if (here != null) here.city, '{n} relays'.tf({'n': officialRelays.length})].join(' · '),
+                          style: pageText(t, 12, weight: 'medium', color: t.color('app-ink-2'))),
+                      Text('© OpenStreetMap contributors · Protomaps', style: pageText(t, 11, color: t.color('app-ink-3'))),
+                    ]),
+                ),
+              ]),
             ),
           );
         }
@@ -1030,8 +1056,7 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
               // Uplink's relays on the world (Matt, 2026-12-06: "show the relay map over a SVG of the world map and show
               // it on the main routes page at the top"): the relay in use ringed and its links, the relay server's page
               // having the whole web. Behind the summary's end where the card is wide (a computer), where the words
-              // leave the room; under them on a phone, whose card is too narrow to have them over it. Not in a browser,
-              // which can't ask the relays.
+              // leave the room; under them on a phone, whose card is too narrow to have them over it.
               child: LayoutBuilder(builder: (context, box) {
                 final wide = box.maxWidth >= 560;
                 const map = RelayWeb.behind(key: ValueKey('routes-relay-map'));
@@ -1079,10 +1104,10 @@ class RoutesSummary extends StatelessWidget implements PaneFindable {
                   ],
                   SizedBox(height: t.space(2)),
                   Text(routesOnLabel.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-                  if (!kIsWeb && !wide) ...[SizedBox(height: t.space(3)), const IgnorePointer(child: SizedBox(height: 112, child: map))],
+                  if (!wide) ...[SizedBox(height: t.space(3)), const IgnorePointer(child: SizedBox(height: 112, child: map))],
                 ]),
               );
-                if (kIsWeb || !wide) return summary;
+                if (!wide) return summary;
                 return Stack(children: [
                   Positioned.fill(child: Padding(padding: EdgeInsets.all(t.space(2)), child: const IgnorePointer(child: map))),
                   summary,

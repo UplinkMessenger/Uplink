@@ -45,7 +45,7 @@ void main() {
   List<String> words(WidgetTester tester, String id) =>
       [for (final e in find.descendant(of: row(id), matching: find.byType(Text)).evaluate()) (e.widget as Text).data ?? ''];
 
-  testWidgets('the picker offers the two looks, each drawn in its pack, and rings Uplink while a pack of Uplink\'s is in use', (tester) async {
+  testWidgets('the picker offers the colour themes and rings Uplink while its pack is in use', (tester) async {
     final app = await appearance(tester, AppState());
     final picker = find.byType(LookPicker);
     List<String> names() => [for (final e in find.descendant(of: picker, matching: find.byType(Text)).evaluate()) (e.widget as Text).data ?? '']
@@ -56,7 +56,8 @@ void main() {
           for (final e in find.descendant(of: picker, matching: find.byType(GlacierPressable)).evaluate())
             if ((e.widget as GlacierPressable).semanticLabel case final String label when label.endsWith(', chosen')) label.substring(0, label.length - ', chosen'.length),
         ].join(' + ');
-    expect(names(), ['Uplink', 'Sharp'], reason: 'no Mist, Lamplight or Phosphor among the looks');
+    const builtIns = ['Uplink', 'Porcelain', 'Surroundings', 'Pool Tile', 'Black Cherry', 'Rose', 'Sharp'];
+    expect(names(), builtIns, reason: 'no Mist, Lamplight or Phosphor among the looks');
     expect(ringed(), 'Uplink');
     // The look the tile named [label] is drawn in.
     Look tile(String label) {
@@ -69,7 +70,7 @@ void main() {
     // Lamplight, from Textures: Uplink is still the look ringed, and its tile is Lamplight's page.
     await press(tester, row('lamplight'));
     expect(app.look, Look.lamplight);
-    expect(names(), ['Uplink', 'Sharp']);
+    expect(names(), builtIns);
     expect(ringed(), 'Uplink');
     expect(tile('Uplink'), Look.lamplight);
 

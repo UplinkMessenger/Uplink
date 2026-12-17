@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../account/account.dart';
+import '../../app_state.dart';
 import '../../art/loading_logo.dart';
 import '../../kit/settings_type.dart' show pageText;
 import '../updates.dart';
@@ -59,6 +61,41 @@ class LaunchSplash extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Keep the launch window during the first restore. A second device may be
+/// asleep or offline. The deadline only dismisses the splash, never the sync.
+Future<void> waitForDesktopSync(
+  AppState app,
+  ValueNotifier<SplashStep> step, {
+  required Future<void> local,
+  required Future<void> account,
+  Duration limit = const Duration(seconds: 15),
+}) async {
+  final pending = app.choice(Account.desktopSyncKey, '');
+  if (pending.isEmpty) return;
+  final history = Completer<void>();
+  void checkHistory() {
+    if (!history.isCompleted && (pending != 'history' || app.flag('history_done', fallback: false))) {
+      history.complete();
+    }
+  }
+
+  app.addListener(checkHistory);
+  checkHistory();
+  step.value = (words: 'Syncing your account…', progress: null);
+  try {
+    await Future.wait<void>([local, account]).then((_) {
+      if (!history.isCompleted && app.choice(Account.desktopSyncKey, '') == pending) {
+        step.value = (words: 'Syncing messages…', progress: null);
+      }
+      return history.future;
+    }).timeout(limit, onTimeout: () {});
+  } finally {
+    app.removeListener(checkHistory);
+    if (!history.isCompleted) history.complete();
+    if (app.choice(Account.desktopSyncKey, '') == pending) app.keep(Account.desktopSyncKey, '');
   }
 }
 

@@ -8,7 +8,9 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/files/files_model.dart' show SpaceFile;
 import 'package:ghost_messaging/friends/buddies.dart';
+import 'package:ghost_messaging/friends/file_card.dart' show FileCard;
 import 'package:ghost_messaging/keys.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/net/packet.dart' show Envelope;
@@ -22,6 +24,7 @@ import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/feedback_screen.dart';
+import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/ui/tor_chip.dart';
@@ -163,7 +166,7 @@ void main() {
 
   /// The app's frame on a computer's window, with the phone's nine conversations, a circle of two spaces, and two
   /// friends by username: Maya, written to already, and Kevin, not yet.
-  Future<AppShellState> open(WidgetTester tester, {TextDirection? direction, TokenSheet? sheet, Size size = const Size(1100, 760)}) async {
+  Future<AppShellState> open(WidgetTester tester, {TextDirection? direction, TokenSheet? sheet, Size size = const Size(1100, 760), bool graphite = false}) async {
     phone = ListPhone(_phone())
       ..contacts.addAll([
         {'address': '+15550100', 'name': 'Dad', 'photo': null, 'label': 'Mobile'},
@@ -177,7 +180,12 @@ void main() {
     await tester.runAsync(buddies.start);
     Buddies.instance = buddies;
     Circles.instance.join(_circle);
-    await pumpScreen(tester, sheet ?? await loadSheet(tester), const AppShell(), AppState(), size: size, platform: 'desktop', direction: direction);
+    final state = AppState();
+    if (graphite) {
+      state.setTheme('dark');
+      state.set(NavStyle.pref, NavStyle.rail.name);
+    }
+    await pumpScreen(tester, sheet ?? await loadSheet(tester), const AppShell(), state, size: size, platform: 'desktop', direction: direction, theme: graphite ? 'dark' : 'light');
     await settle(tester);
     return AppShellState.live!;
   }
@@ -193,6 +201,109 @@ void main() {
     _palette.choose(id);
     await settle(tester);
   }
+
+  Finder key(String name) => find.byKey(ValueKey(name));
+  testWidgets('Graphite Preview opens from Messages, filters real results and runs the selection', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final shell = await open(tester, graphite: true, sheet: h.sheet, size: const Size(1230, 780));
+    await tester.tap(key('messages-open-palette'));
+    await settle(tester);
+    expect(key('command-preview'), findsOneWidget);
+    expect(tester.getRect(key('command-detail')).left, greaterThan(tester.getCenter(key('command-preview')).dx));
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/command-palette-preview-dark.png'));
+    await type(tester, '#plans');
+    expect(_palette.rows.single.command.label, 'Plans');
+    await type(tester, '@maya');
+    expect(_palette.rows.single.id, 'c:3');
+    expect(find.descendant(of: key('command-detail'), matching: find.text('Lunch tomorrow?')), findsOneWidget);
+    await type(tester, '>new message');
+    expect(_palette.rows.first.id, 'do:new-message');
+    await type(tester, 'not-a-match-in-this-list');
+    expect(_palette.rows, isEmpty);
+    await type(tester, 'parcel');
+    await tester.tap(key('command-filter-messages'));
+    await settle(tester);
+    expect(_palette.rows.single.command.label, contains('depot'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(shell.paletteOpen, isFalse);
+    await tester.sendKeyDownEvent(_primary);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(_primary);
+    await settle(tester);
+    expect(tester.widget<EditableText>(_inPalette(find.byType(EditableText))).controller.text, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await settle(tester);
+    expect(find.descendant(of: key('command-detail'), matching: find.text('Mina')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(shell.thread, 2);
+    expect(shell.paletteOpen, isFalse);
+    shell.quickSwitch();
+    await settle(tester);
+    await type(tester, '>search this chat');
+    expect(_palette.rows.single.id, 'do:search-current');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(key('command-scope'), findsOneWidget);
+  });
+
+  testWidgets('Graphite Preview opens from Find and toggles with the palette shortcut while typing', (tester) async {
+    final shell = await open(tester, graphite: true);
+    Future<void> shortcut(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(_primary);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(_primary);
+      await settle(tester);
+    }
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await settle(tester);
+    expect(shell.paletteOpen, isFalse);
+    await shortcut(LogicalKeyboardKey.keyF);
+    expect(key('command-preview'), findsOneWidget);
+    await type(tester, 'Maya');
+    await shortcut(LogicalKeyboardKey.keyK);
+    expect(shell.paletteOpen, isFalse);
+    await shortcut(LogicalKeyboardKey.keyK);
+    expect(key('command-preview'), findsOneWidget);
+    final field = tester.widget<EditableText>(_inPalette(find.byType(EditableText)));
+    expect(field.focusNode.hasFocus, isTrue);
+    expect(field.controller.text, isEmpty);
+  });
+
+  testWidgets('Graphite Preview scopes a search to one chat, supports quick actions and fits a narrow window', (tester) async {
+    final shell = await open(tester, graphite: true, size: const Size(512, 680), direction: TextDirection.rtl);
+    final card = FileCard(seed: 'e1' * 32, files: [
+      SpaceFile(id: 'ab' * 16, name: 'Launch cover.png', size: 1258291, mime: 'image/png', sha: 'cd' * 32,
+          key: Uint8List(32), prefix: Uint8List(8), by: 'me', byName: 'Matt', at: 1795000000000),
+    ]);
+    phone.messages[3] = [
+      {'id': 12, 'kind': 'sms', 'body': 'That earlier project', 'date': 1700000000000},
+      {'id': 13, 'kind': 'sms', 'body': card.words, 'date': 1700000000001},
+    ];
+    shell.quickSwitch();
+    await settle(tester);
+    await type(tester, '@maya');
+    await tester.tap(key('command-related'));
+    await settle(tester);
+    expect(key('command-scope'), findsOneWidget);
+    await tester.tap(key('command-filter-files'));
+    await settle(tester);
+    expect(_palette.rows.single.command.label, 'Launch cover.png');
+    await tester.tap(key('command-filter-messages'));
+    await settle(tester);
+    await type(tester, 'earlier');
+    expect(_palette.rows.single.command.label, 'That earlier project');
+    await tester.tap(key('command-scope'));
+    await settle(tester);
+    expect(key('command-scope'), findsNothing);
+    await type(tester, '>new message');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(shell.paletteOpen, isFalse);
+    expect(find.byType(ComposeScreen), findsOneWidget);
+  });
 
   testWidgets('its keys open it; with nothing typed: the newest conversations, what can be done, then the places', (tester) async {
     final shell = await open(tester);

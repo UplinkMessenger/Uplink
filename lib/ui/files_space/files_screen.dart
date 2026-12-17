@@ -2,15 +2,8 @@
 /// Files Space ... use iconography and color where possible"): its files, sealed end to end and kept on the relay
 /// (lib/files/files_store.dart), with the space's chat a press away.
 ///
-/// At the top, the space's name with how many files it holds and how much, and its chat, invite and settings. Under
-/// it: search, sort (newest, oldest, name, size, type), list or grid, and Upload; then where in the space's folders it
-/// is, as a path of chips from the top (with a new folder at its end); files going up with their progress and a way to
-/// stop each; the folders in the folder shown, then its files, each with its kind's icon and colour, size, who added it
-/// and when; and at the foot how much of the space's room is used. A press opens a file (pictures zoom, videos and
-/// sound play, words are read; anything else opens in the app that reads it) or goes into a folder; a long press (or a
-/// right click, or the … on a computer) has Save, Share, Rename, Move to folder and Delete, for whoever may, and a
-/// folder's has Open, New folder, Rename, Move and Delete. On a Mac, files dropped anywhere on it go up, into the
-/// folder shown.
+/// Column browser, Cover grid and Activity share navigation, search, transfers and file and folder actions.
+/// Files picked or dropped here go into the current folder, even when the view includes files from deeper folders.
 ///
 /// Folders nest (Matt, 2026-11-18: "allow root level folders in the file sharing tab and nested folders"): up to
 /// eight deep, empty ones kept, each a path from the top (SpaceFile.cleanFolder). Back goes up a folder before it leaves
@@ -36,7 +29,9 @@ import '../../files/drive.dart';
 import '../../files/file_platform.dart';
 import '../../files/files_store.dart';
 import '../../files/folder_sync.dart';
+import '../../me/pictures.dart';
 import '../../plugins/watch_together.dart';
+import '../../sms.dart' show Person;
 import '../../voice/watch_together.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
@@ -52,6 +47,7 @@ import '../skeleton.dart';
 import '../dialup/bevel.dart';
 import '../dialup/parts.dart' show DialupWell;
 import '../dialup/retro_button.dart';
+import '../flat_line.dart' show faceOfPicture;
 import '../hangout_screen.dart' show HangoutChat, RolesScreen;
 import '../space_invite.dart';
 import 'deal_room.dart';
@@ -60,6 +56,8 @@ import 'file_preview.dart';
 import 'folder_sync_entry.dart';
 import 'send_to_chat.dart';
 import '../../l10n/words.dart';
+
+part 'files_views.dart';
 
 /// The page of the Files space [channel]. It holds the space's room open while it shows, for its chat.
 ///
@@ -152,8 +150,18 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     super.dispose();
   }
 
-  // List or grid, and the order: kept among the app's choices, the same for every Files space.
-  String _view(AppState? app) => app?.choice('files_view', 'list') ?? 'list';
+  // Keep the old grid preference. 'list' and first-time visits start in the column browser.
+  _FilesView _localView = _FilesView.columns;
+  _FilesView _view(AppState? app) => switch (app?.choice('files_view', _localView.name)) {
+        'grid' => _FilesView.grid,
+        'activity' => _FilesView.activity,
+        null => _localView,
+        _ => _FilesView.columns,
+      };
+
+  String? _selectedId;
+  void _selectFile(SpaceFile file) => setState(() => _selectedId = file.id);
+
   FilesSort _sort(AppState? app) => FilesSort.of(app?.choice('files_sort', 'newest'));
 
   /// Upload: files chosen in the device's picker go up into the folder shown.
@@ -201,13 +209,17 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     _store.uploadSources(_c, picked, folder: _folder);
   }
 
-  void _openFile(SpaceFile f) => openSpaceFile(context, _c, f, store: widget.store);
+  void _openFile(SpaceFile f) {
+    _selectFile(f);
+    openSpaceFile(context, _c, f, store: widget.store);
+  }
 
   void _menu(SpaceFile f) => showFileMenu(context, _c, f, store: _store, onOpen: () => _openFile(f), here: _folder);
 
   /// Shows [folder] (null for the top), and puts any search away.
   void _go(String? folder) => setState(() {
         _folder = folder;
+        _selectedId = null;
         _query = '';
         _searching = false;
       });
@@ -344,20 +356,29 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final app = AppState.maybeOf(context);
-    return ListenableBuilder(
+    return LayoutBuilder(builder: (context, box) => ListenableBuilder(
       listenable: Listenable.merge([_store, Voice.instance, ?_room, if (FilePlatform.canDrop) _over]),
       builder: (context, _) {
         final room = _mine ? null : (_room ?? Voice.instance.hangoutFor(_c));
         final space = _store.of(_c);
         final count = space.files.length;
         final line = count == 0 && _unread(space) ? null : count == 0 ? 'No files yet' : '$count ${count == 1 ? 'file' : 'files'} · ${fileSize(space.bytes)}';
+        final view = _view(app);
+        final cover = !_chat && view == _FilesView.grid && !isBevelChrome(t);
+        final headerInk = cover ? const Color(0xFFFFFFFF) : null;
+        final headerSearch = box.maxWidth >= 700 && !isBevelChrome(t) && (count > 0 || space.hasFolders || _query.isNotEmpty);
         final actions = [
+          if (!_chat && headerSearch)
+            Padding(
+              padding: EdgeInsetsDirectional.only(end: t.space(2)),
+              child: SizedBox(width: (box.maxWidth * .26).clamp(190, 340), child: _searchField(t)),
+            ),
           // A deal room's links to this space's files (lib/ui/files_space/deal_room.dart), in My files too.
-          if (!_chat) IconTap(key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
+          if (!_chat) IconTap(color: headerInk, key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
           if (!_mine) ...[
-            IconTap(key: const ValueKey('files-chat'), icon: _chat ? Lucide.folder : LucideMore.messageCircle, label: _chat ? 'Show the files' : 'Chat', onPressed: () => setState(() => _chat = !_chat)),
-            if (room == null || room.can(Perm.invite)) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, _c)),
-            if (room != null) IconTap(icon: Lucide.shieldCheck, label: 'Space settings', onPressed: () => push(context, (_) => RolesScreen(room: room, settings: true))),
+            IconTap(color: headerInk, key: const ValueKey('files-chat'), icon: _chat ? Lucide.folder : LucideMore.messageCircle, label: _chat ? 'Show the files' : 'Chat', onPressed: () => setState(() => _chat = !_chat)),
+            if (room == null || room.can(Perm.invite)) IconTap(color: headerInk, icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, _c)),
+            if (room != null) IconTap(color: headerInk, icon: Lucide.shieldCheck, label: 'Space settings', onPressed: () => push(context, (_) => RolesScreen(room: room, settings: true))),
           ],
         ];
         if (room?.putOut != null) {
@@ -372,6 +393,9 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
           },
           child: GhostPage(
             title: _c.name,
+            headerInk: headerInk,
+            // Keep GhostPage's header geometry and the segmented control in place during a change of view.
+            headerBackground: _chat ? null : cover ? const _FilesCover() : const SizedBox.shrink(),
             subtitle: _chat ? 'Chat' : line ?? '',
             titleLeading: const TitleBarMark(icon: Lucide.folder, child: _SpaceMark(size: 18)),
             titleWidget: Row(children: [
@@ -379,11 +403,11 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
               SizedBox(width: t.space(2) + 2),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(_c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold')),
+                  Text(_c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: headerInk)),
                   if (!_chat && line == null)
                     BonedText('12 files · 48 MB', key: const ValueKey('files-line'), label: null, style: pageText(t, t.fontSize('xs')))
                   else
-                    Text(_chat ? 'Chat' : line!, key: const ValueKey('files-line'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                    Text(_chat ? 'Chat' : line!, key: const ValueKey('files-line'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: headerInk ?? t.color('app-ink-3'))),
                 ]),
               ),
             ]),
@@ -394,26 +418,25 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
               _chat
                   ? (room == null ? const SkeletonChat.lines() : HangoutChat(room: room))
                   : Stack(children: [
-                      _body(context, t, app, space),
+                      _body(context, t, app, space, view, box.maxWidth, headerSearch),
                       if (_over.value) const Positioned.fill(child: _DropHint()),
                     ]),
             ),
           ),
         );
       },
-    );
+    ));
   }
 
   Object? _contentsKey;
   late List<String> _subfolders;
   late List<SpaceFile> _sorted;
+  late List<String> _neighbors;
+  List<_UploadGroup> _activity = const [];
 
-  Widget _body(BuildContext context, Tokens t, AppState? app, FilesSpace space) {
-    final bevel = isBevelChrome(t);
-    final d = bevel ? DialupColors.of(t) : null;
-    final narrow = MediaQuery.sizeOf(context).width < 520;
-    final view = _view(app);
-    final sort = _sort(app);
+  Widget _body(BuildContext context, Tokens t, AppState? app, FilesSpace space, _FilesView view, double width, bool headerSearch) {
+    final d = isBevelChrome(t) ? DialupColors.of(t) : null;
+    final sort = view == _FilesView.activity ? FilesSort.newest : _sort(app);
     final q = _query.trim().toLowerCase();
     final all = space.files.values;
     // The folder shown, where it is still there (someone else may have moved or deleted it): else the nearest one it
@@ -423,21 +446,25 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
       here = SpaceFile.folderParent(here);
     }
     _folder = here;
-    // The folders in the one shown, then its files; a search looks through it and every folder in it, and lists the
-    // folders whose names match with the files.
+    // The grid's top level is a gallery of everything. Activity and search include descendants at any depth.
+    // Rebuild the indices when the snapshot or filter changes, never on every transfer tick.
     final searching = q.isNotEmpty;
-    final key = (space.files, here, q, sort);
+    final key = (space.files, here, q, sort, view);
     if (_contentsKey != key) {
+      final recursive = searching || view == _FilesView.activity || (view == _FilesView.grid && here == null);
+      final source = !recursive ? space.filesIn(here) : here == null ? all : space.filesUnder(here);
+      _sorted = sort.apply(searching ? source.where((f) => f.name.toLowerCase().contains(q) || f.byName.toLowerCase().contains(q)) : source);
       if (searching) {
-        _subfolders = [for (final d in space.folders) if (d != here && (here == null || SpaceFile.inFolder(d, here)) && SpaceFile.folderName(d).toLowerCase().contains(q)) d]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-        _sorted = sort.apply(all.where((f) => (here == null || SpaceFile.inFolder(f.folder, here)) && (f.name.toLowerCase().contains(q) || f.byName.toLowerCase().contains(q))));
+        final folders = here == null ? space.folders : space.foldersUnder(here);
+        _subfolders = folders.where((d) => SpaceFile.folderName(d).toLowerCase().contains(q)).toList()
+          ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
       } else {
         _subfolders = space.subfolders(here);
-        _sorted = sort.apply(space.filesIn(here));
       }
+      _neighbors = searching || here == null ? _subfolders : space.subfolders(SpaceFile.folderParent(here));
+      _activity = view == _FilesView.activity ? _groupUploads(_sorted) : const [];
       _contentsKey = key;
     }
-    final subs = _subfolders, shown = _sorted;
     final going = [for (final x in _store.transfers) if (x.space.seed == _c.seed && x.up && !x.chat) x];
     // Uploads the relay holds part of that nothing here is sending (FilesStore.unfinished): shown at the top of the space
     // wherever its list is, each holding its room until removed.
@@ -445,124 +472,45 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     final canFolder = _store.canFolder(_c);
     final canUpload = _store.canUpload(_c);
 
-    final search = GlacierSearchField(key: const ValueKey('files-search'), placeholder: 'Search files'.t, size: GlacierFieldSize.md, autoFocus: narrow && _searching && _query.isEmpty, onValueChange: (v) => setState(() => _query = v));
-    final field = bevel ? DialupWell(child: search) : search;
-    // A phone: one row (a magnifier, the sort, list or grid, Upload), the search field over it only once the magnifier
-    // is pressed. A wider window has room for all of it in one row.
-    final searchOpen = _searching || _query.isNotEmpty;
-    final toolbar = Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(2)),
-      child: narrow
-          ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (searchOpen) ...[
-                Row(children: [
-                  Expanded(child: field),
-                  SizedBox(width: t.space(1)),
-                  IconTap(
-                    key: const ValueKey('files-search-close'),
-                    icon: Lucide.x,
-                    label: 'Close the search',
-                    size: 18,
-                    onPressed: () => setState(() {
-                      _searching = false;
-                      _query = '';
-                    }),
-                  ),
-                ]),
-                SizedBox(height: t.space(2)),
-              ],
-              // The sort gives way first where the row is tight (a long word, a large font); Upload keeps to the end.
-              Row(children: [
-                if (!searchOpen) ...[IconTap(key: const ValueKey('files-search-open'), icon: Lucide.search, label: 'Search files', size: 18, onPressed: () => setState(() => _searching = true)), SizedBox(width: t.space(1))],
-                // The sort as its icon alone here (its order is said in its menu and its label), so the row fits a
-                // narrow phone at a large font.
-                _sortButton(t, app, sort, compact: true),
-                SizedBox(width: t.space(1)),
-                _viewToggle(t, app, view),
-                const Spacer(),
-                SizedBox(width: t.space(2)),
-                _UploadButton(onPressed: canUpload ? _pick : null),
-              ]),
-            ])
-          : Row(children: [
-              Expanded(child: field),
-              SizedBox(width: t.space(2)),
-              _sortButton(t, app, sort),
-              SizedBox(width: t.space(2)),
-              _viewToggle(t, app, view),
-              SizedBox(width: t.space(2)),
-              _UploadButton(onPressed: canUpload ? _pick : null),
-            ]),
-    );
-
-    // An empty space shows only what can be done in it: its Upload (in the body) and a new folder, not search, sort, list
-    // or grid and an "All files 0" over nothing.
     final empty = all.isEmpty && going.isEmpty && parts.isEmpty && !space.hasFolders && !_unread(space);
-    // Where the folder shown is, from the top: a chip for the top and one for each folder down to it (pressed, it is
-    // shown; long pressed, its menu), then a new folder in it.
-    final line = here == null ? const <String>[] : SpaceFile.folderLine(here);
-    final mayDeeper = SpaceFile.folderNames(here).length < SpaceFile.maxDepth;
-    final chips = (empty && !canFolder)
-        ? null
-        : SizedBox(
-            height: t.lenOf('2.5rem'),
-            // Faded at its right edge, so a row of folders running off the screen reads as one that scrolls.
-            child: ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (r) => LinearGradient(colors: const [Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0x00FFFFFF)], stops: [0, r.width <= 48 ? 0 : 1 - 48 / r.width, 1]).createShader(r),
-              child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(8), 0),
-              children: [
-                if (!empty) _FolderChip(key: const ValueKey('folder-all'), label: 'Files', count: all.length, chosen: here == null, icon: Lucide.layoutGrid, onPressed: () => _go(null)),
-                for (final p in line) ...[
-                  Padding(padding: EdgeInsetsDirectional.only(end: t.space(2)), child: Center(child: AppIcon(Lucide.chevronRight, size: 14, color: t.color('app-ink-3'), wash: false))),
-                  _FolderChip(
-                    key: ValueKey('crumb-$p'),
-                    label: SpaceFile.folderName(p),
-                    chosen: p == here,
-                    icon: p == here ? Lucide.folderOpen : Lucide.folder,
-                    onPressed: () => _go(p),
-                    onLongPress: () => _folderMenu(p),
-                  ),
-                ],
-                if (canFolder && mayDeeper) _FolderChip(key: const ValueKey('folder-new'), label: 'Folder', icon: Lucide.folderPlus, chosen: false, onPressed: _newFolder, quiet: true),
-              ],
-              ),
-            ),
-          );
+    final toolbar = _toolbar(t, app, view, sort, width, headerSearch, empty, canUpload, canFolder && SpaceFile.folderNames(here).length < SpaceFile.maxDepth);
 
     final err = space.error;
     final bottom = MediaQuery.paddingOf(context).bottom + t.space(2);
     Widget content;
     if (_unread(space)) {
-      content = FilesBones(store: _store, grid: view == 'grid');
+      content = FilesBones(store: _store, grid: view == _FilesView.grid);
     } else if (empty) {
       content = _Empty(canUpload: canUpload, onUpload: _pick, drop: FilePlatform.canDrop, mine: _mine);
-    } else if (shown.isEmpty && subs.isEmpty && going.isEmpty && parts.isEmpty) {
-      content = Center(
-        child: Padding(
-          padding: EdgeInsets.all(t.space(6)),
-          child: Text(
-            q.isNotEmpty ? 'Nothing here matches "$_query".' : (here == null ? 'No files at the top of the space. Add files while it is shown and they go here.' : 'This folder is empty. Add files or folders while it is open and they go in it.'),
-            textAlign: TextAlign.center,
-            style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')),
-          ),
-        ),
-      );
     } else {
-      final head = [
+      final transfers = [
         for (final x in going) _TransferRow(key: ValueKey('transfer-${x.id}'), transfer: x, onCancel: () => _store.cancel(x), onRetry: () => _store.retry(x)),
         for (final p in parts) _PartRow(key: ValueKey('part-${p.id}'), part: p, by: _store.unfinishedBy(_c, p), onRemove: _store.canRemoveUnfinished(_c, p) ? () => _removePart(p) : null),
       ];
-      content = view == 'grid' ? _grid(t, space, subs, shown, head, bottom, searching) : _list(t, space, subs, shown, head, bottom, searching);
+      final body = switch (view) {
+        _FilesView.columns => _columns(t, space, searching, bottom),
+        _FilesView.grid => _grid(t, space, searching, bottom),
+        _FilesView.activity => _feed(t, space, searching, bottom),
+      };
+      // Restore each folder's scroll position when switching back. Search results always start at the top.
+      final browser = KeyedSubtree(
+        key: searching ? ValueKey((view, here, q)) : PageStorageKey((view, here)),
+        child: body,
+      );
+      // In columns the lists scroll independently. Keep upload controls across the full width in every view.
+      content = transfers.isEmpty ? browser : LayoutBuilder(builder: (context, box) => Column(children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: box.maxHeight * .48),
+          child: ListView(primary: false, shrinkWrap: true, padding: EdgeInsets.zero, children: transfers),
+        ),
+        Expanded(child: browser),
+      ]));
     }
     if (d != null) content = ColoredBox(color: d.paper, child: content);
 
     final quota = space.info;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (!empty) d == null ? toolbar : ColoredBox(color: d.chrome, child: toolbar),
-      if (chips != null) d == null ? chips : ColoredBox(color: d.chrome, child: Padding(padding: EdgeInsets.only(bottom: t.space(1)), child: chips)),
+      d == null ? toolbar : ColoredBox(color: d.chrome, child: toolbar),
       ?(widget.above ?? _spaceSync(canUpload)),
       if (err != null)
         Padding(
@@ -577,73 +525,6 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
       if (quota != null && quota.quota > 0) _QuotaLine(used: quota.used, quota: quota.quota, bottom: MediaQuery.paddingOf(context).bottom),
     ]);
   }
-
-  /// The list; at 700 and wider (a Fold open, a computer) each row lays its size, who, when and folder out as columns
-  /// under a header, where one name and a menu stretched across the window looked unfinished.
-  ///
-  /// The folders in the one shown come first, each a row of its own ([FolderRow]); a search's files say which folder
-  /// each is in, since they come from more than one.
-  Widget _list(Tokens t, FilesSpace space, List<String> subs, List<SpaceFile> files, List<Widget> head, double bottom, bool searching) => LayoutBuilder(builder: (context, box) {
-        final columns = box.maxWidth >= 700;
-        final header = columns && (files.isNotEmpty || subs.isNotEmpty);
-        final start = head.length + (header ? 1 : 0);
-        return ListView.builder(
-          key: const ValueKey('files-list'),
-          padding: EdgeInsets.only(top: t.space(1), bottom: bottom),
-          itemCount: start + subs.length + files.length,
-          itemBuilder: (context, index) {
-            if (index < head.length) return head[index];
-            if (index < start) return FileColumnsHeader(showFolder: searching);
-            final row = index - start;
-            if (row < subs.length) {
-              final d = subs[row];
-              return FolderRow(
-                key: ValueKey('folder-$d'),
-                name: SpaceFile.folderName(d),
-                holds: _holds(space, d),
-                where: searching ? folderWhere(d) : null,
-                onPressed: () => _go(d),
-                onMenu: () => _folderMenu(d),
-              );
-            }
-            final f = files[row - subs.length];
-            return FileRow(
-              key: ValueKey('file-${f.id}'),
-              file: f,
-              store: _store,
-              showFolder: searching,
-              columns: columns,
-              onPressed: () => _openFile(f),
-              onMenu: () => _menu(f),
-            );
-          },
-        );
-      });
-
-  /// The grid view: [head] scrolling with it, then a tile for each folder and after them each file.
-  Widget _grid(Tokens t, FilesSpace space, List<String> subs, List<SpaceFile> files, List<Widget> head, double bottom, bool searching) => CustomScrollView(
-        key: const ValueKey('files-grid'),
-        slivers: [
-          SliverToBoxAdapter(child: Column(children: head)),
-          SliverPadding(
-            padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), bottom),
-            sliver: SliverGrid(
-              gridDelegate: _tiles(t),
-              delegate: SliverChildBuilderDelegate(
-                (context, i) {
-                  if (i < subs.length) {
-                    final d = subs[i];
-                    return FolderTile(key: ValueKey('folder-tile-$d'), name: SpaceFile.folderName(d), holds: _holds(space, d), onPressed: () => _go(d), onMenu: () => _folderMenu(d));
-                  }
-                  final f = files[i - subs.length];
-                  return FileTile(key: ValueKey('tile-${f.id}'), file: f, store: _store, onPressed: () => _openFile(f), onMenu: () => _menu(f));
-                },
-                childCount: subs.length + files.length,
-              ),
-            ),
-          ),
-        ],
-      );
 
   /// The sort control, which opens the orders to choose from: a button with the order's name, or [compact], an icon.
   Widget _sortButton(Tokens t, AppState? app, FilesSort sort, {bool compact = false}) {
@@ -666,19 +547,91 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
         FilesSort.type => Lucide.shapes,
       };
 
-  Widget _viewToggle(Tokens t, AppState? app, String view) => GlacierSegmentedControl(
-        size: GlacierSegmentedSize.md,
-        ariaLabel: 'List or grid',
-        value: view,
-        onValueChange: (v) {
-          app?.set('files_view', v);
-          setState(() {});
-        },
-        options: [
-          GlacierSegmentedOption(value: 'list', label: Semantics(label: 'List', child: AppIcon(Lucide.layoutList, size: 16, wash: false))),
-          GlacierSegmentedOption(value: 'grid', label: Semantics(label: 'Grid', child: AppIcon(Lucide.layoutGrid, size: 16, wash: false))),
+  Widget _searchField(Tokens t, {bool focus = false}) {
+    final field = GlacierSearchField(
+      key: const ValueKey('files-search'),
+      placeholder: 'Search files'.t,
+      value: _query,
+      size: GlacierFieldSize.md,
+      autoFocus: focus,
+      onValueChange: (v) => setState(() => _query = v),
+    );
+    return isBevelChrome(t) ? DialupWell(child: field) : field;
+  }
+
+  Widget _toolbar(Tokens t, AppState? app, _FilesView view, FilesSort sort, double width, bool headerSearch, bool empty, bool canUpload, bool canFolder) {
+    final narrow = width < 700;
+    final searchOpen = _searching || _query.isNotEmpty;
+    final switcher = _ViewSwitcher(
+      view: view,
+      onChanged: (next) {
+        setState(() => _localView = next);
+        app?.set('files_view', next.name);
+      },
+    );
+    final actions = [
+      if (canFolder)
+        if (narrow)
+          IconTap(key: const ValueKey('folder-new'), icon: Lucide.folderPlus, label: 'New folder', size: 18, onPressed: _newFolder)
+        else
+          Expanded(child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: _ToolButton(key: const ValueKey('folder-new'), icon: Lucide.folderPlus, label: 'New folder', onPressed: _newFolder),
+          )),
+      if (!empty) ...[
+        SizedBox(width: t.space(1)),
+        if (narrow && searchOpen)
+          IconTap(key: const ValueKey('files-upload'), icon: Lucide.hardDriveUpload, label: 'Upload files', size: 18, onPressed: canUpload ? _pick : null)
+        else
+          _UploadButton(onPressed: canUpload ? _pick : null),
+      ],
+    ];
+    final folder = _folder;
+    final tabs = _showTabs(view, narrow, _query.trim().isNotEmpty);
+    final trail = _folderTrail(t, view, tabs);
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), t.space(2)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (narrow)
+          switcher
+        else
+          Row(children: [
+            SizedBox(width: (width * .57).clamp(370, 472), child: switcher),
+            if (canFolder) SizedBox(width: t.space(2)) else const Spacer(),
+            ...actions,
+          ]),
+        if (!empty || (narrow && canFolder)) ...[
+          SizedBox(height: t.space(1)),
+          Row(children: [
+            if (!empty && !headerSearch && narrow && !searchOpen)
+              IconTap(key: const ValueKey('files-search-open'), icon: Lucide.search, label: 'Search files', size: 18, onPressed: () => setState(() => _searching = true)),
+            if (!empty && !headerSearch && (searchOpen || !narrow)) ...[
+              Expanded(child: _searchField(t, focus: narrow && _query.isEmpty)),
+              if (narrow)
+                IconTap(
+                  key: const ValueKey('files-search-close'), icon: Lucide.x, label: 'Close the search', size: 18,
+                  onPressed: () => setState(() {
+                    _searching = false;
+                    _query = '';
+                  }),
+                ),
+            ],
+            if (!narrow) ...[
+              if (!headerSearch) SizedBox(width: t.space(2)),
+              Expanded(flex: 2, child: trail),
+              if (folder != null) IconTap(icon: Lucide.ellipsis, label: 'Folder options', onPressed: () => _folderMenu(folder)),
+            ],
+            if (!empty && view != _FilesView.activity) _sortButton(t, app, sort, compact: narrow),
+            if (narrow) ...[
+              if (!searchOpen) const Spacer(),
+              ...actions,
+            ],
+          ]),
+          if (narrow && (folder != null || tabs)) trail,
         ],
-      );
+      ]),
+    );
+  }
 }
 
 /// A space's files in bones while its list is read: its own rows, or its own tiles in the [grid].
@@ -698,31 +651,38 @@ class FilesBones extends StatelessWidget {
     return Boned(
       label: label,
       child: grid
-          ? GridView.builder(
+          ? LayoutBuilder(builder: (context, box) => GridView.builder(
               key: const ValueKey('skeleton-files'),
               primary: false,
               physics: const NeverScrollableScrollPhysics(),
               padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), t.space(3), 0),
-              gridDelegate: _tiles(t),
+              gridDelegate: _tiles(t, box.maxWidth - t.space(3) * 2),
               itemCount: 24,
               itemBuilder: (context, i) => FileTile(file: _file(i), store: store, onPressed: _nothing, onMenu: _nothing),
-            )
-          : LayoutBuilder(builder: (context, box) {
-              final columns = box.maxWidth >= 700;
-              return ListView.builder(
-                key: const ValueKey('skeleton-files'),
-                primary: false,
-                physics: const NeverScrollableScrollPhysics(),
-                padding: EdgeInsets.only(top: t.space(1)),
-                itemCount: 24,
-                itemBuilder: (context, i) => columns && i == 0 ? const FileColumnsHeader(showFolder: false) : FileRow(file: _file(i), store: store, columns: columns, onPressed: _nothing, onMenu: _nothing),
-              );
-            }),
+            ))
+          : ListView.builder(
+              key: const ValueKey('skeleton-files'),
+              primary: false,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: EdgeInsets.all(t.space(3)),
+              itemCount: 24,
+              itemBuilder: (context, i) => FileRow(file: _file(i), store: store, onPressed: _nothing, onMenu: _nothing),
+            ),
     );
   }
 }
 
-SliverGridDelegate _tiles(Tokens t) => SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 172, mainAxisSpacing: t.space(3), crossAxisSpacing: t.space(3), childAspectRatio: 0.78);
+SliverGridDelegate _tiles(Tokens t, double width) {
+  final columns = (width / 244).round().clamp(2, 10);
+  final gap = t.space(3);
+  final tileWidth = (width - (columns - 1) * gap) / columns;
+  return SliverGridDelegateWithFixedCrossAxisCount(
+    crossAxisCount: columns,
+    mainAxisSpacing: gap,
+    crossAxisSpacing: gap,
+    mainAxisExtent: tileWidth * .59 + t.lenOf('3rem'),
+  );
+}
 
 /// The Files space's own mark: a folder on amber, the colour a Files space wears everywhere (circle_face.dart).
 class _SpaceMark extends StatelessWidget {
@@ -755,61 +715,31 @@ String fileWho(SpaceFile f) {
   return named == 'You' ? 'You' : named;
 }
 
-/// A file's row: its face, name, then size, who and when (and its folder, where every file is shown), and whether it is
-/// on this device or on its way.
+/// A file in a browser column (selectable) or an activity card (opens directly).
 class FileRow extends StatelessWidget {
-  const FileRow({super.key, required this.file, required this.store, required this.onPressed, required this.onMenu, this.showFolder = false, this.columns = false});
+  const FileRow({super.key, required this.file, required this.store, required this.onPressed, required this.onMenu, this.showFolder = false, this.selected});
   final SpaceFile file;
   final FilesStore store;
   final VoidCallback onPressed;
   final VoidCallback onMenu;
   final bool showFolder;
-
-  /// A wide window: size, who, when and folder in columns ([FileColumnsHeader]), not joined in a line under the name.
-  final bool columns;
+  final bool? selected;
 
   @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    final bevel = isBevelChrome(t);
     final coming = store.downloading(file);
     final here = coming == null && store.cached(file) != null;
-    final sub = [fileSize(file.size), fileWho(file), listWhen(file.when), if (showFolder && file.folder != null) folderWhere(file.folder!)].join(' · ');
-    return GlacierPressable(
+    final detail = '${file.kind.label} · ${fileSize(file.size)}';
+    return _BrowserEntry(
+      name: file.name,
+      label: '${file.name}, $detail${here ? ', on this device' : ''}',
+      face: FileFace(file: file, size: selected == null ? 40 : 24),
+      detail: selected == null ? detail : showFolder && file.folder != null ? folderWhere(file.folder!) : null,
+      selected: selected,
+      cached: here,
+      transfer: coming,
       onPressed: onPressed,
-      onLongPress: onMenu,
-      semanticLabel: '${file.name}, ${file.kind.label}, $sub${here ? ', on this device' : ''}',
-      builder: (context, state) => Container(
-        margin: bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(1), t.space(2)),
-        decoration: BoxDecoration(
-          color: bevel ? null : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
-          borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
-        ),
-        child: Row(children: [
-          FileFace(file: file, size: 40),
-          SizedBox(width: t.space(3)),
-          Expanded(
-            flex: columns ? 5 : 1,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
-              if (coming != null)
-                Padding(padding: const EdgeInsetsDirectional.only(top: 6, end: 8), child: GlacierProgressBar(value: coming.progress * 100, size: GlacierProgressBarSize.sm, ariaLabel: 'Coming down'))
-              else if (!columns) ...[
-                SizedBox(height: 2),
-                Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-              ],
-            ]),
-          ),
-          if (columns) ..._fileColumns(t, [fileSize(file.size), fileWho(file), listWhen(file.when), if (showFolder) file.folder == null ? '' : folderWhere(file.folder!)]),
-          if (here)
-            Padding(padding: EdgeInsets.symmetric(horizontal: t.space(1)), child: AppIcon(Lucide.circleCheck, size: 16, color: t.color('app-ink-3'), semanticLabel: 'On this device'))
-          // In columns the tick's room is kept either way, so every row's columns line up under the header.
-          else if (columns)
-            SizedBox(width: 16 + t.space(1) * 2),
-          IconTap(icon: Lucide.ellipsisVertical, label: 'More for ${file.name}', size: 18, onPressed: onMenu),
-        ]),
-      ),
+      onMenu: onMenu,
     );
   }
 }
@@ -817,50 +747,28 @@ class FileRow extends StatelessWidget {
 /// A folder's path in words, from the top down: "Trip › Day 2".
 String folderWhere(String path) => SpaceFile.folderNames(path).join(' › ');
 
-/// A folder's row, over the files in the folder shown: the Files space's folder mark, its name and what it holds (and,
-/// in a search, where it is), laid out as a file's row is ([FileRow]) so the two line up.
 class FolderRow extends StatelessWidget {
-  const FolderRow({super.key, required this.name, required this.holds, required this.onPressed, required this.onMenu, this.where});
+  const FolderRow({super.key, required this.name, required this.holds, required this.onPressed, required this.onMenu, this.where, this.selected = false});
   final String name;
   final String holds;
   final String? where;
+  final bool selected;
   final VoidCallback onPressed;
   final VoidCallback onMenu;
 
   @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final bevel = isBevelChrome(t);
-    final sub = [holds, ?where].join(' · ');
-    return GlacierPressable(
-      onPressed: onPressed,
-      onLongPress: onMenu,
-      semanticLabel: 'Folder $name, $sub',
-      builder: (context, state) => Container(
-        margin: bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(1), t.space(2)),
-        decoration: BoxDecoration(
-          color: bevel ? null : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
-          borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
-        ),
-        child: Row(children: [
-          const _SpaceMark(size: 40),
-          SizedBox(width: t.space(3)),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
-              SizedBox(height: 2),
-              Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-            ]),
-          ),
-          IconTap(icon: Lucide.ellipsisVertical, label: 'More for $name', size: 18, onPressed: onMenu),
-        ]),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _BrowserEntry(
+    name: name,
+    label: 'Folder $name, $holds',
+    face: const _SpaceMark(size: 26),
+    detail: where ?? holds,
+    folder: true,
+    selected: selected,
+    onPressed: onPressed,
+    onMenu: onMenu,
+  );
 }
 
-/// A folder's tile in the grid, before the files: its mark large on the Files space's amber, its name and what it holds.
 class FolderTile extends StatelessWidget {
   const FolderTile({super.key, required this.name, required this.holds, required this.onPressed, required this.onMenu});
   final String name;
@@ -869,76 +777,67 @@ class FolderTile extends StatelessWidget {
   final VoidCallback onMenu;
 
   @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final bevel = isBevelChrome(t);
-    final d = bevel ? DialupColors.of(t) : null;
-    return GlacierPressable(
-      onPressed: onPressed,
-      onLongPress: onMenu,
-      semanticLabel: 'Folder $name, $holds',
-      builder: (context, state) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(
-          child: Container(
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(bevel ? 0 : t.radius('lg')),
-              border: Border.all(color: d?.shadow ?? t.color(state.hovered ? 'app-ink-4' : 'app-rule'), width: bevel ? 1 : t.len('glacier-hairline')),
-            ),
-            child: Stack(fit: StackFit.expand, children: [
-              GlacierScope(
-                attrs: const {'hue': 'amber'},
-                child: Builder(builder: (context) {
-                  final t = context.tokens;
-                  return ColoredBox(color: bevel ? const Color(0x00000000) : settingsHueWash(t), child: Center(child: AppIcon(Lucide.folder, size: 44, color: settingsHue(t))));
-                }),
-              ),
-              if (state.hovered) PositionedDirectional(top: 4, end: 4, child: _Corner(child: IconTap(icon: Lucide.ellipsisVertical, label: 'More for $name', size: 16, box: 28, onPressed: onMenu))),
-            ]),
-          ),
-        ),
-        SizedBox(height: t.space(1) + 2),
-        Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink'))),
-        Text(holds, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => _BrowserEntry(
+    name: name,
+    label: 'Folder $name, $holds',
+    face: const _SpaceMark(size: 30),
+    detail: holds,
+    folder: true,
+    onPressed: onPressed,
+    onMenu: onMenu,
+  );
 }
 
-/// The widths of a wide list's columns after the name: size, who, when, folder.
-const _columnFlex = [2, 3, 2, 2];
+class _BrowserEntry extends StatelessWidget {
+  const _BrowserEntry({
+    required this.name, required this.label, required this.face, required this.detail,
+    required this.onPressed, required this.onMenu, this.selected, this.folder = false, this.cached = false, this.transfer,
+  });
+  final String name, label;
+  final String? detail;
+  final Widget face;
+  final bool? selected;
+  final bool folder, cached;
+  final Transfer? transfer;
+  final VoidCallback onPressed, onMenu;
 
-/// A wide list's cells after the name, one for each of [words], at the columns' widths: a row's, or the header's.
-List<Widget> _fileColumns(Tokens t, List<String> words, {bool header = false}) => [
-      for (final (i, w) in words.indexed)
-        Expanded(
-          flex: _columnFlex[i],
-          child: Padding(
-            padding: EdgeInsetsDirectional.only(start: t.space(3)),
-            child: Text(w, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: header ? 'semibold' : 'regular', color: t.color('app-ink-3'), tracking: header ? 0.4 : 0)),
-          ),
-        ),
-    ];
-
-/// A wide list's header over its columns: Name, Size, Added by, When, Folder.
-class FileColumnsHeader extends StatelessWidget {
-  const FileColumnsHeader({super.key, this.showFolder = true});
-  final bool showFolder;
-
-  // Laid out as a file's row is (FileRow: its margin, padding, face, tick and menu), so the words sit over the columns.
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final card = selected == null;
     final bevel = isBevelChrome(t);
-    return Container(
-      margin: bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2)),
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(1), t.space(1), 0),
-      child: Row(children: [
-        SizedBox(width: 40 + t.space(3)),
-        Expanded(flex: 5, child: Text('NAME', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-ink-3'), tracking: 0.4))),
-        ..._fileColumns(t, ['SIZE', 'ADDED BY', 'WHEN', if (showFolder) 'FOLDER'], header: true),
-        SizedBox(width: 16 + t.space(1) * 2 + t.lenOf('2.75rem')),
-      ]),
+    final active = selected == true;
+    return GlacierPressable(
+      onPressed: onPressed,
+      onLongPress: onMenu,
+      semanticLabel: label,
+      selected: selected,
+      builder: (context, state) => Container(
+        constraints: BoxConstraints(minHeight: t.lenOf('2.75rem')),
+        margin: card ? null : EdgeInsets.symmetric(horizontal: t.space(1), vertical: 1),
+        padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(1), t.space(2)),
+        decoration: BoxDecoration(
+          color: active ? t.color('app-accent').withValues(alpha: .14) : state.pressed || state.hovered || state.focused ? t.color('app-paper-3') : null,
+          borderRadius: BorderRadius.circular(bevel ? 0 : t.radius(card ? 'lg' : 'md')),
+          border: card ? Border.all(color: t.color('app-rule'), width: t.len('glacier-hairline')) : null,
+        ),
+        child: Row(children: [
+          face,
+          SizedBox(width: t.space(2)),
+          Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: active ? 'semibold' : 'medium')),
+            if (transfer != null)
+              Padding(padding: const EdgeInsets.only(top: 4), child: GlacierProgressBar(value: transfer!.progress * 100, size: GlacierProgressBarSize.sm, ariaLabel: 'Coming down'))
+            else if (detail != null)
+              Text(detail!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+          ])),
+          if (cached) AppIcon(Lucide.circleCheck, size: 15, color: t.color('app-ink-3'), semanticLabel: 'On this device'),
+          if (card || state.hovered)
+            IconTap(icon: Lucide.ellipsis, label: 'More for $name', box: 30, size: 17, onPressed: onMenu)
+          else if (folder)
+            AppIcon(Lucide.chevronRight, size: 14, color: t.color('app-ink-3'), wash: false),
+        ]),
+      ),
     );
   }
 }
@@ -973,18 +872,19 @@ class FileTile extends StatelessWidget {
               FileTilePicture(file: file),
               if (coming != null)
                 PositionedDirectional(start: t.space(2), end: t.space(2), bottom: t.space(2), child: GlacierProgressBar(value: coming.progress * 100, size: GlacierProgressBarSize.sm, ariaLabel: 'Coming down')),
-              // What the list says by its tick, the grid says in a corner: on this device. Under a pointer the corner
-              // is the file's menu instead, as the … is in the list (a long press or a right click open it too).
-              if (state.hovered)
-                PositionedDirectional(top: 4, end: 4, child: _Corner(child: IconTap(icon: Lucide.ellipsisVertical, label: 'More for ${file.name}', size: 16, box: 28, onPressed: onMenu)))
-              else if (coming == null && store.cached(file) != null)
+              if (coming == null && store.cached(file) != null)
                 PositionedDirectional(top: 6, end: 6, child: _Corner(child: Padding(padding: const EdgeInsets.all(3), child: AppIcon(Lucide.circleCheck, size: 14, color: t.color('app-ink-2'), wash: false, semanticLabel: 'On this device')))),
             ]),
           ),
         ),
         SizedBox(height: t.space(1) + 2),
-        Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink'))),
-        Text('${fileSize(file.size)} · ${fileWho(file)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+        Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-ink'))),
+            Text('${fileSize(file.size)} · ${listWhen(file.when)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+          ])),
+          IconTap(icon: Lucide.ellipsis, label: 'More for ${file.name}', size: 18, box: 32, onPressed: onMenu),
+        ]),
       ]),
     );
   }
@@ -1129,57 +1029,45 @@ class _PartRow extends StatelessWidget {
   }
 }
 
-/// A folder's chip: chosen, it is the one shown.
+/// One step in the path, or a folder tab in the gallery.
 class _FolderChip extends StatelessWidget {
-  const _FolderChip({super.key, required this.label, required this.icon, required this.chosen, required this.onPressed, this.count, this.onLongPress, this.quiet = false});
+  const _FolderChip({super.key, required this.label, required this.icon, required this.chosen, required this.onPressed, this.onLongPress});
   final String label;
   final LucideIcon icon;
   final bool chosen;
-  final int? count;
   final VoidCallback onPressed;
   final VoidCallback? onLongPress;
-  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final bevel = isBevelChrome(t);
-    final d = bevel ? DialupColors.of(t) : null;
-    final words = count == null ? label : '$label  $count';
-    if (bevel) {
+    if (isBevelChrome(t)) {
       return Padding(
         padding: EdgeInsetsDirectional.only(end: t.space(1)),
-        child: RetroButton(onPressed: onPressed, onLongPress: onLongPress, icon: icon, label: words, toggled: chosen, faceHeight: 32),
+        child: RetroButton(onPressed: onPressed, onLongPress: onLongPress, icon: icon, label: label, toggled: chosen, faceHeight: 32),
       );
     }
-    // The chosen chip in the strong fill Upload and the list-or-grid toggle wear (black in Uplink, teal in Mist, amber
-    // in Lamplight), so a screen has one kind of chosen, not the accent beside a near-black.
-    final (strong, onStrong) = strongFill(t);
     return Padding(
-      padding: EdgeInsetsDirectional.only(end: t.space(2), top: t.space(1), bottom: t.space(1)),
+      padding: EdgeInsetsDirectional.only(end: t.space(1), top: t.space(1), bottom: t.space(1)),
       child: GlacierPressable(
         onPressed: onPressed,
         onLongPress: onLongPress,
-        semanticLabel: count == null ? label : '$label, $count files',
+        selected: chosen,
+        semanticLabel: label,
         builder: (context, state) => Container(
-          padding: EdgeInsets.symmetric(horizontal: t.space(3)),
-          alignment: Alignment.center,
+          constraints: BoxConstraints(maxWidth: t.lenOf('14rem')),
+          padding: EdgeInsets.symmetric(horizontal: t.space(2)),
           decoration: BoxDecoration(
-            color: chosen ? strong : (state.pressed || state.hovered ? t.color('app-paper-3') : (quiet ? null : t.color('app-paper-2'))),
-            borderRadius: BorderRadius.circular(t.radius('full')),
-            border: quiet ? Border.all(color: d?.shadow ?? t.color('app-rule'), width: t.len('glacier-hairline')) : null,
+            color: chosen || state.hovered || state.pressed || state.focused ? t.color('app-paper-3') : null,
+            borderRadius: BorderRadius.circular(t.radius('md')),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             GlacierScope(
               attrs: const {'hue': 'amber'},
-              child: Builder(builder: (context) => AppIcon(icon, size: 15, color: chosen ? onStrong : (quiet ? context.tokens.color('app-ink-3') : settingsHue(context.tokens)), wash: false)),
+              child: Builder(builder: (context) => AppIcon(icon, size: 16, color: icon == Lucide.folder || icon == Lucide.folderOpen ? settingsHue(context.tokens) : t.color('app-ink-2'))),
             ),
             SizedBox(width: t.space(1) + 2),
-            Text(label, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: chosen ? onStrong : t.color(quiet ? 'app-ink-3' : 'app-ink'))),
-            if (count != null) ...[
-              SizedBox(width: t.space(1) + 2),
-              Text('$count', style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: chosen ? onStrong : t.color('app-ink-3'))),
-            ],
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: chosen ? 'semibold' : 'medium'))),
           ]),
         ),
       ),

@@ -8,6 +8,7 @@ import 'art/app_icon.dart';
 import 'art/lucide.g.dart';
 import 'looks.dart';
 import 'sms.dart';
+import 'kit/graphite.dart';
 import 'kit/picture_decode.dart';
 
 /// What is drawn behind a conversation's messages (Matt, 2026-11-13: "allow changing the backgrounds for chats,
@@ -377,6 +378,15 @@ Color theirBubble(Tokens t, {required bool onBackground}) {
 /// The line round someone else's bubble where a look draws one (`--app-bubble-rim`: Sharp's, Dial-Up's and Runestone's), else
 /// null: Uplink's own bubbles have none.
 Border? theirRim(Tokens t) => (t.raw('app-bubble-rim') ?? '').isEmpty ? null : Border.all(color: t.color('app-bubble-rim'), width: 1.5);
+
+/// Connected chats and spaces share the same sent and received treatments.
+/// Without an explicit stroke, keep a faint edge on low-contrast replies.
+Border? chatBubbleRim(Tokens t, bool mine, Color mineBg) {
+  final stroke = t.messageStroke(mine);
+  if (stroke != null) return stroke;
+  if (!mine) return theirRim(t);
+  return bubbleNeedsRim(mineBg, t.color('glacier-bg')) ? Border.all(color: t.color('app-ink-4')) : null;
+}
 
 /// The edge a look that draws rims (`--app-bubble-rim`) gives the app's other filled shapes, the composer and a card,
 /// which on Sharp's page were near-invisible fills where its search field and chips carry a rule; null in Uplink.

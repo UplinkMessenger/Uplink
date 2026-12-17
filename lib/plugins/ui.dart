@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/graphite.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -17,6 +18,7 @@ import '../kit/settings_type.dart';
 import '../reactions.dart';
 import '../sms.dart';
 import '../ui/common.dart';
+import '../ui/interaction_motion.dart';
 import '../ui/dialup/dialup.dart' show DialupCount, RetroButton, isDialup;
 import '../ui/nav_bar.dart';
 import 'companies.dart' show ghostDomain;
@@ -32,7 +34,9 @@ import '../kit/semantic_colors.dart';
 /// message: "add a right click menu for the codes and messages tabs"). It is the kit's middle size (Matt, later
 /// that day: "the segmented toggle for messages vs codes can be a size larger").
 class SectionTabs extends StatelessWidget {
-  const SectionTabs({super.key, required this.sections, required this.counts, required this.unread, required this.chosen, required this.onPick, this.onMenu, this.extra = const []});
+  const SectionTabs({super.key, required this.sections, required this.counts, required this.unread, required this.chosen, required this.onPick, this.onMenu, this.extra = const [], this.marks = const {}});
+
+  final Map<String, Widget> marks;
 
   /// Tabs of the app's own after the sections' (the voice channels: lib/ui/conversations.dart).
   final List<({String id, LucideIcon icon, String label, int count})> extra;
@@ -70,18 +74,21 @@ class SectionTabs extends StatelessWidget {
         );
 
     return LayoutBuilder(builder: (context, box) {
-      // The tabs share the toggle's width equally, so where a press landed says which tab it was on.
+      // Keep all connected networks reachable when the sidebar is narrowed.
+      final width = marks.isEmpty ? box.maxWidth : math.max(box.maxWidth, 36.0 * values.length);
       void menu(double x) {
-        final at = (x / (box.maxWidth / values.length)).floor().clamp(0, values.length - 1);
+        final fromStart = Directionality.of(context) == TextDirection.rtl ? width - x : x;
+        final at = (fromStart / (width / values.length)).floor().clamp(0, values.length - 1);
         onMenu?.call(values[at] == _main ? null : values[at]);
       }
 
-      return GestureDetector(
+      final control = GestureDetector(
         behavior: HitTestBehavior.translucent,
         onSecondaryTapUp: onMenu == null ? null : (d) => menu(d.localPosition.dx),
         onLongPressStart: onMenu == null ? null : (d) => menu(d.localPosition.dx),
         child: GlacierSegmentedControl(
           fullWidth: true,
+          spring: UiMotion.of(context) == UiMotion.playful ? Spring.bouncy : Spring.snappy,
           size: GlacierSegmentedSize.md,
           ariaLabel: 'Which conversations',
           value: chosen ?? _main,
@@ -91,12 +98,30 @@ class SectionTabs extends StatelessWidget {
             // for codes that are already read").
             GlacierSegmentedOption(value: _main, label: label('Messages', LucideMore.messageCircle)),
             for (final s in sections) GlacierSegmentedOption(value: s.id, label: label(s.section.label, s.section.icon, count: counts[s.id])),
-            for (final e in extra) GlacierSegmentedOption(value: e.id, label: label(e.label, e.icon, count: e.count)),
+            for (final e in extra)
+              GlacierSegmentedOption(
+                value: e.id,
+                label: marks.containsKey(e.id)
+                    ? Semantics(label: e.label, excludeSemantics: true, child: marks[e.id])
+                    : label(e.label, e.icon, count: e.count),
+              ),
           ],
         ),
       );
+      if (width <= box.maxWidth) return control;
+      return SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: width, child: control));
     });
   }
+}
+
+/// A custom layout can reuse the inbox's connected accounts, section actions,
+/// unread counts and filter menu. Without a theme the standard row is used.
+class InboxBarTheme extends InheritedWidget {
+  const InboxBarTheme({super.key, required this.builder, required super.child});
+  final Widget Function(SectionTabs tabs, FilterButton? filter, Widget standard) builder;
+
+  @override
+  bool updateShouldNotify(InboxBarTheme oldWidget) => oldWidget.builder != builder;
 }
 
 /// The button beside the list's tabs that marks every conversation of the tab shown as read (Matt, 2026-11-14:
@@ -137,7 +162,7 @@ class MarkAllRead extends StatelessWidget {
               border: Border.all(color: t.color('app-rule')),
             ),
             alignment: Alignment.center,
-            child: ExcludeSemantics(child: AppIcon(Lucide.checkCheck, size: 17, strokeWidth: 2.2, wash: false, color: ink)),
+            child: ExcludeSemantics(child: MotionCue(cue: Cue.pulse, value: any, enabled: !any, ms: 150, child: AppIcon(Lucide.checkCheck, size: 17, strokeWidth: 2.2, wash: false, color: ink))),
           ),
         ),
       ),
@@ -150,7 +175,9 @@ class MarkAllRead extends StatelessWidget {
 /// thinking a filter dropdown where showing spam, political messages, and debt collectors are filtered out by
 /// default"). It wears how many conversations it is hiding, and is drawn filled while one kind is shown alone.
 class FilterButton extends StatefulWidget {
-  const FilterButton({super.key, required this.hidden, required this.rows, this.only = false});
+  const FilterButton({super.key, required this.hidden, required this.rows, this.only = false, this.triggerBuilder});
+
+  final Widget Function(VoidCallback toggle, bool open)? triggerBuilder;
 
   /// How many conversations the filter is hiding from Messages.
   final int hidden;
@@ -224,7 +251,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
         end: true,
         // Dial-Up's is a square raised button like the rest of its window's, held while its menu is open, with the
         // taskbar's red square for the count, where the round grey pill was the one Uplink shape left on its page.
-        child: isDialup(context)
+        child: widget.triggerBuilder?.call(trigger.toggle, _open) ?? (isDialup(context)
             ? Stack(clipBehavior: Clip.none, children: [
                 RetroButton(
                   onPressed: trigger.toggle,
@@ -248,8 +275,9 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
                     width: size,
                     height: size,
                     decoration: BoxDecoration(
-                      color: widget.only ? t.color('app-accent') : t.color(state.pressed || _open ? 'app-paper-3' : 'app-paper-2'),
-                      shape: BoxShape.circle,
+                      color: widget.only ? t.color('app-accent') : t.color(state.pressed || _open ? 'app-paper-3' : t.graphite ? 'glacier-segment-track' : 'app-paper-2'),
+                      shape: t.graphite ? BoxShape.rectangle : BoxShape.circle,
+                      borderRadius: t.graphite ? BorderRadius.circular(8) : null,
                       border: Border.all(color: widget.only ? t.color('app-accent') : t.color('app-rule')),
                     ),
                     alignment: Alignment.center,
@@ -275,7 +303,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
                     ),
                 ]),
               ),
-            ),
+            )),
       ),
       children: widget.rows(context),
     );

@@ -95,6 +95,12 @@ class _GlacierSwitchState extends State<GlacierSwitch> with SingleTickerProvider
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (GlacierTheme.of(context).reducedMotion && _x.isAnimating) _x.value = _rest;
+  }
+
+  @override
   void didUpdateWidget(GlacierSwitch old) {
     super.didUpdateWidget(old);
     _settle();
@@ -159,9 +165,18 @@ class _GlacierSwitchState extends State<GlacierSwitch> with SingleTickerProvider
     final thumbSize = t.lenOf(small ? '1rem' : '1.375rem');
     final thumbShadows = cssShadowsOf(t, '$_highlight, var(--glacier-shadow-2)');
 
+    final liquid = LiquidMotion.of(context);
+    double progress() => (_x.value / _travel[widget.size]!).clamp(0.0, 1.0);
     final Widget thumb = AnimatedBuilder(
       animation: _x,
-      builder: (context, child) => Transform.translate(offset: Offset(rtl ? -_x.value : _x.value, 0), child: child),
+      builder: (context, child) {
+        final p = progress();
+        final stretch = (liquid == LiquidMotion.playful ? .25 : .14) * 4 * p * (1 - p);
+        return Transform.translate(
+          offset: Offset(rtl ? -_x.value : _x.value, 0),
+          child: liquid == LiquidMotion.off ? child : Transform.scale(scaleX: 1 + stretch, scaleY: 1 / (1 + stretch), child: child),
+        );
+      },
       child: SizedBox(
         width: thumbSize,
         height: thumbSize,
@@ -182,7 +197,7 @@ class _GlacierSwitchState extends State<GlacierSwitch> with SingleTickerProvider
       radius: full,
       enabled: widget.glass,
       child: AnimatedContainer(
-        duration: t.duration('glacier-duration-fast'),
+        duration: t.reducedMotion ? Duration.zero : t.duration('glacier-duration-fast'),
         curve: t.curve('glacier-ease-out'),
         width: t.lenOf(small ? '2.25rem' : '2.75rem'),
         height: t.lenOf(small ? '1.25rem' : '1.625rem'),

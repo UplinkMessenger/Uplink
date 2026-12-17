@@ -335,8 +335,7 @@
  * their own, so every rule here asks for no `data-theme-preset`.
  *
  * What the Dart reads as words rather than colours:
- *   `--app-rows: rule`        a list's rows flat on its tone, the one chosen filled and marked at its start in the
- *                             ink: the conversations a card a hair in from the sides with no line between them
+ *   `--app-rows: rule`        a list's rows flat on its tone, the chosen row filled. Conversations are a card a hair in from the sides with no line between them
  *                             (lib/ui/conversations.dart), and Settings' rows beside its page the same cards
  *                             (lib/ui/settings.dart);
  *   `--app-card-line: hairline`  a card a hairline round it, barely off the page (SettingsGroup);
@@ -420,6 +419,57 @@
   --app-paper-3: oklch(0.219 0 0);
   --app-rule: oklch(0.189 0 0);
   --app-rail-rule: oklch(0.209 0 0);
+}
+
+/* Desktop Graphite. The default dark look uses a fill for the selected item. */
+:root:root:root[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) {
+  --app-paper: #151515;
+  --app-paper-2: #202022;
+  --app-paper-3: #303031;
+  --app-ink: #F1F1F1;
+  --app-ink-2: #C1C1C4;
+  --app-ink-3: #A7A7AA;
+  /* Composite each hairline over the actual surface beneath it. Changing
+     coverage keeps one-pixel dividers aligned at every display scale. */
+  --app-graphite-line-strength: 50%;
+  --app-rule: color-mix(in oklch, #29292B var(--app-graphite-line-strength), transparent);
+  --app-card-rule: color-mix(in oklch, var(--app-gray-12) 4.5%, transparent);
+  --glacier-border: color-mix(in oklch, var(--app-gray-6) var(--app-graphite-line-strength), transparent);
+  --glacier-border-strong: color-mix(in oklch, var(--app-gray-8) var(--app-graphite-line-strength), transparent);
+  --app-graphite-selection: #28282A;
+  --app-graphite-unread: #90ACFF;
+  --app-graphite-count: #C4D3FF;
+  --app-graphite-aside: #121212;
+  --app-graphite-compose: #1B1B1B;
+  --app-graphite-edge: color-mix(in oklch, #39393B var(--app-graphite-line-strength), transparent);
+}
+
+[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .app-side {
+  --app-paper: #101010;
+  --app-paper-2: #1E1E20;
+  --app-paper-3: #303031;
+  --app-rule: color-mix(in oklch, #242426 var(--app-graphite-line-strength), transparent);
+  --glacier-segment-track: #191919;
+}
+
+[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .app-side.app-rail {
+  --app-paper: #090909;
+  --app-rule: color-mix(in oklch, oklch(0.189 0 0) var(--app-graphite-line-strength), transparent);
+  --app-rail-rule: color-mix(in oklch, #202022 var(--app-graphite-line-strength), transparent);
+}
+
+/* The Settings panes define their own rule colors over the shared sheet. */
+[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteList {
+  --app-rule: color-mix(in oklch, #252525 var(--app-graphite-line-strength), transparent);
+}
+
+[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteDetail {
+  --app-rule: color-mix(in oklch, #292929 var(--app-graphite-line-strength), transparent);
+}
+
+[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteDetail,
+[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteDetail .setk__card {
+  --glacier-border: color-mix(in oklch, #484849 var(--app-graphite-line-strength), transparent);
 }
 
 /* The line beside the rail under every other look: the page's rule, as it always was. */

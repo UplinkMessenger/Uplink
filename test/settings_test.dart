@@ -92,6 +92,8 @@ void main() {
       expect(find('preview'), contains('Notifications › Message previews'));
       expect(find('new key'), contains('Encrypted texts › New key for this phone'));
       expect(find('text size'), contains('Appearance › Text size'));
+      expect(find('pool tile'), contains('Appearance › Theme'));
+      expect(find('surroundings'), contains('Appearance › Theme'));
       expect(find('confetti'), contains('Effects › Confetti'));
       expect(find('background').first, 'Chat background');
       expect(find('background').where((label) => label.endsWith('Chat background')), hasLength(1));

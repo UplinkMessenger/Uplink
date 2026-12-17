@@ -185,7 +185,8 @@ void main() {
     for (final (screen, name, calls, wrong) in <(Widget, String, List<String>, List<String>)>[
       (const TldrDashboard(), 'tldr', ['conversationsPage', 'messages'], ['Nothing in the last 24 hours', 'Nothing missed']),
       (const ContactsScreen(), 'contacts', ['searchContacts', 'conversationsPage'], ['No contacts']),
-      (const SettingsScreen(), 'settings', ['status', 'conversationsPage', 'archivedCount'], []),
+      // The status now lives in the Android alerts pane. The settings index is static.
+      (const SettingsSectionScreen('android-alerts'), 'settings', ['status'], ['Allowed']),
     ]) {
       for (final (theme, size) in [('dark', const Size(412, 892)), ('light', const Size(1100, 800))]) {
         ListPhone(const []).install();

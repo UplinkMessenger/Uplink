@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'slider_track.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
@@ -637,7 +638,6 @@ class StepSlider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final rtl = Directionality.of(context) == TextDirection.rtl;
     final last = math.max(1, steps - 1);
     return Semantics(
       label: label,
@@ -646,36 +646,18 @@ class StepSlider extends StatelessWidget {
       decreasedValue: valueOf(math.max(0, at - 1)),
       onIncrease: at < steps - 1 ? () => onChanged(at + 1) : null,
       onDecrease: at > 0 ? () => onChanged(at - 1) : null,
-      child: LayoutBuilder(builder: (context, box) {
-        final w = box.maxWidth;
-        void to(double x) {
-          final f = ((rtl ? w - x : x) / w).clamp(0.0, 1.0);
+      child: SliderTrack(
+        fraction: at / last,
+        color: t.color('app-ink'),
+        onChanged: (f) {
           final i = (f * last).round();
           if (i != at) onChanged(i);
-        }
-
-        final frac = at / last;
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => to(d.localPosition.dx),
-          onHorizontalDragUpdate: (d) => to(d.localPosition.dx),
-          child: SizedBox(
-            height: 32,
-            child: Stack(alignment: AlignmentDirectional.centerStart, children: [
-              Container(height: 6, decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(3))),
-              Container(width: w * frac, height: 6, decoration: BoxDecoration(color: t.color('app-ink'), borderRadius: BorderRadius.circular(3))),
-              PositionedDirectional(
-                start: (w * frac - 11).clamp(0.0, math.max(0.0, w - 22)),
-                child: Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('app-paper'), border: Border.all(color: t.color('app-ink'), width: 2), boxShadow: t.shadowOf('0 1px 4px rgba(0,0,0,0.2)')),
-                ),
-              ),
-            ]),
-          ),
-        );
-      }),
+        },
+        onStep: (by) {
+          final next = at + by;
+          if (next >= 0 && next < steps) onChanged(next);
+        },
+      ),
     );
   }
 }

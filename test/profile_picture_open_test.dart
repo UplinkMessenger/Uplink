@@ -8,6 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/games/game_activity.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/net/packet.dart' show Envelope;
@@ -135,6 +136,64 @@ void main() {
   Widget opens(ProfileSubject Function() who) => Builder(builder: (context) => GestureDetector(onTap: () => showProfile(context, who()), child: const Text('open')));
 
   const thread = ThreadScreen(thread: 51, people: [Person(address: '@maya', name: 'Maya Chen')]);
+
+  testWidgets('Graphite keeps the face on the panorama, the chat above the DM and secondary actions in More', (tester) async {
+    friends([Buddy(username: 'maya', id: maya.id, key: '', name: 'Maya Chen', picture: picture,
+        bio: 'Designing the desktop app. Usually out on a trail on Sundays.')]);
+    GameActivities.instance = GameActivities();
+    var mentioned = false;
+    await pumpScreen(tester, (await SpaceHarness.load(tester)).sheet,
+        Center(child: opens(() => ProfileSubject.ghost(id: maya.id, onMention: () => mentioned = true))),
+        AppState(), size: const Size(600, 520), platform: 'desktop', theme: 'dark');
+    await tester.tap(find.text('open'));
+    await settle(tester);
+    final banner = tester.getRect(_key('profile-banner'));
+    final face = tester.getRect(_card);
+    expect(banner.contains(face.topLeft) && banner.contains(face.bottomRight), isTrue);
+    expect(banner.contains(tester.getCenter(_key('profile-name'))), isTrue);
+    expect(_key('profile-copy'), findsOneWidget);
+    expect(find.text('Open chat'), findsOneWidget);
+    final primary = tester.getRect(_key('profile-primary')), dm = tester.getRect(_key('profile-dm'));
+    expect(primary.bottom, lessThan(dm.top));
+    expect(primary.width, closeTo(dm.width, 1));
+    expect(find.text('Mention Maya Chen'), findsNothing);
+    if (autoUpdateGoldenFiles) {
+      await tester.runAsync(() => precacheImage(const ResizeImage(AssetImage('assets/art/profile-panorama.webp'), width: 960), tester.element(_card)));
+      await settle(tester);
+      await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/profile_study/panorama.png'));
+    }
+    await tester.tap(_key('profile-more'));
+    await settle(tester);
+    expect(find.text('Report @maya'), findsOneWidget);
+    expect(find.text('Block'), findsOneWidget);
+    await tester.tap(find.text('Mention Maya Chen'));
+    await settle(tester);
+    expect(mentioned, isTrue);
+    expect(_card, findsNothing);
+  });
+
+  testWidgets('Graphite fits the equipped plate and custom banner in a short window without offering a blocked DM', (tester) async {
+    friends([Buddy(username: 'maya', id: maya.id, key: '', name: 'Maya Chen', state: 'blocked', banner: picture,
+        cosmetics: const Cosmetics(nameplate: 'galaxy-5-prismatic-uplink'))]);
+    await pumpScreen(tester, (await SpaceHarness.load(tester)).sheet, Center(child: opens(() => ProfileSubject.ghost(id: maya.id))),
+        AppState(), size: const Size(325, 300), platform: 'desktop', theme: 'dark', direction: TextDirection.rtl);
+    await tester.tap(find.text('open'));
+    await settle(tester);
+    expect(_key('profile-plate'), findsOneWidget);
+    expect(_key('banner-own'), findsOneWidget);
+    expect(_key('profile-primary'), findsNothing);
+    expect(_key('profile-dm'), findsNothing);
+    expect(_press, findsNothing);
+    await tester.tap(_key('profile-more'));
+    await settle(tester);
+    expect(find.text('Unblock'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(_card, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(_card, findsNothing);
+  });
 
   testWidgets('in a chat with a friend: their face opens their card with what they play, their picture there opens large, and Escape closes one at a time', (tester) async {
     friends([someone()]);

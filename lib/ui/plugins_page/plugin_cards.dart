@@ -11,11 +11,11 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
-import '../../app_state.dart';
 import '../settings_hover.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
+import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart' show StuckPackPlugin;
 import '../../plugins/pack/pack.dart' show packLabels;
@@ -119,8 +119,6 @@ class PluginCard extends StatelessWidget {
 
   Widget _compact(BuildContext context) {
     final t = context.tokens;
-    final motion = t.reducedMotion || MediaQuery.maybeDisableAnimationsOf(context) == true
-        ? 'off' : AppState.maybeOf(context)?.choice('interface_motion', 'subtle') ?? 'subtle';
     final from = pluginSourceLine(context, plugin, labels: true);
     return GlacierPressable(
       key: ValueKey('plugins-card-${plugin.id}'),
@@ -133,9 +131,8 @@ class PluginCard extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: SettingsHover(
-              active: active, motion: motion, color: t.color('app-paper-2'),
+              active: active, hovered: state.hovered, color: t.color('app-paper-2'),
               child: Container(
-                color: active ? t.color('app-paper-3') : null,
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
                 child: Row(children: [
                   PluginTile(plugin: plugin, size: 35),
@@ -289,7 +286,7 @@ class FeaturedPluginCard extends StatelessWidget {
         radius: radius,
         child: AnimatedScale(
           duration: const Duration(milliseconds: 140),
-          scale: state.pressed ? 0.98 : 1,
+          scale: !t.graphite && state.pressed ? 0.98 : 1,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(radius),
             child: DecoratedBox(

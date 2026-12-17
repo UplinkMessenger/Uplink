@@ -364,7 +364,7 @@ class ListPlugins {
 
   /// The tabs under the search field, or null while no section has a conversation in it and none is there always. [onMenu] is asked for a
   /// tab's menu (a press with the other button, or a long one).
-  Widget? tabs(String? chosen, ValueChanged<String?> onPick, {ValueChanged<String?>? onMenu, List<({String id, LucideIcon icon, String label, int count})> extra = const []}) {
+  SectionTabs? tabs(String? chosen, ValueChanged<String?> onPick, {ValueChanged<String?>? onMenu, Map<String, Widget> marks = const {}, List<({String id, LucideIcon icon, String label, int count})> extra = const []}) {
     // The kinds are the filter's, not tabs.
     final s = _sorted;
     // A tab that is there always (Codes) is there from the first frame, before the list has been sorted: it came a
@@ -375,7 +375,7 @@ class ListPlugins {
         ? [for (final t in s.sections) if (!t.section.filter) t]
         : [for (final t in registry.sections(store)) if (!t.section.filter && (t.section.alwaysNow || s.sections.any((x) => x.id == t.id))) t];
     if (tabs.isEmpty && extra.isEmpty) return null;
-    return SectionTabs(sections: tabs, counts: s.unreadCounts, unread: s.unread, chosen: chosen, onPick: onPick, onMenu: onMenu, extra: extra);
+    return SectionTabs(sections: tabs, counts: s.unreadCounts, unread: s.unread, chosen: chosen, onPick: onPick, onMenu: onMenu, extra: extra, marks: marks);
   }
 
   /// What a tab is called: "Messages" for the main list, else its section's own name.

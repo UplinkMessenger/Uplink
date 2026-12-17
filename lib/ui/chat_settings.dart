@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import '../analytics/analytics.dart';
 import '../app_state.dart';
@@ -19,6 +20,7 @@ import '../sms.dart';
 import 'background_picker.dart';
 import 'blocking.dart' show askBlockGhost, askUnblockGhost;
 import 'common.dart';
+import 'conversations.dart' show ConversationsScreen;
 import 'encryption.dart';
 import 'profile_card.dart' show FaceToProfile;
 import 'safety_number_ui.dart';
@@ -171,10 +173,51 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     ]);
   }
 
-  /// Sets one of the conversation's switches (muted, pinned and the like) on the phone, then reads it back.
+  // Respond to the press immediately, even over a slow paired connection.
+  final _pending = <String, bool>{};
+  final _presses = <String, int>{};
+
   Future<void> _flag(String name, bool on) async {
-    await Sms.instance.threadFlag(name, widget.thread, on);
-    _load();
+    final thread = widget.thread;
+    final pin = name == 'pinned';
+    final saving = _pending.containsKey(name);
+    setState(() {
+      _pending[name] = on;
+      _presses[name] = (_presses[name] ?? 0) + 1;
+    });
+    if (pin) ConversationsScreen.live?.previewPin(thread, on);
+    // Let the spring reverse immediately. Serialize writes per switch so
+    // the last press wins even when the first reply takes a while.
+    if (saving) return;
+    var confirmedPin = _conversation?.pinned ?? !on;
+    while (true) {
+      final next = _pending[name]!;
+      try {
+        await Sms.instance.threadFlag(name, thread, next);
+        if (pin) confirmedPin = next;
+      } catch (_) {
+        if (_pending[name] != next) continue;
+        if (pin) ConversationsScreen.live?.previewPin(thread, confirmedPin);
+        if (mounted) toast(context, 'Couldn’t save this setting.'.t, tone: GlacierToastTone.danger);
+      }
+      if (_pending[name] != next) continue;
+      if (mounted) await _load();
+      if (_pending[name] == next) break;
+    }
+    if (mounted) setState(() => _pending.remove(name));
+  }
+
+  Widget _switch(String name, bool? saved, String label) {
+    final checked = _pending[name] ?? saved ?? false;
+    return MotionCue(
+      cue: Cue.settle,
+      value: _presses[name] ?? 0,
+      child: GlacierSwitch(
+        checked: checked,
+        onCheckedChange: (on) => _flag(name, on),
+        ariaLabel: label,
+      ),
+    );
   }
 
   @override
@@ -384,12 +427,12 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                     icon: const AppIcon(GhostIcons.bellOff, size: 18),
                     label: 'Mute notifications',
                     hint: Text(Sms.paired ? 'On the phone: messages still arrive, quietly.' : 'Messages still arrive, quietly.'),
-                    control: GlacierSwitch(checked: c?.muted ?? false, onCheckedChange: (on) => _flag('muted', on), ariaLabel: 'Mute notifications'),
+                    control: _switch('muted', c?.muted, 'Mute notifications'),
                   ),
                   SettingRow(
                     icon: const AppIcon(Lucide.pin, size: 18),
                     label: 'Pin to top',
-                    control: GlacierSwitch(checked: c?.pinned ?? false, onCheckedChange: (on) => _flag('pinned', on), ariaLabel: 'Pin to top'),
+                    control: _switch('pinned', c?.pinned, 'Pin to top'),
                   ),
                   SettingRow(
                     icon: AppIcon((c?.archived ?? false) ? Lucide.archiveRestore : Lucide.archive, size: 18),

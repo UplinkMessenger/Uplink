@@ -226,6 +226,7 @@ class CircleFace extends StatelessWidget {
         label: semanticLabel,
         image: true,
         child: GlacierScope(
+          classes: const {'circle-face'},
           attrs: {'hue': hue},
           child: Builder(builder: (context) {
             final t = context.tokens;

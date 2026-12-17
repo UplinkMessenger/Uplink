@@ -4,6 +4,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -92,11 +93,11 @@ void main() {
       await settle(tester);
       expect(rows(), ['b.png', 'notes.md']);
       expect(find.byKey(const ValueKey('crumb-Work')), findsNothing);
-      // The grid: the folder's tile, then the files'.
-      await tester.tap(find.bySemanticsLabel('Grid'));
+      // All files puts folders in the tab strip and includes previews from those folders.
+      await tester.tap(find.bySemanticsLabel('Cover grid'));
       await settle(tester);
-      expect(find.byType(FolderTile), findsOneWidget);
-      expect(find.byType(FileTile), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('folder-tile-Work')), findsOneWidget);
+      expect(find.byType(FileTile), findsNWidgets(3), reason: 'All files includes the nested PDF');
       expect(state.choice('files_view', ''), 'grid');
       // A file going up shows with its progress, and its X stops it.
       final t = Transfer.shown(space: space, name: 'clip.mov', size: 1000, done: 400);
@@ -122,11 +123,11 @@ void main() {
       expect(find.text('Empty'), findsWidgets);
       await tester.tap(find.byKey(const ValueKey('folder-Work')));
       await settle(tester);
-      expect(folders(), ['2027']);
+      expect(folders(), ['Empty', 'Work', '2027'], reason: 'siblings on the left, children on the right');
       expect(rows(), ['plan.pdf']);
       await tester.tap(find.byKey(const ValueKey('folder-Work/2027')));
       await settle(tester);
-      expect(folders(), ['Q1', 'Q2']);
+      expect(folders(), ['2027', 'Q1', 'Q2']);
       expect(find.byKey(const ValueKey('crumb-Work')), findsOneWidget);
       expect(find.byKey(const ValueKey('crumb-Work/2027')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('folder-Work/2027/Q2')));
@@ -198,12 +199,102 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('on a wide window the files are in columns under a header', (tester) async {
-      final sheet = await loadSheet(tester);
-      await pumpScreen(tester, sheet, FilesSpaceScreen(channel: space, store: store), AppState(), size: const Size(1280, 800));
-      expect(find.byType(FileColumnsHeader), findsOneWidget);
-      expect(find.text('ADDED BY'), findsOneWidget);
-      expect(find.byType(EditableText), findsOneWidget, reason: 'the search has room in the one row');
+    testWidgets('columns select without downloading, search and selection survive view changes', (tester) async {
+      final state = AppState()..set('files_view', 'list');
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), state, size: const Size(1280, 800));
+      final inspector = find.byKey(const ValueKey('files-inspector'));
+      expect(find.descendant(of: inspector, matching: find.text('b.png')), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('file-${file(3, '', 0, 0).id}')));
+      await settle(tester);
+      expect(find.descendant(of: inspector, matching: find.text('notes.md')), findsOneWidget);
+      expect(store.transfers, isEmpty);
+      await tester.enterText(find.byType(EditableText), 'notes');
+      await settle(tester);
+      for (final mode in ['Cover grid', 'Activity', 'Column browser']) {
+        await tester.tap(find.bySemanticsLabel(mode));
+        await settle(tester);
+        expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'notes');
+        expect(find.text('notes.md'), findsWidgets);
+        expect(find.text('b.png'), findsNothing);
+      }
+      await tester.enterText(find.byType(EditableText), '');
+      await settle(tester);
+      expect(find.descendant(of: inspector, matching: find.text('notes.md')), findsOneWidget);
+      expect(state.choice('files_view', ''), 'columns');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('activity groups recent uploads and keeps the active folder and sort preference', (tester) async {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day, 12).millisecondsSinceEpoch;
+      store.put(space, [
+        file(1, 'one.pdf', 24, today, folder: 'Work'),
+        file(2, 'two.pdf', 24, today + 1, folder: 'Work'),
+        file(3, 'three.pdf', 24, today - 86400000, folder: 'Work/Q1'),
+        file(4, 'personal.pdf', 24, today + 2),
+      ]);
+      final state = AppState()..set('files_view', 'grid')..set('files_sort', 'name');
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), state, size: const Size(1100, 900));
+      await tester.tap(find.byKey(const ValueKey('folder-tile-Work')));
+      await settle(tester);
+      await tester.tap(find.bySemanticsLabel('Activity'));
+      await settle(tester);
+      expect(state.choice('files_view', ''), 'activity');
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('Yesterday'), findsOneWidget);
+      expect(find.text('Maya added 2 files to Work', findRichText: true), findsOneWidget);
+      expect(rows(), ['two.pdf', 'one.pdf', 'three.pdf']);
+      expect(find.byKey(const ValueKey('files-sort')), findsNothing);
+      await tester.tap(find.bySemanticsLabel('Column browser'));
+      await settle(tester);
+      expect(rows(), ['one.pdf', 'two.pdf']);
+      expect(find.byKey(const ValueKey('crumb-Work')), findsOneWidget);
+      expect(state.choice('files_sort', ''), 'name');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('keyboard navigation follows the switcher and keeps the folder', (tester) async {
+      final state = AppState();
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), state, size: const Size(1024, 768));
+      await tester.tap(find.byKey(const ValueKey('folder-Work')));
+      await settle(tester);
+      Focus.of(tester.element(find.text('Column browser'))).requestFocus();
+      await settle(tester);
+      for (final view in ['grid', 'activity', 'columns']) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await settle(tester);
+        expect(state.choice('files_view', ''), view);
+        expect(find.byKey(const ValueKey('crumb-Work')), findsOneWidget);
+        expect(find.text('A.pdf'), findsWidgets);
+        expect(find.text('b.png'), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('small screens handle nested folders, searches with no hits and RTL in all views', (tester) async {
+      final state = AppState();
+      await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), state,
+          size: const Size(320, 568), direction: TextDirection.rtl);
+      await tester.tap(find.byKey(const ValueKey('folder-Work')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('files-search-open')));
+      await settle(tester);
+      await tester.enterText(find.byType(EditableText), 'zzz');
+      await settle(tester);
+      for (final mode in ['Cover grid', 'Activity', 'Column browser']) {
+        await tester.tap(find.bySemanticsLabel(mode));
+        await settle(tester);
+        expect(find.textContaining('Nothing here matches'), findsOneWidget);
+        expect(find.byKey(const ValueKey('crumb-Work')), findsOneWidget);
+      }
+      await tester.tap(find.byKey(const ValueKey('files-search-close')));
+      await settle(tester);
+      expect(rows(), ['A.pdf']);
+      await tester.tap(find.bySemanticsLabel('Activity'));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('folder-all')));
+      await settle(tester);
+      expect(rows(), ['b.png', 'notes.md', 'A.pdf']);
       expect(tester.takeException(), isNull);
     });
 

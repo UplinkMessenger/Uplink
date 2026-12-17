@@ -191,9 +191,9 @@ void main() {
   // Matt, 2026-11-27: "I think we should add texture packs to all themes, but remove the phosphor entirely and remove
   // the dark dial uptheme, also remove lamplight and mist and make them texture packs for the Ghost theme".
   group('looks and their packs', () {
-    test('two looks are offered; Mist and Lamplight are Uplink\'s packs', () {
+    test('the colour themes and Sharp are offered, with Mist and Lamplight under Uplink', () {
       _answerChannel();
-      expect(Look.offered, [Look.ghost, Look.sharp]);
+      expect(Look.offered, [...Look.themes, Look.sharp]);
       expect(Look.ghost.packs, [Look.mist, Look.lamplight]);
       expect([Look.mist.family, Look.lamplight.family], [Look.ghost, Look.ghost]);
       for (final look in Look.offered) {

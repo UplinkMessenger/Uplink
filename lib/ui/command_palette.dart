@@ -12,7 +12,8 @@
 ///   to" (the places and Settings' pages by name), and "In messages" (conversations whose newest message or draft
 ///   says it: the same words the list's own search field looks through, which is all the app searches of messages).
 ///
-/// The kit's palette (packages/glacier) filters, ranks and draws: within a group a name that starts with what was
+/// Graphite desktop uses the preview panel in command_preview.dart. Other layouts keep the kit's palette
+/// (packages/glacier), where within a group a name that starts with what was
 /// typed is before one that only holds it, and both are before a hit on a number or another keyword. Each group is a
 /// band of its own, so the groups stay whole and in this order. The rows are narrowed here first, by their words and
 /// keywords alone: the kit also matches a row's heading, which would bring every conversation up for "an" under
@@ -24,7 +25,10 @@
 library;
 
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/cupertino.dart' show CupertinoTextField;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -35,33 +39,54 @@ import '../art/ghost_icons.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../circles/circles.dart';
+import '../files/drive.dart';
+import '../files/files_store.dart';
 import '../friends/buddies.dart';
+import '../friends/file_card.dart';
+import '../inbox/inbox.dart';
 import '../inbox/people.dart' show numberKey;
 import '../keys.dart';
 import '../kit/fold.dart';
+import '../kit/graphite.dart';
+import '../kit/settings_type.dart' show pageText;
 import '../l10n/words.dart';
 import '../net/tunnel/tunnel.dart';
 import '../sms.dart';
+import '../snooze.dart';
 import '../store_build.dart';
 import '../voice/channels.dart';
+import '../voice/voice.dart' show VoiceChannel, SpaceKind;
 import '../vpn/vpn.dart';
 import 'common.dart';
+import 'circles/circle_face.dart' show CircleFace;
+import 'circles/circle_list.dart' show CircleBanner;
+import 'circles/circle_screen.dart' show openCircleSpaceSeed;
 import 'conversations.dart';
+import 'files_space/file_preview.dart' show openSpaceFile;
+import 'files_space/my_files.dart' show myFilesHere, openMyFiles;
 import 'feedback_screen.dart' show FeedbackButton;
 import 'hide_from_relay.dart' show chooseTunnel, tunnelSays;
+import 'inbox_ui.dart' show openInboxChat;
 import 'settings.dart';
 import 'settings_panes.dart' show settingsSections;
 import 'shell.dart';
 import 'thread.dart' show callFriend, callableFriend;
 import 'tor_chip.dart' show TorChip;
 
+part 'command_results.dart';
+part 'command_preview.dart';
+
 /// One row of the palette: what the kit lists ([command]), the icon at its start, and what choosing it does.
 @immutable
 class PaletteRow {
-  const PaletteRow(this.command, this.run, {this.icon});
+  const PaletteRow(this.command, this.run, {this.icon, this.conversation, this.person, this.channel, this.circle});
   final CommandDescriptor command;
   final VoidCallback run;
   final LucideIcon? icon;
+  final Conversation? conversation;
+  final Person? person;
+  final VoiceChannel? channel;
+  final Circle? circle;
 
   String get id => command.id;
 }
@@ -165,18 +190,20 @@ class CommandPaletteState extends State<CommandPalette> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _modelHeld?.dispose();
     if (identical(CommandPalette.live, this)) CommandPalette.live = null;
     super.dispose();
   }
 
   // --- what is typed ---------------------------------------------------------------------------------------------------
 
-  void _typed(String typed) {
+  void _typed(String typed, {bool contacts = true}) {
     final q = typed.trim();
-    if (q == _query) return;
+    if (q == _query && contacts == _lookingForPeople) return;
+    _lookingForPeople = contacts;
     setState(() => _query = q);
     _debounce?.cancel();
-    if (q.length < CommandPalette.messagesFrom) {
+    if (!contacts || q.length < CommandPalette.messagesFrom) {
       _asked++;
       if (_contacts.isNotEmpty) setState(() => _contacts = const []);
       return;
@@ -185,6 +212,8 @@ class CommandPaletteState extends State<CommandPalette> {
     // typing never waits for them.
     _debounce = Timer(const Duration(milliseconds: 150), () => unawaited(_lookContacts(q)));
   }
+
+  bool _lookingForPeople = true;
 
   Future<void> _lookContacts(String q) async {
     final asked = ++_asked;
@@ -205,7 +234,7 @@ class CommandPaletteState extends State<CommandPalette> {
 
   /// The palette's rows as they stand, for a test: none while it is put away.
   @visibleForTesting
-  List<PaletteRow> get rows => widget.open ? _list() : const [];
+  List<PaletteRow> get rows => !widget.open ? const [] : context.tokens.graphite ? _rows.values.toList() : _list();
 
   /// Chooses the row [id], as the kit does on Enter or a press: the palette is told to close, then the row is run.
   @visibleForTesting
@@ -248,6 +277,7 @@ class CommandPaletteState extends State<CommandPalette> {
         ),
         () => list.openConversation(c),
         icon: c.group ? Lucide.users : Lucide.userRound,
+        conversation: c,
       );
 
   /// With nothing typed: the newest conversations, which are the ones gone back to.
@@ -259,7 +289,7 @@ class CommandPaletteState extends State<CommandPalette> {
 
   /// Everyone and everywhere that answers what is typed: conversations, circles and their spaces, spaces of one's own,
   /// and friends and contacts not yet written to.
-  List<PaletteRow> _people(ConversationList? list, List<String> terms) {
+  List<PaletteRow> _people(ConversationList? list, List<String> terms, {bool limit = true}) {
     final group = _peopleGroup;
     final out = <PaletteRow>[];
     // Who has a conversation already, by their number's digits or their username.
@@ -280,6 +310,7 @@ class CommandPaletteState extends State<CommandPalette> {
         CommandDescriptor(id: 'circle:${c.seed}', label: c.name, group: group, detail: standing(channels.any(voice.live), Circles.instance.unread(c)) ?? 'Circle'.t),
         () => _shell.openCircle(c),
         icon: Lucide.circle,
+        circle: c,
       ));
       for (final v in channels) {
         // A circle's space by its own name, and by its circle's: where it is, said at the row's end.
@@ -287,6 +318,8 @@ class CommandPaletteState extends State<CommandPalette> {
           CommandDescriptor(id: 'space:${v.seed}', label: v.name, group: group, keywords: c.name, detail: c.name),
           () => _shell.openSpace(v),
           icon: v.hasVoice ? LucideMore.headphones : Lucide.hash,
+          circle: c,
+          channel: v,
         ));
       }
     }
@@ -298,6 +331,7 @@ class CommandPaletteState extends State<CommandPalette> {
           CommandDescriptor(id: 'space:${v.seed}', label: v.name, group: group, detail: standing(voice.live(v), voice.unreadIn(v)) ?? 'Space'.t),
           () => list.openSpace(v),
           icon: v.hasVoice ? LucideMore.headphones : Lucide.hash,
+          channel: v,
         ));
       }
     }
@@ -309,6 +343,7 @@ class CommandPaletteState extends State<CommandPalette> {
         CommandDescriptor(id: 'person:$address', label: b.shown, group: group, keywords: '$address ${b.username}', detail: address),
         () => unawaited(_write(Person(address: address, name: b.shown))),
         icon: Lucide.userRound,
+        person: Person(address: address, name: b.shown),
       ));
     }
     // The phone's contacts that answered this search, less those written to already.
@@ -323,11 +358,12 @@ class CommandPaletteState extends State<CommandPalette> {
           CommandDescriptor(id: 'person:$address', label: name == null || name.isEmpty ? address : name, group: group, keywords: address, detail: 'Contacts'.t),
           () => unawaited(_write(Person(address: address, name: name, photo: c['photo']))),
           icon: Lucide.userRound,
+          person: Person(address: address, name: name, photo: c['photo']),
         ));
       }
     }
     final found = [for (final r in out) if (_answers(r.command, terms)) r];
-    if (found.length <= CommandPalette.peopleMost) return found;
+    if (!limit || found.length <= CommandPalette.peopleMost) return found;
     // More than anyone reads down: the names that start with what was typed are kept before the rest are cut.
     bool leads(PaletteRow r) => r.command.label.toLowerCase().startsWith(terms.first);
     return [...found.where(leads), ...found.where((r) => !leads(r))].take(CommandPalette.peopleMost).toList();
@@ -512,6 +548,9 @@ class CommandPaletteState extends State<CommandPalette> {
     if (!widget.open) {
       _modelHeld?.dispose();
       _modelHeld = null;
+    }
+    if (context.tokens.graphite) {
+      return widget.open ? _CommandPreview(key: const ValueKey('quick-switcher'), owner: this) : const SizedBox.shrink();
     }
     // Made only while it is up: closed, the kit is given nothing and nothing is read.
     final rows = widget.open ? _list() : const <PaletteRow>[];

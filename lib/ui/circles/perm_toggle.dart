@@ -43,6 +43,11 @@ class PermTriToggle extends StatelessWidget {
     final t = context.tokens;
     final bevel = isBevelChrome(t);
     final r = bevel ? 0.0 : t.radius('md');
+    final fill = switch (value) {
+      PermOverride.deny => t.danger,
+      PermOverride.inherit => t.color('app-paper'),
+      PermOverride.allow => t.online,
+    };
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return Semantics(
       label: label,
@@ -70,8 +75,18 @@ class PermTriToggle extends StatelessWidget {
               borderRadius: BorderRadius.circular(r + 2),
               border: Border.all(color: t.color('glacier-border-subtle'), width: t.len('glacier-hairline')),
             ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              for (final s in PermOverride.values) _Segment(state: s, chosen: s == value, radius: r, label: '${s.label}, $label', onPressed: _off ? null : () => onChanged!(s)),
+            child: Stack(children: [
+              Positioned.fill(child: LiquidSelection(
+                count: PermOverride.values.length,
+                index: value.index,
+                child: AnimatedContainer(
+                  duration: LiquidMotion.of(context) == LiquidMotion.off ? Duration.zero : const Duration(milliseconds: 230),
+                  decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(r)),
+                ),
+              )),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                for (final s in PermOverride.values) _Segment(state: s, chosen: s == value, radius: r, label: '${s.label}, $label', onPressed: _off ? null : () => onChanged!(s)),
+              ]),
             ]),
           ),
         ),
@@ -92,11 +107,6 @@ class _Segment extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final fill = switch (state) {
-      PermOverride.deny => t.danger,
-      PermOverride.inherit => t.color('app-paper'),
-      PermOverride.allow => t.online,
-    };
     final ink = chosen ? (state == PermOverride.inherit ? t.color('app-ink') : const Color(0xFFFFFFFF)) : t.color('app-ink-3');
     return Semantics(
       inMutuallyExclusiveGroup: true,
@@ -111,12 +121,12 @@ class _Segment extends StatelessWidget {
           radius: radius,
           offset: -1,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
+            duration: LiquidMotion.of(context) == LiquidMotion.off ? Duration.zero : const Duration(milliseconds: 140),
             width: 34,
             height: 26,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: chosen ? fill : (s.hovered ? t.color('app-paper-2') : const Color(0x00000000)),
+              color: !chosen && s.hovered ? t.color('app-paper-2').withValues(alpha: .35) : const Color(0x00000000),
               borderRadius: BorderRadius.circular(radius),
             ),
             child: switch (state) {

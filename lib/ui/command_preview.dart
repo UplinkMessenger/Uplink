@@ -1,0 +1,526 @@
+part of 'command_palette.dart';
+
+/// Graphite's desktop search. All results and scoped history belong to a
+/// single opening of this overlay.
+class _CommandPreview extends StatefulWidget {
+  const _CommandPreview({super.key, required this.owner});
+  final CommandPaletteState owner;
+
+  @override
+  State<_CommandPreview> createState() => _CommandPreviewState();
+}
+
+class _CommandPreviewState extends State<_CommandPreview> {
+  final _portal = OverlayPortalController();
+  final _field = FocusNode(debugLabel: 'Search Uplink');
+  final _focus = FocusScopeNode(debugLabel: 'Command palette', traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop);
+  final _text = TextEditingController();
+  final _scroll = ScrollController();
+  final _keys = <String, GlobalKey>{};
+  final _history = <int, Future<List<Message>>>{};
+  late final _index = _PaletteIndex(widget.owner);
+  final _opener = FocusManager.instance.primaryFocus;
+  _Kind _filter = _Kind.all;
+  _Hit? _scope;
+  List<_Hit> _hits = const [];
+  int _cursor = -1;
+  bool _waiting = false, _driveAsked = false;
+  String? _problem;
+  _Hit? get _selected => _cursor < 0 ? null : _hits[_cursor];
+  String get _query => _text.text.trim().replaceFirst(RegExp(r'^[@#>]\s*'), '');
+  _Kind? get _prefix => switch (_text.text.trimLeft().characters.firstOrNull) {
+    '@' => _Kind.people,
+    '#' => _Kind.spaces,
+    '>' => _Kind.actions,
+    _ => null,
+  };
+  _Kind get _kind => _prefix ?? _filter;
+  bool get _home => _kind == _Kind.all && _scope == null && _query.isEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _index.load(_searchIn);
+    _refresh();
+    _portal.show();
+    FocusManager.instance.addEarlyKeyEventHandler(_key);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _field.requestFocus();
+    });
+  }
+
+  @override
+  void didUpdateWidget(_CommandPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _refresh(keep: true);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_key);
+    _focus.dispose();
+    _field.dispose();
+    _text.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _close() {
+    widget.owner.widget.onOpenChange(false);
+    final prev = _opener;
+    if (prev != null && prev.context != null && prev.canRequestFocus) prev.requestFocus();
+  }
+
+  void _run(_Hit? hit) {
+    if (hit == null || !hit.enabled) return;
+    if (hit.id == 'key:search') {
+      _reset();
+      return;
+    }
+    if (hit.id != 'do:search-current') _close();
+    hit.row.run();
+  }
+
+  void _refresh({bool keep = false}) {
+    final before = keep ? _selected?.id : null;
+    _hits = _index.find(_kind, _query, _scope);
+    widget.owner._rows = {for (final hit in _hits) hit.id: hit.row};
+    _cursor = before == null ? -1 : _hits.indexWhere((h) => h.id == before && h.enabled);
+    if (_cursor < 0) _cursor = _hits.indexWhere((h) => h.enabled);
+    if (!keep && _scroll.hasClients) _scroll.jumpTo(0);
+    if (!_driveAsked && _scope == null && (_kind == _Kind.files || (_kind == _Kind.all && _query.length >= 2)) && myFilesHere()) {
+      _driveAsked = true;
+      unawaited(_loadDrive());
+    }
+  }
+
+  Future<void> _loadDrive() async {
+    try {
+      final drive = await Drive.mine();
+      if (mounted && drive != null) {
+        _index.addDrive(drive);
+        setState(() => _refresh(keep: true));
+      }
+    } catch (_) {
+      // The personal drive may be unavailable while disconnected.
+    }
+  }
+
+  void _change() {
+    if (_prefix != null) {
+      _scope = null;
+      _waiting = false;
+      _problem = null;
+      _filter = _Kind.all;
+    }
+    widget.owner._typed(_query, contacts: _scope == null && (_kind == _Kind.all || _kind == _Kind.people));
+    setState(() => _refresh());
+  }
+
+  void _filterBy(_Kind kind) {
+    if (_prefix != null) _text.value = TextEditingValue(text: _query, selection: TextSelection.collapsed(offset: _query.length));
+    _filter = kind;
+    _change();
+    _field.requestFocus();
+  }
+
+  void _reset({bool clear = true}) {
+    _scope = null;
+    _problem = null;
+    _waiting = false;
+    if (clear) _text.clear();
+    _filterBy(_Kind.all);
+  }
+
+  Future<void> _searchIn(_Hit hit) async {
+    final c = hit.row.conversation;
+    _text.clear();
+    _scope = hit;
+    _problem = null;
+    _waiting = c != null;
+    _filterBy(hit.row.channel?.kind == SpaceKind.files ? _Kind.files : _Kind.messages);
+    if (c == null) return;
+    try {
+      final messages = await _history.putIfAbsent(c.id, () => Sms.instance.messages(c.id));
+      if (!mounted || _scope != hit) return;
+      _index.addThread(hit, messages);
+    } catch (_) {
+      if (!mounted || _scope != hit) return;
+      _history.remove(c.id);
+      _problem = 'Couldn’t load recent messages'.t;
+    }
+    setState(() {
+      _waiting = false;
+      _refresh();
+    });
+  }
+
+  void _move(int delta, {bool edge = false}) {
+    int next = edge ? (delta > 0 ? -1 : 0) : _cursor;
+    for (var count = 0; count < _hits.length; count++) {
+      next = (next + delta) % _hits.length;
+      if (!_hits[next].enabled) continue;
+      final wrapped = delta > 0 ? next < _cursor : next > _cursor;
+      setState(() => _cursor = next);
+      final target = _keys[_hits[next].id]?.currentContext;
+      if (target != null) {
+        if (edge || wrapped) {
+          Scrollable.ensureVisible(target, alignment: next == 0 ? 0 : 1);
+        } else {
+          Scrollable.ensureVisible(target, alignmentPolicy: delta > 0
+            ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd : ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+        }
+      }
+      return;
+    }
+  }
+
+  KeyEventResult _key(KeyEvent e) {
+    if (!mounted || !_focus.hasFocus || e is KeyUpEvent || !_text.value.composing.isCollapsed) return KeyEventResult.ignored;
+    final k = e.logicalKey;
+    if (k == LogicalKeyboardKey.escape || Keys.instance.commandFor(e, typing: true) == KeyCommand.quickSwitch) {
+      _close();
+    } else if (!_field.hasFocus) {
+      return KeyEventResult.ignored;
+    } else if (k == LogicalKeyboardKey.arrowDown || k == LogicalKeyboardKey.arrowUp) {
+      _move(k == LogicalKeyboardKey.arrowDown ? 1 : -1);
+    } else if (k == LogicalKeyboardKey.home || k == LogicalKeyboardKey.end) {
+      _move(k == LogicalKeyboardKey.home ? 1 : -1, edge: true);
+    } else if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
+      if (e is KeyDownEvent) _run(_selected);
+    } else if (k == LogicalKeyboardKey.backspace && _text.text.isEmpty && !_home) {
+      _reset();
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: false,
+    onPopInvokedWithResult: (popped, _) { if (!popped) _close(); },
+    child: OverlayPortal(
+      controller: _portal,
+      overlayLocation: OverlayChildLocation.rootOverlay,
+      overlayChildBuilder: (_) => GlacierRootScope(child: Builder(builder: _overlay)),
+      child: const SizedBox.shrink(),
+    ),
+  );
+
+  Widget _overlay(BuildContext context) {
+    final t = context.tokens;
+    return BlockSemantics(child: Stack(fit: StackFit.expand, children: [
+      GestureDetector(
+        onTap: _close, behavior: HitTestBehavior.opaque,
+        child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2), child: const ColoredBox(color: Color(0x93050507))),
+      ),
+      SafeArea(child: Padding(
+        padding: EdgeInsets.fromLTRB(10, 12, 10, 12 + MediaQuery.viewInsetsOf(context).bottom),
+        child: Align(
+          alignment: const Alignment(0, -.24),
+          child: Semantics(
+            scopesRoute: true, namesRoute: true, explicitChildNodes: true, label: 'Command palette'.t,
+            child: FocusScope(node: _focus, autofocus: true, child: Container(
+              key: const ValueKey('command-preview'), width: 858, height: 553,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: const Color(0xff1b1b1e), borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: const Color(0xff434348)),
+                boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 60, offset: Offset(0, 18))],
+              ),
+              child: LayoutBuilder(builder: (context, box) {
+                final narrow = box.maxWidth < 660;
+                final selected = _selected;
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  _input(t, narrow),
+                  if (box.maxHeight > 216) _filters(t),
+                  const _Rule(),
+                  Expanded(child: Flex(
+                    direction: narrow ? Axis.vertical : Axis.horizontal,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(flex: 57, child: _list(t)),
+                      if (selected != null && (!narrow || box.maxHeight >= 400)) ...[
+                        _Rule(vertical: !narrow),
+                        if (narrow)
+                          SizedBox(height: 110, child: _preview(t, selected, true))
+                        else
+                          Expanded(flex: 43, child: _preview(t, selected, false)),
+                      ],
+                    ],
+                  )),
+                  if (box.maxHeight > 190) ...[const _Rule(), _footer(t, box.maxWidth)],
+                ]);
+              }),
+            )),
+          ),
+        ),
+      )),
+    ]));
+  }
+
+  Widget _press(String label, VoidCallback run, Widget child, {Key? key, bool selected = false, bool active = false}) =>
+    GlacierPressable(
+      key: key, semanticLabel: label, onPressed: run, selected: selected,
+      builder: (context, state) => GlacierFocusRing(
+        visible: state.focused, radius: 7,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(7),
+            color: selected ? const Color(0xff343439) : state.hovered || active ? const Color(0x10ffffff) : const Color(0x00000000),
+          ),
+          child: child,
+        ),
+      ),
+    );
+
+  static const _quiet = Color(0xffaaaab2);
+  static const _ink = Color(0xfff4f4f6);
+  static const _blue = Color(0xffbdd0ff);
+  TextStyle _style(Tokens t, double size, {Color color = _ink, bool bold = false}) =>
+    pageText(t, size, color: color, weight: bold ? 'semibold' : 'regular', height: 1.35);
+  Widget _line(Tokens t, String text, [double size = 12, Color color = _quiet]) =>
+    Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: _style(t, size, color: color));
+
+  Widget _kbd(Tokens t, String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+    decoration: BoxDecoration(color: const Color(0x09ffffff), border: Border.all(color: const Color(0x1cffffff)), borderRadius: BorderRadius.circular(5)),
+    child: label == '↵'
+      ? const AppIcon(LucideIcon('return', ['M20 5v7a3 3 0 0 1-3 3H4', 'M9 10l-5 5 5 5'], []), size: 15, color: Color(0xffccccd4))
+      : _line(t, label, 11.5, const Color(0xffccccd4)),
+  );
+
+  Widget _input(Tokens t, bool narrow) {
+    final scope = _scope;
+    return SizedBox(height: narrow ? 56 : 65, child: Padding(
+      padding: EdgeInsets.symmetric(horizontal: narrow ? 12 : 21),
+      child: Row(children: [
+        const AppIcon(Lucide.search, size: 21, color: Color(0xffc3c4cb)),
+        const SizedBox(width: 12),
+        if (scope != null) ...[
+          Flexible(flex: 2, child: _press('Search everywhere'.t, () => _reset(clear: false), Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: _line(t, scope.title, 12, _blue)),
+              const SizedBox(width: 5), const AppIcon(Lucide.x, size: 13, color: _blue),
+            ]),
+          ), active: true, key: const ValueKey('command-scope'))),
+          const SizedBox(width: 8),
+        ],
+        Expanded(flex: 5, child: CupertinoTextField(
+          key: const ValueKey('command-query'), controller: _text, focusNode: _field, autofocus: true,
+          padding: EdgeInsets.zero, decoration: null, style: _style(t, narrow ? 16 : 18),
+          placeholder: scope == null ? 'Search Uplink or run a command…'.t : 'Search here…'.t,
+          placeholderStyle: _style(t, narrow ? 16 : 18, color: _quiet),
+          cursorColor: _blue, autocorrect: false, enableSuggestions: false,
+          onChanged: (_) => _change(), onSubmitted: (_) => _run(_selected), onEditingComplete: () {},
+        )),
+        if (_text.text.isNotEmpty)
+          _press('Clear search'.t, () { _text.clear(); _change(); _field.requestFocus(); }, const Padding(
+            padding: EdgeInsets.all(7), child: AppIcon(Lucide.x, size: 16, color: _quiet),
+          )),
+        const SizedBox(width: 7),
+        _press('Close'.t, _close, _kbd(t, 'esc')),
+      ]),
+    ));
+  }
+
+  Widget _filters(Tokens t) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsetsDirectional.fromSTEB(15, 0, 15, 12),
+    child: Row(children: [
+      for (final k in _Kind.values)
+        if (_scope == null || k == _Kind.messages || k == _Kind.files || k == _Kind.all)
+          Padding(padding: const EdgeInsetsDirectional.only(end: 4), child: _press(
+            k.label.t, () => _filterBy(k),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 11),
+              child: _line(t, k.label.t, 12.5, _kind == k ? _ink : _quiet)),
+            selected: _kind == k, key: ValueKey('command-filter-${k.name}'),
+          )),
+    ]),
+  );
+
+  Widget _list(Tokens t) {
+    if (_hits.isEmpty) {
+      final waiting = _waiting || (_query.length >= CommandPalette.messagesFrom && widget.owner._lookingForPeople && widget.owner._contactsFor != _query);
+      return Center(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const AppIcon(Lucide.search, size: 23, color: _quiet),
+        const SizedBox(height: 12),
+        _line(t, waiting ? 'Searching…'.t : _problem ?? 'Nothing found'.t, 14),
+        if (!waiting) Padding(padding: const EdgeInsets.only(top: 10), child: _press('Clear search'.t, _reset,
+          Padding(padding: const EdgeInsets.all(9), child: _line(t, 'Clear search'.t, 13, _blue)))),
+      ])));
+    }
+    return SingleChildScrollView(
+      controller: _scroll,
+      padding: const EdgeInsets.fromLTRB(9, 1, 9, 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (i, hit) in _hits.indexed) ...[
+          if (i == 0 || (_home && i == _index.recent.length))
+            Padding(padding: const EdgeInsetsDirectional.fromSTEB(12, 14, 8, 5),
+              child: _line(t, (_home
+                ? (i < _index.recent.length ? 'Recent'.t : 'Quick actions'.t)
+                : (_kind == _Kind.all ? 'Top matches'.t : _kind.label.t)).toUpperCase(), 11)),
+          _result(t, i, hit),
+        ],
+      ]),
+    );
+  }
+
+  Widget _face(Tokens t, _Hit hit, double size) {
+    final row = (hit.parent ?? hit).row;
+    final people = row.conversation?.people ?? [if (row.person != null) row.person!];
+    final file = hit.file;
+    final focused = row.channel != null;
+    if (file == null && people.isNotEmpty) return Avatar(people: people, size: size);
+    if (file == null && row.circle != null && !focused) return CircleFace.of(row.circle!, size: size, ringed: false);
+    return Container(
+      width: size, height: size, clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * .28),
+        color: focused ? const Color(0xff35405b) : hit.kind == _Kind.actions && size < 40 ? const Color(0x00000000) : const Color(0xff303035),
+      ),
+      alignment: Alignment.center,
+      child: file?.thumb != null
+          ? Image.memory(file!.thumb!, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, _, _) => const AppIcon(Lucide.file, size: 18))
+          : AppIcon(file != null ? Lucide.file : row.icon ?? Lucide.search, size: size * .54, color: focused ? _blue : const Color(0xffd6d6de)),
+    );
+  }
+
+  Widget _result(Tokens t, int i, _Hit hit) {
+    final selected = i == _cursor;
+    final cmd = hit.row.command;
+    final end = cmd.shortcut ?? (hit.kind == _Kind.messages && hit.date != null ? listWhen(hit.date!) : hit.label);
+    final label = hit.kind == _Kind.messages ? CommandPaletteState.around(hit.title, _query) : hit.title;
+    final start = _query.isEmpty ? -1 : label.toLowerCase().indexOf(_query.toLowerCase());
+    final stop = start + _query.length;
+    return MouseRegion(
+      key: _keys.putIfAbsent(hit.id, GlobalKey.new),
+      onHover: (_) { if (i != _cursor && hit.enabled) setState(() => _cursor = i); },
+      child: GlacierPressable(
+        key: ValueKey('command-hit-${hit.id}'),
+        semanticLabel: '$label, ${hit.detail}',
+        selected: selected, onPressed: hit.enabled ? () => _run(hit) : null,
+        builder: (context, state) => GlacierFocusRing(
+          visible: state.focused, radius: 9,
+          child: Opacity(opacity: hit.enabled ? 1 : .46, child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            constraints: const BoxConstraints(minHeight: 53),
+            decoration: BoxDecoration(color: selected ? const Color(0xff303136) : null, borderRadius: BorderRadius.circular(9)),
+            child: Row(children: [
+              _face(t, hit, 32),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text.rich(TextSpan(children: [
+                  if (start < 0 || stop > label.length)
+                    TextSpan(text: label)
+                  else ...[
+                    TextSpan(text: label.substring(0, start)),
+                    TextSpan(text: label.substring(start, stop), style: const TextStyle(color: _blue)),
+                    TextSpan(text: label.substring(stop)),
+                  ],
+                ]), maxLines: 1, overflow: TextOverflow.ellipsis, style: _style(t, 14, bold: true)),
+                if (hit.detail.isNotEmpty) _line(t, hit.detail),
+              ])),
+              if (end.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                ConstrainedBox(constraints: const BoxConstraints(maxWidth: 84), child: _line(t, end, 11.5)),
+              ],
+              if (selected) ...[const SizedBox(width: 7), _kbd(t, '↵')],
+            ]),
+          )),
+        ),
+      ),
+    );
+  }
+
+  Widget _preview(Tokens t, _Hit hit, bool narrow) {
+    final source = hit.parent ?? hit;
+    final circle = source.row.circle;
+    final space = source.row.channel;
+    final isMessage = hit.kind == _Kind.messages;
+    final last = space == null || isMessage || hit.file != null ? null : Voice.instance.lastMessage(space);
+    final note = isMessage ? hit.title : last?.summary ?? hit.note;
+    final title = isMessage ? source.title : hit.title;
+    final author = last?.name ?? hit.by;
+    final date = last != null ? DateTime.fromMillisecondsSinceEpoch(last.at) : hit.date;
+    final stamp = [if (author.isNotEmpty) author, if (date != null && date.millisecondsSinceEpoch > 0) messageWhen(date)].join(' · ');
+    final thumb = hit.file?.thumb;
+    final banner = circle != null && (circle.banner != null || circle.manifest.bannerFile != null);
+    final action = _scope != null ? 'Search everywhere'.t : space != null ? 'Search this space'.t : 'Search this chat'.t;
+    final related = _scope != null || source.searchable;
+    void search() => _scope != null ? _reset(clear: false) : unawaited(_searchIn(source));
+    final heading = Row(children: [
+      if (narrow || (!banner && thumb == null)) ...[_face(t, hit, narrow ? 36 : 45), const SizedBox(width: 12)],
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text(title, style: _style(t, narrow ? 15 : 18, bold: true), maxLines: narrow ? 1 : 2, overflow: TextOverflow.ellipsis),
+        if (hit.detail.isNotEmpty) _line(t, isMessage ? stamp : hit.detail),
+      ])),
+      if (narrow && related) _press(action, search, const Padding(padding: EdgeInsets.all(9), child: AppIcon(Lucide.search, size: 17)), key: const ValueKey('command-related')),
+    ]);
+    return ColoredBox(key: const ValueKey('command-detail'), color: const Color(0xff18181b),
+      child: SingleChildScrollView(key: ValueKey(hit.id), primary: false, padding: EdgeInsets.all(narrow ? 12 : 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (!narrow && (thumb != null || banner)) ...[
+            ClipRRect(borderRadius: BorderRadius.circular(10),
+              child: SizedBox(height: 118, child: thumb != null
+                ? Image.memory(thumb, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.file)))
+                : CircleBanner(circle: circle!))),
+            const SizedBox(height: 16),
+          ],
+          heading,
+          if (note.isNotEmpty || (!isMessage && stamp.isNotEmpty)) ...[
+            if (!narrow) ...[const SizedBox(height: 15), const _Rule(), const SizedBox(height: 14)]
+            else const SizedBox(height: 7),
+            if (!isMessage && stamp.isNotEmpty && !narrow)
+              Padding(padding: const EdgeInsets.only(bottom: 6), child: _line(t, stamp)),
+            if (note.isNotEmpty) Text(note, maxLines: narrow ? 2 : 6, overflow: TextOverflow.ellipsis, style: _style(t, 13, color: const Color(0xffd4d4d9))),
+          ],
+          if (related && !narrow) Padding(padding: const EdgeInsets.only(top: 19), child: _press(action, search, Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const AppIcon(Lucide.search, size: 15, color: _ink), const SizedBox(width: 8),
+              Flexible(child: _line(t, action, 13, _ink)),
+            ]),
+          ), active: true, key: const ValueKey('command-related'))),
+        ]),
+      ),
+    );
+  }
+
+  Widget _footer(Tokens t, double width) {
+    final hit = _selected;
+    return SizedBox(height: 45, child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Row(children: [
+        if (width >= 400) ...[
+          _kbd(t, '↑'), const SizedBox(width: 4), _kbd(t, '↓'), const SizedBox(width: 7), _line(t, 'Navigate'.t),
+        ],
+        if (width >= 670 && _scope == null)
+          for (final (mark, kind) in const [('@', _Kind.people), ('#', _Kind.spaces), ('>', _Kind.actions)])
+            Padding(padding: const EdgeInsetsDirectional.only(start: 8), child: _press(kind.label.t, () => _filterBy(kind), Padding(
+              padding: const EdgeInsets.all(5), child: Row(mainAxisSize: MainAxisSize.min, children: [
+                _kbd(t, mark), const SizedBox(width: 6), _line(t, kind.label.t),
+              ]),
+            ))),
+        const Spacer(),
+        if (hit != null)
+          _press(hit.verb, () => _run(hit), Padding(
+            padding: const EdgeInsets.all(6), child: Row(mainAxisSize: MainAxisSize.min, children: [
+              _line(t, hit.verb, 12, _ink), const SizedBox(width: 7), _kbd(t, '↵'),
+            ]),
+          )),
+      ]),
+    ));
+  }
+}
+
+class _Rule extends StatelessWidget {
+  const _Rule({this.vertical = false});
+  final bool vertical;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: vertical ? 1 : null, height: vertical ? null : 1, color: const Color(0x17ffffff),
+  );
+}

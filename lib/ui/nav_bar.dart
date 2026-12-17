@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart' show HitTestEntry;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/graphite.dart';
 import '../art/app_icon.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart' show settingsHue;
@@ -288,7 +289,7 @@ class _RingState extends State<_Ring> {
         offset: 3,
         color: t.color('app-ink'),
         child: AnimatedScale(
-          scale: state.pressed ? 0.94 : 1,
+          scale: !t.graphite && state.pressed ? 0.94 : 1,
           duration: t.duration('glacier-duration-fast'),
           curve: t.curve('glacier-ease-out'),
           child: SizedBox(
@@ -320,9 +321,7 @@ class _RingState extends State<_Ring> {
     // The page shown wears the app's accent (lib/accent.dart); on a circle's dock, the circle's hue, its mark in the
     // page's ground as a circle's face filled with its hue has it.
     final tinted = widget.tinted;
-    // Uplink's own look draws the rail's marks plain (`--app-rail-marks: plain`, ink.css): each in the ink with a soft
-    // ring, the page shown a soft fill under its mark, round as every look's are (Matt, 2026-12-04: "THe sidebar
-    // navigation rail icons should be in circles not squares"). The pill, and a circle's dock, keep theirs.
+    // Graphite rail marks use only the fill to show hover and selection.
     final plain = widget.beside && !tinted && t.raw('app-rail-marks')?.trim() == 'plain';
     final corner = t.radius('full');
     final ink = plain ? t.color(shown ? 'app-ink' : 'app-ink-2') : (shown ? t.color(tinted ? 'glacier-bg' : 'app-on-accent') : t.color('glacier-text'));
@@ -338,7 +337,9 @@ class _RingState extends State<_Ring> {
         onPressed: onPressed,
         semanticLabel: item.label,
         builder: (context, state) {
-          final mark = AppIcon(item.icon, size: size, strokeWidth: stroke, color: ink, wash: false);
+          final mark = plain && t.graphite && item.id == 'add-circle'
+              ? NewSpaceMark(size: ring * 0.59, color: ink)
+              : AppIcon(item.icon, size: size, strokeWidth: stroke, color: ink, wash: false);
           final Widget round = item.logo
               ? _logo(t, item.icon, ring, shown, state)
               : shown
@@ -347,14 +348,17 @@ class _RingState extends State<_Ring> {
                   offset: 3,
                   color: t.color('app-ink'),
                   child: AnimatedScale(
-                    scale: state.pressed ? 0.98 : 1,
+                    scale: !t.graphite && state.pressed ? 0.98 : 1,
                     duration: t.duration('glacier-duration-fast'),
                     curve: t.curve('glacier-ease-out'),
                     child: Container(
                       width: ring,
                       height: ring,
                       alignment: Alignment.center,
-                      decoration: BoxDecoration(color: plain ? t.color('app-paper-3') : (tinted ? settingsHue(t) : t.color('app-accent')), borderRadius: BorderRadius.circular(corner)),
+                      decoration: BoxDecoration(
+                        color: plain ? t.color('app-paper-3') : (tinted ? settingsHue(t) : t.color('app-accent')),
+                        borderRadius: BorderRadius.circular(corner),
+                      ),
                       child: mark,
                     ),
                   ),
@@ -369,10 +373,7 @@ class _RingState extends State<_Ring> {
                       color: state.hovered || state.pressed ? t.color(widget.onPanel ? 'app-paper-3' : 'app-paper-2') : (plain || widget.onPanel ? null : t.color('glacier-bg')),
                       // The kit's pill radius rather than a circle, so a look's own (`--glacier-radius-full`) reaches it.
                       borderRadius: BorderRadius.circular(corner),
-                      // Plain marks keep their ring too (Matt, 2026-12-04: "the icons borders are now invisible in the
-                      // navigation rail"), a step softer than other looks' (then: "the borders are a bit too defined on
-                      // them now make it more subtle").
-                      border: Border.all(color: t.color(plain ? 'glacier-border' : 'glacier-border-strong'), width: t.len('app-line')),
+                      border: widget.beside && t.graphite ? null : Border.all(color: t.color(plain ? 'glacier-border' : 'glacier-border-strong'), width: t.len('app-line')),
                     ),
                     child: mark,
                   ),
@@ -556,7 +557,7 @@ class _HoverTipState extends State<HoverTip> {
   void _enter() {
     _waiting?.cancel();
     _waiting = Timer(const Duration(milliseconds: 450), () {
-      if (mounted && Overlay.maybeOf(context) != null) _portal.show();
+      if (mounted && widget.message.trim().isNotEmpty && Overlay.maybeOf(context) != null) _portal.show();
     });
   }
 
@@ -568,6 +569,10 @@ class _HoverTipState extends State<HoverTip> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final rail = widget.beside && t.graphite;
+    final rtl = rail && Directionality.of(context) == TextDirection.rtl;
+    // Ignore the extra hit padding on circles, workspaces and folders.
+    double railOffset() => (t.len('app-rail-ring') / 2 + 6) * (rtl ? -1 : 1);
     return MouseRegion(
       onEnter: (_) => _enter(),
       onExit: (_) => _exit(),
@@ -575,15 +580,15 @@ class _HoverTipState extends State<HoverTip> {
         onPointerDown: (_) => _exit(),
         child: OverlayPortal(
           controller: _portal,
-          overlayChildBuilder: (context) => PositionedDirectional(
+          overlayChildBuilder: (context) => widget.message.trim().isEmpty ? const SizedBox.shrink() : PositionedDirectional(
             start: 0,
             top: 0,
             child: CompositedTransformFollower(
               link: _link,
               showWhenUnlinked: false,
-              targetAnchor: widget.beside ? Alignment.centerRight : widget.below ? (widget.end ? Alignment.bottomRight : Alignment.bottomCenter) : (widget.end ? Alignment.topRight : Alignment.topCenter),
-              followerAnchor: widget.beside ? Alignment.centerLeft : widget.below ? (widget.end ? Alignment.topRight : Alignment.topCenter) : (widget.end ? Alignment.bottomRight : Alignment.bottomCenter),
-              offset: widget.beside ? Offset(t.space(3), 0) : Offset(0, widget.below ? t.space(2) : -t.space(3)),
+              targetAnchor: rail ? Alignment.center : widget.beside ? Alignment.centerRight : widget.below ? (widget.end ? Alignment.bottomRight : Alignment.bottomCenter) : (widget.end ? Alignment.topRight : Alignment.topCenter),
+              followerAnchor: widget.beside ? (rtl ? Alignment.centerRight : Alignment.centerLeft) : widget.below ? (widget.end ? Alignment.topRight : Alignment.topCenter) : (widget.end ? Alignment.bottomRight : Alignment.bottomCenter),
+              offset: widget.beside ? Offset(rail ? railOffset() : t.space(3), 0) : Offset(0, widget.below ? t.space(2) : -t.space(3)),
               child: IgnorePointer(
                 child: ExcludeSemantics(
                   // Dial-Up's tip is the era's pale yellow in a thin black line, and Runestone's the game's (`--app-tooltip`).

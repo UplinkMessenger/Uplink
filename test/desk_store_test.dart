@@ -4,11 +4,14 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_lock/app_lock.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/platform.dart';
 import 'package:ghost_messaging/desktop/private_files.dart';
 import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/desktop/system_vault.dart';
+import 'package:ghost_messaging/standalone/standalone.dart';
+import 'package:ghost_messaging/standalone/store_files.dart';
 
 /// Where a computer keeps its pairing with the phone and its choices between runs (lib/desktop/store.dart): the
 /// pairing's keys in the Keychain where it takes them, and in the file only where it doesn't; the file and the folder
@@ -20,6 +23,7 @@ void main() {
   late Directory dir;
   late Map<String, String> keychain;
   late bool keychainTakes;
+  bool? signingTeam;
   Future<void> Function(String method, Map<String, Object?> args)? keychainHook;
 
   setUp(() {
@@ -30,11 +34,14 @@ void main() {
     dir = Directory.systemTemp.createTempSync('desk-store-');
     keychain = {};
     keychainTakes = true;
+    signingTeam = null;
     keychainHook = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(system, (call) async {
       final a = (call.arguments as Map?)?.cast<String, Object?>() ?? const {};
       if (keychainHook != null) await keychainHook!(call.method, a);
       switch (call.method) {
+        case 'hasSigningTeam':
+          return signingTeam;
         case 'keyRead':
           return keychain[a['account']];
         case 'keyWrite':
@@ -72,6 +79,68 @@ void main() {
       );
 
   Map<String, Object?> file() => jsonDecode(File('${dir.path}/pairing.json').readAsStringSync()) as Map<String, Object?>;
+
+  test('a Mac release needs a signing team to share the installed profile and Keychain', () async {
+    signingTeam = true;
+    final installed = await DeskStore.forLaunch(macOS: true, keychain: true);
+    expect(installed.keychain, isTrue);
+    expect(installed.dir.path, endsWith('Ghost Messaging'));
+
+    final methods = <String>[];
+    keychainHook = (method, _) async => methods.add(method);
+    for (final team in [false, null]) {
+      signingTeam = team;
+      final local = await DeskStore.forLaunch(macOS: true, keychain: true);
+      expect(local.keychain, isFalse);
+      expect(local.dir.path, isNot(installed.dir.path));
+      expect(DeskStore.defaultDir().path, local.dir.path);
+    }
+
+    final preview = await DeskStore.forLaunch(macOS: true, keychain: true, folder: dir.path);
+    expect(preview.dir.path, dir.path);
+    await preview.save(phone(withLink: link));
+    expect((await preview.load())!.key, key);
+    await preview.clear();
+    expect(methods, ['hasSigningTeam', 'hasSigningTeam', 'hasSigningTeam']);
+    expect((await DeskStore.forLaunch(macOS: false, keychain: true)).keychain, isTrue);
+    expect(DeskStore.defaultDir().path, installed.dir.path);
+    expect(methods, hasLength(3));
+  });
+
+  test('a refused Keychain read stops startup without retrying or replacing the identity', () async {
+    final methods = <String>[];
+    keychainHook = (method, _) async {
+      methods.add(method);
+      throw PlatformException(code: 'keychain_unavailable');
+    };
+    final calls = StandaloneCalls(dir);
+    await expectLater(calls.loadAgain(apart: Duration.zero), throwsA(isA<KeychainUnavailable>()));
+    expect(methods, ['keyRead']);
+    expect(File('${dir.path}/identity.key').existsSync(), isFalse);
+  });
+
+  test('a denied pairing or lock read is not a missing pairing or disabled lock', () async {
+    final store = DeskStore(dir);
+    await store.save(phone());
+    final lockStore = FolderLockStore(dir);
+    await lockStore.write('lock record');
+    keychainHook = (_, _) async => throw PlatformException(code: 'keychain_unavailable');
+    await expectLater(store.load(), throwsA(isA<KeychainUnavailable>()));
+    final lock = AppLock(store: lockStore);
+    await expectLater(lock.load(), throwsA(isA<KeychainUnavailable>()));
+    expect(lock.loaded, isFalse);
+    expect(File('${dir.path}/app-lock.json').readAsStringSync(), 'keychain');
+  });
+
+  test('denied writes and deletes never fall back to a file or scrub an existing copy', () async {
+    final files = StandaloneFiles(dir);
+    keychainHook = (_, _) async => throw PlatformException(code: 'keychain_unavailable');
+    await expectLater(files.writeIdentity('ab' * 32), throwsA(isA<KeychainUnavailable>()));
+    expect(File('${dir.path}/identity.key').existsSync(), isFalse);
+    final old = File('${dir.path}/secret-example.key')..writeAsStringSync('old');
+    await expectLater(files.deleteSecret('example'), throwsA(isA<KeychainUnavailable>()));
+    expect(old.readAsStringSync(), 'old');
+  });
 
   test('kept in the Keychain, the keys are nowhere in the file, and the pairing reads back whole', () async {
     final s = DeskStore(dir);

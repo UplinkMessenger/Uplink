@@ -36,8 +36,10 @@ import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
 import '../../desktop/ui/qr.dart';
+import '../../kit/wallet_hues.dart';
 import '../../friends/buddies.dart';
 import '../../friends/friends.dart';
+import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
@@ -56,6 +58,7 @@ import '../feedback_screen.dart' show FeedbackButton;
 import '../market/market_forms.dart' show openSettingsMe;
 import '../nav_bar.dart' show HoverTip;
 import '../referral_page.dart';
+import '../settings.dart' show SettingsSectionRow;
 import '../shell.dart' show AppShell;
 import '../shop_page.dart';
 import '../souls.dart' show LockedSoulsCard, SoulFlame, SoulsWay, soulsCount, stardustGold;
@@ -70,16 +73,7 @@ import 'wallet_icons.dart';
 import 'wallet_request.dart';
 import 'wallet_screen.dart';
 
-/// What each of the wallet's things is, at a glance: the chat drawer's colours (wallet_panel.dart), and a few more.
-abstract final class WalletHues {
-  static const wallet = Color(0xFFE39B2F);
-  static const send = Color(0xFF2F80ED);
-  static const deposit = Color(0xFF1FA971);
-  static const withdraw = Color(0xFFE5673A);
-  static const balances = Color(0xFF0EA5B7);
-  static const activity = Color(0xFF8B5CF6);
-  static const network = Color(0xFF6366F1);
-}
+export '../../kit/wallet_hues.dart';
 
 /// The wallet page's places, in its sidebar's order.
 enum WalletPlace {
@@ -281,7 +275,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         padding: padding ?? EdgeInsets.all(t.space(4)),
         decoration: BoxDecoration(
           color: t.color('app-paper'),
-          gradient: hue == null ? null : LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.alphaBlend(hue.withValues(alpha: 0.12), t.color('app-paper')), t.color('app-paper')], stops: const [0, 0.7]),
+          gradient: hue == null ? null : LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.alphaBlend(hue.withValues(alpha: settingsDesktop(t) ? .06 : .12), t.color('app-paper')), t.color('app-paper')], stops: const [0, 0.7]),
           borderRadius: BorderRadius.circular(_r(t)),
           border: Border.all(color: t.color('app-rule')),
         ),
@@ -292,7 +286,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   Widget _cardHead(Tokens t, LucideIcon icon, Color hue, String title, {Widget? end, Widget? lead}) => Padding(
         padding: EdgeInsets.only(bottom: t.space(3)),
         child: Row(children: [
-          lead ?? _disc(icon, hue, size: 32),
+          lead ?? (settingsDesktop(t) ? AppIcon(icon, size: 18, color: settingsIconInk(t, hue), wash: false) : _disc(icon, hue, size: 32)),
           SizedBox(width: t.space(2) + 2),
           Expanded(child: Text(title, style: pageText(t, t.fontSize('md'), weight: 'semibold'))),
           ?end,
@@ -365,7 +359,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
               children: [
-                _disc(icon, hue, size: 44),
+                _disc(icon, hue, size: settingsDesktop(t) ? 34 : 44),
                 SizedBox(height: t.space(2)),
                 Text(label, textAlign: center ? TextAlign.center : TextAlign.start, style: pageText(t, t.fontSize('sm'), weight: 'semibold')),
                 if (hint != null) ...[
@@ -462,11 +456,11 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     return bonedWhile(waiting, _card(
       t,
       key: const ValueKey('wallet-home-card'),
-      hue: WalletHues.wallet,
+      hue: settingsDesktop(t) ? null : WalletHues.wallet,
       padding: EdgeInsets.all(t.space(3)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          _disc(LucideMore.wallet, WalletHues.wallet, size: 40),
+          _disc(LucideMore.wallet, WalletHues.wallet, size: settingsDesktop(t) ? 34 : 40),
           SizedBox(width: t.space(2) + 2),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -514,6 +508,15 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
     final shown = p == _place;
     final hue = p.hue(t);
     final count = _count(p);
+    if (settingsDesktop(t)) {
+      return SettingsSectionRow(
+        key: ValueKey('wallet-home-place-${p.name}'),
+        flat: true, chevron: false, selected: shown,
+        label: p.label.t, icon: AppIcon(p.icon, size: 17), accent: hue,
+        hue: 'graphite', summary: null, index: p.index, badge: count,
+        onPress: () => choose(p),
+      );
+    }
     return Padding(
       padding: EdgeInsets.only(top: t.space(1)),
       child: GlacierPressable(
@@ -547,14 +550,14 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   }
 
   Widget _sidebar(Tokens t, double bottom) => GlacierScope(
-        classes: const {'app-side'},
+        classes: t.graphite ? const {'app-side', 'settingsGraphiteList'} : const {'app-side'},
         child: Builder(builder: (context) {
           final t = context.tokens;
           return ColoredBox(
             key: const ValueKey('wallet-home-side'),
             color: t.color('glacier-bg'),
             child: ListView(
-              padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(4), t.space(3), t.space(4) + bottom),
+              padding: EdgeInsetsDirectional.fromSTEB(settingsDesktop(t) ? 9 : t.space(3), t.space(4), settingsDesktop(t) ? 9 : t.space(3), t.space(4) + bottom),
               children: [
                 _walletCard(t),
                 SizedBox(height: t.space(4)),
@@ -612,12 +615,14 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
   Widget _placeHead(Tokens t, WalletPlace p) => Padding(
         padding: EdgeInsets.only(bottom: t.space(5)),
         child: Row(key: const ValueKey('wallet-home-head'), children: [
-          _disc(p.icon, p.hue(t), size: 52, iconSize: 26),
+          if (!settingsDesktop(t)) _disc(p.icon, p.hue(t), size: 52, iconSize: 26)
+          else _disc(p.icon, p.hue(t), size: 38, iconSize: 19),
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(p.label.t, style: pageText(t, t.fontSize('2xl'), weight: 'bold', height: 1.2)),
-              SizedBox(height: 2),
+              if (settingsDesktop(t)) SettingsTitle(p.label.t, sidebar: true)
+              else Text(p.label.t, style: pageText(t, t.fontSize('2xl'), weight: 'bold', height: 1.2)),
+              const SizedBox(height: 4),
               Text(p.hint.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'), height: 1.35)),
             ]),
           ),
@@ -626,6 +631,11 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
 
   @override
   Widget build(BuildContext context) {
+    if (!context.tokens.graphite) return _page(context);
+    return GlacierScope(classes: const {'settingsGraphiteDetail'}, child: Builder(builder: _page));
+  }
+
+  Widget _page(BuildContext context) {
     final t = context.tokens;
     final bottom = MediaQuery.paddingOf(context).bottom;
     return GhostPage(
@@ -641,11 +651,12 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
         child: LayoutBuilder(builder: (context, box) {
           final wide = box.maxWidth >= WalletHome.sidebarAt;
           final room = wide ? box.maxWidth - _sideWidth(box.maxWidth) - 1 : box.maxWidth;
-          final side = room > 880 + 2 * t.space(6) ? (room - 880) / 2 : (wide ? t.space(6) : t.space(4));
+          final gutter = wide ? settingsDesktop(t) ? settingsInset(t) : t.space(6) : t.space(4);
+          final side = room > 880 + 2 * gutter ? (room - 880) / 2 : gutter;
           final main = ListView(
             key: const ValueKey('wallet-home-main'),
             controller: _scroll,
-            padding: EdgeInsetsDirectional.fromSTEB(side, t.space(wide ? 6 : 4), side, t.space(8) + bottom),
+            padding: EdgeInsetsDirectional.fromSTEB(side, wide && settingsDesktop(t) ? 24 : t.space(wide ? 6 : 4), side, t.space(8) + bottom),
             children: [_placeHead(t, _place), ..._body(t)],
           );
           if (!wide) {

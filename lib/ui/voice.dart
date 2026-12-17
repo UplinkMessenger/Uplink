@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey, PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -141,53 +142,53 @@ class _VoiceRecorderState extends State<VoiceRecorder> {
         }
         return KeyEventResult.ignored;
       },
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        IconTap(icon: Lucide.trash2, label: 'Discard the recording', onPressed: widget.onDiscard),
-        SizedBox(width: t.space(1)),
-        Expanded(
-          child: Container(
-            constraints: BoxConstraints(minHeight: t.lenOf('2.75rem')),
-            padding: EdgeInsetsDirectional.only(start: t.space(4), end: t.lenOf('0.25rem'), top: t.lenOf('0.25rem'), bottom: t.lenOf('0.25rem')),
-            decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1.375rem'))),
-            child: Row(children: [
-              Semantics(
-                label: _full ? 'Recording stopped at ${voiceClock(_elapsed)}' : 'Recording, ${voiceClock(_elapsed)}',
-                excludeSemantics: true,
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Container(
-                    width: t.lenOf('0.6rem'),
-                    height: t.lenOf('0.6rem'),
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: _full ? t.color('app-ink-3') : red),
-                  ),
-                  SizedBox(width: t.space(2)),
-                  SizedBox(
-                    width: t.lenOf('2.6rem'),
-                    child: Text(voiceClock(_elapsed), style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
-                  ),
-                ]),
-              ),
-              Expanded(
-                child: SizedBox(
-                  height: t.lenOf('1.6rem'),
-                  child: CustomPaint(painter: _LevelsPainter(List<double>.of(_levels), t.color('app-ink-2'))),
+      child: MotionCue(origin: AlignmentDirectional.centerEnd, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          IconTap(icon: Lucide.trash2, label: 'Discard the recording', onPressed: widget.onDiscard),
+          SizedBox(width: t.space(1)),
+          Expanded(
+            child: Container(
+              constraints: BoxConstraints(minHeight: t.lenOf('2.75rem')),
+              padding: EdgeInsetsDirectional.only(start: t.space(4), end: t.lenOf('0.25rem'), top: t.lenOf('0.25rem'), bottom: t.lenOf('0.25rem')),
+              decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.lenOf('1.375rem'))),
+              child: Row(children: [
+                Semantics(
+                  label: _full ? 'Recording stopped at ${voiceClock(_elapsed)}' : 'Recording, ${voiceClock(_elapsed)}',
+                  excludeSemantics: true,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                      width: t.lenOf('0.6rem'),
+                      height: t.lenOf('0.6rem'),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: _full ? t.color('app-ink-3') : red),
+                    ),
+                    SizedBox(width: t.space(2)),
+                    SizedBox(
+                      width: t.lenOf('2.6rem'),
+                      child: Text(voiceClock(_elapsed), style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
+                    ),
+                  ]),
                 ),
-              ),
-              SizedBox(width: t.space(2)),
-              Text(voiceClock(Duration(seconds: widget.limit)), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-              SizedBox(width: t.space(2)),
-              IconTap(icon: Lucide.send, label: 'Send voice message', filled: true, size: 16, box: t.lenOf('2.25rem'), onPressed: widget.onSend),
-            ]),
+                Expanded(
+                  child: SizedBox(
+                    height: t.lenOf('1.6rem'),
+                    child: CustomPaint(painter: _LevelsPainter(List<double>.of(_levels), t.color('app-ink-2'))),
+                  ),
+                ),
+                SizedBox(width: t.space(2)),
+                Text(voiceClock(Duration(seconds: widget.limit)), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                SizedBox(width: t.space(2)),
+                IconTap(icon: Lucide.send, label: 'Send voice message', filled: true, size: 16, box: t.lenOf('2.25rem'), onPressed: widget.onSend),
+              ]),
+            ),
           ),
-        ),
-        SizedBox(width: t.space(1)),
-      ]),
-      if (note != null)
-        Padding(
-          padding: EdgeInsetsDirectional.only(top: t.space(1), start: t.space(3), end: t.space(3)),
-          child: Text(note, textAlign: TextAlign.end, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-        ),
-    ]),
+          SizedBox(width: t.space(1)),
+        ]),
+        if (note != null)
+          Padding(
+            padding: EdgeInsetsDirectional.only(top: t.space(1), start: t.space(3), end: t.space(3)),
+            child: Text(note, textAlign: TextAlign.end, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+          ),
+      ])),
     );
   }
 }

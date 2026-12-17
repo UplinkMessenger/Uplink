@@ -110,17 +110,21 @@ void main() {
   testWidgets('its Settings › Me has no number and no phone', (tester) async {
     final h = await SpaceHarness.load(tester);
     final me = settingsSections.firstWhere((s) => s.id == 'me');
+    final friends = settingsSections.firstWhere((s) => s.id == 'friends-joining');
     final model = SettingsModel(AppState());
     addTearDown(model.dispose);
     StoreBuild.testAs(true);
     await h.shoot(tester, SectionPage(section: me, model: model), 'store-me', size: const Size(412, 2400));
     expect(find.text('Number'), findsNothing);
     expect(find.text('Encryption key'), findsNothing);
+    // The watch list and its removal notice now live on the Friends joining page.
+    await h.shoot(tester, SectionPage(section: friends, model: model), 'store-friends', size: const Size(412, 2400));
     expect(find.textContaining('on this device and on the relay server'), findsOneWidget);
     expect(find.textContaining('your number'), findsNothing);
     StoreBuild.testAs(false);
     await h.shoot(tester, SectionPage(section: me, model: model), 'me', size: const Size(412, 2400));
     expect(find.text('Number'), findsOneWidget);
+    await h.shoot(tester, SectionPage(section: friends, model: model), 'friends', size: const Size(412, 2400));
     expect(find.textContaining('your number, and clears the people you watch for, on this phone'), findsOneWidget);
   });
 

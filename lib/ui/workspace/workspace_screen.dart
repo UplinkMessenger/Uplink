@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../kit/graphite.dart';
 import '../boned.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
@@ -280,7 +281,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         key: const ValueKey('workspace-title'),
         onPressed: menu,
         semanticLabel: '${ws.name}, $line, options',
-        builder: (context, _) => Row(children: [
+        builder: (context, _) => t.graphite ? TreeTitle(ws.name, ws.mutedNow ? '${_n.name} · ${'Muted'.t}' : _n.name) : Row(children: [
           Stack(clipBehavior: Clip.none, children: [
             WorkspaceFace(workspace: ws, size: t.lenOf('2.75rem')),
             PositionedDirectional(end: -4, bottom: -4, child: inboxMark(_n, size: 16, badge: true)),
@@ -298,18 +299,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ),
         ]),
       ),
-      headerBackground: isBevelChrome(t) ? null : _WorkspaceBanner(network: _n.id),
+      headerBackground: t.graphite || isBevelChrome(t) ? null : _WorkspaceBanner(network: _n.id),
       headerExtra: t.space(2) * 2,
       body: ListView(
           key: PageStorageKey('workspace-${ws.key}'),
           padding: EdgeInsets.only(bottom: foot + t.space(4)),
           children: [
             SizedBox(height: t.space(1)),
-            if (_w.offers(WorkspaceFeature.search))
+            if (!t.graphite && _w.offers(WorkspaceFeature.search))
               WorkspaceQuickRow(key: const ValueKey('workspace-search'), icon: Lucide.search, label: 'Search'.t, onPress: () => openWorkspacePage(context, WorkspaceSearchPage(network: _n, workspace: ws.id), 'search:${ws.key}')),
-            if (_w.offers(WorkspaceFeature.browse))
+            if (!t.graphite && _w.offers(WorkspaceFeature.browse))
               WorkspaceQuickRow(key: const ValueKey('workspace-browse'), icon: Lucide.hash, label: 'Browse channels'.t, onPress: () => openWorkspacePage(context, WorkspaceChannelsPage(network: _n, workspace: ws.id), 'channels:${ws.key}')),
-            if (_w.offers(WorkspaceFeature.people))
+            if (!t.graphite && _w.offers(WorkspaceFeature.people))
               WorkspaceQuickRow(key: const ValueKey('workspace-people'), icon: Lucide.users, label: 'People'.t, onPress: () => openWorkspacePage(context, WorkspaceMembersPage(network: _n, workspace: ws.id), 'people:${ws.key}')),
             ...plugins,
             if (_error != null)
@@ -613,17 +614,19 @@ class _Heading extends StatelessWidget {
             onPressed: onFold,
             onLongPress: onMenu,
             semanticLabel: '$name, ${folded ? 'folded' : 'open'}',
-            builder: (context, _) => Padding(
-              padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1)),
+            builder: (context, state) => Padding(
+              padding: EdgeInsets.symmetric(horizontal: t.graphite ? 13 : t.space(2), vertical: t.space(1)),
               child: Row(children: [
-                AppIcon(folded ? Lucide.chevronRight : Lucide.chevronDown, size: 14, color: t.color('app-ink-3')),
-                SizedBox(width: t.space(1)),
-                Flexible(child: Text(name.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-3'), tracking: 0.6))),
+                if (!t.graphite || folded || state.hovered || state.focused) ...[
+                  AppIcon(folded ? Lucide.chevronRight : Lucide.chevronDown, size: 14, color: t.color('app-ink-3')),
+                  SizedBox(width: t.space(1)),
+                ],
+                Flexible(child: Text(name.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.graphite ? t.sectionLabel : pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-3'), tracking: 0.6))),
               ]),
             ),
           ),
         ),
-        if (onAdd != null) IconTap(icon: Lucide.plus, label: addLabel, size: 16, onPressed: onAdd!),
+        if (onAdd != null) IconTap(icon: Lucide.plus, label: addLabel, size: 16, box: t.graphite ? 27 : null, onPressed: onAdd!),
       ]),
     );
     return onMenu == null ? row : GestureDetector(behavior: HitTestBehavior.translucent, onSecondaryTap: onMenu, child: row);
@@ -660,6 +663,7 @@ class WorkspaceQuickRow extends StatelessWidget {
 Widget? _badge(BuildContext context, int unread, int mentions, bool muted) {
   if (muted || unread == 0) return null;
   final t = context.tokens;
+  if (t.graphite) return UnreadBadge(count: mentions > 0 ? mentions : unread, mentioned: mentions > 0, compact: true, color: t.color('app-graphite-count'));
   return UnreadBadge(count: mentions > 0 ? mentions : null, mentioned: mentions > 0, color: mentions > 0 ? t.danger : t.color('app-accent'), ink: mentions > 0 ? const Color(0xFFFFFFFF) : t.color('app-on-accent'));
 }
 
@@ -685,31 +689,33 @@ class WorkspaceChatTile extends StatelessWidget {
     final t = context.tokens;
     final bold = (unread > 0 && !muted) || selected;
     final ink = t.color(bold ? 'app-ink' : (muted ? 'app-ink-3' : 'app-ink-2'));
-    final mark = t.lenOf('1.875rem');
+    final mark = t.lenOf(t.graphite ? (face == null ? '1.0625rem' : '1.5rem') : '1.875rem');
     final row = GlacierPressable(
       onPressed: onPress,
       onLongPress: onMenu,
       semanticLabel: [name, if (unread > 0) '$unread unread', if (mentions > 0) '$mentions mentions'].join(', '),
       builder: (context, state) => Container(
-        margin: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
-        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 3),
+        constraints: t.graphite ? const BoxConstraints(minHeight: 32) : null,
+        margin: t.graphite ? const EdgeInsets.symmetric(horizontal: 11) : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
+        padding: t.graphite ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6) : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 3),
         decoration: BoxDecoration(
-          color: selected ? t.color('app-paper-3') : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
+          color: selected ? (t.graphite ? t.selection : t.color('app-paper-3')) : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
           borderRadius: BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [
           SizedBox.square(
             dimension: mark,
-            child: face ??
-                DecoratedBox(
+            child: face ?? (t.graphite
+                ? AppIcon(icon ?? Lucide.hash, size: mark, color: t.color(selected ? 'app-ink' : 'app-ink-3'), wash: false)
+                : DecoratedBox(
                   decoration: BoxDecoration(color: workspaceInk(t, network).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(t.radius('md'))),
                   child: Center(child: AppIcon(icon ?? Lucide.hash, size: mark * 0.5, color: workspaceInk(t, network), wash: false)),
-                ),
+                )),
           ),
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: bold ? 'semibold' : 'medium', color: ink)),
+              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.treeLabel.fontSize! : t.fontSize('md'), weight: bold ? 'semibold' : 'medium', color: ink)),
               if (line.isNotEmpty) Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color(unread > 0 ? 'app-ink-2' : 'app-ink-3'))),
             ]),
           ),

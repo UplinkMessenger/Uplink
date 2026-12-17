@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../kit/graphite.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../inbox/account_helper.dart';
@@ -87,7 +88,7 @@ class DiscordVoiceTile extends StatelessWidget {
     final count = channel.people.length;
     final live = count > 0;
     final ink = t.color(here ? 'app-ink' : 'app-ink-2');
-    final mark = bevel ? 28.0 : t.lenOf('1.875rem');
+    final mark = bevel ? 28.0 : t.lenOf(t.graphite ? '1.0625rem' : '1.875rem');
     // As a circle's space says it: who talks where one is in it, how many where more are listed under it.
     final talking = [
       for (final p in channel.people)
@@ -106,15 +107,18 @@ class DiscordVoiceTile extends StatelessWidget {
       onPressed: onPress,
       semanticLabel: [channel.name, channel.stage ? 'Stage channel'.t : 'Voice channel'.t, if (count > 0) '$count in it', if (here) 'You are in this call'.t].join(', '),
       builder: (context, state) => Container(
-        margin: bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
-        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
+        constraints: t.graphite ? const BoxConstraints(minHeight: 32) : null,
+        margin: t.graphite ? const EdgeInsets.symmetric(horizontal: 11) : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
+        padding: t.graphite ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6) : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: here ? t.color('app-paper-3') : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
+          color: here ? (t.graphite ? t.selection : t.color('app-paper-3')) : (state.pressed || state.hovered ? t.color('app-paper-2') : null),
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
         child: Row(
           children: [
-            if (channel.stage)
+            if (t.graphite)
+              AppIcon(channel.stage ? Lucide.megaphone : spaceKindIcon(SpaceKind.voice), size: mark, color: live ? t.online : t.color('app-ink-3'), wash: false)
+            else if (channel.stage)
               SizedBox.square(
                 dimension: mark,
                 child: Center(
@@ -123,7 +127,7 @@ class DiscordVoiceTile extends StatelessWidget {
               )
             else
               SpaceKindBadge(kind: SpaceKind.voice, live: live, size: mark),
-            SizedBox(width: t.space(3) + 2),
+            SizedBox(width: t.graphite ? 10 : t.space(3) + 2),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -133,9 +137,9 @@ class DiscordVoiceTile extends StatelessWidget {
                     channel.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: pageText(t, t.fontSize('md'), weight: here ? 'semibold' : 'medium', color: ink),
+                    style: pageText(t, t.graphite ? t.treeLabel.fontSize! : t.fontSize('md'), weight: here ? 'semibold' : 'medium', color: ink),
                   ),
-                  if (sub != null)
+                  if (sub != null && (!t.graphite || !live))
                     Row(
                       children: [
                         if (live) ...[
@@ -159,7 +163,9 @@ class DiscordVoiceTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (live) ...[
+            if (live && t.graphite && channel.limit == 0)
+              AppIcon(Lucide.audioLines, size: 15, color: t.online)
+            else if (live) ...[
               SizedBox(width: t.space(2)),
               AppIcon(spaceKindIcon(SpaceKind.voice), size: 14, color: t.online, wash: false),
               SizedBox(width: t.space(1)),
@@ -202,7 +208,7 @@ class DiscordVoicePeople extends StatelessWidget {
             name: p.name,
             picture: Avatar(
               people: [Person(address: discordMember(p.id), name: p.name, photo: helper.faceOf(p.id) ?? p.avatar)],
-              size: SidebarVoicePeople.face,
+              size: SidebarVoicePeople.faceOf(context.tokens),
               presence: false,
             ),
             speaking: speaking?.contains(discordMember(p.id)) ?? p.speaking,

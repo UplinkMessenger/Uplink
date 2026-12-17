@@ -166,7 +166,7 @@ class _Thumb extends StatelessWidget {
 }
 
 /// A file's tile in the grid: its picture, or a large mark of its kind on its colour with its ending ("PDF") under the
-/// mark, filling a square.
+/// mark, scaled to fit the available cover or preview area.
 class FileTilePicture extends StatelessWidget {
   const FileTilePicture({super.key, required this.file});
   final SpaceFile file;
@@ -194,13 +194,13 @@ class FileTilePicture extends StatelessWidget {
           return Container(
             color: bevel ? DialupColors.of(t).paper : settingsHueWash(t),
             alignment: Alignment.center,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              AppIcon(fileIcon(file.kind), size: side * 0.3, color: colour),
+            child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
+              AppIcon(fileIcon(file.kind), size: box.biggest.shortestSide * .4, color: colour),
               if (ending.isNotEmpty && ending.length <= 5) ...[
                 SizedBox(height: t.space(1)),
                 Text(ending, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: colour, tracking: 0.8)),
               ],
-            ]),
+            ])),
           );
         }),
       );

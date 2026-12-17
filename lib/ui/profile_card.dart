@@ -16,7 +16,9 @@ import '../art/lucide.g.dart';
 import '../friends/buddies.dart';
 import '../inbox/inbox.dart';
 import '../inbox/merged_chats.dart' show MergedChats;
+import '../kit/graphite.dart';
 import '../kit/settings_type.dart';
+import '../l10n/words.dart';
 import '../me/cosmetics.dart';
 import '../me/identity.dart';
 import '../me/me.dart';
@@ -25,6 +27,7 @@ import '../mentions.dart';
 import '../me/pictures.dart';
 import '../net/name_watch.dart';
 import '../net/net.dart';
+import '../presence.dart';
 import '../sms.dart';
 import '../standalone/chats.dart' show UsernameChats;
 import '../voice/hangout.dart';
@@ -36,6 +39,7 @@ import 'report_sheet.dart' show ReportTarget, showReportSheet;
 import 'emoji_suggestions.dart';
 import 'inbox_ui.dart' show openInboxChat, inboxMark;
 import 'profile.dart';
+import 'profile_panorama.dart';
 import 'shell.dart';
 import 'special_badges.dart';
 import 'username_friends.dart' show acceptRequest;
@@ -147,9 +151,12 @@ class FaceToProfile extends StatelessWidget {
 /// for someone on Uplink a small field to write to them straight away.
 Future<void> showProfile(BuildContext context, ProfileSubject who, {List<Choice> more = const []}) {
   final ghost = who.network == null ? _ghostOf(who) : null;
+  final graphite = context.tokens.graphite;
+  final primary = _primaryAction(context, who, ghost);
   final choices = <Choice>[
     if (who.onMention != null) Choice('Mention ${_nameOf(who, ghost)}', Lucide.atSign, who.onMention!),
-    ..._actions(context, who, ghost),
+    if (!graphite) ?primary,
+    ..._actions(context, who, ghost, includeCopy: !graphite),
     ...more,
   ];
   // Their frame round the whole sheet, the card and what can be done under it (Matt, 2026-12-03: "the alpha frame
@@ -159,18 +166,35 @@ Future<void> showProfile(BuildContext context, ProfileSubject who, {List<Choice>
   final dress = ghost?.cosmetics ?? Cosmetics.none;
   Widget dressed(Widget sheet) {
     var s = sheet;
+    final t = context.tokens;
+    final corners = BorderRadius.circular(t.radius('xl'));
+    if (graphite) {
+      s = Container(
+        decoration: BoxDecoration(borderRadius: corners, boxShadow: const [
+          BoxShadow(color: Color(0x77000000), blurRadius: 32, offset: Offset(0, 12)),
+        ]),
+        foregroundDecoration: BoxDecoration(borderRadius: corners, border: Border.all(color: t.color('app-graphite-edge'))),
+        child: s,
+      );
+    }
     if (dress.effect.isNotEmpty) {
-      final t = context.tokens;
       final effect = ProfileEffectLayer(key: const ValueKey('profile-effect'), id: dress.effect);
       s = Stack(children: [
         s,
-        Positioned.fill(child: IgnorePointer(child: isBevelChrome(t) ? Padding(padding: const EdgeInsets.all(2), child: effect) : ClipRRect(borderRadius: BorderRadius.circular(t.radius('xl')), child: effect))),
+        Positioned.fill(child: IgnorePointer(child: isBevelChrome(t) ? Padding(padding: const EdgeInsets.all(2), child: effect) : ClipRRect(borderRadius: corners, child: effect))),
       ]);
     }
     return dress.frame.isEmpty ? s : CardFrame(id: dress.frame, child: s);
   }
 
-  return showChoices(context, header: _ProfileCard(who: who, ghost: ghost), choices: choices, frame: dress.effect.isEmpty && dress.frame.isEmpty ? null : dressed);
+  return showChoices(
+    context,
+    anchor: RightClick.recentPress(context),
+    profile: true,
+    header: _ProfileCard(who: who, ghost: ghost, primary: primary, more: graphite ? choices : null),
+    choices: graphite ? const [] : choices,
+    frame: !graphite && dress.effect.isEmpty && dress.frame.isEmpty ? null : dressed,
+  );
 }
 
 /// What [id] is playing or listening to, as last said: to this person as a friend, or to the space [who] was opened from.
@@ -222,34 +246,41 @@ String friendRelayWords(String host, {bool talks = true}) => talks ? 'On $host, 
 
 String _nameOf(ProfileSubject who, _Ghost? g) => (g?.name.isNotEmpty == true ? g!.name : (who.name.isNotEmpty ? who.name : (who.username.isNotEmpty ? who.username : 'them')));
 
-/// What can be done with [who] from here, under the card.
-List<Choice> _actions(BuildContext context, ProfileSubject who, _Ghost? g) {
+/// The prominent action depends on the relationship. Never offer a DM in
+/// place of a pending request, or when the person is blocked.
+Choice? _primaryAction(BuildContext context, ProfileSubject who, _Ghost? g) {
+  final network = who.network;
+  if (network != null) return Choice('Message on ${network.name}', Lucide.messageSquare, () => unawaited(_openNetworkChat(context, who)), mark: inboxMark(network, size: 20));
+  final ghost = g!;
+  if (ghost.me) return Choice('Edit your profile', Lucide.pencil, () => unawaited(openProfileEditor(context)));
+  if (ghost.friend) return Choice('Open chat', Lucide.messageSquare, () => unawaited(_openGhostChat(context, ghost)));
+  if (ghost.buddy?.state == 'invited') return Choice('Accept friend request', Lucide.userCheck, () => unawaited(acceptRequest(context, ghost.buddy!)));
+  if (ghost.buddy == null && ghost.username.isNotEmpty && Me.instance.username != null) {
+    return Choice('Add @${ghost.username} as a friend', Lucide.userPlus, () => unawaited(_addFriend(context, ghost.username)), hint: 'You can write to them once they say yes');
+  }
+  return null;
+}
+
+List<Choice> _actions(BuildContext context, ProfileSubject who, _Ghost? g, {required bool includeCopy}) {
   final network = who.network;
   if (network != null) {
     final handle = who.username;
     return [
-      Choice('Message on ${network.name}', Lucide.messageSquare, () => unawaited(_openNetworkChat(context, who)), mark: inboxMark(network, size: 20)),
-      if (handle.isNotEmpty) Choice('Copy @$handle', Lucide.copy, () => _copy(context, '@$handle')),
+      if (includeCopy && handle.isNotEmpty) Choice('Copy @$handle', Lucide.copy, () => _copy(context, '@$handle')),
     ];
   }
   final ghost = g!;
-  if (ghost.me) {
-    return [Choice('Edit your profile', Lucide.pencil, () => unawaited(openProfileEditor(context)))];
-  }
+  if (ghost.me) return const [];
   final links = ghost.buddy?.links ?? const <String, String>{};
   final phone = links['phone'];
   return [
-    if (ghost.friend) Choice('Open chat', Lucide.messageSquare, () => unawaited(_openGhostChat(context, ghost))),
     if (ghost.friend) ...vouchChoices(context, ghost.buddy!),
     if (phone != null && phone.isNotEmpty) Choice('Text $phone', Lucide.messageSquare, () => unawaited(_openNumber(context, phone, ghost.name)), hint: 'Their number, as they shared it'),
     for (final e in links.entries)
       if (e.key != 'phone' && Inbox.instance.named(e.key)?.state == InboxState.ready)
         Choice('Message on ${Inbox.instance.named(e.key)!.name}', Lucide.messageSquare, () => unawaited(_openNetworkChat(context, ProfileSubject.on(Inbox.instance.named(e.key)!, username: e.value.replaceFirst('@', ''), name: ghost.name))),
             mark: inboxMark(Inbox.instance.named(e.key)!, size: 20), hint: e.value),
-    if (!ghost.friend && ghost.buddy == null && ghost.username.isNotEmpty && Me.instance.username != null)
-      Choice('Add @${ghost.username} as a friend', Lucide.userPlus, () => unawaited(_addFriend(context, ghost.username)), hint: 'You can write to them once they say yes'),
-    if (ghost.buddy?.state == 'invited') Choice('Accept friend request', Lucide.userCheck, () => unawaited(acceptRequest(context, ghost.buddy!))),
-    if (ghost.username.isNotEmpty) Choice('Copy @${ghost.username}', Lucide.copy, () => _copy(context, '@${ghost.username}')),
+    if (includeCopy && ghost.username.isNotEmpty) Choice('Copy @${ghost.username}', Lucide.copy, () => _copy(context, '@${ghost.username}')),
     // Report (GMFB-40): the person, from their card, with Block offered on the sheet.
     if (ghost.id.isNotEmpty || ghost.username.isNotEmpty)
       Choice('Report ${ghost.username.isNotEmpty ? '@${ghost.username}' : ghost.name}', Lucide.flag, () => unawaited(showReportSheet(context, ReportTarget(id: ghost.id, username: ghost.username, name: ghost.name, place: who.room != null ? 'space' : 'profile', placeName: who.room?.channel.name ?? '')))),
@@ -325,9 +356,12 @@ Future<void> _openNetworkChat(BuildContext context, ProfileSubject who) async {
 /// The card at the top of the sheet: picture, name, username and status, the line about them, and on Uplink the field
 /// to write to them.
 class _ProfileCard extends StatefulWidget {
-  const _ProfileCard({required this.who, this.ghost});
+  const _ProfileCard({required this.who, this.ghost, this.primary, this.more});
   final ProfileSubject who;
   final _Ghost? ghost;
+  final Choice? primary;
+  // Null on the classic sheet, which lists all actions below the card.
+  final List<Choice>? more;
 
   @override
   State<_ProfileCard> createState() => _ProfileCardState();
@@ -435,9 +469,65 @@ class _ProfileCardState extends State<_ProfileCard> {
     );
   }
 
+  void _run(Choice choice) {
+    Navigator.of(context).pop();
+    choice.onPress();
+  }
+
+  void _more(BuildContext trigger) {
+    final box = trigger.findRenderObject()! as RenderBox;
+    showChoices(
+      context,
+      anchor: box.localToGlobal(Offset(0, box.size.height + 5)),
+      choices: [
+        for (final c in widget.more!)
+          Choice(c.label, c.icon, () => _run(c), mark: c.mark, hint: c.hint, danger: c.danger),
+      ],
+    );
+  }
+
+  Widget _primary(Choice action) {
+    final t = context.tokens;
+    final ink = t.color('app-paper');
+    return GlacierPressable(
+      key: const ValueKey('profile-primary'),
+      semanticLabel: action.label.t,
+      onPressed: () => _run(action),
+      builder: (context, state) => GlacierFocusRing(
+        visible: state.focused,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: t.color('app-ink').withValues(alpha: state.hovered || state.pressed ? .88 : 1),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            action.mark ?? AppIcon(action.icon, color: ink, size: 16, wash: false),
+            const SizedBox(width: 7),
+            Flexible(child: Text(action.label.t, style: pageText(t, 13.5, weight: 'semibold', color: ink))),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  String? _mode() {
+    final g = widget.ghost, who = widget.who;
+    if (g?.me == true) return Me.instance.presenceMode;
+    final p = g == null
+        ? (who.id.isEmpty ? null : who.network?.presenceOf(who.id))
+        : (g.friend ? Presence.ofId(g.id) : null);
+    if (p?.busy == true) return 'busy';
+    if (p?.away == true) return 'away';
+    if (p?.online == true || (g != null && g.buddy?.state != 'blocked' && who.room?.present.containsKey(g.id) == true)) return 'online';
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final graphite = widget.more != null;
     final who = widget.who, g = widget.ghost, n = _network;
     final name = n?.name.isNotEmpty == true ? n!.name : (g?.name.isNotEmpty == true ? g!.name : (who.name.isNotEmpty ? who.name : who.username));
     final username = n?.username.isNotEmpty == true ? n!.username : (g?.username ?? who.username);
@@ -462,7 +552,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     // known of them, About me, Badges by name, Where (this circle) and their links, and the field to write to them.
     // What their profile wears (GMFB-34): only someone on Uplink has any.
     final dress = g?.cosmetics ?? Cosmetics.none;
-    final face = t.lenOf('5rem');
+    final face = graphite ? ProfilePanorama.faceSize : t.lenOf('5rem');
     final ringW = t.lenOf('0.375rem');
     final bannerH = t.lenOf('5.5rem');
     final hues = PluginHues.of(t, hueFor(username.isNotEmpty ? username : (g?.id.isNotEmpty == true ? g!.id : name)));
@@ -493,7 +583,7 @@ class _ProfileCardState extends State<_ProfileCard> {
       // In the card's own ink: the usual reason is an ordinary one (they changed or gave up the name, and someone took it).
       if (renamed != null)
         section('Their username', Text(friendNameChangedWords(renamed.username, name.isEmpty ? '@${renamed.username}' : name), key: const ValueKey('profile-name-watch'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4))),
-      if (bio.isNotEmpty) section('About me', Text(bio, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4))),
+      if (!graphite && bio.isNotEmpty) section('About me', Text(bio, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4))),
       if (theirRelay.isNotEmpty) section('Relay', Text(friendRelayWords(theirRelay, talks: Buddies.instance.relayTalks), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4)), key: const ValueKey('profile-relay')),
       if (badges.isNotEmpty) _BadgeSection(badges: badges, section: section),
       // Their roles in the circle this was opened in (GMFB-97), each in its colour, as Circle settings shows them.
@@ -535,8 +625,70 @@ class _ProfileCardState extends State<_ProfileCard> {
           ]),
         ),
     ];
+    final details = ListenableBuilder(
+      listenable: Listenable.merge([SpecialBadges.instance, Me.instance]),
+      builder: (context, _) {
+        final panel = panelWith(known ? SpecialBadges.instance.of(g.id, username: g.username, me: g.me) : const []);
+        // Empty where nothing is known beyond the name: the panel's own padding then is all there is, which
+        // reads as a thin rule; so it is left out unless it has something.
+        if (panel.isEmpty) return const SizedBox.shrink();
+        // A live section such as VouchesLine may resolve to nothing. Keep
+        // the desktop stack flush so an empty section leaves no stripe.
+        if (graphite) {
+          return Column(key: const ValueKey('profile-panel'), crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: panel);
+        }
+        return Container(
+          key: const ValueKey('profile-panel'),
+          margin: EdgeInsets.only(top: t.space(3)),
+          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), t.space(3)),
+          decoration: BoxDecoration(color: t.color('app-paper'), borderRadius: BorderRadius.circular(t.radius('lg'))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: panel),
+        );
+      },
+    );
+    final portrait = _toLarge(n?.avatar, name, username, DressedFace(
+      size: face, cosmetics: dress, face: ProfileFace(name: name, picture: _picture, file: n?.avatar, size: face),
+    ));
+    final marks = <Widget>[
+      if (known) VerifiedBadge(id: g.id, username: g.username, me: g.me, size: 20, special: false),
+      if (g != null && (g.me || g.friend)) VouchMark(buddy: g.me ? null : g.buddy),
+    ];
+    final handle = username.startsWith('@') ? username : '@$username';
     final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      // The banner, with the face over its lower edge and the badges' tray under it at the right.
+      if (graphite)
+        ListenableBuilder(
+          listenable: Presence.changes,
+          builder: (context, _) {
+            final mode = _mode();
+            final presence = switch (mode) {
+              'online' => 'Online'.t,
+              'away' => 'Away'.t,
+              'busy' => 'Busy'.t,
+              'invisible' => 'Invisible'.t,
+              _ => n?.seen ?? '',
+            };
+            return ProfilePanorama(
+              key: const ValueKey('profile-banner'),
+              framed: dress.frame.isNotEmpty,
+              banner: dress.banner,
+              picture: g == null ? '' : g.me ? Me.instance.banner : g.buddy?.banner ?? '',
+              face: KeyedSubtree(key: const ValueKey('profile-face'), child: portrait),
+              dot: mode == null ? null : ModeMark(mode: mode, size: 17),
+              name: PanoramaName(name.isEmpty ? 'Someone'.t : name, dress: dress, marks: marks),
+              subtitle: [if (username.isNotEmpty) handle, where, if (presence.isNotEmpty) presence, if (n?.bot == true) 'bot'].join(' · '),
+              leading: widget.more!.isEmpty ? null : Builder(builder: (trigger) => PanoramaButton(
+                key: const ValueKey('profile-more'), icon: Lucide.ellipsis, label: 'More profile actions', onPressed: () => _more(trigger),
+              )),
+              center: _looking ? const GhostSpinner(size: 16) : known ? FittedBox(fit: BoxFit.scaleDown, child: _BadgeTray(id: g.id, username: g.username, me: g.me)) : null,
+              onClose: () => Navigator.of(context).pop(),
+              copy: username.isEmpty ? null : PanoramaButton(
+                key: const ValueKey('profile-copy'), icon: Lucide.copy, label: 'Copy $handle', square: true, onPressed: () => _copy(context, handle),
+              ),
+            );
+          },
+        )
+      else
+      // The classic banner with the face over its lower edge.
       SizedBox(
         height: bannerH + face / 2 + ringW,
         child: Stack(clipBehavior: Clip.none, children: [
@@ -561,7 +713,7 @@ class _ProfileCardState extends State<_ProfileCard> {
               key: const ValueKey('profile-face'),
               padding: EdgeInsets.all(ringW),
               decoration: BoxDecoration(color: card, shape: BoxShape.circle),
-              child: _toLarge(n?.avatar, name, username, DressedFace(size: face, cosmetics: dress, face: ProfileFace(name: name, picture: _picture, file: n?.avatar, size: face))),
+              child: portrait,
             ),
           ),
           if (known)
@@ -574,9 +726,9 @@ class _ProfileCardState extends State<_ProfileCard> {
         ]),
       ),
       Padding(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(2)),
+        padding: graphite ? EdgeInsets.fromLTRB(18, 9, 18, dress.frame.isEmpty ? 18 : 32) : EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(2)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-          Row(children: [
+          if (!graphite) Row(children: [
             Flexible(
               // On their nameplate where they wear one (lib/ui/name_tags.dart; Matt, 2026-12-03: "The nametag doesn't
               // show up when looking at a profile"), with room above and below for what it draws past its box; else in
@@ -588,19 +740,16 @@ class _ProfileCardState extends State<_ProfileCard> {
                     )
                   : NameEffectText(name.isEmpty ? 'Someone' : name, key: const ValueKey('profile-name'), id: dress.name, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink'))),
             ),
-            // The verified-number mark beside the name, as Discord's verified badge is (Matt, 2026-11-19); the special
-            // badges are in the tray and the panel, not here twice.
-            if (known) VerifiedBadge(id: g.id, username: g.username, me: g.me, size: 20, special: false),
-            // A small check where at least one of the viewer's own friends vouches for them (GMFB-33); the count and
-            // the names are in the panel.
-            if (g != null && (g.me || g.buddy?.state == 'yes')) VouchMark(buddy: g.me ? null : g.buddy),
+            ...marks,
           ]),
-          Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+          if (!graphite) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+          if (graphite && bio.isNotEmpty)
+            Text(bio, style: pageText(t, 13.5, color: const Color(0xFFD1D1D6), height: 1.52)),
           // Their username backed on Monad, held by this very account there (Matt, 2026-12-10; name_on_monad.dart): a
           // pill that opens the transaction on the explorer. On Uplink only; nothing where it isn't there.
           if (who.network == null && g != null && g.username.isNotEmpty)
             Padding(
-              padding: EdgeInsets.only(top: t.space(2)),
+              padding: EdgeInsets.only(top: graphite ? 0 : t.space(2)),
               child: Align(alignment: AlignmentDirectional.centerStart, child: NameOnMonadPill(username: g.username, id: g.me ? (Net.instance.id ?? '') : g.id)),
             ),
           if (status.isNotEmpty) ...[
@@ -622,24 +771,15 @@ class _ProfileCardState extends State<_ProfileCard> {
                 return game == null ? const SizedBox.shrink() : Padding(padding: EdgeInsets.only(top: t.space(2)), child: ActivityCard(activity: game));
               },
             ),
-          ListenableBuilder(
-            listenable: Listenable.merge([SpecialBadges.instance, Me.instance]),
-            builder: (context, _) {
-              final panel = panelWith(known ? SpecialBadges.instance.of(g.id, username: g.username, me: g.me) : const []);
-              // Empty where nothing is known beyond the name: the panel's own padding then is all there is, which
-              // reads as a thin rule; so it is left out unless it has something.
-              if (panel.isEmpty) return const SizedBox.shrink();
-              return Container(
-                key: const ValueKey('profile-panel'),
-                margin: EdgeInsets.only(top: t.space(3)),
-                padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), t.space(3)),
-                decoration: BoxDecoration(color: t.color('app-paper'), borderRadius: BorderRadius.circular(t.radius('lg'))),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: panel),
-              );
-            },
-          ),
+          if (!graphite) details,
+          if (graphite && widget.primary != null) ...[
+            const SizedBox(height: 16),
+            _primary(widget.primary!),
+            if (widget.primary!.hint case final String hint)
+              Padding(padding: const EdgeInsets.only(top: 6), child: Text(hint.t, style: pageText(t, 12, color: t.color('app-ink-3')))),
+          ],
           if (g != null && g.friend && !g.me) ...[
-            SizedBox(height: t.space(3)),
+            SizedBox(height: graphite ? 10 : t.space(3)),
             EmojiSuggestions(suggester: _shortcodes),
             // The box every conversation writes in, Send inside it at its end (Matt, 2026-11-19: "move the send message
             // button inside the input like we have on the rest of the app as well within that drawer").
@@ -658,7 +798,7 @@ class _ProfileCardState extends State<_ProfileCard> {
                     label: 'Send',
                     filled: true,
                     size: 19,
-                    box: t.lenOf('2.25rem'),
+                    box: graphite ? 30 : t.lenOf('2.25rem'),
                     onPressed: _sending || _dm.text.trim().isEmpty ? null : () => unawaited(_send()),
                   ),
                 ],
@@ -666,11 +806,12 @@ class _ProfileCardState extends State<_ProfileCard> {
               ),
             ),
           ],
+          if (graphite) details,
         ]),
       ),
     ]);
     // Their profile effect and their frame are over and round the whole sheet ([showProfile]).
-    return body;
+    return graphite ? ColoredBox(color: ProfilePanorama.paper, child: body) : body;
   }
 }
 
@@ -727,11 +868,12 @@ class _BadgeSection extends StatelessWidget {
 
 /// Someone's face: their picture (a base64 [picture], or a [file] a network fetched), else their initial on a disc.
 class ProfileFace extends StatelessWidget {
-  const ProfileFace({super.key, required this.name, this.picture, this.file, this.size = 44, this.ground});
+  const ProfileFace({super.key, required this.name, this.picture, this.file, this.size = 44, this.ground, this.outlined = true});
   final String name;
 
   /// The disc under the letter where there is no picture; the cards' own tone where null.
   final Color? ground;
+  final bool outlined;
   final String? picture;
   final String? file;
   final double size;
@@ -754,7 +896,7 @@ class ProfileFace extends StatelessWidget {
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: ground ?? t.color('app-paper-2'), border: Border.all(color: t.color('app-rule'))),
+      decoration: BoxDecoration(shape: BoxShape.circle, color: ground ?? t.color('app-paper-2'), border: outlined ? Border.all(color: t.color('app-rule')) : null),
       child: name.trim().isEmpty ? AppIcon(Lucide.circleUser, size: size * 0.45, color: t.color('app-ink-3')) : Text(letter, style: pageText(t, size * 0.4, weight: 'bold', color: t.color('app-ink-2'))),
     ));
   }

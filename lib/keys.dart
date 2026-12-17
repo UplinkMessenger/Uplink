@@ -79,8 +79,9 @@ class KeyBinding {
   /// Ctrl as itself on a Mac, where [primary] is Cmd; on the others it is [primary].
   final bool control;
 
-  /// Whether this is the Mac app (never a browser, even on a Mac).
-  static bool get _mac => !kIsWeb && PlatformInfo.isMacOS;
+  /// Studio runs the desktop shell in Chrome. Follow the host keyboard there
+  /// while keeping the browser client's existing Ctrl shortcuts.
+  static bool get _mac => kIsWeb ? !Sms.browser && defaultTargetPlatform == TargetPlatform.macOS : PlatformInfo.isMacOS;
 
   /// Whether it holds a key that is not typed: it works while the cursor is in a field.
   bool get chord => primary || alt || control;

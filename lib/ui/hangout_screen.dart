@@ -9,7 +9,9 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
+import '../kit/graphite.dart';
 import '../sms.dart' show Sms;
 import '../art/app_icon.dart';
 import 'chat_rail.dart';
@@ -52,8 +54,8 @@ import '../reaction_usage.dart';
 import '../reactions.dart' show reactionChoices;
 import 'reaction_stickers.dart' show ReactionChips, ReactionPickRow;
 import 'circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, CircleWelcomeCard, greetWords, waveWords, ReadOnlyAdminLine, ReadOnlyFoot;
-import 'circles/new_circle.dart' show circleHueInk;
-import 'circles/members_drawer.dart' show showMembersDrawer;
+import 'circles/new_circle.dart' show circleHueInk, circlePeople;
+import 'circles/members_drawer.dart' show CircleMemberFace, showMembersDrawer;
 import 'circles/circle_paid.dart' show PaidCircleCard;
 import '../wallet/wallet.dart' show Wallet;
 import '../circles/paid_circle.dart' show PaidPosts;
@@ -262,7 +264,10 @@ class _HangoutScreenState extends State<HangoutScreen> {
   GhostPage _page(HangoutRoom? room, {required Widget body, List<Widget> actions = const []}) {
     final t = context.tokens;
     final c = widget.channel;
-    final line = spaceHeaderLine(c, room);
+    final shell = AppShell.maybeOf(context);
+    final graphite = t.graphite && c.circle != null;
+    final detail = spaceHeaderLine(c, room);
+    final line = graphite && c.kind == SpaceKind.text && detail == c.kind.label ? 'Text space'.t : detail;
     final edit = room != null && room.canManage ? () => editSpaceAbout(context, room) : null;
     final VoidCallback? menu = c.circle == null ? () => showHangoutMenu(context, c) : null;
     final live = c.hasVoice && Voice.instance.inChannel(c).isNotEmpty;
@@ -272,33 +277,49 @@ class _HangoutScreenState extends State<HangoutScreen> {
     // Who shares it, in a strip under the header that is always there (the header's line gives way to the description
     // and to who is in voice), and the way to the blend's drawer.
     final under = withBlendStrip(room?.channel ?? c, body);
+    final showToggle = graphite && shell != null && shell.canToggleSide;
+    final name = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
+      Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+    ]);
+    final hasMenu = t.graphite && room != null && !room.outOfBlend;
+    final heading = Row(children: [
+      if (showToggle) ...[
+        IconTap(icon: Lucide.panelLeft, label: 'Toggle sidebar', box: 36, size: 17, color: t.color('app-ink-2'), onPressed: shell.toggleSide),
+        const SizedBox(width: 8),
+      ],
+      if (blend) BlendBadge(size: t.lenOf('2.1rem'), live: live)
+      else if (graphite) AppIcon(spaceKindIcon(c.kind), size: 19, color: live ? t.online : t.spaceIconInk(c.kind, selected: true), wash: false)
+      else SpaceKindBadge(kind: c.kind, size: t.lenOf('2.1rem'), live: live),
+      if (hasMenu)
+        Flexible(child: ChatTitleMenu(
+          key: const ValueKey('space-title-menu'),
+          onOpen: (anchor) => showChoices(context, anchor: anchor, title: c.name, choices: [
+            if (edit != null) Choice('Edit description', Lucide.penLine, edit),
+            if (room.can(Perm.invite) && _circleInvites(c)) Choice('Invite people', Lucide.userPlus, () => showSpaceInvite(context, c)),
+            Choice('Members', Lucide.users, () => showSpaceMembers(context, room)),
+          ]),
+          child: name,
+        ))
+      else ...[SizedBox(width: t.space(2)), Expanded(child: name)],
+    ]);
     return GhostPage(
       title: c.name,
+      rule: graphite,
+      headerStart: showToggle ? t.space(1) : null,
       actions: actions,
       // Dial-Up draws its own title bar and leaves titleWidget out: the line and the mark go there instead.
       subtitle: line,
-      onTitle: edit,
+      onTitle: graphite ? null : edit,
       titleLeading: TitleBarMark(icon: spaceKindIcon(c.kind), child: blend ? BlendBadge(size: 18, live: live) : SpaceKindBadge(kind: c.kind, size: 18, live: live)),
       // Held, or pressed with a mouse's other button, a space of one's own brings up its menu, as its row in the list
       // does and as a conversation's name does its own (lib/ui/thread.dart). A circle's space has its menu in the
       // circle's list, which knows its place there.
-      titleWidget: GestureDetector(
+      titleWidget: graphite ? heading : GestureDetector(
         behavior: HitTestBehavior.opaque,
         onLongPress: menu,
         onSecondaryTap: menu,
-        child: GlacierPressable(
-          onPressed: edit,
-          builder: (context, state) => Row(children: [
-            if (blend) BlendBadge(size: t.lenOf('2.1rem'), live: live) else SpaceKindBadge(kind: c.kind, size: t.lenOf('2.1rem'), live: live),
-            SizedBox(width: t.space(2)),
-            Expanded(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
-                Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-              ]),
-            ),
-          ]),
-        ),
+        child: hasMenu ? heading : GlacierPressable(onPressed: edit, builder: (context, state) => heading),
       ),
       body: under,
     );
@@ -871,6 +892,12 @@ class _HangoutChatState extends State<HangoutChat> {
     if (shell != null && open != null && open.startsWith(spaceThreadAsideId(room, ''))) shell.closeAside(open);
   }
 
+  void _revealRequested() {
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final id = Snoozed.instance.takeShow(_snoozeKey);
+    if (id != null) _showMessage(id);
+  }
+
   /// Shows message [id], a snooze's reminder pressed: a reply in a thread opens its thread; any other is scrolled to.
   void _showMessage(String id) {
     final room = widget.room;
@@ -1020,6 +1047,7 @@ class _HangoutChatState extends State<HangoutChat> {
     _roomChanged(first: true);
     // Opened from a snoozed message's notification (lib/main.dart): that message, once the chat is drawn.
     final show = Snoozed.instance.takeShow(_snoozeKey);
+    Snoozed.instance.showRequests.addListener(_revealRequested);
     if (show != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _showMessage(show) : null);
     HangoutChat.threadAsked.addListener(_threadAsked);
     _threadAsked();
@@ -1043,6 +1071,7 @@ class _HangoutChatState extends State<HangoutChat> {
 
   @override
   void dispose() {
+    Snoozed.instance.showRequests.removeListener(_revealRequested);
     HangoutChat.threadAsked.removeListener(_threadAsked);
     AppSeen.front.removeListener(_frontChanged);
     if (MentionAlerts.showing == widget.room.channel.seed) MentionAlerts.showing = null;
@@ -1375,6 +1404,10 @@ class _HangoutChatState extends State<HangoutChat> {
                     // The list that can go straight to a row (lib/ui/chat_rows.dart).
                     child: ChatListView.builder(
                     controller: _scroll,
+                    sentAt: switch (rows.firstOrNull) {
+                      HangoutMessage m when going.isEmpty && m.from == room.me => DateTime.fromMillisecondsSinceEpoch(m.at),
+                      _ => null,
+                    },
                     reverse: true,
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), ChatRail.gutter, t.space(2)),
                     chat: _spot,
@@ -1436,8 +1469,7 @@ class _HangoutChatState extends State<HangoutChat> {
                       final day = newDay ? dayHeading(at) : null;
                       // Drawn again only where something of its own changed: the message, its place in its run, its
                       // thread, its day; or anything told round the messages ([_around], HangoutRoom.changes).
-                      return DrawnFor(
-                        key: ValueKey('row-${m.id}'),
+                      final bubble = DrawnFor(
                         of: [room, m, first, last, flat, day, thread?.count, thread?.last, thread == null ? null : ago(DateTime.fromMillisecondsSinceEpoch(thread.last.at)), open, sought, puffing, mineBg, mineInk, t, room.changes, _around],
                         builder: (context) {
                           final message = Poof(
@@ -1475,6 +1507,7 @@ class _HangoutChatState extends State<HangoutChat> {
                           ]);
                         },
                       );
+                      return SendBubble(key: ValueKey('row-${m.id}'), newest: i == 0 && going.isEmpty, child: bubble);
                     },
                   ),
                   ),
@@ -1898,7 +1931,7 @@ class _SpaceGround extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
           color: mentionsMe ? Color.alphaBlend(t.color('app-accent').withValues(alpha: 0.12), theirBubble(t, onBackground: false)) : (mine ? mineBg : theirBubble(t, onBackground: false)),
-          border: mentionsMe ? Border.all(color: t.color('app-accent'), width: 1.5) : (!mine ? theirRim(t) : bubbleNeedsRim(mineBg, t.color('glacier-bg')) ? Border.all(color: t.color('app-ink-4'), width: 1) : null),
+          border: mentionsMe ? Border.all(color: t.color('app-accent'), width: 1.5) : chatBubbleRim(t, mine, mineBg),
           borderRadius: BorderRadius.only(
             topLeft: !mine && !first ? tight : round,
             bottomLeft: !mine && !last ? tight : round,
@@ -2059,7 +2092,7 @@ class _Message extends StatelessWidget {
           maxWidth: maxWidth,
           ground: mine ? mineBg : theirBubble(t, onBackground: false),
           ink: mine ? mineInk : t.color('app-ink'),
-          rim: !mine ? theirRim(t) : bubbleNeedsRim(mineBg, t.color('glacier-bg')) ? Border.all(color: t.color('app-ink-4'), width: 1) : null,
+          rim: chatBubbleRim(t, mine, mineBg),
         ),
         if (m.text.isNotEmpty) ...[SizedBox(height: t.space(1)), words],
       ]);
@@ -2274,11 +2307,11 @@ extension on _Message {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (m.reply != null && !(inThread && m.reply!.id == m.thread)) Padding(padding: EdgeInsets.only(bottom: t.space(1)), child: SpaceQuote(reply: m.reply!, me: room.me, ink: ink)),
       if (m.files.isNotEmpty) ...[
-        SpaceChatFiles(channel: room.channel, message: m, mine: false, maxWidth: maxWidth, ground: theirBubble(t, onBackground: false), ink: ink, rim: theirRim(t)),
+        SpaceChatFiles(channel: room.channel, message: m, mine: false, maxWidth: maxWidth, ground: theirBubble(t, onBackground: false), ink: ink, rim: t.messageStroke(false) ?? theirRim(t)),
         if (m.text.isNotEmpty) SizedBox(height: t.space(1)),
       ],
       if (shown != null) OriginalCard(view: shown, maxWidth: maxWidth),
-      if (m.text.isNotEmpty) _words(t, shown, pageText(t, t.fontSize('md'), color: ink, height: 1.4), ink),
+      if (m.text.isNotEmpty) _words(t, shown, pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), color: ink, height: 1.4), ink),
       // Notion links, opened out where the circle has Notion (lib/ui/notion_card.dart).
       ...notionCardsUnder(context, room.channel, m.text, maxWidth: math.min(maxWidth, t.lenOf('30rem'))),
       // Every other link's card, and a GIF's or a picture's link as the picture (lib/ui/link_cards.dart).
@@ -2307,8 +2340,55 @@ Widget? _paidCard(VoiceChannel channel, HangoutRoom? room) {
   return null;
 }
 
-Widget _membersButton(BuildContext context, HangoutRoom room) =>
-    IconTap(key: const ValueKey('space-members'), icon: Lucide.users, label: 'Members', onPressed: () => showSpaceMembers(context, room));
+Widget _membersButton(BuildContext context, HangoutRoom room) {
+  final t = context.tokens;
+  final compact = t.graphite && room.channel.circle != null;
+  final button = IconTap(key: const ValueKey('space-members'), icon: Lucide.users, label: 'Members', box: compact ? 36 : null, onPressed: () => showSpaceMembers(context, room));
+  if (!compact || MediaQuery.sizeOf(context).width < 500) return button;
+  return ListenableBuilder(
+    listenable: Listenable.merge([Circles.instance, Voice.instance.people]),
+    builder: (context, _) {
+      final circle = Circles.instance.circleOf(room.channel);
+      if (circle == null) return button;
+      final people = circlePeople(circle);
+      if (people.isEmpty) return button;
+      final faces = people.take(3).toList();
+      return HoverTip(
+        message: 'Members'.t,
+        below: true,
+        child: GlacierPressable(
+          key: const ValueKey('space-members'),
+          onPressed: () => showSpaceMembers(context, room),
+          semanticLabel: '${people.length} members',
+          builder: (context, state) => GlacierFocusRing(
+            visible: state.focused,
+            radius: 8,
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
+              decoration: BoxDecoration(
+                color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: ExcludeSemantics(child: Row(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(width: 24 + (faces.length - 1) * 16.0, height: 24, child: Stack(children: [
+                  for (final (i, p) in faces.indexed)
+                    PositionedDirectional(start: i * 16.0, child: Container(
+                      padding: const EdgeInsets.all(1),
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('app-paper')),
+                      child: CircleMemberFace(person: p, size: 22),
+                    )),
+                ])),
+                const SizedBox(width: 6),
+                Text('${people.length}', style: t.textAt(12, color: t.color(state.hovered ? 'app-ink' : 'app-ink-3'))),
+              ])),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
 
 /// [room]'s members in the drawer (lib/ui/circles/members_drawer.dart), with Add people at its top opening the space's
 /// invite drawer; greyed for someone the space does not let invite, and left out for a group's space, which nobody is
@@ -3591,11 +3671,11 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// The +: files and pictures where they may go, and a poll (Matt, 2026-11-19: "add Polls as a default feature")
   /// where this device may write; a choice between them where both may. Null where neither. An iPhone or iPad picks
   /// pictures from Photos alone ([FilePlatform.canPickPictures]), so it offers Photos.
-  VoidCallback? _plusAction(bool files, {bool polls = true}) {
+  Future<void> Function()? _plusAction(bool files, {bool polls = true}) {
     polls = polls && widget.room.mayWrite && _picked.isEmpty;
     if (!files && !polls) return null;
     if (!polls) return _attach;
-    return () => showChoices(context, choices: [
+    return () => showChoices(context, stagger: true, choices: [
           if (files) Choice(FilePlatform.canPick ? 'Photos and files'.t : 'Photos'.t, Lucide.imagePlus, () => unawaited(_attach())),
           Choice('Poll', LucideMore.chartColumn, () => push(context, (_) => NewPollScreen(room: widget.room))),
         ]);
@@ -3750,7 +3830,7 @@ class SpaceComposerState extends State<SpaceComposer> {
             MentionSuggestions(people: _found, chosen: _chosen, onPick: _pickMention, inkOf: (p) => spaceNameInk(t, widget.room, p.id)),
           EmojiSuggestions(suggester: _shortcodes),
           if (_editing != null) _EditingBar(words: _editing!.text, onClose: _stopEditing),
-          if (_replying != null && _editing == null) _ReplyBar(reply: _replying!, me: widget.room.me, onClose: _stopReplying),
+          if (_replying != null && _editing == null) MotionCue(key: ValueKey(_replying!.id), cue: Cue.reply, ms: 220, child: _ReplyBar(reply: _replying!, me: widget.room.me, onClose: _stopReplying)),
           // Who is typing (lib/typing.dart); and in more than one of a blend's circles, which is written as
           // and a press to change it, slid to the line's end while someone types and back after.
           if (_editing == null) TypingLine(chat: room.typingChat, nameOf: _nameOf, me: room.me, trailing: room.channel.blend ? BlendWritingAs(room: room, circles: widget.circles) : null),
@@ -3820,7 +3900,7 @@ class SpaceGoing extends StatelessWidget {
             maxWidth: math.min(MediaQuery.sizeOf(context).width * 0.72, box.maxWidth),
             ground: flat ? theirBubble(t, onBackground: false) : mineBg,
             ink: flat ? t.color('app-ink') : mineInk,
-            rim: flat ? theirRim(t) : bubbleNeedsRim(mineBg, t.color('glacier-bg')) ? Border.all(color: t.color('app-ink-4'), width: 1) : null,
+            rim: chatBubbleRim(t, !flat, mineBg),
             onRetry: () => room.retry(message, uploads),
             onDiscard: () => room.discard(message, uploads),
           ),

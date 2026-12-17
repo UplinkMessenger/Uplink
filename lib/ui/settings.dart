@@ -23,6 +23,7 @@ import '../kit/fold.dart';
 import '../l10n/words.dart';
 import '../kit/settings_icons.dart';
 import '../kit/semantic_colors.dart';
+import '../kit/graphite.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../net/net.dart';
@@ -376,12 +377,10 @@ String? settingsOwner(List<SettingsSection> sections, String? id) {
   return id;
 }
 
-bool _graphite(Tokens t) => t.isDark && !t.attrs.containsKey('theme-preset');
-
 List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<SettingsSection> parts, {String? title}) {
   if (parts.length == 1 && !parts.single.apart && parts.single.screen == null) return parts.single.page(context, model);
   final out = <Widget>[];
-  final rows = <Widget>[];
+  final rows = <SettingRow>[];
   String? heading;
   // Group only the links that survived the platform and permission checks.
   String? groupOf(SettingsSection part) => switch ((part.inside, part.id)) {
@@ -396,7 +395,24 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
   };
   void rowsDone() {
     if (rows.isEmpty) return;
-    out.add(PaneSection(title: heading, children: [...rows]));
+    final shortcuts = out.indexWhere((w) => w is SettingsActions);
+    if (shortcuts >= 0 && parts.first.inside == 'you') {
+      out[shortcuts] = SettingsActions([...(out[shortcuts] as SettingsActions).rows, ...rows]);
+    } else if (parts.first.inside == 'network' && settingsDesktop(context.tokens) && out.length > 1 && out.last is PaneSection) {
+      // The two short groups sit beside each other below the route controls.
+      final diagnostics = out.removeLast();
+      final services = PaneSection(title: heading, children: [...rows]);
+      out.add(LayoutBuilder(builder: (context, box) {
+        if (box.maxWidth < 550) {
+          return Column(children: [diagnostics, SizedBox(height: settingsSectionGap(context.tokens)), services]);
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: diagnostics), const SizedBox(width: 28), Expanded(child: services),
+        ]);
+      }));
+    } else {
+      out.add(PaneSection(title: heading, children: [...rows]));
+    }
     rows.clear();
   }
 
@@ -406,9 +422,11 @@ List<Widget> settingsPartsPage(BuildContext context, SettingsModel model, List<S
       if (group != heading) rowsDone();
       heading = group;
       final summary = p.summary?.call(model) ?? '';
+      final glyph = p.icon;
+      final accent = settingsAccent(context.tokens, p.id);
       rows.add(SettingRow(
         key: ValueKey('settings-part-${p.id}'),
-        icon: p.icon,
+        icon: glyph is AppIcon && accent != null ? AppIcon(glyph.icon, color: accent, size: 18) : glyph,
         label: switch (p.id) {
           'about' || 'mac-about' || 'browser-about' => 'About Uplink'.t,
           'archived' => 'Archived chats'.t,
@@ -544,6 +562,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   /// Plugins at that plugin (AppShellState.settings), on a phone as beside the list.
   void _open(SettingsSection s, {String? seek}) {
     (s, seek) = settingsOpenedAt(s, _model!, seek);
+    // Keep the chosen plugin visible while folding the other extra rows.
+    final app = _model!.app;
+    if (s.group == pluginPagesGroup && app.flag('settings_all_plugins', fallback: false)) {
+      app.setFlag('settings_all_plugins', false);
+    }
     final shell = AppShell.maybeOf(context);
     if (shell != null) return shell.settings(s.id, seek);
     final model = _model!;
@@ -580,7 +603,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
           SettingsCatalogAction(selected: chosen == catalog.id, onOpen: () => _open(catalog)),
         ];
         return GlacierScope(
-          classes: _graphite(t) ? const {'settingsGraphiteList'} : const {},
+          classes: settingsGraphite(t) ? const {'settingsGraphiteList'} : const {},
           child: GhostPage(
             title: 'Settings',
             titleWidget: SettingsTitle('Settings'.t, sidebar: true),
@@ -611,6 +634,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                             label: hits[i].setting ?? hits[i].section.label,
                             icon: hits[i].section.icon,
                             hue: hits[i].section.hue,
+                            accent: settingsAccent(t, settingsOwner(all, hits[i].section.id)),
                             // Show the route back to the main list.
                             summary: <String>{
                               if (hits[i].section.inside != null) all.firstWhere((s) => s.id == settingsOwner(all, hits[i].section.id), orElse: () => hits[i].section).label,
@@ -657,7 +681,7 @@ class SettingsCatalogAction extends StatelessWidget {
             borderRadius: BorderRadius.circular(7),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            AppIcon(settingsDesktop(t) ? settingsOutline(Lucide.puzzle) : Lucide.puzzle, size: 16, color: t.color('app-ink-2'), wash: false),
+            AppIcon(settingsDesktop(t) ? settingsOutline(Lucide.puzzle) : Lucide.puzzle, size: 16, color: settingsAccent(t, 'plugins') ?? t.color('app-ink-2'), wash: false),
             const SizedBox(width: 6),
             Flexible(child: Text('Plugins'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('.8125rem'), weight: 'medium'))),
             if (updates > 0) Text(' $updates', semanticsLabel: status, style: pageText(t, 12, weight: 'semibold')),
@@ -694,8 +718,7 @@ class _SectionPageState extends State<SectionPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => WidgetsBinding.instance.addPostFrameCallback((_) {
           final found = _finder.find(seek);
           if (found == null || !mounted) return;
-          Scrollable.ensureVisible(found.context, alignment: 0.25, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
-          found.light();
+          found.reveal();
         }));
   }
 
@@ -704,8 +727,8 @@ class _SectionPageState extends State<SectionPage> {
     final section = widget.section;
     final model = widget.model;
     return GlacierScope(
-      attrs: {'hue': section.hue},
-      classes: _graphite(context.tokens) ? const {'settingsGraphiteDetail'} : const {},
+      attrs: {'hue': section.hue, 'settings-section': section.inside ?? section.id},
+      classes: settingsGraphite(context.tokens) ? const {'settingsGraphiteDetail'} : const {},
       child: ListenableBuilder(
         listenable: model,
         builder: (context, _) {
@@ -727,7 +750,7 @@ class _SectionPageState extends State<SectionPage> {
                 body: Stack(children: [
                   Positioned.fill(
                     child: ListView(
-                      padding: EdgeInsetsDirectional.fromSTEB(t.space(4), settingsDesktop(t) ? 19 : t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
+                      padding: EdgeInsetsDirectional.fromSTEB(settingsInset(t), settingsDesktop(t) ? 24 : t.space(2), settingsInset(t), t.space(8) + MediaQuery.paddingOf(context).bottom),
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       children: [Center(child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 698),
@@ -841,8 +864,9 @@ class SettingsList extends StatelessWidget {
             label: section.label,
             icon: profile ? ProfileFace(name: Me.instance.displayName.isEmpty ? Me.instance.username ?? 'You'.t : Me.instance.displayName, picture: Me.instance.pictureSharp, size: 34) : section.icon,
             hue: section.hue,
+            accent: settingsAccent(t, section.id),
             summary: profile || section.id == 'alerts' ? section.summary?.call(model) : null,
-            count: profile ? Me.instance.unseen : 0,
+            badge: profile && Me.instance.unseen > 0 ? '${Me.instance.unseen}' : null,
             index: index++,
             selected: selected,
             chevron: !beside,
@@ -856,7 +880,7 @@ class SettingsList extends StatelessWidget {
       for (final MapEntry(key: name, value: group) in groups.entries) ...[
         if (name == pluginPagesGroup || name == 'preferences' || name == 'system')
           Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(9, 15, 9, 5),
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 18, 10, 7),
             child: Row(children: [
               Expanded(child: name == pluginPagesGroup
                   ? const PaneCaps('Plugin settings', key: ValueKey('settings-plugins-heading'))
@@ -916,7 +940,8 @@ class _SettingsRevealState extends State<SettingsReveal> {
         final top = viewport.getOffsetToReveal(box, 0).offset, foot = viewport.getOffsetToReveal(box, 1).offset + widget.foot;
         // Seen whole already (a press on it): nothing moves.
         if (position.pixels <= top && position.pixels >= foot) return;
-        Scrollable.ensureVisible(context, alignment: 0.5, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
+        final t = context.tokens;
+        Scrollable.ensureVisible(context, alignment: 0.5, duration: t.graphite || t.reducedMotion ? Duration.zero : const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
       });
 
   @override
@@ -971,9 +996,9 @@ class SettingsGroup extends StatelessWidget {
 /// `.settingsScreen__row`: the section's chip in its colour, its name and a line under it, and a chevron. Plugins'
 /// page draws its sections with it (lib/ui/market/marketplace_screen.dart).
 class SettingsSectionRow extends StatelessWidget {
-  const SettingsSectionRow({super.key, required this.label, required this.icon, required this.hue, required this.summary, required this.index, required this.onPress, this.selected = false, this.chevron = true, this.danger = false, this.summaryDanger = false, this.flat = false, this.count = 0});
+  const SettingsSectionRow({super.key, required this.label, required this.icon, required this.hue, required this.summary, required this.index, required this.onPress, this.selected = false, this.chevron = true, this.danger = false, this.summaryDanger = false, this.flat = false, this.badge, this.accent});
 
-  /// Sidebar and search rows use the clipped hover fill and keep selection solid.
+  /// Sidebar and search rows share static hover and selection colours.
   final bool flat;
   final bool danger;
 
@@ -986,7 +1011,8 @@ class SettingsSectionRow extends StatelessWidget {
 
   /// Its line is something to act on, in the danger tone: My submissions' "1 needs changes".
   final bool summaryDanger;
-  final int count;
+  final String? badge;
+  final Color? accent;
 
   /// Its page is the one shown beside the list.
   final bool selected;
@@ -1058,11 +1084,10 @@ class SettingsSectionRow extends StatelessWidget {
 
   Widget _navigation(BuildContext context, Tokens t) {
     final item = icon;
+    final accent = danger ? null : this.accent;
     final avatar = item is ProfileFace;
     final ink = danger ? t.danger : t.color('app-ink');
     final secondary = danger ? t.danger : t.color('app-ink-3');
-    final motion = t.reducedMotion || MediaQuery.maybeDisableAnimationsOf(context) == true
-        ? 'off' : AppState.maybeOf(context)?.choice('interface_motion', 'subtle') ?? 'subtle';
     final radius = settingsDesktop(t) ? 7.0 : lookCorner(t, '0.4375rem');
     final desktop = t.attrs['platform'] == 'desktop';
     return Padding(
@@ -1079,18 +1104,22 @@ class SettingsSectionRow extends StatelessWidget {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(radius),
                 child: SettingsHover(
-                  motion: motion, active: active,
-                  color: _graphite(t) ? const Color(0xff212123) : t.color('app-paper-2'),
+                  hovered: state.hovered, active: active,
+                  color: settingsGraphite(t) ? t.colorOf('var(--app-row-hover, #212123)') : t.color('app-paper-2'),
                   child: Container(
-                    color: active ? t.color('app-paper-3') : null,
-                    constraints: BoxConstraints(minHeight: avatar ? 53 : desktop ? 37 : 48),
+                    foregroundDecoration: t.rowMark(selected, radius),
+                    constraints: BoxConstraints(minHeight: avatar ? 54 : desktop ? 40 : 48),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     child: Row(children: [
                       ExcludeSemantics(child: IconTheme.merge(
                         data: IconThemeData(color: highlighted ? ink : secondary),
-                        child: item is AppIcon ? SizedBox.square(dimension: 18, child: Center(
-                          child: AppIcon(settingsDesktop(t) ? settingsOutline(item.icon) : item.icon, size: 17, wash: false, strokeWidth: 1.8),
-                        )) : item,
+                        child: item is AppIcon ? Container(
+                          width: accent == null ? 18 : 28, height: accent == null ? 18 : 28,
+                          alignment: Alignment.center,
+                          decoration: accent == null ? null : BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: selected ? .24 : .15)),
+                          child: AppIcon(settingsDesktop(t) ? settingsOutline(item.icon) : item.icon,
+                              color: accent == null ? null : settingsIconInk(t, accent), size: 17, wash: false, strokeWidth: 1.8),
+                        ) : item,
                       )),
                       const SizedBox(width: 11),
                       Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1099,7 +1128,10 @@ class SettingsSectionRow extends StatelessWidget {
                         if (summary?.isNotEmpty == true)
                           Text(summary!, style: pageText(t, t.lenOf('0.75rem'), color: secondary), maxLines: 2, overflow: TextOverflow.ellipsis),
                       ])),
-                      if (count > 0) Text('$count', style: pageText(t, 12, weight: 'semibold', color: ink)),
+                      if (badge != null) Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 6),
+                        child: Text(badge!, textDirection: TextDirection.ltr, style: pageText(t, 12, weight: 'semibold', color: ink)),
+                      ),
                       if (chevron) ExcludeSemantics(child: SettingsIcon(SettingsGlyph.chevronRight, size: 15, color: secondary)),
                     ]),
                   ),

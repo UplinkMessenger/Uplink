@@ -153,6 +153,10 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   String get font => choice('font', 'default');
   void setFont(String v) => set('font', v);
 
+  /// Interface transitions, separate from the effects attached to a message.
+  String get motion => choice('interface_motion', 'subtle');
+  void setMotion(String value) => set('interface_motion', value);
+
   /// Whether messages set off their effects (lib/effects.dart).
   bool get effects => flag('effects');
   void setEffects(bool v) => setFlag('effects', v);
@@ -184,7 +188,19 @@ class AppScope extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(listenable: state, builder: (context, _) => _AppScope(state: state, version: Object(), child: child));
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: state,
+        builder: (context, _) {
+          final scope = _AppScope(state: state, version: Object(), child: child);
+          // Keep media changes (e.g. keyboard insets) out of the preference
+          // listener, and preserve the navigator when motion is toggled.
+          return Builder(builder: (context) {
+            final media = MediaQuery.maybeOf(context);
+            if (media == null) return scope;
+            return MediaQuery(data: state.motion == 'off' ? media.copyWith(disableAnimations: true) : media, child: scope);
+          });
+        },
+      );
 }
 
 /// The inherited half of [AppScope].

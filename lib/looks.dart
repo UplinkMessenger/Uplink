@@ -13,20 +13,22 @@ import 'custom_theme.dart';
 /// attributes from the same choice. Uplink is the app's own and stamps no preset at all, so it is drawn exactly as it
 /// was before there were looks.
 ///
-/// **Four looks are offered, and each has its packs** (Matt, 2026-11-27: "I think we should add texture packs to all
-/// themes, but remove the phosphor entirely and remove the dark dial uptheme, also remove lamplight and mist and make
-/// them texture packs for the Ghost theme"). A pack is what a look is drawn with in place of its own, chosen under it
+/// A pack is what a look is drawn with in place of its own, chosen under it
 /// in Settings › Appearance › Textures (lib/ui/resource_packs_ui.dart), and it is one of two kinds:
 /// - a set of rules that is part of the app, which is a value here like any look ([isPack], [family]): Mist and
 ///   Lamplight, Uplink's. Each was a look of its own until then and is still drawn exactly as it was, by its own
 ///   preset, so nothing that goes by the look in use had to learn of packs. It is only chosen somewhere else;
-/// - a resource pack's pictures, fetched to the device ([pictures]; lib/packs/resource_pack.dart): Runestone's.
-/// Sharp and Dial-Up have none yet. Phosphor is gone ([retired]), and Dial-Up is its daytime half alone.
+/// - a resource pack's pictures, fetched to the device ([pictures]; lib/packs/resource_pack.dart).
 ///
 /// [after] is a note for whoever works on it, never shown: the visible names stay the app's own (no other company's
 /// name or marks, as the store listings ask).
 enum Look {
   ghost('Uplink', '', 'The app\'s own: white paper and black ink, or the reverse, and your bubbles in the colour you choose.', Lucide.ghost, light: true, dark: true, keyboard: 'white'),
+  porcelain('Porcelain', 'Porcelain', 'White panes, plain incoming text and blue replies.', Lucide.sun, light: true, dark: false, keyboard: 'blue'),
+  surroundings('Surroundings', 'Soundings', 'Layers of blue charcoal with a pale blue reply and a raised message field.', Lucide.waves, light: false, dark: true, keyboard: 'silver'),
+  poolTile('Pool Tile', 'Pool tile', 'A cobalt rail, framed inbox tiles and a white conversation.', Lucide.layoutGrid, light: true, dark: false, keyboard: 'blue'),
+  blackCherry('Black Cherry', 'Black cherry', 'A wine sidebar, rose outlines and pink replies on a near-black page.', Lucide.circle, light: false, dark: true, keyboard: 'pink'),
+  rose('Rose', 'Rosé', 'A dusty pink rail, berry outlines and an underlined message field.', Lucide.palette, light: true, dark: false, keyboard: 'pink'),
   // Uplink's packs, each its own preset in app.css and its own brightness.
   mist('Mist', 'morning fog on pale water', 'A pale aqua page with deep teal ink, and deep teal bubbles of your own.', LucideMore.cloud, light: true, dark: false, keyboard: 'ghost'),
   lamplight('Lamplight', 'a reading lamp late at night: warm, low on blue', 'Warm parchment words on a brown-black page, and amber bubbles. For reading late.', Lucide.lightbulb, light: false, dark: true, keyboard: 'orange'),
@@ -73,6 +75,11 @@ enum Look {
 
   /// The looks offered in Settings › Appearance.
   static List<Look> get offered => [for (final l in values) if (!l.isPack) l];
+
+  /// Direct choices in Appearance. Graphite is the original Uplink look in
+  /// dark mode, so existing preferences and custom bubble colours still apply.
+  static const themes = [ghost, porcelain, surroundings, poolTile, blackCherry, rose];
+  String get themeLabel => this == ghost ? 'Graphite' : label;
 
   /// This look's packs that are part of the app, each a set of rules of its own.
   List<Look> get packs => [for (final l in values) if (l.isPack && l.family == this) l];
@@ -127,6 +134,7 @@ enum Look {
       'platform': platform,
       'theme': ?shown,
       if (this != ghost) 'theme-preset': name,
+      if (this != ghost && themes.contains(this)) 'desktop-layout': 'graphite',
       'rounding': ?rounding,
       'font': ?font,
     };

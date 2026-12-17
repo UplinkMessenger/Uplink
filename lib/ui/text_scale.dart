@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'slider_track.dart';
 
 import '../app_state.dart';
 
@@ -67,33 +68,13 @@ class TextSizeSlider extends StatelessWidget {
       decreasedValue: '${step(-5)}%',
       onIncrease: () => onChanged(step(5)),
       onDecrease: () => onChanged(step(-5)),
-      child: LayoutBuilder(builder: (context, box) {
-        final w = box.maxWidth;
-        void at(double x) => onChanged(AppState.textStep(_least + (x / w).clamp(0.0, 1.0) * (_most - _least)));
-        double along(int p) => (p - _least) / (_most - _least);
-        final frac = along(percent).clamp(0.0, 1.0);
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => at(d.localPosition.dx),
-          onHorizontalDragUpdate: (d) => at(d.localPosition.dx),
-          child: SizedBox(
-            height: 32,
-            child: Stack(alignment: AlignmentDirectional.centerStart, children: [
-              Container(height: 6, decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(3))),
-              Container(width: w * frac, height: 6, decoration: BoxDecoration(color: t.color('app-accent'), borderRadius: BorderRadius.circular(3))),
-              PositionedDirectional(start: w * along(100) - 1, child: Container(width: 2, height: 12, color: t.color('app-ink-4'))),
-              PositionedDirectional(
-                start: (w * frac - 11).clamp(0.0, w - 22),
-                child: Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('app-paper'), border: Border.all(color: t.color('app-accent'), width: 2), boxShadow: t.shadowOf('0 1px 4px rgba(0,0,0,0.2)')),
-                ),
-              ),
-            ]),
-          ),
-        );
-      }),
+      child: SliderTrack(
+        fraction: (percent - _least) / (_most - _least),
+        mark: (100 - _least) / (_most - _least),
+        color: t.color('app-accent'),
+        onChanged: (f) => onChanged(AppState.textStep(_least + f * (_most - _least))),
+        onStep: (by) => onChanged(step(by * 5)),
+      ),
     );
   }
 }

@@ -46,7 +46,7 @@ const String settingsCss = '''
   --app-ink-3: #a6a6a8;
   --app-rule: #252525;
 }
-.settingsGraphiteDetail {
+.settingsGraphiteDetail:not([data-theme-preset]) {
   --glacier-bg: #151515;
   --app-paper: #151515;
   --app-paper-2: #212122;
@@ -58,10 +58,12 @@ const String settingsCss = '''
 }
 .settingsGraphiteDetail[data-platform='desktop'],
 .settingsGraphiteDetail[data-platform='desktop'] .setk__card {
-  --glacier-border: #484849;
   --glacier-control-radius: 0.5rem;
   --glacier-control-height-sm: 1.875rem;
-
+}
+.settingsGraphiteDetail[data-platform='desktop']:not([data-theme-preset]),
+.settingsGraphiteDetail[data-platform='desktop']:not([data-theme-preset]) .setk__card {
+  --glacier-border: #484849;
   --glacier-segment-track: #1c1c1d;
   --glacier-segment-thumb: #323234;
 }

@@ -76,6 +76,7 @@ import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/account_screens.dart';
 import 'package:ghost_messaging/ui/launch_gate.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/tldr_dashboard.dart' show tldrChoice;
 import 'package:ghost_messaging/ui/space_designs/space_design.dart' show SpaceCallPage;
 import 'package:ghost_messaging/ui/sticker_picker.dart';
 import 'package:ghost_messaging/ui/thread.dart';
@@ -679,6 +680,9 @@ void main() {
       // A link in a message opens in the browser when pressed (lib/links.dart): the address, and nothing else of
       // the message's words.
       _asked.clear();
+      // A date divider can put the link just above the viewport around midnight.
+      await tester.ensureVisible(find.textContaining('https://example.com/tickets', findRichText: true));
+      await _settle(tester);
       await tester.tapOnText(find.textRange.ofSubstring('https://example.com/tickets'));
       await _settle(tester);
       expect(_asked, ['openLink {url: https://example.com/tickets}']);
@@ -1526,7 +1530,7 @@ void main() {
       // And every other colour is as it was (Matt, of 0.7.15: "make sure this next update brings back all the
       // colors to the app, they're missing from virtually every place where we had colors before on all the message
       // avatars and settings sections"): a face keeps its own colour, and so does each section of Settings.
-      // The colours worn under a `hue` (each face, each section's chip), as drawn now.
+      // Avatars inherit their palette from the hue scope.
       Set<int> hues() => {
             for (final e in find.byType(GlacierScope).evaluate())
               if ((e.widget as GlacierScope).attrs['hue'] != null)
@@ -1534,7 +1538,10 @@ void main() {
           };
       expect(hues().length, greaterThan(2), reason: 'faces are in several colours, not one grey');
       await _shoot(tester, sheet, const SettingsScreen(), '16-accent-blue-settings', dark: dark, prefs: const {'bubble': 'blue'});
-      expect(hues().length, greaterThan(4), reason: 'Settings\' sections are in their colours, not the ink');
+      // Settings paints each destination's accent directly on its icon.
+      final icons = find.descendant(of: find.byType(SettingsSectionRow), matching: find.byType(AppIcon));
+      final colors = tester.widgetList<AppIcon>(icons).map((icon) => icon.color?.toARGB32()).whereType<int>().toSet();
+      expect(colors.length, greaterThan(4), reason: 'Settings sections retain their distinct icon colors');
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 6));
     }
@@ -1977,7 +1984,8 @@ void main() {
     expect(chosen(), isFalse);
     // The space is the list's last row, under the bar that floats at the list's foot: the list is moved up first,
     // as a finger would, so the press is the row's and not the bar's.
-    await tester.dragFrom(tester.getCenter(find.text('Dad')), const Offset(0, -200));
+    final dad = find.descendant(of: find.byType(ConversationsScreen), matching: find.text('Dad'));
+    await tester.dragFrom(tester.getCenter(dad), const Offset(0, -200));
     await _settle(tester);
     await tester.tap(find.byKey(ValueKey('space-row-${channel.room}')));
     await _settle(tester);
@@ -2124,7 +2132,7 @@ void main() {
     String shown() => tester.widget<NavPill>(find.byType(NavPill)).active;
     for (final dark in [false, true]) {
       tester.view.physicalSize = open;
-      await _shoot(tester, sheet, const AppShell(), '11-frame-wide', dark: dark);
+      await _shoot(tester, sheet, const AppShell(), '11-frame-wide', dark: dark, prefs: const {tldrChoice: 'off'});
       final side = AppShell.sideWidth(750);
       // Wide: the list down the side, the pane saying to choose, and the pill (a new chat, the messages, the
       // contacts, the archive with its number, Settings) floating along the list's foot, as on the Mac (Matt,

@@ -25,7 +25,7 @@ import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner
 import 'package:ghost_messaging/sms.dart' show Sms;
 import 'package:ghost_messaging/summaries.dart';
 import 'package:ghost_messaging/tldr.dart';
-import 'package:ghost_messaging/ui/common.dart' show Avatar;
+import 'package:ghost_messaging/ui/common.dart' show Avatar, IconTap;
 import 'package:ghost_messaging/ui/inbox_ui.dart' show InboxChatScreen;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
@@ -113,7 +113,7 @@ class _Telegram extends InboxNetwork {
   @override
   String? get account => '@me';
   @override
-  List<InboxChat> get chats => [InboxChat(network: 'telegram', id: 'ana', title: 'Ana Lima', date: DateTime.fromMillisecondsSinceEpoch(_ago(const Duration(minutes: 3))), snippet: 'Are the photos ready?', unread: 1)];
+  List<InboxChat> get chats => [InboxChat(network: 'telegram', id: 'ana', title: 'Ana Lima', date: DateTime.fromMillisecondsSinceEpoch(_ago(const Duration(minutes: 3))), snippet: 'Are the photos ready?', unread: reads.contains('ana') ? 0 : 1)];
   @override
   List<InboxMessage> messagesOf(String chatId) => [
         InboxMessage(id: '1', text: 'Thanks for yesterday!', date: DateTime.fromMillisecondsSinceEpoch(_ago(const Duration(hours: 20))), mine: true),
@@ -124,7 +124,10 @@ class _Telegram extends InboxNetwork {
   @override
   Future<void> send(String chatId, String text) async {}
   @override
-  Future<void> markRead(String chatId) async => reads.add(chatId);
+  Future<void> markRead(String chatId) async {
+    reads.add(chatId);
+    notifyListeners();
+  }
   @override
   set watching(String? chatId) {}
   @override
@@ -250,11 +253,8 @@ Finder _card(String key) => find.byKey(ValueKey('tldr-card-$key'));
 /// The cards' keys in the order they are laid out.
 List<String> _order(WidgetTester tester) => [for (final e in find.byType(TldrCardView).evaluate()) (e.widget as TldrCardView).card.key];
 
-/// The line round [key]'s card.
-BorderSide _rim(WidgetTester tester, String key) {
-  final box = tester.widget<Container>(find.descendant(of: _card(key), matching: find.byType(Container)).first);
-  return ((box.decoration! as BoxDecoration).border! as Border).top;
-}
+Finder _spot(String key) => find.byKey(ValueKey('tldr-spotlight-$key'));
+Finder _tile(String kind) => find.byKey(ValueKey('tldr-tile-$kind'));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -291,94 +291,238 @@ void main() {
     return state;
   }
 
-  testWidgets('the switch is under the pane\'s words, off; on, the pane is the dashboard; off again, the logo', (tester) async {
+  testWidgets('the dashboard starts on, and its switch persists both choices', (tester) async {
     final state = await open(tester);
+    expect(_dashboard, findsOneWidget);
+    expect(find.text('TL;DR'), findsOneWidget);
+    expect(tester.widget<GlacierSwitch>(_switch).checked, isTrue);
+    expect(find.byKey(const ValueKey('pane-logo')), findsNothing);
+
+    await tester.tap(_switch);
+    await settle(tester);
+    expect(state.choice(tldrChoice, ''), 'off');
+    expect(_dashboard, findsNothing);
     expect(find.text('Choose a conversation'), findsOneWidget);
     expect(find.text('Enable TL;DR Dashboard'), findsOneWidget);
-    expect(tester.widget<GlacierSwitch>(_switch).checked, isFalse, reason: 'off until it is turned on');
-    expect(tester.getRect(_switch).top, greaterThan(tester.getRect(find.text('Or start a new chat from the bar under the list.')).bottom), reason: 'under the words');
-    expect(_dashboard, findsNothing);
+    expect(tester.widget<GlacierSwitch>(_switch).checked, isFalse);
+    expect(tester.getRect(_switch).top, greaterThan(tester.getRect(find.text('Or start a new chat from the bar under the list.')).bottom));
 
     await tester.tap(_switch);
     await settle(tester);
-    expect(state.flag(tldrChoice, fallback: false), isTrue, reason: 'kept as the person\'s choice');
+    expect(state.choice(tldrChoice, ''), 'on');
     expect(_dashboard, findsOneWidget);
     expect(find.text('Choose a conversation'), findsNothing);
-    expect(find.byKey(const ValueKey('pane-logo')), findsNothing);
-    expect(find.text('TL;DR'), findsOneWidget);
-    expect(tester.widget<GlacierSwitch>(_switch).checked, isTrue, reason: 'the same switch at its top, to turn it off');
-
-    await tester.tap(_switch);
-    await settle(tester);
-    expect(_dashboard, findsNothing);
-    expect(find.text('Choose a conversation'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the missed come first, each ringed, from circles, DMs and chats; then the rest of the day; nothing older read', (tester) async {
+  testWidgets('an existing dashboard opt-out still shows the logo', (tester) async {
+    await open(tester, choices: {tldrChoice: 'off'});
+    expect(_dashboard, findsNothing);
+    expect(find.byKey(const ValueKey('pane-logo')), findsOneWidget);
+    expect(tester.widget<GlacierSwitch>(_switch).checked, isFalse);
+  });
+
+  testWidgets('Graphite uses a subtle selection wash and unread badges without changing the row size', (tester) async {
     _seedSpaces();
-    await open(tester, choices: {tldrChoice: 'on', 'theme': 'dark'});
+    final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
+    await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
+        size: const Size(1280, 860), platform: 'desktop', theme: 'dark');
+    await settle(tester);
+    final before = tester.getSize(_card('text:1'));
+    await tester.tap(_card('text:1'));
+    await settle(tester);
+    expect(tester.getSize(_card('text:1')), before);
+    expect(_spot('text:1'), findsOneWidget);
+    final row = find.byKey(const ValueKey('text:1'));
+    final box = tester.widget<Container>(find.descendant(of: row, matching: find.byType(Container)).first);
+    expect((box.decoration! as BoxDecoration).color!.a, closeTo(.10, .005));
+    expect(find.byKey(const ValueKey('tldr-unread-text:1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tldr-unread-text:2')), findsNothing);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/dashboard-graphite.png');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the spotlight leads with the first unread and the inbox groups missed threads before read ones', (tester) async {
+    _seedSpaces();
+    await open(tester, choices: {'theme': 'dark'});
     expect(_dashboard, findsOneWidget);
-    expect(find.byKey(const ValueKey('tldr-reading')), findsNothing, reason: 'every conversation read');
-
-    // The missed, newest first: the circle's (a minute ago), Ana's on Telegram (three), Maya's texts (five), and Jo's
-    // from yesterday morning, older than the day but still unread. Then the rest of the day: the group read two hours
-    // ago, the space read this morning. The old friend's, read, is not there, nor the muted group, unread as it is
-    // (GMFB-173).
+    expect(find.byKey(const ValueKey('tldr-reading')), findsNothing);
+    final circle = 'circle:${_circle.seed}';
     expect(_order(tester), [
-      'circle:${_circle.seed}',
-      'net:telegram:ana',
-      'text:1',
-      'text:4',
-      'text:2',
-      'space:${Voice.instance.own.single.seed}',
+      circle, 'net:telegram:ana', 'text:1', 'text:4', 'text:2', 'space:${Voice.instance.own.single.seed}',
     ]);
-    expect(_card('text:3'), findsNothing);
-    expect(_card('text:5'), findsNothing);
-    expect(tester.getRect(find.text('Missed')).bottom, lessThan(tester.getRect(_card('circle:${_circle.seed}')).top));
-    expect(tester.getRect(find.text('Also in the last 24 hours')).top, greaterThan(tester.getRect(_card('text:4')).bottom));
-
-    // Lit: a line of the page's ink round each missed one, two wide; the rest in the rule, one wide.
-    final t = tester.element(_dashboard).tokens;
-    for (final key in ['circle:${_circle.seed}', 'net:telegram:ana', 'text:1', 'text:4']) {
-      expect(_rim(tester, key).color, t.color('app-ink'), reason: key);
-      expect(_rim(tester, key).width, 2, reason: key);
-    }
-    expect(_rim(tester, 'text:2').color, t.color('app-rule'));
-    expect(_rim(tester, 'text:2').width, 1);
-
-    // A row's cards are as tall as each other, the shorter one's count at its foot level with the taller one's.
-    expect(tester.getRect(_card('text:1')).height, tester.getRect(_card('text:4')).height);
-    expect(tester.getRect(find.text('3 messages · Maya Chen')).bottom, tester.getRect(find.text('1 message · Jo Park')).bottom);
-
-    // What each says: its newest lines, who wrote them, how many came.
-    final maya = find.descendant(of: _card('text:1'), matching: find.byType(RichText));
-    final said = [for (final e in maya.evaluate()) (e.widget as RichText).text.toPlainText()];
-    expect(said, containsAll(['You: Dinner tonight? 🍜', 'Maya Chen: I found a place near the station', 'Maya Chen: Still on for 7?']));
-    expect(find.descendant(of: _card('text:1'), matching: find.text('3 messages · Maya Chen')), findsOneWidget);
-    expect(find.descendant(of: _card('text:1'), matching: find.text('DM')), findsOneWidget);
-    expect(find.descendant(of: _card('net:telegram:ana'), matching: find.text('DM · Telegram')), findsOneWidget);
-    expect(find.descendant(of: _card('circle:${_circle.seed}'), matching: find.text('Circle · #general')), findsOneWidget, reason: 'the spaces of it that spoke');
-    expect(find.descendant(of: _card('text:2'), matching: find.text('Chat')), findsOneWidget);
-    expect(find.descendant(of: _card('text:2'), matching: find.text('4 messages · Sam Rivera, Jo Park')), findsOneWidget);
-    // How many are unread, on each that has some.
+    expect(_card('text:3'), findsNothing, reason: 'old and read');
+    expect(_card('text:5'), findsNothing, reason: 'muted');
+    expect(tester.getRect(_spot(circle)).right, lessThan(tester.getRect(_card(circle)).left));
+    expect(find.descendant(of: _spot(circle), matching: find.textContaining('#general', findRichText: true)), findsOneWidget);
+    expect(find.descendant(of: _spot(circle), matching: find.text('“Peak is at 2am”')), findsOneWidget);
+    expect(find.descendant(of: _spot(circle), matching: find.textContaining('Anyone up for the meteor shower?')), findsOneWidget);
+    expect(find.text('1 of 4'), findsOneWidget);
+    expect(find.text('All threads  6'), findsOneWidget);
+    expect(find.descendant(of: _card('text:1'), matching: find.text('Still on for 7?')), findsOneWidget);
+    expect(find.descendant(of: _card('text:2'), matching: find.text('Sam Rivera: I booked the cabin')), findsOneWidget);
     expect(find.byKey(const ValueKey('tldr-unread-text:1')), findsOneWidget);
     expect(find.byKey(const ValueKey('tldr-unread-text:2')), findsNothing);
 
-    // The tiles: what each kind missed, and how many messages came.
-    Finder inTile(String kind, String words) => find.descendant(of: find.byKey(ValueKey('tldr-tile-$kind')), matching: find.text(words));
-    expect(inTile('circle', '2 missed'), findsOneWidget);
-    expect(inTile('circle', '2 messages'), findsOneWidget);
-    expect(inTile('dm', '4 missed'), findsOneWidget, reason: 'Maya\'s two, Ana\'s one, Jo\'s one');
-    expect(inTile('dm', '6 messages'), findsOneWidget, reason: 'Maya\'s three, Ana\'s two today, Jo\'s one unread');
-    expect(inTile('chat', 'Nothing missed'), findsOneWidget, reason: 'the muted group\'s unread are not missed');
-    expect(inTile('chat', '6 messages'), findsOneWidget);
+    Finder inTile(String kind, String words) => find.descendant(of: _tile(kind), matching: find.text(words, findRichText: true));
+    expect(inTile('circle', '2 missed of 2'), findsOneWidget);
+    expect(inTile('dm', '4 missed of 6'), findsOneWidget);
+    expect(inTile('chat', '0 missed of 6'), findsOneWidget);
+    expect(find.textContaining('14 messages  ·  6 missed', findRichText: true), findsOneWidget);
 
-    // Pictures, light and dark.
-    final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
-    drawn.keep('build/tldr/dashboard-dark.png');
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/dashboard-dark.png');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('arrows wrap within the current queue, rows preview, and filters never mark anything read', (tester) async {
+    _seedSpaces();
+    await open(tester);
+    await tester.tap(find.byKey(const ValueKey('tldr-previous')));
+    await settle(tester);
+    expect(_spot('text:4'), findsOneWidget);
+    expect(find.text('4 of 4'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tldr-next')));
+    await settle(tester);
+    expect(_spot('circle:${_circle.seed}'), findsOneWidget);
+    await tester.tap(_card('text:2'));
+    await settle(tester);
+    expect(find.text('Already read'), findsOneWidget);
+    expect(_spot('text:2'), findsOneWidget);
+    await tester.tap(find.text('Unread  4', findRichText: true));
+    await settle(tester);
+    expect(_order(tester).length, 4);
+    expect(_card('text:2'), findsNothing);
+    await tester.tap(_tile('dm'));
+    await settle(tester);
+    expect(_order(tester), ['net:telegram:ana', 'text:1', 'text:4']);
+    await tester.tap(_tile('dm'));
+    await settle(tester);
+    expect(_order(tester).length, 4);
+    expect(phone.asked.where((a) => a.startsWith('markRead')), isEmpty);
+    expect(telegram.reads, isEmpty);
+    expect(Circles.instance.unread(_circle), 2);
+  });
+
+  testWidgets('read actions advance the preview, and mark all only covers the selected source', (tester) async {
+    _seedSpaces();
+    await open(tester);
+    await tester.tap(_card('text:1'));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('tldr-mark')));
+    await settle(tester);
+    expect(phone.asked, contains('markRead 1'));
+    expect(find.byKey(const ValueKey('tldr-unread-text:1')), findsNothing);
+    expect(_spot('text:4'), findsOneWidget);
+    await tester.tap(_tile('dm'));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('tldr-mark-all')));
+    await settle(tester);
+    expect(telegram.reads, ['ana']);
+    expect(phone.asked, contains('markRead 4'));
+    expect(phone.asked, isNot(contains('markRead 5')));
+    expect(_card('text:4'), findsNothing, reason: 'older than the day and read');
+    expect(find.text('You’re all caught up'), findsOneWidget);
+    expect(Circles.instance.unread(_circle), 2);
+    await tester.tap(find.text('Show all sources'));
+    await settle(tester);
+    await tester.tap(find.byKey(ValueKey('tldr-mark-circle:${_circle.seed}')));
+    await settle(tester);
+    expect(Circles.instance.unread(_circle), 0);
+    expect(find.text('You’re all caught up'), findsOneWidget);
+    await tester.tap(find.text('Browse read threads'));
+    await settle(tester);
+    expect(find.text('Already read'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a circle draft and its suggested replies belong to the space the spotlight opens', (tester) async {
+    _seedSpaces();
+    final music = _circle.channels.last;
+    _hold(music, [HangoutMessage(id: 'm2', from: 'b', name: 'Sam Rivera', text: 'New playlist', at: _ago(Duration.zero))]);
+    Voice.instance.markRead(music);
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'status') return 'available';
+      if (method != 'replies') return null;
+      final last = (args['messages'] as List).last as Map;
+      return last['text'] == 'Peak is at 2am' ? ['I’ll be there'] : null;
+    };
+    await open(tester);
+    final circle = 'circle:${_circle.seed}';
+    final preview = _spot(circle);
+    expect(find.descendant(of: preview, matching: find.textContaining('#general', findRichText: true)), findsOneWidget);
+    expect(find.descendant(of: preview, matching: find.text('“Peak is at 2am”')), findsOneWidget);
+    await tester.tap(find.text('I’ll be there'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('tldr-draft')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tldr-mark')));
+    await settle(tester);
+    await tester.tap(_card(circle));
+    await settle(tester);
+    expect(find.descendant(of: preview, matching: find.textContaining('#music', findRichText: true)), findsOneWidget);
+    expect(find.descendant(of: preview, matching: find.text('“New playlist”')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tldr-draft')), findsNothing);
+    expect(find.text('I’ll be there'), findsNothing);
+  });
+
+  testWidgets('a local summary adds context below the original quote and makes suggestions editable', (tester) async {
+    _seedSpaces();
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'status') return 'available';
+      if (method == 'summarize' && (args['text'] as String).contains('meteor shower')) {
+        return 'Maya wants to know who’s staying up to watch the meteor shower.';
+      }
+      if (method == 'replies' && ((args['messages'] as List).last as Map)['text'] == 'Peak is at 2am') {
+        return ['Count me in', 'Where?', 'Too late for me'];
+      }
+      return null;
+    };
+    await open(tester, choices: {'theme': 'dark'});
+    final preview = _spot('circle:${_circle.seed}');
+    expect(find.descendant(of: preview, matching: find.text('“Peak is at 2am”')), findsOneWidget);
+    expect(find.descendant(of: preview, matching: find.textContaining('Maya wants to know')), findsOneWidget);
+    expect(find.text('Summaries stay on this device'), findsOneWidget);
+    (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/dashboard-replies.png');
+    await tester.tap(find.text('Count me in'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('tldr-draft')), findsOneWidget);
+    expect(Circles.instance.unread(_circle), 2);
+    await tester.tap(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Discard draft'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('tldr-draft')), findsNothing);
+    expect(find.text('Count me in'), findsOneWidget);
+  });
+
+  testWidgets('a read from an open text thread updates the dashboard without another message', (tester) async {
+    await open(tester);
+    expect(find.byKey(const ValueKey('tldr-unread-text:1')), findsOneWidget);
+    await Sms.instance.markRead(1);
+    await tester.pump();
+    await tester.pump(TldrDay.settle);
+    await settle(tester);
+    expect(find.byKey(const ValueKey('tldr-unread-text:1')), findsNothing);
+    expect(_card('text:1'), findsOneWidget);
+  });
+
+  for (final direction in TextDirection.values) {
+    testWidgets('a narrow pane stacks the spotlight above the inbox ($direction)', (tester) async {
+      _seedSpaces();
+      await pumpScreen(tester, await loadSheet(tester), const TldrDashboard(), AppState(), size: const Size(320, 780), direction: direction);
+      await settle(tester);
+      final circle = 'circle:${_circle.seed}';
+      expect(tester.getRect(_spot(circle)).bottom, lessThan(tester.getRect(_card(circle)).top));
+      if (direction == TextDirection.ltr) {
+        (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/dashboard-narrow.png');
+      }
+      await tester.ensureVisible(_card('text:1'));
+      await settle(tester);
+      await tester.tap(_card('text:1'));
+      await settle(tester);
+      expect(_spot('text:1'), findsOneWidget);
+      expect(tester.getRect(_spot('text:1')).top, greaterThanOrEqualTo(-1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
 
   testWidgets('in the light look, and nothing in the dashboard reads a card as read', (tester) async {
     _seedSpaces();
@@ -391,10 +535,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a card pressed opens its conversation, its chat, or its circle\'s space', (tester) async {
+  testWidgets('Open thread from a preview opens its conversation, its chat, or its circle\'s space', (tester) async {
     _seedSpaces();
     await open(tester, choices: {tldrChoice: 'on'});
     await tester.tap(_card('text:1'));
+    await settle(tester);
+    expect(find.byType(ThreadScreen), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('tldr-open')));
     await settle(tester);
     expect(find.byType(ThreadScreen), findsOneWidget);
     expect(tester.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);
@@ -404,11 +551,15 @@ void main() {
     expect(_dashboard, findsOneWidget, reason: 'back under it when the conversation is shut');
     await tester.tap(_card('net:telegram:ana'));
     await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('tldr-open')));
+    await settle(tester);
     expect(find.byType(InboxChatScreen), findsOneWidget);
 
     AppShellState.live!.close();
     await settle(tester);
     await tester.tap(_card('circle:${_circle.seed}'));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('tldr-open')));
     await settle(tester);
     await settle(tester);
     expect(AppShellState.live!.circleOpen, isTrue, reason: 'the circle open, at its space with the unread');
@@ -449,11 +600,11 @@ void main() {
     await settle(tester);
     expect(asked, isNot(contains('summarize')));
     expect(find.byKey(const ValueKey('tldr-summary-text:1')), findsNothing);
-    expect(find.descendant(of: _card('text:1'), matching: find.byType(RichText)).evaluate().length, greaterThanOrEqualTo(3));
+    expect(find.descendant(of: _card('text:1'), matching: find.text('Still on for 7?')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the device\'s model suggests replies where someone else wrote last; one pressed opens the conversation with its words written in', (tester) async {
+  testWidgets('the device\'s model suggests replies where someone else wrote last; the edited draft follows into the composer', (tester) async {
     final heard = <List<Object?>>[];
     LocalAi.debugCalls = (method, args) async {
       if (method == 'status') return 'available';
@@ -467,6 +618,8 @@ void main() {
     };
     await open(tester, choices: {tldrChoice: 'on'});
     await settle(tester);
+    await tester.tap(_card('text:1'));
+    await settle(tester);
     final chips = find.byKey(const ValueKey('tldr-replies-text:1'));
     expect(chips, findsOneWidget);
     for (final r in ['Yes, 7 works', 'See you there', 'Running late']) {
@@ -477,9 +630,21 @@ void main() {
 
     await tester.tap(find.descendant(of: chips, matching: find.text('See you there')));
     await settle(tester);
+    final draft = find.descendant(of: find.byKey(const ValueKey('tldr-draft')), matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(draft).controller.text, 'See you there');
+    await tester.enterText(draft, 'See you there at 7');
+    await tester.pump();
+    await tester.tap(_card('net:telegram:ana'));
+    await settle(tester);
+    expect(draft, findsNothing);
+    await tester.tap(_card('text:1'));
+    await settle(tester);
+    expect(tester.widget<EditableText>(draft).controller.text, 'See you there at 7');
+    await tester.tap(find.byKey(const ValueKey('tldr-continue')));
+    await settle(tester);
     expect(tester.widget<ThreadScreen>(find.byType(ThreadScreen)).thread, 1);
     final field = tester.widget<EditableText>(find.descendant(of: find.byType(ThreadScreen), matching: find.byType(EditableText)).first);
-    expect(field.controller.text, 'See you there', reason: 'written in, to send or change; nothing sent');
+    expect(field.controller.text, 'See you there at 7', reason: 'written in, to send or change; nothing sent');
     expect(tester.takeException(), isNull);
   });
 
@@ -714,7 +879,7 @@ void main() {
     await tester.pump(TldrDay.settle);
     await settle(tester);
     expect(_order(tester).first, 'text:2', reason: 'missed now, and the newest');
-    expect(_rim(tester, 'text:2').width, 2);
+    expect(find.byKey(const ValueKey('tldr-unread-text:2')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -828,7 +993,7 @@ void main() {
     await open(tester, choices: {tldrChoice: 'on'});
     expect(find.text('Nothing in the last 24 hours'), findsOneWidget);
     expect(find.byType(TldrCardView), findsNothing);
-    expect(find.text('Nothing missed'), findsNWidgets(3));
+    expect(find.text('0 missed of 0', findRichText: true), findsNWidgets(3));
     expect(tester.takeException(), isNull);
   });
 
@@ -838,7 +1003,7 @@ void main() {
       final card = tester.getRect(_card('text:1'));
       final face = tester.getRect(find.descendant(of: _card('text:1'), matching: find.byType(Avatar)));
       final name = tester.getRect(find.descendant(of: _card('text:1'), matching: find.text('Maya Chen')));
-      final edge = tester.element(_card('text:1')).tokens.space(4);
+      final edge = tester.element(_card('text:1')).tokens.space(3);
       if (direction == TextDirection.rtl) {
         expect(face.right, closeTo(card.right - edge, 1), reason: 'at its start, which is its right');
         expect(name.right, lessThan(face.left));

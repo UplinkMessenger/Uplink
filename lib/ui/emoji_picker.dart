@@ -8,6 +8,7 @@ library;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import 'boned.dart';
 import '../analytics/analytics.dart';
@@ -35,8 +36,8 @@ Future<void> showEmojiPicker(BuildContext context, {required ValueChanged<String
     opaque: false,
     barrierDismissible: true,
     barrierColor: context.tokens.sheetScrim,
-    transitionDuration: const Duration(milliseconds: 220),
-    reverseTransitionDuration: const Duration(milliseconds: 180),
+    transitionDuration: UiMotion.of(context).time(220),
+    reverseTransitionDuration: UiMotion.of(context).time(180),
     pageBuilder: (context, _, _) => EmojiSheet(onPick: onPick),
     transitionsBuilder: (context, a, _, child) => SlideTransition(
       position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
@@ -114,7 +115,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
   /// A tab pressed: scrolls to that group's heading, where it has been built.
   void _jump(int section) {
     final there = _headings[section]?.currentContext;
-    if (there != null) Scrollable.ensureVisible(there, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic);
+    if (there != null) Scrollable.ensureVisible(there, duration: UiMotion.of(context).time(240), curve: Curves.easeOutCubic);
   }
 
   @override
@@ -277,7 +278,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
                           scrollDirection: Axis.horizontal,
                           padding: EdgeInsets.symmetric(horizontal: t.space(2)),
                           children: [
-                            for (final (section, mark, name) in tabs)
+                            for (final (i, (section, mark, name)) in tabs.indexed)
                               GlacierPressable(
                                 key: ValueKey('emoji-tab-$section'),
                                 onPressed: () => _jump(section),
@@ -286,7 +287,7 @@ class _EmojiSheetState extends State<EmojiSheet> {
                                   width: t.lenOf('2.5rem'),
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : const Color(0x00000000), borderRadius: BorderRadius.circular(t.radius('md'))),
-                                  child: mark,
+                                  child: MotionCue(delay: i * 20, ms: 150, child: mark),
                                 ),
                               ),
                           ],

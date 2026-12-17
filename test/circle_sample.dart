@@ -31,6 +31,7 @@ CircleView sampleCircleView({
   void Function(CircleSpaceView space)? onSpaceMenu,
   void Function({String? section})? onNewSpace,
   VoidCallback? onBack,
+  ValueChanged<Offset>? onMenuAt,
   Circle? circle,
 }) {
   final night = DateTime(2026, 11, 17, 21, 40);
@@ -71,5 +72,6 @@ CircleView sampleCircleView({
     onInvite: () {},
     onBack: onBack ?? () {},
     onMenu: () {},
+    onMenuAt: onMenuAt,
   );
 }

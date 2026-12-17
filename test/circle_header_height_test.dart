@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/kit/graphite.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/ui/circles/circle_face.dart';
@@ -67,7 +68,10 @@ void main() {
   /// Where the header's parts are: its ground, the circle's face, its name and the back arrow.
   Map<String, Rect> parts(WidgetTester tester) => {
         'ground': tester.getRect(find.byKey(const ValueKey('circle-banner-strip'))),
-        'face': tester.getRect(find.descendant(of: find.byType(CirclePage), matching: find.byType(CircleFace)).last),
+        if (tester.element(find.byType(CirclePage)).tokens.graphite)
+          'title': tester.getRect(find.byType(TreeTitle))
+        else
+          'face': tester.getRect(find.descendant(of: find.byType(CirclePage), matching: find.byType(CircleFace)).last),
         'name': tester.getRect(find.text('Night Owls').first),
         'back': tester.getRect(find.byKey(const ValueKey('page-back'))),
         'list': tester.getRect(find.byType(Scrollable).last),

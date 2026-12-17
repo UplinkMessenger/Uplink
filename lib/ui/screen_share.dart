@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:glacier/glacier.dart';
+import 'slider_track.dart';
 
 import 'boned.dart';
 import '../art/app_icon.dart';
@@ -721,24 +722,13 @@ class _StageSlider extends StatelessWidget {
         decreasedValue: '${((value - 0.1).clamp(0.0, 1.0) * 100).round()}%',
         onIncrease: () => onChanged((value + 0.1).clamp(0.0, 1.0)),
         onDecrease: () => onChanged((value - 0.1).clamp(0.0, 1.0)),
-        child: LayoutBuilder(builder: (context, box) {
-          final w = box.maxWidth;
-          void at(double x) => onChanged((x / w).clamp(0.0, 1.0));
-          final frac = value.clamp(0.0, 1.0);
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: (d) => at(d.localPosition.dx),
-            onHorizontalDragUpdate: (d) => at(d.localPosition.dx),
-            child: SizedBox(
-              height: 28,
-              child: Stack(alignment: AlignmentDirectional.centerStart, children: [
-                Container(height: 4, decoration: BoxDecoration(color: const Color(0x55FFFFFF), borderRadius: BorderRadius.circular(2))),
-                Container(width: w * frac, height: 4, decoration: BoxDecoration(color: const Color(0xFFFFFFFF), borderRadius: BorderRadius.circular(2))),
-                PositionedDirectional(start: (w * frac - 8).clamp(0.0, w - 16), child: Container(width: 16, height: 16, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFFFFFFFF)))),
-              ]),
-            ),
-          );
-        }),
+        child: SliderTrack(
+          fraction: value,
+          color: const Color(0xFFFFFFFF),
+          compact: true,
+          onChanged: onChanged,
+          onStep: (by) => onChanged((value + by * .1).clamp(0, 1)),
+        ),
       );
 }
 

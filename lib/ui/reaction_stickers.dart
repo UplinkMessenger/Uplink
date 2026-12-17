@@ -11,6 +11,8 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show PointerEnterEvent, PointerExitEvent;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
+import 'chat_rows.dart' show SendBubble;
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -99,10 +101,10 @@ class ReactionStickers extends StatelessWidget {
                         excludeSemantics: true,
                         builder: (context, state) => AnimatedScale(
                           scale: state.pressed ? 1.15 : 1,
-                          duration: const Duration(milliseconds: 120),
+                          duration: UiMotion.of(context).time(120),
                           child: Transform.rotate(
                             angle: p.turn,
-                            child: Transform.scale(scale: p.scale, child: _Sticker(emoji: k.emoji, count: k.count)),
+                            child: Transform.scale(scale: p.scale, child: MotionCue(cue: Cue.pulse, value: (k.emoji, k.count), onInsert: SendBubble.alreadyShown(context), child: _Sticker(emoji: k.emoji, count: k.count))),
                           ),
                         ),
                       ),
@@ -231,6 +233,7 @@ class ReactionChips extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     if (kinds.isEmpty) return const SizedBox.shrink();
+    final existing = SendBubble.alreadyShown(context);
     final h = t.lenOf('1.9rem');
     Widget pill({required Widget child, required bool mine, VoidCallback? onPressed, String? label, Key? key}) => GlacierPressable(
           key: key,
@@ -253,17 +256,27 @@ class ReactionChips extends StatelessWidget {
       child: Wrap(spacing: t.space(1), runSpacing: t.space(1), children: [
         for (final k in kinds)
           ReactionWhoHover(
+            key: ValueKey(k.emoji),
             who: [(emoji: k.emoji, names: who[k.emoji] ?? const <String>[])],
-            child: pill(
-              key: ValueKey('reaction-chip-${k.emoji}'),
-              mine: k.mine,
-              onPressed: onToggle == null ? null : () => onToggle!(k.emoji),
-              label: '${k.emoji} ${k.count}${k.mine ? ', yours' : ''}',
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(k.emoji, style: pageText(t, t.fontSize('md'), height: 1.1)),
-                SizedBox(width: t.space(1) * 1.5),
-                Text('${k.count}', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: k.mine ? t.chosen : t.color('app-ink-2'))),
-              ]),
+            child: MotionCue(
+              cue: Cue.halo,
+              value: (k.count, k.mine),
+              onInsert: existing,
+              child: pill(
+                key: ValueKey('reaction-chip-${k.emoji}'),
+                mine: k.mine,
+                onPressed: onToggle == null ? null : () => onToggle!(k.emoji),
+                label: '${k.emoji} ${k.count}${k.mine ? ', yours' : ''}',
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  MotionCue(cue: Cue.pulse, value: (k.count, k.mine), onInsert: existing, child: Text(k.emoji, style: pageText(t, t.fontSize('md'), height: 1.1))),
+                  SizedBox(width: t.space(1) * 1.5),
+                  ClipRect(child: MotionCue(
+                    cue: Cue.count,
+                    value: k.count,
+                    child: Text('${k.count}', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: k.mine ? t.chosen : t.color('app-ink-2'))),
+                  )),
+                ]),
+              ),
             ),
           ),
         if (onAdd != null)

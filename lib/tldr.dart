@@ -45,7 +45,8 @@ class TldrCard {
     this.people = const [],
     this.network,
     this.circle,
-  });
+    List<TldrLine>? replyLines,
+  }) : replyLines = replyLines ?? lines;
 
   /// What it is known by from one reading to the next: `text:<thread>`, `net:<network>:<chat>`, `space:<seed>` or
   /// `circle:<seed>`.
@@ -58,6 +59,15 @@ class TldrCard {
 
   /// Its messages with words to show, the oldest first: the day's, or the unread ones where those are older.
   final List<TldrLine> lines;
+
+  /// The spotlight quotes and suggests replies only for the space it will open.
+  /// A circle's summary covers all of its active spaces.
+  final List<TldrLine> replyLines;
+
+  String get replyKey => switch (opens) {
+    final VoiceChannel space => 'space:${space.seed}',
+    _ => key,
+  };
 
   /// How many messages came in the day (or are unread), pictures and files among them.
   final int count;
@@ -108,7 +118,7 @@ class TldrCard {
 
   /// Its newest lines as the device's model reads them for replies (lib/local_ai.dart), the oldest first.
   List<AiLine> aiLines({int most = 12}) {
-    final shown = lines.length > most ? lines.sublist(lines.length - most) : lines;
+    final shown = replyLines.length > most ? replyLines.sublist(replyLines.length - most) : replyLines;
     return [for (final l in shown) (mine: l.mine, who: l.who, text: l.text, at: l.at.millisecondsSinceEpoch)];
   }
 
@@ -128,7 +138,7 @@ class TldrCard {
 ///   the day, and the unread ones the list's first lot brings however old they are (android Store.conversationsPage's
 ///   `UNREAD_TOO`). Each one's messages are read once, and again when it changes ([Sms.changes]).
 /// - Other networks' chats, spaces and circles are what this device already holds of them. Nothing is fetched for the
-///   dashboard and nothing is marked read: a card is only read when it is opened.
+///   dashboard. Previewing a card leaves it unread. Only opening a thread or choosing a read action changes that.
 /// - Archived, blocked and snoozed conversations are left out, and so are chats the spam filter or the Human check
 ///   hold back ([InboxNetwork.shownChats]) and networks' own accounts and bots (sign-in codes).
 /// - Muted ones are left out whole, with no card, no count and no sentence (GMFB-173, Matt, 2026-12-12: "The summary bot
@@ -178,7 +188,7 @@ class TldrDay extends ChangeNotifier {
 
   /// Up to three replies the device's model suggests for [c] where someone else wrote last; null where there are none
   /// (yet).
-  List<String>? repliesOf(TldrCard c) => _replies[_summaryKey(c)];
+  List<String>? repliesOf(TldrCard c) => _replies[_replyKey(c)];
 
   /// How far the device's model has got through the cards it sums up, while it is making one's sentence; null at any
   /// other time: no model, nothing to sum up, only replies being made, all done or failed (Matt, 2026-12-10: "Only
@@ -197,7 +207,7 @@ class TldrDay extends ChangeNotifier {
   final Map<String, String?> _summaries = {};
   final Map<String, List<String>?> _replies = {};
   final Set<int> _changed = {};
-  StreamSubscription<int>? _changes;
+  StreamSubscription<int>? _changes, _reads;
   Listenable? _inbox;
   Buddies? _buddies;
   String _blocked = '';
@@ -217,6 +227,8 @@ class TldrDay extends ChangeNotifier {
     if (_started) return;
     _started = true;
     _changes = Sms.instance.changes.stream.listen(_textChanged);
+    // Opening a thread can change its read state without changing any messages.
+    _reads = Sms.instance.reads.stream.listen(_textChanged);
     Voice.instance.addListener(_soon);
     Circles.instance.addListener(_soon);
     _inbox = Inbox.instance.changes..addListener(_soon);
@@ -233,6 +245,7 @@ class TldrDay extends ChangeNotifier {
   void dispose() {
     _gone = true;
     _changes?.cancel();
+    _reads?.cancel();
     if (_started) {
       Qwen.instance.removeListener(_modelChanged);
       Voice.instance.removeListener(_soon);
@@ -246,9 +259,39 @@ class TldrDay extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Mark just the requested cards, including every space represented by a circle.
+  /// One unavailable network must not prevent the other conversations being read.
+  Future<bool> markRead(Iterable<TldrCard> cards) async {
+    var success = true;
+    for (final card in cards) {
+      if (!card.missed || !_cards.any((c) => c.key == card.key && c.missed && c.last == card.last)) continue;
+      try {
+        switch (card.opens) {
+          case final Conversation conversation:
+            await Sms.instance.markRead(conversation.id);
+            _changed.add(conversation.id);
+          case final InboxChat chat:
+            await card.network!.markRead(chat.id);
+          case final VoiceChannel space:
+            final circle = card.circle;
+            if (circle == null) {
+              Voice.instance.markRead(space);
+            } else {
+              Circles.instance.markRead(circle);
+            }
+        }
+      } catch (_) {
+        success = false;
+      }
+    }
+    if (_changed.isNotEmpty) await _queue(_readChanged);
+    _count();
+    return success;
+  }
+
   /// [work] after whatever reading of texts is under way: one at a time, in the order asked.
-  void _queue(Future<void> Function() work) {
-    _textWork = _textWork.then((_) async {
+  Future<void> _queue(Future<void> Function() work) {
+    return _textWork = _textWork.then((_) async {
       if (!_gone) await work();
     }).catchError((Object _) {});
   }
@@ -475,6 +518,7 @@ class TldrDay extends ChangeNotifier {
     final seen = <String>{};
     for (final circle in Circles.instance.all) {
       final lines = <TldrLine>[];
+      final bySpace = <String, List<TldrLine>>{};
       final spoke = <String>[];
       var count = 0, unread = 0;
       var mentioned = false;
@@ -483,9 +527,10 @@ class TldrDay extends ChangeNotifier {
       for (final s in circle.channels) {
         if (!s.hangout || !seen.add(s.seed)) continue;
         final said = _space(s, from);
-        if (said.last == null) continue;
+        if (said.last == null || said.lines.isEmpty) continue;
         spoke.add('#${s.name}');
         lines.addAll(said.lines);
+        bySpace[s.seed] = said.lines;
         count += said.count;
         unread += said.unread;
         mentioned |= said.mentioned;
@@ -494,6 +539,7 @@ class TldrDay extends ChangeNotifier {
       }
       if (last == null || lines.isEmpty) continue;
       lines.sort((a, b) => a.at.compareTo(b.at));
+      final target = newestUnread ?? newest!;
       out.add(TldrCard(
         key: 'circle:${circle.seed}',
         kind: TldrKind.circle,
@@ -504,7 +550,8 @@ class TldrDay extends ChangeNotifier {
         unread: unread,
         mentioned: mentioned,
         last: last,
-        opens: newestUnread ?? newest!,
+        opens: target,
+        replyLines: bySpace[target.seed],
         circle: circle,
       ));
     }
@@ -551,20 +598,23 @@ class TldrDay extends ChangeNotifier {
       ..._spaceCards(from),
       ..._circleCards(from),
     ]).take(most).toList();
-    final sign = [for (final c in cards) '${c.key}|${c.last.millisecondsSinceEpoch}|${c.unread}|${c.count}|${c.mentioned}|${c.lines.length}'].join('\n');
+    final sign = [for (final c in cards) '${_summaryKey(c)}|${_replyKey(c)}|${c.unread}|${c.count}|${c.mentioned}'].join('\n');
     if (!force && sign == _sign) return;
     _sign = sign;
     _cards = cards;
     // Sentences for cards that are gone, or whose messages have changed since, are let go.
     final keys = {for (final c in cards) _summaryKey(c)};
     _summaries.removeWhere((k, _) => !keys.contains(k));
-    _replies.removeWhere((k, _) => !keys.contains(k));
+    final replyKeys = {for (final c in cards) _replyKey(c)};
+    _replies.removeWhere((k, _) => !replyKeys.contains(k));
     notifyListeners();
     unawaited(_sum());
   }
 
   /// A card's sentence is for its messages as they stood: a new one, or one read, and it is made again.
   static String _summaryKey(TldrCard c) => '${c.key}@${c.last.millisecondsSinceEpoch}@${c.lines.length}';
+
+  static String _replyKey(TldrCard c) => '${c.replyKey}@${c.replyLines.lastOrNull?.at.millisecondsSinceEpoch}@${c.replyLines.length}';
 
   /// The device's model came or went: asked again whether there is one, and the cards gone through.
   void _modelChanged() {
@@ -606,7 +656,7 @@ class TldrDay extends ChangeNotifier {
         _making = null;
         final reply = _cards.where(_needsReplies).firstOrNull;
         if (reply == null) break;
-        final key = _summaryKey(reply);
+        final key = _replyKey(reply);
         List<String>? replies;
         try {
           replies = await LocalAi.instance.replies(reply.aiLines());
@@ -628,10 +678,10 @@ class TldrDay extends ChangeNotifier {
   bool _needsSentence(TldrCard c) => _worthSumming(c) && !_summaries.containsKey(_summaryKey(c));
 
   /// [c] wants replies and has none for its messages as they stand.
-  bool _needsReplies(TldrCard c) => _wantsReplies(c) && !_replies.containsKey(_summaryKey(c));
+  bool _needsReplies(TldrCard c) => _wantsReplies(c) && !_replies.containsKey(_replyKey(c));
 
   /// Replies are suggested where someone else wrote last, in a conversation the person can write in from the card.
-  static bool _wantsReplies(TldrCard c) => c.lines.isNotEmpty && !c.lines.last.mine;
+  static bool _wantsReplies(TldrCard c) => c.replyLines.isNotEmpty && !c.replyLines.last.mine;
 
   /// Enough to sum up, as the list has it (lib/summaries.dart): a few lines, or one long one. Less is shown whole.
   static bool _worthSumming(TldrCard c) => c.lines.length >= Summaries.fewest || c.lines.any((l) => l.text.length >= Summaries.long);

@@ -156,6 +156,20 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('Graphite opens a group menu below its name with the network’s available actions', (tester) async {
+    await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: _Net(_crew()), chatId: 'g1'),
+        AppState()..setTheme('dark'), platform: 'desktop', theme: 'dark', size: const Size(820, 650));
+    final title = find.text('Weekend crew').first;
+    final bottom = tester.getBottomLeft(title).dy;
+    await tester.tap(title);
+    await settle(tester);
+    expect(tester.getTopLeft(find.byKey(const ValueKey('choice-menu'))).dy, greaterThan(bottom));
+    await tester.tap(find.byKey(const ValueKey('choice-Members')));
+    await settle(tester);
+    expect(find.byType(GroupMembersList), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('no Members for a chat with one person, nor on a network that lists no group\'s people', (tester) async {
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, InboxChatScreen(network: _Net(_crew(), group: false), chatId: 'g1'), AppState());

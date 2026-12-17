@@ -18,6 +18,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
 import 'support/list_harness.dart';
+import 'support/profile_art.dart';
 
 /// New and Contacts under the circles, scrolling with them, and your profile and Settings as a panel over the foot of
 /// the rail and the list together (Matt, 2026-12-10: "also justify the +, friends buttons under the circles in the same
@@ -326,6 +327,7 @@ void main() {
     NameTag.debugTime = 0;
     addTearDown(() => NameTag.debugTime = null);
     await frame(tester, size: const Size(760, 520), dark: true, circles: 10);
+    await settleProfileArt(tester);
     // Partway down, rows and circles under the panel.
     await tester.drag(find.descendant(of: _key('shell-side'), matching: find.byType(Scrollable)).first, const Offset(0, -90));
     await tester.drag(circlesList, const Offset(0, -90));
@@ -342,6 +344,14 @@ void main() {
       NameTag.debugTime = 0;
       addTearDown(() => NameTag.debugTime = null);
       await frame(tester, size: const Size(760, 520), dark: dark, direction: rtl ? TextDirection.rtl : null, wearing: plate ? const Cosmetics(nameplate: 'galaxy-5-prismatic-uplink') : null);
+      // Graphite keeps the rail compact. Its equipped nameplate is visible
+      // inside the profile, rather than beside the rail icon.
+      if (plate) {
+        await tester.tap(_key('rail-profile'));
+        await settle(tester);
+        expect(_key('profile-peek-plate'), findsOneWidget);
+      }
+      if (dark) await settleProfileArt(tester);
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-panel-$name.png'));
     });
   }

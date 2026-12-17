@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../kit/graphite.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -25,6 +26,7 @@ class SidebarVoicePeople extends StatelessWidget {
 
   static const most = 12;
   static const face = 32.0;
+  static double faceOf(Tokens t) => t.graphite ? t.lenOf('1.4375rem') : face;
   final String prefix;
   final List<SidebarVoicePerson> people;
   final int total;
@@ -38,7 +40,7 @@ class SidebarVoicePeople extends StatelessWidget {
     final bevel = isBevelChrome(t);
     final mark = bevel ? 28.0 : t.lenOf('1.875rem');
     final indent = (bevel ? 0 : t.space(2)) + t.space(3) + mark + t.space(3) + 2;
-    final padding = EdgeInsetsDirectional.fromSTEB(indent, 6, t.space(4), 6);
+    final padding = t.graphite ? const EdgeInsetsDirectional.fromSTEB(42, 5, 21, 5) : EdgeInsetsDirectional.fromSTEB(indent, 6, t.space(4), 6);
     final quiet = t.color('app-ink-3');
     final rest = total - people.length;
     Widget icon(String key, String label, LucideIcon symbol) => Padding(
@@ -54,12 +56,13 @@ class SidebarVoicePeople extends StatelessWidget {
         key: ValueKey(key),
         padding: padding,
         child: Row(children: [
-          RippleAvatar(name: p.name, size: face, level: level, child: p.picture),
+          RippleAvatar(name: p.name, size: faceOf(t), level: level, child: p.picture),
           SizedBox(width: t.space(2) + 3),
           Expanded(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: pageText(t, t.fontSize('md'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2')))),
+            style: pageText(t, t.graphite ? t.lenOf('0.8125rem') : t.fontSize('md'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2')))),
           if (p.deafened) icon('$key-deaf', 'Deafened'.t, LucideMore.headphoneOff)
-          else if (p.muted) icon('$key-muted', 'Muted'.t, LucideMore.micOff),
+          else if (p.muted) icon('$key-muted', 'Muted'.t, LucideMore.micOff)
+          else if (t.graphite) icon('$key-mic', talking ? 'Speaking'.t : 'Microphone'.t, talking ? Lucide.audioLines : Lucide.mic),
           if (p.screen) icon('$key-screen', 'Sharing a screen'.t, LucideMore.screenShare)
           else if (p.camera) icon('$key-camera', 'Camera on'.t, Lucide.video),
         ]),

@@ -291,15 +291,17 @@ CircleView circleView(BuildContext context, Circle c, {required VoidCallback onB
     onInvite: () => circles.can(c, CirclePerm.invite) ? showCircleInvite(context, c) : toast(context, 'Your role in ${c.name} can\'t invite people.'),
     onBack: onBack,
     onMenu: () => showCircleMenu(context, c),
+    onMenuAt: (at) => showCircleMenu(context, c, anchor: at),
   );
 }
 
 /// A circle's menu: mark as read, invite, new space, arranging, settings, leave.
 /// [folders]: asked for on the rail, what moves it into a folder there or out of one.
-void showCircleMenu(BuildContext context, Circle c, {List<Choice> folders = const []}) {
+void showCircleMenu(BuildContext context, Circle c, {Offset? anchor, List<Choice> folders = const []}) {
   final circles = Circles.instance;
   final canEdit = circles.can(c, CirclePerm.spaces);
-  showChoices(context, title: c.name, choices: [
+  showChoices(context, anchor: anchor, anchorRight: anchor != null && Directionality.of(context) == TextDirection.ltr, title: c.name, choices: [
+    if (anchor != null) Choice('Circle settings', Lucide.settings, () => openCircleSettings(context, c)),
     // Its members here too, where the dock is the same on every page and has no Members of its own (NavStyle.unified).
     // Every space in it read at once, its unread mark gone from the list and the rail.
     Choice('Mark as read', Lucide.checkCheck, () => circles.markRead(c)),
@@ -316,7 +318,7 @@ void showCircleMenu(BuildContext context, Circle c, {List<Choice> folders = cons
     // circle we shoould click the circle name and chevron in the top of the sidebar and replace "about this circle" with
     // "Circle Settings""). Someone who may change nothing still sees them, read only (circle_settings.dart).
     ...folders,
-    Choice('Circle settings', Lucide.settings, () => openCircleSettings(context, c)),
+    if (anchor == null) Choice('Circle settings', Lucide.settings, () => openCircleSettings(context, c)),
     Choice('Leave circle', Lucide.logOut, () => confirmLeaveCircle(context, c), danger: true),
   ]);
 }

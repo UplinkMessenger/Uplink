@@ -27,6 +27,7 @@ import 'package:glacier/glacier.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart' show AppIcon, LucideIcon;
 import '../../art/lucide.g.dart';
+import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_icons.dart' show settingsOutline;
 import '../../kit/settings_type.dart';
@@ -218,8 +219,7 @@ class _PluginsPageState extends State<PluginsPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) => WidgetsBinding.instance.addPostFrameCallback((_) => WidgetsBinding.instance.addPostFrameCallback((_) {
             final found = _finder.find(_seek!);
             if (found == null || !mounted) return;
-            Scrollable.ensureVisible(found.context, alignment: 0.25, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
-            found.light();
+            found.reveal();
           })));
     }
   }
@@ -497,7 +497,7 @@ class _PluginsPageState extends State<PluginsPage> {
         };
     final found = [for (final p in every) if (chosen(p) && (!searching || pluginMatches(p, query))) p];
     final catalog = widget.onCatalogSearch != null;
-    final compact = widget.market != null && !t.attrs.containsKey('theme-preset');
+    final compact = widget.market != null && settingsStandard(t);
     final gap = t.space(compact ? 3 : 6);
 
     Widget cards(List<GhostPlugin> plugins) {
@@ -971,7 +971,7 @@ class PluginsEntry extends StatelessWidget {
         radius: radius,
         child: AnimatedScale(
           duration: const Duration(milliseconds: 140),
-          scale: state.pressed && !isBevelChrome(t) ? 0.985 : 1,
+          scale: !t.graphite && state.pressed && !isBevelChrome(t) ? 0.985 : 1,
           child: DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(radius), border: selected ? Border.all(color: t.color('app-ink'), width: 2) : null),

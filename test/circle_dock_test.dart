@@ -16,7 +16,7 @@ import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent, KeysSigner;
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
-import 'package:ghost_messaging/ui/common.dart' show IconTap;
+import 'package:ghost_messaging/ui/common.dart' show GhostPage, IconTap;
 import 'package:ghost_messaging/ui/composer_box.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/ui/hangout_screen.dart';
@@ -238,9 +238,10 @@ void main() {
       expect(aside, findsOneWidget);
       expect(find.byType(CircleMembersList), findsOneWidget);
       expect(AppShellState.live!.circleMembersOpen, _circle.seed);
-      // Who this device has seen in it, listed (away, so under Offline).
+      // Offline people stay under their role.
       expect(find.byType(CircleMemberRow), findsNWidgets(2));
-      expect(find.text('OFFLINE — 2'), findsOneWidget);
+      expect(find.byKey(const ValueKey('circle-member-group-members')), findsOneWidget);
+      expect(find.descendant(of: aside, matching: find.text('Offline')), findsNWidgets(2));
       // At the window's end, as tall as the window.
       expect(tester.getRect(aside).right, size.width);
       expect(tester.getRect(aside).height, size.height);
@@ -413,6 +414,61 @@ void main() {
     unawaited(showSpaceMembers(inside, room));
     await settle(tester);
     expect(find.byType(CircleMembersAside), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Graphite keeps the Messages divider in place and opens the space menu below its title', (tester) async {
+    Circles.instance.join(_circle);
+    final c = _circle.channelOf(_circle.manifest.spaces.first);
+    final mine = NetKeys.generate();
+    final store = MemoryHangoutStore()..keepRoster(c.chatRoom, Roster.first(c.owner, kind: SpaceKind.text));
+    final room = HangoutRoom(channel: c, route: _NoRoute(mine.id), name: 'Me', signer: KeysSigner(mine), store: store);
+    Voice.instance.putHangout(room);
+    addTearDown(Voice.instance.clearHangouts);
+    final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
+    await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
+        platform: 'desktop', theme: 'dark', size: const Size(1200, 820));
+    final side = find.byKey(const ValueKey('shell-side'));
+    final before = tester.getRect(side);
+    AppShellState.live!.openSpace(c);
+    await settle(tester);
+    expect(tester.getRect(side), before);
+    final title = find.byKey(const ValueKey('space-title-menu'));
+    final toggle = find.byWidgetPredicate((w) => w is IconTap && w.label == 'Toggle sidebar');
+    final pane = tester.getRect(find.ancestor(of: toggle, matching: find.byType(GhostPage)).first);
+    final inset = tester.element(toggle).tokens.space(1);
+    expect(tester.getRect(toggle).left - pane.left, closeTo(inset, .1));
+    expect(tester.getSize(toggle), const Size.square(36));
+    expect(tester.getRect(title).left - tester.getRect(toggle).right, closeTo(8 + 19, .1));
+    expect(find.byWidgetPredicate((w) => w is IconTap && w.label == 'More options'), findsNothing);
+    await tester.tap(title);
+    await settle(tester);
+    final menu = tester.getRect(find.byKey(const ValueKey('choice-menu')));
+    expect(menu.top - tester.getRect(title).bottom, closeTo(4, .1));
+    expect(menu.left, closeTo(tester.getRect(title).left, .1));
+    expect(find.byKey(const ValueKey('choice-Members')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('on Graphite the face stack is the single Members control', (tester) async {
+    final mine = NetKeys.generate();
+    Circles.instance.join(_circle);
+    Circles.instance.noteSeen(_circle, {'cccccccccccccccccccccccccccccccc': 'Cara Diaz'});
+    final c = _circle.channelOf(_circle.manifest.spaces.first);
+    final store = MemoryHangoutStore()..keepRoster(c.chatRoom, Roster.first(c.owner, kind: SpaceKind.text));
+    final room = HangoutRoom(channel: c, route: _NoRoute(mine.id), name: 'Me', signer: KeysSigner(mine), store: store);
+    Voice.instance.putHangout(room);
+    addTearDown(Voice.instance.clearHangouts);
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, HangoutScreen(channel: c), AppState()..setTheme('dark'),
+        platform: 'desktop', theme: 'dark', size: const Size(1100, 832));
+    final members = find.byKey(const ValueKey('space-members'));
+    expect(members, findsOneWidget);
+    expect(find.descendant(of: members, matching: find.byType(CircleMemberFace)), findsWidgets);
+    expect(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Members'), findsNothing);
+    await tester.tap(members);
+    await settle(tester);
+    expect(find.byType(SpaceMembers), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

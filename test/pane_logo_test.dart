@@ -10,6 +10,7 @@ import 'package:ghost_messaging/ui/common.dart' show GhostLogo;
 import 'package:ghost_messaging/ui/launch_gate.dart' show PhoneSplash;
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/tldr_dashboard.dart' show tldrChoice;
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:glacier/glacier.dart';
 
@@ -39,7 +40,7 @@ void main() {
   /// The app's frame in a window of [size], with the person's [choices].
   Future<void> open(WidgetTester tester, Size size, {Map<String, String> choices = const {}}) async {
     final sheet = await loadSheet(tester);
-    final state = AppState()..set(NavStyle.pref, NavStyle.classic.name);
+    final state = AppState()..setFlag(tldrChoice, false)..set(NavStyle.pref, NavStyle.classic.name);
     for (final choice in choices.entries) {
       state.set(choice.key, choice.value);
     }

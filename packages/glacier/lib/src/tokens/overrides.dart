@@ -1,6 +1,17 @@
 import 'package:flutter/widgets.dart';
 
 import 'tokens.dart';
+import 'theme.dart';
+
+/// Optional liquid feedback. An app opts in for a subtree of controls.
+enum LiquidMotion {
+  off, subtle, playful;
+
+  static LiquidMotion of(BuildContext context) {
+    if (GlacierTheme.maybeOf(context)?.reducedMotion != false || MediaQuery.maybeDisableAnimationsOf(context) == true) return off;
+    return GlacierOverrides.maybeOf(context)?.liquid ?? off;
+  }
+}
 
 /// What an app's own stylesheet does to the kit's parts by selector, for a whole subtree.
 ///
@@ -8,7 +19,9 @@ import 'tokens.dart';
 /// (`[role='switch'] + span > span { background: var(--app-paper) }`), which no token carries. Each is a function of
 /// the tokens here, so it follows the theme; a component uses its own parameter first, then this, then the kit's.
 class GlacierOverrides extends InheritedWidget {
-  const GlacierOverrides({super.key, this.switchThumbColor, this.segmentedSelectedLabelColor, this.segmentedThumbShadow, this.segmentedSegment, required super.child});
+  const GlacierOverrides({super.key, this.liquid = LiquidMotion.off, this.switchThumbColor, this.segmentedSelectedLabelColor, this.segmentedThumbShadow, this.segmentedSegment, required super.child});
+
+  final LiquidMotion liquid;
 
   /// The switch's thumb.
   final Color Function(Tokens tokens)? switchThumbColor;
@@ -29,7 +42,7 @@ class GlacierOverrides extends InheritedWidget {
 
   @override
   bool updateShouldNotify(GlacierOverrides old) =>
-      old.switchThumbColor != switchThumbColor || old.segmentedSelectedLabelColor != segmentedSelectedLabelColor || old.segmentedThumbShadow != segmentedThumbShadow || old.segmentedSegment != segmentedSegment;
+      old.liquid != liquid || old.switchThumbColor != switchThumbColor || old.segmentedSelectedLabelColor != segmentedSelectedLabelColor || old.segmentedThumbShadow != segmentedThumbShadow || old.segmentedSegment != segmentedSegment;
 }
 
 /// One segment as [GlacierOverrides.segmentedSegment] is asked to draw it.

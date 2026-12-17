@@ -133,7 +133,7 @@ class _CircleSurface extends StatelessWidget {
     final t = context.tokens;
     return GlacierScope(
       attrs: const {'hue': 'graphite'},
-      classes: t.isDark && !t.attrs.containsKey('theme-preset')
+      classes: settingsGraphite(t)
           ? {sidebar ? 'settingsGraphiteList' : 'settingsGraphiteDetail'} : const {},
       child: child,
     );
@@ -279,7 +279,7 @@ class _CircleSettingsPageState extends State<CircleSettingsPage> {
     );
   }
 
-  Widget _close(BuildContext context) => IconTap(key: const ValueKey('circle-settings-close'), icon: const LucideIcon('x', ['M6 6L18 18M18 6L6 18'], []), size: 18, label: 'Close settings', onPressed: () => Navigator.of(context).maybePop());
+  Widget _close(BuildContext context) => IconTap(key: const ValueKey('circle-settings-close'), icon: Lucide.x, size: 18, label: 'Close settings', onPressed: () => Navigator.of(context).maybePop());
 }
 
 /// The title of what [o] opens; null where it is gone (a role deleted, a space taken out).
@@ -328,7 +328,7 @@ class _Sidebar extends StatelessWidget {
         for (final MapEntry(key: home, value: first) in groups.entries)
           SettingsSectionRow(
             key: ValueKey('circle-settings-tab-${home.name}'),
-            flat: true, index: 0, summary: null, hue: 'graphite',
+            flat: true, index: 0, summary: null, hue: 'graphite', accent: settingsAccent(t, home.name),
             label: _title(c, first), icon: AppIcon(first.icon, size: 17),
             selected: chosen?.home == home, chevron: chosen == null,
             onPress: () => onChoose(chosen?.home == home ? chosen! : first),
@@ -436,7 +436,7 @@ class _Scroll extends StatelessWidget {
       child: SettingsPaneScope(
         finder: SettingsFinder(),
         child: ListView(
-          padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
+          padding: EdgeInsetsDirectional.fromSTEB(settingsInset(t), settingsDesktop(t) ? 16 : t.space(2), settingsInset(t), t.space(8) + MediaQuery.paddingOf(context).bottom),
           children: [Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 698), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)))],
         ),
       ),
@@ -461,7 +461,7 @@ class _SectionViews extends StatelessWidget {
     return Column(children: [
       if (views.length > 1)
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+          padding: EdgeInsets.fromLTRB(settingsInset(context.tokens), 22, settingsInset(context.tokens), 6),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 698),
             child: Align(alignment: AlignmentDirectional.centerStart, child: ConstrainedBox(
@@ -487,7 +487,10 @@ class _SectionViews extends StatelessWidget {
             key: ValueKey('circle-view-body-${s.name}'),
             visible: section == s,
             maintainState: true,
-            child: _SectionBody(circle: circle, section: s, qr: qr, onQr: onQr, onOpen: onOpen),
+            child: GlacierScope(
+              attrs: {'settings-section': s.home.name},
+              child: _SectionBody(circle: circle, section: s, qr: qr, onQr: onQr, onOpen: onOpen),
+            ),
           ),
       ])),
     ]);

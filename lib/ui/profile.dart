@@ -29,6 +29,7 @@ import 'shell.dart' show AppShell;
 import '../me/cosmetics.dart' show CosmeticKind;
 import 'shop_page.dart' show ShopCta;
 import 'profile_card.dart' show ProfileFace;
+import 'settings_profile.dart';
 import 'sign_up_from.dart';
 import 'special_badges.dart';
 import 'username_friends.dart' show acceptRequest, requestLine;
@@ -47,7 +48,9 @@ final profileEditorOpen = ValueNotifier<bool>(false);
 Future<void> openProfileEditor(BuildContext context) async {
   if (profileEditorOpen.value) return;
   final nav = Navigator.of(context, rootNavigator: true);
-  final wide = MediaQuery.sizeOf(context).width >= AppShell.wideAt;
+  // A settings pane reports only the space beside the sidebar. The editor
+  // opens above both columns, so choose its layout from the root window.
+  final wide = MediaQuery.sizeOf(nav.context).width >= AppShell.wideAt;
   final still = isBevelChrome(context.tokens);
   profileEditorOpen.value = true;
   try {
@@ -200,6 +203,7 @@ class ProfileScreen extends StatefulWidget implements UsagePage {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  String _tab = 'profile';
   late final _username = TextEditingController(text: Me.instance.username ?? '');
   late final _name = TextEditingController(text: Me.instance.displayName);
   late final _bio = TextEditingController(text: Me.instance.bio);
@@ -287,6 +291,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final me = Me.instance;
+    final desktop = settingsDesktop(t);
+    final basics = !desktop || _tab == 'profile';
+    final appearance = !desktop || _tab == 'appearance';
+    final identity = !desktop || _tab == 'identity';
     Widget field(TextEditingController c, String placeholder, String label, {ValueChanged<String>? onSubmitted, TextCapitalization caps = TextCapitalization.sentences}) => SettingRowBox(
           child: GlacierInput(
             controller: c,
@@ -307,143 +315,176 @@ class _ProfileScreenState extends State<ProfileScreen> {
         finder: SettingsFinder(),
         child: ListenableBuilder(
           listenable: me,
-          builder: (context, _) => ListView(
-            padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            children: [
-              // Before a username is claimed, the profile can be filled in from an account the person has (Matt,
-              // 2026-11-19: "add a sign up with discord sign up with telegram or signal option"): the username, name
-              // and status put in the fields to look over, the picture set.
-              if (me.username == null) ...[
-                SignUpFromSection(onFilled: _fill),
-                SizedBox(height: t.space(6)),
-              ],
-              PaneSection(
-                title: 'Username',
-                description: Text(usernameWords(me.username, taken: me.nameTaken)),
-                footer: _problem == null ? null : Text(_problem!, style: TextStyle(color: t.danger)),
-                children: [
-                  field(_username, 'username', 'Username', onSubmitted: (_) => _claim(), caps: TextCapitalization.none),
-                  SettingRow(
-                    icon: AppIcon(Lucide.atSign, size: 18),
-                    label: _busy ? 'Checking…' : me.username == null ? 'Claim this username' : 'Change my username',
-                    disabled: _busy || !me.ready,
-                    onPress: _claim,
-                  ),
-                  if (!me.ready) SettingRow(label: 'The relay server isn\'t connected (Settings › Routes).', disabled: true),
-                  // Usernames as records on Monad (lib/me/name_chain.dart): where this one stands there.
-                  // With Monad's mark, and once it is there the transaction on the explorer (name_on_monad.dart).
-                  if (me.ownChain != null) OwnNameOnMonadRow(state: me.ownChain!, username: me.username!),
-                ],
+          builder: (context, _) => GlacierScope(
+            attrs: const {'settings-section': 'you'},
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: desktop ? 750 : double.infinity),
+                child: ListView(
+                  key: ValueKey(_tab),
+                  padding: EdgeInsetsDirectional.fromSTEB(settingsInset(t), desktop ? 24 : t.space(2), settingsInset(t), t.space(8) + MediaQuery.paddingOf(context).bottom),
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  children: [
+                    if (desktop) ...[
+                      SettingsProfilePreview(picture: true, onEdit: _choosePicture),
+                      const SizedBox(height: 20),
+                      GlacierSegmentedControl(
+                        fullWidth: true, value: _tab,
+                        options: const [
+                          GlacierSegmentedOption(value: 'profile', label: Tr('Profile')),
+                          GlacierSegmentedOption(value: 'appearance', label: Tr('Appearance')),
+                          GlacierSegmentedOption(value: 'identity', label: Tr('Identity')),
+                        ],
+                        onValueChange: (value) {
+                          FocusScope.of(context).unfocus();
+                          setState(() => _tab = value);
+                        },
+                      ),
+                      const SizedBox(height: 24),
+                    ],
+                    if (basics) ...[
+                      // Before a username is claimed, the profile can be filled in from an account the person has (Matt,
+                      // 2026-11-19: "add a sign up with discord sign up with telegram or signal option"): the username, name
+                      // and status put in the fields to look over, the picture set.
+                      if (me.username == null) ...[
+                        SignUpFromSection(onFilled: _fill),
+                        SizedBox(height: t.space(6)),
+                      ],
+                      PaneSection(
+                        title: 'Username',
+                        description: Text(usernameWords(me.username, taken: me.nameTaken)),
+                        footer: _problem == null ? null : Text(_problem!, style: TextStyle(color: t.danger)),
+                        children: [
+                          field(_username, 'username', 'Username', onSubmitted: (_) => _claim(), caps: TextCapitalization.none),
+                          SettingRow(
+                            icon: AppIcon(Lucide.atSign, size: 18),
+                            label: _busy ? 'Checking…' : me.username == null ? 'Claim this username' : 'Change my username',
+                            disabled: _busy || !me.ready,
+                            onPress: _claim,
+                          ),
+                          if (!me.ready) SettingRow(label: 'The relay server isn\'t connected (Settings › Routes).', disabled: true),
+                          // Usernames as records on Monad (lib/me/name_chain.dart): where this one stands there.
+                          // With Monad's mark, and once it is there the transaction on the explorer (name_on_monad.dart).
+                          if (me.ownChain != null) OwnNameOnMonadRow(state: me.ownChain!, username: me.username!),
+                        ],
+                      ),
+                      SizedBox(height: t.space(6)),
+                      PaneSection(
+                        title: 'What friends see',
+                        description: const Tr('Sent to your friends only, never to the relay server. Your status shows in spaces and circles too.'),
+                        children: [
+                          field(_name, 'Your name', 'Name'),
+                          field(_status, 'A status: what you\'re up to', 'Status'),
+                          field(_bio, 'A line about you', 'About'),
+                          SettingRow(
+                            icon: AppIcon(Lucide.link, size: 18),
+                            label: 'Show friends my number and linked accounts',
+                            hint: Text(me.links.isEmpty ? 'None linked yet (Settings › Me).' : 'On your profile card, for friends only.'),
+                            control: GlacierSwitch(
+                              checked: me.shareLinks,
+                              onCheckedChange: (v) {
+                                me.setShareLinks(v);
+                                Buddies.instance.shareProfile();
+                              },
+                              ariaLabel: 'Show friends my number and linked accounts',
+                            ),
+                          ),
+                          SettingRow(icon: AppIcon(Lucide.check, size: 18), label: 'Save', onPress: _saveProfile),
+                        ],
+                      ),
+                      SizedBox(height: t.space(6)),
+                      // How you are shown (GMFB-34): Online, Away, Busy or Invisible, as Discord has them.
+                      PaneSection(
+                        title: 'Show me as',
+                        description: const Tr('What friends and contacts see on your picture. Invisible looks offline; you can still send and get messages.'),
+                        children: [
+                          for (final (mode, label, hint) in const [
+                            ('online', 'Online', 'Green while you use the app, away when you put it away'),
+                            ('away', 'Away', 'Away all the time'),
+                            ('busy', 'Busy', 'A red mark, so people know you\'re heads down'),
+                            ('invisible', 'Invisible', 'Shown as offline'),
+                          ])
+                            SettingRow(
+                              key: ValueKey('presence-mode-$mode'),
+                              icon: ModeMark(mode: mode),
+                              label: label,
+                              hint: Text(hint),
+                              control: me.presenceMode == mode ? AppIcon(Lucide.check, size: 18, color: t.color('app-ink')) : null,
+                              onPress: () => me.setPresenceMode(mode),
+                            ),
+                        ],
+                      ),
+                      SizedBox(height: t.space(6)),
+                    ],
+                    if (appearance) ...[
+                      // Matt, 2026-11-19: "build a profile section in the app that allows us to set profile pictures and status
+                      // messages".
+                      if (!desktop || me.picture.isNotEmpty || me.picturesPast.isNotEmpty) PaneSection(
+                        title: 'Picture',
+                        description: const Tr('Shown to your friends, and to people in your spaces and circles who open your profile.'),
+                        children: [
+                          if (!desktop) SettingRow(
+                            icon: ProfileFace(key: const ValueKey('profile-picture'), name: me.shownName, picture: me.pictureOwn, size: 40),
+                            label: me.picture.isEmpty ? 'Choose a picture' : 'Change your picture',
+                            onPress: () => _choosePicture(),
+                          ),
+                          if (me.picture.isNotEmpty) SettingRow(icon: AppIcon(Lucide.trash2, size: 18), label: 'Remove your picture', onPress: _removePicture),
+                          // The pictures you had before, to go back to (Matt, 2026-11-25: "store previous profile pictures so
+                          // you can roll back easily").
+                          if (me.picturesPast.isNotEmpty) const SettingRowBox(child: PastPictures()),
+                        ],
+                      ),
+                      if (!desktop || me.picture.isNotEmpty || me.picturesPast.isNotEmpty) SizedBox(height: t.space(6)),
+                      // The shop, where Stardust buys name effects (lib/ui/shop_page.dart; Matt, 2026-11-30: "a shop area in the
+                      // app that can be accessed from the profile page via a CTA button").
+                      const ShopCta(),
+                      SizedBox(height: t.space(4)),
+                      // What the profile wears (GMFB-34): a banner, ready-made or a picture of your own, and a name effect.
+                      const CosmeticsSection(),
+                      SizedBox(height: t.space(6)),
+                      const BadgeSection(),
+                      SizedBox(height: t.space(6)),
+                    ],
+                    if (identity) ...[
+                      // Links of your own, shown on your card to friends as what you say (GMFB-34).
+                      const OwnLinksSection(),
+                      SizedBox(height: t.space(6)),
+                      // The account's key as a did:key, and statements signed with it (GMFB-33).
+                      const AccountKeySection(),
+                      // Friends' vouches that this account is really this person, and whether friends are shown them.
+                      if (Buddies.instance.vouchesHere) ...[
+                        SizedBox(height: t.space(6)),
+                        const VouchesSection(),
+                      ],
+                      if (me.username != null) ...[
+                        SizedBox(height: t.space(6)),
+                        // A link and QR code that open a friend request to you (GMFB-34).
+                        AddMeSection(username: me.username!),
+                        SizedBox(height: t.space(6)),
+                        PaneSection(children: [
+                          SettingRow(
+                            icon: AppIcon(Lucide.trash2, size: 18),
+                            label: 'Give up @${me.username}',
+                            hint: const Tr('Anyone can take it after. Your friends stay your friends.'),
+                            onPress: () => showChoices(context, title: 'Give up @${me.username}?', choices: [
+                              Choice('Give it up', Lucide.trash2, () async {
+                                try {
+                                  await me.releaseUsername();
+                                  _username.clear();
+                                } catch (e) {
+                                  if (context.mounted) toast(context, '$e', tone: GlacierToastTone.danger);
+                                }
+                              }, danger: true),
+                            ]),
+                          ),
+                        ]),
+                      ],
+                    ],
+                  ],
+                ),
               ),
-              SizedBox(height: t.space(6)),
-              // Matt, 2026-11-19: "build a profile section in the app that allows us to set profile pictures and status
-              // messages".
-              PaneSection(
-                title: 'Picture',
-                description: const Tr('Shown to your friends, and to people in your spaces and circles who open your profile.'),
-                children: [
-                  SettingRow(
-                    icon: ProfileFace(key: const ValueKey('profile-picture'), name: me.shownName, picture: me.pictureOwn, size: 40),
-                    label: me.picture.isEmpty ? 'Choose a picture' : 'Change your picture',
-                    onPress: () => _choosePicture(),
-                  ),
-                  if (me.picture.isNotEmpty) SettingRow(icon: AppIcon(Lucide.trash2, size: 18), label: 'Remove your picture', onPress: _removePicture),
-                  // The pictures you had before, to go back to (Matt, 2026-11-25: "store previous profile pictures so
-                  // you can roll back easily").
-                  if (me.picturesPast.isNotEmpty) const SettingRowBox(child: PastPictures()),
-                ],
-              ),
-              SizedBox(height: t.space(6)),
-              // How you are shown (GMFB-34): Online, Away, Busy or Invisible, as Discord has them.
-              PaneSection(
-                title: 'Show me as',
-                description: const Tr('What friends and contacts see on your picture. Invisible looks offline; you can still send and get messages.'),
-                children: [
-                  for (final (mode, label, hint) in const [
-                    ('online', 'Online', 'Green while you use the app, away when you put it away'),
-                    ('away', 'Away', 'Away all the time'),
-                    ('busy', 'Busy', 'A red mark, so people know you\'re heads down'),
-                    ('invisible', 'Invisible', 'Shown as offline'),
-                  ])
-                    SettingRow(
-                      key: ValueKey('presence-mode-$mode'),
-                      icon: ModeMark(mode: mode),
-                      label: label,
-                      hint: Text(hint),
-                      control: me.presenceMode == mode ? AppIcon(Lucide.check, size: 18, color: t.color('app-ink')) : null,
-                      onPress: () => me.setPresenceMode(mode),
-                    ),
-                ],
-              ),
-              SizedBox(height: t.space(6)),
-              // The shop, where Stardust buys name effects (lib/ui/shop_page.dart; Matt, 2026-11-30: "a shop area in the
-              // app that can be accessed from the profile page via a CTA button").
-              const ShopCta(),
-              SizedBox(height: t.space(4)),
-              // What the profile wears (GMFB-34): a banner, ready-made or a picture of your own, and a name effect.
-              const CosmeticsSection(),
-              SizedBox(height: t.space(6)),
-              const BadgeSection(),
-              SizedBox(height: t.space(6)),
-              PaneSection(
-                title: 'What friends see',
-                description: const Tr('Sent to your friends only, never to the relay server. Your status shows in spaces and circles too.'),
-                children: [
-                  field(_name, 'Your name', 'Name'),
-                  field(_status, 'A status: what you\'re up to', 'Status'),
-                  field(_bio, 'A line about you', 'About'),
-                  SettingRow(
-                    icon: AppIcon(Lucide.link, size: 18),
-                    label: 'Show friends my number and linked accounts',
-                    hint: Text(me.links.isEmpty ? 'None linked yet (Settings › Me).' : 'On your profile card, for friends only.'),
-                    control: GlacierSwitch(
-                      checked: me.shareLinks,
-                      onCheckedChange: (v) {
-                        me.setShareLinks(v);
-                        Buddies.instance.shareProfile();
-                      },
-                      ariaLabel: 'Show friends my number and linked accounts',
-                    ),
-                  ),
-                  SettingRow(icon: AppIcon(Lucide.check, size: 18), label: 'Save', onPress: _saveProfile),
-                ],
-              ),
-              SizedBox(height: t.space(6)),
-              // Links of your own, shown on your card to friends as what you say (GMFB-34).
-              const OwnLinksSection(),
-              SizedBox(height: t.space(6)),
-              // The account's key as a did:key, and statements signed with it (GMFB-33).
-              const AccountKeySection(),
-              // Friends' vouches that this account is really this person, and whether friends are shown them.
-              if (Buddies.instance.vouchesHere) ...[
-                SizedBox(height: t.space(6)),
-                const VouchesSection(),
-              ],
-              if (me.username != null) ...[
-                SizedBox(height: t.space(6)),
-                // A link and QR code that open a friend request to you (GMFB-34).
-                AddMeSection(username: me.username!),
-                SizedBox(height: t.space(6)),
-                PaneSection(children: [
-                  SettingRow(
-                    icon: AppIcon(Lucide.trash2, size: 18),
-                    label: 'Give up @${me.username}',
-                    hint: const Tr('Anyone can take it after. Your friends stay your friends.'),
-                    onPress: () => showChoices(context, title: 'Give up @${me.username}?', choices: [
-                      Choice('Give it up', Lucide.trash2, () async {
-                        try {
-                          await me.releaseUsername();
-                          _username.clear();
-                        } catch (e) {
-                          if (context.mounted) toast(context, '$e', tone: GlacierToastTone.danger);
-                        }
-                      }, danger: true),
-                    ]),
-                  ),
-                ]),
-              ],
-            ],
+            ),
           ),
         ),
       ),
@@ -680,7 +721,7 @@ class PastPictures extends StatelessWidget {
                   visible: state.focused,
                   offset: 2,
                   child: AnimatedScale(
-                    scale: state.pressed ? 0.94 : (state.hovered ? 1.06 : 1),
+                    scale: state.pressed ? 0.94 : 1,
                     duration: t.duration('glacier-duration-fast'),
                     curve: t.curve('glacier-ease-out'),
                     child: ProfileFace(name: '', picture: kept, size: size),

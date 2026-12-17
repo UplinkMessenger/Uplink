@@ -276,6 +276,9 @@ class MacUpdates extends ChangeNotifier {
   /// On Windows it reads [windowsFeed] and runs the installer it brings ([WindowsUpdateHost]); on Linux [linuxFeed],
   /// the folder swapped in or the .deb's command given ([LinuxUpdateHost]). [linuxHost] stands in for a test.
   static MacUpdates? fromEnvironment(Map<String, String> env, {bool windows = false, bool linux = false, LinuxUpdateHost? linuxHost}) {
+    // A design build stays local even when opened from Finder without a shell
+    // environment. Never let a runtime feed override the build's opt-out.
+    if (const String.fromEnvironment('GHOST_DESK_UPDATES') == 'off') return null;
     final said = (env['GHOST_DESK_UPDATES'] ?? '').trim();
     if (said == 'off') return null;
     final given = said.isEmpty ? null : Uri.tryParse(said);

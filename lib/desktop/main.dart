@@ -99,6 +99,14 @@ Duration? deskResizeSettle = const Duration(milliseconds: 120);
 /// `GHOST_DESK_UPDATES=off` or [updates] is false, as it is for a test.
 Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool updates = true}) async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await _startDesktop(peers: peers, folder: folder, bonjour: bonjour, updates: updates);
+  } on KeychainUnavailable {
+    runApp(const StoreUnreadableNotice(device: 'Mac', keychain: true));
+  }
+}
+
+Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, required bool updates}) async {
   // A right click remembered, so the menu it asks for opens beside the pointer (GMFB-140).
   RightClick.watch();
   // Every connection the app makes asks the tunnel first (lib/net/tunnel/tunnel.dart): through Tor or another relay
@@ -109,10 +117,7 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // of the core is opened until it is switched on.
   if (p2pCoreHere) Net.p2pNode = makeP2pNode;
   final env = PlatformInfo.environment;
-  final dir = folder ?? env['GHOST_DESK_DIR'];
-  // The Keychain holds the key in a release build. A build signed to run on this Mac alone loses its Keychain
-  // items' trust each time it is rebuilt, so those keep the key in the app's own folder.
-  final store = DeskStore(dir == null || dir.isEmpty ? DeskStore.defaultDir() : Directory(dir), keychain: const bool.fromEnvironment('GHOST_DESK_KEYCHAIN', defaultValue: kReleaseMode));
+  final store = await DeskStore.forLaunch(macOS: PlatformInfo.isMacOS, folder: folder ?? env['GHOST_DESK_DIR']);
   // Closed to every other account on the computer before anything is written in it (DeskStore.closeFolder).
   await store.closeFolder();
   // What a computer of its own deletes everything of the person's under, when it does (lib/account/account.dart).
@@ -147,9 +152,11 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   final adopted = paired && DeskOwnCalls.adoptedIn(ownDir);
   var alone = !paired;
   if (!adopted) {
-    final mine = StandaloneCalls(Directory('${store.dir.path}/standalone'), keychain: const bool.fromEnvironment('GHOST_DESK_KEYCHAIN', defaultValue: kReleaseMode));
+    final mine = StandaloneCalls(Directory('${store.dir.path}/standalone'), keychain: store.keychain);
     try {
       await mine.loadAgain();
+    } on KeychainUnavailable {
+      rethrow;
     } catch (_) {
       // What it keeps couldn't be read: said, and nothing started, so nothing is written over it.
       return runApp(const StoreUnreadableNotice(device: 'computer'));
@@ -167,10 +174,9 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // Paired, and the phone has handed over its identity (lib/desktop/own_calls.dart; Matt, 2026-11-18: "I want desktop
   // to be able to run standalone for internal friends and circles please fix that even if the desktop is linked"):
   // friends by username and the routes are this computer's own, texts the phone's.
-  const ownKeychain = bool.fromEnvironment('GHOST_DESK_KEYCHAIN', defaultValue: kReleaseMode);
   DeskOwnCalls? own;
   if (adopted) {
-    own = DeskOwnCalls(calls, ownDir, keychain: ownKeychain);
+    own = DeskOwnCalls(calls, ownDir, keychain: store.keychain);
     await own.load();
   }
   if (!alone) Sms.calls = own ?? calls;
@@ -198,7 +204,7 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // goes on, for what is kept of them.
   unawaited(ResourcePacks.instance.start(state));
   // The app's lock (GMFB-46, lib/app_lock), read before the app is drawn: with a PIN set it opens locked, once the
-  // splash is done. Its record is kept as the pairing's key is: the Keychain in a release build, else the app's folder.
+  // splash is done. Its record uses the same storage as the pairing's key.
   await lock;
   final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
   runApp(_SplashApp(sheet: accents.of(state), state: state, step: step));
@@ -234,21 +240,27 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // And the circles, whose rooms ride Voice's connection (lib/circles/circles.dart).
   // On its own it runs the app's network itself, as the phone does: the routes, friends, groups, then voice and circles
   // (lib/people.dart). Paired, those are the phone's, asked across the link.
+  final firstSync = state.choice(Account.desktopSyncKey, '').isNotEmpty;
+  if (firstSync) step.value = (words: 'Syncing your account…', progress: null);
+  final local = <Future<void>>[];
   if (alone) {
-    startPeople(state);
+    local.add(startPeople(state));
     // A phone linked for its texts: which account it is on, for Settings › Your phone to set beside this computer's.
     if (Sms.phoneTexts) DeskPhoneAccount.watch(link, calls);
   } else {
-    unawaited(Voice.instance.start(state).then((_) => Circles.instance.start(state)));
+    local.add(Voice.instance.start(state).then((_) => Circles.instance.start(state)));
     if (own != null) {
       // Friends by username here, on this computer's own connection, phone or no phone.
-      startOwnFriends(state);
+      local.add(startOwnFriends(state));
     } else {
       // Until the phone hands over its identity: the phone's friends, listed and added through it (buddies.dart).
-      unawaited(Buddies.instance.start());
+      local.add(Buddies.instance.start());
     }
-    _handover(link, calls, own, ownDir, ownKeychain, state);
+    _handover(link, calls, own, ownDir, store.keychain, state);
   }
+  final peopleUp = Future.wait<void>(local).then<void>((_) {}, onError: (Object error) {
+    debugPrint('Desktop conversation startup failed: $error');
+  });
   // Files spaces' files (lib/files/files_store.dart): what was going up when the app closed goes on. And files dropped
   // on the window with no Files space showing are offered to one (lib/ui/files_space/share_in.dart; Matt, 2026-11-17:
   // "Finish the missing pieces that went unfinished").
@@ -295,7 +307,9 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   KeptLists.instance.app = state;
   // And at once, as the computer starts (the relay's hello may have come before, or never, on a computer paired but
   // without the account), once its networks are up; and whenever the link to its phone comes up.
-  unawaited(networksUp.then((_) => CurlSync.instance.pull()));
+  final inboxUp = networksUp.then((_) => CurlSync.instance.pull()).catchError((Object error) {
+    debugPrint('Inbox startup failed: $error');
+  });
   var linkUp = link.online;
   link.addListener(() {
     if (link.online && !linkUp) unawaited(CurlSync.instance.pull());
@@ -305,6 +319,9 @@ Future<void> desktopMain({List<Peer>? peers, String? folder, bool? bonjour, bool
   // signing up or in (lib/desktop/window_size.dart; Matt, 2026-11-20: "make the sign up / sign in window smaller").
   // As soon as it is loaded, however little of the logo's film has played (Matt, 2026-12-12: "let's only show the
   // loading screen as long as it's needed so we can speed things up").
+  if (firstSync) {
+    await waitForDesktopSync(state, step, local: Future.wait<void>([peopleUp, inboxUp]), account: Me.instance.firstSync);
+  }
   await leaveSplashWindow(compact: alone && state.choice('me_username', '').isEmpty);
   usernamePromptLive = true;
   // The title strip bare from the first frame where the app opens on signing up, or on linking a phone again (DeskHome
@@ -346,6 +363,7 @@ void _handover(PhoneLink link, LinkCalls calls, DeskOwnCalls? own, Directory own
         await DeskOwnCalls.adopt(ownDir, h, keychain: keychain);
         // Who this is goes with the identity: the same username, name and line as the phone.
         _takeMe(state, h['me']);
+        state.set(Account.desktopSyncKey, 'account');
         say('done');
         // Written before the app closes: they were lost with it, and this computer came back with no username.
         await Sms.instance.prefsWritten();

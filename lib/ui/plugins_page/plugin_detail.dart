@@ -162,7 +162,7 @@ class PluginDetail extends StatelessWidget {
     final t = context.tokens;
     final bevel = isBevelChrome(t);
     final c = PluginHues.of(t, plugin.hue);
-    final compact = !bevel && !t.attrs.containsKey('theme-preset');
+    final compact = !bevel && settingsStandard(t);
     final gap = t.space(compact ? 3 : 4);
     final ink = t.color('app-ink');
     final body = pageText(t, t.fontSize('md'), height: 1.45, color: ink);

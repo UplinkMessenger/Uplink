@@ -6,7 +6,7 @@ import '../haptics/haptics.dart' show HapticKind;
 import '../tokens/oklch.dart';
 import '../tokens/theme.dart';
 import 'input.dart';
-import 'field_core.dart';
+import '../tokens/overrides.dart';
 import 'pressable.dart';
 
 /// `size` of a [GlacierColorPicker].
@@ -209,7 +209,7 @@ class _GlacierColorPickerState extends State<GlacierColorPicker> {
 }
 
 /// One slider: its label and readout over a track painted with the colours it passes through.
-class _Channel extends StatelessWidget {
+class _Channel extends StatefulWidget {
   const _Channel({
     required this.label,
     required this.value,
@@ -231,8 +231,23 @@ class _Channel extends StatelessWidget {
   final bool sm;
 
   @override
+  State<_Channel> createState() => _ChannelState();
+}
+
+class _ChannelState extends State<_Channel> {
+  bool _held = false;
+  void _hold(bool value) {
+    if (_held == value) return;
+    setState(() => _held = value);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final motion = LiquidMotion.of(context);
+    final sm = widget.sm, label = widget.label, readout = widget.readout;
+    final min = widget.min, max = widget.max, value = widget.value;
+    final paint = widget.paint, onChanged = widget.onChanged;
     final trackH = sm ? 14.0 : 18.0;
     final thumb = trackH + 8;
     final stops = [for (var i = 0; i <= 24; i++) paint(min + (max - min) * i / 24)];
@@ -262,10 +277,22 @@ class _Channel extends StatelessWidget {
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 dragStartBehavior: DragStartBehavior.down,
-                onTapDown: (d) => onChanged(at(d.localPosition.dx), false),
-                onTapUp: (d) => onChanged(at(d.localPosition.dx), true),
+                onTapDown: (d) {
+                  _hold(true);
+                  onChanged(at(d.localPosition.dx), false);
+                },
+                onTapUp: (d) {
+                  _hold(false);
+                  onChanged(at(d.localPosition.dx), true);
+                },
+                onTapCancel: () => _hold(false),
+                onHorizontalDragStart: (_) => _hold(true),
                 onHorizontalDragUpdate: (d) => onChanged(at(d.localPosition.dx), false),
-                onHorizontalDragEnd: (_) => onChanged(value, true),
+                onHorizontalDragCancel: () => _hold(false),
+                onHorizontalDragEnd: (_) {
+                  _hold(false);
+                  onChanged(value, true);
+                },
                 child: SizedBox(
                   height: thumb,
                   child: Stack(
@@ -289,12 +316,17 @@ class _Channel extends StatelessWidget {
                         top: 0,
                         width: thumb,
                         height: thumb,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: paint(value),
-                            shape: BoxShape.circle,
-                            border: Border.all(color: const Color(0xFFFFFFFF), width: 3),
-                            boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 4, offset: Offset(0, 1))],
+                        child: AnimatedScale(
+                          scale: !_held || motion == LiquidMotion.off ? 1 : (motion == LiquidMotion.playful ? 1.22 : 1.14),
+                          duration: motion == LiquidMotion.off ? Duration.zero : const Duration(milliseconds: 150),
+                          curve: Curves.easeOut,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: paint(value),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: const Color(0xFFFFFFFF), width: 3),
+                              boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 4, offset: Offset(0, 1))],
+                            ),
                           ),
                         ),
                       ),

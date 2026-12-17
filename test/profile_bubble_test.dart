@@ -18,6 +18,8 @@ import 'package:glacier/glacier.dart';
 
 import '../tool/l10n.dart' as l10n;
 import 'support/list_harness.dart';
+import 'support/profile_art.dart';
+import 'support/space_call_harness.dart' show SpaceHarness;
 
 /// The profile bubble at the rail's foot (lib/ui/profile_bubble.dart; Matt, 2026-11-25: "in the bottom of the
 /// navigation rail just above the settings add a profile bubble with our indicator status (online afk etc) and have a
@@ -119,9 +121,11 @@ void main() {
   // indicator is still giant in the navigation rail and the profile popup").
   for (final dark in [false, true]) {
     testWidgets('pictures: the rail\'s face and its card (${dark ? 'dark' : 'light'})', (tester) async {
+      if (dark) await SpaceHarness.load(tester);
       await frame(tester, platform: 'desktop', dark: dark);
       await tester.tap(_key('rail-profile'));
       await settle(tester);
+      if (dark) await settleProfileArt(tester);
       expect(_key('profile-peek-mark-online'), findsOneWidget);
       await expectLater(find.byType(WidgetsApp), matchesGoldenFile('shots/profile-card-rail-${dark ? 'dark' : 'light'}.png'));
     });

@@ -50,6 +50,9 @@ void main() {
     await me(tester);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const ProfileScreen(), AppState(), size: const Size(412, 892));
+    // On a phone the picture controls follow the profile and presence fields.
+    await tester.scrollUntilVisible(_key('profile-picture'), 320, scrollable: find.byType(Scrollable).first);
+    await settle(tester);
     expect(_key('profile-picture'), findsOneWidget);
     expect(find.text('Choose a picture'), findsOneWidget);
     expect(find.text('Remove your picture'), findsNothing);
@@ -58,6 +61,8 @@ void main() {
     Me.instance.setPicture(made);
     await settle(tester);
     expect(find.text('Change your picture'), findsOneWidget);
+    await tester.ensureVisible(find.text('Remove your picture'));
+    await settle(tester);
     await tester.tap(find.text('Remove your picture'));
     await settle(tester);
     expect(Me.instance.picture, isEmpty);

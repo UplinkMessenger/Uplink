@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart' show HapticFeedback, TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -118,20 +119,26 @@ class _Answer extends StatelessWidget {
             child: Stack(children: [
               // Its share of the votes, as a wash from the left.
               Positioned.fill(
-                child: FractionallySizedBox(
-                  alignment: AlignmentDirectional.centerStart,
-                  widthFactor: share.clamp(0, 1),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: share.clamp(0, 1)),
+                  duration: UiMotion.of(context).time(),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, amount, child) => FractionallySizedBox(
+                    alignment: AlignmentDirectional.centerStart,
+                    widthFactor: amount,
+                    child: child,
+                  ),
                   child: ColoredBox(color: accent.withValues(alpha: chosen ? 0.22 : 0.12)),
                 ),
               ),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
                 child: Row(children: [
-                  _Mark(chosen: chosen, multi: multi),
+                  MotionCue(cue: Cue.pulse, value: chosen, enabled: chosen, child: _Mark(chosen: chosen, multi: multi)),
                   SizedBox(width: t.space(2)),
                   Expanded(child: Text(words, style: pageText(t, t.fontSize('sm'), weight: chosen ? 'semibold' : 'medium', color: ink))),
                   SizedBox(width: t.space(2)),
-                  Text('${(share * 100).round()}%', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))),
+                  MotionCue(cue: Cue.count, value: (share * 100).round(), child: Text('${(share * 100).round()}%', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2')))),
                 ]),
               ),
             ]),

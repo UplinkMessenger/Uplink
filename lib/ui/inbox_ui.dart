@@ -11,6 +11,7 @@ import '../platform_info.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import '../voice/voice_changer.dart';
 import '../app_state.dart';
@@ -37,6 +38,7 @@ import '../inbox/telegram.dart';
 import '../inbox/threads.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
+import '../kit/graphite.dart';
 import '../me/me.dart' as me;
 import '../me/me.dart' show Me;
 import '../mentions.dart' show Mention;
@@ -80,7 +82,7 @@ import 'thread_aside.dart';
 import 'settings.dart';
 import 'shell.dart';
 import 'workspace/workspace_screen.dart' show WorkspaceFace;
-import 'workspace/workspace_pages.dart' show workspaceMessageChoices, workspaceChatActions, WorkspaceChatBar, workspaceCanWrite;
+import 'workspace/workspace_pages.dart' show workspaceMessageChoices, workspaceChatActions, WorkspaceChatBar, workspaceCanWrite, showWorkspaceChannelMenu;
 import '../kit/semantic_colors.dart';
 import 'dialup/bevel.dart' show DialupColors, isDialup;
 import 'message_line.dart';
@@ -447,6 +449,17 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         // Block or Unblock, on the network itself (lib/ui/blocking.dart).
         // One person's chats put together (lib/inbox/merged_chats.dart): each chat on its own, linked or let go.
         final merged = _n is MergedChats;
+        final channelTitle = t.graphite && workspacesOf(_n)?.channelOf(widget.chatId) != null;
+        final menuTitle = channelTitle || (t.graphite && group && !merged);
+        void openTitle(Offset anchor) {
+          if (channelTitle) return showWorkspaceChannelMenu(context, _n, widget.chatId, anchor: anchor);
+          final title = chat?.title ?? _n.name;
+          showChoices(context, anchor: anchor, title: title, choices: [
+            Choice('Group details', Lucide.info, () => showGroupDrawer(context, _n, widget.chatId)),
+            if (_n.listsGroupMembers)
+              Choice('Members', Lucide.users, () => showGroupMembers(context, _n, widget.chatId, title: title, photo: chat?.avatar)),
+          ]);
+        }
         final VoidCallback? titleMenu = merged
             ? () {
                 HapticFeedback.mediumImpact();
@@ -502,9 +515,11 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               // Pressed for who it is, in a chat with one person (GMFB-170).
               child: FaceToProfile(address: '${_n.id}:${widget.chatId}', name: chat?.title ?? '', child: Avatar(people: [Person(address: '${_n.id}:${widget.chatId}', name: chat?.title ?? _n.name, photo: chat?.avatar)], size: t.lenOf('2.1rem'), badge: merged || _n is ClaudeNetwork ? null : inboxMark(_n, size: 14, badge: true))),
             ),
-            SizedBox(width: t.space(2)),
-            Expanded(
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (!menuTitle) SizedBox(width: t.space(2)),
+            Flexible(
+              fit: menuTitle ? FlexFit.loose : FlexFit.tight,
+              child: Builder(builder: (context) {
+                final label = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(chat?.title ?? _n.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
                 // One to one: whether they are on now, or when they were, where the network says (Telegram does).
                 ListenableBuilder(
@@ -516,7 +531,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     return Text(chat?.group == true ? '${_n.name} group' : (seen == null ? where : '$where · $seen'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')));
                   },
                 ),
-              ]),
+                ]);
+                return menuTitle ? ChatTitleMenu(onOpen: openTitle, child: label) : label;
+              }),
             ),
           ])),
           footer: Padding(
@@ -586,6 +603,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   // The list that can go straight to a row (lib/ui/chat_rows.dart).
                   child: ChatListView.builder(
                   controller: _scroll,
+                  sentAt: list.isNotEmpty && list.first.mine && !list.first.event ? list.first.date : null,
                   reverse: true,
                   padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), ChatRail.gutter, t.space(2)),
                   chat: _spot,
@@ -604,7 +622,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     // A group's runs are a circle's: someone else, another day, something that happened, a pause of five
                     // minutes or the New messages line, and the face, name and time are shown again.
                     final newRun = newDay || older.event || _whoOf(older) != _whoOf(m) || FlatLine.apart(older.date, m.date) || m.id == newAt;
-                    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    final row = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       if (newDay && group)
                         DayTurn(dayHeading(m.date))
                       else if (newDay)
@@ -650,6 +668,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         ),
                       ],
                     ]);
+                    return SendBubble(key: ValueKey(('inbox-row', m.id)), newest: i == 0, child: row);
                   },
                 ),
                 ),
@@ -1052,7 +1071,7 @@ class _InboxBubble extends StatelessWidget {
               decoration: BoxDecoration(
                 // The conversation's own colours (lib/backgrounds.dart): a white bubble on the light page has a line round it.
                 color: m.mine ? mineBg : theirBubble(t, onBackground: false),
-                border: !m.mine ? theirRim(t) : bubbleNeedsRim(mineBg, t.color('glacier-bg')) ? Border.all(color: t.color('app-ink-4'), width: 1) : null,
+                border: chatBubbleRim(t, m.mine, mineBg),
                 borderRadius: BorderRadius.only(
                   topLeft: !m.mine && !first ? tight : round,
                   bottomLeft: !m.mine && !last ? tight : round,
@@ -1826,29 +1845,29 @@ class _FilesStrip extends StatelessWidget {
     return SizedBox(
       height: side + t.space(2),
       child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), children: [
-        for (final f in files)
-          Padding(
-            padding: EdgeInsetsDirectional.only(end: t.space(2)),
-            child: Stack(children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(t.radius('md')),
-                child: Telegram.kindOf(f) == 'photo'
-                    ? Image.file(File(f), width: side, height: side, fit: BoxFit.cover, cacheWidth: faceDecodeWidth(context, side))
-                    : Container(
-                        width: side,
-                        height: side,
-                        color: t.color('app-paper-2'),
-                        padding: EdgeInsets.all(t.space(1)),
-                        alignment: Alignment.center,
-                        child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          AppIcon(Telegram.kindOf(f) == 'video' ? Lucide.play : Lucide.file, size: 18),
-                          Text(f.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                        ]),
-                      ),
-              ),
-              PositionedDirectional(top: 0, end: 0, child: IconTap(icon: Lucide.x, label: 'Take off ${f.split('/').last}', size: 14, box: t.lenOf('1.5rem'), onPressed: () => onRemove(f))),
-            ]),
-          ),
+        for (final (i, f) in files.indexed)
+          MotionCue(delay: 24 * i, ms: 160, child: Padding(
+              padding: EdgeInsetsDirectional.only(end: t.space(2)),
+              child: Stack(children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(t.radius('md')),
+                  child: Telegram.kindOf(f) == 'photo'
+                      ? Image.file(File(f), width: side, height: side, fit: BoxFit.cover, cacheWidth: faceDecodeWidth(context, side))
+                      : Container(
+                          width: side,
+                          height: side,
+                          color: t.color('app-paper-2'),
+                          padding: EdgeInsets.all(t.space(1)),
+                          alignment: Alignment.center,
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            AppIcon(Telegram.kindOf(f) == 'video' ? Lucide.play : Lucide.file, size: 18),
+                            Text(f.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                          ]),
+                        ),
+                ),
+                PositionedDirectional(top: 0, end: 0, child: IconTap(icon: Lucide.x, label: 'Take off ${f.split('/').last}', size: 14, box: t.lenOf('1.5rem'), onPressed: () => onRemove(f))),
+              ]),
+            )),
       ]),
     );
   }
@@ -1934,7 +1953,7 @@ class InboxMediaView extends StatelessWidget {
       _ => card
           ? Container(
               padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-              decoration: BoxDecoration(color: theirBubble(t, onBackground: false), border: theirRim(t), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
+              decoration: BoxDecoration(color: theirBubble(t, onBackground: false), border: t.messageStroke(false) ?? theirRim(t), borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
               child: file(),
             )
           : file(),
@@ -2449,11 +2468,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
               },
             )
           else if (_replying != null)
-            InboxReplyBar(
-              to: _replying!.mine ? 'yourself' : (_replying!.sender.isNotEmpty ? _replying!.sender : (widget.title)),
-              text: _replying!.text.isNotEmpty ? _replying!.text : (_replying!.media.isNotEmpty ? 'A picture or file' : ''),
-              onClose: () => setState(() => _replying = null),
-            ),
+            MotionCue(key: ValueKey(_replying!.id), cue: Cue.reply, ms: 220, child: InboxReplyBar(
+                to: _replying!.mine ? 'yourself' : (_replying!.sender.isNotEmpty ? _replying!.sender : (widget.title)),
+                text: _replying!.text.isNotEmpty ? _replying!.text : (_replying!.media.isNotEmpty ? 'A picture or file' : ''),
+                onClose: () => setState(() => _replying = null),
+              )),
           if (_n.canSendEmoji) EmojiSuggestions(suggester: _shortcodes),
           // The network's choices for what is written next (the Claude chat's model and effort).
           if (_n.picksIn(widget.chatId, thread: widget.thread) case final picks when picks.isNotEmpty) InboxPicksRow(picks: picks),

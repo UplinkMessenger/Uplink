@@ -64,6 +64,7 @@ import 'sms.dart';
 import 'ui/performance_row.dart';
 import 'ui/circles/circle_invite_card.dart' show openCircleLink;
 import 'ui/common.dart' show GhostPage, RightClick, toast;
+import 'ui/interaction_motion.dart';
 import 'ui/rcs_setup.dart' show RcsSteps;
 import 'ui/dialup/dialup.dart' show RetroSegment, isBevelChrome;
 import 'ui/account_screens.dart' show DevicesScreen, RestartScreen;
@@ -666,7 +667,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       if (!openCircleLink(shell, req.circle!) && shell.mounted) toast(shell.context, 'That circle link isn\'t complete. Ask for it again.');
     } else if (req.add != null) {
       // Someone's add-me link (GMFB-34): asked first, then the friend request (lib/friends/add_link.dart).
-      askToAdd(shell.context, req.add!);
+      if (shell.mounted) askToAdd(shell.context, req.add!);
     } else if (req.relay != null) {
       // A relay's link, from the QR code of one hosted from someone's app (lib/relay_host): asked first, then used.
       if (shell.mounted) unawaited(askToUseRelay(shell.context, req.relay!));
@@ -735,6 +736,11 @@ class InkOverrides extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => GlacierOverrides(
+        liquid: switch (UiMotion.of(context)) {
+          UiMotion.off => LiquidMotion.off,
+          UiMotion.subtle => LiquidMotion.subtle,
+          UiMotion.playful => LiquidMotion.playful,
+        },
         switchThumbColor: _paper,
         segmentedSelectedLabelColor: _onAccent,
         segmentedThumbShadow: _none,

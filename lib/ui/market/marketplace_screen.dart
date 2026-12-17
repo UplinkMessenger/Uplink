@@ -169,7 +169,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
         ),
       );
       return GlacierScope(
-        classes: t.isDark && !t.attrs.containsKey('theme-preset') ? const {'settingsGraphiteDetail'} : const {},
+        classes: settingsGraphite(t) ? const {'settingsGraphiteDetail'} : const {},
         child: GhostPage(
           title: 'Plugins', rule: true,
           titleWidget: Row(children: [
@@ -325,7 +325,7 @@ class _MarketSectionScreenState extends State<MarketSectionScreen> {
         };
         final t = context.tokens;
         return GlacierScope(
-          classes: t.isDark && !t.attrs.containsKey('theme-preset') ? const {'settingsGraphiteDetail'} : const {},
+          classes: settingsGraphite(t) ? const {'settingsGraphiteDetail'} : const {},
           child: page,
         );
       },

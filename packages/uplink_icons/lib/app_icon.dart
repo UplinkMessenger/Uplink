@@ -5,11 +5,9 @@ import 'icon_wash.dart';
 import 'pixel_icons.g.dart';
 import 'svg_path.dart';
 
-/// One of the app's icons. Since 2026-11-20 every one is Phosphor's duotone (Matt: "switch to using phosphor icons"),
-/// made by tool/phosphor.mjs from tool/phosphor-map.json: [body], the shape filled at a fifth of the ink, and
-/// [outline], filled in the whole ink, both on Phosphor's 256 grid. The code still calls each by its Lucide name
-/// (`Lucide.search`), so nothing that names an icon had to change. The plain constructor, Lucide's stroked paths on
-/// the 24 grid, is kept for a drawing of the app's own made the same way.
+/// Uplink uses the outline layer of Phosphor icons on their original 256-unit grid.
+/// The generator preserves both source paths and the original Lucide names.
+/// The plain constructor supports custom strokes on a 24-unit grid.
 @immutable
 class LucideIcon {
   const LucideIcon(this.name, this.shapes, this.wash) : body = null, outline = null;
@@ -22,28 +20,17 @@ class LucideIcon {
   final List<String> shapes;
   final List<int> wash;
 
-  /// Phosphor's: the duotone layer (empty for an icon with none) and the outline, filled.
+  /// The source duotone layer and the foreground silhouette used by [AppIcon].
   final String? body;
   final String? outline;
 }
 
-/// A lucide icon drawn the way the web app draws them: an outline in the text's own colour with round ends and
-/// joins, at a stroke the caller chooses (often 2.1 or 2.2 on the page; lucide's own is 2), and inside it the wash,
-/// a third of that colour on the icon's body alone (app.css "Icons are outlines, with a wash inside", iconWash.css).
-///
-/// `<Search size={18} strokeWidth={2.1} />` is `AppIcon(Lucide.search, size: 18, strokeWidth: 2.1)`. The size is
-/// the svg's width and height; the stroke is in the icon's own 24 units and grows with the size, as lucide's does.
-/// The colour is the `IconTheme`'s, else the text's (`currentColor`), unless [color] is given.
-///
-/// What differs from the page: nothing drawn; an icon font (`lucide_icons_flutter`, which the app carried until
-/// nothing drew from it) has one fixed stroke and no wash, which is why these are drawn from the paths.
-///
-/// Ported from Ghost.md (lib/art/app_icon.dart) with its icon packs left out: Lucide's outline, always.
 /// The icons that point a way, which [AppIcon] draws mirrored where the text runs right to left: arrows and chevrons
 /// (back, forward, a row that opens a page), reply and send (which point along the line), undo, leaving, and a side
 /// panel.
 const mirrored = {'arrow-left', 'arrow-right', 'chevron-left', 'chevron-right', 'reply', 'send', 'undo-2', 'skip-forward', 'log-out', 'panel-left', 'external-link', 'square-arrow-out-up-right'};
 
+/// Draws Phosphor outlines using the inherited icon or text colour by default.
 class AppIcon extends StatelessWidget {
   const AppIcon(this.icon, {super.key, this.size = 24, this.strokeWidth = 2, this.color, this.wash = true, this.semanticLabel});
 
@@ -52,7 +39,7 @@ class AppIcon extends StatelessWidget {
   final double strokeWidth;
   final Color? color;
 
-  /// False draws the outline alone: an icon whose own stylesheet on the page says `fill: none`.
+  /// Optional shading for custom 24-unit drawings. Phosphor is always outline only.
   final bool wash;
   final String? semanticLabel;
 
@@ -69,9 +56,9 @@ class AppIcon extends StatelessWidget {
         : outline != null
         ? DrawnIconPainter(
             strokes: const [],
-            washed: wash && (icon.body ?? '').isNotEmpty ? [icon.body!] : const [],
+            // On open shapes such as plus and ellipsis the body is a separate backplate.
+            washed: const [],
             fills: [outline],
-            washAlpha: phosphorWash,
             color: ink,
             strokeWidth: strokeWidth,
             viewBox: 256,

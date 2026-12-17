@@ -197,12 +197,13 @@ void main() {
         for (final gone in ['look-border']) {
           expect(find.byKey(ValueKey(gone)), findsNothing, reason: gone);
         }
-        expect(find.byType(BadgeSection), findsOneWidget, reason: 'the badge is chosen on the profile page');
         await tester.tap(find.byKey(const ValueKey('presence-mode-busy')));
         await tester.pump(const Duration(milliseconds: 100));
         expect(Me.instance.presenceMode, 'busy');
         expect(store.kept['me_presence'], 'busy');
         // The badges you have, the one shown ticked; a press shows another beside your name.
+        await tester.scrollUntilVisible(find.byType(BadgeSection), 320, scrollable: find.byType(Scrollable).first);
+        expect(find.byType(BadgeSection), findsOneWidget, reason: 'the badge is chosen on the profile page');
         expect(find.byKey(const ValueKey('profile-badge-alpha')), findsOneWidget);
         expect(Me.instance.showcase, 'alpha');
         await tester.ensureVisible(find.byKey(const ValueKey('profile-badge-bughunter')));

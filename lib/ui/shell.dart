@@ -9,8 +9,6 @@ import 'circle_fallback_ui.dart' show askCircleRelayDirect;
 import '../circles/invite_word.dart';
 import '../invites/invite_relay.dart' show InviteRelayError;
 import 'whats_new.dart' show showWhatsNewIfUpdated;
-import 'stardust_guide.dart' show showStardustGuideIfDue;
-import 'pack_gift.dart' show showPackGiftsIfDue;
 import 'circles/blend_invite.dart' show openBlendInvite;
 import 'circles/alpha_invite.dart' show AlphaInviteBanner;
 import 'username_prompt.dart' show maybePromptUsername;
@@ -34,7 +32,9 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart' show Brightness, SystemUiOverlayStyle, HardwareKeyboard, KeyDownEvent, KeyEvent, KeyRepeatEvent, KeyUpEvent, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
+import '../kit/graphite.dart';
 import '../me/me.dart';
 import '../app_lock/app_lock.dart';
 import '../app_state.dart';
@@ -721,21 +721,15 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     });
     // What's new, once after an update (Matt, 2026-11-19: "Implement a changelog that pops up ever time a new update is
     // released with release notes"): a moment after the frame is up, over it.
-    // Then a cosmetic pack given to this person, once (lib/ui/pack_gift.dart; Matt, 2026-11-30: the Alpha pack for the
-    // alpha testers), and again whenever the badges that give one arrive later from the relay.
+    // Pause automatic Alpha gifts and the Stardust tour without marking
+    // either as seen. The guide is still available from the Stardust sheet.
     Future<void>.delayed(const Duration(milliseconds: 600), () async {
       if (!mounted) return;
       // Not over the recovery words just after signing up, which the app opens under: once they close.
       await MacChrome.afterOnboarding();
       if (!mounted) return;
       await showWhatsNewIfUpdated(context);
-      // Then how Stardust is earned, once (lib/ui/stardust_guide.dart; Matt, 2026-12-08: "Add a popup for users to walk
-      // them through the referral program").
-      if (mounted) await showStardustGuideIfDue(context);
-      _packsReady = true;
-      _packGifts();
     });
-    Me.instance.addListener(_packGifts);
     // The circles' invite words this device may change, claimed again so the relay keeps them (it lets one go a year
     // after it was last set; lib/circles/invite_word.dart): once the hub is likely reached.
     _renewWords = Timer(const Duration(seconds: 30), () {
@@ -833,6 +827,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       case KeyCommand.newChat:
         go('new');
       case KeyCommand.search:
+        if (context.tokens.graphite) {
+          quickSwitch();
+          return true;
+        }
         go('messages');
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (Keys.searchFocus.context != null) Keys.searchFocus.requestFocus();
@@ -1008,7 +1006,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   @override
   void dispose() {
-    Me.instance.removeListener(_packGifts);
     FriendCalls.instance.ended.removeListener(_callEnded);
     _ringActions?.cancel();
     unawaited(_names?.cancel());
@@ -1041,8 +1038,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// The pane's route for [page], arriving as [_arrive] says.
   /// Over the list it can be swiped back off it (lib/ui/swipe_back.dart).
   PageRouteBuilder<void> _route(Widget page) => SwipeBackRoute<void>(
-        transitionDuration: const Duration(milliseconds: 260),
-        reverseTransitionDuration: const Duration(milliseconds: 220),
+        transitionDuration: UiMotion.of(context).time(260),
+        reverseTransitionDuration: UiMotion.of(context).time(220),
         pageBuilder: (context, _, _) => _PanePage(child: page),
         transitionsBuilder: _arrive,
         swipeable: _overList,
@@ -1067,22 +1064,22 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// How a page arrives. Beside the list a page takes the place of the last one, so it fades in; over the list it
   /// slides across it, as a phone's pages do.
-  static Widget _arrive(BuildContext context, Animation<double> a, Animation<double> b, Widget child) => AppShell.wideOf(context)
-      ? FadeTransition(opacity: CurvedAnimation(parent: a, curve: const Interval(0, 0.55)), child: child)
-      : _slide(context, a, b, child);
+  static Widget _arrive(BuildContext context, Animation<double> a, Animation<double> b, Widget child) {
+    if (!AppShell.wideOf(context)) return _slide(context, a, b, child);
+    final motion = UiMotion.of(context);
+    return FadeTransition(
+      opacity: a.drive(CurveTween(curve: const Interval(0, .55))),
+      child: SlideTransition(
+        position: Tween(begin: Offset(motion == UiMotion.playful ? .018 : .008, 0), end: Offset.zero).animate(a.drive(CurveTween(curve: motion.curve))),
+        textDirection: Directionality.of(context),
+        child: child,
+      ),
+    );
+  }
 
   /// Opens [page] in the pane, in place of whatever was there. [thread] is the conversation it is, for the list to
   /// mark; [showing] is the pill's ring it is ('new', 'contacts', 'settings'), for the pill to fill; [section] is
   /// the section of Settings it is, for Settings' list to mark.
-  /// Whether what's new has been shown (or wasn't due), so a pack's gift never opens over it.
-  bool _packsReady = false;
-
-  /// Says a cosmetic pack this person has and hasn't been told of: Customize opens Profile, where Look puts it on.
-  void _packGifts() {
-    if (!mounted || !_packsReady) return;
-    unawaited(showPackGiftsIfDue(context, customize: () => openProfileEditor(context)));
-  }
-
   void show(Widget page, {int? thread, String? showing, String? section}) {
     final nav = _pane.currentState;
     if (nav == null) {
@@ -1522,7 +1519,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         showChoices(context, title: 'Start something new', choices: [
           Choice('New chat', Lucide.messageSquarePlus, () => compose()),
           Choice('New group', Lucide.users, () => show(const NewGroupScreen(key: ValueKey('new-group')), showing: 'new')),
-          Choice('New space', LucideMore.headphones, () => show(const NewChannelScreen(key: ValueKey('new-voice')), showing: 'new')),
+          Choice('New space', LucideMore.headphones, () => show(const NewChannelScreen(key: ValueKey('new-voice')), showing: 'new'),
+              mark: context.tokens.graphite ? NewSpaceMark(size: 19, color: context.tokens.color('app-ink-2')) : null),
           // A circle: people and a sidebar of their own spaces (lib/ui/circles).
           Choice('New circle', Lucide.circle, () => show(const NewCircleScreen(key: ValueKey('new-circle')), showing: 'new')),
           // Its invite link pasted: in at once, its spaces in the list's place.
@@ -1918,8 +1916,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // The title strip's toggle is told how the list stands, after this frame (it is built beside the frame).
       final canHide = wide && _open != null && _showing != 'wallet';
       WidgetsBinding.instance.addPostFrameCallback((_) => history.sideIs(hidden: hidden, can: canHide));
-      // The horizontal navigation pill still needs the full list width.
-      final preferredSide = _dragged ?? (settingsOpen && railed ? (box.maxWidth * .29).clamp(260.0, 320.0) : null);
+      // Keep the same divider and resize preference across all Graphite sidebars.
+      final preferredSide = _dragged ?? (t.graphite && railed
+          ? 314.0
+          : settingsOpen && railed ? (box.maxWidth * .29).clamp(260.0, 320.0) : null);
       final side = hidden ? 0.0 : wide ? AppShell.sideWidthAt(room, preferredSide) : room;
       // Where the pane starts and how much room it has: all the window on a phone.
       final paneStart = wide ? railW + side + (isBevelChrome(t) || hidden ? 0 : 1) : 0.0;
@@ -1956,7 +1956,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // Your profile and Settings in a panel over the foot of the rail and the list, as Discord's (ProfilePanel): beside
       // the rail with the list there, and a profile to show (not a computer that only follows its phone). With the list
       // put away the rail keeps them at its own foot.
-      final panel = railed && !hidden && !Sms.followsPhone;
+      // Keep profile and Settings in the rail, leaving the entire list available.
+      final panel = railed && !hidden && !Sms.followsPhone && !t.graphite;
       final panelRoom = panel ? ProfilePanel.roomOf(t) : 0.0;
       return _ShellScope(
         shell: this,
@@ -2460,8 +2461,7 @@ class _Base extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!AppShell.wideOf(context)) return const SizedBox.expand();
     final own = AppShell.maybeOf(context)?.widget.nothing;
-    // The TL;DR dashboard in its place, where the person turned it on with the switch under its words
-    // (lib/ui/tldr_dashboard.dart).
+    // The dashboard is the default. Turning it off reveals the logo and the switch to bring it back.
     return TldrPane(nothing: own != null ? own(context) : const _Nothing());
   }
 }

@@ -918,6 +918,344 @@ body:has(.app-headerPane) .app-statusScrim {
  * bubble's words stay readable (4.5:1 or more) in every look.
  */
 
+
+/* Graphite's layout with a separate palette for the rail, list and conversation.
+ * The settings panes share the inbox and conversation tones. Resolve the kit's
+ * derived roles again inside each scope so e.g. a cobalt rail keeps white ink. */
+:root:root:root[data-desktop-layout='graphite'][data-theme-preset] {
+  --app-rows: rule;
+  --app-card-line: hairline;
+  --app-rail-marks: plain;
+  --app-unread: var(--app-graphite-unread);
+  --app-chosen: var(--app-accent);
+  --app-info: var(--app-accent);
+  --app-channel-mark: var(--app-accent);
+  --app-selection-stroke: var(--app-graphite-unread);
+  --app-rule: transparent;
+  --app-card-rule: transparent;
+  --app-sent-stroke: transparent;
+  --app-received-stroke: transparent;
+  --app-selection-mark: none;
+  --app-row-mark: none;
+  --app-settings-group: plain;
+  --glacier-focus-ring: var(--app-accent);
+}
+:root:root:root[data-desktop-layout='graphite'][data-theme-preset],
+[data-desktop-layout='graphite'][data-theme-preset] .app-side,
+[data-desktop-layout='graphite'][data-theme-preset] .settingsGraphiteList {
+  --app-raised: var(--app-paper-2);
+  --app-header-tint: var(--app-paper);
+  --app-voice-mark: var(--app-ink-2);
+  --app-row-hover: color-mix(in srgb, var(--app-ink) 9%, var(--app-paper));
+  --app-tab-track: var(--app-paper-2);
+  --app-tab-active: color-mix(in srgb, var(--app-ink) 17%, var(--app-paper-2));
+  --app-tab-muted: var(--app-ink-2);
+  --app-tab-ink: var(--app-ink);
+  --app-tab-focus: var(--glacier-focus-ring);
+  --app-tab-count-ink: var(--app-on-accent);
+  --glacier-bg: var(--app-paper);
+  --glacier-surface: var(--app-paper-2);
+  --glacier-surface-raised: var(--app-raised);
+  --glacier-text: var(--app-ink);
+  --glacier-text-muted: var(--app-ink-2);
+  --glacier-text-subtle: var(--app-ink-3);
+  --glacier-hover: var(--app-row-hover);
+  --glacier-active: var(--app-paper-3);
+  --glacier-border-subtle: var(--app-rule);
+  --glacier-border: color-mix(in srgb, var(--app-ink) 32%, var(--app-paper));
+  --glacier-glass-border: var(--app-rule);
+  --glacier-glass-thin: color-mix(in srgb, var(--app-paper) 55%, transparent);
+  --glacier-glass-regular: color-mix(in srgb, var(--app-paper) 75%, transparent);
+  --glacier-glass-thick: color-mix(in srgb, var(--app-paper) 90%, transparent);
+  --glacier-segment-track: var(--app-paper-2);
+}
+[data-desktop-layout='graphite'][data-theme-preset] .app-side,
+[data-desktop-layout='graphite'][data-theme-preset] .settingsGraphiteList {
+  --app-paper-3: var(--app-graphite-selection);
+  --app-channel-mark: var(--app-graphite-unread);
+  --app-rule: var(--app-row-stroke, transparent);
+}
+[data-desktop-layout='graphite'][data-theme-preset] .app-side.app-rail {
+  --app-rule: transparent;
+}
+[data-desktop-layout='graphite'][data-theme-preset] .setk__card {
+  --glacier-border: var(--app-control-border);
+  --glacier-border-subtle: var(--app-card-rule);
+}
+
+:root:root:root:root[data-theme-preset='porcelain'] {
+  --glacier-gray-1: #FFFFFF;
+  --glacier-gray-2: #F8F9F9;
+  --glacier-gray-3: #F2F3F3;
+  --glacier-gray-4: #E8EAEA;
+  --glacier-gray-5: #DFE0E1;
+  --glacier-gray-6: #B5B8BA;
+  --glacier-gray-7: #95989C;
+  --glacier-gray-8: #797D81;
+  --glacier-gray-9: #5D6266;
+  --glacier-gray-10: #545A5E;
+  --glacier-gray-11: #4B5157;
+  --glacier-gray-12: #182028;
+  --glacier-radius-scale: 1.0;
+  --app-accent: #095DCA;
+  --app-on-accent: #FFFFFF;
+  --app-rule: #E1E6EB;
+  --app-bubble-mine: #0960CC;
+  --app-on-bubble-mine: #FFFFFF;
+  --app-bubble-theirs: #FFFFFF;
+  --app-graphite-selection: #E4F0FF;
+  --app-graphite-unread: #0065D5;
+  --app-graphite-count: #004FA6;
+  --app-graphite-aside: #FFFFFF;
+  --app-graphite-compose: #FFFFFF;
+  --app-graphite-edge: #AFBBC9;
+  --app-compose-shape: pill;
+  --app-compose-radius: 26px;
+  --app-control-border: #919395;
+}
+[data-theme-preset='porcelain'] .app-side,
+[data-theme-preset='porcelain'] .settingsGraphiteList {
+  --app-paper: #FFFFFF;
+  --app-paper-2: #F1F4F6;
+  --app-ink: #182028;
+  --app-ink-2: #4B5157;
+  --app-ink-3: #676B70;
+  --app-ink-4: #95989C;
+  --app-online: #007650;
+}
+[data-theme-preset='porcelain'] .app-side.app-rail {
+  --app-paper: #F2F5F7;
+  --app-paper-2: #D7DADC;
+  --app-paper-3: #C4C6C8;
+  --app-ink: #141820;
+  --app-ink-2: #3F4349;
+  --app-ink-3: #4F5156;
+  --app-ink-4: #8C8F94;
+  --app-rail-rule: #FFFFFF;
+}
+
+:root:root:root:root[data-theme-preset='surroundings'] {
+  --glacier-gray-1: #1C2633;
+  --glacier-gray-2: #222D3B;
+  --glacier-gray-3: #283443;
+  --glacier-gray-4: #313C49;
+  --glacier-gray-5: #3A434F;
+  --glacier-gray-6: #616972;
+  --glacier-gray-7: #7F868E;
+  --glacier-gray-8: #969CA2;
+  --glacier-gray-9: #ADB2B7;
+  --glacier-gray-10: #B8BDC2;
+  --glacier-gray-11: #C4C8CD;
+  --glacier-gray-12: #F4F6F8;
+  --glacier-radius-scale: 0.9;
+  --app-accent: #9AC4FF;
+  --app-on-accent: #13181D;
+  --app-bubble-mine: #B7D5FF;
+  --app-on-bubble-mine: #111A21;
+  --app-bubble-theirs: #2C3A4B;
+  --app-graphite-selection: #243957;
+  --app-graphite-unread: #88B6FF;
+  --app-graphite-count: #BFD8FF;
+  --app-graphite-aside: #17202C;
+  --app-selection-mark: bar;
+  --app-graphite-compose: #263344;
+  --app-graphite-edge: transparent;
+  --app-compose-shape: lift;
+  --app-compose-radius: 16px;
+  --app-compose-shadow: 0px 3px 14px #00000065;
+  --app-settings-group: panel;
+  --app-control-border: #777E86;
+}
+[data-theme-preset='surroundings'] .app-side,
+[data-theme-preset='surroundings'] .settingsGraphiteList {
+  --app-paper: #131B26;
+  --app-paper-2: #212D3D;
+  --app-ink: #F4F6F8;
+  --app-ink-2: #C3C6CA;
+  --app-ink-3: #A0A5AA;
+  --app-ink-4: #7B8087;
+  --app-online: #7AE4B5;
+}
+[data-theme-preset='surroundings'] .app-side.app-rail {
+  --app-paper: #0B1018;
+  --app-paper-2: #262A31;
+  --app-paper-3: #393D44;
+  --app-ink: #FFFFFF;
+  --app-ink-2: #C9CACC;
+  --app-ink-3: #A8A9AC;
+  --app-ink-4: #7B7E82;
+  --app-rail-rule: #131B26;
+}
+
+:root:root:root:root[data-theme-preset='poolTile'] {
+  --glacier-gray-1: #FFFFFF;
+  --glacier-gray-2: #FAFBFF;
+  --glacier-gray-3: #F4F7FF;
+  --glacier-gray-4: #EAECF0;
+  --glacier-gray-5: #DFE0E1;
+  --glacier-gray-6: #B5B8BA;
+  --glacier-gray-7: #95989C;
+  --glacier-gray-8: #797D81;
+  --glacier-gray-9: #5D6266;
+  --glacier-gray-10: #545A5E;
+  --glacier-gray-11: #4B5157;
+  --glacier-gray-12: #182028;
+  --glacier-radius-scale: 0.64;
+  --app-accent: #1547C7;
+  --app-on-accent: #FFFFFF;
+  --app-bubble-mine: #1547C7;
+  --app-on-bubble-mine: #FFFFFF;
+  --app-bubble-theirs: #EAF0FA;
+  --app-graphite-selection: #FFFFFF;
+  --app-graphite-unread: #1547C7;
+  --app-graphite-count: #10379B;
+  --app-graphite-aside: #F6F9FD;
+  --app-selection-mark: frame;
+  --app-row-mark: frame;
+  --app-row-stroke: #CBD9F2;
+  --app-graphite-compose: #F2F6FF;
+  --app-graphite-edge: #ABC2EA;
+  --app-compose-shape: box;
+  --app-compose-radius: 9px;
+  --app-settings-group: panel;
+  --app-card-rule: #CBD9F2;
+  --app-control-border: #8A8C8D;
+}
+[data-theme-preset='poolTile'] .app-side,
+[data-theme-preset='poolTile'] .settingsGraphiteList {
+  --app-paper: #EFF4FC;
+  --app-paper-2: #FFFFFF;
+  --app-ink: #182028;
+  --app-ink-2: #474F57;
+  --app-ink-3: #686E76;
+  --app-ink-4: #8C929A;
+  --app-online: #007650;
+}
+[data-theme-preset='poolTile'] .app-side.app-rail {
+  --app-paper: #1542B8;
+  --app-paper-2: #2F57C0;
+  --app-paper-3: #4166C5;
+  --app-ink: #FFFFFF;
+  --app-ink-2: #FFFFFF;
+  --app-ink-3: #EBEFF9;
+  --app-ink-4: #8199D9;
+  --app-rail-rule: #EFF4FC;
+  --glacier-focus-ring: #A6B9EA;
+  --glacier-segment-thumb: #FFFFFF;
+  --app-on-segment: #1542B8;
+  --app-tab-count-ink: #10141A;
+}
+/* Circle icons sit on cobalt even while the rest of Pool Tile is light. */
+[data-theme-preset='poolTile'] .app-rail .circle-face[data-hue] {
+  --hue: color-mix(in srgb, var(--hue-dark, #FFFFFF) 45%, #FFFFFF);
+}
+
+:root:root:root:root[data-theme-preset='blackCherry'] {
+  --glacier-gray-1: #180F14;
+  --glacier-gray-2: #20181C;
+  --glacier-gray-3: #292025;
+  --glacier-gray-4: #30272C;
+  --glacier-gray-5: #382E33;
+  --glacier-gray-6: #62565A;
+  --glacier-gray-7: #827579;
+  --glacier-gray-8: #94868A;
+  --glacier-gray-9: #A5969A;
+  --glacier-gray-10: #B8A9AD;
+  --glacier-gray-11: #CCBCC0;
+  --glacier-gray-12: #FFEDF0;
+  --glacier-radius-scale: 1.0;
+  --app-accent: #FFB5C9;
+  --app-on-accent: #13181D;
+  --app-bubble-mine: #F3AAC0;
+  --app-on-bubble-mine: #111A21;
+  --app-bubble-theirs: #25171F;
+  --app-received-stroke: #734354;
+  --app-graphite-selection: #623142;
+  --app-graphite-unread: #FFC5D6;
+  --app-graphite-count: #FFE0E9;
+  --app-graphite-aside: #26141C;
+  --app-graphite-compose: #35202A;
+  --app-graphite-edge: transparent;
+  --app-compose-shape: pill;
+  --app-compose-radius: 26px;
+  --app-settings-group: panel;
+  --app-card-rule: #52303F;
+  --app-control-border: #786E71;
+}
+[data-theme-preset='blackCherry'] .app-side,
+[data-theme-preset='blackCherry'] .settingsGraphiteList {
+  --app-paper: #321822;
+  --app-paper-2: #482531;
+  --app-ink: #FFEDF0;
+  --app-ink-2: #D2BEC3;
+  --app-ink-3: #BCAAAF;
+  --app-ink-4: #907A81;
+  --app-online: #7AE4B5;
+}
+[data-theme-preset='blackCherry'] .app-side.app-rail {
+  --app-paper: #180F14;
+  --app-paper-2: #31292E;
+  --app-paper-3: #443D41;
+  --app-ink: #FFFFFF;
+  --app-ink-2: #CCCACB;
+  --app-ink-3: #B0ACAE;
+  --app-ink-4: #827D80;
+  --app-rail-rule: #321822;
+}
+
+:root:root:root:root[data-theme-preset='rose'] {
+  --glacier-gray-1: #FFF6F6;
+  --glacier-gray-2: #FAF0F0;
+  --glacier-gray-3: #F5EAEB;
+  --glacier-gray-4: #EDE1E2;
+  --glacier-gray-5: #E5D8DA;
+  --glacier-gray-6: #C4B1B5;
+  --glacier-gray-7: #AA9399;
+  --glacier-gray-8: #8B757B;
+  --glacier-gray-9: #6C575D;
+  --glacier-gray-10: #695057;
+  --glacier-gray-11: #664851;
+  --glacier-gray-12: #461F2C;
+  --glacier-radius-scale: 1.0;
+  --app-accent: #932844;
+  --app-on-accent: #FFFFFF;
+  --app-bubble-mine: #FFD4DC;
+  --app-on-bubble-mine: #111A21;
+  --app-bubble-theirs: #FFF6F6;
+  --app-sent-stroke: #BD5474;
+  --app-received-stroke: #D99EAA;
+  --app-graphite-selection: #F0C0C4;
+  --app-graphite-unread: #972C45;
+  --app-graphite-count: #762236;
+  --app-graphite-aside: #FBE8E8;
+  --app-selection-mark: frame;
+  --app-graphite-compose: #FFF6F6;
+  --app-graphite-edge: #932844;
+  --app-compose-shape: line;
+  --app-compose-radius: 0px;
+  --app-control-border: #998A8D;
+}
+[data-theme-preset='rose'] .app-side,
+[data-theme-preset='rose'] .settingsGraphiteList {
+  --app-paper: #F8DDDD;
+  --app-paper-2: #FFF6F6;
+  --app-ink: #461F2C;
+  --app-ink-2: #5E3F47;
+  --app-ink-3: #674E54;
+  --app-ink-4: #A6868C;
+  --app-online: #007650;
+}
+[data-theme-preset='rose'] .app-side.app-rail {
+  --app-paper: #E7A8AB;
+  --app-paper-2: #CE9698;
+  --app-paper-3: #BB888B;
+  --app-ink: #000001;
+  --app-ink-2: #23191A;
+  --app-ink-3: #38292A;
+  --app-ink-4: #7D5B5D;
+  --app-rail-rule: #F8DDDD;
+}
+
 /* Mist: morning fog on pale water. A faintly aqua white page, deep-teal ink, deep-teal bubbles of your own. Light. */
 :root[data-theme-preset='mist'] {
   --glacier-gray-1: #F8FEFD;

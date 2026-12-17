@@ -205,7 +205,7 @@ void main() {
     await settle(tester);
     expect(find.text('FaceTime HD Camera'), findsOneWidget);
     expect(find.text('✓  USB Camera'), findsOneWidget);
-    expect(find.text('The system\'s own'), findsWidgets);
+    expect(find.text('System default'), findsWidgets);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });

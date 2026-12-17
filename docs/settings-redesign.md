@@ -175,7 +175,7 @@ Use the [Graphite settings colours](../lib/kit/settings_css.dart) for the defaul
 
 **Sidebar selection and hover** apply to settings, search results and enabled plugins. Keep **4 logical pixels of empty space** between adjacent row backgrounds. A selected row has a solid graphite fill (`#28282A`), brighter icon and semibold label, with no leading stripe. Keep keyboard focus visible independently.
 
-On pointer entry, spread a slightly darker fill (`#212123`) from the entry point to the edges of the hovered row. Use a shallow wave that settles into the rounded corners over 310 ms, or 400 ms for Playful. Fade out over 140 ms on exit. Clip the fill to the row, keep text and icons still, and leave the selected row solid. With motion off or reduced, apply the hover colour immediately. Touch uses press feedback.
+Show the hover colour (`#212123`) immediately across the row. Keep icons and labels still. Selection and press take priority over hover. The same behaviour applies in all motion modes.
 
 | Element | Proposed sizing and behavior in logical pixels |
 | --- | --- |
@@ -194,6 +194,6 @@ On pointer entry, spread a slightly darker fill (`#212123`) from the entry point
 3. **Ship and measure the compact rows before rebuilding the complex pages.** Start with Appearance, Messages and Notifications. Then consolidate account, security, devices and routes. Treat Plugins and Circle administration as separate passes. Preserve the existing [store exclusions](../lib/store_build.dart), browser limitations, plugin states, developer gates and server permissions on every entry path.
 4. **Verify with tasks.** At 390 × 844 and default text size, aim to show all nine main rows above the fold. Theme, previews, microphone choice and device pairing should each be visible on opening the relevant page. Search “read receipts”, “keyboard codes”, “styles”, “Confetti” and a network plugin name. Each should reach its setting once. Test phone, paired and standalone desktop, browser, store build, 320-wide, split view, 150% text, RTL, light/dark and a non-default look. Compare task completion and mis-taps with the existing UI, especially Wallet and Shortcuts, which each move a level deeper.
 
-For desktop interaction checks, select Voice & video and hover Appearance. The gap should remain visible through the entire fill. Cross several rows quickly, move across an icon and label, then leave the sidebar. Check that no row keeps its hover colour and that the selected row stays distinct. Repeat with reduced motion and keyboard navigation.
+For desktop interaction checks, select Voice & video and hover Appearance. The gap should stay visible and the highlight should change immediately. Cross several rows quickly, move across an icon and label, then leave the sidebar. Check that no row keeps its hover colour and that the selected row stays distinct. Repeat with reduced motion and keyboard navigation.
 
 Update the [settings tests](../test/settings_test.dart), [plugin navigation tests](../test/plugin_settings_pages_test.dart), [route tests](../test/routes_page_test.dart) and [desktop captures](../test/desk_screens_test.dart) with the approved structure. Add route round-trip coverage before retiring any old layout assertions.

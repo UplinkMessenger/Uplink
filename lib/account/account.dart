@@ -534,6 +534,10 @@ class Account extends ChangeNotifier {
     return AccountRestore(keys.address, backup, m['pw'] as String?);
   }
 
+  /// Local to the computer that just restored an account. A brand-new account
+  /// has no data on another device to wait for.
+  static const desktopSyncKey = 'desktop_initial_sync';
+
   /// Makes [restore] this install: its identity in place of this one's, its profile, friends and circles, this
   /// device listed under it, and the app started again ([restart]). [password] is needed where nothing was backed up.
   /// True where the app is starting again; false where it cannot by itself (an iPhone) and the person is to.
@@ -548,7 +552,7 @@ class Account extends ChangeNotifier {
       sealed = await _put(keys, identity, restore.backup, pk);
     }
     _newDevice();
-    await _addDevice(keys.key, keys.address);
+    final devices = await _addDevice(keys.key, keys.address);
     await _keepKeys(restore.backup.words, pk);
     // The identity this install had until now, where it is another and its own: kept beside the words, so what it was in
     // circles becomes the account's (Voice.carryOver) rather than someone else beside it. Not a paired computer's: the
@@ -566,6 +570,9 @@ class Account extends ChangeNotifier {
     await port.identityImport(identity.scalar, identity.public);
     await profiles.apply(restore.backup);
     _keepHere(address: restore.address, mode: restore.backup.mode, sealed: sealed);
+    if (Sms.computer && !Sms.browser) {
+      store.set(desktopSyncKey, devices.any((d) => !d.here) ? 'history' : 'account');
+    }
     Analytics.instance.capture(UsageEvent.signedIn);
     return restart();
   }
@@ -1606,7 +1613,7 @@ class AppAccountProfiles implements AccountProfiles, AccountTakesIn, AccountLeav
     store.set('circles', '[]');
     // The history handover's asking and answers are this account's (GMFB-53): the next account signed in here asks
     // for its own, with an asking of its own.
-    for (final k in ['history_n', 'history_done', 'history_tries', 'history_last', 'history_answered', 'history_note', 'history_empty', 'history_partial']) {
+    for (final k in [Account.desktopSyncKey, 'history_n', 'history_done', 'history_tries', 'history_last', 'history_answered', 'history_note', 'history_empty', 'history_partial']) {
       store.set(k, '');
     }
     // And so are where its catching up stands with each of the account's devices, its askings still open, and the

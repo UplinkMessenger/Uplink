@@ -12,6 +12,7 @@ import '../art/lucide.g.dart';
 import '../backgrounds.dart' show lookCorner;
 import '../composer_handoff.dart';
 import '../inbox/inbox.dart' show InboxChat;
+import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
@@ -21,35 +22,14 @@ import '../tldr.dart';
 import '../voice/voice.dart' show VoiceChannel;
 import 'circles/circle_face.dart' show spaceKindIcon;
 import 'circles/circle_screen.dart' show CircleRowFace;
-import 'common.dart' show Avatar, UnreadBadge, listWhen;
+import 'common.dart' show Avatar, IconTap, UnreadBadge, listWhen, toast;
 import 'inbox_ui.dart' show inboxMark, openInboxChat;
 import 'shell.dart' show AppShell;
 
-/// The TL;DR dashboard (Matt, 2026-12-08: "I'd like the screen that shows the uplink logo and says "start a
-/// conversation" to have a switch on it that says "Enable TL;DR Dashboard" and create a dashboard with cards that
-/// summarize the last 24 hours of messages with anything missed in circles dms and chats highlighted first").
-///
-/// The pane beside the list, while nothing is open in it, shows the logo and a switch under its words ([TldrSwitch]);
-/// turned on, the pane is the dashboard instead ([TldrPane]), with the same switch at its top to turn it off. A phone
-/// held upright has no pane beside its list, so no dashboard either. What the dashboard reads, and from where, is
-/// lib/tldr.dart's.
-///
-/// - At its top, a tile for each kind, Circles, DMs and Chats: how many of their messages were missed, and how many
-///   came in the day.
-/// - Then a card for each conversation, and for each circle with all its spaces together: the missed first, each
-///   ringed in the page's ink (Uplink's accent is its ink) with how many are unread on it, an "@" where one of them
-///   mentions the person; then the rest of the day. A card sums up what was said in a sentence by the device's own
-///   model where it has one, or else shows its newest lines, and says how many messages came and who wrote them.
-///   Pressed, it opens the conversation, the chat or the space, which is where it is read.
-/// - Where someone else wrote last, three replies the device's model suggests stand at a card's foot; one pressed
-///   opens the conversation with its words written in, to send or change (lib/composer_handoff.dart).
-/// - Over it all, a slim bar while the device's model is at work ([TldrAiBar]; Matt, 2026-12-09: "show the AI's
-///   progress for summarizing on a small slim topbar on TL;DR"): how far it has got through the cards, or how much of
-///   the model has come while it is fetched, or where it can be fetched. Gone while there is nothing to say.
+/// The idle conversation pane shows TL;DR until the person switches back to the logo.
 const tldrChoice = 'tldr_dashboard';
 
-/// Whether the person turned the dashboard on: off until they do.
-bool tldrChosen(AppState app) => app.flag(tldrChoice, fallback: false);
+bool tldrChosen(AppState app) => app.flag(tldrChoice);
 
 /// The pane while nothing is open in it: the dashboard where it is turned on, else [nothing], the logo and its words.
 class TldrPane extends StatelessWidget {
@@ -66,7 +46,8 @@ class TldrPane extends StatelessWidget {
 /// "Enable TL;DR Dashboard", under the logo's words and at the dashboard's top. [ink]: its words' colour where the
 /// page has its own (Dial-Up's window ink).
 class TldrSwitch extends StatelessWidget {
-  const TldrSwitch({super.key, this.ink});
+  const TldrSwitch({super.key, this.ink, this.compact = false});
+  final bool compact;
   final Color? ink;
 
   @override
@@ -78,7 +59,9 @@ class TldrSwitch extends StatelessWidget {
       key: const ValueKey('tldr-switch'),
       checked: tldrChosen(app),
       onCheckedChange: (on) => app.setFlag(tldrChoice, on),
-      label: Tr('Enable TL;DR Dashboard', style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink ?? t.color('app-ink-2'))),
+      size: compact ? GlacierSwitchSize.sm : GlacierSwitchSize.md,
+      ariaLabel: 'Enable TL;DR Dashboard'.t,
+      label: compact ? null : Tr('Enable TL;DR Dashboard', style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink ?? t.color('app-ink-2'))),
     );
   }
 }
@@ -96,6 +79,12 @@ class TldrDashboard extends StatefulWidget {
 
 class _TldrDashboardState extends State<TldrDashboard> {
   TldrDay? _day;
+  TldrKind? _source;
+  bool _unreadOnly = false;
+  bool _marking = false;
+  ({String key, bool missed})? _picked;
+  final _spotlight = GlobalKey();
+  final _drafts = <String, String>{};
 
   @override
   void didChangeDependencies() {
@@ -110,86 +99,669 @@ class _TldrDashboardState extends State<TldrDashboard> {
     super.dispose();
   }
 
+  void _pick(TldrCard card, {bool reveal = false}) {
+    setState(() => _picked = (key: card.key, missed: card.missed));
+    if (reveal) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = _spotlight.currentContext;
+        if (target == null) return;
+        Scrollable.ensureVisible(target,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+            duration: MediaQuery.disableAnimationsOf(target) ? Duration.zero : const Duration(milliseconds: 220),
+            curve: Curves.easeOut);
+      });
+    }
+  }
+
+  Future<void> _mark(List<TldrCard> cards, TldrCard? selected, List<TldrCard> unread) async {
+    if (_marking) return;
+    final picked = _picked;
+    final source = _source;
+    setState(() => _marking = true);
+    final ok = await _day!.markRead(cards);
+    if (!mounted) return;
+    setState(() {
+      _marking = false;
+      if (_source != source || _picked != picked || !cards.contains(selected)) return;
+      if (ok && cards.length == 1 && unread.length > 1) {
+        final next = unread[(unread.indexOf(cards.single) + 1) % unread.length];
+        _picked = (key: next.key, missed: true);
+      } else {
+        _picked = null;
+      }
+    });
+    if (!ok) toast(context, 'Couldn’t mark all selected conversations as read.'.t, tone: GlacierToastTone.danger);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final day = _day!;
     return ColoredBox(
       color: t.color('glacier-bg'),
-      child: ListenableBuilder(
-        listenable: day,
-        builder: (context, _) => LayoutBuilder(builder: (context, box) {
-          final cards = day.cards;
-          final missed = [for (final c in cards) if (c.missed) c];
-          final rest = [for (final c in cards) if (!c.missed) c];
-          final pad = box.maxWidth < 520 ? t.space(4) : t.space(6);
-          final across = box.maxWidth - 2 * pad;
-          final gap = t.space(3);
-          // As many cards side by side as are each at least about 300 across, up to three.
-          final columns = ((across + gap) ~/ (t.lenOf('18.75rem') + gap)).clamp(1, 3);
-          // The slim bar over the cards, staying put while they scroll. The top of the screen is one safe area (Matt,
-          // 2026-12-09: "make sure the top titlebar on android is saved as a unified safe area the summaries and
-          // replies on this device banner goes behind the android wifi and battery"): the bar takes the phone's
-          // status bar into its own ground, its words under it, or with no bar the page's ground keeps that height;
-          // the cards are not told of it again.
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            TldrAiBar(day: day, top: MediaQuery.paddingOf(context).top, pad: pad),
-            Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: true,
-                child: SingleChildScrollView(
-            key: const ValueKey('tldr-scroll'),
-            padding: EdgeInsets.all(pad),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              const _Head(),
-              SizedBox(height: t.space(5)),
-              // Nothing missed is only said once the day is read.
-              bonedWhile(cards.isEmpty && day.reading, _Tiles(cards: cards)),
-              SizedBox(height: t.space(6)),
-              if (cards.isEmpty && day.reading)
-                Boned(
-                  key: const ValueKey('tldr-reading'),
-                  label: 'Reading the last day…',
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    _Heading(words: 'Missed'.t),
-                    SizedBox(height: t.space(3)),
-                    _Cards(cards: [for (var i = 0; i < 6; i++) _standIn(i)], day: day, columns: columns, gap: gap),
-                  ]),
-                )
-              else if (cards.isEmpty)
-                const _Empty()
-              else ...[
-                if (missed.isNotEmpty) ...[
-                  _Heading(words: 'Missed'.t),
-                  SizedBox(height: t.space(3)),
-                  _Cards(cards: missed, day: day, columns: columns, gap: gap),
-                  SizedBox(height: t.space(6)),
-                ],
-                if (rest.isNotEmpty) ...[
-                  _Heading(words: 'Also in the last 24 hours'.t),
-                  SizedBox(height: t.space(3)),
-                  _Cards(cards: rest, day: day, columns: columns, gap: gap),
-                ],
-                if (day.reading) ...[
-                  SizedBox(height: t.space(4)),
-                  Tr('Reading the last day…', key: const ValueKey('tldr-reading'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                ],
-              ],
-            ]),
-                ),
+      child: LayoutBuilder(builder: (context, box) {
+        final pad = (box.maxWidth * .032).clamp(16.0, 32.0);
+        // Only the pinned progress bar takes the status bar inset.
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TldrAiBar(day: day, top: MediaQuery.paddingOf(context).top, pad: pad),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: SingleChildScrollView(
+                key: const ValueKey('tldr-scroll'),
+                padding: EdgeInsets.fromLTRB(pad, 20, pad, pad + MediaQuery.paddingOf(context).bottom),
+                child: Center(child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1200),
+                  child: ListenableBuilder(
+                    // The pane stays mounted behind a conversation. Keep its
+                    // draft and scroll position, then read the latest cards on return.
+                    listenable: TickerMode.valuesOf(context).enabled ? day : Listenable.merge(const []),
+                    builder: (context, _) {
+                      final loading = day.reading && day.cards.isEmpty;
+                      final cards = loading ? [for (var i = 0; i < 6; i++) _standIn(i)] : day.cards;
+                      final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        _Metrics(cards: cards, source: _source, onChanged: (value) => setState(() {
+                          _source = value;
+                          _picked = null;
+                        })),
+                        const SizedBox(height: 16),
+                        if (cards.isEmpty)
+                          const _Empty()
+                        else
+                          _panels(context, cards, box.maxHeight),
+                        if (day.reading && !loading)
+                          Tr('Reading the last day…', key: const ValueKey('tldr-reading'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                      ]);
+                      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        _Head(cards: day.cards, loading: loading),
+                        const SizedBox(height: 16),
+                        if (loading)
+                          Boned(key: const ValueKey('tldr-reading'), label: 'Reading the last day…', child: body)
+                        else
+                          body,
+                      ]);
+                    },
+                  ),
+                )),
               ),
             ),
-          ]);
-        }),
+          ),
+        ]);
+      }),
+    );
+  }
+
+  Widget _panels(BuildContext context, List<TldrCard> cards, double height) {
+    final day = _day!;
+    final t = context.tokens;
+    final scope = cards.where((c) => _source == null || c.kind == _source).toList();
+    final unread = scope.where((c) => c.missed).toList();
+    final visible = _unreadOnly ? unread : scope;
+    // A preview stays on the same conversation when arrivals or summaries reorder the list.
+    final selected = visible.where((c) => c.key == _picked?.key && c.missed == _picked?.missed).firstOrNull ?? unread.firstOrNull;
+    final queue = selected?.missed == false ? scope.where((c) => !c.missed).toList() : unread;
+    void mark(List<TldrCard> items) => unawaited(_mark(items, selected, unread));
+    void browse() => setState(() {
+      _unreadOnly = false;
+      if (_source != null) {
+        _source = null;
+        _picked = null;
+      } else if (scope.isNotEmpty) {
+        _picked = (key: scope.first.key, missed: scope.first.missed);
+      }
+    });
+
+    final deck = _Deck(
+      key: _spotlight,
+      selected: selected,
+      queue: queue,
+      onPick: _pick,
+      onBrowse: browse,
+      filtered: _source != null,
+      feature: selected == null ? null : _Feature(
+        key: ValueKey('tldr-spotlight-${selected.key}'),
+        card: selected,
+        summary: day.summaryOf(selected),
+        replies: day.repliesOf(selected),
+        onMark: _marking ? null : () => mark([selected]),
+        draft: _drafts[selected.replyKey],
+        onDraft: (value) {
+          setState(() {
+            if (value == null) {
+              _drafts.remove(selected.replyKey);
+            } else {
+              _picked = (key: selected.key, missed: selected.missed);
+              _drafts[selected.replyKey] = value;
+            }
+          });
+        },
+      ),
+    );
+    return LayoutBuilder(builder: (context, box) {
+      final split = box.maxWidth >= 670;
+      Widget row(TldrCard c) => TldrCardView(
+            key: ValueKey(c.key),
+            card: c,
+            selected: c == selected,
+            summary: day.summaryOf(c),
+            draft: _drafts[c.replyKey],
+            onPick: () => _pick(c, reveal: true),
+            onMark: _marking ? null : () => mark([c]),
+          );
+      Widget group(String label, Iterable<TldrCard> cards) => Semantics(
+        container: true, explicitChildNodes: true, label: label,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: cards.map(row).toList()),
+      );
+      final list = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (unread.isNotEmpty) group('Missed'.t, unread),
+        if (visible.length > unread.length) group('Also in the last 24 hours'.t, visible.skip(unread.length)),
+        if (visible.isEmpty)
+          Padding(
+            padding: EdgeInsets.all(t.space(5)),
+            child: Center(child: Tr('Nothing missed', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))),
+          ),
+      ]);
+      final inbox = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _Filters(
+          all: scope.length, unread: unread.length, unreadOnly: _unreadOnly,
+          onChanged: (value) => setState(() {
+            _unreadOnly = value;
+            if (value && selected?.missed == false) _picked = null;
+          }),
+          onMark: _marking ? null : () => mark(unread),
+        ),
+        SizedBox(height: t.space(3)),
+        if (split)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: math.max(440, height - 260)),
+            child: SingleChildScrollView(primary: false, key: ValueKey('tldr-inbox-$_source-$_unreadOnly'), child: list),
+          )
+        else
+          list,
+        if (visible.isNotEmpty)
+          Padding(
+            padding: EdgeInsetsDirectional.only(start: t.space(3), top: t.space(3)),
+            child: Row(children: [
+              AppIcon(Lucide.shieldCheck, size: 14, wash: false, color: t.color('app-ink-3')),
+              SizedBox(width: t.space(1)),
+              Flexible(child: Text(visible.any((c) => day.summaryOf(c) != null) ? 'Summaries stay on this device'.t : 'Showing the latest messages'.t,
+                  style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+            ]),
+          ),
+      ]);
+      final gap = (box.maxWidth * .032).clamp(18.0, 34.0);
+      if (!split) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [deck, SizedBox(height: gap), inbox]);
+      return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(flex: 48, child: deck),
+        SizedBox(width: gap),
+        Expanded(flex: 52, child: inbox),
+      ]);
+    });
+  }
+}
+
+Color _accent(Tokens t, TldrKind kind) => switch (kind) {
+  TldrKind.circle => t.graphite ? t.unreadBlue : t.isDark ? const Color(0xff90acff) : t.unread,
+  TldrKind.dm => t.isDark ? const Color(0xff70d9bc) : const Color(0xff087765),
+  TldrKind.chat => t.isDark ? const Color(0xffffb36e) : const Color(0xffab500b),
+};
+
+// A connected account may supply a count for messages it has not downloaded yet.
+int _total(List<TldrCard> cards) => cards.fold(0, (n, c) => n + math.max(c.count, c.unread));
+int _missed(List<TldrCard> cards) => cards.fold(0, (n, c) => n + c.unread);
+String _messages(int n) => n == 1 ? '1 message'.t : '{n} messages'.tf({'n': n});
+
+class _Head extends StatelessWidget {
+  const _Head({required this.cards, required this.loading});
+  final List<TldrCard> cards;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final title = Semantics(header: true, child: Text('TL;DR', style: pageText(t, t.lenOf('1.875rem'), weight: 'bold', tracking: -1.4, color: t.color('app-ink'), height: 1.15)));
+    final style = pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'));
+    final details = Text.rich(TextSpan(style: style, children: [
+      TextSpan(text: 'The last 24 hours'.t),
+      if (!loading) ...[
+        TextSpan(text: '  ·  ${_messages(_total(cards))}  ·  '),
+        TextSpan(text: '{n} missed'.tf({'n': _missed(cards)}), style: style.copyWith(color: _accent(t, TldrKind.circle), fontWeight: FontWeight.w600)),
+      ],
+    ]));
+    return LayoutBuilder(builder: (context, box) {
+      final wide = box.maxWidth >= 560;
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          title,
+          SizedBox(width: t.space(3)),
+          if (wide) Expanded(child: details) else const Spacer(),
+          if (box.maxWidth >= 260) ...[
+            ConstrainedBox(constraints: BoxConstraints(maxWidth: box.maxWidth * .28), child: Tr('Dashboard', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink-2')))),
+            SizedBox(width: t.space(2)),
+          ],
+          const TldrSwitch(compact: true),
+        ]),
+        if (!wide) ...[SizedBox(height: t.space(2)), details],
+      ]);
+    });
+  }
+}
+
+class _Metrics extends StatelessWidget {
+  const _Metrics({required this.cards, required this.source, required this.onChanged});
+  final List<TldrCard> cards;
+  final TldrKind? source;
+  final ValueChanged<TldrKind?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final rule = BorderSide(color: t.color('app-rule'));
+    return LayoutBuilder(builder: (context, box) {
+      final compact = box.maxWidth < 540;
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(border: Border(top: rule, bottom: rule)),
+        child: Row(children: [
+          for (final kind in TldrKind.values) ...[
+            if (kind != TldrKind.circle) Container(height: 38, width: 1, color: rule.color),
+            Expanded(child: _Metric(
+              kind: kind,
+              cards: [for (final c in cards) if (c.kind == kind) c],
+              compact: compact,
+              active: source == kind,
+              onPressed: () => onChanged(source == kind ? null : kind),
+            )),
+          ],
+        ]),
+      );
+    });
+  }
+}
+
+class _Metric extends StatelessWidget {
+  const _Metric({required this.kind, required this.cards, required this.compact, required this.active, required this.onPressed});
+  final TldrKind kind;
+  final List<TldrCard> cards;
+  final bool compact, active;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final (icon, name) = switch (kind) {
+      TldrKind.circle => (Lucide.circleDot, 'Circles'.t),
+      TldrKind.dm => (Lucide.userRound, 'DMs'.t),
+      TldrKind.chat => (Lucide.users, 'Chats'.t),
+    };
+    final accent = _accent(t, kind);
+    final missed = _missed(cards), count = _total(cards);
+    final said = '{n} missed'.tf({'n': missed});
+    final ring = CustomPaint(
+      painter: _Ring(accent, t.color('app-ink').withValues(alpha: .12), count == 0 ? 0 : missed / count),
+      child: SizedBox.square(dimension: compact ? 34 : 42, child: Center(child: AppIcon(icon, size: 18, color: accent, wash: false))),
+    );
+    final label = Column(crossAxisAlignment: compact ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [
+      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm') + 1, weight: 'semibold', color: t.color('app-ink'))),
+      SizedBox(height: t.space(1)),
+      Text.rich(TextSpan(children: [
+        TextSpan(text: said, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: accent)),
+        TextSpan(text: ' ${'of {n}'.tf({'n': count})}'),
+      ]), textAlign: compact ? TextAlign.center : TextAlign.start, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+    ]);
+    return GlacierPressable(
+      key: ValueKey('tldr-tile-${kind.name}'),
+      onPressed: onPressed,
+      toggled: active,
+      semanticLabel: '$name, $said, ${_messages(count)}',
+      builder: (context, state) => Container(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 2 : t.space(4), vertical: t.space(2)),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(lookCorner(t, '0.75rem')),
+          color: active ? accent.withValues(alpha: .12) : state.hovered || state.pressed ? t.color('app-paper-2') : null,
+          border: state.focused ? Border.all(color: accent) : null,
+        ),
+        child: ExcludeSemantics(child: compact
+            ? Column(children: [ring, SizedBox(height: t.space(1)), label])
+            : Row(children: [
+                ring,
+                SizedBox(width: t.space(3)),
+                Expanded(child: label),
+                if (active) AppIcon(Lucide.x, size: 14, color: accent, wash: false),
+              ])),
       ),
     );
   }
 }
 
-/// The dashboard's name, what it covers, and the switch that turns it off.
-class _Head extends StatelessWidget {
-  const _Head();
+class _Ring extends CustomPainter {
+  const _Ring(this.color, this.track, this.fraction);
+  final Color color, track;
+  final double fraction;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..style = PaintingStyle.stroke..strokeWidth = 3..color = track;
+    final rect = (Offset.zero & size).deflate(1.5);
+    canvas.drawOval(rect, paint);
+    canvas.drawArc(rect, -math.pi / 2, 2 * math.pi * fraction, false, paint..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_Ring old) => color != old.color || track != old.track || fraction != old.fraction;
+}
+
+/// The spotlight and its navigation are independent of the read state of the inbox.
+class _Deck extends StatelessWidget {
+  const _Deck({super.key, required this.selected, required this.queue, required this.onPick, required this.feature, required this.filtered, required this.onBrowse});
+  final TldrCard? selected;
+  final List<TldrCard> queue;
+  final ValueChanged<TldrCard> onPick;
+  final Widget? feature;
+  final bool filtered;
+  final VoidCallback onBrowse;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final card = selected;
+    final index = card == null ? -1 : queue.indexOf(card);
+    final multiple = queue.length > 1;
+    final blue = _accent(t, TldrKind.circle);
+    final muted = t.color('app-ink-3');
+    final corner = BorderRadius.circular(lookCorner(t, '1.2rem'));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 36),
+        child: Row(children: [
+          Expanded(child: Semantics(header: true, child: Text(card?.missed == false ? 'Already read'.t : 'Reply queue'.t,
+              style: pageText(t, t.lenOf('1.1875rem'), weight: 'semibold', tracking: -.5, color: t.color('app-ink'))))),
+          if (card != null) ...[
+            if (queue.length <= 5)
+              for (final c in queue)
+                Container(width: 14, height: 4, margin: const EdgeInsetsDirectional.only(end: 4),
+                    decoration: BoxDecoration(color: c == card ? blue : t.color('app-rule'), borderRadius: BorderRadius.circular(4))),
+            SizedBox(width: t.space(2)),
+            Text('{n} of {total}'.tf({'n': index + 1, 'total': queue.length}), style: pageText(t, t.fontSize('xs'), color: muted)),
+          ],
+        ]),
+      ),
+      SizedBox(height: t.space(3)),
+      Stack(clipBehavior: Clip.none, children: [
+        if (multiple)
+          for (final i in [2, 1])
+            PositionedDirectional(
+              bottom: -6.0 * i, start: 14.0 * i, end: 14.0 * i, height: 54,
+              child: DecoratedBox(decoration: BoxDecoration(
+                color: t.color(i == 1 ? 'app-paper-3' : 'app-paper-2'),
+                border: Border.all(color: t.color('app-rule')),
+                borderRadius: corner,
+              )),
+            ),
+        feature ?? _Backdrop(
+          kind: TldrKind.circle,
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            const AppIcon(Lucide.checkCheck, size: 32, wash: false, color: _white),
+            SizedBox(height: t.space(3)),
+            Tr('You’re all caught up', textAlign: TextAlign.center, style: pageText(t, t.fontSize('2xl'), weight: 'bold', tracking: -.8, color: _white)),
+            SizedBox(height: t.space(4)),
+            _Pill(words: filtered ? 'Show all sources'.t : 'Browse read threads'.t, ink: _white, primary: true, onPressed: onBrowse),
+          ]),
+        ),
+      ]),
+      if (multiple)
+        Padding(
+          padding: EdgeInsets.only(top: t.space(6)),
+          child: _Navigation(queue: queue, index: index, onPick: onPick),
+        )
+      else if (filtered && card != null)
+        Center(child: _Action(icon: Lucide.x, words: 'Show all sources'.t, onPressed: onBrowse)),
+    ]);
+  }
+}
+
+/// Keep the current avatar in view even with a full day of conversations.
+class _Navigation extends StatelessWidget {
+  const _Navigation({required this.queue, required this.index, required this.onPick});
+  final List<TldrCard> queue;
+  final int index;
+  final ValueChanged<TldrCard> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final accent = _accent(t, TldrKind.circle);
+    return LayoutBuilder(builder: (context, box) {
+      final labels = box.maxWidth >= 380 && MediaQuery.textScalerOf(context).scale(12) <= 14;
+      final count = ((box.maxWidth - (labels ? 180 : 90)) ~/ 46).clamp(1, math.min(5, queue.length)).toInt();
+      final start = (index - count ~/ 2).clamp(0, queue.length - count);
+      Widget step(int delta) => _Action(
+        key: ValueKey(delta < 0 ? 'tldr-previous' : 'tldr-next'),
+        words: delta < 0 ? 'Previous'.t : 'Next'.t,
+        icon: (delta < 0) != rtl ? Lucide.chevronLeft : Lucide.chevronRight,
+        iconLast: delta > 0,
+        iconOnly: !labels,
+        onPressed: () => onPick(queue[(index + delta) % queue.length]),
+      );
+      return Row(children: [
+        step(-1),
+        Expanded(child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (final card in queue.skip(start).take(count))
+            GlacierPressable(
+              semanticLabel: card.title,
+              selected: queue[index] == card,
+              onPressed: () => onPick(card),
+              builder: (context, state) => Container(
+                width: 42, height: 42, margin: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(width: 2, color: queue[index] == card || state.focused ? accent : state.hovered ? t.color('app-ink-4') : const Color(0x00000000)),
+                ),
+                child: ExcludeSemantics(child: Stack(alignment: Alignment.center, children: [
+                  _Face(card: card, size: 31),
+                  if (card.missed && queue[index] != card)
+                    PositionedDirectional(bottom: 0, end: 0, child: Container(width: 9, height: 9, decoration: BoxDecoration(
+                        shape: BoxShape.circle, color: accent, border: Border.all(color: t.color('glacier-bg'))))),
+                ])),
+              ),
+            ),
+        ])))),
+        step(1),
+      ]);
+    });
+  }
+}
+
+const _white = Color(0xffffffff);
+const _night = Color(0xff0b1321);
+
+/// The panorama is local artwork. Keep the quote legible while the image decodes.
+class _Backdrop extends StatelessWidget {
+  const _Backdrop({required this.kind, required this.child});
+  final TldrKind kind;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final sky = kind == TldrKind.circle;
+    final radius = BorderRadius.circular(lookCorner(t, '1.2rem'));
+    return LayoutBuilder(builder: (context, box) {
+      final side = (box.maxWidth * .056).clamp(16.0, 25.0);
+      return Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          color: sky ? _night : t.color('app-paper-2'),
+          border: sky ? null : Border.all(color: t.color('app-rule')),
+          gradient: sky ? null : RadialGradient(
+            center: Alignment.topCenter, radius: 1,
+            colors: [Color.alphaBlend(_accent(t, kind).withValues(alpha: .14), t.color('app-paper-2')), t.color('app-paper-2')],
+          ),
+          boxShadow: [BoxShadow(color: const Color(0x1408182e), blurRadius: 14, offset: const Offset(0, 5))],
+        ),
+        child: Stack(children: [
+          if (sky) ...[
+            Positioned.fill(
+              child: FractionallySizedBox(
+                heightFactor: .81, alignment: Alignment.topCenter,
+                child: Image.asset('assets/art/profile-panorama.webp', fit: BoxFit.cover, alignment: const Alignment(.52, -1), cacheWidth: 960,
+                    excludeFromSemantics: true, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+              ),
+            ),
+            const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+              begin: Alignment.topCenter, end: Alignment.bottomCenter,
+              colors: [Color(0x80030815), Color(0x00030815), Color(0x77050f1f), Color(0xee091220), _night],
+              stops: [0, .18, .34, .57, .81],
+            )))),
+          ],
+          Container(
+            width: double.infinity,
+            constraints: BoxConstraints(minHeight: box.maxWidth.clamp(370.0, 432.0)),
+            padding: EdgeInsets.fromLTRB(side, 18, side, 10),
+            child: child,
+          ),
+        ]),
+      );
+    });
+  }
+}
+
+String _line(TldrLine line) => line.who.isEmpty ? line.text : '${line.who}: ${line.text}';
+
+class _Feature extends StatelessWidget {
+  const _Feature({super.key, required this.card, required this.summary, required this.replies, required this.onMark, required this.draft, required this.onDraft});
+  final TldrCard card;
+  final String? summary, draft;
+  final List<String>? replies;
+  final VoidCallback? onMark;
+  final ValueChanged<String?> onDraft;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final c = card;
+    final sky = c.kind == TldrKind.circle;
+    final ink = sky ? _white : t.color('app-ink');
+    final secondary = sky ? const Color(0xffe2e7f2) : t.color('app-ink-2');
+    final accent = _accent(t, c.kind);
+    final lines = c.replyLines;
+    final newest = lines.last;
+    final detail = summary ?? (lines.length > 1 ? _line(lines[lines.length - 2]) : null);
+    final target = c.opens;
+    final source = sky && target is VoiceChannel ? '#${target.name}' : c.where;
+    final author = [?source, if (c.kind != TldrKind.dm || newest.mine) newest.who].where((s) => s.isNotEmpty).join(' · ');
+    final status = c.mentioned ? '@  ${'Mentioned you'.t}' : c.missed ? '{n} unread'.tf({'n': c.unread}) : 'Read'.t;
+    final align = sky ? TextAlign.start : TextAlign.center;
+    final choices = replies ?? const [];
+    void open() {
+      final words = draft?.trim();
+      openTldrCard(context, c, write: words == null || words.isEmpty ? null : words);
+      if (draft != null) onDraft(null);
+    }
+
+    return _Backdrop(
+      kind: c.kind,
+      child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Flexible(child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: sky ? const Color(0xc70d172a) : t.color('glacier-bg'),
+              border: Border.all(color: ink.withValues(alpha: .12)),
+              borderRadius: BorderRadius.circular(t.radius('full')),
+            ),
+            child: Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: sky ? ink : accent)),
+          )),
+          Text(listWhen(newest.at), style: pageText(t, t.fontSize('xs'), color: secondary, weight: 'medium')),
+        ]),
+        if (sky) const SizedBox(height: 70),
+        Padding(
+          padding: EdgeInsets.only(top: sky ? 0 : 16),
+          child: Column(crossAxisAlignment: sky ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
+            if (!sky) ...[_Face(card: c, size: 62), SizedBox(height: t.space(3))],
+            Row(mainAxisAlignment: sky ? MainAxisAlignment.start : MainAxisAlignment.center, children: [
+              if (sky) ...[_Face(card: c, size: 28), SizedBox(width: t.space(2))],
+              Flexible(child: Text.rich(TextSpan(children: [
+                TextSpan(text: ownWords(c.title), style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+                if (author.isNotEmpty) TextSpan(text: '  ${ownWords(author)}', style: pageText(t, t.fontSize('xs'), color: secondary)),
+              ]), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            ]),
+            SizedBox(height: t.space(2)),
+            Text('“${ownWords(newest.text)}”', textAlign: align, maxLines: 3, overflow: TextOverflow.ellipsis,
+                style: pageText(t, t.lenOf('1.625rem'), weight: 'semibold', color: ink, height: 1.18, tracking: -.85)),
+            if (detail != null) ...[
+              SizedBox(height: t.space(2)),
+              Text(ownWords(detail), textAlign: align, maxLines: 3, overflow: TextOverflow.ellipsis,
+                  style: pageText(t, t.fontSize('sm'), color: secondary, height: 1.4)),
+            ],
+          ]),
+        ),
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: t.space(4)),
+          child: draft != null
+              ? _Draft(key: ValueKey(c.replyKey), words: draft!, onChanged: onDraft, onContinue: open, ink: ink)
+              : Wrap(
+                  key: ValueKey('tldr-replies-${c.key}'),
+                  alignment: sky ? WrapAlignment.start : WrapAlignment.center,
+                  spacing: 6, runSpacing: 6,
+                  children: [
+                    if (choices.isEmpty) _Pill(words: 'Write a reply'.t, ink: ink, primary: true, onPressed: () => onDraft('')),
+                    for (final (i, words) in choices.indexed)
+                      _Pill(words: words, ink: ink, primary: i == 0, label: 'Reply: {words}'.tf({'words': words}), onPressed: () => onDraft(words)),
+                  ],
+                ),
+        ),
+        Container(
+          padding: const EdgeInsets.only(top: 6),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: ink.withValues(alpha: .22)))),
+          child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            _Action(key: const ValueKey('tldr-open'), icon: Lucide.messageSquare, words: 'Open thread'.t, color: secondary, onPressed: open),
+            if (c.missed)
+              _Action(key: const ValueKey('tldr-mark'), icon: Lucide.checkCheck, words: 'Mark read'.t, color: secondary, onPressed: onMark)
+            else
+              AppIcon(Lucide.checkCheck, size: 18, color: secondary, wash: false),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Draft here, then review and send through the conversation's own composer.
+class _Draft extends StatelessWidget {
+  const _Draft({super.key, required this.words, required this.onChanged, required this.onContinue, required this.ink});
+  final String words;
+  final ValueChanged<String?> onChanged;
+  final VoidCallback onContinue;
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return Row(children: [
+      Expanded(child: GlacierInput(
+        key: const ValueKey('tldr-draft'),
+        defaultValue: words, autoFocus: true,
+        placeholder: 'Write a reply'.t, ariaLabel: 'Write a reply'.t,
+        onChange: onChanged,
+        onSubmitted: (value) { if (value.trim().isNotEmpty) onContinue(); },
+      )),
+      IconTap(icon: Lucide.x, size: 17, box: 36, color: ink, label: 'Discard draft', onPressed: () => onChanged(null)),
+      IconTap(key: const ValueKey('tldr-continue'), icon: rtl ? Lucide.arrowLeft : Lucide.arrowRight, size: 18, box: 36, color: ink,
+          label: 'Continue in thread', onPressed: words.trim().isEmpty ? null : onContinue),
+    ]);
+  }
+}
+
+class _Filters extends StatelessWidget {
+  const _Filters({required this.all, required this.unread, required this.unreadOnly, required this.onChanged, required this.onMark});
+  final int all, unread;
+  final bool unreadOnly;
+  final ValueChanged<bool> onChanged;
+  final VoidCallback? onMark;
 
   @override
   Widget build(BuildContext context) {
@@ -197,109 +769,174 @@ class _Head extends StatelessWidget {
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: t.space(4),
-      runSpacing: t.space(3),
+      spacing: t.space(1),
       children: [
-        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Semantics(header: true, child: Text('TL;DR', style: pageText(t, t.fontSize('2xl'), weight: 'bold', color: t.color('app-ink'), height: 1.15))),
-          SizedBox(height: t.space(1)),
-          Tr('The last 24 hours', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-        ]),
-        const TldrSwitch(),
+        GlacierSegmentedControl(
+          size: GlacierSegmentedSize.sm,
+          value: unreadOnly ? 'unread' : 'all',
+          onValueChange: (value) => onChanged(value == 'unread'),
+          options: [
+            GlacierSegmentedOption(value: 'all', label: Text('${'All threads'.t}  $all', maxLines: 1, overflow: TextOverflow.ellipsis)),
+            GlacierSegmentedOption(value: 'unread', label: Text.rich(TextSpan(children: [
+              TextSpan(text: '${'Unread'.t}  '),
+              TextSpan(text: '$unread', style: TextStyle(color: _accent(t, TldrKind.circle))),
+            ]), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+        if (unread > 0) _Action(key: const ValueKey('tldr-mark-all'), icon: Lucide.checkCheck, words: 'Mark all read'.t, onPressed: onMark),
       ],
     );
   }
 }
 
-/// A tile for each kind, side by side: Circles, DMs and Chats.
-class _Tiles extends StatelessWidget {
-  const _Tiles({required this.cards});
-  final List<TldrCard> cards;
+/// A compact thread preview. Selecting the row changes the spotlight without opening the thread.
+class TldrCardView extends StatelessWidget {
+  const TldrCardView({super.key, required this.card, required this.selected, required this.onPick, required this.onMark, this.summary, this.draft});
+  final TldrCard card;
+  final String? summary, draft;
+  final bool selected;
+  final VoidCallback onPick;
+  final VoidCallback? onMark;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    Widget tile(TldrKind kind) {
-      final mine = [for (final c in cards) if (c.kind == kind) c];
-      return Expanded(
-        child: _Tile(
-          kind: kind,
-          missed: mine.fold(0, (n, c) => n + (c.missed ? c.unread : 0)),
-          messages: mine.fold(0, (n, c) => n + c.count),
-        ),
-      );
-    }
-
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      tile(TldrKind.circle),
-      SizedBox(width: t.space(3)),
-      tile(TldrKind.dm),
-      SizedBox(width: t.space(3)),
-      tile(TldrKind.chat),
-    ]);
-  }
-}
-
-class _Tile extends StatelessWidget {
-  const _Tile({required this.kind, required this.missed, required this.messages});
-  final TldrKind kind;
-  final int missed;
-  final int messages;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final (icon, name) = switch (kind) {
-      TldrKind.circle => (Lucide.circleDot, 'Circles'.t),
-      TldrKind.dm => (Lucide.circleUser, 'DMs'.t),
-      TldrKind.chat => (Lucide.users, 'Chats'.t),
+    final c = card;
+    final accent = _accent(t, TldrKind.circle);
+    final badge = c.mentioned ? _accent(t, TldrKind.chat) : accent;
+    final muted = t.color('app-ink-3');
+    final newest = c.replyLines.last;
+    final preview = draft?.isNotEmpty == true ? "${'Draft'.t} · $draft" : summary ?? (newest.mine || c.kind != TldrKind.dm ? _line(newest) : newest.text);
+    final kind = switch (c.kind) {
+      TldrKind.circle => 'Circle'.t,
+      TldrKind.dm => 'DM'.t,
+      TldrKind.chat => 'Chat'.t,
     };
-    final said = missed > 0 ? '{n} missed'.tf({'n': missed}) : 'Nothing missed'.t;
-    final count = messages == 1 ? '1 message'.t : '{n} messages'.tf({'n': messages});
-    return Semantics(
-      container: true,
-      label: '$name, $said, $count',
-      child: ExcludeSemantics(
-        child: Container(
-          key: ValueKey('tldr-tile-${kind.name}'),
-          padding: EdgeInsets.all(t.space(3)),
-          decoration: BoxDecoration(
-            color: t.color('app-paper-2'),
-            borderRadius: BorderRadius.circular(lookCorner(t, '0.9rem')),
-            border: Border.all(color: t.color('app-rule')),
+    final label = [
+      c.title, kind, ?c.where, _messages(c.count),
+      if (c.mentioned) 'Mentioned you'.t,
+      if (c.missed) '{n} unread'.tf({'n': c.unread}),
+      preview,
+    ].join(', ');
+    final radius = BorderRadius.circular(lookCorner(t, '0.75rem'));
+    return Container(
+      margin: const EdgeInsets.only(bottom: 2),
+      decoration: BoxDecoration(color: selected ? accent.withValues(alpha: .10) : null, borderRadius: radius),
+      child: Row(children: [
+        Expanded(child: GlacierPressable(
+          key: ValueKey('tldr-card-${c.key}'),
+          onPressed: onPick, selected: selected, semanticLabel: label,
+          builder: (context, state) => Container(
+            foregroundDecoration: state.focused ? BoxDecoration(border: Border.all(color: accent), borderRadius: radius) : null,
+            decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-ink').withValues(alpha: .05) : null, borderRadius: radius),
+            padding: EdgeInsetsDirectional.only(start: t.space(3)),
+            child: ExcludeSemantics(child: Row(children: [
+              _Face(card: c, size: 35),
+              SizedBox(width: t.space(3)),
+              Expanded(child: Container(
+                constraints: const BoxConstraints(minHeight: 74),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: selected ? null : BoxDecoration(border: Border(bottom: BorderSide(color: t.color('app-rule')))),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Row(children: [
+                      Flexible(child: Text(ownWords(c.title), maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: pageText(t, t.fontSize('sm') + 1, weight: c.missed ? 'semibold' : 'medium', tracking: -.25, color: selected ? accent : t.color('app-ink')))),
+                      if (c.missed) ...[
+                        SizedBox(width: t.space(2)),
+                        UnreadBadge(key: ValueKey('tldr-unread-${c.key}'), count: c.unread, mentioned: c.mentioned, compact: true,
+                            color: badge.withValues(alpha: .12), ink: badge),
+                      ],
+                    ])),
+                    SizedBox(width: t.space(2)),
+                    Text(listWhen(c.last), style: pageText(t, t.fontSize('xs'), color: muted)),
+                  ]),
+                  SizedBox(height: t.space(1)),
+                  Text(ownWords(preview), key: summary != null ? ValueKey('tldr-summary-${c.key}') : null,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: c.missed ? t.color('app-ink-2') : muted)),
+                ]),
+              )),
+            ])),
           ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              AppIcon(icon, size: 15, strokeWidth: 2.2, wash: false, color: t.color('app-ink-2')),
-              SizedBox(width: t.space(2)),
-              Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2')))),
-            ]),
-            SizedBox(height: t.space(2)),
-            Text(
-              said,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: pageText(t, t.fontSize('lg'), weight: missed > 0 ? 'bold' : 'medium', color: t.color(missed > 0 ? 'app-ink' : 'app-ink-3'), height: 1.3),
-            ),
-            Text(count, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-          ]),
-        ),
-      ),
+        )),
+        if (c.missed)
+          IconTap(key: ValueKey('tldr-mark-${c.key}'), icon: Lucide.circleCheck, label: 'Mark as read'.t, size: 17, color: muted, onPressed: onMark)
+        else
+          SizedBox.square(dimension: t.lenOf('2.75rem'), child: Center(child: AppIcon(Lucide.checkCheck, size: 17, wash: false, color: _accent(t, TldrKind.dm)))),
+      ]),
     );
   }
 }
 
-/// A section's name over its cards.
-class _Heading extends StatelessWidget {
-  const _Heading({required this.words});
+class _Action extends StatelessWidget {
+  const _Action({super.key, required this.icon, required this.words, required this.onPressed, this.color, this.iconOnly = false, this.iconLast = false});
+  final LucideIcon icon;
   final String words;
+  final VoidCallback? onPressed;
+  final Color? color;
+  final bool iconOnly, iconLast;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return Semantics(header: true, child: Text(words, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-2'))));
+    final ink = color ?? t.color('app-ink-2');
+    if (iconOnly) return IconTap(icon: icon, box: 40, label: words, color: ink, onPressed: onPressed);
+    return GlacierPressable(
+      onPressed: onPressed,
+      semanticLabel: words,
+      builder: (context, state) {
+        final glyph = AppIcon(icon, size: 16, color: ink, wash: false);
+        return Container(
+          constraints: const BoxConstraints(minHeight: 36),
+          decoration: BoxDecoration(
+            color: state.hovered || state.pressed || state.focused ? ink.withValues(alpha: .10) : null,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (!iconLast) glyph,
+            Flexible(child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              child: Text(words, style: pageText(t, t.fontSize('xs'), weight: 'medium', color: ink)),
+            )),
+            if (iconLast) glyph,
+          ]),
+        );
+      },
+    );
   }
 }
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.words, required this.ink, required this.primary, required this.onPressed, this.label});
+  final String words;
+  final String? label;
+  final Color ink;
+  final bool primary;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return GlacierPressable(
+      onPressed: onPressed,
+      semanticLabel: label ?? words,
+      builder: (context, state) {
+        final hover = state.hovered || state.pressed || state.focused;
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: ink.withValues(alpha: primary ? (hover ? .85 : 1) : (hover ? .15 : .07)),
+            border: Border.all(color: hover ? ink : ink.withValues(alpha: .22)),
+            borderRadius: BorderRadius.circular(t.radius('full')),
+          ),
+          child: Text(ownWords(words), maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'medium',
+              color: primary ? (ink.computeLuminance() > .5 ? _night : _white) : ink)),
+        );
+      },
+    );
+  }
+}
+
 
 /// Nothing in the day.
 class _Empty extends StatelessWidget {
@@ -319,154 +956,6 @@ class _Empty extends StatelessWidget {
           Tr('What your circles, DMs and chats say will be summed up here.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
         ],
       ]),
-    );
-  }
-}
-
-/// [cards] in rows of [columns], each row as tall as its tallest card, so a row's cards line up and their counts
-/// stand on one line.
-class _Cards extends StatelessWidget {
-  const _Cards({required this.cards, required this.day, required this.columns, required this.gap});
-  final List<TldrCard> cards;
-  final TldrDay day;
-  final int columns;
-  final double gap;
-
-  @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        for (var i = 0; i < cards.length; i += columns) ...[
-          if (i > 0) SizedBox(height: gap),
-          IntrinsicHeight(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (var j = 0; j < columns; j++) ...[
-                if (j > 0) SizedBox(width: gap),
-                Expanded(child: i + j < cards.length ? TldrCardView(card: cards[i + j], summary: day.summaryOf(cards[i + j]), replies: day.repliesOf(cards[i + j])) : const SizedBox()),
-              ],
-            ]),
-          ),
-        ],
-      ]);
-}
-
-/// One card: its face, name and kind, when, how many are unread; what was said; how many messages and who wrote them.
-class TldrCardView extends StatelessWidget {
-  const TldrCardView({super.key, required this.card, this.summary, this.replies});
-  final TldrCard card;
-
-  /// The device's model's sentence on it, where it made one: shown in place of its newest lines.
-  final String? summary;
-
-  /// Replies the device's model suggests, where someone else wrote last: at its foot, each opening the conversation
-  /// with its words written in.
-  final List<String>? replies;
-
-  /// The most of its newest lines shown where it has no sentence.
-  static const lines = 3;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final c = card;
-    final missed = c.missed;
-    final face = t.lenOf('2.5rem');
-    final kind = switch (c.kind) {
-      TldrKind.circle => 'Circle'.t,
-      TldrKind.dm => 'DM'.t,
-      TldrKind.chat => 'Chat'.t,
-    };
-    final where = [kind, if (c.where != null && c.where!.isNotEmpty) c.where!].join(' · ');
-    final count = c.count == 1 ? '1 message'.t : '{n} messages'.tf({'n': c.count});
-    final writers = c.writers;
-    final who = writers.isEmpty ? '' : ' · ${writers.take(3).join(', ')}${writers.length > 3 ? ' +${writers.length - 3}' : ''}';
-    // The missed wear a line round them in the page's ink, as the conversation open beside the list does: the same
-    // room is kept round the rest, so every card's words stand where the others' do.
-    final rim = missed ? 2.0 : 1.0;
-    final newest = c.lines.length > lines ? c.lines.sublist(c.lines.length - lines) : c.lines;
-    return GlacierPressable(
-      key: ValueKey('tldr-card-${c.key}'),
-      onPressed: () => openTldrCard(context, c),
-      semanticLabel: [
-        c.title,
-        where,
-        if (c.unread > 0) '{n} unread'.tf({'n': c.unread}),
-        summary ?? (newest.isEmpty ? '' : '${newest.last.who}: ${newest.last.text}'),
-      ].where((s) => s.isNotEmpty).join(', '),
-      builder: (context, state) => Container(
-        decoration: BoxDecoration(
-          color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
-          borderRadius: BorderRadius.circular(lookCorner(t, '1rem')),
-          border: Border.all(color: missed ? t.color('app-ink') : t.color(state.hovered ? 'app-ink-4' : 'app-rule'), width: rim),
-        ),
-        padding: EdgeInsets.all(t.space(4) - rim),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          ExcludeSemantics(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              _Face(card: c, size: face),
-              SizedBox(width: t.space(3)),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(ownWords(c.title), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: missed ? 'bold' : 'semibold', color: t.color('app-ink'))),
-                  Text(where, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                ]),
-              ),
-              SizedBox(width: t.space(2)),
-              Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-                Text(listWhen(c.last), style: pageText(t, t.fontSize('xs'), weight: missed ? 'semibold' : 'regular', color: t.color(missed ? 'app-ink' : 'app-ink-3'))),
-                if (c.unread > 0) ...[
-                  SizedBox(height: t.space(1)),
-                  UnreadBadge(key: ValueKey('tldr-unread-${c.key}'), count: c.unread, mentioned: c.mentioned, color: t.unread),
-                ],
-              ]),
-            ]),
-            SizedBox(height: t.space(3)),
-            if (summary != null)
-              Text.rich(
-                key: ValueKey('tldr-summary-${c.key}'),
-                TextSpan(children: [
-                  // A summary, as the list marks one: the model's mark, then its sentence.
-                  WidgetSpan(
-                    alignment: PlaceholderAlignment.middle,
-                    child: Padding(
-                      padding: EdgeInsetsDirectional.only(end: t.space(1)),
-                      child: AppIcon(Lucide.sparkles, size: 13, strokeWidth: 2.2, wash: false, color: t.color('app-ink-2')),
-                    ),
-                  ),
-                  TextSpan(text: ownWords(summary!)),
-                ]),
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4),
-              )
-            else
-              for (final l in newest)
-                Text.rich(
-                  TextSpan(children: [
-                    if (l.who.isNotEmpty) TextSpan(text: '${ownWords(l.who)}: ', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color(l.mine ? 'app-ink-3' : 'app-ink-2'))),
-                    TextSpan(text: ownWords(l.text)),
-                  ]),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: pageText(t, t.fontSize('sm'), color: t.color(l.mine ? 'app-ink-3' : 'app-ink-2'), height: 1.4),
-                ),
-            ]),
-          ),
-          // The device's model's replies: each opens the conversation with its words written in.
-          if (replies != null && replies!.isNotEmpty) ...[
-            SizedBox(height: t.space(3)),
-            Wrap(
-              key: ValueKey('tldr-replies-${c.key}'),
-              spacing: t.space(2),
-              runSpacing: t.space(2),
-              children: [for (final r in replies!) _ReplyChip(words: r, onPressed: () => openTldrCard(context, c, write: r))],
-            ),
-          ],
-          SizedBox(height: t.space(3)),
-          // At the card's foot, level with the counts of the cards beside it.
-          const Spacer(),
-          ExcludeSemantics(child: Text('$count$who', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
-        ]),
-      ),
     );
   }
 }
@@ -497,49 +986,16 @@ class _Face extends StatelessWidget {
 /// circle).
 void openTldrCard(BuildContext context, TldrCard c, {String? write}) {
   final shell = AppShell.maybeOf(context);
+  if (write != null) ComposerHandoff.put(c.replyKey, write);
   switch (c.opens) {
     case final Conversation conversation:
-      if (write != null) ComposerHandoff.put('text:${conversation.id}', write);
       shell?.openThread(conversation.id, conversation.people);
     case final InboxChat chat:
       final network = c.network;
       if (network == null) return;
-      if (write != null) ComposerHandoff.put('net:${network.id}:${chat.id}', write);
       openInboxChat(context, network, chat);
     case final VoiceChannel space:
-      if (write != null) ComposerHandoff.put('space:${space.seed}', write);
       shell?.openSpace(space);
-  }
-}
-
-/// A reply the device's model suggests, on a TL;DR card: on the card's ground, as the composer's replies are on the
-/// page's.
-class _ReplyChip extends StatelessWidget {
-  const _ReplyChip({required this.words, required this.onPressed});
-  final String words;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return GlacierPressable(
-      onPressed: onPressed,
-      semanticLabel: 'Reply: {words}'.tf({'words': words}),
-      builder: (context, state) => Container(
-        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) + 2),
-        decoration: BoxDecoration(
-          color: t.color(state.pressed ? 'app-paper-3' : 'glacier-bg'),
-          borderRadius: BorderRadius.circular(t.radius('full')),
-          border: Border.all(color: t.color(state.hovered ? 'app-ink-4' : 'app-rule')),
-        ),
-        child: Text(
-          ownWords(words),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: pageText(t, t.fontSize('xs'), weight: 'medium', color: t.color('app-ink')),
-        ),
-      ),
-    );
   }
 }
 
@@ -565,6 +1021,7 @@ class TldrAiBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppState.maybeOf(context);
+    if (!TickerMode.valuesOf(context).enabled) return SizedBox(height: top);
     final q = Qwen.instance;
     return ListenableBuilder(
       listenable: Listenable.merge([day, q]),
@@ -764,6 +1221,7 @@ TldrCard _standIn(int i) => TldrCard(
       title: boneWords(12, i),
       lines: [for (var l = 0; l < 3; l++) (who: boneWords(6, i + l), text: boneWords(30, i * 3 + l), at: DateTime(2026, 1, 1, 9, 41), mine: false)],
       count: 12,
+      unread: i < 4 ? 2 : 0,
       last: DateTime(2026, 1, 1, 9, 41),
       opens: i,
       people: [Person(address: '', name: boneWords(8, i))],

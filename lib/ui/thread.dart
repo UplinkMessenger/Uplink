@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
 import '../app_state.dart';
@@ -32,6 +33,7 @@ import '../friends/friends.dart';
 import '../friends/groups.dart';
 import '../edits.dart';
 import '../kit/settings_type.dart';
+import '../kit/graphite.dart';
 import '../links.dart';
 import '../message_format.dart';
 import '../plugins/conversation.dart';
@@ -384,6 +386,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     Sms.instance.setOpenThread(AppSeen.inFront ? widget.thread : null);
     // Opened from a snoozed message's notification (lib/main.dart): that message, once the messages are read.
     _showOnLoad = Snoozed.instance.takeShow(Snoozed.text(widget.thread));
+    Snoozed.instance.showRequests.addListener(_revealRequested);
     // A reply pressed on a TL;DR card (lib/composer_handoff.dart): written in, to send or change.
     final handed = ComposerHandoff.take('text:${widget.thread}');
     if (handed != null) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _writeIn(handed) : null);
@@ -426,6 +429,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    Snoozed.instance.showRequests.removeListener(_revealRequested);
     Sms.instance.setOpenThread(null);
     TipBook.instance.removeListener(_tipsChanged);
     Friends.instance.removeListener(_friendsChanged);
@@ -622,6 +626,17 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// What the conversation is called, as last drawn: what a snoozed message's reminder says it was in.
   String _titleNow = '';
+
+  void _revealRequested() {
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final key = Snoozed.instance.takeShow(Snoozed.text(widget.thread));
+    if (key == null) return;
+    if (_messages == null) {
+      _showOnLoad = key;
+    } else {
+      _showMessage(key);
+    }
+  }
 
   /// Shows the message under [key] (lib/snooze.dart): scrolled to, and lit for a moment.
   void _showMessage(String key) {
@@ -1382,7 +1397,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   }
 
   /// The composer's + in a chat with a friend by username ([_friendChoices]).
-  void _plusForFriend() => showChoices(context, choices: _friendChoices());
+  Future<void> _plusForFriend() => showChoices(context, stagger: true, choices: _friendChoices());
 
   /// The friend the Wallet plugin's pages and cards are for here (lib/ui/wallet/wallet_cards.dart; Matt, 2026-11-28:
   /// "the ability to send crypto between friends within the app"): the one souls can be sent to ([_soulsFriend]),
@@ -1616,13 +1631,36 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     // Beside the list the conversation draws no way back (PaneRoot, lib/ui/common.dart). On a computer what the
     // phone at the other end does for one is offered (Sms.can); calling is the phone's alone.
     final remote = Sms.remote;
+    final groupMenu = t.graphite && _group;
+    final label = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
+      if (subtitle != null)
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          if (_e2e.on && !_group) ...[AppIcon(Lucide.lock, size: 11, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3')), const SizedBox(width: 3)],
+          Flexible(child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
+        ]),
+    ]);
+    final face = _headFace(Avatar(people: _people, size: t.lenOf('2.1rem')));
     // What a plugin's widget in the conversation may do: write into the composer.
     // The window is named for the conversation while it is open (lib/ui/window_title.dart).
     return WindowTitle(name: title, child: PluginThread(write: _writeIn, child: GhostPage(
       title: title,
       back: true,
       rule: true,
-      titleWidget: GlacierPressable(
+      titleWidget: groupMenu ? Row(children: [
+        face,
+        Flexible(child: ChatTitleMenu(
+          onOpen: (anchor) => showChoices(context, anchor: anchor, title: title, choices: [
+            // The group's membership and invitations live in Chat settings.
+            Choice('Members', Lucide.users, _openSettings),
+            if (ghost != null && !ghost.gone && Sms.callsHere) ...[
+              Choice('Join voice', LucideMore.headphones, () => _voice(VoiceChannel.ofGroup(ghost.id, ghost.name))),
+              Choice('Call the group', LucideMore.phoneCall, _callGroup),
+            ],
+          ]),
+          child: label,
+        )),
+      ]) : GlacierPressable(
         onPressed: _openSettings,
         // One to one, a long press offers Block, as a Telegram or Signal chat's name does (lib/ui/blocking.dart).
         onLongPress: !_group && _people.length == 1 && Sms.can('setBlocked')
@@ -1630,18 +1668,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             : null,
         builder: (context, state) => Row(children: [
           // The face opens who it is (GMFB-170); the name beside it, the conversation's settings.
-          _headFace(Avatar(people: _people, size: t.lenOf('2.1rem'))),
+          face,
           SizedBox(width: t.space(2)),
-          Expanded(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
-              if (subtitle != null)
-                Row(mainAxisSize: MainAxisSize.min, children: [
-                  if (_e2e.on && !_group) ...[AppIcon(Lucide.lock, size: 11, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3')), const SizedBox(width: 3)],
-                  Flexible(child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')))),
-                ]),
-            ]),
-          ),
+          Expanded(child: label),
         ]),
       ),
       actions: [
@@ -1653,7 +1682,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         // "Ring one friend with a voice or video call, the way you would a phone, without making a space first").
         if (_callable != null && Sms.callsHere) ...[
           IconTap(key: const ValueKey('call-friend'), icon: LucideMore.phoneCall, label: 'Voice call', onPressed: () => _callFriend(video: false)),
-          IconTap(key: const ValueKey('video-call-friend'), icon: Lucide.video, label: 'Video call', onPressed: () => _callFriend(video: true)),
+          IconTap(key: const ValueKey('video-call-friend'), icon: Lucide.video, size: 22, label: 'Video call', onPressed: () => _callFriend(video: true)),
         ],
         // A group of friends' voice and video channel, open to hop in and out of, and calling the whole group into it
         // (Matt, 2026-11-14: "allow for group chat video and voice calls to hop in the voice and video channel at any
@@ -1804,6 +1833,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           // and it keeps someone reading far back where they are when a message comes.
           child: ChatListView.builder(
           controller: _scroll,
+          sentAt: msgs.isNotEmpty && msgs.first.outgoing ? msgs.first.date : null,
           reverse: true,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2), ChatRail.gutter, t.space(2)),
@@ -1815,7 +1845,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             if (i >= msgs.length) return tail[i - msgs.length];
             final parts = _row(t, background, msgs, i, lastOutgoingKey);
             // Bottom up in the list, so the first part made is the lowest on the page.
-            final row = Column(key: ValueKey('row-${msgs[i].key}'), mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: parts.reversed.toList());
+            final row = SendBubble(
+              key: ValueKey('row-${msgs[i].key}'),
+              newest: i == 0,
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: parts.reversed.toList()),
+            );
             // A snooze's reminder asked for it: found under this key (scrollToShown).
             return msgs[i].key == _shown ? KeyedSubtree(key: _shownRow, child: row) : row;
           },
@@ -2261,67 +2295,67 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               child: SizedBox(
                 height: 72,
                 child: ListView(scrollDirection: Axis.horizontal, children: [
-                  for (final a in _attachments)
-                    Padding(
-                      padding: EdgeInsetsDirectional.only(end: t.space(2)),
-                      child: Stack(children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(t.radius('md')),
-                          child: FutureBuilder<Uint8List?>(
-                            future: Sms.instance.photo(a),
-                            builder: (context, s) => s.data == null
-                                // Not a picture (a file for a friend), or not read yet: its name on the same square.
-                                ? Container(
-                                    width: 72,
-                                    height: 72,
-                                    color: t.color('app-paper-2'),
-                                    padding: EdgeInsets.all(_comingPicture(a, s) ? 0 : 6),
-                                    alignment: AlignmentDirectional.bottomStart,
-                                    child: _comingPicture(a, s)
-                                        ? const SkeletonPicture()
-                                        : a.startsWith('content:') || FileKind.mimeOf(a).startsWith('image/')
-                                        ? null
-                                        : Text(a.split(PlatformInfo.pathSeparator).last.split('/').last, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
-                                  )
-                                : Image.memory(s.data!, width: 72, height: 72, fit: BoxFit.cover, cacheWidth: 216),
-                          ),
-                        ),
-                        PositionedDirectional(
-                          end: 2,
-                          top: 2,
-                          child: GlacierPressable(
-                            onPressed: () => setState(() => _attachments.remove(a)),
-                            semanticLabel: 'Remove picture',
-                            builder: (context, state) => Container(
-                              width: 22,
-                              height: 22,
-                              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xB3000000)),
-                              alignment: Alignment.center,
-                              child: const AppIcon(Lucide.x, size: 14, color: Color(0xFFFFFFFF), wash: false),
+                  for (final (i, a) in _attachments.indexed)
+                    MotionCue(delay: 24 * i, ms: 160, child: Padding(
+                        padding: EdgeInsetsDirectional.only(end: t.space(2)),
+                        child: Stack(children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(t.radius('md')),
+                            child: FutureBuilder<Uint8List?>(
+                              future: Sms.instance.photo(a),
+                              builder: (context, s) => s.data == null
+                                  // Not a picture (a file for a friend), or not read yet: its name on the same square.
+                                  ? Container(
+                                      width: 72,
+                                      height: 72,
+                                      color: t.color('app-paper-2'),
+                                      padding: EdgeInsets.all(_comingPicture(a, s) ? 0 : 6),
+                                      alignment: AlignmentDirectional.bottomStart,
+                                      child: _comingPicture(a, s)
+                                          ? const SkeletonPicture()
+                                          : a.startsWith('content:') || FileKind.mimeOf(a).startsWith('image/')
+                                          ? null
+                                          : Text(a.split(PlatformInfo.pathSeparator).last.split('/').last, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
+                                    )
+                                  : Image.memory(s.data!, width: 72, height: 72, fit: BoxFit.cover, cacheWidth: 216),
                             ),
                           ),
-                        ),
-                      ]),
-                    ),
+                          PositionedDirectional(
+                            end: 2,
+                            top: 2,
+                            child: GlacierPressable(
+                              onPressed: () => setState(() => _attachments.remove(a)),
+                              semanticLabel: 'Remove picture',
+                              builder: (context, state) => Container(
+                                width: 22,
+                                height: 22,
+                                decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xB3000000)),
+                                alignment: Alignment.center,
+                                child: const AppIcon(Lucide.x, size: 14, color: Color(0xFFFFFFFF), wash: false),
+                              ),
+                            ),
+                          ),
+                        ]),
+                      )),
                 ]),
               ),
             ),
           if (_replying != null && !editing)
-            Padding(
-              key: const ValueKey('thread-replying'),
-              padding: EdgeInsetsDirectional.only(start: t.space(3), bottom: t.space(1)),
-              child: Row(children: [
-                AppIcon(LucideMore.reply, size: 14, color: t.color('app-accent')),
-                SizedBox(width: t.space(2)),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Text('Replying to ${_writerOf(_replying!)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-accent'))),
-                    Text(dmReplyQuote(sentWith(_replying!.body).text), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-                  ]),
-                ),
-                IconTap(key: const ValueKey('thread-replying-stop'), icon: Lucide.x, label: 'Stop replying', size: 16, onPressed: _stopReplying),
-              ]),
-            ),
+            MotionCue(key: ValueKey(_replying!.key), cue: Cue.reply, ms: 220, child: Padding(
+                key: const ValueKey('thread-replying'),
+                padding: EdgeInsetsDirectional.only(start: t.space(3), bottom: t.space(1)),
+                child: Row(children: [
+                  AppIcon(LucideMore.reply, size: 14, color: t.color('app-accent')),
+                  SizedBox(width: t.space(2)),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Text('Replying to ${_writerOf(_replying!)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-accent'))),
+                      Text(dmReplyQuote(sentWith(_replying!.body).text), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+                    ]),
+                  ),
+                  IconTap(key: const ValueKey('thread-replying-stop'), icon: Lucide.x, label: 'Stop replying', size: 16, onPressed: _stopReplying),
+                ]),
+              )),
           if (editing)
             Padding(
               padding: EdgeInsetsDirectional.only(start: t.space(3), bottom: t.space(1)),
@@ -2741,6 +2775,9 @@ class _Bubble extends StatelessWidget {
     // A look that rims bubbles (Sharp) rims a failed one of yours in the failure's red, as its dark half's
     // near-black failed ground already got a rim and its light half's pink one did not.
     final failedRim = failed && theirRim(t) != null ? Border.all(color: t.danger, width: 1.5) : null;
+    final rim = (failed ? null : t.messageStroke(out)) ??
+        (out ? failedRim : theirRim(t)) ??
+        (!onBackground && bubbleNeedsRim(ground, t.color('glacier-bg')) ? Border.all(color: t.color('app-rule')) : null);
     final maxWidth = MediaQuery.sizeOf(context).width * (desk ? 0.62 : 0.76);
     final faceSize = t.lenOf('1.75rem');
     final emojis = m.attachments.isEmpty && !unopened && app.bigEmoji ? emojiOnly(body) : 0;
@@ -2776,7 +2813,7 @@ class _Bubble extends StatelessWidget {
               ground: ground,
               ink: ink,
               radius: radius,
-              rim: (out ? failedRim : theirRim(t)) ?? (!onBackground && bubbleNeedsRim(ground, t.color('glacier-bg')) ? Border.all(color: t.color('app-rule')) : null),
+              rim: rim,
               playable: true,
             ),
           )
@@ -2806,7 +2843,7 @@ class _Bubble extends StatelessWidget {
           constraints: BoxConstraints(maxWidth: maxWidth),
           padding: desk ? EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2) - 2) : EdgeInsets.symmetric(horizontal: t.space(3) + 2, vertical: t.space(2)),
           // A bubble the page would swallow (white on the light page) wears a line round it.
-          decoration: BoxDecoration(color: ground, borderRadius: radius, border: (out ? failedRim : theirRim(t)) ?? (!onBackground && bubbleNeedsRim(ground, t.color('glacier-bg')) ? Border.all(color: t.color('app-rule')) : null)),
+          decoration: BoxDecoration(color: ground, borderRadius: radius, border: rim),
           child: unopened
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   AppIcon(Lucide.lock, size: 14, strokeWidth: 2.2, wash: false, color: ink),
@@ -2935,14 +2972,19 @@ class _Bubble extends StatelessWidget {
                   const SizedBox(width: 4),
                   Semantics(
                     label: m.state,
-                    child: AppIcon(
-                      switch (m.state) { 'sending' || 'waiting' => Lucide.clock, 'delivered' || 'read' => Lucide.checkCheck, _ => Lucide.check },
-                      size: 14,
-                      strokeWidth: 2.4,
-                      wash: false,
-                      // Read in the app's accent, the colour chosen for your bubbles (Matt, 2026-11-15: "The read
-                      // checkmarks should be the same color as the apps selected primary color").
-                      color: m.state == 'read' ? t.color('app-accent') : t.color('app-ink-3'),
+                    child: MotionCue(
+                      cue: Cue.ticks,
+                      value: m.state,
+                      enabled: m.state == 'delivered' || m.state == 'read',
+                      child: AppIcon(
+                        switch (m.state) { 'sending' || 'waiting' => Lucide.clock, 'delivered' || 'read' => Lucide.checkCheck, _ => Lucide.check },
+                        size: 14,
+                        strokeWidth: 2.4,
+                        wash: false,
+                        // Read in the app's accent, the colour chosen for your bubbles (Matt, 2026-11-15: "The read
+                        // checkmarks should be the same color as the apps selected primary color").
+                        color: m.state == 'read' ? t.color('app-accent') : t.color('app-ink-3'),
+                      ),
                     ),
                   ),
                 ],

@@ -11,6 +11,7 @@ import '../tokens/theme.dart';
 import '../tokens/overrides.dart';
 import 'css_effects.dart';
 import 'pressable.dart';
+import 'liquid.dart';
 
 /// `size` of a [GlacierSegmentedControl]: the kit's `ControlSize`, so its track lines up with a button or a field of
 /// the same size.
@@ -171,7 +172,7 @@ class _GlacierSegmentedControlState extends State<GlacierSegmentedControl> with 
     _move.stop();
     if (next == null) return;
     // A thumb that has just appeared has nowhere to come from.
-    if (had == null || GlacierTheme.of(context).reducedMotion) {
+    if (had == null || GlacierTheme.of(context).reducedMotion || LiquidMotion.of(context) != LiquidMotion.off) {
       _from = _to = next.toDouble();
       _move.value = 1;
       return;
@@ -244,6 +245,7 @@ class _GlacierSegmentedControlState extends State<GlacierSegmentedControl> with 
     final easeOut = t.curve('glacier-ease-out');
     final count = widget.options.length;
     final selected = _selectedIndex;
+    final liquid = LiquidMotion.of(context);
 
     final thumbShadows = cssShadowsOf(t, 'inset 0 var(--glacier-hairline) 0 var(--glacier-glass-highlight), var(--glacier-shadow-2)');
     final overrides = GlacierOverrides.maybeOf(context);
@@ -331,8 +333,8 @@ class _GlacierSegmentedControlState extends State<GlacierSegmentedControl> with 
                     fit: OverflowBoxFit.deferToChild,
                     child: TweenAnimationBuilder<Color?>(
                       tween: ColorTween(end: color),
-                      duration: fast,
-                      curve: easeOut,
+                      duration: t.reducedMotion ? Duration.zero : (liquid == LiquidMotion.off ? fast : const Duration(milliseconds: 230)),
+                      curve: liquid == LiquidMotion.off ? easeOut : Curves.easeInOutCubic,
                       builder: (context, shade, child) => DefaultTextStyle(
                         style: style.copyWith(color: shade),
                         softWrap: false,
@@ -367,15 +369,17 @@ class _GlacierSegmentedControlState extends State<GlacierSegmentedControl> with 
             if (_shown != null && selected >= 0)
               Positioned.fill(
                 child: ExcludeSemantics(
-                  child: AnimatedBuilder(
-                    animation: _move,
-                    builder: (context, child) {
-                      // The thumb is one segment wide, so the room it moves over is count - 1 segments.
-                      final along = count > 1 ? _position / (count - 1) : 0.0;
-                      return Align(alignment: AlignmentDirectional(along * 2 - 1, 0), child: child);
-                    },
-                    child: FractionallySizedBox(widthFactor: 1 / count, heightFactor: 1, child: thumb),
-                  ),
+                  child: liquid != LiquidMotion.off
+                      ? LiquidSelection(count: count, index: selected, child: thumb)
+                      : AnimatedBuilder(
+                          animation: _move,
+                          builder: (context, child) {
+                            // The thumb is one segment wide, so the room it moves over is count - 1 segments.
+                            final along = count > 1 ? _position / (count - 1) : 0.0;
+                            return Align(alignment: AlignmentDirectional(along * 2 - 1, 0), child: child);
+                          },
+                          child: FractionallySizedBox(widthFactor: 1 / count, heightFactor: 1, child: thumb),
+                        ),
                 ),
               ),
             Row(children: [for (var i = 0; i < count; i++) Expanded(child: segment(i))]),

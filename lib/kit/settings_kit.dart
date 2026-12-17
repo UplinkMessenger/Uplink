@@ -11,8 +11,10 @@ import '../l10n/words.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import 'fold.dart';
+import 'graphite.dart';
 import 'settings_icons.dart';
 import 'settings_type.dart';
+import 'wallet_hues.dart';
 
 // The settings vocabulary: a port of the web app's src/app/settings/kit/settingsKit.tsx with the `setk-*` rules of
 // settings.css that dress it. Every pane says what it says through these, so the panes cannot each grow a dialect:
@@ -41,7 +43,33 @@ class SettingsTitle extends StatelessWidget {
   }
 }
 
-bool settingsDesktop(Tokens t) => t.attrs['platform'] == 'desktop' && !t.attrs.containsKey('theme-preset');
+/// The new palettes keep the desktop shell and controls of the original look.
+bool settingsStandard(Tokens t) => t.graphite || !t.attrs.containsKey('theme-preset');
+bool settingsDesktop(Tokens t) => t.attrs['platform'] == 'desktop' && settingsStandard(t);
+bool settingsGraphite(Tokens t) => t.graphite || (t.isDark && !t.attrs.containsKey('theme-preset'));
+
+/// Use stable destination IDs so search, child pages and translated labels
+/// keep the same accent. Presets and destructive actions keep their own ink.
+Color? settingsAccent(Tokens t, [String? destination]) {
+  if (!settingsStandard(t)) return null;
+  return switch (destination ?? t.attrs['settings-section']) {
+    'you' || 'conversations' || 'overview' => WalletHues.send,
+    'security' || 'members' || 'friends-joining' => WalletHues.deposit,
+    'alerts' || 'wallet' || 'invite' => WalletHues.wallet,
+    'voice' || 'spaces' => WalletHues.balances,
+    'look' || 'plugins' => WalletHues.activity,
+    'devices' || 'automod' => WalletHues.withdraw,
+    'network' => WalletHues.network,
+    'about-app' => WalletHues.send,
+    final String id when id.startsWith('plugin-') => WalletHues.activity,
+    _ => null,
+  };
+}
+
+Color settingsIconInk(Tokens t, Color hue) => Color.lerp(hue, t.color('app-ink'), t.isDark ? .29 : .24)!;
+
+double settingsSectionGap(Tokens t) => settingsDesktop(t) ? 26 : t.space(4);
+double settingsInset(Tokens t) => settingsDesktop(t) ? 26 : t.space(4);
 
 /// Standard desktop track, retaining the switch's focus node and semantics.
 GlacierSwitch _compactSwitch(GlacierSwitch toggle) => GlacierSwitch(
@@ -89,6 +117,13 @@ class FoundSetting {
 
   /// Lights it for a moment (`data-found`, settings.css `settingsFound`).
   void light() => _light();
+
+  /// Show the same search target in a section, a plugin or a settings shortcut.
+  void reveal({double alignment = 0.25}) {
+    final t = context.tokens;
+    Scrollable.ensureVisible(context, alignment: alignment, duration: t.graphite || t.reducedMotion ? Duration.zero : const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+    light();
+  }
 }
 
 /// The names a section's page draws, by the parts that draw them: a row's label, a card's title, a hero's line, or
@@ -187,7 +222,7 @@ class _PaneBodyState extends State<PaneBody> {
 
   @override
   Widget build(BuildContext context) {
-    final gap = context.tokens.space(4);
+    final gap = settingsSectionGap(context.tokens);
     final children = widget.children;
     final count = math.min(_built, children.length);
     if (count < children.length) _more();
@@ -202,6 +237,67 @@ class _PaneBodyState extends State<PaneBody> {
         ],
       ],
     );
+  }
+}
+
+/// Shortcuts keep their ordinary rows (and search targets) on small screens.
+/// Only simple destinations, never settings with switches, belong here.
+class SettingsActions extends StatelessWidget implements PaneFindable {
+  const SettingsActions(this.rows, {super.key});
+  final List<SettingRow> rows;
+
+  @override
+  List<(String, String)> get findable => [
+    for (final row in rows) (row.label.t, row.hint is Text ? (row.hint as Text).data ?? '' : ''),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    Widget action(SettingRow row) {
+      final icon = row.icon;
+      final accent = icon is AppIcon ? icon.color ?? settingsAccent(t) : null;
+      final detail = row.hint ?? row.value;
+      return SettingsFindableMark(
+        key: row.key, name: row.label.t,
+        child: GlacierPressable(onPressed: row.onPress, builder: (context, state) => GlacierFocusRing(
+          visible: state.focused, radius: 11,
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: state.hovered && accent != null ? accent.withValues(alpha: .48) : t.color('app-rule')),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                if (icon is AppIcon && accent != null) ...[
+                  AppIcon(settingsOutline(icon.icon), size: 18, color: settingsIconInk(t, accent), wash: false),
+                  const SizedBox(width: 9),
+                ] else if (icon != null) ...[icon, const SizedBox(width: 9)],
+                Expanded(child: Text(row.label.t, style: pageText(t, 14, weight: 'semibold'))),
+                AppIcon(settingsOutline(Lucide.chevronRight), size: 15, color: t.color('app-ink-3')),
+              ]),
+              if (detail != null) ...[
+                const SizedBox(height: 8),
+                DefaultTextStyle(style: pageText(t, 12, color: t.color('app-ink-2'), height: 1.4), child: detail),
+              ],
+            ]),
+          ),
+        )),
+      );
+    }
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth < rows.length * 172 || !settingsDesktop(t)) {
+        return Column(children: rows);
+      }
+      return IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (final (index, row) in rows.indexed) ...[
+          if (index > 0) const SizedBox(width: 12),
+          Expanded(child: action(row)),
+        ],
+      ]));
+    });
   }
 }
 
@@ -240,6 +336,10 @@ class _SettingsRiseState extends State<SettingsRise> with SingleTickerProviderSt
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (context.tokens.graphite) {
+      _controller?.value = 1;
+      return;
+    }
     if (_controller != null) return;
     final t = context.tokens;
     final delay = _step * widget.index;
@@ -261,6 +361,7 @@ class _SettingsRiseState extends State<SettingsRise> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
+    if (context.tokens.graphite) return widget.child;
     final eased = _eased!;
     return AnimatedBuilder(
       animation: eased,
@@ -358,7 +459,7 @@ class _SettingsFindableMarkState extends State<SettingsFindableMark> with Single
     if (light != null && light.isAnimating) {
       final t = context.tokens;
       final double strength;
-      if (t.reducedMotion) {
+      if (t.graphite || t.reducedMotion) {
         strength = 12;
       } else {
         // `0%, 35% { background }`: held, then eased out to the part's own ground by the end.
@@ -401,7 +502,7 @@ class PaneSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final compact = SettingsPaneScope.maybeOf(context) != null && !_bevel(t);
-    final gap = compact ? t.space(1) : t.space(2);
+    final gap = t.space(2);
     final small = pageText(t, t.fontSize('sm'), height: t.len('glacier-leading-sm'), color: t.color('app-ink-2'));
     final side = EdgeInsets.symmetric(horizontal: compact ? 0 : t.space(2));
 
@@ -425,7 +526,20 @@ class PaneSection extends StatelessWidget {
         // Each line as tall as the page's, to the fraction (the kit's ExactLines): a page of whole-pixel lines ended
         // fifty device pixels short of the page's.
         if (description != null) ...[Padding(padding: side, child: DefaultTextStyle(style: small, child: ExactLines(lineHeight: small.fontSize! * small.height!, child: description!))), SizedBox(height: gap)],
-        if (compact && !t.attrs.containsKey('theme-preset'))
+        if (compact && t.raw('app-settings-group') == 'panel')
+          GlacierScope(
+            classes: const {'setk__card'},
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: t.color('app-paper-2'),
+                border: Border.all(color: t.color('app-card-rule')),
+                borderRadius: BorderRadius.circular(t.radius('lg')),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: rows),
+            ),
+          )
+        else if (compact && settingsStandard(t))
           GlacierScope(
             classes: const {'setk__card'},
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: rows),
@@ -628,18 +742,19 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
     final inPane = SettingsPaneScope.maybeOf(context) != null;
     final compact = inPane && !_bevel(t);
     final graphite = compact && settingsDesktop(t);
-    final gap = graphite ? 11.0 : t.space(3);
+    final gap = graphite ? 13.0 : t.space(3);
     final desktop = compact && t.attrs['platform'] == 'desktop';
     final padding = compact
-        ? EdgeInsets.symmetric(horizontal: t.attrs.containsKey('theme-preset') ? 10 : 0, vertical: desktop ? 6 : 8)
+        ? EdgeInsets.symmetric(horizontal: !settingsStandard(t) ? 10 : 0, vertical: graphite ? 10 : 8)
         : EdgeInsets.all(gap);
     final sm = desktop ? t.lenOf('0.8125rem') : t.fontSize('sm');
     final labelSize = desktop ? t.lenOf('0.875rem') : t.fontSize('md');
     final glyph = icon;
+    final accent = settingsAccent(t);
     final chip = graphite && glyph is AppIcon
-        ? AppIcon(settingsOutline(glyph.icon), color: glyph.color ?? t.color('app-ink-3'), size: 17,
+        ? AppIcon(settingsOutline(glyph.icon), color: glyph.color ?? (accent == null ? t.color('app-ink-3') : settingsIconInk(t, accent)), size: 18,
             strokeWidth: 1.8, wash: false, semanticLabel: glyph.semanticLabel)
-        : glyph != null && compact ? IconTheme.merge(data: IconThemeData(color: t.color('app-ink-3')), child: glyph) : glyph;
+        : glyph != null && compact ? IconTheme.merge(data: IconThemeData(color: accent == null ? t.color('app-ink-3') : settingsIconInk(t, accent)), child: glyph) : glyph;
     final field = control;
     final trailing = graphite && field is GlacierSwitch ? _compactSwitch(field) : field;
     final hintSize = graphite ? t.lenOf('0.75rem') : sm;
@@ -659,7 +774,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
             style: pageText(t, labelSize, weight: 'medium', color: labelColor),
           ),
         if (hint != null) ...[
-          SizedBox(height: t.lenOf('0.15rem')),
+          SizedBox(height: t.lenOf(graphite ? '0.25rem' : '0.15rem')),
           DefaultTextStyle(style: pageText(t, hintSize, height: t.len('glacier-leading-sm'), color: t.color(graphite ? 'app-ink-3' : 'app-ink-2')), child: ExactLines(lineHeight: hintSize * t.len('glacier-leading-sm'), child: hint!)),
         ],
         if (disabledReason != null && disabledReason!.isNotEmpty) ...[
@@ -701,7 +816,7 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
         );
 
     Widget content() => ConstrainedBox(
-      constraints: BoxConstraints(minHeight: compact ? (desktop ? 44 : 48) : 0),
+      constraints: BoxConstraints(minHeight: graphite ? 52 : compact ? (desktop ? 44 : 48) : 0),
       child: Padding(
         padding: padding,
         child: LayoutBuilder(
@@ -885,7 +1000,7 @@ class _HeroDotState extends State<_HeroDot> with SingleTickerProviderStateMixin 
 
   /// Starts or stops the breathing as [_HeroDot.pulse] and reduced motion now have it; stopped, the dot is whole.
   void _sync() {
-    final on = widget.pulse && !context.tokens.reducedMotion;
+    final on = widget.pulse && !context.tokens.graphite && !context.tokens.reducedMotion;
     if (on && !_beat.isAnimating) _beat.repeat();
     if (!on && _beat.isAnimating) {
       _beat.stop();
@@ -1325,7 +1440,7 @@ void revealSetting(FoundSetting found) {
   final tall = object.size.height > position.viewportDimension * 0.6;
   final target = tall ? viewport.getOffsetToReveal(object, 0).offset - t.space(8) : viewport.getOffsetToReveal(object, 0.5).offset;
   final to = target.clamp(position.minScrollExtent, position.maxScrollExtent);
-  if (t.reducedMotion) {
+  if (t.graphite || t.reducedMotion) {
     position.jumpTo(to);
   } else {
     unawaited(position.animateTo(to, duration: t.duration('glacier-duration-slow'), curve: Curves.easeInOut));

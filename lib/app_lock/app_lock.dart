@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../account/account_crypto.dart';
 import '../app_state.dart';
-import '../desktop/platform.dart' show MacPlatform;
+import '../desktop/platform.dart' show KeychainUnavailable, MacPlatform;
 import '../desktop/private_files.dart';
 import '../platform_info.dart';
 import '../sms.dart';
@@ -185,6 +185,9 @@ class AppLock extends ChangeNotifier {
     String? kept;
     try {
       kept = await store.read();
+    } on KeychainUnavailable {
+      // The lock marker exists. Stop startup until the Mac lets us read it.
+      rethrow;
     } catch (_) {}
     _record = LockRecord.tryParse(kept);
     _locked = _record != null;

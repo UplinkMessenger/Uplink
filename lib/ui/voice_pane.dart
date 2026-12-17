@@ -161,7 +161,7 @@ class _VoicePaneState extends State<VoicePane> {
       unawaited(voice.settingsChanged());
     }
 
-    final gap = SizedBox(height: context.tokens.space(4));
+    final gap = SizedBox(height: settingsSectionGap(context.tokens));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       PaneSection(
         title: 'Microphone',
@@ -421,7 +421,7 @@ class _AudioTestState extends State<AudioTest> {
         SettingsFindableMark(
           name: 'Test mic'.t,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: BoxConstraints(minHeight: settingsDesktop(t) ? 52 : 44),
             child: LayoutBuilder(builder: (context, box) => Row(children: [
               Expanded(child: _Meter(key: ObjectKey(media), media: media)),
               const SizedBox(width: 11),

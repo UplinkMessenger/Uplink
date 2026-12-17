@@ -200,7 +200,7 @@ void _unreadMain() {
     expect(shell(tester).messagesUnread.value, 1);
     expect(shell(tester).dockCount, 1, reason: 'Maya\'s, in Messages');
 
-    await tester.tap(find.text('Mark all read'));
+    await tester.tap(_key('quick-mark-read'));
     await later(tester);
     expect(phone.asked, contains('markRead 1'));
     expect(phone.asked.where((a) => a == 'markRead 3' || a == 'markRead 4'), isEmpty, reason: 'the archive is not Messages\' to read');

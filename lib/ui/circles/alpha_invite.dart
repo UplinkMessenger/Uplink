@@ -173,7 +173,7 @@ class AlphaInviteStrip extends StatelessWidget {
       width: double.infinity,
       decoration: BoxDecoration(
         color: t.color('app-paper-2'),
-        border: Border(bottom: BorderSide(color: t.color('app-rule')), top: BorderSide(color: t.color('app-accent'), width: 3)),
+        border: Border(bottom: BorderSide(color: t.color('app-rule'))),
         boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 18, offset: Offset(0, 6))],
       ),
       padding: EdgeInsetsDirectional.fromSTEB(t.space(4), MediaQuery.paddingOf(context).top + t.space(3), t.space(2), t.space(3)),

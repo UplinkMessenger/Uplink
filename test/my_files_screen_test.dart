@@ -96,6 +96,31 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('the three views share the personal drive, phone search and file actions', (tester) async {
+      store.put(drive, [file(1, 'passport.pdf', 900), file(2, 'lease.pdf', 300)]);
+      final state = AppState();
+      await pumpScreen(tester, await loadSheet(tester), MyFilesScreen(drive: () async => drive, store: store), state, size: const Size(320, 568));
+      final at = tester.getTopLeft(_key('files-view'));
+      await tester.tap(_key('files-search-open'));
+      await settle(tester);
+      await tester.enterText(find.byType(EditableText), 'pass');
+      for (final mode in ['Cover grid', 'Activity', 'Column browser']) {
+        await tester.tap(find.bySemanticsLabel(mode));
+        await settle(tester);
+        expect(tester.getTopLeft(_key('files-view')), at);
+        expect(find.text('passport.pdf'), findsWidgets);
+        expect(find.text('lease.pdf'), findsNothing);
+        expect(_key('files-chat'), findsNothing);
+        if (mode == 'Activity') {
+          expect(find.text('You added 1 file to My files', findRichText: true), findsOneWidget);
+        }
+      }
+      await tester.tap(_key('files-search-close'));
+      await settle(tester);
+      expect(find.byType(FileRow), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('an empty drive says whose devices see what is put in it', (tester) async {
       store.put(drive, const []);
       final sheet = await loadSheet(tester);

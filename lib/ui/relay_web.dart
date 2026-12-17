@@ -16,6 +16,7 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -29,6 +30,7 @@ import '../net/net.dart';
 import '../net/official_relays.dart';
 import '../net/relay_choice.dart' show RelayPlace, tidyRelayAddress;
 import 'added_relays_section.dart' show useAddedRelay;
+import 'nav_bar.dart' show HoverTip;
 import 'relay_pill.dart' show addedStatus, pickRelay, pingText, pingWords, relayHue;
 import 'world_tiles.dart';
 
@@ -38,6 +40,7 @@ const _world = WorldBox(west: -168, east: 180, north: 74, south: -50);
 
 /// The small map's: the polar seas left off, so it is low enough for the top of Routes with the world's own shape.
 const _band = WorldBox(west: -168, east: 180, north: 60, south: -40);
+const _overview = WorldBox(west: -180, east: 180, north: 71, south: -48);
 
 /// Whether a relay's name goes under its dot, so near neighbours (Frankfurt and Warsaw) don't cover each other.
 const _nameBelow = {'sao', 'fra', 'jnb', 'bom', 'sgp', 'nrt', 'syd'};
@@ -51,13 +54,16 @@ const _nameLeft = {'lhr', 'icn', 'scl'};
 const _nameRight = {'ewr', 'waw'};
 
 class RelayWeb extends StatelessWidget {
-  const RelayWeb({super.key, this.relays, this.net, this.onPick, this.trueShape = false, this.added, this.onPickAdded, this.circles}) : _small = false;
+  const RelayWeb({super.key, this.relays, this.net, this.onPick, this.trueShape = false, this.added, this.onPickAdded, this.circles}) : _small = false, overview = false;
 
   /// The map behind the summary at the top of Settings › Routes (Matt, 2026-12-06: "show the relay map over a SVG of
   /// the world map and show it on the main routes page at the top"): as large as the space it is given allows, to the
   /// end of it (the right, mirrored the left), each relay a dot with no name, only the links of the one in use, no
   /// grid and nothing to press, so what is drawn over it reads as before.
-  const RelayWeb.behind({super.key, this.relays, this.net, this.added, this.circles}) : _small = true, onPick = null, trueShape = true, onPickAdded = null;
+  const RelayWeb.behind({super.key, this.relays, this.net, this.added, this.circles, this.overview = false}) : _small = true, onPick = null, trueShape = true, onPickAdded = null;
+
+  /// The full-width summary can be explored without changing the relay.
+  final bool overview;
 
   final OfficialRelays? relays;
   final Net? net;
@@ -78,7 +84,7 @@ class RelayWeb extends StatelessWidget {
   /// The world's own proportions however narrow the space (the title bar's popunder); otherwise taller where under 520.
   final bool trueShape;
   final bool _small;
-  WorldBox get _frame => _small ? _band : _world;
+  WorldBox get _frame => overview ? _overview : _small ? _band : _world;
 
   @override
   Widget build(BuildContext context) {
@@ -108,14 +114,16 @@ class RelayWeb extends StatelessWidget {
                 child: AspectRatio(
                 // As wide as the world is, so the land isn't stretched (Matt, 2026-12-06: "the relay pill card map is
                 // stretched out"); taller only on a phone, where near relays' names need room above and below each other.
-                aspectRatio: _small ? _band.aspect : (tall(outer.maxWidth) ? 1.35 : _world.aspect),
+                aspectRatio: _small ? _frame.aspect : (tall(outer.maxWidth) ? 1.35 : _world.aspect),
                 child: WorldMap(
                   box: _frame,
                   // Zoomed and moved on the map you look at (Matt, 2026-12-08); still behind Routes' summary.
-                  moves: !_small,
-                  land: t.color('app-ink').withValues(alpha: 0.1),
-                  // The lines between countries on the map you look at; none behind Routes' summary, kept quiet there.
-                  border: _small ? null : t.color('app-ink').withValues(alpha: 0.12),
+                  moves: !_small || overview,
+                  scrollWheelZoom: !overview,
+                  land: overview ? (t.isDark ? const Color(0xff35475f) : const Color(0xffc0d3e7)) : t.color('app-ink').withValues(alpha: 0.1),
+                  sea: overview ? (t.isDark ? const Color(0xff151f2e) : const Color(0xffedf5fc)) : null,
+                  border: overview ? (t.isDark ? const Color(0xff1e2e42) : const Color(0xff97b1cb))
+                      : _small ? null : t.color('app-ink').withValues(alpha: 0.12),
                   over: (context, at) {
                     Offset of(OfficialRelay r) => at(r.lon, r.lat);
                     return Stack(
@@ -129,12 +137,19 @@ class RelayWeb extends StatelessWidget {
                                 for (final l in links)
                                   if (!_small || l.a == here?.code || l.b == here?.code) (a: of(_byCode(l.a)), b: of(_byCode(l.b)), up: l.up),
                               ],
-                              line: t.color('app-ink-3'),
+                              line: overview ? const Color(0xff6dd3ff) : t.color('app-ink-3'),
                               down: t.danger,
                             ),
                           ),
                         ),
-                        if (_small)
+                        if (overview) ...[
+                          Positioned.fill(child: IgnorePointer(child: LayoutBuilder(
+                            builder: (context, box) => _cityLabels(context, box.biggest, of, here),
+                          ))),
+                          for (final r in officialRelays)
+                            if (r != here) _pin(context, r, of(r), rs.statusOf(r), false),
+                          if (here != null) _pin(context, here, of(here), rs.statusOf(here), true),
+                        ] else if (_small)
                           for (final r in officialRelays) _dot(context, r, of(r), rs.statusOf(r), r == here)
                         else ...() {
                           final named = _named(context, of, here, rs);
@@ -171,7 +186,7 @@ class RelayWeb extends StatelessWidget {
               )),
           ],
         );
-        if (!_small) return map;
+        if (!_small || overview) return map;
         // Behind: the map whole within the space, at its end.
         return ExcludeSemantics(
           child: LayoutBuilder(
@@ -189,6 +204,62 @@ class RelayWeb extends StatelessWidget {
   }
 
   static OfficialRelay _byCode(String code) => officialRelays.firstWhere((r) => r.code == code);
+
+  // Place the selected city first, then use the space between markers for
+  // labels. Recalculate at each zoom so dense regions gain names naturally.
+  Widget _cityLabels(BuildContext context, Size size, Offset Function(OfficialRelay) of, OfficialRelay? here) {
+    final t = context.tokens;
+    final viewport = (Offset.zero & size).deflate(5);
+    final taken = [
+      for (final r in officialRelays) Rect.fromCircle(center: of(r), radius: r == here ? 10 : 6),
+      Rect.fromLTWH(Directionality.of(context) == TextDirection.ltr ? size.width - 46 : 0, 0, 46, 112),
+    ];
+    final labels = <Widget>[];
+    for (final relay in [?here, ...officialRelays.where((r) => r != here)]) {
+      final center = of(relay);
+      if (!viewport.contains(center)) continue;
+      final style = pageText(t, relay == here ? 12 : 11, weight: relay == here ? 'bold' : 'medium',
+        color: t.isDark ? const Color(0xffe5eefc) : const Color(0xff253955),
+      ).copyWith(shadows: [Shadow(color: t.isDark ? const Color(0xff101827) : const Color(0xffffffff), blurRadius: 3)]);
+      final text = TextPainter(text: TextSpan(text: relay.city, style: style), textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context))..layout();
+      final w = text.width.ceilToDouble() + 2, h = text.height.ceilToDouble();
+      text.dispose();
+      final pad = relay == here ? 13.0 : 9.0;
+      for (final delta in [Offset(-w / 2, pad), Offset(-w / 2, -h - pad), Offset(pad, -h / 2), Offset(-w - pad, -h / 2)]) {
+        final rect = (center + delta) & Size(w, h);
+        if (!viewport.contains(rect.topLeft) || !viewport.contains(rect.bottomRight) || taken.any(rect.overlaps)) continue;
+        taken.add(rect.inflate(6));
+        labels.add(Positioned(left: rect.left, top: rect.top,
+          child: Text(relay.city, style: style, maxLines: 1, textDirection: TextDirection.ltr)));
+        break;
+      }
+    }
+    return ExcludeSemantics(child: Stack(children: labels));
+  }
+
+  Widget _pin(BuildContext context, OfficialRelay relay, Offset point, RelayStatus? status, bool selected) {
+    final t = context.tokens;
+    // A browser cannot poll /mesh. Unknown reachability is not an outage.
+    final known = kIsWeb ? null : status;
+    final color = known == null ? (t.isDark ? const Color(0xff8ebaff) : const Color(0xff305eb6)) : relayHue(t, known);
+    final dot = selected ? 12.0 : 8.0;
+    final label = [relay.city, if (known != null && pingWords(known).isNotEmpty) pingWords(known)].join(' · ');
+    return Positioned(
+      key: ValueKey('relay-web-${relay.code}'),
+      left: point.dx - 9, top: point.dy - 9,
+      child: HoverTip(message: label, child: Semantics(label: label, selected: selected,
+        child: SizedBox.square(dimension: 18, child: Center(child: Container(
+          width: dot, height: dot,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle, color: color,
+            border: Border.all(color: selected ? t.color('app-ink') : t.color('app-paper'), width: 1.4),
+            boxShadow: selected ? [BoxShadow(color: color.withValues(alpha: .28), spreadRadius: 5)] : null,
+          ),
+        ))),
+      )),
+    );
+  }
 
   /// A relay on the small map: its dot alone, in the colour of how it stands, the one in use larger and ringed.
   Widget _dot(BuildContext context, OfficialRelay r, Offset at, RelayStatus? s, bool inUse) {

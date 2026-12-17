@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/shell.dart' show pillScrolledScale;
+import 'package:ghost_messaging/ui/conversations.dart' show ConversationsScreen;
+import 'package:ghost_messaging/ui/tldr_dashboard.dart' show tldrChoice;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/loading_logo.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -148,7 +150,7 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('ghost-desk-shots');
     addTearDown(() => dir.deleteSync(recursive: true));
 
-    Future<void> shoot(String name, PhoneLink link, {required bool dark, Future<void> Function()? then, MacUpdates? updates}) async {
+    Future<void> shoot(String name, PhoneLink link, {required bool dark, Future<void> Function()? then, MacUpdates? updates, bool dashboard = true}) async {
       final store = DeskStore(dir, keychain: false);
       final calls = _Calls(link, store);
       Sms.calls = calls;
@@ -158,6 +160,7 @@ void main() {
         ..setTheme(dark ? 'dark' : 'light')
         ..set('emoji', 'noto')
         ..set(NavStyle.pref, NavStyle.classic.name);
+      if (!dashboard) state.setFlag(tldrChoice, false);
       await tester.pumpWidget(KeyedSubtree(key: ValueKey('$name$dark'), child: DesktopApp(sheet: sheet, state: state, link: link, calls: calls, store: store, updates: updates)));
       for (var i = 0; i < 16; i++) {
         await tester.pump(const Duration(milliseconds: 60));
@@ -194,7 +197,7 @@ void main() {
         ..phone = PairedPhone(id: 'd387c0690aec58b7', name: 'Galaxy Z Fold8', key: DeskCrypto.randomBytes(32), mode: 'both', relay: 'wss://satellite.im/relay', since: DateTime.now().subtract(const Duration(days: 9)))
         ..shownVia = via;
       await shoot('4-conversations', paired('local'), dark: dark, then: () async {
-        await tester.tap(find.text('Maya Chen'));
+        await tester.tap(find.descendant(of: find.byType(ConversationsScreen), matching: find.text('Maya Chen')));
       });
       expect(find.text('Waiting for your phone'), findsOneWidget); // under the text typed while it was away
       // How the phone is connected is in Settings alone, not under the list's search (Matt, 2026-11-14: "move the
@@ -313,7 +316,7 @@ void main() {
       // A conversation's own settings, on a computer too (Matt: "There needs to be chat settings on desktop as
       // well"): who is in it, how it looks here, where its encryption stands, mute, pin and archive.
       await shoot('9-chat-settings', paired('local'), dark: dark, then: () async {
-        await tester.tap(find.text('Maya Chen'));
+        await tester.tap(find.descendant(of: find.byType(ConversationsScreen), matching: find.text('Maya Chen')));
         for (var i = 0; i < 8; i++) {
           await tester.pump(const Duration(milliseconds: 60));
         }
@@ -448,7 +451,7 @@ void main() {
       expect(find.descendant(of: find.byType(SettingsList), matching: find.text('General')).hitTestable(), findsOneWidget);
       // In the smallest window the Mac allows, the two are still side by side.
       tester.view.physicalSize = const Size(760 * 2.0, 520 * 2.0);
-      await shoot('5-settings-small', paired('local'), dark: dark, then: () async {
+      await shoot('5-settings-small', paired('local'), dark: dark, dashboard: false, then: () async {
         await tester.tap(_nav('Settings'));
         await tester.pump(const Duration(milliseconds: 120));
         await section('Your phone'); // Me opens first now
@@ -475,7 +478,7 @@ void main() {
       expect(tester.getRect(find.text('Choose a conversation')).top, greaterThanOrEqualTo(tester.getRect(paneLogo).bottom));
       tester.view.physicalSize = const Size(1100 * 2.0, 740 * 2.0);
 
-      await shoot('6-waiting', paired(null), dark: dark);
+      await shoot('6-waiting', paired(null), dark: dark, dashboard: false);
       expect(find.textContaining('Waiting for your phone'), findsOneWidget);
       expect(find.text('Relaunch now'), findsNothing);
       // The pane with nothing open, as a picture (build/themes/pane-logo): the logo over its words.

@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/ui/circles/circle_face.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
@@ -19,7 +20,7 @@ import 'support/list_harness.dart';
 /// changing navigations on every page ... including a navigation rail version of the app. It should include the
 /// circles icons like discord and slack does ... give me a setting in developer settings to switch between the
 /// different views"). Each style is pictured on a phone and a wide window, on the conversations and inside a circle,
-/// at build/themes/nav-style/<style>-<size>-<where>.png.
+/// at `build/themes/nav-style/<style>-<size>-<where>.png`.
 Future<void> _fonts() async {
   final loader = FontLoader('Inter Variable')..addFont(File('assets/fonts/InterVariable-latin.ttf').readAsBytes().then((b) => ByteData.view(Uint8List.fromList(b).buffer)));
   await loader.load();
@@ -182,6 +183,45 @@ void main() {
     expect(sides['desktop']!, lessThan(sides['mobile']! * 0.95));
     expect(sides['desktop']!, greaterThan(sides['mobile']! * 0.75));
   });
+  testWidgets('Graphite rail icons stay borderless and tips sit six pixels from the visible face', (tester) async {
+    Circles.instance.join(_owls);
+    final state = AppState()..set(NavStyle.pref, NavStyle.rail.name)..setTheme('dark');
+    await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: const Size(1000, 760), platform: 'desktop', theme: 'dark');
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(600, 400));
+    addTearDown(mouse.removePointer);
+    final circle = find.descendant(of: _key('rail-circle-${_owls.seed}'), matching: find.byType(CircleFace));
+    final contacts = _key('rail-contacts');
+    void checkRail() {
+      expect(_key('rail-halo-${_owls.seed}'), findsNothing);
+      expect(tester.widget<CircleFace>(circle).ringed, isFalse);
+      final marks = tester.widgetList<Container>(find.descendant(of: contacts, matching: find.byType(Container)))
+          .map((c) => c.decoration).whereType<BoxDecoration>();
+      expect(marks, isNotEmpty);
+      expect(marks.every((decoration) => decoration.border == null), isTrue);
+    }
+    checkRail();
+    for (final (item, name) in [(circle, 'Night Owls'), (contacts, 'Contacts')]) {
+      final face = tester.getRect(item);
+      await mouse.moveTo(face.center);
+      await tester.pump(const Duration(milliseconds: 600));
+      checkRail();
+      final tip = tester.getRect(find.ancestor(of: find.text(name), matching: find.byType(IgnorePointer)).first);
+      expect(tip.left - face.right, closeTo(6, 0.5), reason: name);
+      expect(tip.center.dy, closeTo(face.center.dy, 0.5));
+      await mouse.moveTo(const Offset(600, 400));
+      await tester.pump();
+      expect(find.text(name), findsNothing);
+    }
+    await tester.tap(circle);
+    await settle(tester);
+    expect(tester.widget<CircleFace>(circle).selected, isTrue);
+    checkRail();
+    await tester.tap(contacts);
+    await settle(tester);
+    checkRail();
+  });
+
   // No word under the rail's places (Matt, 2026-12-04: "remove the labels under navigation rail items, instead show
   // tooltips when hovered"): each ring's name comes beside it under the mouse, and goes when the mouse leaves.
   testWidgets('the rail\'s places have no words under them; a mouse over one shows its name', (tester) async {

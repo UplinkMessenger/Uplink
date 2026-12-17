@@ -152,6 +152,9 @@ class StandaloneCalls implements SmsCalls {
         return await load();
       } on StoreLost {
         rethrow;
+      } on KeychainUnavailable {
+        // A retry would ask for the same permission again.
+        rethrow;
       } catch (_) {
         if (i >= tries) rethrow;
         await Future<void>.delayed(apart);

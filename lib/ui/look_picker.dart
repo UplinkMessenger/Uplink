@@ -4,6 +4,7 @@ import 'package:glacier/glacier.dart';
 import '../app_state.dart';
 import '../backgrounds.dart';
 import '../custom_theme.dart';
+import '../kit/graphite.dart';
 import '../looks.dart';
 import 'custom_theme_editor.dart';
 
@@ -46,7 +47,8 @@ class LookPreview extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: out ? mine : theirs,
                   borderRadius: BorderRadius.circular(t.radius('md')),
-                  border: out ? (bubbleNeedsRim(mine, page) ? Border.all(color: t.color('app-rule')) : null) : (theirRim(t) ?? (bubbleNeedsRim(theirs, page) ? Border.all(color: t.color('app-rule')) : null)),
+                  border: t.messageStroke(out) ?? (out ? null : theirRim(t)) ??
+                      (bubbleNeedsRim(out ? mine : theirs, page) ? Border.all(color: t.color('app-rule')) : null),
                 ),
                 // Made in its own colour, not copied into it: a look's shadow under its light words (Runestone's) is
                 // not carried under dark ones on your bubble.
@@ -137,10 +139,9 @@ class LookPicker extends StatelessWidget {
       return tile(label: family.label, on: on, side: side, preview: LookPreview(look: look, bubble: bubble, width: side), onPressed: () => CustomTheme.chooseLook(app, look));
     }
 
-    // As many across as fit at 5rem, stretched to fill the row up to 6.25rem each, where fixed 6.25rem tiles left a
-    // third of a tile empty at the row's end on a phone.
+    // Leave room for the longer names at the current text scale.
     return LayoutBuilder(builder: (context, box) {
-      final least = t.lenOf('5rem'), most = t.lenOf('6.25rem');
+      final least = MediaQuery.textScalerOf(context).scale(t.lenOf('6.5rem')), most = least * 1.2;
       final across = box.maxWidth.isFinite ? ((box.maxWidth + gap) / (least + gap)).floor().clamp(1, looks.length + own.length) : looks.length + own.length;
       final side = box.maxWidth.isFinite ? ((box.maxWidth - gap * (across - 1)) / across).floorToDouble().clamp(least, most) : most;
       return Wrap(spacing: gap, runSpacing: t.space(3), children: [for (final look in looks) card(look, side), for (final theme in own) ownCard(theme, side)]);

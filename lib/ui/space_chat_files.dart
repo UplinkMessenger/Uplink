@@ -20,6 +20,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -205,10 +206,12 @@ class _PictureState extends State<_Picture> {
     // picture stands, and a tap tries again in the preview.
     _coming = true;
     unawaited(widget.store.fetch(widget.channel, f).then((p) {
-      if (mounted && widget.file.id == f.id) setState(() {
-        _path = p;
-        _coming = false;
-      });
+      if (mounted && widget.file.id == f.id) {
+        setState(() {
+          _path = p;
+          _coming = false;
+        });
+      }
     }, onError: (Object _) {
       if (mounted && widget.file.id == f.id) setState(() => _coming = false);
     }));
@@ -225,8 +228,12 @@ class _PictureState extends State<_Picture> {
         : thumb == null
         ? Container(color: t.color('app-paper-2'), alignment: Alignment.center, child: FileBadge(kind: f.kind, size: math.min(48, widget.width * 0.4)))
         : Image.memory(thumb, width: widget.width, height: widget.height, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium);
-    // The file itself, a GIF moving: Image.file plays every frame of one.
-    final picture = _path == null ? small : Image.file(File(_path!), width: widget.width, height: widget.height, fit: BoxFit.cover, cacheWidth: px, gaplessPlayback: true, errorBuilder: (_, _, _) => small);
+    final source = localPictureSource(_path);
+    final picture = source == null ? small : Image(
+      image: ResizeImage.resizeIfNeeded(px, null, source),
+      width: widget.width, height: widget.height, fit: BoxFit.cover,
+      gaplessPlayback: true, errorBuilder: (_, _, _) => small,
+    );
     final video = f.kind == FileKind.video;
     return Semantics(
       button: true,
@@ -474,23 +481,23 @@ class SpacePickedStrip extends StatelessWidget {
     return SizedBox(
       height: side + t.space(2),
       child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), children: [
-        for (final p in files)
-          Padding(
-            padding: EdgeInsetsDirectional.only(end: t.space(2)),
-            child: Builder(builder: (context) {
-              final name = p.path.split(PlatformInfo.pathSeparator).last.split('/').last;
-              final kind = FileKind.of(name, FileKind.mimeOf(name));
-              return Stack(children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(t.radius('md')),
-                  child: kind == FileKind.image
-                      ? Image.file(File(p.path), width: side, height: side, fit: BoxFit.cover, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), errorBuilder: (_, _, _) => _named(t, side, kind, name))
-                      : _named(t, side, kind, name),
-                ),
-                PositionedDirectional(top: 0, end: 0, child: IconTap(icon: Lucide.x, label: 'Take off $name', size: 14, box: t.lenOf('1.5rem'), onPressed: () => onRemove(p))),
-              ]);
-            }),
-          ),
+        for (final (i, p) in files.indexed)
+          MotionCue(delay: 24 * i, ms: 160, child: Padding(
+              padding: EdgeInsetsDirectional.only(end: t.space(2)),
+              child: Builder(builder: (context) {
+                final name = p.path.split(PlatformInfo.pathSeparator).last.split('/').last;
+                final kind = FileKind.of(name, FileKind.mimeOf(name));
+                return Stack(children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(t.radius('md')),
+                    child: kind == FileKind.image
+                        ? Image.file(File(p.path), width: side, height: side, fit: BoxFit.cover, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), errorBuilder: (_, _, _) => _named(t, side, kind, name))
+                        : _named(t, side, kind, name),
+                  ),
+                  PositionedDirectional(top: 0, end: 0, child: IconTap(icon: Lucide.x, label: 'Take off $name', size: 14, box: t.lenOf('1.5rem'), onPressed: () => onRemove(p))),
+                ]);
+              }),
+            )),
       ]),
     );
   }

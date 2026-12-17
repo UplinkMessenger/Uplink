@@ -9,8 +9,10 @@ import 'dart:async';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
+import '../kit/graphite.dart';
 import '../keys.dart';
 import '../message_format.dart';
 import '../app_state.dart';
@@ -32,7 +34,7 @@ import '../plugins/list.dart';
 import '../plugins/plugin.dart' show MessageFacts, PluginAction, PluginHost, PluginSource, RowLook;
 import '../art/lucide_more.dart';
 import '../plugins/registry.dart' show AppStore, PluginSection;
-import '../plugins/ui.dart' show FilterButton, MarkAllRead, PluginRow;
+import '../plugins/ui.dart' show FilterButton, InboxBarTheme, MarkAllRead, PluginRow;
 import '../reactions.dart';
 import '../notes/notes_doc.dart';
 import '../notes_to_self.dart';
@@ -59,6 +61,7 @@ import 'shell.dart';
 import 'skeleton.dart';
 import 'swipe_actions.dart';
 import 'inbox_ui.dart';
+import 'inbox_selector.dart';
 import 'merged_chat_ui.dart';
 import 'list_order.dart';
 import '../inbox/inbox.dart';
@@ -160,6 +163,9 @@ abstract class ConversationList {
 
   /// Mutes [c]'s notifications, or lets them sound again, as its menu does.
   Future<void> mute(Conversation c);
+
+  /// Reflect a change in the open chat's settings while its write is in flight.
+  void previewPin(int thread, bool pinned);
 
   /// Opens a space of one's own, as a press on its row in Messages does.
   void openSpace(VoiceChannel v);
@@ -434,7 +440,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   // The links between one person's chats too (lib/inbox/chat_links.dart): a chat linked or let go is drawn again.
   // And the Claude chat (lib/claude/claude_network.dart), shown while its plugin is on.
-  final Listenable _inbox = Listenable.merge([Inbox.instance.changes, ChatLinks.instance, ClaudeNetwork.changes]);
+  final Listenable _inbox = Listenable.merge([Inbox.instance.changes, Inbox.instance.switches, ChatLinks.instance, ClaudeNetwork.changes]);
 
   /// The archive's number as the archive's page last counted it (AppShellState.archived), for the Archived row.
   void _archivedHeard() {
@@ -967,18 +973,59 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         ]),
       );
 
+  void _messageActions(int unread) {
+    showChoices(context, title: 'Messages', choices: [
+      if (unread > 0) Choice('Mark all read', Lucide.checkCheck, () => _markAllRead(_section)),
+      Choice('Share feedback', LucideMore.messageSquareWarning, () => FeedbackButton.open(context)),
+      for (final a in quickActions) Choice(a.label, a.icon, a.press),
+    ]);
+  }
+
+  /// Leave keyboard traversal, returned snoozes and the search order intact.
+  Iterable<Object> _grouped(Tokens t, List<Object> rows) sync* {
+    if (!t.graphite || !AppShell.railOf(context) || _section != null || _query.isNotEmpty || widget.archived || _selecting) {
+      yield* rows;
+      return;
+    }
+    bool pinned(Object row) => switch (row) {
+      Conversation c => c.pinned,
+      InboxChat c => Inbox.instance.named(c.network)?.isPinned(c) ?? false,
+      _ => false,
+    };
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(18, 11, 12, 7),
+      child: Text(text.toUpperCase(), style: t.sectionLabel),
+    );
+    final start = rows.indexWhere(pinned);
+    final end = rows.lastIndexWhere(pinned);
+    for (final (i, row) in rows.indexed) {
+      if (i == start) yield heading('Pinned'.t);
+      if (i == end + 1) yield heading('Recent'.t);
+      yield row;
+    }
+  }
+
   /// Whether a plugin in development (lib/plugins/pack) is switched on in the list's registry.
   bool _devPluginOn() {
     final store = AppStore(AppState.of(context));
     return _plugins.registry.plugins.any((p) => p.source == PluginSource.dev && _plugins.registry.isOn(p, store));
   }
 
+  bool _hasNetworkTab(InboxNetwork n) => !n.soon && n.enabled;
+
   /// The row under the search field: the sections' toggle and the plugins' kinds; null where there is neither.
   Widget? _tabsRow(Tokens t) {
-    // Messages, codes and voice channels as the toggle's three icons (Matt, 2026-11-15: "use the segmented toggle with
-    // the three icons instead of intertwining them remove the other options for now"). Voice is there always: it is
-    // where calls are.
-    final tabs = _plugins.tabs(_section, (section) => setState(() => _section = section), onMenu: _tabMenu, extra: [
+    // Workspaces have their own rail entries, but the service also owns DMs.
+    // Keep the tab in place through startup and reconnects.
+    final services = [
+      if (t.graphite)
+        for (final network in Inbox.instance.networks)
+          if (_hasNetworkTab(network)) network,
+    ];
+    final tabs = _plugins.tabs(_section, (section) => setState(() => _section = section), onMenu: _tabMenu,
+      marks: {for (final n in services) inboxTab(n): inboxMark(n, size: 17)},
+      extra: [
+      for (final n in services) (id: inboxTab(n), icon: Lucide.messageSquare, label: n.name, count: 0),
       // Counted by how many circles have anyone in voice now, and the invites not yet answered or put off. Not under
       // the rail, which shows the circles itself (Matt, 2026-11-20: "remove the circles icon from the segmented toggle
       // on the messages view since circles are now shown in the sidebar"); their invites are then atop Messages.
@@ -992,20 +1039,29 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final only = _section != null && (_section == ListPlugins.hiddenView || kinds.any((k) => k.id == _section));
     return Padding(
       // From the search field's edge, which is the cards' edge too.
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(2), 0, t.space(2), t.space(2)),
+      padding: t.graphite ? const EdgeInsets.symmetric(horizontal: 10) : EdgeInsetsDirectional.fromSTEB(t.space(2), 0, t.space(2), t.space(2)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        // As tall as the toggle, which is as tall as the round buttons beside it.
-        SizedBox(
-          height: MarkAllRead.size(t),
-          child: Row(children: [
-            Expanded(child: tabs ?? const SizedBox.shrink()),
-            if (kinds.isNotEmpty || held > 0) ...[
-              if (tabs != null) SizedBox(width: t.space(2)) else const Spacer(),
-              // Drawn again as what is held changes, its count and its menu's line with it.
-              _heldWatched((context) => FilterButton(hidden: _plugins.hiddenCount + heldCount(Inbox.instance), only: only, rows: (context) => _filterRows(kinds))),
-            ],
-          ]),
-        ),
+        _heldWatched((context) {
+          final filter = kinds.isEmpty && heldCount(Inbox.instance) == 0
+              ? null
+              : FilterButton(hidden: _plugins.hiddenCount + heldCount(Inbox.instance), only: only, rows: (context) => _filterRows(kinds));
+          final theme = context.dependOnInheritedWidgetOfExactType<InboxBarTheme>();
+          if (t.graphite && tabs != null && theme == null) {
+            return SplitInboxSelector(tabs: tabs, filter: filter);
+          }
+          final standard = Container(
+            decoration: t.graphite ? BoxDecoration(color: t.color('glacier-segment-track'), borderRadius: BorderRadius.circular(9)) : null,
+            height: MarkAllRead.size(t),
+            child: Row(children: [
+              Expanded(child: tabs ?? const SizedBox.shrink()),
+              if (filter != null) ...[
+                if (tabs != null && !t.graphite) SizedBox(width: t.space(2)),
+                filter,
+              ],
+            ]),
+          );
+          return tabs == null || theme == null ? standard : theme.builder(tabs, filter, standard);
+        }),
         // One kind shown alone: which, and the way back to everything.
         if (only)
           Padding(
@@ -1309,9 +1365,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         }));
   }
 
+  @override
+  void previewPin(int thread, bool pinned) => _patch(thread, (x) => x.copyWith(pinned: pinned));
+
   /// Pins [c] to the top, or lets it go: from its menu, or by dragging its row to the right.
   Future<void> _pin(Conversation c) async {
-    _patch(c.id, (x) => x.copyWith(pinned: !c.pinned));
+    previewPin(c.id, !c.pinned);
     try {
       await Sms.instance.threadFlag('pinned', c.id, !c.pinned);
     } catch (e) {
@@ -1434,10 +1493,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       _plugins.othersShown = () => ListPlugins.othersShownFor(app);
     }
     final sorted = _plugins.sort(widget.archived ? null : _all, chats: widget.archived ? const [] : _chatFacts());
-    final inbox = widget.archived ? null : inboxOfTab(_section);
+    final network = widget.archived ? null : inboxOfTab(_section);
+    final inbox = network != null && (t.graphite ? _hasNetworkTab(network) : network.state == InboxState.ready) ? network : null;
     // Under the rail there is no Circles tab: what was on it is the rail's, and its invites are atop Messages.
     final railed = AppShell.railOf(context);
-    if (!sorted.has(_section) && !(_section == ListPlugins.hiddenView && _plugins.hiddenCount > 0) && !(_section == circlesTab && !widget.archived && !railed) && inbox?.state != InboxState.ready) _section = null;
+    final graphite = railed && t.graphite;
+    if (!sorted.has(_section) && !(_section == ListPlugins.hiddenView && _plugins.hiddenCount > 0) && !(_section == circlesTab && !widget.archived && !railed) && inbox == null) _section = null;
     if (!widget.archived && ConversationsScreen.shownTab.value != _section) {
       final now = _section;
       WidgetsBinding.instance.addPostFrameCallback((_) => ConversationsScreen.shownTab.value = now);
@@ -1451,11 +1512,11 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     }
     _drawn = const [];
     // What the list holds: conversations, the voice channels in their tab, or a network's chats in its.
-    final List<Object> rows = inbox != null && inbox.state == InboxState.ready
+    final List<Object> rows = inbox != null
         // A network's own tab leaves out what the filters hide from Messages, as Messages does (Matt, 2026-11-16: "Fix
         // the filtering a bit more this message got through"); a search finds it.
         ? [
-            for (final c in inbox.chats)
+            for (final c in inbox.state == InboxState.ready ? inbox.chats : const <InboxChat>[])
               // Held by the Human check (lib/inbox/human_check.dart, GMFB-23): on its page, from the filter's menu, not here.
               if (!inbox.heldIds.contains(c.id) &&
                   (_query.isEmpty || c.title.toLowerCase().contains(_query.toLowerCase()) || c.snippet.toLowerCase().contains(_query.toLowerCase())) &&
@@ -1469,7 +1530,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             : [
                 // Circle invites waiting, at the top of Messages where the rail has taken the Circles tab's place.
                 if (railed && _section == null && _query.isEmpty && !widget.archived && !_selecting) ...circleInviteRows(context, Circles.instance.invites),
-                ..._snoozing(_drawn = _mixed(shown)),
+                ..._grouped(t, _snoozing(_drawn = _mixed(shown))),
               ];
     // How many are archived: the backend's own count (Sms.archivedCount), which knows before every conversation has been
     // read and is the only one to count a friend's chat where the list leaves the archived out (a computer with no
@@ -1528,7 +1589,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // Mark all read, Share feedback and the tabs' toggle scroll away with the list, the search staying (Matt, 2026-11-20:
     // "scroll the share feedback mark all as read and the segmented toggle when scrolling down"): the list's first row.
     // Dial-Up's list is a well sunk into the window, so there they stay over it.
-    final lead = widget.archived || _selecting || dialup
+    final lead = widget.archived || _selecting || dialup || graphite
         ? null
         : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [_quickRows(t, unreadHere), ?_tabsRow(t)]);
 
@@ -1560,8 +1621,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                     Choice('Select all', Lucide.listChecks, () => shell.go('archive', selectAll: true)),
                   ]),
           builder: (context, state) => Padding(
-            padding: EdgeInsets.symmetric(horizontal: gutter, vertical: t.space(4)),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            padding: graphite ? const EdgeInsets.symmetric(horizontal: 10, vertical: 12) : EdgeInsets.symmetric(horizontal: gutter, vertical: t.space(4)),
+            child: Row(mainAxisAlignment: graphite ? MainAxisAlignment.start : MainAxisAlignment.center, children: [
               AppIcon(Lucide.archive, size: 16, color: t.color(state.pressed ? 'app-ink-4' : 'app-ink-3')),
               SizedBox(width: t.space(2)),
               // The word cut short where a language's is long, never how many, nor the red count after it (review,
@@ -1665,15 +1726,17 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                   ? SettingsEmptyAction('Turn on texts', () => _settings('texts'))
                   : null,
         ),
-        if (archivedTail) Padding(padding: EdgeInsets.only(top: t.space(4)), child: archivedRow()),
+        if (archivedTail && !graphite) Padding(padding: EdgeInsets.only(top: t.space(4)), child: archivedRow()),
       ]);
     } else {
       final extras = (lead != null ? 1 : 0) + (notice ? 1 : 0) + (wordsDue ? 1 : 0) + (partDue ? 1 : 0);
-      final tail = archivedTail;
+      final tail = archivedTail && !graphite;
       // What the filter hides, said at the list's foot with the way to see it: nothing is lost quietly.
       final hiddenNow = !widget.archived && _query.isEmpty && !_selecting && _section == null ? _plugins.hiddenCount : 0;
       final foot = hiddenNow > 0;
       body = RefreshableList(
+        filter: _section ?? '',
+        firstResult: extras,
         // Pulled down to read it again: put straight too (lib/ui/list_order.dart).
         onRefresh: () {
           _hold.settle();
@@ -1860,7 +1923,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final headerButtons = widget.archived || _selecting || !dialup ? const <Widget>[] : _plugins.header(context, ListPlace(section: _section, shown: shown.length, groups: _plugins.groups(_all ?? const [])));
     final page = GhostPage(
       // Mark all read and Share feedback are rows under the search now (_quickRows): the bar holds a plugin's buttons alone.
-      noBar: !dialup && !widget.archived && !_selecting && framed && headerButtons.isEmpty,
+      noBar: !graphite && !dialup && !widget.archived && !_selecting && framed && headerButtons.isEmpty,
       title: widget.archived ? 'Archived' : (dialup ? 'Chat List' : 'Messages'),
       back: widget.archived && !_selecting,
       // A newer version waiting: above the title and the search (Matt, 2026-11-14: "move the update banner on desktop
@@ -1873,7 +1936,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       // No "Messages" over the list (Matt, 2026-11-17: "Remove the word messages from the top of the page its
       // redundant"): the row keeps its buttons. The archive keeps its name, and Dial-Up its title bar's.
       titleWidget: !_selecting
-          ? (widget.archived || dialup ? null : const SizedBox.shrink())
+          ? (widget.archived || dialup ? null : graphite
+              ? Text('Messages'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textAt(t.lenOf('1.25rem'), weight: 'bold', tracking: -0.65, color: t.color('app-ink')))
+              : const SizedBox.shrink())
           : Row(children: [
               if (!widget.archived) const SizedBox(width: 0) else SizedBox(width: t.space(3)),
               IconTap(icon: Lucide.x, label: 'Stop selecting', onPressed: () => setState(_selected.clear)),
@@ -1889,6 +1954,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         ] else if (!widget.archived) ...[
           // Plugins: their buttons for the list's header, in the frame and out of it.
           ...headerButtons,
+          if (graphite) ...[
+            IconTap(icon: Lucide.ellipsis, label: 'More options', size: 18, box: 34, color: t.color('app-ink-2'), onPressed: () => _messageActions(unreadHere)),
+            IconTap(icon: Lucide.plus, label: 'New message', size: 20, box: 34, color: t.color('app-ink-2'), onPressed: _compose),
+          ],
           // Shown alone, with no frame and so no pill: the two it would hold.
           // The same plain plus as the pill's, that says New (Matt, 2026-11-17).
           if (!framed) IconTap(icon: Lucide.plus, label: 'New', onPressed: _compose),
@@ -1903,13 +1972,40 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             children: [
               // As wide as the cards under it, edge to edge with them.
               Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(t.space(2), dialup ? t.space(2) : 0, t.space(2), t.space(2)),
+                padding: graphite ? const EdgeInsets.fromLTRB(12, 0, 12, 10) : EdgeInsetsDirectional.fromSTEB(t.space(2), dialup ? t.space(2) : 0, t.space(2), t.space(2)),
                 child: Builder(builder: (context) {
+                  if (graphite && !widget.archived && _shell != null) {
+                    final shortcut = Keys.instance.of(KeyCommand.quickSwitch)?.label;
+                    return GlacierPressable(
+                      key: const ValueKey('messages-open-palette'),
+                      semanticLabel: 'Search messages'.t,
+                      onPressed: _shell!.quickSwitch,
+                      builder: (context, state) => GlacierFocusRing(
+                        visible: state.focused,
+                        radius: 10,
+                        child: Container(
+                          height: 36,
+                          padding: const EdgeInsets.symmetric(horizontal: 11),
+                          decoration: BoxDecoration(
+                            color: t.color(state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: t.color('app-rule')),
+                          ),
+                          child: Row(children: [
+                            AppIcon(Lucide.search, size: 16, color: t.color('app-ink-3')),
+                            const SizedBox(width: 9),
+                            Expanded(child: Text('Search messages'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: t.color('app-ink-3')))),
+                            if (shortcut != null) Text(shortcut, style: pageText(t, 11, color: t.color('app-ink-3'))),
+                          ]),
+                        ),
+                      ),
+                    );
+                  }
                   final field = GlacierSearchField(
                     // Where the Search command puts the cursor (lib/keys.dart): the conversations' own, not the archive's.
                     focusNode: widget.archived ? null : Keys.searchFocus,
                     placeholder: widget.archived ? 'Search archived' : 'Search messages',
-                    size: GlacierFieldSize.md,
+                    size: graphite ? GlacierFieldSize.sm : GlacierFieldSize.md,
                     onValueChange: (v) {
                       // That the list was searched, once for each search begun: never what was typed.
                       if (_query.trim().isEmpty && v.trim().isNotEmpty) Analytics.instance.capture(UsageEvent.searched, {'where': widget.archived ? 'archived' : 'conversations'});
@@ -1919,7 +2015,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                   final search = dialup ? DialupWell(child: field) : field;
                   // On the Mac it is in the window's title strip instead (lib/desktop/ui/desk_title_bar.dart).
                   // No Stardust in the App Store build (lib/store_build.dart): the search alone.
-                  if (widget.archived || MacChrome.stripEnabled || StoreBuild.on) return search;
+                  if (graphite || widget.archived || MacChrome.stripEnabled || StoreBuild.on) return search;
                   // Share feedback is a row under the search now (_quickRows).
                   // Share feedback beside the search, at the top of the list on a phone and beside a pane, there
                   // whether or not the page has a bar over it (Matt, 2026-11-19: "add a "share feedback" button
@@ -1942,7 +2038,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               if (status != null) Padding(padding: EdgeInsetsDirectional.fromSTEB(gutter, 0, gutter, t.space(2)), child: status),
               // The tabs: "Messages" and each section that has conversations in it, as one toggle, and beside them
               // the button that marks the tab shown as read (_tabsRow).
-              if (dialup && !widget.archived && !_selecting) ?_tabsRow(t),
+              if (graphite && !widget.archived && _devPluginOn())
+                QuickRow(key: const ValueKey('dev-plugins-on'), icon: Lucide.flaskConical, label: 'A plugin in development is on · Settings › Developer', onPress: () => _shell?.settings('developer', 'Plugins in development')),
+              if ((dialup || graphite) && !widget.archived && !_selecting) ?_tabsRow(t),
               // The search is this page's header too.
               const HeaderEnd(),
               // A read of Android's store that is taking a moment: a thin bar, where the list already shows.
@@ -1968,6 +2066,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                         child: Sunken(child: _watched(body)),
                       ),
               ),
+              if (graphite && archivedTail)
+                SafeArea(top: false, child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 9),
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: t.color('app-rule')))),
+                  child: archivedRow(),
+                )),
             ],
           ),
         ],
@@ -1987,7 +2091,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 /// A list that refreshes when pulled past its top. Its rows are built as they come into view, so a phone with
 /// thousands of conversations opens as fast as one with ten.
 class RefreshableList extends StatefulWidget {
-  const RefreshableList({super.key, required this.itemCount, required this.itemBuilder, required this.onRefresh});
+  const RefreshableList({super.key, required this.itemCount, required this.itemBuilder, required this.onRefresh, this.filter, this.firstResult = 0});
+  final String? filter;
+  final int firstResult;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
   final Future<void> Function() onRefresh;
@@ -2014,9 +2120,19 @@ class _RefreshableListState extends State<RefreshableList> {
       child: ListView.builder(
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.zero,
+        // Leave the scrollbar its own strip beyond the rounded chat rows.
+        padding: context.tokens.graphite ? const EdgeInsetsDirectional.only(end: 7) : EdgeInsets.zero,
         itemCount: widget.itemCount,
-        itemBuilder: widget.itemBuilder,
+        itemBuilder: (context, i) {
+          final row = widget.itemBuilder(context, i);
+          if (widget.filter == null || i < widget.firstResult) return row;
+          return MotionCue(
+            value: widget.filter,
+            delay: (i - widget.firstResult).clamp(0, 6) * 22,
+            ms: 180,
+            child: row,
+          );
+        },
       ),
     );
   }
@@ -2205,7 +2321,7 @@ class ConversationRow extends StatelessWidget {
     final c = conversation;
     final unread = c.unread;
     if (isBevelChrome(t)) return _dialup(context, t);
-    final face = t.lenOf('3rem');
+    final face = t.lenOf(t.graphite ? '2.1875rem' : '3rem');
     return GestureDetector(
       onLongPress: onLongPress,
       // A press with the other button, as a computer's lists have it, where a phone has a long press.
@@ -2220,23 +2336,21 @@ class ConversationRow extends StatelessWidget {
         // one moves nothing.
         //
         // Uplink's own look rules its rows instead (`--app-rows: rule`, ink.css; Matt, 2026-12-03, choosing the
-        // Graphite look): flat on the list's tone, the one chosen a fill and a bar of the ink at its start, one under
+        // Graphite look): flat on the list's tone, the chosen row a solid fill, one under
         // the pointer a fainter fill. That fill is a card with soft corners, a hair in from the list's sides, and no
         // line between the rows (Matt, 2026-12-04: "make the hover selections in the sidebar cards with minimal
         // margin instead of full width cards also remove the dividing lines between each conversation"); a row is
         // as tall as it was, its words where they were.
         builder: (context, state) {
           final ruled = t.raw('app-rows')?.trim() == 'rule';
-          final fill = !ruled
+          final fill = selected && (t.graphite || t.raw('app-selection-mark') != null) ? t.selection : !ruled
               ? t.color(state.pressed ? 'app-paper-3' : 'app-paper-2')
               : (selected || state.pressed ? t.color('app-paper-2') : (state.hovered ? t.color('glacier-hover') : null));
-          final inset = t.lenOf('0.375rem');
+          final inset = t.lenOf(t.graphite ? '0.5625rem' : '0.375rem');
           final row = Container(
+            foregroundDecoration: ruled ? t.rowMark(selected, lookCorner(t, '0.75rem')) : null,
             decoration: ruled
-                ? BoxDecoration(
-                    color: fill,
-                    border: BorderDirectional(start: BorderSide(color: selected ? t.color('app-ink') : const Color(0x00000000), width: 3)),
-                  )
+                ? BoxDecoration(color: fill)
                 : BoxDecoration(
                     color: fill,
                     // Its corners under the look's radius scale (square in Dial-Up), and in a look that rules its
@@ -2244,7 +2358,7 @@ class ConversationRow extends StatelessWidget {
                     borderRadius: BorderRadius.circular(lookCorner(t, '1rem')),
                     border: Border.all(color: selected ? t.color('app-ink') : (lookRim(t) == null ? const Color(0x00000000) : t.color('glacier-border-subtle')), width: 2),
                   ),
-            padding: ruled ? EdgeInsetsDirectional.fromSTEB(t.space(4) - 3 - inset, t.space(3) - 1, t.space(4) - inset, t.space(3) - 1) : EdgeInsets.symmetric(horizontal: t.space(3) - 2, vertical: t.space(3) - 2),
+            padding: t.graphite ? const EdgeInsetsDirectional.fromSTEB(10, 9, 10, 9) : ruled ? EdgeInsetsDirectional.fromSTEB(t.space(4) - inset, t.space(3) - 1, t.space(4) - inset, t.space(3) - 1) : EdgeInsets.symmetric(horizontal: t.space(3) - 2, vertical: t.space(3) - 2),
             child: Row(
               children: [
                 if (selecting)
@@ -2259,13 +2373,15 @@ class ConversationRow extends StatelessWidget {
                     alignment: Alignment.center,
                     child: selected ? const AppIcon(Lucide.check, size: 22, strokeWidth: 2.6, wash: false, color: Color(0xFFFFFFFF)) : null,
                   )
-                else if (this.face != null)
-                  this.face!(face)
-                else if (badge != null)
-                  SizedBox.square(dimension: face, child: Avatar(people: c.people, size: face, badge: badge, badgeRing: fill, inSidebar: true))
                 else
-                  Avatar(people: c.people, size: face, inSidebar: true),
-                SizedBox(width: t.space(3)),
+                  MotionCue(
+                    key: ValueKey(c.id),
+                    value: selected,
+                    enabled: selected,
+                    cue: Cue.pulse,
+                    child: this.face?.call(face) ?? Avatar(people: c.people, size: face, badge: badge, badgeRing: fill, inSidebar: true),
+                  ),
+                SizedBox(width: t.graphite ? 11 : t.space(3)),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2273,7 +2389,7 @@ class ConversationRow extends StatelessWidget {
                       Row(children: [
                         Expanded(
                           child: Row(children: [
-                            Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
+                            Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.lenOf('0.875rem') : t.fontSize('md'), weight: unread ? 'bold' : 'semibold', color: t.color('app-ink')))),
                             // Texts with this person go sealed (Uplink's own encryption).
                             if (c.encrypted) ...[
                               SizedBox(width: t.space(1)),
@@ -2297,7 +2413,7 @@ class ConversationRow extends StatelessWidget {
                             ]),
                           )
                         else if (timed)
-                          Text(listWhen(c.date), style: pageText(t, t.fontSize('xs'), weight: unread ? 'semibold' : 'regular', color: t.color(unread ? 'app-ink' : 'app-ink-3'))),
+                          Text(listWhen(c.date), style: t.graphite ? t.textAt(t.lenOf('0.6875rem'), color: t.color('app-ink-3')) : pageText(t, t.fontSize('xs'), weight: unread ? 'semibold' : 'regular', color: t.color(unread ? 'app-ink' : 'app-ink-3'))),
                       ]),
                       SizedBox(height: t.lenOf('0.15rem')),
                       if (_note case final note?)
@@ -2306,7 +2422,7 @@ class ConversationRow extends StatelessWidget {
                         ListenableBuilder(
                           listenable: note,
                           builder: (context, _) => note.text.trim().isEmpty
-                              ? _words(t, c, unread)
+                              ? _words(context, t, c, unread)
                               : Padding(
                                   padding: EdgeInsets.only(top: t.lenOf('0.15rem')),
                                   child: Semantics(
@@ -2316,7 +2432,7 @@ class ConversationRow extends StatelessWidget {
                                 ),
                         )
                       else
-                        _words(t, c, unread),
+                        _words(context, t, c, unread),
                     ],
                   ),
                 ),
@@ -2333,7 +2449,7 @@ class ConversationRow extends StatelessWidget {
   }
 
   /// The row's last words under its name: a draft, a summary, or what was said last, and the unread mark.
-  Widget _words(Tokens t, Conversation c, bool unread) => Row(children: [
+  Widget _words(BuildContext context, Tokens t, Conversation c, bool unread) => Row(children: [
       if (c.error) ...[AppIcon(Lucide.circleAlert, size: 14, color: t.danger), SizedBox(width: t.space(1))],
       Expanded(
         child: Text.rich(
@@ -2355,17 +2471,39 @@ class ConversationRow extends StatelessWidget {
                       TextSpan(text: summary),
                     ])
                   : TextSpan(text: c.error ? 'Not sent' : ownWords((reactionSnippet(c.snippet) ?? MessageFormat.plain(FileCard.preview(walletPreview(SoulsCard.preview(c.snippet))))).replaceAll('\n', ' '))),
-          maxLines: 2,
+          maxLines: t.graphite ? 1 : 2,
           overflow: TextOverflow.ellipsis,
-          style: pageText(t, t.fontSize('sm'), weight: unread ? 'medium' : 'regular', color: t.color(unread ? 'app-ink' : 'app-ink-2'), height: 1.35),
+          style: pageText(t, t.graphite ? t.lenOf('0.78125rem') : t.fontSize('sm'), weight: unread ? (t.graphite ? 'semibold' : 'medium') : 'regular', color: t.color(unread ? 'app-ink' : t.graphite ? 'app-ink-3' : 'app-ink-2'), height: 1.35),
         ),
       ),
-      if (unread) ...[
-        SizedBox(width: t.space(2)),
-        // The count where it is known (a network's chat), else a dot, both large enough to see.
-        UnreadBadge(count: unreadCount, mentioned: mentioned, color: t.unread),
-      ],
+      _unreadMark(context, t, c, unread),
     ]);
+
+  // Only the visible badge is delayed. Marking a whole section read still
+  // updates the data and the accessibility label straight away.
+  Widget _unreadMark(BuildContext context, Tokens t, Conversation c, bool unread) {
+    final motion = UiMotion.of(context);
+    final index = context.findAncestorWidgetOfExactType<IndexedSemantics>()?.index ?? 0;
+    final delay = (index % 8) * 24;
+    return AnimatedSwitcher(
+      key: ValueKey((c.id, c.title)),
+      duration: motion.time(150),
+      reverseDuration: motion.time(150 + delay),
+      switchOutCurve: Interval(0, 150 / (150 + delay), curve: Curves.easeOutCubic),
+      transitionBuilder: (child, a) => FadeTransition(
+        opacity: a,
+        child: SizeTransition(axis: Axis.horizontal, sizeFactor: a, child: ScaleTransition(scale: a, child: child)),
+      ),
+      layoutBuilder: (current, previous) => Stack(alignment: AlignmentDirectional.centerEnd, children: [
+        for (final old in previous) ExcludeSemantics(child: old),
+        ?current,
+      ]),
+      child: unread ? Padding(
+        padding: EdgeInsetsDirectional.only(start: t.space(2)),
+        child: UnreadBadge(count: unreadCount, mentioned: mentioned, color: t.graphite ? t.unreadBlue : t.unread, compact: t.graphite),
+      ) : null,
+    );
+  }
 
   /// Dial-Up's row, as a buddy list had them: flat across the well with a line under it, a small square face in a
   /// sunken frame, the name (bold with how many are unread after it, "Maya (3)", where a dot was), the time at the

@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show BoxHitTestEntry, BoxHitTestResult, PaintingContext, PipelineOwner, RenderBox, RenderLeaderLayer, RenderProxyBox;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import '../art/app_icon.dart' show LucideIcon;
 import '../art/lucide.g.dart';
@@ -213,34 +214,38 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
                 _overBar = false;
                 _update();
               },
-              child: _Bar(
-                quick: widget.onReact == null ? const [] : widget.quick,
-                onMoreReactions: widget.onReact == null || widget.onMoreReactions == null
-                    ? null
-                    : () {
-                        _close();
-                        widget.onMoreReactions!();
-                      },
-                onReact: (emoji) {
-                  _close();
-                  widget.onReact?.call(emoji);
-                },
-                onReply: widget.onReply == null ? null : () {
-                  _close();
-                  widget.onReply!();
-                },
-                onThread: widget.onThread == null ? null : () {
-                  _close();
-                  widget.onThread!();
-                },
-                onEdit: widget.onEdit == null ? null : () {
-                  _close();
-                  widget.onEdit!();
-                },
-                onMore: () {
-                  _close();
-                  widget.onMore();
-                },
+              child: MotionCue(
+                ms: 150,
+                origin: by?.follower ?? (rtl ? Alignment.centerLeft : Alignment.centerRight),
+                child: _Bar(
+                  quick: widget.onReact == null ? const [] : widget.quick,
+                  onMoreReactions: widget.onReact == null || widget.onMoreReactions == null
+                      ? null
+                      : () {
+                          _close();
+                          widget.onMoreReactions!();
+                        },
+                  onReact: (emoji) {
+                    _close();
+                    widget.onReact?.call(emoji);
+                  },
+                  onReply: widget.onReply == null ? null : () {
+                    _close();
+                    widget.onReply!();
+                  },
+                  onThread: widget.onThread == null ? null : () {
+                    _close();
+                    widget.onThread!();
+                  },
+                  onEdit: widget.onEdit == null ? null : () {
+                    _close();
+                    widget.onEdit!();
+                  },
+                  onMore: () {
+                    _close();
+                    widget.onMore();
+                  },
+                ),
               ),
             ),
           ),

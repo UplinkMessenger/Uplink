@@ -7,8 +7,8 @@ The icons Uplink (github.com/Satellite-im/Uplink) draws, for Flutter:
 - `ghost_icons.dart`: Uplink's own marks.
 - `pixel_icons.g.dart`: each icon in square pixels, from Pixelarticons where it has one (`PIXELARTICONS_LICENSE`), for
   looks that ask for it (`--app-icons: pixel`).
-- `app_icon.dart`: `AppIcon`, the widget that draws any of them in Glacier's colours (`svg_path.dart` reads the
-  paths; `icon_wash.dart` tints the duotone layer).
+- `app_icon.dart`: `AppIcon` draws the Phosphor foreground path alone in Glacier's colours. The generator retains
+  the duotone source paths for compatibility. Custom 24-unit artwork can still opt into a tint.
 
 Uplink regenerates the sets with its `tool/phosphor.mjs` and `tool/pixel_icons.py`. Uplink's own code is licensed
 under the MIT License (`LICENSE`); the icon sets keep their own licenses.

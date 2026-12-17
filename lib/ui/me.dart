@@ -24,6 +24,7 @@ import '../friends/buddies.dart';
 import '../friends/handover.dart' show DeskHandover;
 import 'account_screens.dart';
 import 'common.dart';
+import 'settings_profile.dart';
 import 'profile.dart';
 import 'profile_card.dart' show ProfileFace;
 import '../account/account.dart' show Account;
@@ -171,10 +172,24 @@ String friendsSummary(SettingsModel m) {
 /// Settings › Me: the profile, the number, and each network's account to link.
 List<Widget> mePane(BuildContext context, SettingsModel m) {
   final me = Me.instance;
+  final desktop = settingsDesktop(context.tokens);
+  final friends = SettingRow(
+    icon: _icon(Lucide.users),
+    label: 'Friends',
+    value: Text(Buddies.instance.requests.isNotEmpty
+        ? '${Buddies.instance.requests.length} asked you'
+        : Buddies.instance.shownFriends.isEmpty
+            ? 'Add friends by username'
+            : '${Buddies.instance.shownFriends.length} friend${Buddies.instance.shownFriends.length == 1 ? '' : 's'}'),
+    onPress: () => push(context, (_) => const BuddiesScreen()),
+  );
   final sections = <Widget>[
     // A username and a profile, and friends by username (lib/ui/profile.dart; Matt, 2026-11-14: "create a profile
     // and username under "me" to register a username and add friends on the platform").
-    if (!Sms.followsPhone)
+    if (!Sms.followsPhone && desktop) ...[
+      SettingsProfilePreview(onEdit: () => unawaited(openProfileEditor(context))),
+      SettingsActions([friends]),
+    ] else if (!Sms.followsPhone)
       PaneSection(
         title: 'Profile',
         children: [
@@ -186,16 +201,7 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
             onPress: () => unawaited(openProfileEditor(context)),
           ),
           if (!StoreBuild.on) bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
-          SettingRow(
-            icon: _icon(Lucide.users),
-            label: 'Friends',
-            value: Text(Buddies.instance.requests.isNotEmpty
-                ? '${Buddies.instance.requests.length} asked you'
-                : Buddies.instance.shownFriends.isEmpty
-                    ? 'Add friends by username'
-                    : '${Buddies.instance.shownFriends.length} friend${Buddies.instance.shownFriends.length == 1 ? '' : 's'}'),
-            onPress: () => push(context, (_) => const BuddiesScreen()),
-          ),
+          friends,
         ],
       ),
     // An Uplink account (Matt, 2026-11-17: "We need to have a way to login to existing accounts"): made, signed in to,
@@ -210,7 +216,7 @@ List<Widget> mePane(BuildContext context, SettingsModel m) {
       PaneSection(
         title: 'Identity',
         children: [
-          if (Sms.followsPhone) bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
+          if (Sms.followsPhone || desktop) bonedWhile(m.waiting('ownNumber') && me.number == null, _NumberRow(own: m.waiting('ownNumber') ? '+15550100000' : m.ownNumber)),
           SettingRow(icon: _icon(Lucide.keyRound), label: 'Encryption key', value: m.waiting('myKey') ? const BonedText('ABCD EFGH', label: null) : Text(m.myKey ?? 'Made when first used')),
         ],
       ),

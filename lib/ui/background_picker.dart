@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../backgrounds.dart';
+import '../kit/graphite.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
@@ -316,8 +317,8 @@ class BackgroundPreview extends StatelessWidget {
             padding: EdgeInsets.symmetric(horizontal: t.space(3) + 2, vertical: t.space(2)),
             decoration: BoxDecoration(
               color: out ? mine : theirs,
-              borderRadius: BorderRadius.circular(t.lenOf('1.15rem')),
-              border: background.isNone && bubbleNeedsRim(out ? mine : theirs, t.color('glacier-bg')) ? Border.all(color: t.color('app-rule')) : null,
+              borderRadius: BorderRadius.circular(lookCorner(t, '1.15rem', most: 1)),
+              border: t.messageStroke(out) ?? (background.isNone && bubbleNeedsRim(out ? mine : theirs, t.color('glacier-bg')) ? Border.all(color: t.color('app-rule')) : null),
             ),
             child: Text(text, style: pageText(t, t.fontSize('md') * app.textScale, color: out ? onMine : t.color('app-ink'), height: 1.35)),
           ),

@@ -3,22 +3,28 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/me/pictures.dart' show ProfilePictures;
+import 'package:ghost_messaging/net/crypto.dart' show NetCrypto, NetKeys;
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/hangout_screen.dart' show SpacePicture;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar;
 import 'package:ghost_messaging/ui/circles/new_circle.dart' show CirclePerson;
-import 'package:ghost_messaging/ui/drawer_head.dart';
 import 'package:ghost_messaging/ui/name_tags.dart' show GalaxyFrame, GalaxyWings, NameTag, galaxyId, galaxyTop;
+import 'package:ghost_messaging/voice/channels.dart' show Voice;
+import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/voice.dart' show VoiceMember, VoiceSession;
 import 'package:glacier/glacier.dart';
 
+import 'support/list_harness.dart' show pumpScreen, settle;
+import 'support/open_space_fakes.dart' show FakeHub, FakeMedia, FakeRoute;
 import 'support/space_call_harness.dart';
 
-/// A circle's members list, as Discord lists a server's (Matt, 2026-11-29: "refresh the users list on circles to be
-/// more like discord"): who is on grouped under what they are, who is away under Offline, each with a dot. Its
-/// picture is written to test/shots/circle-members-list-*.png with --update-goldens.
+/// Admins, custom roles and regular members, with online and offline people in each group.
 const _people = [
   CirclePerson(id: 'o', name: 'Matt', owner: true, here: true, me: true, hue: 'orange', status: 'Shipping 0.12'),
   CirclePerson(id: 'a1', name: 'Maya Chen', admin: true, here: true, hue: 'indigo', status: 'Playing Hades II'),
@@ -63,50 +69,151 @@ void main() {
     messenger.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
   });
 
-  test('who is on is grouped under what they are in the circle, and everyone away is Offline, at the foot', () {
+  test('the owner sorts among admins, with offline people last within each role', () {
     final groups = circleMemberGroups(_people);
-    expect([for (final g in groups) '${g.title} ${g.people.length}'], ['Owner 1', 'Admins 1', 'Testers 2', 'Online 1', 'Offline 3']);
-    expect(groups.last.away, isTrue);
-    expect([for (final p in groups.last.people) p.name], ['Riley Park', 'Ana Silva', 'Kevin Wu'], reason: 'an admin who is away is among Offline, in the roles\' order');
-    expect(groups.where((g) => !g.away).expand((g) => g.people).every((p) => p.here), isTrue);
-    // Nobody on but the owner: no empty headings.
-    expect([for (final g in circleMemberGroups(const [CirclePerson(id: 'o', name: 'Matt', owner: true, here: true), CirclePerson(id: 'x', name: 'Ana')])) g.title], ['Owner', 'Offline']);
+    expect([for (final g in groups) '${g.title} ${g.people.length}'], ['Admins 3', 'Testers 3', 'Members 2']);
+    expect(groups[0].people.map((p) => p.id), ['o', 'a1', 'a2']);
+    expect(groups[1].people.map((p) => p.id), ['t2', 't1', 't3']);
+    expect(groups[2].people.map((p) => p.id), ['m1', 'm2']);
+    final admins = circleMemberGroups(const [
+      CirclePerson(id: 'o', name: 'Matt', owner: true, here: true),
+      CirclePerson(id: 'a', name: 'Ana', admin: true, here: true),
+    ]).single;
+    expect(admins.people.map((p) => p.name), ['Ana', 'Matt']);
+    expect(circleMemberGroups([]), isEmpty);
+  });
+
+  test('custom role ids stay distinct even when names coincide with each other or a built-in group', () {
+    final groups = circleMemberGroups(const [
+      CirclePerson(id: 'a', name: 'Ana', admin: true, roleName: 'Staff'),
+      CirclePerson(id: 'b', name: 'Ben', roleId: 'one', roleName: 'Admins'),
+      CirclePerson(id: 'c', name: 'Cal', roleId: 'two', roleName: 'Admins'),
+    ]);
+    expect(groups.map((g) => g.id), ['admins', 'role-one', 'role-two']);
+    expect(groups.map((g) => g.people.single.id), ['a', 'b', 'c']);
+  });
+
+  testWidgets('the Circle roster combines role sections with real call state and searchable status lines', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final owner = NetKeys.generate(), me = NetKeys.generate();
+    final key = NetCrypto.hex(owner.public);
+    final base = CircleManifest(
+      owner: key,
+      name: 'Night Owls',
+      spaces: [CircleSpace.make('Lounge')],
+      adminGrants: {
+        for (final id in ['maya', 'ella']) id: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(key, id))),
+      },
+    );
+    const designers = CircleRole(id: 'design', name: 'Designers', hue: 'rose');
+    final manifest = base.next(extra: base.withRoles(roles: [designers], assignments: {
+      for (final id in ['sam', 'zoe', 'alex']) id: [designers.id],
+    }));
+    final circles = Circles.instance..signerOverride = KeysSigner(me);
+    final c = circles.join(Circle(seed: 'ae' * 32, owner: key, manifest: manifest));
+    final channel = c.channels.single;
+    final media = FakeMedia()..levels.value = {'maya': .5, 'sam': .8};
+    final route = FakeRoute(FakeHub(), me.id);
+    final room = HangoutRoom(channel: channel, route: route, name: 'Me', signer: KeysSigner(me), store: MemoryHangoutStore());
+    room.present.addAll({
+      owner.id: HangoutPerson(owner.id, name: 'Jordan Lee', status: 'Back at 3'),
+      'ella': const HangoutPerson('ella', name: 'Ella Brooks', status: 'On a walk'),
+      'maya': const HangoutPerson('maya', name: 'Maya Chen', status: 'In the studio'),
+      'sam': const HangoutPerson('sam', name: 'Sam Rivera'),
+      'zoe': const HangoutPerson('zoe', name: 'Zoe Ellis', status: 'Sketching icons'),
+    });
+    circles.noteSeen(c, {'alex': 'Alex Kim', 'nina': 'Nina Patel'});
+    final s = VoiceSession(channel: channel, route: route, media: media, name: 'Me')
+      ..members['maya'] = const VoiceMember('maya')
+      ..members['sam'] = const VoiceMember('sam', muted: true);
+    final voice = Voice.instance
+      ..putHangout(room)
+      ..session = s;
+    addTearDown(() async {
+      voice.session = null;
+      voice.putLook(channel.room, []);
+      voice.clearHangouts();
+      circles.signerOverride = null;
+      await circles.clear();
+    });
+    final aside = CircleMembersAside(seed: c.seed, onClose: () {}, onAddPeople: () {});
+    Finder byKey(String key) => find.byKey(ValueKey(key));
+    for (final theme in ['light', 'dark']) {
+      await pumpScreen(tester, h.sheet, aside, AppState()..setTheme(theme), theme: theme, platform: 'desktop', size: const Size(268, 596));
+      if (autoUpdateGoldenFiles) {
+        await expectLater(find.byType(CircleMembersAside), matchesGoldenFile('shots/circle-members-list-$theme.png'));
+      }
+      expect(tester.takeException(), isNull);
+    }
+    expect(find.descendant(of: byKey('members-count'), matching: find.text('8')), findsOneWidget);
+    expect(find.text('Owner'), findsNothing);
+    expect(find.descendant(of: byKey('circle-member-${owner.id}'), matching: byKey('circle-member-owner')), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Jordan Lee')).dy, greaterThan(tester.getTopLeft(find.text('Ella Brooks')).dy));
+    expect(find.text('In Lounge'), findsNWidgets(3));
+    expect(byKey('circle-member-speaking-maya'), findsOneWidget);
+    expect(byKey('circle-member-muted-sam'), findsOneWidget);
+    expect(byKey('circle-member-mic-${me.id}'), findsOneWidget);
+    final roster = tester.widget<CircleMemberRow>(byKey('circle-member-maya'));
+    media.levels.value = {'me': .7};
+    await tester.pump();
+    expect(byKey('circle-member-mic-maya'), findsOneWidget);
+    expect(byKey('circle-member-speaking-${me.id}'), findsOneWidget);
+    expect(tester.widget<CircleMemberRow>(byKey('circle-member-maya')), same(roster));
+
+    await tester.tap(find.text('Designers'));
+    await settle(tester);
+    expect(find.text('Sam Rivera'), findsNothing);
+    await tester.tap(byKey('members-search'));
+    await settle(tester);
+    await tester.enterText(find.byType(EditableText), 'lounge');
+    await settle(tester);
+    expect(find.byType(CircleMemberRow), findsNWidgets(3));
+    expect(find.text('Sam Rivera'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), 'absent');
+    await settle(tester);
+    expect(find.text('Nothing found'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(byKey('members-search-field'), findsNothing);
+    expect(find.text('Sam Rivera'), findsNothing, reason: 'search does not change the fold state');
+    await tester.tap(find.text('Designers'));
+    await settle(tester);
+    voice.session = null;
+    voice.putLook(channel.room, ['sam']);
+    await tester.pump();
+    expect(find.text('In Lounge'), findsOneWidget);
+    expect(find.text('In the studio'), findsOneWidget);
+    expect(byKey('circle-member-muted-sam'), findsNothing, reason: 'the relay only reports room membership');
+    await pumpScreen(tester, h.sheet, aside, AppState(), size: const Size(200, 700), platform: 'desktop', direction: TextDirection.rtl);
+    expect(tester.takeException(), isNull);
+
+    await pumpScreen(tester, h.sheet, aside, AppState(), platform: 'desktop');
+    await tester.tap(byKey('members-search'));
+    await settle(tester);
+    await tester.enterText(find.byType(EditableText), 'Designers');
+    await settle(tester);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settle(tester);
+    expect(find.descendant(of: byKey('profile-name'), matching: find.text('Sam Rivera')), findsOneWidget);
   });
 
   testWidgets('each row has a dot for on or away and says what the person says; a press opens them', (tester) async {
     final h = await SpaceHarness.load(tester);
     final pressed = <String>[];
-    Widget page(BuildContext context) {
-      final t = context.tokens;
-      return Align(
-        alignment: Alignment.bottomCenter,
-        child: Container(
-          margin: EdgeInsets.all(t.space(3)),
-          decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('xl'))),
-          padding: EdgeInsets.all(t.space(3)),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (final g in circleMemberGroups(_people)) ...[
-              Padding(padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(2), 0), child: DrawerHeading('${g.title} — ${g.people.length}')),
-              for (final p in g.people) CircleMemberRow(key: ValueKey('circle-member-${p.id}'), person: p, onPress: () => pressed.add(p.id)),
-              SizedBox(height: t.space(3)),
-            ],
-          ]),
-        ),
-      );
-    }
-
-    for (final dark in [false, true]) {
-      await h.shoot(tester, Builder(builder: page), 'circle-members-list', dark: dark);
-    }
-    expect(find.text('ADMINS — 1'), findsOneWidget);
-    expect(find.text('OFFLINE — 3'), findsOneWidget);
+    final rows = Column(children: [
+      for (final p in _people) CircleMemberRow(key: ValueKey('circle-member-${p.id}'), person: p, onPress: () => pressed.add(p.id)),
+    ]);
+    await pumpScreen(tester, h.sheet, rows, AppState());
+    expect(find.text('Offline'), findsNWidgets(3));
+    expect(find.byKey(const ValueKey('circle-member-owner')), findsOneWidget);
     expect(find.text('Playing Hades II'), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-member-dot-a1')), findsOneWidget);
     // A little under the share anyone's face wears it (Matt, 2026-12-06: "make them a bit smaller than standard in the
     // member list"), and away a grey disc with no grey outline (2026-12-05: "remove the border from the offline
     // indicator circle").
-    expect(tester.getSize(find.byKey(const ValueKey('circle-member-dot-a1'))), Size.square(Avatar.dotInListOn(38)));
-    expect(Avatar.dotInListOn(38), lessThan(Avatar.dotOn(38)));
+    final face = tester.getSize(find.byType(CircleMemberFace).first).width;
+    expect(tester.getSize(find.byKey(const ValueKey('circle-member-dot-a1'))), Size.square(Avatar.dotInListOn(face)));
+    expect(Avatar.dotInListOn(face), lessThan(Avatar.dotOn(face)));
     final away = tester.widget<Container>(find.byKey(const ValueKey('circle-member-dot-m2'))).decoration! as BoxDecoration;
     final ground = tester.element(find.byKey(const ValueKey('circle-member-dot-m2'))).tokens.color('app-paper-2');
     expect(away.color, isNot(ground), reason: 'filled, not a ring');
@@ -157,7 +264,7 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('space-face-c')), matching: find.text('initial')), findsOneWidget, reason: 'Riley, no friend, none kept');
   });
 
-  testWidgets('a member wearing a nameplate is shown on it; one without, by their name in their role\'s colour', (tester) async {
+  testWidgets('members keep their nameplates with plain names as a fallback', (tester) async {
     final h = await SpaceHarness.load(tester);
     addTearDown(tester.view.reset);
     const people = [

@@ -5,11 +5,14 @@ import 'dart:typed_data';
 import 'package:flutter/gestures.dart' show GestureBinding, PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 
 import 'boned.dart';
+import '../kit/graphite.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
+import '../art/lucide_more.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../inbox/inbox.dart' show InboxPresence;
@@ -29,7 +32,7 @@ import 'claude_ui.dart' show ClaudeFace;
 
 /// The page under every screen: the ground, a bar with the way back (or a big title), its actions, and the body.
 class GhostPage extends StatelessWidget implements UsagePage {
-  const GhostPage({super.key, required this.title, required this.body, this.back = true, this.actions = const [], this.titleWidget, this.footer, this.top, this.subtitle, this.onTitle, this.titleLeading, this.onBack, this.bigTitle, this.headerBackground, this.headerExtra = 0, this.headerInk, this.noBar = false, this.noBarStep = true, this.rule = false});
+  const GhostPage({super.key, required this.title, required this.body, this.back = true, this.actions = const [], this.titleWidget, this.footer, this.top, this.subtitle, this.onTitle, this.titleLeading, this.onBack, this.bigTitle, this.headerBackground, this.headerExtra = 0, this.headerInk, this.headerStart, this.noBar = false, this.noBarStep = true, this.rule = false});
 
   final String title;
   final Widget? titleWidget;
@@ -67,6 +70,9 @@ class GhostPage extends StatelessWidget implements UsagePage {
 
   /// The back arrow's colour over [headerBackground]; the page's ink where null.
   final Color? headerInk;
+
+  /// Leading inset when the title supplies its own button in place of Back.
+  final double? headerStart;
 
   /// No top bar at all, only a step under the status bar: for a page whose bar would be empty (the conversations with
   /// nothing to mark read and no plugin's button; Matt, 2026-11-19: "if there is no mark as read or cleaner icons
@@ -115,7 +121,7 @@ class GhostPage extends StatelessWidget implements UsagePage {
             // Over a background, almost flush with its left edge: two points in from the picture's left when hovered
             // (Matt, 2026-11-19: "remove the extra padding on the left of the back arrow ... so it sits almost flush when
             // hovered with the border of the background image").
-            SizedBox(width: lights + (back ? (headerBackground == null ? t.space(1) : 2) : t.space(4))),
+            SizedBox(width: lights + (back ? (headerBackground == null ? t.space(1) : 2) : headerStart ?? t.space(4))),
             // Centred on the row it starts, level with the circle's face and name beside it (Matt, 2026-11-20: "the back
             // arrow should be horizontally centered with the header text on the sidebar"); it was at the top corner.
             if (back && headerBackground != null)
@@ -501,7 +507,8 @@ class NewMessagesDivider extends StatelessWidget {
 /// small"): at least 1.375rem round, the count in 13-point bold, 99+ past ninety-nine; where no count is known, a dot
 /// half as large. In [color], its words in whichever of black and white reads on it, or [ink].
 class UnreadBadge extends StatelessWidget {
-  const UnreadBadge({super.key, this.count, required this.color, this.ink, this.square = false, this.mentioned = false});
+  const UnreadBadge({super.key, this.count, required this.color, this.ink, this.square = false, this.mentioned = false, this.compact = false});
+  final bool compact;
   final int? count;
   final Color color;
   final Color? ink;
@@ -518,17 +525,17 @@ class UnreadBadge extends StatelessWidget {
     final t = context.tokens;
     final n = count;
     if ((n == null || n <= 0) && !mentioned) {
-      final dot = t.lenOf('0.75rem');
+      final dot = t.lenOf(compact ? '0.5rem' : '0.75rem');
       return Container(width: dot, height: dot, decoration: BoxDecoration(color: color, shape: square ? BoxShape.rectangle : BoxShape.circle));
     }
-    final side = t.lenOf('1.375rem');
+    final side = t.lenOf(compact ? '1.0625rem' : '1.375rem');
     final words = ink ?? (color.computeLuminance() > 0.5 ? const Color(0xFF000000) : const Color(0xFFFFFFFF));
     return Container(
       constraints: BoxConstraints(minWidth: side, minHeight: side),
-      padding: EdgeInsets.symmetric(horizontal: t.space(2) - 1),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 4 : t.space(2) - 1),
       alignment: Alignment.center,
       decoration: BoxDecoration(color: color, borderRadius: square ? null : BorderRadius.circular(side / 2)),
-      child: Text('${mentioned ? '@' : ''}${n == null || n <= 0 ? '' : (n > 99 ? '99+' : '$n')}', semanticsLabel: mentioned ? 'Mentions you${n == null || n <= 0 ? '' : ', $n unread'}' : null, style: t.textAt(13, weight: 'bold', height: 1.15, color: words)),
+      child: Text('${mentioned ? '@' : ''}${n == null || n <= 0 ? '' : (n > 99 ? '99+' : '$n')}', semanticsLabel: mentioned ? 'Mentions you${n == null || n <= 0 ? '' : ', $n unread'}' : null, style: t.textAt(compact ? 10 : 13, weight: 'bold', height: 1.15, color: words)),
     );
   }
 }
@@ -639,6 +646,7 @@ class IconTap extends StatelessWidget implements UsageLabeled {
       if (RetroIcons.of(context)) return RetroButton(onPressed: onPressed, icon: icon, semanticLabel: label, padding: EdgeInsets.zero);
       return DialupTool(icon: icon, label: label, onPressed: onPressed, size: size, color: color, box: t.lenOf('2.75rem'));
     }
+    final motion = UiMotion.of(context);
     return GlacierPressable(
       onPressed: onPressed,
       semanticLabel: label,
@@ -652,19 +660,26 @@ class IconTap extends StatelessWidget implements UsageLabeled {
           visible: state.focused,
           radius: box,
           child: AnimatedScale(
-            scale: state.pressed ? 0.92 : 1,
-            duration: const Duration(milliseconds: 120),
+            scale: motion == UiMotion.off ? 1 : (state.pressed ? .92 : (!t.graphite && state.hovered ? (motion == UiMotion.playful ? 1.065 : 1.035) : 1)),
+            duration: motion.time(state.pressed ? 90 : 155),
+            curve: motion.curve,
             child: Container(
               width: box,
               height: box,
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
+                shape: filled && t.graphite ? BoxShape.rectangle : BoxShape.circle,
+                borderRadius: filled && t.graphite ? BorderRadius.circular(7) : null,
                 color: filled
                     ? (off ? t.color('app-paper-3') : t.color('app-accent'))
                     : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
               ),
               alignment: Alignment.center,
-              child: Opacity(opacity: off && !filled ? 0.4 : 1, child: AppIcon(icon, size: size, color: ink)),
+              child: Opacity(
+                opacity: off && !filled ? 0.4 : 1,
+                child: icon == Lucide.mic || icon == LucideMore.micOff
+                    ? MotionCue(cue: Cue.swap, value: icon, ms: 180, child: AppIcon(icon, size: size, color: ink))
+                    : AppIcon(icon, size: size, color: ink),
+              ),
             ),
           ),
         );
@@ -731,7 +746,7 @@ class Avatar extends StatelessWidget {
 
   /// The mark in a circle's members list, a little smaller than [dotOn] (Matt, 2026-12-06: "make them a bit smaller
   /// than standard in the member list"), where a long column of them would otherwise speckle.
-  static double dotInListOn(double face) => face * 0.52;
+  static double dotInListOn(double face) => face * 0.36;
 
   /// The mark on a face in the list of conversations, smaller than [dotOn] (Matt, 2026-12-06: "the status dots look
   /// great in the member list now but in the sidebar they're just a bit large"): its faces are bigger than the members
@@ -1024,6 +1039,39 @@ class _PageSlideState extends State<_PageSlide> {
   Widget build(BuildContext context) => SlideTransition(position: _slide, child: widget.child);
 }
 
+/// Only the name and subtitle open the header menu. Measure the title at
+/// activation so resizing or toggling either sidebar keeps the menu aligned.
+class ChatTitleMenu extends StatelessWidget {
+  const ChatTitleMenu({super.key, required this.onOpen, required this.child});
+  final ValueChanged<Offset> onOpen;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    void open() {
+      final box = context.findRenderObject() as RenderBox;
+      final overlay = Navigator.of(context, rootNavigator: true).overlay!.context.findRenderObject() as RenderBox;
+      onOpen(overlay.globalToLocal(box.localToGlobal(Offset(0, box.size.height + 4))));
+    }
+    return GlacierPressable(
+      onPressed: open,
+      builder: (context, state) => GlacierFocusRing(
+        visible: state.focused,
+        radius: 8,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 /// Says [message] in a toast, on the toasts nearest above [context].
 void toast(BuildContext context, String message, {GlacierToastTone tone = GlacierToastTone.neutral, GlacierToastAction? action}) {
   GlacierToast.of(context).toast(message: Text(message), tone: tone, action: action);
@@ -1032,33 +1080,52 @@ void toast(BuildContext context, String message, {GlacierToastTone tone = Glacie
 /// A sheet rising from the foot of the screen with a list of choices: a long press's menu. [frame] is drawn round the
 /// whole sheet, its header and its choices both (a profile card's frame: Matt, 2026-12-03, "the alpha frame doesn't cover
 /// the whole user profile frame").
-Future<void> showChoices(BuildContext context, {String? title, Widget? header, required List<Choice> choices, Widget Function(Widget sheet)? frame}) {
+Future<void> showChoices(BuildContext context, {Offset? anchor, bool anchorRight = false, bool profile = false, bool stagger = false, String? title, Widget? header, required List<Choice> choices, Widget Function(Widget sheet)? frame}) {
   // Asked for by a right click: a menu beside the pointer, as a computer's are (GMFB-140, Matt: "Move the right click
   // context menus from the drawer to a actual context menu near the mouse when on desktop"; right clicks only, his
   // answer). A profile card, drawn in its frame, stays the sheet it is.
-  final at = RightClick.take();
+  final clicked = RightClick.take();
+  final at = anchor ?? clicked;
+  if (profile && context.tokens.graphite) {
+    return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
+      opaque: false,
+      barrierDismissible: true,
+      barrierColor: const Color(0x00000000),
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (context, _, _) {
+        final card = SizedBox(
+          width: context.tokens.lenOf('21.5rem'),
+          child: _ChoiceSheet(stagger: false, title: title, header: header, choices: choices, frame: frame, anchored: true),
+        );
+        // Keyboard openings have no pointer. Keep the same card within reach.
+        if (anchor == null) return Center(child: Padding(padding: const EdgeInsets.all(8), child: card));
+        return CustomSingleChildLayout(delegate: _MenuAt(anchor, 8, beside: true), child: card);
+      },
+    ));
+  }
   if (at != null && frame == null && !isBevelChrome(context.tokens)) {
     return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
       opaque: false,
       barrierDismissible: true,
       barrierColor: const Color(0x00000000),
-      transitionDuration: const Duration(milliseconds: 120),
-      reverseTransitionDuration: const Duration(milliseconds: 90),
-      pageBuilder: (context, _, _) => _ChoiceMenu(at: at, title: title, header: header, choices: choices),
+      transitionDuration: context.tokens.graphite ? Duration.zero : const Duration(milliseconds: 120),
+      reverseTransitionDuration: context.tokens.graphite ? Duration.zero : const Duration(milliseconds: 90),
+      pageBuilder: (context, _, _) => _ChoiceMenu(at: at, anchorRight: anchorRight, title: title, header: header, choices: choices),
       transitionsBuilder: (context, a, _, child) => FadeTransition(opacity: a.drive(CurveTween(curve: Curves.easeOut)), child: child),
     ));
   }
   // On the app's outermost navigator, over everything: asked for from the list, whose own navigator stands under the
   // navigation pill, the sheet's last choices were behind the pill and could not be pressed (Matt, 2026-11-14: "the
   // context menu ... opens behind the navbar so you can't click delete").
-  final still = isBevelChrome(context.tokens);
+  final still = UiMotion.of(context) == UiMotion.off;
   return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
     opaque: false,
     barrierDismissible: true,
     barrierColor: context.tokens.sheetScrim,
     transitionDuration: still ? Duration.zero : const Duration(milliseconds: 220),
     reverseTransitionDuration: still ? Duration.zero : const Duration(milliseconds: 180),
-    pageBuilder: (context, _, _) => _ChoiceSheet(title: title, header: header, choices: choices, frame: frame),
+    pageBuilder: (context, _, _) => _ChoiceSheet(stagger: stagger, title: title, header: header, choices: choices, frame: frame),
     transitionsBuilder: (context, a, _, child) => SlideTransition(
       position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(a.drive(CurveTween(curve: Curves.easeOutCubic))),
       child: child,
@@ -1070,6 +1137,19 @@ Future<void> showChoices(BuildContext context, {String? title, Widget? header, r
 /// other press forgets it, so a menu asked for by a click, a key or a finger is the sheet as before.
 abstract final class RightClick {
   static Offset? _at;
+  static Offset? _primary;
+  static DateTime? _primaryWhen;
+
+  /// Desktop popovers can be launched from a row as well as a standalone icon.
+  /// Keyboard and touch activations keep the usual sheet when no mouse clicked.
+  static Offset? recentPress(BuildContext context) {
+    if (!context.tokens.graphite || _primaryWhen == null ||
+        DateTime.now().difference(_primaryWhen!) > const Duration(milliseconds: 850)) {
+      return null;
+    }
+    return _primary;
+  }
+
   static DateTime? _when;
   static bool _watching = false;
 
@@ -1082,6 +1162,8 @@ abstract final class RightClick {
 
   static void _pressed(PointerEvent e) {
     if (e is! PointerDownEvent) return;
+    _primary = e.kind == PointerDeviceKind.mouse ? e.position : null;
+    _primaryWhen = DateTime.now();
     if (e.kind == PointerDeviceKind.mouse && e.buttons & kSecondaryMouseButton != 0) {
       _at = e.position;
       _when = DateTime.now();
@@ -1103,8 +1185,9 @@ abstract final class RightClick {
 /// [showChoices] beside the pointer: a small menu with the same choices, standing at [at] and turned back from an edge
 /// it would run past, scrolling where it is taller than the window.
 class _ChoiceMenu extends StatelessWidget implements UsagePage {
-  const _ChoiceMenu({required this.at, this.title, this.header, required this.choices});
+  const _ChoiceMenu({required this.at, required this.anchorRight, this.title, this.header, required this.choices});
   final Offset at;
+  final bool anchorRight;
   final String? title;
   final Widget? header;
   final List<Choice> choices;
@@ -1171,14 +1254,16 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
         ),
       ),
     );
-    return CustomSingleChildLayout(delegate: _MenuAt(at, edge), child: menu);
+    return CustomSingleChildLayout(delegate: _MenuAt(at, edge, anchorRight: anchorRight), child: menu);
   }
 }
 
 /// Lays [_ChoiceMenu] out at its point: to the right of and below it, or to the left of or above it where it would run
 /// past the window's edge, and never past an edge.
 class _MenuAt extends SingleChildLayoutDelegate {
-  _MenuAt(this.at, this.edge);
+  _MenuAt(this.at, this.edge, {this.beside = false, this.anchorRight = false});
+  final bool anchorRight;
+  final bool beside;
   final Offset at;
   final double edge;
 
@@ -1187,14 +1272,15 @@ class _MenuAt extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size child) {
-    var x = at.dx, y = at.dy;
-    if (x + child.width > size.width - edge) x = at.dx - child.width;
-    if (y + child.height > size.height - edge) y = at.dy - child.height;
+    final gap = beside ? 28.0 : 0.0;
+    var x = anchorRight ? at.dx - child.width : at.dx + gap, y = at.dy - (beside ? 26 : 0);
+    if (x + child.width > size.width - edge) x = at.dx - child.width - gap;
+    if (y + child.height > size.height - edge) y = beside ? size.height - edge - child.height : at.dy - child.height;
     return Offset(x.clamp(edge, math.max(edge, size.width - edge - child.width)), y.clamp(edge, math.max(edge, size.height - edge - child.height)));
   }
 
   @override
-  bool shouldRelayout(_MenuAt old) => old.at != at || old.edge != edge;
+  bool shouldRelayout(_MenuAt old) => old.at != at || old.edge != edge || old.beside != beside || old.anchorRight != anchorRight;
 }
 
 /// One row of [showChoices]: its words, its icon, and what pressing it does; [danger] draws it as something that
@@ -1216,7 +1302,9 @@ class Choice {
 /// The sheet [showChoices] raises: a title or a header of its own, then the choices; a window of its own under
 /// Dial-Up.
 class _ChoiceSheet extends StatelessWidget implements UsagePage {
-  const _ChoiceSheet({this.title, this.header, required this.choices, this.frame});
+  const _ChoiceSheet({this.title, this.header, required this.choices, required this.stagger, this.frame, this.anchored = false});
+  final bool anchored;
+  final bool stagger;
   final String? title;
   final Widget? header;
   final List<Choice> choices;
@@ -1233,10 +1321,12 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
     final t = context.tokens;
     final pad = MediaQuery.paddingOf(context);
     if (isBevelChrome(t)) return _dialup(context, t, pad);
+    Widget entry(int i, Widget child) => stagger ? MotionCue(delay: 30 * i, ms: 150, child: child) : child;
     return Align(
       alignment: Alignment.bottomCenter,
+      heightFactor: anchored ? 1 : null,
       child: Padding(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), pad.bottom + t.space(3)),
+        padding: anchored ? EdgeInsets.zero : EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), pad.bottom + t.space(3)),
         // A sheet's width, where the window is wider than a phone: not a band across the whole of it.
         // And no taller than the screen: a long list of choices scrolls inside the sheet.
         child: ConstrainedBox(constraints: BoxConstraints(maxWidth: t.lenOf('30rem'), maxHeight: MediaQuery.sizeOf(context).height - pad.top - pad.bottom - t.space(8)), child: (frame ?? (sheet) => sheet)(ClipRRect(
@@ -1254,37 +1344,37 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
                     child: Text(title!.t, maxLines: 14, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'), height: 1.4)),
                   ),
                 ?header,
-                for (final c in choices)
-                  UsageName(c.label, child: GlacierPressable(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      c.onPress();
-                    },
-                    builder: (context, state) {
-                      final ink = c.danger ? t.danger : t.color('app-ink');
-                      return ColoredBox(
-                        color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(3)),
-                          child: Row(children: [
-                            c.mark ?? AppIcon(c.icon, size: 20, color: ink),
-                            SizedBox(width: t.space(3)),
-                            // A long line wraps rather than running off the sheet.
-                            Flexible(
-                              child: c.hint == null
-                                  ? Text(c.label.t, style: pageText(t, t.fontSize('md'), weight: 'medium', color: ink))
-                                  : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                                      Text(c.label.t, style: pageText(t, t.fontSize('md'), weight: 'medium', color: ink)),
-                                      Text(c.hint!.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-                                    ]),
-                            ),
-                          ]),
-                        ),
-                      );
-                    },
-                  )),
+                for (final (i, c) in choices.indexed)
+                  entry(i, UsageName(c.label, child: GlacierPressable(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        c.onPress();
+                      },
+                      builder: (context, state) {
+                        final ink = c.danger ? t.danger : t.color('app-ink');
+                        return ColoredBox(
+                          color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(3)),
+                            child: Row(children: [
+                              c.mark ?? AppIcon(c.icon, size: 20, color: ink),
+                              SizedBox(width: t.space(3)),
+                              // A long line wraps rather than running off the sheet.
+                              Flexible(
+                                child: c.hint == null
+                                    ? Text(c.label.t, style: pageText(t, t.fontSize('md'), weight: 'medium', color: ink))
+                                    : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                                        Text(c.label.t, style: pageText(t, t.fontSize('md'), weight: 'medium', color: ink)),
+                                        Text(c.hint!.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+                                      ]),
+                              ),
+                            ]),
+                          ),
+                        );
+                      },
+                    ))),
                 // Room at the foot for a frame's fittings there, clear of the last choice.
-                SizedBox(height: frame == null ? t.space(2) : t.space(5)),
+                if (!anchored) SizedBox(height: frame == null ? t.space(2) : t.space(5)),
               ],
             )),
           ),
@@ -1299,8 +1389,9 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
     final c = DialupColors.of(t);
     return Align(
       alignment: Alignment.bottomCenter,
+      heightFactor: anchored ? 1 : null,
       child: Padding(
-        padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), pad.bottom + t.space(3)),
+        padding: anchored ? EdgeInsets.zero : EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), pad.bottom + t.space(3)),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: t.lenOf('30rem'), maxHeight: MediaQuery.sizeOf(context).height - pad.top - pad.bottom - t.space(8)),
           child: (frame ?? (sheet) => sheet)(Bevel(
@@ -1368,7 +1459,7 @@ void openDocs([String page = '']) => Sms.instance.openLink('$siteUrl/docs/${page
 Widget docsButton(String page, {String label = 'Help with this'}) => IconTap(icon: Lucide.info, label: label, onPressed: () => openDocs(page));
 
 
-/// The mark on a face for how someone is (GMFB-34): green online, a red disc with a bar for Busy, an amber moon for
+/// The mark on a face for how someone is (GMFB-34): green online, a red disc with a bar for Busy, a solid amber dot for
 /// Away, each ringed in the page's colour.
 class PresenceDot extends StatelessWidget {
   const PresenceDot({super.key, required this.presence, required this.size});
@@ -1396,10 +1487,7 @@ class PresenceDot extends StatelessWidget {
         decoration: BoxDecoration(shape: BoxShape.circle, color: colour, border: Border.all(color: ring, width: edge)),
         child: p.busy
             ? Center(child: Container(width: size * 0.42, height: (size * 0.14).clamp(1.5, 3.0), decoration: BoxDecoration(color: ring, borderRadius: BorderRadius.circular(2))))
-            : (!p.online
-                // A crescent: the disc with a bite of the page's colour out of its top right.
-                ? Align(alignment: const Alignment(0.7, -0.7), child: Container(width: size * 0.5, height: size * 0.5, decoration: BoxDecoration(shape: BoxShape.circle, color: ring)))
-                : null),
+            : null,
       ),
     );
   }

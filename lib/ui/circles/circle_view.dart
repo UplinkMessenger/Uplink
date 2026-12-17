@@ -141,6 +141,7 @@ class CircleView {
     required this.onInvite,
     required this.onBack,
     required this.onMenu,
+    this.onMenuAt,
     this.selected,
     this.wide = false,
     this.canEdit = false,
@@ -212,6 +213,9 @@ class CircleView {
 
   /// The circle's own menu (invite, settings, leave).
   final VoidCallback onMenu;
+
+  /// The lower trailing corner of the desktop title in the root overlay.
+  final ValueChanged<Offset>? onMenuAt;
 
   /// Its spaces under their groupings, in the groupings' order ([Circle.groupings]), a grouping with no space in it yet
   /// too (GMFB-139); those under none first, where there are any.

@@ -1,0 +1,240 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/sms.dart' show Conversation;
+import 'package:ghost_messaging/ui/chat_rows.dart';
+import 'package:ghost_messaging/ui/chat_settings.dart';
+import 'package:ghost_messaging/ui/common.dart' show UnreadBadge;
+import 'package:ghost_messaging/ui/conversations.dart';
+import 'package:ghost_messaging/ui/picture_overlay.dart';
+import 'package:ghost_messaging/ui/skeleton.dart' show SkeletonPicture;
+import 'package:ghost_messaging/ui/composer_box.dart';
+import 'package:ghost_messaging/ui/interaction_motion.dart';
+import 'package:ghost_messaging/ui/reaction_stickers.dart';
+import 'package:ghost_messaging/ui/settings.dart';
+import 'package:glacier/glacier.dart';
+
+import 'support/list_harness.dart';
+
+void main() {
+  testWidgets('Appearance persists the style and Off reaches Glacier without replacing the navigator', (tester) async {
+    final phone = ListPhone([])..install();
+    final state = AppState();
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, const SettingsSectionScreen('look'), state);
+    final row = find.byKey(const ValueKey('interface-motion'));
+    await tester.ensureVisible(row);
+    await settle(tester);
+    final nav = tester.state(find.byType(Navigator).first);
+    expect(UiMotion.of(tester.element(row)), UiMotion.subtle);
+    for (final label in ['Playful', 'Off', 'Subtle']) {
+      final target = find.descendant(of: row, matching: find.text(label));
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await settle(tester);
+      expect(phone.prefs['interface_motion'], label.toLowerCase());
+      expect(UiMotion.of(tester.element(row)).name, label.toLowerCase());
+      expect(LiquidMotion.of(tester.element(row)).name, label.toLowerCase());
+      expect(tester.element(row).tokens.reducedMotion, label == 'Off');
+      expect(tester.state(find.byType(Navigator).first), same(nav));
+    }
+  });
+
+  testWidgets('a system reduced motion request interrupts a cue even with Playful selected', (tester) async {
+    ListPhone([]).install();
+    final state = AppState()..setMotion('playful');
+    Future<void> draw(bool reduced) => tester.pumpWidget(
+      AppScope(
+        state: state,
+        child: MediaQuery(
+          data: MediaQueryData(disableAnimations: reduced),
+          child: const Directionality(
+            textDirection: TextDirection.ltr,
+            child: MotionCue(child: SizedBox.square(dimension: 20)),
+          ),
+        ),
+      ),
+    );
+    double opacity() => tester.widget<Opacity>(find.byType(Opacity)).opacity;
+    await draw(false);
+    expect(opacity(), 0);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(opacity(), inExclusiveRange(0, 1));
+    await draw(true);
+    expect(opacity(), 1);
+    await draw(false);
+    expect(opacity(), 1);
+  });
+
+  testWidgets('only new outgoing rows at the foot move, even when a pending id is replaced', (tester) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final initial = List.generate(40, (i) => 'old-$i');
+    Future<void> draw(List<String> messages, {bool mine = true}) => tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ChatListView.builder(
+          controller: scroll,
+          reverse: true,
+          idOf: (i) => messages[i],
+          itemCount: messages.length,
+          sentAt: mine ? DateTime.now() : null,
+          findChildIndexCallback: (key) {
+            final index = messages.indexOf((key as ValueKey<String>).value);
+            return index < 0 ? null : index;
+          },
+          itemBuilder: (context, i) => SendBubble(key: ValueKey(messages[i]), newest: i == 0, child: const SizedBox(height: 48)),
+        ),
+      ),
+    );
+    double opacity(String id) => tester
+        .widget<Opacity>(
+          find.descendant(of: find.byKey(ValueKey(id), skipOffstage: false), matching: find.byType(Opacity, skipOffstage: false), skipOffstage: false),
+        )
+        .opacity;
+    await draw(initial);
+    expect(opacity(initial.first), 1);
+    await draw(['pending', ...initial]);
+    expect(opacity('pending'), 0);
+    await tester.pump(const Duration(milliseconds: 60));
+    final mid = opacity('pending');
+    expect(mid, inExclusiveRange(0, 1));
+    await draw(['confirmed', ...initial]);
+    expect(opacity('confirmed'), closeTo(mid, .01));
+    await tester.pumpAndSettle();
+    await draw(['incoming', 'confirmed', ...initial], mine: false);
+    expect(opacity('incoming'), 1);
+    scroll.jumpTo(100);
+    await tester.pump();
+    await draw(['later', 'incoming', 'confirmed', ...initial]);
+    expect(opacity('later'), 1);
+    expect(scroll.offset, greaterThanOrEqualTo(100));
+  });
+
+  testWidgets('reaction counts roll in the direction of the vote and stop at rest', (tester) async {
+    final sheet = await loadSheet(tester);
+    var n = 2;
+    await pumpScreen(
+      tester,
+      sheet,
+      Center(
+        child: StatefulBuilder(
+          builder: (_, update) => ReactionChips(kinds: [(emoji: '🔥', count: n, mine: n == 3)], onToggle: (_) => update(() => n = n == 2 ? 3 : 2)),
+        ),
+      ),
+      AppState(),
+    );
+    double y() => tester.widget<Transform>(find.ancestor(of: find.text('$n'), matching: find.byType(Transform)).first).transform.storage[13];
+    expect(y(), 0);
+    for (final sign in [1, -1]) {
+      await tester.tap(find.text('🔥'));
+      await tester.pump();
+      expect(y() * sign, greaterThan(0));
+      await settle(tester);
+      expect(y(), 0);
+    }
+  });
+
+  testWidgets('the attachment button turns for the picker and ignores a second tap', (tester) async {
+    final waiting = Completer<void>();
+    var opens = 0;
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Center(
+        child: Builder(
+          builder: (context) => composerButtons(
+            context.tokens,
+            hasSomething: false,
+            onSticker: null,
+            onRecord: null,
+            onSend: null,
+            onAttach: () {
+              opens++;
+              return waiting.future;
+            },
+          ).plus,
+        ),
+      ),
+      AppState(),
+    );
+    final plus = find.byKey(const ValueKey('composer-plus'));
+    double turns() => tester.widget<AnimatedRotation>(find.ancestor(of: plus, matching: find.byType(AnimatedRotation))).turns;
+    await tester.tap(plus);
+    await tester.pump();
+    expect(turns(), .125);
+    await tester.tap(plus);
+    expect(opens, 1);
+    waiting.complete();
+    await settle(tester);
+    expect(turns(), 0);
+  });
+
+  testWidgets('marking a list read clears the visible badges in sequence', (tester) async {
+    final phone = ListPhone([for (var i = 1; i <= 3; i++) ListPhone.conversation(i, '+1555100000$i', 'Hello', name: 'Friend $i', minutes: i, unread: true)])
+      ..install();
+    await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), AppState());
+    await settle(tester);
+    final badges = find.byType(UnreadBadge);
+    expect(badges.evaluate().length, greaterThanOrEqualTo(3));
+    await tester.tap(find.byKey(const ValueKey('quick-mark-read')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final opacity = find.ancestor(of: badges, matching: find.byType(FadeTransition));
+    expect(tester.widgetList<FadeTransition>(opacity).map((f) => f.opacity.value).where((n) => n < 1).toSet().length, greaterThan(1));
+    expect(phone.asked.where((s) => s.startsWith('markRead ')).length, 3);
+    await tester.pump(const Duration(seconds: 6));
+    await settle(tester);
+    expect(badges, findsNothing);
+  });
+
+  testWidgets('a pin is visible while the phone is still saving it', (tester) async {
+    final data = ListPhone.conversation(7, '+15555550007', 'Morning', name: 'Jules');
+    final phone = ListPhone([data])..install();
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      ChatSettingsScreen(thread: 7, people: Conversation.from(data).people),
+      AppState(),
+      size: const Size(412, 1850),
+    );
+    final pin = find.byWidgetPredicate((w) => w is GlacierSwitch && w.ariaLabel == 'Pin to top');
+    await tester.ensureVisible(pin);
+    await settle(tester);
+    phone.held.add('threadFlag');
+    await tester.tap(pin);
+    await tester.pump();
+    expect(tester.widget<GlacierSwitch>(pin).checked, isTrue);
+    await tester.tap(pin);
+    await tester.pump();
+    expect(tester.widget<GlacierSwitch>(pin).checked, isFalse);
+    phone.release();
+    await settle(tester);
+  });
+
+  testWidgets('a picture opens at the thumbnail and travels to the center', (tester) async {
+    final key = GlobalKey();
+    await pumpScreen(
+      tester,
+      await loadSheet(tester),
+      Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox.square(key: key, dimension: 80),
+      ),
+      AppState(),
+    );
+    unawaited(showPictureOverlay(key.currentContext!, title: 'Preview'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 5));
+    final picture = find.byType(SkeletonPicture);
+    expect(tester.widget<PictureOverlay>(find.byType(PictureOverlay)).origin, const Rect.fromLTWH(0, 0, 80, 80));
+    final start = tester.getCenter(picture);
+    await settle(tester);
+    expect(start.dx, lessThan(tester.getCenter(picture).dx));
+    expect(start.dy, lessThan(tester.getCenter(picture).dy));
+    Navigator.of(key.currentContext!).pop();
+    await settle(tester);
+  });
+}

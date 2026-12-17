@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/ui/settings.dart' show SettingsSectionRow;
 import 'package:ghost_messaging/ui/wallet/wallet_home.dart';
 import 'package:ghost_messaging/wallet/chains.dart';
 import 'package:ghost_messaging/wallet/eth_tx.dart';
@@ -81,12 +83,14 @@ void main() {
         return true;
       }
 
-      await h.shoot(tester, WalletHome(wallet: w, open: open), 'wallet-home', size: const Size(1280, 800), dark: dark, dir: '../build/shots');
+      await pumpScreen(tester, h.sheet, WalletHome(wallet: w, open: open), AppState()..setTheme(dark ? 'dark' : 'light'),
+          size: const Size(1280, 800), platform: 'desktop');
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await settle(tester);
       await h.again(tester, 'wallet-home', dark: dark, dir: '../build/shots');
       expect(find.byKey(const ValueKey('wallet-home-side')), findsOneWidget);
       expect(find.byKey(const ValueKey('wallet-home-chips')), findsNothing);
+      expect(find.byType(SettingsSectionRow), findsNWidgets(WalletPlace.values.length));
       for (final p in WalletPlace.values) {
         expect(find.byKey(ValueKey('wallet-home-place-${p.name}')), findsOneWidget, reason: p.name);
       }

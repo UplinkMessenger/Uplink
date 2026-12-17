@@ -84,6 +84,12 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _grow.duration = UiMotion.of(context).time(260);
+  }
+
+  @override
   void didUpdateWidget(_Island old) {
     super.didUpdateWidget(old);
     if ((old.call == null) != (widget.call == null)) _sync();
@@ -211,7 +217,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
           offset: 3,
           color: t.color('app-ink'),
           child: AnimatedScale(
-            scale: state.pressed ? 0.94 : 1,
+            scale: !t.graphite && state.pressed ? 0.94 : 1,
             duration: t.duration('glacier-duration-fast'),
             curve: t.curve('glacier-ease-out'),
             child: Container(
@@ -221,7 +227,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
             ),
           ),
         ),
-        PositionedDirectional(end: Avatar.dotAt(size, mark), bottom: Avatar.dotAt(size, mark), child: ModeMark(key: ValueKey('profile-bubble-mode-$mode'), mode: mode, size: mark)),
+        PositionedDirectional(end: Avatar.dotAt(size, mark), bottom: Avatar.dotAt(size, mark), child: MotionCue(cue: Cue.pulse, value: mode, child: ModeMark(key: ValueKey('profile-bubble-mode-$mode'), mode: mode, size: mark))),
       ]),
     );
   }
@@ -278,30 +284,30 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
         ),
       ),
       SizedBox(width: t.space(1)),
-      for (final (id, label) in profileModes)
-        HoverTip(
-          message: label,
-          child: GlacierPressable(
-            key: ValueKey('island-mode-$id'),
-            onPressed: () => me.setPresenceMode(id),
-            semanticLabel: label,
-            selected: id == mode,
-            builder: (context, state) => GlacierFocusRing(
-              visible: state.focused,
-              child: Container(
-                width: dot,
-                height: dot,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: id == mode ? t.color('app-paper-3') : (state.hovered || state.pressed ? t.color('app-ink').withValues(alpha: 0.06) : null),
-                  border: id == mode ? Border.all(color: t.color('app-ink-3'), width: 1.5) : null,
+      for (final (i, (id, label)) in profileModes.indexed)
+        MotionCue(delay: i * 30, ms: 150, child: HoverTip(
+            message: label,
+            child: GlacierPressable(
+              key: ValueKey('island-mode-$id'),
+              onPressed: () => me.setPresenceMode(id),
+              semanticLabel: label,
+              selected: id == mode,
+              builder: (context, state) => GlacierFocusRing(
+                visible: state.focused,
+                child: Container(
+                  width: dot,
+                  height: dot,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: id == mode ? t.color('app-paper-3') : (state.hovered || state.pressed ? t.color('app-ink').withValues(alpha: 0.06) : null),
+                    border: id == mode ? Border.all(color: t.color('app-ink-3'), width: 1.5) : null,
+                  ),
+                  child: ModeMark(mode: id, size: 12),
                 ),
-                child: ModeMark(mode: id, size: 12),
               ),
             ),
-          ),
-        ),
+          )),
     ]);
   }
 
@@ -355,7 +361,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
     // The island's own edge is inside its width.
     final rest = pad + face + gap + ring + endPad + line * 2;
     // As wide as Discord's, less where the window has no room beside the rail.
-    final cardW = math.max(t.lenOf('15rem'), math.min(t.lenOf('20rem'), screen.width - NavRail.width(t) - t.space(6)));
+    final cardW = math.max(t.lenOf('15rem'), math.min(t.graphite ? ProfilePanorama.width : t.lenOf('20rem'), screen.width - NavRail.width(t) - t.space(6)));
     return ListenableBuilder(
       listenable: Listenable.merge([Me.instance, profileEditorOpen]),
       builder: (context, _) {
@@ -398,7 +404,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
                           child: FadeTransition(
                             opacity: _grown,
                             child: AnimatedSwitcher(
-                              duration: t.duration('glacier-duration-fast'),
+                              duration: UiMotion.of(context).time(150),
                               child: KeyedSubtree(key: ValueKey(_shown), child: held),
                             ),
                           ),
@@ -412,6 +418,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
                 open: _open,
                 onOpenChange: _set,
                 placement: Placement.topStart,
+                showArrow: false,
                 ariaLabel: 'Your profile',
                 minWidth: cardW,
                 maxWidth: cardW,
@@ -439,7 +446,7 @@ class _IslandState extends State<_Island> with SingleTickerProviderStateMixin {
                           child: ConstrainedBox(
                             constraints: BoxConstraints(maxHeight: math.max(t.lenOf('12rem'), screen.height - t.space(8))),
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(t.radius('lg')),
+                              borderRadius: BorderRadius.circular(t.radius(t.graphite ? 'xl' : 'lg')),
                               child: SingleChildScrollView(
                                 child: _Peek(
                                   host: context,

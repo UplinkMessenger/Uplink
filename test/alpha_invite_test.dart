@@ -60,6 +60,8 @@ void main() {
     }
     expect(asked, contains(alphaInviteWord));
     expect(find.text('Join Alpha Testers'), findsOneWidget);
+    final banner = tester.widget<Container>(find.byKey(const ValueKey('alpha-invite-banner')));
+    expect(((banner.decoration as BoxDecoration).border as Border).top, BorderSide.none);
     expect(tester.getSize(find.byKey(const ValueKey('alpha-invite-banner'))).width, SpaceHarness.phone.width);
     await tester.tap(find.byKey(const ValueKey('alpha-invite-join')));
     for (var i = 0; i < 10; i++) {

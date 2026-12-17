@@ -284,6 +284,11 @@ class Me extends ChangeNotifier {
   /// The relay server has answered: linking and watching work.
   bool ready = false;
 
+  /// The first relay response starts the normal account-wide sync jobs.
+  /// The desktop splash can follow those jobs without starting a second pull.
+  final _firstSync = Completer<void>();
+  Future<void> get firstSync => _firstSync.future;
+
   /// How many of [joined] the person has not looked at yet.
   int get unseen => joined.where((j) => !j.seen).length;
 
@@ -405,15 +410,14 @@ class Me extends ChangeNotifier {
         ways = (m['ways'] as Map? ?? const {}).cast<String, String>();
         ready = true;
         _takeSouls(m);
-        // Uplink's own lists of what was deleted or archived where the network could not, kept on the account: read
-        // back and joined with this device's (lib/kept_lists.dart).
-        unawaited(KeptLists.instance.pull().catchError((_) => false));
-        // Cookies a Chrome extension captured on another device: read back and sign in any service not already on
-        // here (lib/inbox/curl_sync.dart).
-        unawaited(CurlSync.instance.pull());
-        // Which plugins are on across the account's devices (GMFB-9, lib/plugins/plugin_sync.dart): read back, joined
-        // with this device's, applied here, and this device's changes kept for the others.
-        unawaited(PluginSync.instance.sync());
+        final syncing = Future.wait<void>([
+          KeptLists.instance.pull().then<void>((_) {}),
+          CurlSync.instance.pull(),
+          PluginSync.instance.sync(),
+        ]).then<void>((_) {}, onError: (Object error) {
+          debugPrint('Account sync will retry on reconnect: $error');
+        });
+        if (!_firstSync.isCompleted) _firstSync.complete(syncing);
         // The server is the word on what is linked there; the phone is the word on which handle each is.
         final there = {for (final l in (m['links'] as List? ?? const [])) (l as Map)['p'] as String: l['k'] as String?};
         links.removeWhere((p, h) => there[p] != handleKey(p, h));
@@ -1799,14 +1803,14 @@ class Me extends ChangeNotifier {
   List<String> get _gifted => _giftedHeard ?? [for (final p in (_app?.choice('me_packs', '') ?? '').split(',')) if (p.isNotEmpty) p];
   List<String>? _giftedHeard;
 
-  /// What this person has bought in the shop (lib/ui/shop_page.dart): '<kind>:<id>' each, as the relay last said.
+  /// What this person has bought in the shop (lib/ui/shop_page.dart): `<kind>:<id>` each, as the relay last said.
   List<String> get owned => _ownedHeard ?? [for (final p in (_app?.choice('me_owned', '') ?? '').split(',')) if (p.isNotEmpty) p];
   List<String>? _ownedHeard;
 
   /// Everything that unlocks a piece for this person: their packs and what they bought (CosmeticCatalog.offered).
   List<String> get held => {...packs, ...owned}.toList();
 
-  /// Buys [item] ('<kind>:<id>') with Stardust: the relay takes its own price and says what is now theirs. Throws a
+  /// Buys [item] (`<kind>:<id>`) with Stardust: the relay takes its own price and says what is now theirs. Throws a
   /// [MeError] saying why where it couldn't (not enough Stardust, not sold, the relay away).
   Future<void> buy(String item) async {
     final got = await _ask({'dir': 'shop-buy', 'item': item}, 'shop-buy', key: 'shop-buy:');
