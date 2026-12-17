@@ -305,7 +305,7 @@ abstract interface class PluginHost {
 /// app draws it as the place it is in draws such things, and calls [run] when it is chosen.
 @immutable
 class PluginAction {
-  const PluginAction({required this.label, required this.icon, required this.run, this.danger = false, this.quiet = false});
+  const PluginAction({required this.label, required this.icon, required this.run, this.danger = false, this.quiet = false, this.reminderAt});
   final String label;
   final LucideIcon icon;
   final FutureOr<void> Function(PluginHost host) run;
@@ -315,6 +315,9 @@ class PluginAction {
 
   /// Drawn small and faint: there when wanted, not asking to be pressed (the Cleaner's brush).
   final bool quiet;
+
+  /// The exact time offered by a follow-up action in the message menu.
+  final DateTime? reminderAt;
 }
 
 // --- (b) sections of the list ----------------------------------------------------------------------------------------

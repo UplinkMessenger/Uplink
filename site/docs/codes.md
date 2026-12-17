@@ -4,7 +4,7 @@
 
 Codes moves sign-in codes (the "your code is 482913" texts) out of your conversations into a **Codes** tab of their own, newest first. Tap one to copy it.
 
-On from the start. Remove it from its page in **Settings › Plugins**.
+Open **Settings › Messages › Codes**. This starts on.
 
 ## Copy a code
 

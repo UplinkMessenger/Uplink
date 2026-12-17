@@ -52,6 +52,12 @@ bool packMayAct(MessageFacts f) => packSees(f) && !f.codeWaiting && signInCode(f
 /// rules do what it says; on a computer or an iPhone, where a pack's incoming rules never run, it says only what runs
 /// there.
 List<PluginReach> packReaches(PluginPack pack, {String? here}) {
+  if (pack.form != null) {
+    return const [
+      PluginReach(Lucide.pencil, 'Prepares a workspace draft', 'Only in a channel or thread you choose. Preview before inserting. You send it.'),
+      PluginReach(Lucide.shieldCheck, 'Uses only the fields you fill in', 'No history, accounts, network access or background rules.'),
+    ];
+  }
   final at = here ?? packHere();
   final phone = at == 'phone';
   final verbs = {for (final a in pack.rules.actions) a.verb};
@@ -60,7 +66,10 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
   return [
     // Without Contacts no number has a name, and a stranger can't be told from a contact: it then reads nothing.
     PluginReach(Lucide.eye, 'Reads texts from numbers not in your contacts', 'Their words and who they\'re from, on this $at, to sort them. Never your contacts\' texts, group texts, texts sent with Uplink\'s encryption, your own, chats on other networks, or circles and spaces. Nothing at all while Uplink can\'t read your contacts.'),
-    if (pack.rules.sections.isNotEmpty) const PluginReach(Lucide.listFilter, 'Sorts texts into its own tabs and kinds', 'They leave Messages for its tab while it\'s added. Remove it and they\'re back. Texts with a sign-in code in them are never sorted.'),
+    if (pack.rules.sections.isNotEmpty) PluginReach(Lucide.listFilter, 'Sorts texts into its own tabs and kinds',
+      pack.rules.sections.any((s) => s.kind == 'tab' && !s.leavesMain)
+          ? 'An extra tab can also show matches filed in a visible category. Codes and hidden texts stay private.'
+          : 'They leave Messages for its tab while it\'s added. Remove it and they\'re back. Texts with a sign-in code in them are never sorted.'),
     if (verbs.contains('move')) const PluginReach(Lucide.folderInput, 'Moves a conversation when you ask', 'Only when you press its button, into its own tabs or back to Messages.'),
     if (phone && (verbs.contains('markread') || asks.contains('markread')))
       const PluginReach(Lucide.checkCheck, 'Can mark texts as read', 'Only the conversation you press it on, or texts in its own tabs and kinds as they come once you switch that on in its settings. A text marked read loses its notification.')
@@ -78,6 +87,12 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
 /// places its buttons go, then what it does as texts come (on a phone; elsewhere one line says it doesn't run there),
 /// then its settings.
 List<String> packAdds(PluginPack pack, {String? here}) {
+  if (pack.form case final form?) {
+    return [
+      'A Slack or Discord composer form',
+      for (final f in form.fields) '${f.label} · ${f.kind.name} · ${f.required ? 'required' : 'optional'}',
+    ];
+  }
   final at = here ?? packHere();
   final sections = pack.rules.sections;
   final slots = {for (final a in pack.rules.actions) ...a.slots};

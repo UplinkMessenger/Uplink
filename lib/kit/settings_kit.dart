@@ -843,15 +843,27 @@ class SettingRow extends StatelessWidget implements PaneRow, UsageLabeled {
         child: GlacierPressable(
           onPressed: _off ? null : onPress,
           onLongPress: onMenu ?? (pressIsMenu ? onPress : null),
-          builder: (context, state) => GlacierFocusRing(
-            visible: state.focused,
-            radius: t.radius('sm'),
-            offset: -3,
-            child: ColoredBox(
-              color: state.pressed ? t.color('app-paper-3') : state.hovered && compact ? t.color('app-paper-2') : const Color(0x00000000),
-              child: content(),
-            ),
-          ),
+          builder: (context, state) {
+            final fill = state.pressed ? t.color('app-paper-3') : state.hovered && compact ? t.color('app-paper-2') : const Color(0x00000000);
+            if (!graphite) {
+              return GlacierFocusRing(
+                visible: state.focused, radius: t.radius('sm'), offset: -3,
+                child: ColoredBox(color: fill, child: content()),
+              );
+            }
+            // Paint into the pane gutters without shifting the icon, label or
+            // chevron relative to the heading and non-interactive rows.
+            return Stack(clipBehavior: Clip.none, fit: StackFit.passthrough, children: [
+              Positioned.fill(
+                left: -10, right: -10, top: 2, bottom: 2,
+                child: GlacierFocusRing(
+                  visible: state.focused, radius: 8, offset: -2,
+                  child: DecoratedBox(decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(8))),
+                ),
+              ),
+              content(),
+            ]);
+          },
         ),
       );
     } else {

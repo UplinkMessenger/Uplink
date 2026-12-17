@@ -1,11 +1,11 @@
-import '../app_seen.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import '../files/received_file.dart';
 
-import '../app_state.dart';
-import 'inbox.dart';
+import '../files/received_file.dart';
+import 'office_runtime.dart';
+
+export 'inbox_models.dart' show TeamsCode;
 
 /// Microsoft Teams chats, read and answered from here (Matt, 2026-11-17: "Let's add support for matrix, microsoft teams
 /// and google chat").
@@ -20,7 +20,7 @@ import 'inbox.dart';
 ///
 /// There is no push: the chats are asked for every [_idle], the open one every [_open], and a 429 waits as long as
 /// Graph's Retry-After says.
-class Teams extends InboxNetwork {
+class Teams extends TeamsConnection {
   Teams({
     String? clientId,
     this.login = 'https://login.microsoftonline.com/organizations',
@@ -71,7 +71,7 @@ class Teams extends InboxNetwork {
   @override
   String get name => 'Microsoft Teams';
 
-  AppState? _app;
+  AdapterSession? _app;
   InboxState _state = InboxState.signedOut;
   String? _error;
 
@@ -109,6 +109,10 @@ class Teams extends InboxNetwork {
   InboxStep get step => _code != null && _state == InboxState.signingIn ? InboxStep.elsewhere : InboxStep.none;
   @override
   String? get error => clientId.isEmpty ? 'This build has no Microsoft app id yet, so Teams can\'t sign in here.' : _error;
+  /// Used locally to match a connection even after a display name changes.
+  @override
+  String? get portableAccountId => _me == null ? null : '$_tenant:$_me';
+
   @override
   String? get account => _account;
   @override
@@ -117,13 +121,14 @@ class Teams extends InboxNetwork {
   List<InboxMessage> messagesOf(String chatId) => _messages[chatId] ?? const [];
 
   /// The code being shown, while signing in.
+  @override
   TeamsCode? get code => _code;
 
   /// The open chat's poll and the list's wait for Graph's Retry-After; for a test.
   DateTime get waitingUntil => _wait;
 
   @override
-  Future<void> start(AppState app) async {
+  Future<void> start(AdapterSession app) async {
     _app = app;
     if (clientId.isEmpty) return;
     final kept = app.choice('teams_session', '');
@@ -144,6 +149,7 @@ class Teams extends InboxNetwork {
 
   /// Asks Microsoft for a code to type on [TeamsCode.page], and waits for it to be approved there. Null where it
   /// can't (the reason in [error]).
+  @override
   Future<TeamsCode?> begin() async {
     if (clientId.isEmpty) return null;
     _codePoll?.cancel();
@@ -173,6 +179,7 @@ class Teams extends InboxNetwork {
   }
 
   /// Stops waiting for a code to be approved.
+  @override
   void cancel() {
     _codePoll?.cancel();
     _code = null;
@@ -636,7 +643,7 @@ class Teams extends InboxNetwork {
   }
 
   @override
-  Future<void> clearLeft(AppState app) async {
+  Future<void> clearLeft(AdapterSession app) async {
     if (app.choice('teams_session', '').isEmpty) await _forgetPictures();
   }
 
@@ -689,7 +696,10 @@ class Teams extends InboxNetwork {
   /// Sends [text], as a reply to [replyTo] where given: shown at once as "sending", then as Graph has it, or "failed".
   Future<void> _send(String chatId, String text, {String? replyTo}) async {
     text = text.trim();
-    if (text.isEmpty || _state != InboxState.ready) return;
+    if (text.isEmpty || _state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     final local = 'local-${++_sent}';
     final quoted = replyTo == null ? null : messagesOf(chatId).where((m) => m.id == replyTo).firstOrNull;
     _messages[chatId] = [
@@ -727,6 +737,7 @@ class Teams extends InboxNetwork {
       _chats = [for (final c in _chats) c.id == chatId ? c.copyWith(snippet: text, date: sent.date, lastFromMe: true) : c]..sort((a, b) => b.date.compareTo(a.date));
       _error = null;
     } catch (e) {
+      sendFailed();
       _messages[chatId] = [for (final x in messagesOf(chatId)) x.id == local ? InboxMessage(id: local, text: text, date: x.date, mine: true, state: 'failed') : x];
       _error = _plain(e);
     }
@@ -903,14 +914,6 @@ class Teams extends InboxNetwork {
     _codePoll?.cancel();
     super.dispose();
   }
-}
-
-/// A code to type on Microsoft's page ([page]) to sign in, good until [until].
-class TeamsCode {
-  const TeamsCode({required this.user, required this.page, required this.until});
-  final String user;
-  final String page;
-  final DateTime until;
 }
 
 /// An answer of 400 or more: its status, and Graph's error code and message.

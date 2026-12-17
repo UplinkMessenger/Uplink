@@ -10,9 +10,10 @@ import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../voice/voice.dart';
-import 'dialup/bevel.dart';
 import 'ripple_avatar.dart';
+import 'sidebar_space.dart';
 import 'space_designs/space_design.dart' show callLevels;
+import 'text_scale.dart' show ScaledBy;
 
 /// The same participant row under a Circle space and a Discord voice channel.
 /// The caller supplies a picture from the appropriate account or room.
@@ -25,12 +26,10 @@ class SidebarVoicePerson {
 }
 
 class SidebarVoicePeople extends StatelessWidget {
-  const SidebarVoicePeople({super.key, required this.prefix, required this.people, required this.total, this.session, this.listening, this.extra, this.nameInset});
-  final double? nameInset;
+  const SidebarVoicePeople({super.key, required this.prefix, required this.people, required this.total, this.session, this.listening, this.extra});
 
   static const most = 12;
-  static const face = 32.0;
-  static double faceOf(Tokens t) => t.graphite ? t.lenOf('1.4375rem') : face;
+  static double faceOf(Tokens t) => (t.graphite ? t.lenOf('1.4375rem') : 32.0) * sidebarSpaceScale;
   final String prefix;
   final List<SidebarVoicePerson> people;
   final int total;
@@ -41,10 +40,9 @@ class SidebarVoicePeople extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final bevel = isBevelChrome(t);
-    final mark = bevel ? 28.0 : t.lenOf('1.875rem');
-    final indent = (bevel ? 0 : t.space(2)) + t.space(3) + mark + t.space(3) + 2;
-    final padding = t.graphite ? EdgeInsetsDirectional.fromSTEB(nameInset ?? 42, 5, 21, 5) : EdgeInsetsDirectional.fromSTEB(nameInset ?? indent, 6, t.space(4), 6);
+    final indent = SidebarSpaceRow.nameInset(t);
+    final padding = t.graphite ? EdgeInsetsDirectional.fromSTEB(indent, 5, 21, 5) : EdgeInsetsDirectional.fromSTEB(indent, 6, t.space(4), 6);
+    final names = ScaledBy(MediaQuery.textScalerOf(context), sidebarSpaceScale);
     final quiet = t.color('app-ink-3');
     final rest = total - people.length;
     Widget icon(String key, String label, LucideIcon symbol) => Padding(
@@ -71,7 +69,7 @@ class SidebarVoicePeople extends StatelessWidget {
         child: Row(children: [
           RippleAvatar(name: p.name, size: faceOf(t), level: level, child: p.picture),
           SizedBox(width: t.space(2) + 3),
-          Expanded(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+          Expanded(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: names,
             style: pageText(t, t.graphite ? t.lenOf('0.8125rem') : t.fontSize('md'), weight: talking ? 'medium' : 'regular', color: t.color(talking ? 'app-ink' : 'app-ink-2')))),
           if (p.deafened) icon('$key-deaf', 'Deafened'.t, LucideMore.headphoneOff)
           else if (p.muted) icon('$key-muted', 'Muted'.t, LucideMore.micOff)

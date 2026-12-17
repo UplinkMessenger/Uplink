@@ -856,7 +856,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final replying = _replying;
     final body = replying != null && typed.isNotEmpty ? dmReplyBody(sentWith(replying.body).text, typed) : typed;
     if (replying != null) setState(() => _replying = null);
-    Analytics.instance.capture(UsageEvent.messageSent, {'chat': 'thread', 'kind': widget.usagePage.split('/').last, 'files': files.length});
+    final usage = {'chat': 'thread', 'kind': widget.usagePage.split('/').last, 'files': files.length, 'reply': replying != null, 'acceptance': 'transport'};
     final pending = body.isEmpty && files.isEmpty ? null : _showPending(body, files: files);
     setState(() => _sending = true);
     HapticFeedback.lightImpact();
@@ -865,40 +865,42 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     _draftSave?.cancel();
     Sms.instance.setDraft(widget.thread, '');
     try {
-      // To a friend, words alone go by the app's routes where one that costs nothing is up, and are kept with the
-      // conversation as a text is (lib/friends/friends.dart); anything else, and anything the routes could not
-      // take, goes as a text.
-      if (_isGhost) {
-        await _sendWords(body);
-      } else {
-        // A computer with friends of its own (lib/desktop/own_calls.dart) writes to a friend by username itself.
-        final own = !Sms.paired || (Sms.ownNetwork && to.length == 1 && UsernameChats.isUsername(to.first));
-        final byRoute = files.isEmpty && to.length == 1 && body.isNotEmpty && own && await Friends.instance.sendText(to.first, body);
-        // A friend by username has no number: what the routes didn't take is never handed to texting (here, or on the
-        // phone a computer is paired with), which would write the words, unsealed, into the phone's own store of texts
-        // (or open Google Messages beside it) for an "@name" no carrier can deliver (found in review, 2026-11-23). It
-        // fails here with the reason, and what was written is put back.
-        // Pictures and files to a friend by username: put up sealed, and a card sent that says where they are
-        // (lib/friends/file_card.dart). Then the words, as a message of their own.
-        final asCard = files.isNotEmpty && to.length == 1 && own && UsernameChats.isUsername(to.first);
-        if (asCard) {
-          await _sendFilesToFriend(to.first, files);
-          if (body.isNotEmpty && !await Friends.instance.sendText(to.first, body)) throw _NotSent('the files went, the words did not: ${Friends.instance.lastRefusal ?? 'no connection'}');
-          if (pending != null && mounted) _dropPending(pending);
-        } else if (!byRoute && to.any(UsernameChats.isUsername)) {
-          throw _NotSent(files.isNotEmpty
-              ? 'pictures and files go to a friend by username from the phone itself, or from a computer with an account of its own'
-              : own
-                  // A relay that refused them says why (their relay can't be reached from yours, or won't take them).
-                  ? Friends.instance.lastRefusal ?? 'no connection. A friend by username is reached over the internet, through the relay'
-                  : 'a friend by username is written to from the phone itself, or from a computer with an account of its own');
+      await Analytics.instance.submitMessage(usage, () async {
+        // To a friend, words alone go by the app's routes where one that costs nothing is up, and are kept with the
+        // conversation as a text is (lib/friends/friends.dart); anything else, and anything the routes could not
+        // take, goes as a text.
+        if (_isGhost) {
+          await _sendWords(body);
+        } else {
+          // A computer with friends of its own (lib/desktop/own_calls.dart) writes to a friend by username itself.
+          final own = !Sms.paired || (Sms.ownNetwork && to.length == 1 && UsernameChats.isUsername(to.first));
+          final byRoute = files.isEmpty && to.length == 1 && body.isNotEmpty && own && await Friends.instance.sendText(to.first, body);
+          // A friend by username has no number: what the routes didn't take is never handed to texting (here, or on the
+          // phone a computer is paired with), which would write the words, unsealed, into the phone's own store of texts
+          // (or open Google Messages beside it) for an "@name" no carrier can deliver (found in review, 2026-11-23). It
+          // fails here with the reason, and what was written is put back.
+          // Pictures and files to a friend by username: put up sealed, and a card sent that says where they are
+          // (lib/friends/file_card.dart). Then the words, as a message of their own.
+          final asCard = files.isNotEmpty && to.length == 1 && own && UsernameChats.isUsername(to.first);
+          if (asCard) {
+            await _sendFilesToFriend(to.first, files);
+            if (body.isNotEmpty && !await Friends.instance.sendText(to.first, body)) throw _NotSent('the files went, the words did not: ${Friends.instance.lastRefusal ?? 'no connection'}');
+            if (pending != null && mounted) _dropPending(pending);
+          } else if (!byRoute && to.any(UsernameChats.isUsername)) {
+            throw _NotSent(files.isNotEmpty
+                ? 'pictures and files go to a friend by username from the phone itself, or from a computer with an account of its own'
+                : own
+                    // A relay that refused them says why (their relay can't be reached from yours, or won't take them).
+                    ? Friends.instance.lastRefusal ?? 'no connection. A friend by username is reached over the internet, through the relay'
+                    : 'a friend by username is written to from the phone itself, or from a computer with an account of its own');
+          }
+          if (!byRoute && !asCard) _follow(await Sms.instance.send(to, body, attachments: files));
         }
-        if (!byRoute && !asCard) _follow(await Sms.instance.send(to, body, attachments: files));
-      }
+        return true;
+      });
       // No sound for one's own message going: only one coming in is heard (Matt, 2026-11-18: "remove the sound for
       // sending a message we only need to hear when were sent a message not when we send one").
     } catch (e) {
-      Analytics.instance.capture(UsageEvent.messageFailed, {'chat': 'thread', 'kind': widget.usagePage.split('/').last, 'files': files.length, 'error': e.runtimeType.toString()});
       Sounds.instance.play(UiSound.messageFailed);
       if (pending != null && mounted) _dropPending(pending);
       if (mounted) {
@@ -926,7 +928,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     HapticFeedback.lightImpact();
     try {
       final data = await rootBundle.load(asset);
-      await Sms.instance.sendSticker(to, data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), stickerName(asset));
+      await Analytics.instance.submitMessage({'chat': 'thread', 'kind': 'sticker', 'files': 1, 'acceptance': 'transport'}, () async {
+        await Sms.instance.sendSticker(to, data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), stickerName(asset));
+        return true;
+      });
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the sticker: $e', tone: GlacierToastTone.danger);
     } finally {
@@ -977,7 +982,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     });
     HapticFeedback.lightImpact();
     try {
-      await Sms.instance.sendVoice(to);
+      await Analytics.instance.submitMessage({'chat': 'thread', 'kind': 'voice', 'files': 1, 'acceptance': 'transport'}, () async {
+        await Sms.instance.sendVoice(to);
+        return true;
+      });
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the voice message: ${voiceProblem(e)}', tone: GlacierToastTone.danger);
     } finally {
@@ -1250,7 +1258,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         }, danger: true),
     ];
     if (at == null || RightClick.pending) {
-      final origin = RightClick.point;
+      final origin = RightClick.inOverlay(context, RightClick.point);
       if (canReact && AppState.of(context).effects) {
         final before = choices.indexWhere((c) => c.danger);
         choices.insert(before < 0 ? choices.length : before, Choice('Effects', Lucide.sparkles, () {

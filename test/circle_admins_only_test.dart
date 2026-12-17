@@ -244,6 +244,8 @@ void main() {
     expect(find.byKey(ValueKey('circle-space-locked-${lounge.seed}')), findsNothing);
 
     await Circles.instance.clear();
+    // The member's fake route must not start room replays for the admin.
+    Voice.instance.testRoute = null;
     c = await join(tester, admin);
     expect(Circles.instance.allows(c.channelOf(stage), CirclePerm.voice), isTrue);
     await tester.pumpWidget(const SizedBox());

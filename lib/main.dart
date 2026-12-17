@@ -33,6 +33,7 @@ import 'looks.dart';
 import 'packs/resource_pack.dart';
 import 'ui/claude_settings.dart';
 import 'ui/launch_gate.dart';
+import 'ui/app_scale.dart';
 import 'ui/text_scale.dart';
 import 'backgrounds.dart';
 import 'bubble.dart';
@@ -260,6 +261,7 @@ Future<void> main() async {
   // they come before it (lib/desktop/links.dart). Android's come with what the app was opened to show (OpenRequest).
   if (PlatformInfo.isIOS) unawaited(DeskLinks.start());
   launch.open(GhostMessagingApp(sheet: sheet, state: state, accents: accents));
+  Analytics.instance.measureFirstFrame(splashGone: launch.left);
   // With no screen Android has the app detached, and nothing is drawn while it is (the scheduler asks for no frame):
   // the app put under the splash would never be built, and it is the app's first page that starts its network and
   // friends ([_HomeState._check]). Seen on the emulator, 2026-12-07: started with none, everything above read in a
@@ -354,7 +356,7 @@ class GhostMessagingApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppScope(
+    return AppScale(child: AppScope(
       state: state,
       child: ListenableBuilder(
         listenable: state,
@@ -387,7 +389,7 @@ class GhostMessagingApp extends StatelessWidget {
           home: home ?? const _Home(),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -455,7 +457,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     if (!StoreBuild.on) Sms.instance.updateBackground();
     if (_owedQuestions) {
       _owedQuestions = false;
-      unawaited(Sms.instance.requestPermissions().then<void>((_) {}).catchError((_) {}));
+      unawaited(Sms.instance.requestPermissions(from: 'foreground').then<void>((_) {}).catchError((_) {}));
     }
   }
 
@@ -485,6 +487,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   /// answers; and what the app was opened to show is opened.
   Future<void> _check({bool first = false}) async {
     final s = await Sms.instance.status();
+    Analytics.instance.permissions(s.notifications, s.contacts, first ? 'startup' : 'foreground', requested: false);
     // Whether the phone's contacts can be read, before the list is drawn: without them plugins from other developers
     // see nothing, since a contact can't be told from a stranger (lib/plugins/pack/format.dart packSees).
     MessageFacts.heardStatus(s);
@@ -595,7 +598,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
         if (Sms.noScreen) {
           _owedQuestions = true;
         } else {
-          await Sms.instance.requestPermissions();
+          await Sms.instance.requestPermissions(from: 'startup');
         }
       }
       final req = await Sms.instance.openRequest();
@@ -606,7 +609,9 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   /// Opens what was asked for from outside the app, in the frame: a circle, a space, a network's chat, a pairing,
   /// a conversation by its thread or its people, or a new message.
   Future<void> _open(OpenRequest req) async {
-    Analytics.instance.capture(UsageEvent.notificationOpened, {'kind': req.kind});
+    final kind = req.inbox == strangerKey ? 'device' : req.kind;
+    final notification = req.inbox != null || req.thread != null || req.computers;
+    Analytics.instance.capture(notification ? UsageEvent.notificationOpened : UsageEvent.externalOpened, {'kind': kind});
     // A circle's link opened before the app is set up: held, and the circle opened once it is (lib/circles/pending_link.dart).
     if (req.circle != null && (_isDefault != true || usernameDue(AppState.of(context), named: Me.instance.username != null) || (Sms.standalone && Me.instance.username == null))) {
       if (!await PendingCircleLink.hold(req.circle!) && mounted) toast(context, 'That circle link isn\'t complete. Ask for it again.');

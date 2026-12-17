@@ -17,6 +17,24 @@ Show known content immediately. During a refresh, keep the last successful resul
 
 ## Watching a circle sync
 
+### Cold start in Uplink Review
+
+In **Uplink Review** on Mac, click **Clear cache & resync** in the title bar, then **Clear cache and restart**. In a narrow window, use the circular arrows. The app restarts with empty Uplink conversation and circle lists, cleared space history and fresh chat and workspace lists for Discord, Slack, Messenger, Instagram, X and Matrix. The monitor starts at the bottom of the window and shows Uplink DM threads, circles, Discord servers and frame times. You can open a circle as soon as it appears.
+
+The reset keeps sign-ins, drafts, pending sends, downloads and device keys. Only data available from the account, relay, linked networks or another online device can return. Services that keep their own local message databases, including Telegram and Signal, retain those databases. The previous local state and cleared files are saved under `~/Library/Application Support/Uplink Review/before-resync-*`. Each run keeps a separate recovery copy.
+
+If Review restarts again within two minutes, the monitor resumes with fresh frame counters. The cache reset runs only once. Dismissing the monitor stops it from reopening.
+
+For repeated measurements, choose **Replay circles and spaces only** from the same menu. Review keeps your memberships, DMs and connected services, clears local space history and member data, then restarts and requests the rooms again. This works when the account backup is temporarily unavailable. The monitor identifies the run as **Rooms only**.
+
+Repeated resets can hit the relay’s hourly account backup limit. A linked device can also decline to send the same conversation history again. If the account list fails to arrive, open **Clear cache & resync** and choose **Use saved circle memberships** to test room replay without another reset. Review reads only the circle list from the latest recovery copy for the same account and device. Messages and member lists still come from the network. The monitor labels this mode **Using saved memberships**.
+
+While watching a cold sync, check that the first circle replaces its placeholder in the rail and that its space names are usable while previews load. The first historical greeting should leave the roster skeleton in place. Once the rooms finish their initial replay, the member list and thread previews can appear together. A late notice about limited conversation history should appear below the chats without moving the first row.
+
+The shortcut requires `--dart-define=UPLINK_REVIEW=true` in the isolated Mac Review build, which uses its own bundle identifier and profile with Keychain and production updates disabled.
+
+### Replay a circle without restarting
+
 In a build with developer mode, open **Settings → Developer → Clear cache and resync**. To reveal Developer, tap **Version** twelve times in **Settings → About**. Choose one circle or **All circles and spaces**. A full replay can transfer a lot of data.
 
 The app clears its image and visual effects caches, invalidates the selected rooms’ message indexes and previews, and clears their last-join markers. It asks the relay for retained history and merges the replies with the saved records. Keys, drafts, saved messages, pending sends, downloads and unrelated chat services stay intact.

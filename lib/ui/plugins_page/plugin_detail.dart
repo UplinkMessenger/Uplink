@@ -26,6 +26,7 @@ import '../../art/lucide_more.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/pack/pack.dart' show PluginPack, packLabels, pngInfo, sha256Hex;
+import '../../plugins/catalog.dart';
 import '../../plugins/plugin.dart';
 import '../common.dart';
 import '../dialup/bevel.dart';
@@ -227,9 +228,10 @@ class PluginDetail extends StatelessWidget {
         );
 
     final stuck = p?.kind == PackKind.stuck;
-    final status = stuck ? ((p!.stuck?.startsWith('Withdrawn') ?? false) ? 'Withdrawn' : 'Not working') : (added ? 'Added' : 'Not added');
+    final network = plugin.home == FeatureHome.connections;
+    final status = !plugin.availableHere ? 'Unavailable' : plugin.circleOnly ? 'Circle admin' : network ? (added ? 'Manage' : 'Connect') : stuck ? ((p!.stuck?.startsWith('Withdrawn') ?? false) ? 'Withdrawn' : 'Not working') : (added ? 'Added' : 'Not added');
     final listing = p?.kind == PackKind.listing;
-    final builtInSwitch = compact && p == null && added;
+    final builtInSwitch = compact && p == null && added && !network;
     final buttons = <Widget>[
       // Dial-Up's head has no tags: whether it is added stands by its button, not on the title bar.
       if (bevel && added && !listing && !stuck) MarketAdded(key: const ValueKey('plugins-detail-status'), name: plugin.name),
@@ -252,21 +254,21 @@ class PluginDetail extends StatelessWidget {
       else if (!builtInSwitch)
         MarketButton(
           key: ValueKey(added ? 'plugins-remove-${plugin.id}' : 'plugins-add-${plugin.id}'),
-          label: added ? 'Remove' : 'Add to Uplink',
-          semantics: '${added ? 'Remove' : 'Add'} ${plugin.name}',
+          label: added ? plugin.removeLabel : network || plugin.circleOnly ? plugin.addLabel : 'Add to Uplink',
+          semantics: '${added ? plugin.removeLabel : plugin.addLabel} ${plugin.name}',
           icon: added ? Lucide.minus : Lucide.plus,
           look: added ? MarketButtonLook.ring : MarketButtonLook.filled,
           color: c.start,
           onColor: c.on,
           large: true,
-          onPress: p?.nohere == true && !added ? null : () => onSwitch(!added),
+          onPress: (p?.nohere == true || !plugin.availableHere) && !added ? null : () => onSwitch(!added),
         ),
       if (p?.onUpdate != null && p?.updateTo != null) MarketButton(key: ValueKey('plugins-update-${plugin.id}'), label: 'Update to ${p!.updateTo}', icon: Lucide.download, look: MarketButtonLook.ring, large: true, onPress: p.onUpdate),
       if (p?.onReload != null) MarketButton(key: ValueKey('plugins-reload-${plugin.id}'), label: 'Reload', icon: Lucide.refreshCw, look: MarketButtonLook.ring, large: true, onPress: p!.onReload),
       if (p != null && (p.problems > 0 || p.warnings > 0)) MarketButton(key: ValueKey('plugins-problems-${plugin.id}'), label: [if (p.problems > 0) '${p.problems} ${p.problems == 1 ? 'problem' : 'problems'}', if (p.warnings > 0) '${p.warnings} ${p.warnings == 1 ? 'warning' : 'warnings'}'].join(', '), icon: p.problems > 0 ? Lucide.triangleAlert : Lucide.info, look: MarketButtonLook.ring, large: true, onPress: p.onProblems),
     ];
     final hint = switch (p?.kind) {
-      null => added ? 'Added. Removed, it does nothing until it is added again, and keeps your choices for it.' : 'Built in: adding it is a switch, and removing it keeps your choices for it.',
+      null => plugin.scopeHint ?? (added ? 'Added. Removing it keeps your choices.' : 'Built in. Adding it turns it on.'),
       PackKind.listing => 'From the Marketplace: reviewed before it was listed. Adding it asks first, and it works on this $here alone.',
       PackKind.store || PackKind.stuck => 'From the Marketplace. Removing it deletes it from this $here; your choices for it are kept.',
       PackKind.dev => 'Loaded in Developer mode: not reviewed. It runs only while Developer mode is on.',
@@ -331,7 +333,7 @@ class PluginDetail extends StatelessWidget {
           section('How it looks', [SizedBox(height: t.space(1)), _Shots(key: const ValueKey('plugins-detail-shots'), shots: shots, shotOf: p!.shotOf!)]),
         if (whatsNew != null && whatsNew.isNotEmpty) section('What\'s new in ${pk!.version}', [Text(whatsNew, style: body)], key: const ValueKey('plugins-detail-whatsnew')),
         if (plugin.adds.isNotEmpty) section('What it adds', [for (final add in plugin.adds) point(Lucide.check, add)]),
-        if (p != null && hasSection) Padding(padding: EdgeInsets.only(top: t.space(3)), child: Tr('Built-in plugins sort first: a text Codes, Spam filter or a kind of Kinds of text takes stays theirs.', key: const ValueKey('plugins-detail-first'), style: quiet)),
+        if (p != null && hasSection) Padding(padding: EdgeInsets.only(top: t.space(3)), child: Tr('Uplink keeps the primary category. Extra tabs may also show matches from visible categories.', key: const ValueKey('plugins-detail-first'), style: quiet)),
         section('What it reads and keeps', [
           for (final r in plugin.reaches) point(r.icon, r.label, hint: r.hint),
           // A pack's card is its package's lines and nothing else: they say where it runs and that it reaches nothing.

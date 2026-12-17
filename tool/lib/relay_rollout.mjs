@@ -53,6 +53,12 @@ alive() {
   $SUDO systemctl is-active --quiet ghost-relay &&
     [ "$(curl -fsS --max-time 4 http://127.0.0.1:18787/)" = "Ghost Messaging relay" ]
 }
+ready() {
+  body=$(curl -fsS --max-time 4 http://127.0.0.1:18787/readyz) || return 1
+  # Older binaries return the root banner on every unrecognized route.
+  if [ "$1" = compatible ] && [ "$body" = "Ghost Messaging relay" ]; then return 0; fi
+  printf '%s' "$body" | grep -q '"ready":true'
+}
 current() {
   pid=$($SUDO systemctl show --value -p MainPID ghost-relay)
   test "$pid" -gt 0
@@ -66,6 +72,7 @@ current() {
 `;
 
 export const inspect = preamble + `alive
+ready compatible
 current
 uname -m
 hash "$bin"
@@ -85,9 +92,9 @@ previous="$bin.previous"
 current
 test "$(hash "$bin")" = ${host.sha}
 `;
-  const restart = `$SUDO systemctl restart ghost-relay
+  const restart = (checkReady = true) => `$SUDO systemctl restart ghost-relay
 for n in $(seq 1 20); do
-  if alive; then exit 0; fi
+  if alive && ready ${checkReady ? 'required' : 'compatible'}; then exit 0; fi
   sleep 1
 done
 exit 1`;
@@ -101,17 +108,36 @@ chmod 755 "$tmp/program"
 $SUDO install -m 755 "$tmp/program" "$stage"
 test "$(hash "$stage")" = ${sha}`,
     activate: guard + `test "$(hash "$stage")" = ${sha}
+ready compatible
+case "$body" in
+  "Ghost Messaging relay") format=legacy ;;
+  *) format=journal ;;
+esac
+echo "$format" | $SUDO tee "$previous.format" >/dev/null
 $SUDO cp -p "$bin" "$previous.next"
 $SUDO mv "$previous.next" "$previous"
 echo ${rollout} | $SUDO tee "$marker" >/dev/null
 $SUDO mv "$stage" "$bin"
-${restart}`,
+${restart()}`,
     rollback: lock + `test "$($SUDO cat "$marker")" = ${rollout}
 test "$(hash "$bin")" = ${sha}
 test "$(hash "$previous")" = ${host.sha}
+format=$($SUDO cat "$previous.format")
+if [ "$format" = legacy ]; then
+  # Stop the writer before deciding whether the previous binary can read
+  # all committed data. A legacy reader could silently fork newer edits.
+  $SUDO systemctl stop ghost-relay
+  if $SUDO test -s /var/lib/ghost-relay/sync.log || $SUDO grep -Eq '^GHOST_FED_GRANTS=.+' "$config" 2>/dev/null; then
+    echo "Unsafe downgrade. Keeping ${sha} because journal or replica data needs a compatible reader." >&2
+    $SUDO systemctl start ghost-relay
+    exit 1
+  fi
+else
+  test "$format" = journal
+fi
 $SUDO cp -p "$previous" "$stage"
 $SUDO mv "$stage" "$bin"
-${restart}`,
+${restart(false)}`,
   };
 }
 
@@ -147,8 +173,12 @@ export async function rollOut(hosts, { run, build, healthy, batch, restart, cana
       if (sha !== artifact.sha) throw new Error('running binary differs');
     } catch (err) {
       console.error(host.code, 'activation failed, checking rollback');
-      await run(host, steps.rollback);
-      await healthy([host], true);
+      try {
+        await run(host, steps.rollback);
+        await healthy([host], true);
+      } catch (recovery) {
+        throw new Error(host.code + ' activation failed (' + err.message + '), recovery unverified for ' + artifact.sha + ': ' + recovery.message);
+      }
       throw new Error(host.code + ' rolled back: ' + err.message);
     }
   };
@@ -156,13 +186,41 @@ export async function rollOut(hosts, { run, build, healthy, batch, restart, cana
   try {
     await healthy(hosts, true);
   } catch (err) {
-    await run(first.host, first.steps.rollback);
-    await healthy(hosts, true);
+    try {
+      await run(first.host, first.steps.rollback);
+      await healthy(hosts, true);
+    } catch (recovery) {
+      throw new Error(first.host.code + ' mesh regression, recovery unverified for ' + first.artifact.sha + ': ' + recovery.message);
+    }
     throw new Error(first.host.code + ' rolled back after mesh regression: ' + err.message);
   }
   const rest = changes.filter(c => c !== first);
   for (let i = 0; i < rest.length; i += batch) {
-    await bounded(rest.slice(i, i + batch), batch, activate);
-    await healthy(hosts, true);
+    const active = [];
+    try {
+      await bounded(rest.slice(i, i + batch), batch, async change => {
+        await activate(change);
+        active.push(change);
+      });
+      await healthy(hosts, true);
+    } catch (failure) {
+      // bounded waits for every member. activate already attempted to
+      // restore failed members. Reverse only the siblings that succeeded.
+      const failures = [failure];
+      for (const { host, steps } of active.reverse()) {
+        try {
+          await run(host, steps.rollback);
+          await healthy([host], true);
+        } catch (err) {
+          failures.push(new Error(host.code + ' recovery failed: ' + err.message));
+        }
+      }
+      try {
+        await healthy(hosts, true);
+      } catch (err) {
+        failures.push(err);
+      }
+      throw new AggregateError(failures, failures.map(err => err.message).join(', '));
+    }
   }
 }

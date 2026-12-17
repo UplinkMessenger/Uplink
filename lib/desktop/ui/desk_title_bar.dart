@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../ui/common.dart' show Choice, MenuTarget, showChoices;
+import '../../ui/app_scale.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
@@ -10,6 +11,7 @@ import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../sms.dart' show Sms;
+import '../../ui/nav_bar.dart' show HoverTip;
 import '../../ui/nav_history.dart';
 import '../../ui/dialup/bevel.dart' show DialupColors, isBevelChrome;
 import '../../ui/feedback_screen.dart';
@@ -32,7 +34,9 @@ import 'windows_caption.dart';
 /// (lib/ui/nav_history.dart). Pressed and dragged anywhere else it moves the window; a double click zooms it, as a
 /// title bar does ([WindowDragArea]).
 class DeskTitleBar extends StatelessWidget {
-  const DeskTitleBar({super.key, required this.navigator});
+  const DeskTitleBar({super.key, required this.navigator, this.onReviewSync});
+
+  final VoidCallback? onReviewSync;
 
   /// The app's navigator: the strip stands above it, so what its buttons open goes there.
   final GlobalKey<NavigatorState> navigator;
@@ -143,6 +147,8 @@ class DeskTitleBar extends StatelessWidget {
         onPressed: trigger.toggle,
       ),
       children: [
+        if (onReviewSync != null)
+          GlacierMenuItem(icon: const AppIcon(Lucide.refreshCw, size: 16), onSelect: onReviewSync, child: const Tr('Clear cache and resync')),
         for (final make in extras) make(context, navigator),
         if (!PlatformInfo.isWeb)
           GlacierMenuItem(icon: const AppIcon(Lucide.globe, size: 16), onSelect: () => _open(openVpnSettings), child: const Tr('VPN settings')),
@@ -158,7 +164,7 @@ class DeskTitleBar extends StatelessWidget {
     final t = context.tokens;
     final dialup = isBevelChrome(t);
     final ground = dialup ? DialupColors.of(t).chrome : t.color('glacier-bg');
-    MacChrome.sayStrip(height: height, dark: ground.computeLuminance() < 0.4);
+    MacChrome.sayStrip(height: height * AppScale.of(context), dark: ground.computeLuminance() < 0.4);
     final room = t.space(1);
     // On Windows the window's own three buttons at the end, the full height of the strip, and outside the part that
     // drags the window (lib/desktop/ui/windows_caption.dart); with them the strip starts with Back, a gap before it.
@@ -186,6 +192,7 @@ class DeskTitleBar extends StatelessWidget {
             ),
           ),
           if (!bare && !compact) ...[
+            if (onReviewSync != null) Padding(padding: EdgeInsetsDirectional.only(start: room), child: _ReviewSyncButton(onReviewSync!)),
             for (final make in extras) Padding(padding: EdgeInsetsDirectional.only(start: room), child: make(context, navigator)),
             // A shield, then the relay in use, its city and ping, pressed for privacy's switches and the map of every official relay, to move or to take it off the
             // strip (lib/ui/relay_pill.dart;
@@ -228,6 +235,49 @@ class DeskTitleBar extends StatelessWidget {
               // The top edge resizes the window, over the buttons too, as Windows' title bar's did.
               const Positioned(left: 0, right: 0, top: 0, child: WindowsTopEdge()),
             ]),
+    );
+  }
+}
+
+class _ReviewSyncButton extends StatelessWidget {
+  const _ReviewSyncButton(this.onPressed);
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final compact = MediaQuery.sizeOf(context).width < 900;
+    final ink = t.color('app-ink');
+    return HoverTip(
+      below: true,
+      message: 'Restart Review and reload chats, circles and servers',
+      child: GlacierPressable(
+        key: const ValueKey('review-resync'),
+        semanticLabel: 'Clear cache and resync',
+        onPressed: onPressed,
+        builder: (context, state) => GlacierFocusRing(
+          visible: state.focused,
+          radius: 14,
+          child: Container(
+            height: 28,
+            padding: EdgeInsets.symmetric(horizontal: compact ? 6 : t.space(3)),
+            decoration: BoxDecoration(
+              color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+              border: Border.all(color: t.color('app-rule')),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: ExcludeSemantics(
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                AppIcon(Lucide.refreshCw, size: 16, color: ink),
+                if (!compact) ...[
+                  SizedBox(width: t.space(1) + 2),
+                  Text('Clear cache & resync', maxLines: 1, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+                ],
+              ]),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

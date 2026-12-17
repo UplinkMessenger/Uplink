@@ -42,7 +42,14 @@ function walletDefine() {
 // Without the file a release builds with no usage events at all and no Settings › Share usage. Never printed.
 export const posthogEnv = join(homedir(), '.config/ghostmessaging/posthog.env');
 export function posthogDefine() {
-  if (!existsSync(posthogEnv)) return [];
+  if (process.env.POSTHOG_KEY) {
+    if (!/^phc_[A-Za-z0-9]{20,100}$/.test(process.env.POSTHOG_KEY)) throw new Error('Invalid PostHog project key');
+    return ['--dart-define=POSTHOG_KEY=' + process.env.POSTHOG_KEY];
+  }
+  if (!existsSync(posthogEnv)) {
+    console.warn('No PostHog project key configured. Usage reporting is disabled for this build.');
+    return [];
+  }
   const m = readFileSync(posthogEnv, 'utf8').match(/^\s*POSTHOG_KEY\s*=\s*(phc_[A-Za-z0-9]{20,100})\s*$/m);
   if (!m) throw new Error(`${posthogEnv} needs one line: POSTHOG_KEY=phc_<the project key>.`);
   return [`--dart-define=POSTHOG_KEY=${m[1]}`];

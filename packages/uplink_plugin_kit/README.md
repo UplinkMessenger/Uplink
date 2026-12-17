@@ -1,6 +1,6 @@
 # uplink_plugin_kit
 
-The plugin format of [Uplink](https://uplinkmessenger.com), `ghost-plugin/1`, in plain Dart. A plugin from another
+The plugin format of [Uplink](https://uplinkmessenger.com), `ghost-plugin/1` for text rules and `ghost-plugin/2` for workspace forms, in plain Dart. A plugin from another
 developer is data, never code: one JSON file of rules that Uplink compiles into the same hooks its own plugins use,
 matched with a phrase language of its own instead of regular expressions, and signed by a reviewer before the
 Marketplace lists it. Split out of the app on 2026-12-10, as its book's first chapter says it was designed to be.
@@ -9,6 +9,7 @@ Marketplace lists it. Split out of the app on 2026-12-10, as its book's first ch
 |---|---|
 | `format.dart` | The format's limits and vocabularies, ids, the text and addresses a pack may hold, and names that may not look like the app's |
 | `manifest.dart` | Reading a `.uplinkplugin` file: every problem with its path and code, or the pack |
+| `forms.dart` | Check an isolated form and preview its literal draft with `pack.form?.render(answers)` |
 | `phrases.dart` | The phrase language a pack's rules match texts with |
 | `lint.dart` | Warnings for a pack with no error: phrases too broad, unused tags, links |
 | `canonical.dart` | The one byte form a pack is hashed and signed in |

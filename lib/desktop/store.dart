@@ -52,7 +52,7 @@ class DeskStore implements LinkStore {
   /// A preview without the Keychain needs its own profile. Otherwise it could
   /// open a signed install's conversations without its identity or lock.
   static Directory defaultDir() {
-    final name = _localMac ? 'Ghost Messaging Local' : 'Ghost Messaging';
+    final name = PlatformInfo.isMacOS && const bool.fromEnvironment('UPLINK_REVIEW') ? 'Uplink Review' : _localMac ? 'Ghost Messaging Local' : 'Ghost Messaging';
     final appData = PlatformInfo.environment['APPDATA'];
     if (PlatformInfo.isWindows && appData != null) return Directory('$appData\\$name');
     // iOS gives a Flutter app no HOME: the container is the parent of its tmp folder.

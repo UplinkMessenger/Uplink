@@ -139,25 +139,28 @@ Every connection to a circle relay goes through a hop kept by someone else, so n
   `Federation.circleLink`: chunk frames over the circle relay's link, marked `"c":1`, answered by the relay's
   `CircleStore` (`circles/` on its drive, within the disk given to files, divided by `shares`). A space learns its
   circle from its owner's app, which sends the circle's room hash as it opens the space (`FilesApi.ensure`).
-- **A second copy of history.** Each circle relay keeps the month of its circles' rooms, written as the official relay
-  passes it on. A member who has been away can catch up from either.
-- **DMs between members.** Held DMs between two people who share a circle are also held, sealed, on that circle's
-  relays (the hub already holds sealed packets for people who are away), so a message reaches them when the official
-  relays can't.
-- **Hops,** as in section 4.
+- **Room history.** On a configured relay, the official hub can send newly retained history to a
+  circle relay with a current grant. The receiver must have disk retention and room in its share.
+  Copies expire with the room retention window and replay requires an active grant. A successful
+  copy request means the receiver admitted the frame. Before relying on a backup, test a read on
+  that receiver after a cold restart. Older history is not automatically backfilled.
+- **Offline direct messages.** Joining a circle does not authorize its hosts to keep copies of
+  personal mail. The shipping hosts leave mailbox replication disabled.
+- **Capabilities.** Check `circleChunks`, `circleHistorySend`, `circleHistoryReceive` and
+  `circleMailbox` on `/readyz`. A route on the map alone says nothing about data on disk.
 
 ## 6. When the official relays can't be reached
 
-- **Each app keeps a list** of its circles' relays (from the grants), with a way to reach each: an outbound link from
-  another circle relay that can still be reached, or, as a last resort, a direct route.
-- **Falling back.** When no official relay answers for 30 seconds, the app moves to a hop and circle relay of one of
-  its circles. It says so in the title bar ("On Book club's relays") and moves back once an official relay answers.
-- **What works:** circle chats, history, DMs and files between members of a circle that has a relay up. What doesn't:
-  people who share no circle with a relay up, new sign-ups, usernames, pushes, calls through TURN, and Files spaces'
-  chunks that are only on the official relays.
-- **Addresses, while the official relays are down:** circle relays still hop for each other. A circle with only one
-  relay up has no second hop, so its members reach it directly, and the app says so first: "Ana's relay will see your
-  IP address. Go on?"
+- The app reads live circle grants. After 30 seconds with no official answer it can offer Direct
+  for a single eligible relay whose host allows it. Connecting exposes the device's IP address.
+  The app asks first and remembers a refusal for the outage.
+- Multiple candidates require a working privacy hop. The shipped grants identify an official
+  intermediary. If it is offline there is no verified independent second hop. The app skips
+  that route. Moving during calls is deferred, and a withdrawn grant is rechecked after consent
+  and on subsequent checks. The app returns to an official relay when reachable.
+- Devices on the same reachable host can chat. History and file availability depend on what
+  reached that host. Do not rely on offline direct messages, sign-up, directory services, push
+  delivery, TURN or automatic reconciliation across a partition during fallback.
 
 ## 7. A relay with a window of its own
 

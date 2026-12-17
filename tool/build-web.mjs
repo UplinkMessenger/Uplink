@@ -121,7 +121,7 @@ if (existsSync(join(ROOT, 'extension', 'node_modules', '@noble', 'hashes'))) {
 const version = /^version:\s*(\S+?)\+(\d+)/m.exec(readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8'));
 const built = spawnSync(
   'flutter',
-  ['build', 'web', '-t', target, profile ? '--profile' : '--release', '--no-web-resources-cdn', '--csp', '--no-wasm-dry-run', `--base-href=${base}`, ...(hub ? [`--dart-define=GHOST_WEB_HUB=${hub}`] : []), `--dart-define=GHOST_WEB_CALLS=${withCalls}`, `--dart-define=GHOST_WEB_FILES=${withFiles}`, ...posthogDefine(), '-o', out],
+  ['build', 'web', '-t', target, profile ? '--profile' : '--release', '--no-web-resources-cdn', '--csp', '--no-wasm-dry-run', `--base-href=${base}`, ...(hub ? [`--dart-define=GHOST_WEB_HUB=${hub}`] : []), `--dart-define=GHOST_WEB_CALLS=${withCalls}`, `--dart-define=GHOST_WEB_FILES=${withFiles}`, ...(version ? ['--dart-define=GHOST_BUILD=' + version[2]] : []), ...posthogDefine(), '-o', out],
   { cwd: project, stdio: 'inherit' },
 );
 if (built.status !== 0) fail('flutter build web failed.');

@@ -422,7 +422,8 @@ void main() {
         await n.start(AppState());
         await settle();
       });
-      await h.shoot(tester, WorkspaceScreen(network: n, workspace: '100'), 'discord-server', dark: dark);
+      // Exercise the preset's quick rows as well as the default space tree.
+      await h.shoot(tester, WorkspaceScreen(network: n, workspace: '100'), 'discord-server', dark: dark, choices: dark ? const {} : const {'look': 'sharp'});
       await tester.runAsync(settle);
       await h.again(tester, 'discord-server', dark: dark);
       expect(find.text('Book Club'), findsWidgets);
@@ -442,7 +443,15 @@ void main() {
         expect(find.byKey(ValueKey(k)), findsNothing, reason: '$k is not offered by Discord');
       }
       for (final k in ['workspace-search', 'workspace-people']) {
-        expect(find.byKey(ValueKey(k)), findsOneWidget, reason: k);
+        expect(find.byKey(ValueKey(k)), dark ? findsNothing : findsOneWidget, reason: k);
+      }
+      if (dark) {
+        await tester.tap(find.byKey(const ValueKey('workspace-title')));
+        await tester.pumpAndSettle();
+        expect(find.text('Search'), findsWidgets);
+        expect(find.text('People'), findsWidgets);
+        await tester.tapAt(const Offset(8, 30));
+        await tester.pumpAndSettle();
       }
       // Folding a category leaves its channels out.
       await tester.tap(find.text('CLUBS'));

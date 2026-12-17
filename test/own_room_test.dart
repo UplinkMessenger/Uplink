@@ -340,6 +340,7 @@ void main() {
       await phone.open();
       await desk.open();
       expect([phone.own.joined, desk.own.joined], [isTrue, isTrue]);
+      await until(() => phone.own.siblings, 'the second device was not observed');
       final d = await phone.copy('only for the account');
       expect([d.sent, phone.own.keeps(d.id)], [isTrue, isTrue], reason: '${d.tried}');
       await until(() => desk.heard.contains('only for the account'), 'the computer never heard its phone');
@@ -626,7 +627,7 @@ void main() {
       await until(() => desk.heard.length == 3, 'the computer never heard all three');
       // Whoever keeps the rooms doesn't answer after a packet was put there: the room is not said to keep it, and the
       // relay's word stands.
-      phone.pair!.dropToApp = (said) => said is String && said.contains('"look"');
+      phone.pair!.dropToApp = (said) => said is String && said.contains('"receipt"');
       final lost = envelopeId();
       final unsure = await phone.copy('four', id: lost);
       expect([unsure.via, unsure.sent, phone.own.keeps(lost)], ['hub', isTrue, isFalse]);
@@ -636,7 +637,7 @@ void main() {
       phone.board!.off.add('hub');
       final neither = await phone.copy('five');
       expect(neither.sent, isFalse);
-      expect(neither.tried, ['no route reaches them now', 'own: the relay server did not answer']);
+      expect(neither.tried, ['no route reaches them now', 'own: the room did not confirm storage']);
       phone.board!.off.remove('hub');
       phone.pair!.dropToApp = null;
       // Not connected at all.
@@ -657,7 +658,7 @@ void main() {
       await until(() => phone.own.siblings, 'the phone never heard of the computer');
       // The computer is on Toronto's relay: the rooms' relay doesn't answer, so the room keeps nothing, and New
       // Jersey's mailbox is one the computer never opens.
-      phone.pair!.dropToApp = (said) => said is String && said.contains('"look"');
+      phone.pair!.dropToApp = (said) => said is String && said.contains('"receipt"');
       final unkept = await phone.copy('kept by the relay alone');
       expect([unkept.via, unkept.sent, unkept.handed], ['hub', isTrue, Handed.passed]);
       phone.pair!.dropToApp = null;
@@ -729,29 +730,18 @@ void main() {
       expect(DateTime.now().difference(at), lessThan(const Duration(milliseconds: 100)));
     });
 
-    test('in a relay\'s own copy of the room, kept apart while its link to the rooms\' relay is down, nothing is said to be kept', () async {
+    test('a satellite with no room home never creates an isolated account room', () async {
       final w = await network();
       const seaUrl = 'wss://sea.test/hub';
-      // Seattle's relay starts while the rooms' relay can't be reached: its people's rooms are its own for now.
       w.net.down.add(boxUrl);
       final sea = w.net.relay('sea.test', keep: [...all, seaUrl], roomHome: boxUrl);
       final phone = device(w.net, sea, 'phone');
-      await phone.open(hello: false);
-      final room = phone.own.room;
-      expect([phone.hub.roomsAt, phone.own.joined], [seaUrl, isTrue]);
-      // By the relay it goes, as ever; the room does not take it to keep.
-      final byRelay = await phone.sayHere(relay: true);
-      expect([byRelay.via, sea.hub.keptIn('ro:$room'), w.box.hub.keptIn('ro:$room')], ['hub', 0, 0]);
-      // By the room alone, as the app says it is here, nothing is said to have gone (lib/net/net.dart says it again).
-      final alone = await phone.sayHere();
-      expect([alone.sent, alone.tried, sea.hub.keptIn('ro:$room')], [isFalse, ['own: not in that room'], 0]);
-      phone.board!.off.add('hub');
-      final d = await phone.sayHere(relay: true);
-      expect([d.sent, d.tried], [isFalse, ['no route reaches them now', 'own: not in that room']]);
-      // To whoever is in that copy now, it still goes.
-      final live = await phone.copy('to whoever is here', room: 'live');
-      expect(live.via, OwnRoom.liveId);
-      phone.board!.off.remove('hub');
+      await phone.start();
+      await until(() => phone.hub.state.value == CarrierState.up, 'relay did not connect');
+      expect(phone.hub.sharedReady, isFalse);
+      expect(phone.own.joined, isFalse);
+      expect((await phone.sayHere()).sent, isFalse);
+      expect(sea.hub.keptIn('ro:${phone.own.room}'), 0);
     });
   });
 

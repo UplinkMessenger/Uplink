@@ -30,6 +30,13 @@ final class DeskChannels: NSObject, FlutterStreamHandler, NetServiceBrowserDeleg
     system.setMethodCallHandler { [weak self] call, result in
       let args = call.arguments as? [String: Any] ?? [:]
       switch call.method {
+      case "returnFromSignIn":
+        if let window = NSApp.windows.first(where: { $0 is MainFlutterWindow }) {
+          NSApp.activate(ignoringOtherApps: true)
+          if window.isMiniaturized { window.deminiaturize(nil) }
+          window.makeKeyAndOrderFront(nil)
+        }
+        result(nil)
       case "videoFrame":
         // A frame of the video at `path` as a PNG, for its preview in a Files space (Matt, 2026-11-18: "videos having a
         // frame from the first minute of the video"): a tenth of the way in, at least a second, never past the first

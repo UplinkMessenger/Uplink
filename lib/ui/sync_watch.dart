@@ -97,6 +97,25 @@ void chooseSync(BuildContext context) {
   );
 }
 
+/// Keep the cold-start monitor above the navigator. Startup may replace
+/// routes before the first sync finishes, especially on a desktop relaunch.
+class ColdSyncWatch extends StatelessWidget {
+  const ColdSyncWatch({super.key, required this.child, required this.progress, required this.visible, required this.onDismiss});
+  final Widget child;
+  final String Function() progress;
+  final bool visible;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      child,
+      if (visible) _SyncWatch(progress: progress, close: onDismiss),
+    ],
+  );
+}
+
 OverlayEntry? _watch;
 
 /// Collect engine timings without rebuilding on every frame or every packet.
@@ -104,12 +123,14 @@ OverlayEntry? _watch;
 /// until dismissed, including late batches after the first page is usable.
 class _SyncWatch extends StatefulWidget {
   const _SyncWatch({
-    required this.packets,
-    required this.refresh,
+    this.packets = const Stream.empty(),
+    this.refresh,
+    this.progress,
     required this.close,
   });
   final Stream<Object> packets;
-  final List<Future<bool>> Function() refresh;
+  final List<Future<bool>> Function()? refresh;
+  final String Function()? progress;
   final VoidCallback close;
 
   @override
@@ -139,10 +160,15 @@ class _SyncWatchState extends State<_SyncWatch> {
         }
       },
     );
+    final refresh = widget.refresh;
+    if (refresh == null) {
+      _bottom = true;
+      return;
+    }
     // Start outside build. Notifying the live rooms rebuilds their pages.
     scheduleMicrotask(() async {
       if (!mounted) return;
-      final tasks = widget.refresh();
+      final tasks = refresh();
       _total = tasks.length;
       await Future.wait(
         tasks.map((task) async {
@@ -186,6 +212,7 @@ class _SyncWatchState extends State<_SyncWatch> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final progress = widget.progress;
     final status = _failed > 0 ? 'Incomplete' : _ready < _total ? 'Syncing' : 'Watching sync';
     final stats = _frames == 0
         ? 'Measuring frames…'
@@ -232,7 +259,9 @@ class _SyncWatchState extends State<_SyncWatch> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '$status · ${_seconds}s · $_ready/$_total rooms · $_received packets',
+                              progress == null
+                                  ? '$status · ${_seconds}s · $_ready/$_total rooms · $_received packets'
+                                  : 'Watching sync · ${_seconds}s · ${progress()}',
                               style: text.copyWith(fontWeight: FontWeight.w600),
                             ),
                             Text(stats, style: text),

@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../sms.dart';
-import '../circles/claude.dart' show ClaudePlugin;
+import '../circles/claude.dart' show ClaudePlugin, CodexPlugin;
 import 'notion.dart';
 import 'actions.dart';
 import 'auto_leveler.dart';
@@ -49,7 +49,7 @@ import '../store_build.dart';
 // Kinds before Spam: a text that is plainly political or a debt collector is that, whatever else it shows; the kinds
 // that are shown (deliveries, reminders) leave a text that looks like spam to Spam.
 // Translate last: it adds to a conversation and takes nothing from the list, and is off until it is added.
-const List<GhostPlugin> shippedPlugins = [CodesPlugin(), KindsPlugin(), SpamPlugin(), EmbedsPlugin(), ActionsPlugin(), RepliesPlugin(), QuietPlugin(), StrangersPlugin(), HumanCheckPlugin(), CleanerPlugin(), TranslatePlugin(), RecordCallPlugin(), ScribePlugin(), LiveCaptionsPlugin(), WatchTogetherPlugin(), SoundboardPlugin(), AutoLevelerPlugin(), VoiceChangerPlugin(), GameActivityPlugin(), MusicActivityPlugin(), PerformancePlugin(), NotionPlugin(), ClaudePlugin(), SpotifyPlugin(), WalletPlugin(), DiscordClonerPlugin(), ...networkPlugins];
+const List<GhostPlugin> shippedPlugins = [CodesPlugin(), KindsPlugin(), SpamPlugin(), EmbedsPlugin(), ActionsPlugin(), RepliesPlugin(), QuietPlugin(), StrangersPlugin(), HumanCheckPlugin(), CleanerPlugin(), TranslatePlugin(), RecordCallPlugin(), ScribePlugin(), LiveCaptionsPlugin(), WatchTogetherPlugin(), SoundboardPlugin(), AutoLevelerPlugin(), VoiceChangerPlugin(), GameActivityPlugin(), MusicActivityPlugin(), PerformancePlugin(), NotionPlugin(), ClaudePlugin(), CodexPlugin(), SpotifyPlugin(), WalletPlugin(), DiscordClonerPlugin(), ...networkPlugins];
 
 /// The person's choices as the plugins' side reads and writes them: the app's own ([AppStore]), or a map in a test.
 abstract interface class PluginStore {
@@ -386,12 +386,27 @@ class PluginRegistry with ChangeNotifier {
     return value == null ? plugin.onByDefault : value == 'on';
   }
 
+  final _scopeChanges = <String,int>{};
+
+  /// Bind a pending action to the current installation and scope. A switch
+  /// off and back on invalidates the action even if the final value matches.
+  bool Function() authorize(GhostPlugin plugin, PluginStore store, {bool Function()? circleOn}) {
+    final generation = _scopeChanges[plugin.id];
+    final installed = version;
+    bool current() => installed == version && generation == _scopeChanges[plugin.id] &&
+        plugins.contains(plugin) &&
+        (circleOn == null ? plugin.scopes.contains(PluginScope.device) && isOn(plugin,store)
+          : plugin.scopes.contains(PluginScope.circle) && isOnIn(plugin,store,inCircle:true,circleOn:circleOn()));
+    return current() ? current : () => false;
+  }
+
   /// Told of every switch moved through [setOn]: the person's (a switch, Add, Remove, the app's API), and a pack added
   /// switched on. Plugin sync listens (lib/plugins/plugin_sync.dart, GMFB-9) and tells its own moves from the person's.
   static void Function(GhostPlugin plugin, bool on)? switched;
 
   /// Switches [plugin] on or off: its choice in [store], or its own switch where it keeps one ([OwnSwitch]).
   void setOn(GhostPlugin plugin, PluginStore store, bool on) {
+    if (!on) _scopeChanges[plugin.id] = (_scopeChanges[plugin.id] ?? 0) + 1;
     Analytics.instance.capture(UsageEvent.pluginToggled, {'plugin': plugin.id, 'on': on});
     try {
       switched?.call(plugin, on);
@@ -529,6 +544,20 @@ class PluginRegistry with ChangeNotifier {
       _filed = Filing.parse(raw);
     }
     return _filed;
+  }
+
+  /// An additive pack tab can also display a conversation already classified
+  /// elsewhere. Only the primary section owns badges, filing and incoming effects.
+  Iterable<PluginSection> additionalViews(MessageFacts facts, TagSet tags, PluginStore store,
+      PluginSection primary, Iterable<PluginSection> tabs) sync* {
+    if (filing(store).of(facts.thread) != null || !packMayAct(facts) ||
+        primary.plugin.id == 'spam' || primary.section.hidden) {
+      return;
+    }
+    for (final s in tabs) {
+      if (s.id == primary.id || s.plugin.source == PluginSource.builtIn || s.section.filter || s.section.leavesMain) continue;
+      if (_ask(s.plugin, false, () => s.section.takes(facts, tags, prefsOf(s.plugin, store)))) yield s;
+    }
   }
 
   /// The first of [sections] that takes the conversation, in their order; null where none does.

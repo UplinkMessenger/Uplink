@@ -113,6 +113,9 @@ export class GhostAccount {
     return { v: 1, hub: this.hubUrl, address: this.address, username: this.username, identity: this.identity, curlKey: this.curlKey };
   }
 
+  // Bind the revision to this exact read, even if a second request shares its hub.
+  private readonly revisions = new WeakMap<object, Record<string, unknown>>();
+
   /** The account a saved session is for (no network). */
   static fromSession(s: Session): GhostAccount {
     return new GhostAccount(s.address, s.username, s.identity, s.curlKey, s.hub);
@@ -206,8 +209,12 @@ export class GhostAccount {
    * passes (the app does not carry it yet), so the second check holds only once the app does.
    */
   private async readWhole(hub: Hub): Promise<Record<string, unknown>> {
-    const kept = await hub.ask('curl-kept');
-    if (typeof kept.blob !== 'string' || !kept.blob) return {};
+    const kept = await hub.ask('curl-kept', { v: 2 });
+    const remember = (value: Record<string, unknown>) => {
+      if (typeof kept.rev === 'string') this.revisions.set(value, { v: 2, base: kept.rev, epoch: kept.epoch });
+      return value;
+    };
+    if (typeof kept.blob !== 'string' || !kept.blob) return remember({});
     let clear: Uint8Array | null = null;
     try {
       clear = await netOpen(unhex(this.curlKey), unb64(kept.blob));
@@ -228,14 +235,14 @@ export class GhostAccount {
       if (n < (await seenCounter(this.address))) throw new BlobOlder();
       await sawCounter(this.address, n);
     }
-    return whole;
+    return remember(whole);
   }
 
   /** Keeps `entries` as the blob's cURL entries, whatever else the blob holds left as it was. */
   private async write(hub: Hub, whole: Record<string, unknown>, entries: Record<string, CaptureEntry>): Promise<void> {
     const n = Math.max(counterOf(whole), await seenCounter(this.address)) + 1;
     const sealed = await netSeal(unhex(this.curlKey), utf8(JSON.stringify({ ...whole, v: CURL_VERSION, entries, n })));
-    await hub.ask('curl-keep', { blob: b64(sealed) });
+    await hub.ask('curl-keep', { blob: b64(sealed), ...this.revisions.get(whole) });
     await sawCounter(this.address, n);
   }
 

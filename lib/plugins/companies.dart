@@ -157,7 +157,7 @@ const List<Company> companies = [
   Company('Atlassian', 'atlassian.com', 0x0052CC, ['Jira', 'Trello']),
   Company('Adobe', 'adobe.com', 0xFA0F00),
   Company('Salesforce', 'salesforce.com', 0x00A1E0),
-  Company('OpenAI', 'openai.com', 0x111111, ['ChatGPT']),
+  Company('OpenAI', 'openai.com', 0x111111, ['ChatGPT', 'Codex']),
   Company('Anthropic', 'anthropic.com', 0xD97757, ['Claude']),
   Company('Twilio', 'twilio.com', 0xF22F46, ['Authy']),
   Company('Okta', 'okta.com', 0x007DC1),

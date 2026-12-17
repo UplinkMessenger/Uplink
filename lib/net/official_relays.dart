@@ -310,7 +310,7 @@ class OfficialRelays extends ChangeNotifier {
           }
         }));
       } else {
-        final answers = await io.askRelays(relays, onAnswer: accept).timeout(const Duration(seconds: 12));
+        final answers = await io.askRelays(relays, current: current?.call(), onAnswer: accept).timeout(const Duration(seconds: 12));
         for (final (i, answer) in answers.indexed) {
           accept(i, answer);
         }
@@ -330,7 +330,6 @@ class OfficialRelays extends ChangeNotifier {
 
   /// What a relay's `/mesh` says of its links, by the other relay's code; links to relays that are not official passed
   /// over.
-  @visibleForTesting
   static Map<String, ({bool up, int? ms})> linksFrom(Map<String, Object?>? mesh) {
     final out = <String, ({bool up, int? ms})>{};
     final links = mesh?['links'];

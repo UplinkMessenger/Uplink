@@ -75,7 +75,22 @@ class _ComposerBoxState extends State<ComposerBox> {
 
   @override
   Widget build(BuildContext context) {
-    final box = _box(context);
+    final buttons = widget.typing ? widget.below : widget.ends;
+    final plus = widget.plus;
+    final box = plus is _ComposerAdd
+        ? LayoutBuilder(builder: (context, size) {
+            // Budget for the controls and a short draft. A narrow pane can be much smaller than the window.
+            final t = context.tokens;
+            final bevel = isBevelChrome(t);
+            final buttonWidth = bevel ? 52.0 : plus.box;
+            final minimum = buttonWidth * (1 + buttons.where((b) => b is! SizedBox).length) + t.lenOf('6rem') + (bevel ? 28 : 0);
+            if (size.maxWidth >= minimum || !plus.stickers) return _box(context, plus, buttons);
+            return _box(context, plus.compact(), [
+              for (final b in buttons)
+                if (b.key != const ValueKey('composer-stickers')) b,
+            ]);
+          })
+        : _box(context, plus, buttons);
     // On a computer's wide window only: a narrow one has the list's card, as a phone has (its page keeps all its room).
     final wide = AppShell.maybeOf(context) != null ? AppShell.wideOf(context) : MediaQuery.sizeOf(context).width >= AppShell.wideAt;
     final updating = widget.carriesUpdate && updatesOverComposer && wide;
@@ -83,15 +98,14 @@ class _ComposerBoxState extends State<ComposerBox> {
     return widget.carriesUpdate ? FeedbackTab(updating: updating, child: updating ? UpdateTab(child: box) : box) : box;
   }
 
-  Widget _box(BuildContext context) {
+  Widget _box(BuildContext context, Widget? plus, List<Widget> buttons) {
     final t = context.tokens;
-    if (isBevelChrome(t)) return _dialup(context, t);
+    if (isBevelChrome(t)) return _dialup(context, t, plus, buttons);
     final motion = UiMotion.of(context);
     final move = motion == UiMotion.off ? Duration.zero : ComposerBox.move;
-    final typing = widget.typing;
-    final plus = widget.plus;
+    // Keep the same elements (including keyboard focus) for a steady row.
+    final typing = widget.typing && !identical(widget.ends, widget.below);
     final gap = t.space(1);
-    final buttons = typing ? widget.below : widget.ends;
     final words = t.space(3);
     final shape = t.raw('app-compose-shape');
     final styled = t.graphite || shape != null;
@@ -175,10 +189,8 @@ extension on _ComposerBoxState {
   /// at its right, raised, Send among them with its word on it (IconTap draws it so). Nothing moves: what is at the
   /// right is what [ComposerBox.ends] or, once there are words, [ComposerBox.below] holds, at once. The field keeps
   /// its place by its key, so the keyboard stays up as the buttons change.
-  Widget _dialup(BuildContext context, Tokens t) {
+  Widget _dialup(BuildContext context, Tokens t, Widget? plus, List<Widget> end) {
     final gap = SizedBox(width: t.space(1));
-    final plus = widget.plus;
-    final end = widget.typing ? widget.below : widget.ends;
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: t.space(1)),
       child: RetroIcons(
@@ -497,14 +509,32 @@ class _AttachmentButtonState extends State<_AttachmentButton> {
   }
 }
 
-/// The buttons of every conversation's composer, in the same places whatever the conversation is: Add an attachment at
-/// its start; emoji (on a computer), stickers and the microphone at its end while nothing is written, Send in the
-/// microphone's place once something is; and once words are written, the microphone, emoji and Send in the row under
-/// them. One a conversation can't do is still shown, greyed out ([VoidCallback] null), so nothing moves from one
-/// conversation to the next ("if it's not avilable on a given chat just disable the button but still show it so the
-/// layout doesn't shift"). [send] replaces Send where something else goes there (Save edit). [onSendMenu] is Send
-/// pressed and held, or right-clicked: its menu, Send later (lib/ui/schedule_ui.dart). [extra] is a plugin's own button,
-/// at the start of the end's row and of the row under the words: the Wallet's, in a chat with a friend.
+/// The attachment picker and, where space is tight, the sticker picker share Add.
+class _ComposerAdd extends StatelessWidget {
+  const _ComposerAdd(this.attach, this.box, this.ink, this.menu, this.stickers, this.onSticker, {this.folded = false});
+  final FutureOr<void> Function()? attach;
+  final double box;
+  final Color ink;
+  final bool menu, stickers, folded;
+  final VoidCallback? onSticker;
+
+  _ComposerAdd compact() => _ComposerAdd(attach, box, ink, menu, stickers, onSticker, folded: true);
+
+  @override
+  Widget build(BuildContext context) {
+    final open = folded && onSticker != null
+        ? () => showChoices(context, choices: [
+            if (attach != null) Choice('Add an attachment', Lucide.plus, () => attach!()),
+            Choice('Stickers', Lucide.sticker, onSticker!),
+          ])
+        : attach;
+    return MenuTarget(open: (menu || folded) && open != null ? () => open() : null, child: _AttachmentButton(open, box, ink));
+  }
+}
+
+/// Keep Add and Send at opposite ends. Typing changes readiness without replacing
+/// the tools or moving the caret. A custom [send] can save an edit or stop a task.
+/// [onSendMenu] opens Send later on a long press or secondary click.
 ({Widget plus, List<Widget> ends, List<Widget> below}) composerButtons(
   Tokens t, {
   required bool hasSomething,
@@ -524,30 +554,20 @@ class _AttachmentButtonState extends State<_AttachmentButton> {
   final box = t.lenOf(t.graphite ? '2rem' : '2.25rem');
   final ink = t.color('app-ink-2');
   Widget tap(LucideIcon icon, String label, VoidCallback? on, {String? key}) => IconTap(key: key == null ? null : ValueKey(key), icon: icon, label: label, size: 19, box: box, color: ink, onPressed: on);
-  final sendTap = send ?? IconTap(key: const ValueKey('composer-send'), icon: t.graphite ? Lucide.send : Lucide.arrowUp, label: 'Send', filled: true, size: 19, box: box, onPressed: onSend);
-  final sendButton = send != null || onSendMenu == null || onSend == null ? sendTap : MenuTarget(open: onSendMenu, child: GestureDetector(key: const ValueKey('composer-send-hold'), onLongPress: onSendMenu, child: sendTap));
-  Widget emojiButton() => tap(LucideMore.smile, 'Emoji', onEmoji, key: 'composer-emoji');
+  final ready = hasSomething ? onSend : null;
+  final sendTap = send ?? IconTap(key: const ValueKey('composer-send'), icon: t.graphite ? Lucide.send : Lucide.arrowUp, label: 'Send', filled: true, size: 19, box: box, onPressed: ready);
+  final sendButton = send != null || onSendMenu == null || ready == null ? sendTap : MenuTarget(open: onSendMenu, child: GestureDetector(key: const ValueKey('composer-send-hold'), onLongPress: onSendMenu, child: sendTap));
+  final actions = <Widget>[
+    ...extra,
+    if (emoji) tap(LucideMore.smile, 'Emoji', onEmoji, key: 'composer-emoji'),
+    if (stickers) tap(Lucide.sticker, 'Stickers', onSticker, key: 'composer-stickers'),
+    if (!Sms.browser && voice) tap(Lucide.mic, 'Record a voice message', onRecord, key: 'composer-mic'),
+    SizedBox(width: t.space(1)),
+    sendButton,
+  ];
   return (
-    plus: MenuTarget(open: attachmentMenu && onAttach != null ? () => onAttach() : null, child: _AttachmentButton(onAttach, box, ink)),
-    ends: [
-      // A plugin's own button where a conversation has one (the Wallet's), before the app's own.
-      ...extra,
-      if (emoji) emojiButton(),
-      // Left out, not greyed, where a chat will never take them ([stickers], [voice] false: the Claude chat's).
-      if (stickers) tap(Lucide.sticker, 'Stickers', onSticker, key: 'composer-stickers'),
-      SizedBox(width: t.space(1)),
-      // Nothing written: the microphone, but in a browser, which records no voice messages yet (Sms.browser), where
-      // Send stands there, waiting for something to send.
-      if (t.graphite && !Sms.browser && voice && !hasSomething)
-        tap(Lucide.mic, 'Record a voice message', onRecord, key: 'composer-mic'),
-      if (t.graphite || hasSomething || Sms.browser || !voice) sendButton else tap(Lucide.mic, 'Record a voice message', onRecord, key: 'composer-mic'),
-    ],
-    below: [
-      ...extra,
-      if (!Sms.browser && voice) tap(Lucide.mic, 'Record a voice message', onRecord, key: 'composer-mic'),
-      if (emoji) emojiButton(),
-      SizedBox(width: t.space(1)),
-      sendButton,
-    ],
+    plus: _ComposerAdd(onAttach, box, ink, attachmentMenu, stickers, onSticker),
+    ends: actions,
+    below: actions,
   );
 }

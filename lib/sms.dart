@@ -621,7 +621,12 @@ class OpenRequest {
                   : computers
                       ? 'computers'
                       : inbox != null
-                          ? 'network_chat'
+                          ? switch (inbox!.split(':').first) {
+                              'circle' => 'circle',
+                              'space' => 'space',
+                              'snooze' => 'snooze',
+                              _ => 'network_chat',
+                            }
                           : thread != null
                               ? 'thread'
                               : body != null
@@ -1248,9 +1253,9 @@ class Sms {
 
   /// Beside Google Messages: reading the SMS database and sending texts, asked for.
   Future<SmsStatus> requestSms() async => SmsStatus.from((await _calls.invokeMethod<Map>('requestSms')) ?? const {});
-  Future<SmsStatus> requestPermissions() async {
+  Future<SmsStatus> requestPermissions({String from = 'settings'}) async {
     final s = SmsStatus.from(await _calls.invokeMethod('requestPermissions') as Map);
-    Analytics.instance.capture(UsageEvent.notificationPermission, {'granted': s.notifications, 'contacts': s.contacts});
+    Analytics.instance.permissions(s.notifications, s.contacts, from);
     return s;
   }
 

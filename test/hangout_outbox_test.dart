@@ -63,6 +63,31 @@ void main() {
       expect(reloaded.unsentCount, 0);
     });
 
+    test('an unconfirmed signed message survives restart until its own receipt', () {
+      final kv = <String, String>{};
+      HangoutOutbox make() => HangoutOutbox(
+        room: 'test',
+        readKey: (s) => kv[s],
+        writeKey: (s, v) => kv[s] = v,
+        sealer: () => null,
+        bytesOf: (_) => null,
+        needsSdkSeal: (_) => false,
+        onSealed: (_, _) {},
+        onDeliver: (_, {required keep, required reaction}) {},
+      )..loadQueues();
+      final before = make();
+      final first = {'id': 'one', 'sl': 'signature'};
+      before.awaitReceipt(first);
+      before.awaitReceipt(first);
+      before.awaitReceipt({'id': 'two'});
+      final next = make();
+      expect(next.awaiting.map((w) => w['id']), ['one', 'two']);
+      next.confirmed(next.awaiting.last);
+      expect(make().awaiting.single, first);
+      next.confirmed(next.awaiting.single);
+      expect(make().unsentCount, 0);
+    });
+
     test('holdUnread signals only on empty-to-non-empty transition and enforces cap', () {
       final outbox = HangoutOutbox(
         room: 'room-1',

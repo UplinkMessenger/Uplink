@@ -16,6 +16,7 @@ import '../../market/market_state.dart';
 import '../../me/me.dart';
 import '../../plugins/pack/pack.dart' show InstalledPlugins;
 import '../../plugins/registry.dart';
+import '../../plugins/catalog.dart';
 import '../../plugins/settings.dart' show marketPluginsScreen;
 import 'admin_sign_in.dart' show adminOfferedFor;
 import '../common.dart';
@@ -80,7 +81,7 @@ List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [for (
     case 'added':
       // What its page lists: every plugin added here, those for circles too, and those from other developers that are
       // here but don't run (review, 2026-11-20: the row said "1 added" over a page that said "Nothing added yet.").
-      final n = registry.plugins.where((p) => registry.isOn(p, store)).length;
+      final n = registry.plugins.where((p) => !p.home.inSettings && !p.circleOnly && registry.isOn(p, store)).length;
       final stuck = marketOnIphone ? 0 : InstalledPlugins.instance.store.where((p) => !p.running).length;
       return (text: n == 0 && stuck == 0 ? 'None yet' : [if (n > 0) '$n added', if (stuck > 0) '$stuck not running'].join(' · '), danger: false);
     case 'updates':

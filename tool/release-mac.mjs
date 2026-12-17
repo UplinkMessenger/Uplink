@@ -57,7 +57,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { telegramDefines } from './telegram-defines.mjs';
 import { requireNotes } from './lib/notes.mjs';
 import { requireGuards } from './lib/guards.mjs';
-import { macFetches, macStale, readPins, sourceVersion } from './lib/helper_pins.mjs';
+import { macFetches, readPins, sourceVersion, staleFor } from './lib/helper_pins.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // The site's address since 2026-11-15 (tool/deploy-site.mjs); /opt/ghost-sms-* keep their names on the box.
@@ -99,7 +99,7 @@ const fail = (why) => {
 const run = (cmd, cmdArgs, options = {}) => {
   const result = spawnSync(cmd, cmdArgs, { stdio: 'inherit', ...options });
   if (result.error) fail(`${cmd} could not run: ${result.error.message}`);
-  if (result.status !== 0) fail(`${cmd} ${cmdArgs.join(' ')} failed (${result.status}).`);
+  if (result.status !== 0) fail(`${cmd} ${cmdArgs.map(a => a.startsWith('--dart-define=') ? a.split('=')[1] : a).join(' ')} failed (${result.status}).`);
   return result;
 };
 /** What a tool printed, both streams (codesign describes on stderr); '' where it failed. */
@@ -155,14 +155,23 @@ if (!read('security', ['find-identity', '-v', '-p', 'codesigning']).includes(`"$
   fail(`No signing identity "${IDENTITY}" in this Mac's keychain: an installed copy takes only what its own team signed.`);
 }
 
+// Optional adapters stay outside the application, even on a machine with local builds.
+const pins = readPins(ROOT);
+const fetched = name => macFetches(pins, name, sourceVersion(ROOT, name));
+const missingAdapters = new Set(['signal', 'whatsapp', 'messenger', 'instagram', 'discord', 'twitter', 'slack', 'matrix', 'tdjson'].filter(name => !fetched(name)));
+for (const arch of ['mac-arm64', 'mac-x64']) {
+  for (const name of staleFor(pins, arch, ROOT)) if (name !== 'gm') missingAdapters.add(name);
+}
+if (missingAdapters.size) fail('Publish matching adapters first: ' + [...missingAdapters].join(', '));
+const clientArgs = ['GHOST_TEAMS_CLIENT_ID', 'GHOST_GCHAT_CLIENT_ID', 'GHOST_GCHAT_CLIENT_SECRET']
+  .filter(key => process.env[key])
+  .map(key => '--dart-define=' + key + '=' + process.env[key]);
+
 // --- the build ------------------------------------------------------------------------------------------------------
 
 // DeepFilterNet for calls (native/voicefx/deepfilter), built fresh so the app carries it; without it, RNNoise alone.
 say('> Building DeepFilterNet for calls');
 run('sh', [join(ROOT, 'native/voicefx/deepfilter/build.sh')], { cwd: ROOT });
-// TDLib for the Telegram inbox (lib/inbox/telegram.dart), built from Telegram's source, and the app id.
-say('> TDLib for the Telegram inbox');
-run('sh', [join(ROOT, 'tool/build-tdlib.sh'), 'mac'], { cwd: ROOT });
 // The direct network's core (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), for both kinds of Mac in one file.
 const p2pCore = join(ROOT, 'build/p2p/mac/libghost_p2p.dylib');
 if (has('no-p2p')) {
@@ -175,7 +184,7 @@ if (has('no-p2p')) {
 const telegram = telegramDefines();
 say(telegram.said);
 say('> Building the Flutter app');
-run('flutter', ['build', 'macos', '--release', `--build-name=${versionName}`, `--build-number=${versionCode}`, ...telegram.args], { cwd: ROOT });
+run('flutter', ['build', 'macos', '--release', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, ...telegram.args, ...clientArgs], { cwd: ROOT });
 const built = join(ROOT, 'build/macos/Build/Products/Release', APP);
 if (!existsSync(join(built, 'Contents/Info.plist'))) fail(`No app at ${built}.`);
 
@@ -184,20 +193,6 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 const app = join(OUT, APP);
 run('ditto', [built, app]);
-
-// A helper the app fetches on this kind of computer (lib/inbox/helper_pins.g.dart, written by tool/release-helpers.mjs
-// when helpers are published apart from the app) is not carried in the app as well: Matt, 2026-12-11, "make them
-// download into the app". One with no pin is carried as before.
-const pins = readPins(ROOT);
-// A pin is for one version of a helper's source. Where the bridges have moved on since it was published (or this
-// copy cannot tell what it holds), the helper is carried as before, and the app runs the one beside it: a release
-// never fetches a helper older than its source.
-const fetched = (name) => macFetches(pins, name, sourceVersion(ROOT, name));
-const helperNames = ['gm', 'signal', 'whatsapp', 'messenger', 'instagram', 'discord', 'twitter', 'slack', 'matrix', 'tdjson'];
-const left = helperNames.filter(fetched);
-if (left.length) say(`  (fetched by the app, so not carried in it: ${left.join(', ')})`);
-const stale = helperNames.filter((name) => macStale(pins, name, sourceVersion(ROOT, name)));
-if (stale.length) say(`! carried in the app, though pinned: ${stale.join(', ')}. Each pin is for other source than this copy's (sidecar/): node tool/release-helpers.mjs --notarize publishes the new ones, and the app is smaller again.`);
 
 // The Google Messages sidecar (sidecar/gmessages, AGPL-3.0), in Contents/Helpers: only once its source is public
 // (sidecar/gmessages/SOURCE_URL names where), since the AGPL asks that of every copy given out.
@@ -214,67 +209,7 @@ if (existsSync(sidecarSource) && !fetched('gm')) {
   say('  (no Google Messages sidecar: its source is not published yet, sidecar/gmessages/SOURCE_URL)');
 }
 
-// The Signal helper (sidecar/signal, AGPL-3.0; lib/inbox/signal.dart), in Contents/Helpers beside the Google Messages
-// one, Apple silicon only (on an Intel Mac Signal says it isn't in this build); signed with the rest below.
-const signalSource = join(ROOT, 'sidecar/signal/SOURCE_URL');
-const signalHelper = join(app, 'Contents/Helpers/signal-sidecar');
-if (existsSync(signalSource) && !fetched('signal')) {
-  say('> Building the Signal helper');
-  run('sh', [join(ROOT, 'tool/build-signalsidecar.sh'), 'mac'], { cwd: ROOT });
-  mkdirSync(join(app, 'Contents/Helpers'), { recursive: true });
-  run('ditto', [join(ROOT, 'build/signal-sidecar/mac/signal-sidecar'), signalHelper]);
-  run('ditto', [join(ROOT, 'sidecar/signal/LICENSE'), join(app, 'Contents/Resources/signal-sidecar-LICENSE.txt')]);
-  run('ditto', [signalSource, join(app, 'Contents/Resources/signal-sidecar-SOURCE.txt')]);
-}
-
-// The WhatsApp helper (sidecar/whatsapp, on whatsmeow, MPL-2.0; lib/inbox/whatsapp.dart; Matt, 2026-11-17: "enable
-// whatsapp but warn the user that it's unsupported by whatsapp"), beside Signal's, signed with the rest below.
-const waSource = join(ROOT, 'sidecar/whatsapp/SOURCE_URL');
-const waHelper = join(app, 'Contents/Helpers/whatsapp-sidecar');
-if (existsSync(waSource) && !fetched('whatsapp')) {
-  say('> Building the WhatsApp helper');
-  run('sh', [join(ROOT, 'tool/build-whatsappsidecar.sh'), 'mac'], { cwd: ROOT });
-  mkdirSync(join(app, 'Contents/Helpers'), { recursive: true });
-  run('ditto', [join(ROOT, 'build/whatsapp-sidecar/mac/whatsapp-sidecar'), waHelper]);
-  run('ditto', [join(ROOT, 'sidecar/whatsapp/LICENSE'), join(app, 'Contents/Resources/whatsapp-sidecar-LICENSE.txt')]);
-  run('ditto', [waSource, join(app, 'Contents/Resources/whatsapp-sidecar-SOURCE.txt')]);
-}
-
-// The account helpers (sidecar/messenger, sidecar/instagram, sidecar/linkedin; sidecar/ACCOUNT_HELPERS.md;
-// lib/inbox/account_helper.dart; Matt, 2026-11-20: "Let's do the feasible ones but skip X and google voice"), each
-// carried where it is in the checkout with its source's address, beside the others and signed with the rest below.
-const accountHelpers = [];
-// LinkedIn's is no longer carried (Matt, 2026-11-21: "remove the plugin"; lib/inbox/inbox.dart).
-for (const name of ['messenger', 'instagram', 'discord', 'twitter', 'slack']) {
-  const source = join(ROOT, `sidecar/${name}/SOURCE_URL`);
-  if (!existsSync(source) || fetched(name)) continue;
-  say(`> Building the ${name} helper`);
-  run('sh', [join(ROOT, 'tool/build-accountsidecar.sh'), name, 'mac'], { cwd: ROOT });
-  mkdirSync(join(app, 'Contents/Helpers'), { recursive: true });
-  const helper = join(app, `Contents/Helpers/${name}-sidecar`);
-  run('ditto', [join(ROOT, `build/${name}-sidecar/mac/${name}-sidecar`), helper]);
-  run('ditto', [join(ROOT, `sidecar/${name}/LICENSE`), join(app, `Contents/Resources/${name}-sidecar-LICENSE.txt`)]);
-  run('ditto', [source, join(app, `Contents/Resources/${name}-sidecar-SOURCE.txt`)]);
-  accountHelpers.push(helper);
-}
-
-// The Matrix helper (sidecar/matrix, on mautrix-go with goolm's encryption; lib/inbox/matrix.dart; Matt, 2026-11-17:
-// "Let's add support for matrix"), beside Signal's, signed with the rest below.
-const matrixSource = join(ROOT, 'sidecar/matrix/SOURCE_URL');
-const matrixHelper = join(app, 'Contents/Helpers/matrix-sidecar');
-if (existsSync(matrixSource) && !fetched('matrix')) {
-  say('> Building the Matrix helper');
-  run('sh', [join(ROOT, 'tool/build-matrixsidecar.sh'), 'mac'], { cwd: ROOT });
-  mkdirSync(join(app, 'Contents/Helpers'), { recursive: true });
-  run('ditto', [join(ROOT, 'build/matrix-sidecar/mac/matrix-sidecar'), matrixHelper]);
-  run('ditto', [join(ROOT, 'sidecar/matrix/LICENSE'), join(app, 'Contents/Resources/matrix-sidecar-LICENSE.txt')]);
-  run('ditto', [matrixSource, join(app, 'Contents/Resources/matrix-sidecar-SOURCE.txt')]);
-}
-
-// TDLib in Contents/Frameworks, where lib/inbox/td_json.dart opens it; signed with the rest below. Apple silicon
-// only: on an Intel Mac Telegram says it isn't in this build.
 mkdirSync(join(app, 'Contents/Frameworks'), { recursive: true });
-if (!fetched('tdjson')) run('ditto', [join(ROOT, 'build/tdlib/mac/libtdjson.dylib'), join(app, 'Contents/Frameworks/libtdjson.dylib')]);
 // The direct network's core beside it, where lib/net/p2p/node_ffi_io.dart opens it; signed with the rest below (its
 // own signature is nobody's: tool/build-p2p.sh). Left out with --no-p2p, and the app finds none.
 if (!has('no-p2p')) run('ditto', [p2pCore, join(app, 'Contents/Frameworks/libghost_p2p.dylib')]);

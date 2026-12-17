@@ -24,7 +24,7 @@ import '../net/hub_carrier.dart';
 import '../net/net.dart';
 import '../voice/hangout.dart';
 import '../voice/voice.dart';
-import 'claude.dart';
+import '../claude/assistant.dart';
 
 /// Where Claude's answer is written: a room in which Claude is the one writing. Replaced by a test.
 abstract class ClaudeSpeaker {
@@ -37,12 +37,13 @@ abstract class ClaudeSpeaker {
 
 /// Claude's own identity and its connection to the relay, on the device that answers.
 class ClaudeVoice implements ClaudeSpeaker {
-  ClaudeVoice({required this.secrets, HubCarrier Function(NetSigner signer)? hubFor}) : _hubFor = hubFor ?? _appHub;
+  ClaudeVoice({required this.secrets, this.assistant = Assistant.claude, HubCarrier Function(NetSigner signer)? hubFor}) : _hubFor = hubFor ?? _appHub;
 
   final FsStore secrets;
   final HubCarrier Function(NetSigner signer) _hubFor;
 
-  static const _keyName = 'claude_identity';
+  final Assistant assistant;
+  String get _keyName => '${assistant.name}_identity';
 
   /// How long a space's chat may take to be joined before the answer goes the old way.
   static const joinWithin = Duration(seconds: 15);
@@ -75,7 +76,7 @@ class ClaudeVoice implements ClaudeSpeaker {
     final signer = KeysSigner(k);
     final hub = _hub ??= _hubFor(signer);
     unawaited(hub.start());
-    final room = _rooms[channel.seed] ??= HangoutRoom(channel: channel, route: HubVoiceRoute(hub), name: claudeName, signer: signer, store: MemoryHangoutStore(), bare: true);
+    final room = _rooms[channel.seed] ??= HangoutRoom(channel: channel, route: HubVoiceRoute(hub), name: assistant.label, signer: signer, store: MemoryHangoutStore(), bare: true);
     // Held since an earlier answer: the space may have been opened to websites or closed since, which says what its words
     // are sealed with.
     if (room.channel != channel || room.channel.web != channel.web) room.updateChannel(channel);

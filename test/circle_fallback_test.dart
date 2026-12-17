@@ -162,6 +162,29 @@ void main() {
     expect(hops, isEmpty);
   });
 
+  test('a withdrawn grant is checked again after consent and while away', () async {
+    final live = [routes.first];
+    final f = fallback(relays: live);
+    cutOfficials();
+    await f.look();
+    clock = clock.add(CircleFallback.after);
+    f.confirm = (_) async {
+      live.clear();
+      return true;
+    };
+    expect(await f.look(), isNull);
+    expect(moves, isEmpty);
+    live.add(routes.first);
+    f.confirm = (_) async => true;
+    expect(await f.look(), anaDirect);
+    live.clear();
+    busy = true;
+    expect(await f.look(), isNull);
+    busy = false;
+    expect(await f.look(), sea);
+    expect(f.on, isNull);
+  });
+
   test('a circle with only one relay up and no `direct` from its host is passed over, nothing asked', () async {
     final f = fallback();
     net.down.add(ana);
@@ -250,8 +273,6 @@ void main() {
   });
 
   test('a circle chat open before the move is heard, and heard from, after it', () async {
-    HubCarrier.joinSettles = const Duration(milliseconds: 50);
-    addTearDown(() => HubCarrier.joinSettles = const Duration(seconds: 30));
     final annKeys = NetKeys.generate(), bobKeys = NetKeys.generate();
     final channel = VoiceChannel.make('General', owner: NetCrypto.hex(annKeys.public));
     var annHub = HubCarrier(url: sea, signer: KeysSigner(annKeys), dial: net.byUrl[sea]!.dial);

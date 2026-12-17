@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
@@ -26,15 +28,28 @@ class KeptLists {
         _write = write;
 
   /// The account's copy, read and written: Me's.
-  Future<Map<String, Object?>?> Function() _read = () => Me.instance.kept();
+  Future<Map<String, Object?>?> Function() _read = () => Me.instance.kept(strict: true);
   Future<void> Function(Map<String, Object?>) _write = (what) => Me.instance.keep(what);
 
   /// The app's choices, which hold the networks' lists; set as the app starts (lib/main.dart), null in a test.
   AppState? app;
   Timer? _push;
+  String? _scheduledFor;
+  int _failures = 0;
 
-  /// The account's copy has been read and joined in since the app opened: nothing is written over it before that.
-  bool _pulled = false;
+  Future<void> _tail = Future.value();
+  String get _account => app?.choice('acct_address', '') ?? '';
+  int _edits = 0;
+
+  Future<T> _serial<T>(Future<T> Function() action) {
+    final account = _account;
+    final run = _tail.then((_) {
+      if (account != _account) throw MeError('Account changed.');
+      return action();
+    });
+    _tail = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
 
   /// What parts the items of a list kept as one choice: the unit separator, which no id has in it.
   static const _sep = '\u001f';
@@ -44,67 +59,114 @@ class KeptLists {
   /// reach the account's other devices), and its other lists stay its own, as they always were.
   bool Function(String key) shares = (_) => true;
 
-  /// What the account kept when it was last read: what is written back keeps what this device doesn't hold (the lists
-  /// it doesn't share, a phone's hidden texts on a computer that has none), so one device's keeping never takes away
-  /// another's.
-  Map<String, Object?> _there = const {};
+  static final _list = RegExp(r'^inbox_[a-z0-9]+_(archived|deleted|blocked|pinned|muted|deleted_msg_.+)$');
+  bool _shared(String key) => shares(key) && (key == ChatLinks.key || _list.hasMatch(key));
+  Set<String> _items(Object? raw) => raw is String ? raw.split(_sep).where((e) => e.isNotEmpty).toSet() : <String>{};
 
-  /// The lists as they are here, over what the account kept: the networks' (the `inbox_` choices) and Android's hidden
-  /// conversations and texts.
-  Future<Map<String, Object?>> _local() async {
-    final hidden = await Sms.instance.hiddenLists();
-    final inbox = {...(_there['inbox'] as Map? ?? const {}).cast<String, Object?>()};
-    for (final e in (app?.withPrefix('inbox_') ?? const <String, String>{}).entries) {
-      if (shares(e.key)) inbox[e.key] = e.value;
+  // Three-way merge against the last observed server state. Local removals
+  // subtract only the items this device saw. A stale device cannot undo a
+  // remote unpin by echoing its entire list. Links have their own timestamps.
+  Future<bool> _exchange({required bool writing}) async {
+    final account = _account;
+    final state = app;
+    if (state == null) return false;
+    final edits = _edits;
+    final saved = 'kept_base_$account';
+    final base = (jsonDecode(state.choice(saved, '{}')) as Map).cast<String, Object?>();
+    final remote = await _read();
+    if (account != _account || !identical(state, app)) return false;
+    if (remote == null && base.isNotEmpty) throw MeError('The relay has lost the saved lists.');
+    if (remote != null && remote['v'] != 1) throw MeError('Unsupported list version.');
+    final inbox = Map<String, Object?>.from(remote?['inbox'] as Map? ?? const {});
+    final removals = Map<String, Object?>.from(remote?['removed'] as Map? ?? const {});
+    final before = <String, Object?>{for (final k in inbox.keys) if (_shared(k)) k: inbox[k]};
+    final local = state.withPrefix('inbox_');
+    final changes = <String, String>{};
+    for (final k in {...before.keys, ...local.keys, ...base.keys}) {
+      if (!_shared(k)) continue;
+      final old = _items(base[k]), here = _items(local[k]), there = _items(inbox[k]);
+      final removed = _items((remote?['removed'] as Map?)?[k]);
+      final added = here.difference(old);
+      final merged = k == ChatLinks.key
+          ? {...here, ...there}
+          : (there.union(added)..removeAll(old.difference(here)));
+      if (k != ChatLinks.key) {
+        if (!base.containsKey(k)) merged.removeAll(removed);
+        removed.addAll(old.difference(here));
+        removed.removeAll(merged);
+      }
+      final raw = merged.join(_sep);
+      if (raw != (local[k] ?? '')) changes[k] = raw;
+      inbox[k] = raw;
+      if (removed.isNotEmpty || removals.containsKey(k)) removals[k] = removed.join(_sep);
     }
-    final threads = {...(_there['threads'] as Map? ?? const {}), ...(hidden['threads'] as Map? ?? const {})};
-    final msgs = {for (final m in [...(_there['msgs'] as List? ?? const []), ...(hidden['msgs'] as List? ?? const [])]) '$m'}.toList();
-    return {'v': 1, 'inbox': inbox, 'threads': threads, 'msgs': msgs};
+    if (writing) {
+      final hidden = await Sms.instance.hiddenLists();
+      if (account != _account || !identical(state, app)) return false;
+      await _write({
+        ...?remote, 'v': 1, 'inbox': inbox, 'removed': removals,
+        'threads': {...?remote?['threads'] as Map?, ...?hidden['threads'] as Map?},
+        'msgs': {...?remote?['msgs'] as List?, ...?hidden['msgs'] as List?}.toList(),
+      });
+    }
+    if (account != _account || !identical(state, app)) return false;
+    state.keep(saved, jsonEncode(writing ? {for (final k in inbox.keys) if (_shared(k)) k: inbox[k]} : before));
+    var changed = false;
+    for (final e in changes.entries) {
+      if (state.choice(e.key, '') != (local[e.key] ?? '')) continue;
+      state.set(e.key, e.value);
+      changed = true;
+      if (e.key == ChatLinks.key) ChatLinks.instance.heard();
+    }
+    if (writing && edits == _edits) state.keep('kept_pending_$account', '');
+    if (!writing && state.choice('kept_pending_$account', '') == 'yes') _schedule();
+    final threads = (remote?['threads'] as Map? ?? const {}).map((k, v) => MapEntry('$k', (v as num).toInt()));
+    final msgs = [for (final m in (remote?['msgs'] as List? ?? const [])) '$m'];
+    if (threads.isNotEmpty || msgs.isNotEmpty) {
+      if (await Sms.instance.addHiddenLists(threads, msgs)) changed = true;
+    }
+    return changed;
   }
 
   /// A list changed here: kept on the account a few seconds later, once.
   void changed() {
-    // Not set up (a test of a screen, a computer that keeps nothing of its own): nothing to keep.
     if (app == null) return;
+    _edits++;
+    app!.keep('kept_pending_$_account', 'yes');
+    _schedule();
+  }
+
+  void _schedule({bool retry = false}) {
+    final account = _account;
+    if (_scheduledFor != account) _failures = 0;
+    if (_push?.isActive == true && _scheduledFor == account && (retry || _failures == 0)) return;
     _push?.cancel();
-    _push = Timer(const Duration(seconds: 5), () => unawaited(push()));
+    _scheduledFor = account;
+    final wait = retry ? 5 << min(6, _failures++) : 5;
+    if (!retry) _failures = 0;
+    _push = Timer(Duration(seconds: wait + (retry ? Random().nextInt(wait) : 0)), () {
+      if (account == _account) unawaited(push());
+    });
   }
 
-  /// Keeps the lists on the account now, after reading the account's own first where that has not been done.
-  /// Quietly nothing where the relay cannot be reached.
   Future<void> push() async {
+    final account = _account;
     try {
-      if (!_pulled) await pull();
-      await _write(await _local());
-    } catch (_) {}
+      await _serial(() async {
+        for (var i = 0; i < 3; i++) {
+          try {
+            await _exchange(writing: true);
+            if (account == _account) _failures = 0;
+            return;
+          } on MeError catch (e) {
+            if (e.code != 'conflict' || i == 2) rethrow;
+          }
+        }
+      });
+    } catch (_) {
+      if (account == _account && app?.choice('kept_pending_$account', '') == 'yes') _schedule(retry: true);
+    }
   }
 
-  /// What the account keeps, joined with what is here. True where anything was added here.
-  Future<bool> pull() async {
-    final kept = await _read();
-    _pulled = true;
-    if (kept == null) return false;
-    _there = kept;
-    var added = false;
-    final app = this.app;
-    final inbox = (kept['inbox'] as Map? ?? const {}).cast<String, Object?>();
-    if (app != null) {
-      for (final e in inbox.entries) {
-        if (!shares(e.key)) continue;
-        final there = '${e.value}'.split(_sep).where((x) => x.isNotEmpty).toSet();
-        final here = app.choice(e.key, '').split(_sep).where((x) => x.isNotEmpty).toSet();
-        if (there.difference(here).isEmpty) continue;
-        app.set(e.key, here.union(there).join(_sep));
-        added = true;
-        // Links from another device: the list draws the person's chats as one now, not at its next change.
-        if (e.key == ChatLinks.key) ChatLinks.instance.heard();
-      }
-    }
-    final threads = (kept['threads'] as Map? ?? const {}).map((k, v) => MapEntry('$k', (v as num).toInt()));
-    final msgs = [for (final m in (kept['msgs'] as List? ?? const [])) '$m'];
-    if (threads.isNotEmpty || msgs.isNotEmpty) {
-      if (await Sms.instance.addHiddenLists(threads, msgs)) added = true;
-    }
-    return added;
-  }
+  Future<bool> pull() => _serial(() => _exchange(writing: false));
 }

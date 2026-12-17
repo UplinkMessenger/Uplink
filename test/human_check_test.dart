@@ -25,6 +25,11 @@ class GateNet extends InboxNetwork {
   final sent = <(String, String)>[];
   final blocked = <String>[];
   var failSends = false;
+  bool eligible = true;
+  void Function()? loading;
+
+  @override
+  bool personalCheckTarget(String chatId) => eligible;
 
   void set(List<InboxChat> chats) {
     chatList = chats;
@@ -53,7 +58,7 @@ class GateNet extends InboxNetwork {
   @override
   List<InboxMessage> messagesOf(String chatId) => messages[chatId] ?? const [];
   @override
-  Future<void> load(String chatId, {bool older = false}) async {}
+  Future<void> load(String chatId, {bool older = false}) async => loading?.call();
   @override
   Future<void> send(String chatId, String text) async {
     if (failSends) throw StateError('refused');
@@ -177,6 +182,25 @@ void main() {
       expect(net.shownChats.map((c) => c.id), ['old'], reason: 'its own question does not let it in');
       expect(told, isEmpty);
       expect(check.heldChats(Inbox.of([net])).single.id, 'new');
+    });
+
+    test('eligibility lost while loading cancels an automatic challenge', () async {
+      watch(GateNet('signal'), const []);
+      net.loading = () => net.eligible = false;
+      net.set([chat('new')]);
+      await pumpEventQueue();
+      expect(net.sent, isEmpty);
+      expect(check.recordOf('signal','new'), isNull);
+    });
+
+    test('a Discord request waits for local review without a send', () async {
+      choices = const HumanCheckChoices(networks: {'discord'}, groups: true);
+      watch(GateNet('discord'), const []);
+      net.set([chat('87',on:'discord')]);
+      await pumpEventQueue();
+      expect(check.recordOf('discord','87')?.state,HoldState.manual);
+      expect(net.sent, isEmpty);
+      expect(told, isEmpty);
     });
 
     test('the right answer lets it in, and it notifies from then on as any chat does', () async {

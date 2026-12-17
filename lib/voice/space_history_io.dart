@@ -47,6 +47,7 @@ class SpaceHistory {
     _waiting.clear();
     _unmade.clear();
     _going.clear();
+    _failed.clear();
   }
 
   static final _name = RegExp(r'^[0-9a-f]{1,128}$');
@@ -79,7 +80,9 @@ class SpaceHistory {
     try {
       _waiting[room] = make();
     } catch (_) {
-      // What could not be made is not written: what was kept before stays.
+      // A failed encoding is pending just like a failed rename. Preserve
+      // the old file and prevent a replay cursor from passing this edit.
+      _unmade.putIfAbsent(room, () => make);
     }
   }
 
@@ -122,7 +125,15 @@ class SpaceHistory {
     });
   }
 
-  /// Writes what waits now, and finishes when it is written.
+  final _failed = <String>{};
+
+  Future<void> checkpoint(String room) async {
+    await flush();
+    if (_failed.contains(room) || _unmade.containsKey(room) || _waiting.containsKey(room)) {
+      throw StateError('History write pending');
+    }
+  }
+
   Future<void> flush() {
     _timer?.cancel();
     _timer = null;
@@ -140,7 +151,12 @@ class SpaceHistory {
             final tmp = File('${f.path}.new');
             await tmp.writeAsString(e.value, flush: true);
             await tmp.rename(f.path);
+            _failed.remove(e.key);
           } catch (_) {
+            _failed.add(e.key);
+            if (!_unmade.containsKey(e.key) && identical(_going[e.key], e.value)) {
+              _waiting.putIfAbsent(e.key, () => e.value);
+            }
             // The disk full or gone: what was there before stays, and the relay still keeps the month.
           }
         }

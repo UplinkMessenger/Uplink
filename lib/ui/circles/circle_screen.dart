@@ -183,7 +183,9 @@ class CircleScreen extends StatelessWidget implements UsagePage {
           circle: true,
           child: CircleList(
             view: view(context),
-            list: circles.loadingSpaces(c) ? null : Watched(listenable: voice, of: () => [for (final s in c.spaces) ...spokenIn(c.channelOf(s))], builder: (context) => CircleSpaceList(view: view(context))),
+            // During the first replay the roster listener above already
+            // observes room readiness. Don't rescan every thread per packet.
+            list: circles.loadingPeople(c) ? null : Watched(listenable: voice, of: () => [for (final s in c.spaces) ...spokenIn(c.channelOf(s))], builder: (context) => CircleSpaceList(view: view(context))),
           ),
         );
       },
@@ -232,6 +234,9 @@ CircleView circleView(BuildContext context, Circle c, {required VoidCallback onB
   final wide = AppShell.wideOf(context);
   final showing = AppShell.maybeOf(context) == null || AppShell.showingOf(context) == 'circle';
   final loadingSpaces = circles.loadingSpaces(c);
+  // Keep known channel names usable. Reveal previews and nested threads
+  // together so each room finishing doesn't push the next channel down.
+  final gathering = circles.gatheringPeople(c);
   final spaces = [
     if (!loadingSpaces) for (final s in c.spaces)
       () {
@@ -239,7 +244,7 @@ CircleView circleView(BuildContext context, Circle c, {required VoidCallback onB
         final here = voice.session?.channel.room == channel.room;
         final ids = !channel.hasVoice ? const <String>[] : (here ? ['me', ...voice.session!.members.keys] : voice.inChannel(channel));
         final room = voice.hangoutFor(channel);
-        final loading = voice.loadingHistory(channel);
+        final loading = gathering || voice.loadingHistory(channel);
         final last = loading ? null : voice.lastMessage(channel);
         final me = room?.me;
         String who(HangoutMessage m) => m.from == me ? 'You' : (m.name.isNotEmpty ? m.name : voice.nameOf(m.from));

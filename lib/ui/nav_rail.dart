@@ -35,6 +35,7 @@ import '../kit/settings_kit.dart' show settingsHue;
 import '../inbox/inbox.dart' show InboxNetwork;
 import '../inbox/workspaces.dart';
 import '../l10n/words.dart';
+import 'boned.dart';
 import 'circles/circle_face.dart';
 import 'circles/new_circle.dart' show CircleHuePicker, askCircleWords;
 import 'common.dart' show Choice, showChoices;
@@ -320,6 +321,20 @@ class NavRail extends StatelessWidget {
     final head = [
       Center(child: NavRing(key: const ValueKey('rail-home'), item: home, shown: active == home.id, onPressed: () => onSelect(home.id))),
       Center(child: rule),
+      if (circles.isEmpty && Circles.instance.loadingList)
+        Padding(
+          padding: EdgeInsets.only(bottom: t.space(1)),
+          child: SizedBox(
+            key: const ValueKey('rail-circle-loading'),
+            height: t.len('app-rail-ring') + (_CircleRing.gap + _CircleRing.halo) * 2,
+            child: Center(
+              child: Boned(
+                label: 'Loading circles…',
+                child: BoneWhole.round(child: SizedBox.square(dimension: t.len('app-rail-ring'))),
+              ),
+            ),
+          ),
+        ),
     ];
     // Painted on its own: a face dragged along it repaints the rail, not the page beside it.
     return RepaintBoundary(

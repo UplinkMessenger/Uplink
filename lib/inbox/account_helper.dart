@@ -19,6 +19,7 @@ import 'inbox.dart';
 import 'kept_writer.dart';
 import 'signal.dart' show signalReactions;
 import 'workspaces.dart';
+import '../plugins/workspace_access.dart';
 
 /// What an account helper is to the app: lines out, lines in. A process in the app; a stand-in in a test.
 abstract class HelperLink {
@@ -228,9 +229,7 @@ const slackService = HelperService(
 /// from then on; older messages of a chat are asked for as it is opened and scrolled ([load]). What has come is kept
 /// here ([_file]), the newest [_mostKept] of a chat, so the list is there before the helper has connected.
 class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorkspaces, WorkspaceSwitch, DiscordVoiceLink {
-  AccountHelper(this.service, {this.soon = false, this.link, this.folder}) {
-    if (service.sharesPresence) onlineInUplink.addListener(_sayOnline);
-  }
+  AccountHelper(this.service, {this.soon = false, this.link, this.folder});
 
   /// Tells the helper whether the person is online in Uplink, while signed in ([HelperService.sharesPresence]).
   void _sayOnline() {
@@ -261,6 +260,39 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   HelperLink? _link;
   StreamSubscription<Map<String, Object?>>? _sub;
   AppState? _app;
+  // A grant belongs to one uninterrupted local session. Saved references
+  // are independent of this counter and must resolve again after restart.
+  int _accessEpoch = 0;
+  int get accessEpoch => _accessEpoch;
+  late final sources = WorkspaceVault(() {
+    if (_disposed) return;
+    _save();
+    notifyListeners();
+  });
+
+  void _observeSource(Map<String, Object?> event, {bool deleted = false}) {
+    if (!service.workspaces || sources.isEmpty) return;
+    final chat = '${event['chat'] ?? ''}';
+    final ws = workspaceOf(chat);
+    if (ws == null) return;
+    final channel = channelOf(chat);
+    if (channel?.member != true || !synced(ws.id)) {
+      sources.purge(chat: chat);
+      return;
+    }
+    final kind = switch(event['ev']) {
+      'reaction' => SelectedChange.reaction,
+      'message' => SelectedChange.reply,
+      _ => SelectedChange.edited,
+    };
+    sources.observe(chat, '${event['target'] ?? ''}', change:kind, account: ws.me, team: ws.id, deleted: deleted,
+        allowed: !hidden(ws.id) && !ws.mutedNow && !channel!.muted && ws.connected,
+        revision: switch (kind) {
+          SelectedChange.reply => ['reply',event['id']],
+          SelectedChange.reaction => ['reaction',event['from'],event['emoji'],event['remove']],
+          _ => [event['ev'], event['text'], event['cards'], event['preview'], event['media']],
+        });
+  }
   InboxState _state = InboxState.unavailable;
   String? _error, _account, _me;
   bool _busy = false;
@@ -343,6 +375,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// Hears [link], the helper now running, and knows when it ends.
   void _listen(HelperLink link) {
+    if (service.sharesPresence) {
+      onlineInUplink.removeListener(_sayOnline);
+      onlineInUplink.addListener(_sayOnline);
+    }
     helperUp();
     _link = link;
     _sub = link.heard.listen(_heard, onDone: () => _ended(link));
@@ -366,6 +402,17 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     } catch (_) {}
   }
 
+  @override
+  Future<void> releaseRuntime() async {
+    onlineInUplink.removeListener(_sayOnline);
+    final link = _link;
+    if (link != null) _ended(link);
+    helperDone();
+    _state = InboxState.unavailable;
+    notifyListeners();
+    await link?.close();
+  }
+
   /// The helper ended (a crash, or the system let it go): whatever waited on it fails, and it is started again
   /// (lib/inbox/helper_watch.dart). What it was signed in to still shows meanwhile.
   void _ended(HelperLink link) {
@@ -383,6 +430,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// Its next start is asked for, and said where it has ended a few times in a row.
   void _stopped() {
+    _accessEpoch++;
+    sources.gap();
     helperEnded(_startAgain);
     if (troubled) _error = HelperStore.instance.error(service.helper) ?? keepsStopping;
     notifyListeners();
@@ -634,6 +683,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   /// Drops everything held of the account in memory, on signing out.
   void _forget() {
+    _accessEpoch++;
+    sources.purge();
     _chats.clear();
     _messages.clear();
     _names.clear();
@@ -699,6 +750,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           notifyListeners();
           break;
         }
+        _accessEpoch++;
+        sources.purge();
         // The service ended the session: what is kept stays to be read, and signing in again carries on.
         _account = null;
         _state = InboxState.signedOut;
@@ -726,6 +779,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         notifyListeners();
       case 'message':
         if (_take(m)) {
+          if (service.threads && !sources.isEmpty) {
+            final root = _threadOf(m);
+            if (root != null) _observeSource({...m, 'target':root});
+          }
           final chat = '${m['chat']}';
           final c = _chats[chat]!;
           final ts = (m['ts'] as num?)?.toInt();
@@ -746,6 +803,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         if (msg != null) {
           msg['text'] = m['text'] ?? '';
           msg['edited'] = true;
+          _observeSource(m);
           _save();
           notifyChat(m['chat'].toString());
         }
@@ -766,10 +824,12 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
           } else {
             msg.remove('cards_only');
           }
+          _observeSource(m);
           _save();
           notifyChat(m['chat'].toString());
         }
       case 'reaction':
+        _observeSource(m);
         _reaction(m);
       case 'receipt':
         final chat = '${m['chat']}';
@@ -796,6 +856,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         _save();
         notifyChat(chat);
       case 'deleted':
+        _observeSource(m, deleted: true);
         _messages['${m['chat']}']?.removeWhere((x) => x['id'] == '${m['target']}');
         _save();
         notifyChat(m['chat'].toString());
@@ -812,6 +873,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         final c = _chats[chat];
         if (c != null) {
           c['member'] = false;
+          sources.purge(chat: chat);
           _channelList.remove(_teamOf(chat));
           _save();
           notifyListeners();
@@ -863,7 +925,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     for (final k in const ['team', 'kind', 'name', 'topic', 'purpose', 'category', 'category_id', 'parent', 'parent_name']) {
       if (m[k] is String) c[k] = m[k];
     }
-    for (final k in const ['archived', 'member', 'can_send', 'nsfw', 'announce', 'thread']) {
+    if (m['member'] == false) sources.purge(chat: chat);
+    for (final k in const ['archived', 'member', 'can_send', 'nsfw', 'announce', 'thread', 'bot']) {
       if (m[k] is bool) c[k] = m[k];
     }
     if (service.workspaces && m['muted'] is bool) {
@@ -1195,7 +1258,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// Sends text: its bubble is shown at once as "sending", then takes the service's id and time, or is marked failed.
   Future<void> _send(String chatId, String text, {Map<String, Object?>? quote}) async {
     text = text.trim();
-    if (text.isEmpty || _state != InboxState.ready) return;
+    if (text.isEmpty || _state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     final local = <String, Object?>{'id': 'local-$now', 'ts': now, 'from': _me ?? '', 'mine': true, 'text': text, 'media': const [], 'state': 'sending', 'quote': ?quote};
     _messages.putIfAbsent(chatId, () => []).add(local);
@@ -1218,6 +1284,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       }
       _error = null;
     } catch (e) {
+      sendFailed();
       local['state'] = 'failed';
       _error = _words(e);
     }
@@ -1230,7 +1297,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   @override
   Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
-    if (_state != InboxState.ready) return;
+    if (_state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     for (final (i, path) in paths.indexed) {
       final ext = path.split('.').last.toLowerCase();
       final mime = const {'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'gif': 'image/gif', 'webp': 'image/webp', 'heic': 'image/heic', 'mp4': 'video/mp4', 'mov': 'video/quicktime', 'm4a': 'audio/mp4', 'mp3': 'audio/mpeg', 'ogg': 'audio/ogg', 'pdf': 'application/pdf'}[ext] ??
@@ -1515,6 +1585,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final off = {..._off};
     on ? off.remove(workspace) : off.add(workspace);
     app.set(_offKey, (off.toList()..sort()).join(','));
+    if (!on) {
+      _accessEpoch++;
+      sources.purge(team: workspace);
+    }
     _channelList.remove(workspace);
     unawaited(_tellOff());
     notifyListeners();
@@ -1550,6 +1624,15 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final id = '${w['id'] ?? ''}';
     if (id.isEmpty) return;
     final icon = w['icon'];
+    if (_workspaces[id] case final old?) {
+      if (old.me != w['me']) {
+        _accessEpoch++;
+        sources.purge(team: id);
+      } else if (old.connected && w['connected']==false) {
+        _accessEpoch++;
+        sources.gap(id);
+      }
+    }
     _workspaces[id] = InboxWorkspace(
       network: this.id,
       id: id,
@@ -1611,6 +1694,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         _takeWorkspace(w);
         ids.add('${w['id'] ?? ''}');
       }
+      for (final k in _workspaces.keys.where((key) => !ids.contains(key))) { sources.purge(team: k); }
       _workspaces.removeWhere((k, _) => !ids.contains(k));
       _save();
       notifyListeners();
@@ -1618,6 +1702,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   }
 
   void _dropWorkspace(String team) {
+    _accessEpoch++;
+    sources.purge(team: team);
     _workspaces.remove(team);
     _channelList.remove(team);
     _chats.removeWhere((k, c) => _teamOf(k, c) == team);
@@ -1644,6 +1730,21 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     if (!service.workspaces) return null;
     final team = _teamOf(chatId);
     return team == null ? null : _workspaces[team];
+  }
+
+  @override
+  bool personalCheckTarget(String chatId) {
+    if (!service.workspaces) return super.personalCheckTarget(chatId);
+    // kindOf has legacy guesses for display. Never use them for an automatic action.
+    final c = _chats[chatId];
+    if (c == null || c['bot'] == true || c['archived'] == true || c['member'] == false) return false;
+    if (_messages[chatId]?.any((m) => m['mine'] != true && m['bot'] == true) == true) return false;
+    if (id == 'discord') {
+      // The helper's unscoped snowflakes are private chats. Guild chats have composite IDs.
+      return RegExp(r'^[0-9]+$').hasMatch(chatId) && _teamOf(chatId, c) == null &&
+          (c['kind'] == null || c['kind'] == 'dm' || c['kind'] == 'group');
+    }
+    return id == 'slack' && (c['kind'] == 'dm' || c['kind'] == 'group') && workspaceOf(chatId)?.connected == true;
   }
 
   @override
@@ -1857,6 +1958,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     await _ask('leave', {'to': chatId});
     final c = _chats[chatId];
     if (c != null) c['member'] = false;
+    sources.purge(chat: chatId);
     _channelList.remove(_teamOf(chatId));
     _save();
     notifyListeners();
@@ -2238,6 +2340,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   @override
   Future<void> deleteChat(String chatId) async {
     await super.deleteChat(chatId);
+    sources.purge(chat: chatId);
     _messages.remove(chatId);
     _save();
   }
@@ -2249,6 +2352,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     try {
       if (!_file.existsSync()) return;
       final all = jsonDecode(_file.readAsStringSync()) as Map;
+      sources.restore(all['localSources'], id);
       (all['chats'] as Map? ?? const {}).forEach((k, v) => _chats['$k'] = (v as Map).cast<String, Object?>());
       (all['messages'] as Map? ?? const {}).forEach((k, v) => _messages['$k'] = [for (final m in v as List) (m as Map).cast<String, Object?>()]);
       (all['names'] as Map? ?? const {}).forEach((k, v) {
@@ -2268,6 +2372,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   /// again), so the file does not grow for ever (docs/performance-audit.md, finding 4).
   String _kept() => jsonEncode({
         'chats': _chats,
+        if (!sources.isEmpty) 'localSources': sources.encode(),
         if (_workspaces.isNotEmpty) 'workspaces': [for (final w in _workspaces.values) _workspaceJson(w)],
         'messages': {for (final e in _messages.entries) e.key: e.value.length > _mostKept ? e.value.sublist(e.value.length - _mostKept) : e.value},
         'names': _names,

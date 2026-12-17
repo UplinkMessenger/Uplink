@@ -7,6 +7,8 @@ import 'package:ghost_messaging/desktop/link/crypto.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/main.dart';
 import 'package:ghost_messaging/desktop/remote.dart';
+import 'package:ghost_messaging/desktop/review_sync.dart';
+import 'package:ghost_messaging/ui/window_chrome.dart' show MacChrome;
 import 'package:ghost_messaging/desktop/store.dart';
 import 'package:ghost_messaging/desktop/ui/desk_title_bar.dart';
 import 'package:ghost_messaging/desktop/ui/link_offer.dart';
@@ -55,7 +57,7 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  Future<({_Link link, DeskStore store, int Function() restarts})> open(WidgetTester tester, {String? username, Size size = const Size(1100, 740), PairedPhone? phone}) async {
+  Future<({_Link link, DeskStore store, int Function() restarts})> open(WidgetTester tester, {String? username, Size size = const Size(1100, 740), PairedPhone? phone, ReviewSync? review}) async {
     tester.view.physicalSize = size * 2.0;
     tester.view.devicePixelRatio = 2.0;
     addTearDown(tester.view.reset);
@@ -74,10 +76,33 @@ void main() {
     // A phone linked before the app opens, as lib/desktop/main.dart has it from the pairing kept.
     if (phone != null) link.linked(phone);
     var restarts = 0;
-    await tester.pumpWidget(DesktopApp(sheet: sheet, state: AppState(), link: link, calls: LinkCalls(link, store), store: store, relaunch: () async => restarts++));
+    final state = AppState();
+    if (review != null) state.set('acct_address', 'account');
+    await tester.pumpWidget(DesktopApp(review: review, sheet: sheet, state: state, link: link, calls: LinkCalls(link, store), store: store, relaunch: () async => restarts++));
     await settle(tester);
     return (link: link, store: store, restarts: () => restarts);
   }
+
+  testWidgets('Review confirms a restart and shows the monitor immediately on a cold launch', (tester) async {
+    final strip = MacChrome.stripEnabled;
+    addTearDown(() => MacChrome.stripEnabled = strip);
+    MacChrome.stripEnabled = true;
+    final review = ReviewSync(dir)..watching = true;
+    await open(tester, username: 'reader', review: review);
+    expect(find.byKey(const ValueKey('sync-watch')), findsOneWidget);
+    expect(find.textContaining('Discord servers'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Close sync monitor'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('sync-watch')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('review-resync')));
+    await settle(tester);
+    expect(find.text('Clear cache and restart'), findsOneWidget);
+    expect(find.text('Use saved circle memberships'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(find.text('Clear cache and restart'), findsNothing);
+    expect(find.byType(AppShell), findsOneWidget);
+  });
 
   // The window is small for signing up or in (lib/desktop/window_size.dart; Matt, 2026-11-20: "make the sign up / sign
   // in window smaller"): the welcome fits it, 480 by 720, with nothing cut off.

@@ -9,9 +9,7 @@ import '../kit/settings_type.dart';
 import '../stickers.dart';
 import '../kit/semantic_colors.dart';
 
-/// The stickers, in a sheet rising from the conversation's foot (Matt, 2026-11-13: "generate 4 sticker packs using
-/// our ghost mascot"): the packs across the top, the chosen pack's stickers under them. A tap on a sticker sends it,
-/// so this answers with the sticker's asset, or with nothing where the sheet was put away.
+/// Shows the available packs and returns the tapped sticker's asset, or null on dismissal.
 ///
 /// [encrypted]: the conversation is an encrypted one. A sticker goes as a picture message, which is not sealed, and
 /// the sheet says so before one is sent.

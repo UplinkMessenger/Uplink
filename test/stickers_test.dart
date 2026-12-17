@@ -5,34 +5,49 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/stickers.dart';
 
-/// The sticker packs (tool/sticker_packs.py makes them; Matt, 2026-11-13: "generate 4 sticker packs using our ghost
-/// mascot"): what is bundled, how a sticker is named as it travels, and what counts as one when it arrives.
 void main() {
-  testWidgets('five packs of sixteen are bundled, each sticker a picture that opens', (tester) async {
+  testWidgets('the picker offers 24 Uplink reactions and the four remaining packs', (tester) async {
     final packs = (await tester.runAsync(stickerPacks))!;
-    expect(packs.map((p) => p.id), ['ghost', 'love', 'party', 'sweet', 'mischief']);
+    expect(packs.map((p) => p.id), ['uplink', 'love', 'party', 'sweet', 'mischief']);
+    const uplinkFrames = [48, 48, 48, 32, 28, 24, 32, 24, 32, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48];
     for (final pack in packs) {
-      expect(pack.stickers, hasLength(16), reason: pack.id);
-      final moves = pack.id == 'mischief';
-      expect(pack.stickers.first, 'assets/stickers/${pack.id}/01.${moves ? 'png' : 'webp'}');
-      for (final asset in pack.stickers) {
+      final uplink = pack.id == 'uplink';
+      expect(pack.stickers, hasLength(uplink ? uplinkFrames.length : 16), reason: pack.id);
+      final moves = uplink || pack.id == 'mischief';
+      for (final (index, asset) in pack.stickers.indexed) {
+        final number = (index + 1).toString().padLeft(2, '0');
+        expect(asset, 'assets/stickers/${pack.id}/$number.${moves ? 'png' : 'webp'}');
         final data = (await tester.runAsync(() => rootBundle.load(asset)))!;
         final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
         if (moves) {
-          // An animated PNG of six drawings, which is also what is sent: under what every carrier takes.
+          // Keep the animation within the picture message budget.
           expect(bytes.sublist(1, 4), 'PNG'.codeUnits, reason: asset);
           expect(bytes.lengthInBytes, lessThan(280 * 1024), reason: asset);
           final codec = (await tester.runAsync(() => ui.instantiateImageCodec(bytes)))!;
-          expect(codec.frameCount, 6, reason: '$asset does not move');
+          expect(codec.frameCount, uplink ? uplinkFrames[index] : 6, reason: asset);
           expect(codec.repetitionCount, -1, reason: '$asset stops');
+          await tester.runAsync(() async {
+            for (var frame = 0; frame < codec.frameCount; frame++) {
+              final decoded = await codec.getNextFrame();
+              decoded.image.dispose();
+              expect(decoded.duration, greaterThan(Duration.zero), reason: '$asset frame $frame');
+            }
+          });
+          codec.dispose();
         } else {
-          // A WebP: RIFF…WEBP. Small enough that sixty-four of them are no weight in the app.
           final head = String.fromCharCodes(bytes.sublist(0, 12));
           expect(head.startsWith('RIFF') && head.endsWith('WEBP'), isTrue, reason: asset);
           expect(bytes.lengthInBytes, lessThan(60 * 1024), reason: asset);
         }
       }
     }
+  });
+
+  testWidgets('past Ghost messages keep their original artwork', (tester) async {
+    final assets = (await tester.runAsync(() => stickerAssets))!;
+    expect(assets['uplink-01'], 'assets/stickers/uplink/01.png');
+    expect(assets['ghost-01'], 'assets/legacy/ghost/01.webp');
+    expect(assets.keys.where((key) => key.startsWith('ghost-')), hasLength(16));
   });
 
   test('a sticker travels under its pack and number', () {

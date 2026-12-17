@@ -4,11 +4,11 @@
 
 Link previews shows a link in a message as a card, with its picture, its title and who made it.
 
-On from the start, for every site.
+Open **Settings › Messages › Link previews**. This starts on.
 
 ## Choices
 
-In **Settings › Plugins › Link previews**:
+In **Settings › Messages › Link previews**:
 
 ## How a preview is made, privately
 

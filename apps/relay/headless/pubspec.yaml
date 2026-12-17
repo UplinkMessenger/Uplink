@@ -4,7 +4,7 @@ publish_to: 'none'
 version: 0.1.0+1
 
 environment:
-  sdk: ^3.11.0
+  sdk: ^3.13.0
 
 # Pure Dart, no Flutter imported: `dart build cli` makes one program of bin/uplink_relay.dart. The app is named for its
 # Flutter-free files (lib/relay_host/handover.dart, manage.dart, relay_stats.dart, lib/net/crypto.dart); the tray and

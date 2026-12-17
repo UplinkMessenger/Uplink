@@ -6,6 +6,7 @@ import '../../art/lucide.g.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../market/listing_plugin.dart';
+import '../../plugins/catalog.dart';
 import '../../plugins/plugin.dart';
 import '../interaction_motion.dart';
 import 'catalog_art.dart';
@@ -113,7 +114,7 @@ class PluginSpotlight extends StatelessWidget {
         const SizedBox(height: 8),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 310),
-          child: Text(p.pitch, style: pageText(t, 14, height: 1.45, color: const Color(0xffe0f1f3))),
+          child: Text(p.pitch, maxLines: compact ? null : 3, overflow: TextOverflow.ellipsis, style: pageText(t, 14, height: 1.45, color: const Color(0xffe0f1f3))),
         ),
         SizedBox(height: compact ? 16 : 20),
         ConstrainedBox(
@@ -237,6 +238,9 @@ Widget? _source(Tokens t, PluginCard c) => c.plugin.source == PluginSource.built
 Widget _action(Tokens t, PluginCard c, {bool inverse = false}) {
   final p = c.plugin;
   if (p is StuckPackPlugin) return AppIcon(Lucide.circleAlert, size: 18, color: t.color('app-danger'));
+  if (c.added && p.home == FeatureHome.connections) {
+    return MarketButton(key: ValueKey('plugins-added-${p.id}'), label: 'Manage', look: MarketButtonLook.ring, onPress: c.onOpen);
+  }
   if (c.added) {
     final ink = inverse ? const Color(0xffffffff) : t.color('app-ink-2');
     return Semantics(
@@ -262,8 +266,8 @@ Widget _action(Tokens t, PluginCard c, {bool inverse = false}) {
   }
   return MarketButton(
     key: ValueKey('plugins-${c.adding ? 'adding' : 'add'}-${p.id}'),
-    label: c.adding ? 'Adding…'.t : 'Add'.t,
-    semantics: '${c.adding ? 'Adding…'.t : 'Add'.t} ${p.name}',
+    label: c.adding ? 'Adding…'.t : p.addLabel.t,
+    semantics: '${c.adding ? 'Adding…'.t : p.addLabel.t} ${p.name}',
     look: inverse ? MarketButtonLook.filled : MarketButtonLook.ring,
     icon: c.adding ? null : Lucide.plus,
     onPress: c.adding ? null : c.onAdd,

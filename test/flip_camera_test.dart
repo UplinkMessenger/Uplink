@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/art/lucide_more.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
@@ -80,6 +81,37 @@ void main() {
       await media.flipCamera();
       expect(media.backCamera, isFalse);
     });
+  });
+
+  testWidgets('Deafen shows both slashes and keeps the prior mic choice until Hear again', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    addTearDown(tester.view.reset);
+    final semantics = tester.ensureSemantics();
+    final media = _PhoneMedia();
+    final s = VoiceSession(channel: VoiceChannel.make('Friday hang'), route: _NoRoute(), media: media, name: 'Me');
+    await h.shoot(tester, Center(child: CallDock(session: s)), 'linked-mute');
+    DevicePill pill(String kind) => tester.widget<DevicePill>(find.byWidgetPredicate((w) => w is DevicePill && w.kind == kind));
+    for (final muted in [false, true]) {
+      s.setMuted(muted, quiet: true);
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Deafen'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Mic off while deafened'), findsOneWidget);
+      expect(find.bySemanticsLabel('Mic off while deafened'), findsOneWidget);
+      expect(pill('audioinput').icon, LucideMore.micOff);
+      expect(pill('audioinput').onPress, isNull);
+      expect(pill('audiooutput').icon.name, 'headphones-off');
+      expect(find.bySemanticsLabel('Choose a microphone'), findsOneWidget);
+      expect(s.muted, muted);
+      expect(media.silent, isTrue);
+      await tester.tap(find.bySemanticsLabel('Hear again'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Mic off while deafened'), findsNothing);
+      expect(pill('audioinput').on, muted);
+      expect(media.silent, muted);
+    }
+    semantics.dispose();
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('the dock has Flip camera only while there is a camera to flip', (tester) async {
@@ -222,8 +254,9 @@ class _NoMedia implements VoiceMedia {
   Future<void> start() async {}
   @override
   Future<void> stop() async {}
+  bool silent = false;
   @override
-  set muted(bool on) {}
+  set muted(bool on) => silent = on;
   @override
   set deafened(bool on) {}
   @override

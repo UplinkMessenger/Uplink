@@ -11,8 +11,7 @@
 /// - **Computers only.** A phone runs a helper only from inside its APK (Android 10 and later refuse to run a program
 ///   from an app's own folder), an iPhone runs none, and a browser has no files: [here] is null on all three, and
 ///   nothing is offered.
-/// - **A helper beside the app still wins** ([locate]): a build that carries its helpers, or a developer's own, runs
-///   them as before.
+/// - Release adapters must have a pin. Local development builds can use a sibling binary.
 library;
 
 import 'dart:async';
@@ -65,6 +64,7 @@ class HelperStore extends ChangeNotifier {
   final HelperFetch _fetch;
 
   /// Fetches under way by helper, the part of each in hand (0 to 1), and why the last try of one failed.
+  final _cancelled = <String>{};
   final _going = <String, Future<String?>>{};
   final _part = <String, double>{};
   final _errors = <String, String>{};
@@ -121,13 +121,22 @@ class HelperStore extends ChangeNotifier {
   /// null where this build names none for this computer, the fetch failed ([error] says why), or what came was not
   /// the file. Asked before every start of a helper, as each is read whole against its pin each time (Matt, 2026-12-12:
   /// "a helper is checked before every start"). Asked again while a fetch is under way, it waits for that one.
-  Future<String?> ensure(String name) => _going[name] ??= _ensure(name).whenComplete(() {
+  Future<String?> ensure(String name) {
+    if (_cancelled.contains(name)) return Future.value();
+    return _going[name] ??= Future.microtask(() => _ensure(name)).whenComplete(() {
         _going.remove(name);
         _part.remove(name);
         notifyListeners();
       });
 
+  }
+
+  void cancel(String name) {
+    if (_going.containsKey(name)) _cancelled.add(name);
+  }
+
   Future<String?> _ensure(String name) async {
+    if (_cancelled.contains(name)) return null;
     final p = pin(name), path = _pathOf(name);
     if (p == null || path == null) return null;
     _errors.remove(name);
@@ -136,7 +145,7 @@ class HelperStore extends ChangeNotifier {
         _part[name] = 0;
         notifyListeners();
         var told = DateTime.fromMillisecondsSinceEpoch(0);
-        await _fetch('$_base/$name/${p.sha256}/${p.file}', path, most: p.bytes, stop: () => false, got: (got, _) {
+        await _fetch('$_base/$name/${p.sha256}/${p.file}', path, most: p.bytes, stop: () => _cancelled.contains(name), got: (got, _) {
           _part[name] = p.bytes == 0 ? 0 : (got / p.bytes).clamp(0, 1).toDouble();
           // Told a few times a second: the bar has no more to draw.
           final now = DateTime.now();
@@ -145,6 +154,7 @@ class HelperStore extends ChangeNotifier {
             notifyListeners();
           }
         });
+        if (_cancelled.contains(name)) return null;
         final part = File('$path.part');
         // Held to the pin before it is given its name: what is not the file is thrown away, so the next try starts
         // again rather than going on from it.
@@ -166,8 +176,9 @@ class HelperStore extends ChangeNotifier {
         }
         await _mayRun(path);
       }
-      return path;
+      return _cancelled.contains(name) ? null : path;
     } catch (e) {
+      if (_cancelled.contains(name)) return null;
       _errors[name] = e is FormatException ? e.message : 'Couldn\'t download it. Check the connection and try again.';
       return null;
     }
@@ -196,10 +207,15 @@ class HelperStore extends ChangeNotifier {
 
   /// Deletes [name]'s file from this computer: its network was switched off, and nothing else runs it.
   Future<void> forget(String name) async {
+    _cancelled.add(name);
+    await _going[name];
+    _errors.remove(name);
     try {
       final dir = Directory('${root.path}${PlatformInfo.pathSeparator}$name');
       if (await dir.exists()) await dir.delete(recursive: true);
-    } catch (_) {}
+    } catch (_) {} finally {
+      _cancelled.remove(name);
+    }
     notifyListeners();
   }
 
@@ -207,6 +223,8 @@ class HelperStore extends ChangeNotifier {
   /// one's own also where the environment says and the checkout's: helperPlace, lib/inbox/helper_start.dart), else the fetched one, fetched now where [fetch] allows and this build offers it.
   /// Null where it is nowhere and cannot be fetched.
   Future<String?> locate(String name, {required List<String> beside, bool fetch = true}) async {
+    if (_cancelled.contains(name)) return null;
+    if (kReleaseMode && name != 'gm') return offers(name) && (fetch || kept(name) != null) ? ensure(name) : null;
     for (final c in beside) {
       if (c.isNotEmpty && File(c).existsSync()) return c;
     }

@@ -16,7 +16,7 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/plugins/settings.dart';
 import 'package:ghost_messaging/plugins/spam.dart';
 import 'package:ghost_messaging/sms.dart';
-import 'package:ghost_messaging/plugins/record_call.dart';
+import 'package:ghost_messaging/plugins/watch_together.dart';
 import 'package:ghost_messaging/ui/boned.dart';
 import 'package:ghost_messaging/ui/market/dev_plugins.dart';
 import 'package:ghost_messaging/ui/market/market_flows.dart';
@@ -259,7 +259,7 @@ void main() {
     expect(tester.widget<Text>(_key('plugins-detail-source')).data, 'By @maya\nReviewed by Uplink');
     expect(_key('plugins-detail-reviewed'), findsOneWidget);
     expect(_key('plugins-detail-dev'), findsNothing);
-    expect(find.text('Built-in plugins sort first: a text Codes, Spam filter or a kind of Kinds of text takes stays theirs.'), findsOneWidget);
+    expect(find.text('Uplink keeps the primary category. Extra tabs may also show matches from visible categories.'), findsOneWidget);
     expect(_key('plugins-report-xbills'), findsOneWidget);
     // Its help, an email address, is copied.
     await tester.ensureVisible(_key('plugins-detail-support'));
@@ -540,17 +540,17 @@ void main() {
 
   testWidgets('Added alone lists plugins for circles under their own heading, and its row counts what it lists', (tester) async {
     await ready();
-    PluginRegistry.instance = PluginRegistry(const [CodesPlugin(), SpamPlugin(), RecordCallPlugin()]);
+    PluginRegistry.instance = PluginRegistry(const [CodesPlugin(), SpamPlugin(), WatchTogetherPlugin()]);
     state
       ..setFlag('plugin_codes', false)
       ..setFlag('plugin_spam', false)
-      ..setFlag('plugin_recordcall', true);
+      ..setFlag('plugin_watch', true);
     await page(tester, marketPluginsScreen(title: 'Added', shelf: 'added', head: false));
-    expect(find.descendant(of: _key('plugins-shelf-added-circles'), matching: _key('plugins-card-recordcall')), findsOneWidget);
+    expect(find.descendant(of: _key('plugins-shelf-added-circles'), matching: _key('plugins-card-watch')), findsOneWidget);
     expect(find.text('Nothing added yet.'), findsNothing);
     expect(marketSummary('added', state).text, '1 added');
     // A withdrawn pack is on the page, and on its row.
-    state.setFlag('plugin_recordcall', false);
+    state.setFlag('plugin_watch', false);
     await addStore(installed, billsPack());
     await withdraw(installed, billsPack(), 'Pulled');
     await settle(tester);

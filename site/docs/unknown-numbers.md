@@ -4,7 +4,7 @@
 
 Unknown numbers puts a line at the top of a conversation with someone not in your contacts, saying what they likely are, with **Save**, **Block** and **Not now**.
 
-On from the start.
+Open **Settings › Privacy & security › Unknown numbers**. This starts on.
 
 It's guessed from the number and the words, on your phone.
 

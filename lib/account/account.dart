@@ -702,6 +702,10 @@ class Account extends ChangeNotifier {
     return true;
   }
 
+  /// A failed list request is different from a successful, empty account.
+  /// Review reports this distinction without exposing the relay response.
+  AccountError? lastListError;
+
   /// Takes in the friends and circles the account's kept copy has and this device does not (Matt, 2026-11-25:
   /// "messages are still not kept in sync across all devices, all my devices have different sidebars"). The copy is put
   /// together from every device's as each seals it again ([_reseal]), but a device read it once, as it signed in:
@@ -719,7 +723,14 @@ class Account extends ChangeNotifier {
     if (words == null) return false;
     final keys = _keysOf(words);
     if (keys.address != address) return false;
-    final got = await relay.ask(_signed('acct-seed', 'seed', keys, const {}));
+    lastListError = null;
+    final Map<String, dynamic> got;
+    try {
+      got = await relay.ask(_signed('acct-seed', 'seed', keys, const {}));
+    } on AccountError catch (error) {
+      if (this.address == address) lastListError = error;
+      rethrow;
+    }
     final blob = got['blob'];
     final kept = blob is String ? AccountCrypto.openWithSeed(blob, keys.seed, keys.address) : null;
     if (kept == null) return false;

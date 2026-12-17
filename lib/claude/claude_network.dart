@@ -22,7 +22,7 @@ import 'package:flutter/foundation.dart';
 
 import '../analytics/analytics.dart';
 import '../app_state.dart';
-import '../circles/claude.dart' show ClaudeHost, ClaudePlugin;
+import '../circles/claude.dart' show ClaudeHost;
 import '../friends/buddies.dart';
 import '../friends/file_card.dart';
 import '../inbox/inbox.dart';
@@ -34,6 +34,7 @@ import '../net/packet.dart' show Envelope;
 import '../platform_info.dart';
 import '../plugins/registry.dart';
 import '../sms.dart';
+import 'assistant.dart';
 import 'claude_agent.dart';
 import 'claude_browser.dart' show ClaudeBrowsing;
 import 'claude_dm.dart';
@@ -42,9 +43,12 @@ import 'claude_runner.dart';
 
 /// The app's port for the chat: kept with the app's choices, sent to the account's own devices.
 class AppClaudeDmPort implements ClaudeDmPort {
-  AppClaudeDmPort(this.app);
+  AppClaudeDmPort(this.app, [this.assistant = Assistant.claude]);
+  final Assistant assistant;
   final AppState? app;
-  static const _key = 'claude_dm';
+  String get _key => '${assistant.name}_dm';
+  String get kind => '${assistant.name}-dm';
+  String get liveKind => '$kind-live';
 
   @override
   String read() => app?.choice(_key, '') ?? '';
@@ -59,12 +63,12 @@ class AppClaudeDmPort implements ClaudeDmPort {
   Future<bool> send(Map<String, Object?> body, {required bool keep}) async {
     if (app == null || !Sms.ownNetwork) return false;
     try {
-      final kind = body.containsKey('s') && !keep ? ClaudeDm.liveKind : ClaudeDm.kind;
+      final packetKind = body.containsKey('s') && !keep ? liveKind : kind;
       // A computer's word that it is ready for tasks (`here`, every ClaudeDm.readyEvery) goes by the account's own room
       // alone, to the devices in it now: by the relay it would be kept for a phone that is closed, filling its mailbox
       // and waking it (relay/lib/hub.dart's push) every beat. A phone that opens asks, and is told then.
       final here = body.containsKey('here');
-      return (await Net.instance.sendMine(Envelope(kind: kind, body: body, ack: !here), room: keep ? 'kept' : 'live', relay: !here)).sent;
+      return (await Net.instance.sendMine(Envelope(kind: packetKind, body: body, ack: !here), room: keep ? 'kept' : 'live', relay: !here)).sent;
     } catch (_) {
       return false;
     }
@@ -77,7 +81,7 @@ class AppClaudeDmPort implements ClaudeDmPort {
       if (me == null || r.peer.id != me) return;
       // Heard from the account's own devices: the connection is up, so what could not be sent goes now.
       unawaited(dm.retryOwed());
-      if (r.envelope.kind == ClaudeDm.kind || r.envelope.kind == ClaudeDm.liveKind) {
+      if (r.envelope.kind == kind || r.envelope.kind == liveKind) {
         dm.heard(r.envelope.body);
       } else if (r.envelope.kind == OwnRoom.helloKind) {
         unawaited(dm.ask());
@@ -86,9 +90,15 @@ class AppClaudeDmPort implements ClaudeDmPort {
   }
 }
 
+/// Only locally built task cards can control work in a private assistant chat.
+class AssistantTaskCard extends InboxCard {
+  const AssistantTaskCard(this.network, {super.color, super.title, super.text, super.footer, super.buttons});
+  final ClaudeNetwork network;
+}
+
 /// The Claude chat, as a network with one chat.
 class ClaudeNetwork extends InboxNetwork {
-  ClaudeNetwork._(this.dm) {
+  ClaudeNetwork._(this.dm, this.assistant) {
     dm.addListener(notifyListeners);
     dm.addListener(_readyChanged);
   }
@@ -106,15 +116,25 @@ class ClaudeNetwork extends InboxNetwork {
     presence.changed();
   }
 
-  static ClaudeNetwork? _instance;
-  static ClaudeNetwork get instance => _instance ??= ClaudeNetwork._(ClaudeDm(AppClaudeDmPort(null)));
+  final Assistant assistant;
+  static final _networks = <Assistant, ClaudeNetwork>{};
+  static ClaudeNetwork of(Assistant a) => _networks.putIfAbsent(a, () => ClaudeNetwork._(ClaudeDm(AppClaudeDmPort(null, a)), a));
+  static ClaudeNetwork get instance => of(Assistant.claude);
+  static ClaudeNetwork get codex => of(Assistant.codex);
+  static Iterable<ClaudeNetwork> get visible => _networks.values.where((n) => on(n._app, n.assistant));
+  static bool isAssistant(String id) => Assistant.values.any((a) => a.name == id);
 
   @visibleForTesting
-  static set instance(ClaudeNetwork? n) => _instance = n;
+  static set instance(ClaudeNetwork? n) {
+    if (n == null) {
+      _networks.remove(Assistant.claude);
+    } else {
+      _networks[Assistant.claude] = n;
+    }
+  }
 
-  /// One made on [dm], for tests.
   @visibleForTesting
-  factory ClaudeNetwork.over(ClaudeDm dm) => ClaudeNetwork._(dm);
+  factory ClaudeNetwork.over(ClaudeDm dm, {Assistant assistant = Assistant.claude}) => ClaudeNetwork._(dm, assistant);
 
   final ClaudeDm dm;
   AppState? _app;
@@ -133,26 +153,34 @@ class ClaudeNetwork extends InboxNetwork {
   static String archiveLink(String task, {bool on = true}) => 'uplink-claude:${on ? 'archive' : 'unarchive'}/$task';
 
   /// Whether [url] is one of the chat's own buttons.
-  static bool owns(String url) => url.startsWith('uplink-claude:');
+  static bool owns(String url) => Assistant.values.any((a) => url.startsWith('uplink-${a.name}:'));
+
+  String get _scheme => 'uplink-$id:';
 
   /// Does what one of the chat's own buttons says.
   void act(String url) {
-    if (url.startsWith('uplink-claude:stop/')) stopTask(url.substring('uplink-claude:stop/'.length));
-    if (url.startsWith('uplink-claude:archive/')) dm.archive(url.substring('uplink-claude:archive/'.length));
-    if (url.startsWith('uplink-claude:unarchive/')) dm.archive(url.substring('uplink-claude:unarchive/'.length), on: false);
+    if (!url.startsWith(_scheme)) return;
+    final parts = url.substring(_scheme.length).split('/');
+    if (parts.length != 2 || dm.message(parts.last)?.isTask != true) return;
+    switch (parts.first) {
+      case 'stop': stopTask(parts.last);
+      case 'archive': dm.archive(parts.last);
+      case 'unarchive': dm.archive(parts.last, on: false);
+    }
   }
 
   // --- the model and effort, chosen over the box (Matt, 2026-12-10: "I want to have ability to change the model and
   // effort from the chatbar") -------------------------------------------------------------------------------------------
 
-  static const _modelKey = 'claude_pick_model', _effortKey = 'claude_pick_effort';
+  String get _modelKey => '${id}_pick_model';
+  String get _effortKey => '${id}_pick_effort';
 
   /// What this device's box writes with: a word of ClaudeDeskSetup.models and .efforts, or '' for the computer's own
   /// choice in Settings › Claude.
   String get pickedModel => _app?.choice(_modelKey, '') ?? '';
   String get pickedEffort => _app?.choice(_effortKey, '') ?? '';
 
-  static String modelName(String m) => switch (m) {
+  static String modelName(String m) => Assistant.codexModels[m] ?? switch (m) {
         'fable' => 'Fable 5.2',
         'opus' => 'Opus 5.5',
         'sonnet' => 'Sonnet 5.5',
@@ -180,13 +208,13 @@ class ClaudeNetwork extends InboxNetwork {
 
   @override
   List<InboxPick> picksIn(String chatId, {String? thread}) {
-    if (chatId != ClaudeNetwork.chatId) return const [];
+    if (chatId != id) return const [];
     return [
       InboxPick(
         id: 'model',
         title: 'Model'.t,
         value: pickedModel,
-        options: [for (final m in ['', ...ClaudeDeskSetup.models]) (m, modelName(m))],
+        options: [for (final m in ['', ...assistant.models]) (m, modelName(m))],
         pick: (v) {
           _app?.keep(_modelKey, v);
           notifyListeners();
@@ -196,7 +224,7 @@ class ClaudeNetwork extends InboxNetwork {
         id: 'effort',
         title: 'Effort'.t,
         value: pickedEffort,
-        options: [for (final e in ['', ...ClaudeDeskSetup.efforts]) (e, effortName(e))],
+        options: [for (final e in ['', ...assistant.efforts]) (e, effortName(e))],
         pick: (v) {
           _app?.keep(_effortKey, v);
           notifyListeners();
@@ -208,10 +236,21 @@ class ClaudeNetwork extends InboxNetwork {
   // --- the tasks by where they stand, and those put away (Matt, 2026-12-10: "I want to have better organization for
   // sessions and the ability to archive messages") ----------------------------------------------------------------------
 
-  static const _filterKey = 'claude_filter';
+  String get layout {
+    final saved = _app?.choice('${id}_layout', 'focus');
+    // The old Inbox and Focus choices now share the same view.
+    return saved == null || saved == 'inbox' ? 'focus' : saved;
+  }
+
+  set layout(String value) {
+    _app?.keep('${id}_layout', value);
+    notifyListeners();
+  }
+
+  String get _filterKey => '${id}_filter';
 
   @override
-  String filterIn(String chatId) => chatId == ClaudeNetwork.chatId ? _filter : '';
+  String filterIn(String chatId) => chatId == id ? _filter : '';
   String get _filter {
     final f = _app?.choice(_filterKey, '') ?? '';
     return const ['you', 'working', 'done', 'archived'].contains(f) ? f : 'all';
@@ -219,7 +258,7 @@ class ClaudeNetwork extends InboxNetwork {
 
   @override
   void setFilterIn(String chatId, String id) {
-    if (chatId != ClaudeNetwork.chatId) return;
+    if (chatId != this.id) return;
     _app?.keep(_filterKey, id);
     notifyListeners();
   }
@@ -240,7 +279,7 @@ class ClaudeNetwork extends InboxNetwork {
 
   @override
   List<InboxFilter> filtersIn(String chatId) {
-    if (chatId != ClaudeNetwork.chatId) return const [];
+    if (chatId != id) return const [];
     final tasks = dm.tasks;
     int n(String f) => tasks.where((t) => _inView(t.id, f)).length;
     return [
@@ -256,15 +295,15 @@ class ClaudeNetwork extends InboxNetwork {
   bool get canSendEmoji => false;
 
   /// Whether the Claude plugin is on here: the chat is in Messages, and Settings › Claude is there, only then.
-  static bool on(AppState? app) {
+  static bool on(AppState? app, [Assistant assistant = Assistant.claude]) {
     if (app == null) return false;
     final registry = PluginRegistry.instance;
-    final plugin = registry.plugins.whereType<ClaudePlugin>().firstOrNull;
+    final plugin = registry.plugins.where((p) => p.id == assistant.name).firstOrNull;
     return plugin != null && registry.isOn(plugin, AppStore(app));
   }
 
   /// Whether the chat is in Messages now: the app's started it and the plugin is on.
-  static bool get shown => on(_instance?._app);
+  static bool get shown => on(_networks[Assistant.claude]?._app);
 
   /// Told when the chat changes, or whether it is shown ([shown]): the instance may be made after a list began
   /// listening.
@@ -280,10 +319,10 @@ class ClaudeNetwork extends InboxNetwork {
   /// Whether this device can run tasks: a computer, where Claude Code may be.
   static bool get canRun => !kIsWeb && (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux);
 
-  static const _setupKey = 'claude_desk';
+  String get _setupKey => '${id}_desk';
 
   /// This computer's Settings › Claude.
-  ClaudeDeskSetup get setup => ClaudeDeskSetup.fromJson(_decode(_app?.choice(_setupKey, '') ?? ''));
+  ClaudeDeskSetup get setup => ClaudeDeskSetup.fromJson(_decode(_app?.choice(_setupKey, '') ?? ''), assistant: assistant);
   set setup(ClaudeDeskSetup s) {
     _app?.keep(_setupKey, jsonEncode(s.toJson()));
     notifyListeners();
@@ -301,9 +340,15 @@ class ClaudeNetwork extends InboxNetwork {
   /// Starts the chat on the app's own: kept with its choices, carried to the account's devices, and run here where
   /// this is a computer and Settings › Claude says so.
   static void startApp(AppState app) {
-    if (_instance?._app != null) return;
-    final port = AppClaudeDmPort(app);
-    final n = _instance = ClaudeNetwork._(ClaudeDm(port));
+    for (final a in Assistant.values) {
+      _start(app, a);
+    }
+  }
+
+  static void _start(AppState app, Assistant a) {
+    if (_networks[a]?._app != null) return;
+    final port = AppClaudeDmPort(app, a);
+    final n = _networks[a] = ClaudeNetwork._(ClaudeDm(port), a);
     n._app = app;
     n.listStore = app;
     port.listen(n.dm);
@@ -314,7 +359,7 @@ class ClaudeNetwork extends InboxNetwork {
 
   bool? _wasOn;
   void _appChanged() {
-    final now = on(_app);
+    final now = on(_app, assistant);
     if (now != _wasOn) {
       _wasOn = now;
       notifyListeners();
@@ -324,14 +369,14 @@ class ClaudeNetwork extends InboxNetwork {
 
   void _startOrStopRunner() {
     final app = _app;
-    final want = app != null && canRun && on(app) && setup.runHere;
+    final want = app != null && canRun && on(app, assistant) && setup.runHere;
     if (want && runner == null) {
-      final t = forTest;
+      final t = assistant.isCodex ? codexForTest : forTest;
       runner = ClaudeRunner(
         dm,
         device: HubCarrier.device.isNotEmpty ? HubCarrier.device : PlatformInfo.localHostname,
         setup: () => setup,
-        key: readKey,
+        key: () => readKey(assistant),
         send: t?.send,
         log: t?.log,
         shellFor: t?.shell,
@@ -353,6 +398,9 @@ class ClaudeNetwork extends InboxNetwork {
   @visibleForTesting
   static ({ClaudeApiSend send, ClaudeTaskLog log, ClaudeShell Function(String dir) shell, String? key})? forTest;
 
+  @visibleForTesting
+  static ({ClaudeApiSend send, ClaudeTaskLog log, ClaudeShell Function(String dir) shell, String? key})? codexForTest;
+
   /// The browser a test's tasks use, with [forTest].
   @visibleForTesting
   static ClaudeBrowsing Function(Directory saveDir)? browserForTest;
@@ -362,23 +410,23 @@ class ClaudeNetwork extends InboxNetwork {
 
   /// The Anthropic API key kept on this computer; the environment's ANTHROPIC_API_KEY where none is; null where
   /// neither is.
-  static Future<String?> readKey() async {
-    final t = forTest;
+  static Future<String?> readKey([Assistant assistant = Assistant.claude]) async {
+    final t = assistant.isCodex ? codexForTest : forTest;
     if (t != null) return t.key;
     String? k;
     try {
-      k = await ClaudeHost.instance.secrets.read(keyName);
+      k = await ClaudeHost.of(assistant).secrets.read('${assistant.name}_key_desk');
     } catch (_) {}
     if (k != null && k.trim().isNotEmpty) return k.trim();
-    final env = PlatformInfo.environment['ANTHROPIC_API_KEY'];
+    final env = PlatformInfo.environment[assistant.environmentKey];
     return env == null || env.trim().isEmpty ? null : env.trim();
   }
 
   /// Keeps [key] on this computer, once Anthropic has said it is good (throws [ClaudeError] where not); '' forgets it.
   Future<void> keepKey(String key) async {
     final k = key.trim();
-    if (k.isNotEmpty) await ClaudeHost.instance.check(k);
-    await ClaudeHost.instance.secrets.write(keyName, k);
+    if (k.isNotEmpty) await ClaudeHost.of(assistant).check(k);
+    await ClaudeHost.of(assistant).secrets.write('${id}_key_desk', k);
     notifyListeners();
     // Online, or not, on the account's other devices at once, not at the next beat.
     await runner?.sayReady();
@@ -387,12 +435,11 @@ class ClaudeNetwork extends InboxNetwork {
   /// Forgets the app's chat, for the next test.
   @visibleForTesting
   static void debugReset() {
-    final n = _instance;
-    if (n != null) {
+    for (final n in _networks.values) {
       n._app?.removeListener(n._appChanged);
       unawaited(n.runner?.stop());
     }
-    _instance = null;
+    _networks.clear();
   }
 
   /// Stops [task], wherever it runs.
@@ -408,10 +455,10 @@ class ClaudeNetwork extends InboxNetwork {
   // --- as a network ---------------------------------------------------------------------------------------------------
 
   @override
-  String get id => networkId;
+  String get id => assistant.name;
 
   @override
-  String get name => 'Claude';
+  String get name => assistant.label;
 
   @override
   InboxState get state => InboxState.ready;
@@ -426,13 +473,13 @@ class ClaudeNetwork extends InboxNetwork {
   /// show as online when the computer is available and ready to work"), else when one last was.
   @override
   InboxPresence? presenceOf(String id) {
-    if (id != chatId) return null;
-    if (dm.ready) return const InboxPresence(network: 'Claude', online: true);
+    if (id != this.id) return null;
+    if (dm.ready) return InboxPresence(network: name, online: true);
     final seen = dm.lastReady;
-    return seen == null ? null : InboxPresence(network: 'Claude', lastSeen: seen);
+    return seen == null ? null : InboxPresence(network: name, lastSeen: seen);
   }
 
-  static const _readKey = 'claude_dm_read';
+  String get _readKey => '${id}_dm_read';
   int get _readAt => int.tryParse(_app?.choice(_readKey, '') ?? '') ?? 0;
 
   @override
@@ -446,16 +493,16 @@ class ClaudeNetwork extends InboxNetwork {
         : open > 0
             ? (open == 1 ? 'Working on 1 task'.t : 'Working on {n} tasks'.tf({'n': '$open'}))
             : last == null
-                ? 'Give Claude a task'.t
+                ? (assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t)
                 : last.text.trim().isEmpty
                     ? FileCard.fromJson(last.files)?.line ?? ''
                     : last.text.split('\n').first;
     return [
-      InboxChat(network: networkId, id: chatId, title: 'Claude', date: DateTime.fromMillisecondsSinceEpoch(last?.at ?? 0), snippet: snippet, unread: _watched ? 0 : unread, lastFromMe: last?.by == ClaudeBy.me, pinned: pinned),
+      InboxChat(network: id, id: id, title: name, date: DateTime.fromMillisecondsSinceEpoch(last?.at ?? 0), snippet: snippet, unread: _watched ? 0 : unread, lastFromMe: last?.by == ClaudeBy.me, pinned: pinned),
     ];
   }
 
-  static const _pinKey = 'claude_dm_pinned';
+  String get _pinKey => '${id}_dm_pinned';
 
   /// Whether the chat is pinned at the top of Messages: it is until unpinned, and what was chosen is kept with the
   /// app's choices (GMFB-154: "Claude DM cannot be pinned or unpinned."). Unpinned, it stands among the other chats by
@@ -465,7 +512,7 @@ class ClaudeNetwork extends InboxNetwork {
   /// Pins the chat or unpins it, from the same menu and slide as any other chat's.
   @override
   Future<void> pin(String chatId, bool pinned) async {
-    if (chatId != ClaudeNetwork.chatId) return;
+    if (chatId != id) return;
     _app?.keep(_pinKey, pinned ? '1' : '0');
     // Uplink's own pinned list, where the chat was put before its pin was its own, would hold it pinned.
     if (localList('pinned').contains(chatId)) setLocal('pinned', chatId, false);
@@ -478,14 +525,20 @@ class ClaudeNetwork extends InboxNetwork {
     return [for (final m in dm.messages) if (_inView(m.root ?? m.id, f)) messageOf(m)];
   }
 
+  /// Keep the thread visible when its task leaves the current filter.
+  List<InboxMessage> threadMessages(String task) => [
+    if (dm.message(task) case final root?) messageOf(root),
+    for (final m in dm.threadOf(task)) messageOf(m),
+  ];
+
   /// One message as the chat draws it: a task with a card of where it stands.
   InboxMessage messageOf(ClaudeMessage m) => InboxMessage(
         id: m.id,
         text: m.text,
         date: DateTime.fromMillisecondsSinceEpoch(m.at),
         mine: m.by == ClaudeBy.me,
-        sender: m.by == ClaudeBy.me ? '' : 'Claude',
-        senderId: m.by == ClaudeBy.me ? '' : 'claude',
+        sender: m.by == ClaudeBy.me ? '' : name,
+        senderId: m.by == ClaudeBy.me ? '' : id,
         thread: m.root,
         cards: m.isTask ? [cardOf(dm.stateOf(m.id))] : const [],
         media: _mediaOf(m),
@@ -563,7 +616,12 @@ class ClaudeNetwork extends InboxNetwork {
         if (!p.startsWith('content:')) _paths[_fileOf(id, i)] = p;
       }
     }
-    if (root != null && caption.trim().toLowerCase() == 'stop') stopTask(root);
+    if (root == null) {
+      _revealNewTask();
+    } else {
+      if (dm.archived(root)) dm.archive(root, on: false);
+      if (caption.trim().toLowerCase() == 'stop') stopTask(root);
+    }
   }
 
   @override
@@ -601,23 +659,23 @@ class ClaudeNetwork extends InboxNetwork {
       ClaudeTaskStatus.failed => ('Failed'.t, 0xD64545),
       ClaudeTaskStatus.stopped => ('Stopped'.t, 0x8A8F98),
     };
-    return InboxCard(
+    return AssistantTaskCard(this,
       color: color,
       title: '$title$cost',
       text: s.status == ClaudeTaskStatus.running && s.doing.isNotEmpty ? s.doing : '',
       footer: s.runner.isEmpty ? '' : 'On {computer}'.tf({'computer': s.runner}),
       buttons: s.status.open
-          ? [(text: 'Stop'.t, url: stopLink(s.task))]
+          ? [(text: 'Stop'.t, url: '${_scheme}stop/${s.task}')]
           : dm.archived(s.task)
-              ? [(text: 'Unarchive'.t, url: archiveLink(s.task, on: false))]
-              : [(text: 'Archive'.t, url: archiveLink(s.task))],
+              ? [(text: 'Unarchive'.t, url: '${_scheme}unarchive/${s.task}')]
+              : [(text: 'Archive'.t, url: '${_scheme}archive/${s.task}')],
     );
   }
 
   /// What Claude is doing on [thread]'s task, over its thread's box; over the chat's, how many tasks it works on.
   @override
   ({String words, bool live})? busyIn(String chatId, {String? thread}) {
-    if (chatId != ClaudeNetwork.chatId) return null;
+    if (chatId != id) return null;
     if (thread == null) {
       final n = dm.runningCount;
       return n == 0 ? null : (words: n == 1 ? 'Working on 1 task'.t : 'Working on {n} tasks'.tf({'n': '$n'}), live: true);
@@ -628,15 +686,15 @@ class ClaudeNetwork extends InboxNetwork {
       case ClaudeTaskStatus.running:
         final quiet = dm.quietFor(task);
         if (quiet != null) {
-          return (words: 'No word from {computer} for {n} min · reply to carry it on'.tf({'computer': s.runner.isEmpty ? 'Claude' : s.runner, 'n': '${quiet.inMinutes.clamp(1, 9999)}'}), live: false);
+          return (words: 'No word from {computer} for {n} min · reply to carry it on'.tf({'computer': s.runner.isEmpty ? name : s.runner, 'n': '${quiet.inMinutes.clamp(1, 9999)}'}), live: false);
         }
         final doing = s.doing.trim();
         return (
           words: doing.isEmpty
-              ? 'Claude is working…'.t
+              ? (assistant.isCodex ? 'Codex is working…'.t : 'Claude is working…'.t)
               : doing == 'Thinking' || doing == 'Starting'
-                  ? 'Claude is thinking…'.t
-                  : 'Claude is working · {doing}'.tf({'doing': doing}),
+                  ? (assistant.isCodex ? 'Codex is thinking…'.t : 'Claude is thinking…'.t)
+                  : assistant.isCodex ? 'Codex is working · {doing}'.tf({'doing': doing}) : 'Claude is working · {doing}'.tf({'doing': doing}),
           live: true,
         );
       case ClaudeTaskStatus.waiting:
@@ -657,7 +715,7 @@ class ClaudeNetwork extends InboxNetwork {
 
   @override
   bool canStopIn(String chatId, {String? thread}) {
-    if (chatId != ClaudeNetwork.chatId || thread == null) return false;
+    if (chatId != id || thread == null) return false;
     return dm.stateOf(dm.message(thread)?.root ?? thread).status.open;
   }
 
@@ -674,9 +732,13 @@ class ClaudeNetwork extends InboxNetwork {
   Future<void> send(String chatId, String text) async {
     if (text.trim().isEmpty) return;
     dm.write(text.trim(), model: pickedModel, effort: pickedEffort);
-    Analytics.instance.capture(UsageEvent.claudeTask, {'model': pickedModel, 'effort': pickedEffort, 'reply': false});
+    Analytics.instance.capture(assistant.isCodex ? UsageEvent.codexTask : UsageEvent.claudeTask, {'model': pickedModel, 'effort': pickedEffort, 'reply': false});
+    _revealNewTask();
+  }
+
+  void _revealNewTask() {
     // A new task is seen where it is written: not under a view that leaves it out.
-    if (_filter == 'archived' || _filter == 'done' || _filter == 'you') setFilterIn(ClaudeNetwork.chatId, 'all');
+    if (_filter == 'archived' || _filter == 'done' || _filter == 'you') setFilterIn(id, 'all');
   }
 
   @override
@@ -694,7 +756,7 @@ class ClaudeNetwork extends InboxNetwork {
     if (words.isEmpty) return;
     final root = dm.message(rootId)?.root ?? rootId;
     dm.write(words, root: root, model: pickedModel, effort: pickedEffort);
-    Analytics.instance.capture(UsageEvent.claudeTask, {'model': pickedModel, 'effort': pickedEffort, 'reply': true});
+    Analytics.instance.capture(assistant.isCodex ? UsageEvent.codexTask : UsageEvent.claudeTask, {'model': pickedModel, 'effort': pickedEffort, 'reply': true});
     // Words in a task put away bring it back.
     if (dm.archived(root)) dm.archive(root, on: false);
     if (words.toLowerCase() == 'stop') stopTask(root);
@@ -709,8 +771,8 @@ class ClaudeNetwork extends InboxNetwork {
   bool _watched = false;
   @override
   set watching(String? chatId) {
-    _watched = chatId == ClaudeNetwork.chatId;
-    if (_watched) unawaited(markRead(ClaudeNetwork.chatId));
+    _watched = chatId == id;
+    if (_watched) unawaited(markRead(id));
   }
 
   @override

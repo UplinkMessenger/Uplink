@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/claude/assistant.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/claude.dart';
 import 'package:ghost_messaging/circles/claude_fix.dart';
@@ -120,6 +121,74 @@ void main() {
       await Future<void>.delayed(Duration.zero);
     }
   }
+
+  const openKey = 'sk-proj-fake-abcdefghijklmnopqrstuvwxyz';
+  test('Codex and Claude answer independently in the same circle', () async {
+    final c = await circle(host: owner.id);
+    final kept = MemoryFsStore()..kept['claude_key_${c.seed}'] = key;
+    final sent = <_Asked>[];
+    final host = ClaudeHost.forTest(assistant: Assistant.codex, secrets: kept, send: (method, url, headers, body) async {
+      sent.add((method: method, url: url, headers: headers, body: body));
+      return (status: 200, body: jsonEncode({'output': [
+        {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Four.'}]},
+      ]}));
+    });
+    await expectLater(host.check(key), throwsA(isA<ClaudeError>()));
+    expect(sent, isEmpty);
+    await host.setUp(c, openKey, model: 'gpt-5.4-mini');
+    final current = Circles.instance.bySeed(c.seed)!;
+    expect(host.config.hostOf(current), owner.id);
+    expect(ClaudeCircle.modelOf(current).id, 'claude-sonnet-5-5');
+    expect(kept.kept['codex_key_${c.seed}'], openKey);
+    expect(jsonEncode(current.manifest.toJson()), isNot(contains(openKey)));
+    final q = said('@Codex what is 2+2?');
+    final other = said('@Claude two plus two?');
+    final room = roomOf(current, owner, [other, q]);
+    expect(host.config.asks(said('Codex', mentions: const [Mention(0, 5, 'codex')])), isTrue);
+    expect(ClaudeCircle.asks(q), isFalse);
+    host.heard(room, [other, q, q]);
+    await settle();
+    expect(sent.map((r) => r.url.path), ['/v1/models', '/v1/responses']);
+    expect(sent.last.url.host, 'api.openai.com');
+    expect(sent.last.headers['Authorization'], 'Bearer $openKey');
+    final body = jsonDecode(sent.last.body!) as Map;
+    expect(body['model'], 'gpt-5.4-mini');
+    expect(body['input'].last['content'], endsWith('Maya asks you: what is 2+2?'));
+    final answer = room.messages.last;
+    expect([answer.name, answer.text, answer.note?.plugin, answer.reply?.id], ['Codex', 'Four.', 'codex', q.id]);
+    expect(host.config.isAnswer(answer, room.channel), isTrue);
+    expect(ClaudeCircle.isAnswer(answer, room.channel), isFalse);
+    await host.stop(current);
+    expect(ClaudeCircle.on(Circles.instance.bySeed(c.seed)!), isTrue);
+    expect(await host.keyFor(c.seed), isNull);
+    expect(kept.kept['claude_key_${c.seed}'], key);
+  });
+
+  test('Ask Claude does not grant Ask Codex, and Codex fixes require local opt-in', () async {
+    final c = await circle(everyone: {CirclePerm.claude});
+    final store = MemoryFsStore();
+    var calls = 0;
+    final host = ClaudeHost.forTest(assistant: Assistant.codex, secrets: store, send: (_, _, _, _) async {
+      calls++;
+      return (status: 200, body: '{}');
+    });
+    final fixer = ClaudeFixer.forTest(store: store, assistant: Assistant.codex, run: (_, _, _, {env}) => throw StateError('unexpected command'));
+    host.fixer = fixer;
+    await host.setUp(c, openKey);
+    final current = Circles.instance.bySeed(c.seed)!;
+    expect((await fixer.setupFor(c.seed)).on, isFalse);
+    final q = said('@codex Help');
+    final room = roomOf(current, owner, [q]);
+    host.heard(room, [q]);
+    await settle();
+    expect(room.messages.last.text, contains('Ask Codex'));
+    final fix = said('@Codex fix the buttons', from: owner.id);
+    final fixes = roomOf(current, owner, [fix]);
+    host.heard(fixes, [fix]);
+    await settle();
+    expect(fixes.messages.map((m) => m.text), contains(contains('Fixes from chat are off')));
+    expect(calls, 1, reason: 'Only the initial key check');
+  });
 
   test('a question to @Claude goes from the answering device to Anthropic with the chat before it, and the answer comes back as Claude\'s reply', () async {
     final c = await circle(host: owner.id);
@@ -458,13 +527,14 @@ void main() {
     late Completer<ClaudeRunResult> claudeDone;
     var killed = 0;
 
-    ClaudeFixer fixer({String space = '', bool on = true}) {
+    ClaudeFixer fixer({String space = '', bool on = true, Assistant assistant = Assistant.claude}) {
       ran = [];
       killed = 0;
       claudeDone = Completer();
-      final store = MemoryFsStore()..kept['claude_fix_${'c7' * 32}'] = jsonEncode(ClaudeFixSetup(on: on, repo: '/code/uplink', space: space.isEmpty ? general.seed : space, budget: 25).toJson());
+      final store = MemoryFsStore()..kept['${assistant.name}_fix_${'c7' * 32}'] = jsonEncode(ClaudeFixSetup(on: on, repo: '/code/uplink', space: space.isEmpty ? general.seed : space, budget: 25).toJson());
       return ClaudeFixer.forTest(
         store: store,
+        assistant: assistant,
         claude: '/opt/homebrew/bin/claude',
         read: (path) async => 'name: ghost_messaging\n',
         run: (exe, args, dir, {env}) {
@@ -492,6 +562,41 @@ void main() {
     }
 
     List<String> claudeSaid(HangoutRoom room) => [for (final m in room.messages) if (m.name == claudeName) m.text];
+
+    test('opted-in @Codex fix uses the circle key, its own branch and only the circle tools', () async {
+      final c = await circle();
+      final previous = ClaudeHost.codex;
+      addTearDown(() => ClaudeHost.codex = previous);
+      final calls = <_Asked>[];
+      final host = ClaudeHost.codex = ClaudeHost.forTest(
+        assistant: Assistant.codex,
+        secrets: MemoryFsStore(),
+        send: (method, url, headers, body) async {
+          if (method == 'GET') return (status: 200, body: '{}');
+          calls.add((method: method, url: url, headers: headers, body: body));
+          Map<String, Object> command(String id, String cmd) =>
+              {'type': 'function_call', 'name': 'bash', 'call_id': id, 'arguments': jsonEncode({'command': cmd})};
+          final output = calls.length == 1
+              ? [command('a', 'git status'), command('b', 'git push'), command('c', 'git status && git log')]
+              : [{'type': 'message', 'role': 'assistant', 'content': [{'type': 'output_text', 'text': 'Updated the button.'}]}];
+          return (status: 200, body: jsonEncode({'output': output}));
+        },
+      )..fixer = fixer(assistant: Assistant.codex);
+      await host.setUp(c, openKey);
+      final q = said('@Codex fix the button', id: 'a1b2c3d4', from: owner.id);
+      final room = roomOf(Circles.instance.bySeed(c.seed)!, owner, [q]);
+      host.heard(room, [q]);
+      await pump();
+      expect(calls, hasLength(2));
+      expect(calls.first.headers['Authorization'], 'Bearer $openKey');
+      final body = jsonDecode(calls.first.body!) as Map;
+      expect((body['tools'] as List).map((t) => t['name']), ['bash', 'str_replace_based_edit_tool']);
+      expect(ran[2].args, containsAllInOrder(['worktree', 'add', '-b', 'codex/fix-a1b2c3', '/code/uplink/.codex/worktrees/codex-fix-a1b2c3']));
+      expect(ran[3].args, ['status']);
+      expect(ran.every((r) => r.exe == 'git' && !r.args.contains('push') && !r.args.contains('&&')), isTrue);
+      expect(room.messages.map((m) => m.text), contains(allOf(contains('Updated the button.'), contains('@Codex land'))));
+      expect(host.fixer!.working, isNull);
+    });
 
     test('the owner\'s "@Claude fix …" runs Claude Code headless in a new worktree on its own branch, never able to push, and its commits come back to the chat', () async {
       final c = await circle(host: owner.id);

@@ -4,7 +4,7 @@
 
 Translate reads texts in other languages for you: the translation is in the bubble, with the words as they were sent in a dimmed card above. It all happens on your phone; nothing is sent to a translation service.
 
-**Add it:** **Settings › Plugins › Discover › Translate › Add**. It starts off because it downloads language models.
+Open **Settings › Messages › Translate**. This starts off. You choose which language models to download.
 
 ## What you see
 

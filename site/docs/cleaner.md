@@ -4,7 +4,7 @@
 
 Cleaner deletes conversations in bulk, by kind: spam, codes, sales, deliveries and the rest.
 
-On from the start.
+Open **Settings › Storage › Cleaner**. This starts on.
 
 1. **Tap the brush**
 

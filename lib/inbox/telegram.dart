@@ -12,6 +12,7 @@ import 'inbox.dart';
 import 'kept_writer.dart';
 import 'helper_store.dart';
 import 'td_json.dart';
+import 'android_adapter.dart';
 
 /// Telegram, as a Telegram app: TDLib (Telegram's own client library, lib/inbox/td_json.dart) signed in to the
 /// person's account, its private chats and groups in a tab of the list, and replies sent from here.
@@ -28,6 +29,10 @@ class Telegram extends InboxNetwork {
   // TDLib, where a computer fetches it rather than carrying it (lib/inbox/helper_store.dart).
   @override
   String? get helperName => 'tdjson';
+
+  // Downloading TDLib cannot supply the app id and hash a build left out.
+  @override
+  bool get wanting => configured && super.wanting;
 
   // Someone who began signing in to Telegram on this device: TDLib is not loaded, nor fetched, for anyone else.
   @override
@@ -83,6 +88,9 @@ class Telegram extends InboxNetwork {
   InboxStep get step => _step;
   @override
   String? get error => _error;
+  /// Used locally to match a connection even after a display name changes.
+  String? get portableAccountId => _meId?.toString();
+
   @override
   String? get account => _account;
   /// The chats the list shows: those in the main list that can be written in (private chats and groups, not
@@ -149,7 +157,7 @@ class Telegram extends InboxNetwork {
     throw StateError('The phone does not do that for a computer.');
   }
 
-  /// Whether this build can run Telegram at all: it has an app id, and (on a Mac or Android) the library.
+  /// Whether this build has the Telegram app credentials. TDLib is checked separately at sign-in.
   bool get configured => apiId != 0 && apiHash.isNotEmpty;
 
   @override
@@ -158,6 +166,11 @@ class Telegram extends InboxNetwork {
     if (!configured) return;
     // TDLib is started only for someone who began signing in: until then the app does not load it at all.
     if (!app.flag('tg_used', fallback: false)) {
+      if (PlatformInfo.isAndroid && kReleaseMode && await AndroidAdapter.path('tdjson') == null) {
+        _state = InboxState.unavailable;
+        notifyListeners();
+        return;
+      }
       _state = InboxState.signedOut;
       notifyListeners();
       return;
@@ -184,8 +197,15 @@ class Telegram extends InboxNetwork {
 
   /// TDLib where this copy of the app carries it, else fetched and held to its pin (lib/inbox/helper_store.dart).
   static Future<TdTransport?> _tdlib() async {
-    final carried = await TdJson.start();
-    if (carried != null || !HelperStore.instance.offers('tdjson')) return carried;
+    if (PlatformInfo.isAndroid) {
+      final library = await AndroidAdapter.path('tdjson');
+      if (library != null) return TdJson.start(fetched: library);
+      if (kReleaseMode) return null;
+    }
+    if (!kReleaseMode) {
+      final carried = await TdJson.start();
+      if (carried != null) return carried;
+    }
     final fetched = await HelperStore.instance.ensure('tdjson');
     return fetched == null ? null : TdJson.start(fetched: fetched);
   }
@@ -240,6 +260,17 @@ class Telegram extends InboxNetwork {
     notifyListeners();
   }
 
+  @override
+  Future<void> releaseRuntime() async {
+    final td = _td;
+    _td = null;
+    await _sub?.cancel();
+    _sub = null;
+    td?.close();
+    _state = InboxState.unavailable;
+    notifyListeners();
+  }
+
   /// Forgets everything held of the account in memory.
   void _forget() {
     _chatsById.clear();
@@ -249,6 +280,7 @@ class Telegram extends InboxNetwork {
     _exhausted.clear();
     _chats = const [];
     _account = null;
+    _meId = null;
     _contactIds.clear();
   }
 
@@ -1130,7 +1162,10 @@ class Telegram extends InboxNetwork {
   @override
   Future<void> reply(String chatId, String messageId, String text) async {
     text = text.trim();
-    if (text.isEmpty || _state != InboxState.ready) return;
+    if (text.isEmpty || _state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     final r = await _ask({
       '@type': 'sendMessage',
       'chat_id': int.parse(chatId),
@@ -1141,8 +1176,11 @@ class Telegram extends InboxNetwork {
       },
     });
     if (r['@type'] == 'message') {
-      _add(chatId, [_message(r)]);
+      final message = _message(r);
+      if (message.state == 'failed') sendFailed();
+      _add(chatId, [message]);
     } else {
+      sendFailed();
       _error = _plain(r);
       notifyListeners();
     }
@@ -1314,7 +1352,10 @@ class Telegram extends InboxNetwork {
 
   @override
   Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
-    if (_state != InboxState.ready) return;
+    if (_state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     for (final (i, path) in paths.indexed) {
       final words = i == paths.length - 1 && caption.trim().isNotEmpty ? {'caption': {'@type': 'formattedText', 'text': caption.trim()}} : const <String, Object?>{};
       final file = {'@type': 'inputFileLocal', 'path': path};
@@ -1333,8 +1374,11 @@ class Telegram extends InboxNetwork {
             };
       final r = await _ask({'@type': 'sendMessage', 'chat_id': int.parse(chatId), 'input_message_content': content}, wait: const Duration(minutes: 2));
       if (r['@type'] == 'message') {
-        _add(chatId, [_message(r)]);
+        final message = _message(r);
+        if (message.state == 'failed') sendFailed();
+        _add(chatId, [message]);
       } else {
+        sendFailed();
         _error = _plain(r);
         notifyListeners();
         return;
@@ -1463,7 +1507,10 @@ class Telegram extends InboxNetwork {
   @override
   Future<void> send(String chatId, String text) async {
     text = text.trim();
-    if (text.isEmpty || _state != InboxState.ready) return;
+    if (text.isEmpty || _state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     final r = await _ask({
       '@type': 'sendMessage',
       'chat_id': int.parse(chatId),
@@ -1473,8 +1520,11 @@ class Telegram extends InboxNetwork {
       },
     });
     if (r['@type'] == 'message') {
-      _add(chatId, [_message(r)]);
+      final message = _message(r);
+      if (message.state == 'failed') sendFailed();
+      _add(chatId, [message]);
     } else {
+      sendFailed();
       _error = _plain(r);
       notifyListeners();
     }

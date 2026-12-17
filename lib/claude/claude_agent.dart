@@ -31,6 +31,7 @@ import 'package:image/image.dart' as img;
 
 import '../aside.dart';
 import '../platform_info.dart';
+import 'openai.dart';
 import 'claude_browser.dart' show ClaudeBrowsing;
 import 'claude_runner.dart' show ClaudeDeskSetup;
 
@@ -196,11 +197,17 @@ class ClaudeAgent {
     String effort = '',
   }) async {
     var using = tools ?? ClaudeAgent.tools;
-    final chosen = model;
-    model = modelOf(ClaudeDeskSetup.models.contains(chosen) ? chosen : setup.model);
-    final depth = ClaudeDeskSetup.efforts.contains(effort) ? effort : setup.effort;
+    final provider = setup.assistant;
+    final codex = provider.isCodex;
+    final company = provider.company;
+    if (key.startsWith('sk-') && codex == key.startsWith('sk-ant-')) {
+      return ClaudeOutcome(text: 'Check the ${provider.keyLabel} in Settings › ${provider.label}.', cost: 0, error: true);
+    }
+    final selected = provider.models.contains(model) ? model : setup.model;
+    model = codex ? (provider.models.contains(selected) ? selected : provider.defaultModel) : modelOf(selected);
+    final depth = provider.efforts.contains(effort) ? effort : setup.effort;
     final fallback = model != 'claude-haiku-5-5';
-    final headers = {
+    final headers = codex ? OpenAI.headers(key) : {
       'x-api-key': key,
       'anthropic-version': version,
       'content-type': 'application/json',
@@ -216,7 +223,7 @@ class ClaudeAgent {
       if (stopped()) return ClaudeOutcome(text: '', cost: cost);
       if (cost >= setup.budget) {
         return ClaudeOutcome(
-          text: '${lastText.isEmpty ? '' : '$lastText\n\n'}I stopped at the \$${setup.budget.toStringAsFixed(0)} limit for one reply (Settings › Claude). Carry on?',
+          text: '${lastText.isEmpty ? '' : '$lastText\n\n'}I stopped at the \$${setup.budget.toStringAsFixed(0)} limit for one reply (Settings › ${provider.label}). Carry on?',
           cost: cost,
           overBudget: true,
         );
@@ -225,7 +232,7 @@ class ClaudeAgent {
       if (trimPictures(messages)) saved?.call();
       // An empty text block, which Anthropic refuses every time after (a task taken up again with no new words).
       if (dropEmptyText(messages)) saved?.call();
-      final body = <String, Object?>{
+      final body = codex ? OpenAI.request(model: model, effort: depth, system: system, messages: messages, tools: using) : <String, Object?>{
         'model': model,
         'max_tokens': 16000,
         'system': [
@@ -248,7 +255,7 @@ class ClaudeAgent {
       doing?.call('Thinking');
       ({int status, String body}) r;
       try {
-        final call = send('POST', Uri.parse('$api/v1/messages'), headers, jsonEncode(body));
+        final call = send('POST', Uri.parse(codex ? '${OpenAI.api}/responses' : '$api/v1/messages'), headers, jsonEncode(body));
         final poke = poked?.call();
         final got = poke == null
             ? await call
@@ -270,9 +277,9 @@ class ClaudeAgent {
         // Not reached, or the connection dropped or timed out on the way: asked again on a new one after a while, the
         // person writing or Stop cutting the wait short.
         if (++unreached >= reachTries) {
-          return ClaudeOutcome(text: 'I couldn\'t reach Anthropic from this computer, after trying for a few minutes. Reply to try again.', cost: cost, error: true);
+          return ClaudeOutcome(text: 'I couldn\'t reach $company from this computer, after trying for a few minutes. Reply to try again.', cost: cost, error: true);
         }
-        doing?.call('Reconnecting to Anthropic');
+        doing?.call('Reconnecting to $company');
         final wait = Future<void>.delayed(reachWait(unreached - 1));
         final poke = poked?.call();
         await (poke == null ? wait : Future.any<void>([wait, poke]));
@@ -286,13 +293,13 @@ class ClaudeAgent {
       }
       unreached = 0;
       if (r.status == 401 || r.status == 403) {
-        return ClaudeOutcome(text: 'Anthropic refused the API key on this computer. Give it a new one in Settings › Claude, then reply here to try again.', cost: cost, error: true);
+        return ClaudeOutcome(text: '${provider.company} refused the API key on this computer. Give it a new one in Settings › ${provider.label}, then reply here to try again.', cost: cost, error: true);
       }
-      if (r.status == 400 && r.body.contains('credit')) {
-        return ClaudeOutcome(text: 'The Anthropic account is out of credit. Top it up at console.anthropic.com, then reply here to try again.', cost: cost, error: true);
+      if (codex ? r.status == 429 && r.body.contains('insufficient_quota') : r.status == 400 && r.body.contains('credit')) {
+        return ClaudeOutcome(text: 'The $company account is out of credit. Top it up at ${provider.console}, then reply here to try again.', cost: cost, error: true);
       }
       // A model that doesn't take the browser: without it, where the conversation has no browser call yet.
-      if (r.status == 400 && r.body.contains('browser_toolset') && using.contains(browserTool) && !_usedBrowser(messages)) {
+      if (!codex && r.status == 400 && r.body.contains('browser_toolset') && using.contains(browserTool) && !_usedBrowser(messages)) {
         using = [for (final t in using) if (t != browserTool) t];
         continue;
       }
@@ -302,15 +309,16 @@ class ClaudeAgent {
         if (round < maxRounds - 1) continue;
       }
       if (r.status != 200) {
-        return ClaudeOutcome(text: 'Anthropic answered ${r.status}: ${_errorOf(r.body)}. Reply to try again.', cost: cost, error: true);
+        return ClaudeOutcome(text: codex ? 'OpenAI returned ${r.status}. Check the model and account, then reply to try again.' : 'Anthropic answered ${r.status}: ${_errorOf(r.body)}. Reply to try again.', cost: cost, error: true);
       }
       final Map<String, Object?> j;
       try {
-        j = (jsonDecode(r.body) as Map).cast<String, Object?>();
+        final decoded = (jsonDecode(r.body) as Map).cast<String, Object?>();
+        j = codex ? OpenAI.response(decoded) : decoded;
       } catch (_) {
-        return ClaudeOutcome(text: 'I couldn\'t read Anthropic\'s answer. Reply to try again.', cost: cost, error: true);
+        return ClaudeOutcome(text: 'I couldn\'t read $company\'s answer. Reply to try again.', cost: cost, error: true);
       }
-      cost += costOf('${j['model'] ?? model}', j['usage']);
+      cost += codex ? OpenAI.cost(model, j['usage']) : costOf('${j['model'] ?? model}', j['usage']);
       final content = j['content'] is List ? (j['content'] as List).whereType<Map>().map((b) => b.cast<String, Object?>()).toList() : <Map<String, Object?>>[];
       // Its turn exactly as it came: thinking, compaction and fallback blocks are read again next time.
       messages.add({'role': 'assistant', 'content': content});
@@ -319,7 +327,7 @@ class ClaudeAgent {
       if (text.isNotEmpty) lastText = text;
       final stop = j['stop_reason'];
       if (stop == 'refusal') {
-        return ClaudeOutcome(text: 'Anthropic declined to carry on with this task.', cost: cost, refused: true);
+        return ClaudeOutcome(text: '$company declined to carry on with this task.', cost: cost, refused: true);
       }
       final uses = [for (final b in content) if (b['type'] == 'tool_use') b];
       // Words with its steps: said in the thread now, as how it is going.
@@ -346,6 +354,8 @@ class ClaudeAgent {
         ({Object out, bool error}) res;
         if (stopped()) {
           res = (out: 'Stopped by the person.', error: true);
+        } else if (codex && cost >= setup.budget) {
+          res = (out: 'Not run. This reply reached its spending limit.', error: true);
         } else if (cut) {
           res = (out: 'Not run: the person wrote in the thread first.', error: true);
         } else if (browsing && browserFailed) {

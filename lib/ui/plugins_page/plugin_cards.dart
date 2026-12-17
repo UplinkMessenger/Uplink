@@ -19,6 +19,7 @@ import '../../kit/graphite.dart';
 import '../../kit/settings_type.dart';
 import '../../market/listing_plugin.dart' show StuckPackPlugin;
 import '../../plugins/pack/pack.dart' show packLabels;
+import '../../plugins/catalog.dart';
 import '../../plugins/plugin.dart';
 import '../dialup/bevel.dart';
 import '../dialup/title_bar.dart';
@@ -33,12 +34,15 @@ Widget addOrAdded(BuildContext context, GhostPlugin plugin, {required bool added
   final t = context.tokens;
   final c = PluginHues.of(t, plugin.hue);
   if (plugin is StuckPackPlugin) return const SizedBox.shrink();
+  if (added && plugin.home == FeatureHome.connections) {
+    return MarketButton(key: ValueKey('plugins-added-${plugin.id}'), label: 'Manage', look: MarketButtonLook.ring, onPress: onAdd);
+  }
   if (added) return MarketAdded(key: ValueKey('plugins-added-${plugin.id}'), name: plugin.name, color: onColour && !isBevelChrome(t) ? c.on : null);
   if (adding) return MarketButton(key: ValueKey('plugins-adding-${plugin.id}'), label: 'Adding…', look: onColour ? MarketButtonLook.glass : MarketButtonLook.filled, color: c.start, onColor: c.on, onPress: null);
   return MarketButton(
     key: ValueKey('plugins-add-${plugin.id}'),
-    label: 'Add',
-    semantics: 'Add ${plugin.name}',
+    label: plugin.addLabel,
+    semantics: '${plugin.addLabel} ${plugin.name}',
     icon: Lucide.plus,
     look: onColour ? MarketButtonLook.glass : MarketButtonLook.filled,
     color: c.start,
@@ -148,8 +152,8 @@ class PluginCard extends StatelessWidget {
                     addOrAdded(context, plugin, added: added, onAdd: onAdd, adding: adding)
                   else
                     MarketButton(
-                      key: ValueKey('plugins-add-${plugin.id}'), label: 'Add'.t,
-                      semantics: 'Add ${plugin.name}', icon: Lucide.plus, look: MarketButtonLook.ring, onPress: onAdd,
+                      key: ValueKey('plugins-add-${plugin.id}'), label: plugin.addLabel.t,
+                      semantics: '${plugin.addLabel} ${plugin.name}', icon: Lucide.plus, look: MarketButtonLook.ring, onPress: onAdd,
                     ),
                 ]),
               ),

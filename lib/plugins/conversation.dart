@@ -159,7 +159,8 @@ class ConversationPlugins {
     final tags = _tagsOf(m.key, facts, store);
     return [
       for (final b in registry.actions(Slots.messageMenu, MessagePlace(facts, tags), store))
-        Choice(b.action.label, b.action.icon, () => runPluginAction(registry, b.plugin, b.action, _Host(this, b.plugin, context, facts, tags)), danger: b.action.danger),
+        Choice(b.action.label, b.action.icon, () => runPluginAction(registry, b.plugin, b.action, _Host(this, b.plugin, context, facts, tags)),
+            danger: b.action.danger, reminderAt: b.action.reminderAt),
     ];
   }
 }

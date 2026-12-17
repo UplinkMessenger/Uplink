@@ -13,6 +13,8 @@ import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/pack/pack.dart';
+import '../common.dart' show push;
+import '../workspace/workspace_tools.dart' show WorkspaceFormPage;
 import '../../plugins/registry.dart' show PluginStore;
 import '../../l10n/words.dart';
 
@@ -28,11 +30,13 @@ String _slotWords(String slot) => switch (slot) {
 /// What one trial came to, as lines: what it tagged, where the text went, its row, its buttons, what it would do as
 /// the text came, and what in this app would take it first.
 List<String> trialLines(PluginPack pack, PackTrial r) {
+  if (pack.form != null) return const ['This form only uses the fields you enter.'];
+  final extra = pack.rules.sections.any((s) => s.key == r.section && s.kind == 'tab' && !s.leavesMain);
   if (!r.seen) return const ['It doesn\'t see this text: it reads texts from numbers not in your contacts, one to one, and nothing else.'];
   String label(String key) => pack.rules.sections.where((s) => s.key == key).firstOrNull?.label ?? key;
   return [
     r.tags.isEmpty ? 'No tags' : 'Tags: ${[for (final e in r.tags.entries) e.value == null ? e.key : '${e.key}=${e.value}'].join(', ')}',
-    r.section == null ? 'It stays in Messages' : 'It goes to ${label(r.section!)}',
+    r.section == null ? 'It stays in Messages' : extra ? 'Also shown in ${label(r.section!)} when visible' : 'It goes to ${label(r.section!)}',
     if (r.row != null && (r.row!.value != null || r.row!.caption != null)) 'Its row: ${[?r.row!.value, ?r.row!.caption].join(' · ')}',
     for (final e in r.actions.entries)
       if (e.value.isNotEmpty) '${_slotWords(e.key)}: ${e.value.join(', ')}',
@@ -113,6 +117,13 @@ class _TryPackSectionState extends State<TryPackSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.pack.form != null) {
+      return PaneSection(title: 'Try the form', children: [
+        for (final target in ['Slack · Example team · #testing', 'Discord · Example server · #forum · Test thread'])
+          SettingRow(icon: const AppIcon(Lucide.play, size: 18), label: target, onPress: () =>
+            push<void>(context, (_) => WorkspaceFormPage(pack: widget.pack, destination: target))),
+      ]);
+    }
     final t = context.tokens;
     final quiet = pageText(t, t.fontSize('sm'), height: 1.4, color: t.color('app-ink-2'));
     final mono = TextStyle(fontFamily: 'JetBrains Mono Variable', fontSize: t.fontSize('xs'), height: 1.45, color: t.color('app-ink-2'));

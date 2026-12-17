@@ -121,15 +121,21 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
     super.dispose();
   }
 
+  // A portal or a sliver can temporarily have no laid-out box during a list update.
+  RenderBox? _box(BuildContext? element) {
+    if (element == null || !element.mounted) return null;
+    final render = element.findRenderObject();
+    return render is RenderBox && render.attached && render.hasSize ? render : null;
+  }
+
   /// Where the bar goes by the bubble: beside its top corner away from the page's middle (its end for one received,
   /// its start for one sent), the bar reaching out from it; turned back over the bubble where that would run past the
   /// row's edge. Null where there is no bubble to go by.
   ({Alignment target, Alignment follower, Offset offset})? _byBubble(BuildContext context, Tokens t) {
-    final held = _bubble;
-    final bubble = held != null && held.mounted ? held.findRenderObject() as RenderBox? : null;
-    if (bubble == null || !bubble.attached || !bubble.hasSize) return null;
+    final bubble = _box(_bubble);
+    if (bubble == null) return null;
     final dir = Directionality.of(context);
-    final over = Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    final over = _box(Overlay.maybeOf(context)?.context);
     final inset = t.space(3);
     // About as wide as the bar is drawn: its buttons, and the room round them.
     final buttons = (widget.onReact == null ? 0 : widget.quick.length) + (widget.onReply == null ? 0 : 1) + (widget.onThread == null ? 0 : 1) + (widget.onEdit == null ? 0 : 1) + 1;
@@ -139,8 +145,8 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
     final toRight = (outward == AxisDirection.right) == (dir == TextDirection.ltr);
     // Kept within the message's own row (the chat's width, not over a thread open beside it) and the overlay.
     var fits = true;
-    final row = this.context.findRenderObject() as RenderBox?;
-    if (over != null && over.hasSize && row != null && row.hasSize) {
+    final row = _box(this.context);
+    if (over != null && row != null) {
       final at = bubble.localToGlobal(Offset.zero, ancestor: over) & bubble.size;
       final within = (row.localToGlobal(Offset.zero, ancestor: over) & row.size).intersect(Offset.zero & over.size);
       final margin = t.space(2);
@@ -167,14 +173,14 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
   /// Where on the screen the bar may stand: the list the message scrolls in, so it never covers the chat's header
   /// (its name and face) above the list nor a phone's status bar; with no list round the message, the overlay below
   /// the status bar.
-  Rect? _area(double statusBar) {
+  Rect? _area(RenderBox on, double statusBar) {
     if (!mounted) return null;
-    final list = _list()?.context.findRenderObject() as RenderBox?;
-    if (list != null && list.attached && list.hasSize) return list.localToGlobal(Offset.zero) & list.size;
-    final over = context.findAncestorStateOfType<OverlayState>()?.context.findRenderObject() as RenderBox?;
-    if (over == null || !over.attached || !over.hasSize) return null;
-    final at = over.localToGlobal(Offset.zero) & over.size;
-    return Rect.fromLTRB(at.left, at.top + statusBar, at.right, at.bottom);
+    final list = _box(_list()?.context);
+    final bounds = list ?? _box(context.findAncestorStateOfType<OverlayState>()?.context);
+    if (bounds == null) return null;
+    // Measure relative to the message, in the same units as the bar's size.
+    final at = -on.localToGlobal(Offset.zero, ancestor: bounds) & bounds.size;
+    return list != null ? at : Rect.fromLTRB(at.left, at.top + statusBar, at.right, at.bottom);
   }
 
   @override
@@ -197,12 +203,10 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
           followerAnchor: by?.follower ?? (rtl ? Alignment.centerLeft : Alignment.centerRight),
           offset: by?.offset ?? Offset(rtl ? t.space(3) : -t.space(3), 0),
           child: _KeepInView(
-            target: () {
-              final held = by == null ? this.context : _bubble;
-              final box = held != null && held.mounted ? held.findRenderObject() as RenderBox? : null;
-              return box != null && box.attached && box.hasSize ? box : null;
+            area: () {
+              final on = _box(by == null ? this.context : _bubble);
+              return on == null ? null : _area(on, statusBar);
             },
-            area: () => _area(statusBar),
             position: _list()?.position,
             margin: t.space(1),
             child: MouseRegion(
@@ -281,29 +285,26 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
 /// Worked out as it is painted, when the list's layout is done, and painted again as the list scrolls: the follower
 /// moves with the message with no build, so a place worked out in a build would trail the scrolling by a frame.
 class _KeepInView extends SingleChildRenderObjectWidget {
-  const _KeepInView({required this.target, required this.area, required this.position, required this.margin, super.child});
+  const _KeepInView({required this.area, required this.position, required this.margin, super.child});
 
-  /// What the bar follows; its top edge is the bar's middle.
-  final RenderBox? Function() target;
+  /// The allowed area relative to the top edge of the message.
   final Rect? Function() area;
   final ScrollPosition? position;
   final double margin;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderKeepInView(target: target, area: area, position: position, margin: margin);
+  RenderObject createRenderObject(BuildContext context) => _RenderKeepInView(area: area, position: position, margin: margin);
 
   @override
   void updateRenderObject(BuildContext context, _RenderKeepInView renderObject) => renderObject
-    ..target = target
     ..area = area
     ..position = position
     ..margin = margin;
 }
 
 class _RenderKeepInView extends RenderProxyBox {
-  _RenderKeepInView({required this.target, required this.area, ScrollPosition? position, required this.margin}) : _position = position;
+  _RenderKeepInView({required this.area, ScrollPosition? position, required this.margin}) : _position = position;
 
-  RenderBox? Function() target;
   Rect? Function() area;
   double margin;
 
@@ -332,9 +333,9 @@ class _RenderKeepInView extends RenderProxyBox {
   }
 
   double _down() {
-    final on = target(), within = area();
-    if (on == null || within == null || !hasSize) return 0;
-    final top = on.localToGlobal(Offset.zero).dy - size.height / 2;
+    final within = area();
+    if (within == null || !hasSize) return 0;
+    final top = -size.height / 2;
     final highest = within.top + margin, lowest = within.bottom - margin - size.height;
     if (top < highest) return highest - top;
     if (top > lowest && lowest >= highest) return lowest - top;

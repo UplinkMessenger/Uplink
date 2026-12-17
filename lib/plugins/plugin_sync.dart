@@ -39,6 +39,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -53,6 +54,7 @@ import 'pack/format.dart' show compareVersions, packIdOf;
 import 'pack/installed.dart';
 import 'pack/pack_plugin.dart';
 import 'plugin.dart';
+import 'portable_sync.dart';
 import 'registry.dart';
 
 /// One plugin's line in the synced list: switched [on] or off by the person at [at] (ms since the epoch); for a pack
@@ -65,7 +67,7 @@ class SyncedPlugin {
   final String? version;
 
   /// What a device remembers having applied: a line is applied again only once it is another line.
-  String get mark => '$at${on ? '+' : '-'}';
+  String get mark => '$at${on ? '+' : '-'}${version ?? ''}';
 
   Map<String, Object?> toJson() => {'on': on, 'at': at, if (version != null) 'ver': version};
 
@@ -248,6 +250,7 @@ class PluginSync {
   // run once more after it), and when the app last came to the front.
   Timer? _push;
   Timer? _retry;
+  int _pendingAttempts = 0;
   Future<void>? _running;
   bool _again = false;
   DateTime? _lastFront;
@@ -260,13 +263,17 @@ class PluginSync {
   void start(AppState app) {
     if (_host != null) return;
     _host = AppPluginSyncHost(app);
+    PortableSync.instance.start(app);
     attachHooks();
     MarketState.instance.addListener(_marketChanged);
     WidgetsBinding.instance.addObserver(_Front(this));
     // And every two minutes while the app runs: a computer's window stays open, never "brought to the front", and
     // another device's switch reached it only at the next start (Matt, 2026-11-21: "Plugins should sync across
     // devices also").
-    Timer.periodic(const Duration(minutes: 2), (_) => unawaited(sync()));
+    var ticks = 0;
+    Timer.periodic(const Duration(minutes: 2), (_) {
+      if (!Me.instance.syncV2 || ++ticks % 5 == 0) unawaited(sync());
+    });
   }
 
   /// Hears the person's switches: the registry's, where every plugin's switch goes (a test calls it with its own host).
@@ -378,12 +385,32 @@ class PluginSync {
         _account = host.account;
       }
       if (!_seeded) _seed(host);
+      final account = host.account;
       final kept = await host.kept();
+      if (account != host.account || !enabled) return;
+      if (kept != null && kept['v'] != 1) return;
       final there = PluginSyncList.parse(kept?['plugins']);
       _list = PluginSyncList.merge(_list, there);
       _save();
       await _apply(host);
-      if (!PluginSyncList.same(_list, there)) await host.keep(PluginSyncList.blobWith(kept, _list));
+      if (account != host.account || !enabled || PluginSyncList.same(_list, there)) return;
+      // Provider setup can take seconds. Rebase after side effects and retry
+      // compare-and-swap conflicts without applying those effects twice.
+      for (var attempt = 0; attempt < 3; attempt++) {
+        final fresh = await host.kept();
+        if (account != host.account || !enabled || (kept != null && fresh == null)) return;
+        if (fresh != null && fresh['v'] != 1) return;
+        final current = PluginSyncList.parse(fresh?['plugins']);
+        _list = PluginSyncList.merge(_list, current);
+        _save();
+        if (PluginSyncList.same(_list, current)) return;
+        try {
+          await host.keep(PluginSyncList.blobWith(fresh, _list));
+          return;
+        } on MeError catch (e) {
+          if (e.code != 'conflict') rethrow;
+        }
+      }
     } catch (_) {
       // The relay away, the blob unreadable: nothing written; the next sync tries again.
     }
@@ -420,11 +447,12 @@ class PluginSync {
     return _applyRun = _applyAll(host).whenComplete(() => _applyRun = null);
   }
 
-  /// Applies each line not yet applied here, remembering those done; where any must wait, tries again in a minute.
+  /// Retry incomplete changes with backoff. A fresh catalog can wake them immediately.
   Future<void> _applyAll(PluginSyncHost host) async {
     var waiting = false;
     var changed = false;
     for (final e in _list.entries.toList()) {
+      if (host.account != _account || !enabled) return;
       if (_applied[e.key] == e.value.mark) continue;
       final bool done;
       _applying.add(e.key);
@@ -436,6 +464,7 @@ class PluginSync {
       } finally {
         _applying.remove(e.key);
       }
+      if (host.account != _account || !enabled) return;
       if (done) {
         _applied[e.key] = e.value.mark;
         changed = true;
@@ -445,7 +474,12 @@ class PluginSync {
     }
     if (changed) _save();
     _retry?.cancel();
-    if (waiting) _retry = Timer(const Duration(minutes: 1), () => unawaited(applyPending()));
+    if (waiting) {
+      final seconds = 60 << math.min(4, _pendingAttempts++);
+      _retry = Timer(Duration(seconds: seconds + math.Random().nextInt(30)), () => unawaited(applyPending()));
+    } else {
+      _pendingAttempts = 0;
+    }
   }
 
   /// True where [line] is applied here (or never can be); false to try again later.
@@ -504,8 +538,9 @@ class AppPluginSyncHost implements PluginSyncHost {
   PluginRegistry get _registry => PluginRegistry.instance;
   AppStore get _store => AppStore(app);
 
-  // Packs whose listing failed to add this run: not tried again until the app starts again.
-  final Set<String> _tried = {};
+  // Back off a transient install error by artifact. A new listing can
+  // proceed immediately. A permanent refusal is never scheduled for retry.
+  final _tried = <String, ({int failures, DateTime after})>{};
 
   @override
   Future<bool> ready() async => Me.instance.reachable && await Me.instance.curlReady();
@@ -514,7 +549,7 @@ class AppPluginSyncHost implements PluginSyncHost {
   Future<Map<String, Object?>?> kept() => Me.instance.curlKept(strict: true);
 
   @override
-  Future<void> keep(Map<String, Object?> whole) => Me.instance.curlKeep(whole);
+  Future<void> keep(Map<String, Object?> whole) => Me.instance.curlKeep(whole, fromRead: true);
 
   @override
   String get account => app.choice('acct_address', '');
@@ -543,7 +578,11 @@ class AppPluginSyncHost implements PluginSyncHost {
   Future<void> turn(String id, bool on) async {
     final p = _plugin(id);
     if (p == null) return;
-    if (p is NetworkPlugin) return p.turn(on);
+    if (p is NetworkPlugin) {
+      // A synced preference cannot opt this device into downloading a runtime.
+      if (on && p.connection?.enabled != true && p.connection?.helperName != null) return;
+      return p.turn(on);
+    }
     _registry.setOn(p, _store, on);
   }
 
@@ -562,11 +601,18 @@ class AppPluginSyncHost implements PluginSyncHost {
       return PackFetch.later;
     }
     if (l.needsNewerApp || !PluginSync.listingWillDo(l.pack.version, version)) return PackFetch.later;
-    if (_tried.contains(l.entry.sha256)) return PackFetch.later;
+    final hash = l.entry.sha256;
+    final previous = _tried[hash];
+    if (previous != null && previous.after.isAfter(DateTime.now())) return PackFetch.later;
     final out = await market.install(l);
-    if (out.ok) return PackFetch.done;
-    _tried.add(l.entry.sha256);
-    return switch (out.code) { 'revoked' || 'not_here' || 'developer_changed' || 'id_installed' => PackFetch.never, _ => PackFetch.later };
+    if (out.ok) {
+      _tried.remove(hash);
+      return PackFetch.done;
+    }
+    if (const {'revoked', 'not_here', 'developer_changed', 'id_installed'}.contains(out.code)) return PackFetch.never;
+    final n = math.min(5, previous?.failures ?? 0);
+    _tried[hash] = (failures: n + 1, after: DateTime.now().add(Duration(minutes: 1 << n)));
+    return PackFetch.later;
   }
 
   @override

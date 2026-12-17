@@ -9,6 +9,8 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/curl_sync.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/workspaces.dart';
+import 'package:ghost_messaging/plugins/portable_sync.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/carrier.dart';
@@ -65,6 +67,33 @@ Future<void> _until(bool Function() done, {String? reason}) async {
   expect(done(), isTrue, reason: reason);
 }
 
+// A workspace provider with no sign-in implementation. Discovering a listing
+// must not invoke anything except the workspace metadata and visibility API.
+class _WorkspaceNetwork extends InboxNetwork implements InboxWorkspaces {
+  @override
+  String get id => 'slack';
+  @override
+  String get name => 'Slack';
+  @override
+  InboxState state = InboxState.ready;
+  @override
+  List<InboxWorkspace> everyWorkspace = [];
+  final hiddenHere = <String>{};
+  final disabled = <String>{};
+  @override
+  bool offers(WorkspaceFeature f) => f == WorkspaceFeature.chooseSynced;
+  @override
+  bool hidden(String workspace) => hiddenHere.contains(workspace);
+  @override
+  bool synced(String workspace) => !disabled.contains(workspace);
+  @override
+  void setSynced(String workspace, bool on) => on ? disabled.remove(workspace) : disabled.add(workspace);
+  @override
+  void setHidden(String workspace, bool hide) => hide ? hiddenHere.add(workspace) : hiddenHere.remove(workspace);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Relay relay;
@@ -84,6 +113,103 @@ void main() {
   tearDown(() async {
     await relay.stop();
     dir.deleteSync(recursive: true);
+  });
+
+  test('portable connection list matches workspaces, merges edits and never opens a session', () async {
+    final keys = NetKeys.generate();
+    final previous = HubCarrier.device;
+    addTearDown(() => HubCarrier.device = previous);
+    Future<Me> connect(String device) async {
+      HubCarrier.device = device;
+      final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
+      addTearDown(hub.stop);
+      await hub.start();
+      await _until(() => hub.state.value == CarrierState.up);
+      final me = Me.forTest();
+      await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
+      me.wake();
+      await _until(() => me.syncV2);
+      return me;
+    }
+    final a = await connect('a' * 16), b = await connect('b' * 16);
+    const alpha = InboxWorkspace(network:'slack',id:'one',name:'Alpha',me:'user',icon:'/local/path');
+    const beta = InboxWorkspace(network:'slack',id:'two',name:'Beta',me:'other');
+    final left = _WorkspaceNetwork()..everyWorkspace = [alpha,beta]..setHidden('one',true);
+    final right = _WorkspaceNetwork()..everyWorkspace = [alpha];
+    final aState = AppState()..set('acct_address','shared')..set('plugin_translate_to','it');
+    final bState = AppState()..set('acct_address','shared');
+    final phone = PortableSync.forTest(a,[left])..start(aState);
+    final desk = PortableSync.forTest(b,[right])..start(bState);
+    addTearDown(phone.dispose);
+    addTearDown(desk.dispose);
+    expect(phone.listings,isEmpty);
+    for (final sync in [phone,desk]) {
+      sync.setEnabled(PortableTopic.connections,true);
+      sync.setEnabled(PortableTopic.preferences,true);
+      await sync.exchange();
+      expect(sync.problem,isNull);
+    }
+    expect(desk.listings.map((r) => r.status), ['Ready here','Available on another device']);
+    expect(bState.choice('plugin_translate_to',''),'it');
+    expect(right.hidden('one'),isTrue);
+    final one = phone.listings.first.id, two = phone.listings.last.id;
+    phone.moveFirst(two);
+    await phone.exchange();
+    await desk.exchange();
+    expect(desk.listings.first.id, two);
+    phone.rename(two,'Work');
+    desk.hide(one,true);
+    desk.list(one,false);
+    await Future.wait([phone.exchange(),desk.exchange()]);
+    await Future.wait([phone.exchange(),desk.exchange()]);
+    expect(phone.listings.singleWhere((r) => r.id == one).forgotten,isTrue);
+    expect(phone.listings.singleWhere((r) => r.id == one).hidden,isFalse);
+    expect(desk.listings.any((r) => r.label.endsWith('Work')),isTrue);
+    right.everyWorkspace = [];
+    await desk.exchange();
+    right.everyWorkspace = [beta,alpha];
+    await desk.exchange();
+    expect(desk.listings.singleWhere((r) => r.id == one).forgotten,isTrue);
+    expect(left.state,InboxState.ready);
+    final raw = (await a.portableRead(0)).value.toString();
+    expect(raw,isNot(contains('/local/path')));
+    expect(raw,isNot(contains('user')));
+    bState.set('acct_address','different');
+    expect(desk.enabled(PortableTopic.connections),isFalse);
+    expect(desk.listings,isEmpty);
+  });
+
+  test('sealed slots reject stale writes, signal a sibling, and survive a legacy edit', () async {
+    final keys = NetKeys.generate();
+    final previous = HubCarrier.device;
+    addTearDown(() => HubCarrier.device = previous);
+    Future<Me> connect(String device) async {
+      HubCarrier.device = device;
+      final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
+      addTearDown(hub.stop);
+      await hub.start();
+      await _until(() => hub.state.value == CarrierState.up);
+      final me = Me.forTest();
+      await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
+      me.wake();
+      await _until(() => me.syncV2);
+      return me;
+    }
+    final a = await connect('a' * 16), b = await connect('b' * 16);
+    var hints = 0;
+    b.onPortableSync = () => hints++;
+    final before = await b.portableRead(0);
+    expect(before.revision, '0');
+    const entry = {'v': 1, 'items': {'test': 'my private workspace'}};
+    await a.portableWrite(0, '0', entry);
+    await _until(() => hints > 0);
+    await expectLater(b.portableWrite(0, before.revision, {'v':1}),
+        throwsA(isA<MeError>().having((e) => e.code, 'code', 'conflict')));
+    expect((await b.portableRead(0)).value, entry);
+    await a.curlKeep({'v':1,'entries': const <String,Object?>{}});
+    expect((await b.portableRead(0)).value, entry);
+    expect((await b.portableRead(1)).value, isEmpty);
+    expect(File('${dir.path}/sync.log').readAsStringSync(), isNot(contains('my private workspace')));
   });
 
   test('a blob kept on the relay is read back by Me, within the wait, by another device of the same identity', () async {
@@ -106,7 +232,11 @@ void main() {
         'discord': {'cookies': {'token': 'x' * 40}, 'at': 1, 'from': 'Chrome'},
       },
     };
-    await desktop.curlKeep(blob).timeout(const Duration(seconds: 5));
+    await desktop.curlKeep(blob, fromRead: true).timeout(const Duration(seconds: 5));
+    // A second writer on the same device still has the original empty base.
+    await desktop.curlKept(strict: true);
+    await expectLater(desktop.curlKeep({'v': 1}, fromRead: true),
+        throwsA(isA<MeError>().having((e) => e.code, 'code', 'conflict')));
     final phone = await device();
     // As it was written, and the counter Me put in it (test/curl_counter_test.dart).
     final counted = {...blob, 'n': 1};
@@ -187,11 +317,13 @@ void main() {
     Future<(CurlSync, AccountHelper, _Helper)> on(Me me, Directory folder, {bool linked = false, AppState? app}) async {
       final helper = _Helper(linked: linked);
       final n = AccountHelper(discordService, link: () async => helper, folder: folder.path);
-      await n.start(AppState());
+      final state = app ?? AppState();
+      n.listStore = state..set('inbox_on_discord', 'on');
+      await n.start(state);
       for (var i = 0; i < 6; i++) {
         await Future<void>.delayed(Duration.zero);
       }
-      final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = app ?? AppState();
+      final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = state;
       addTearDown(() => sync.app = null);
       return (sync, n, helper);
     }
@@ -371,6 +503,7 @@ void main() {
     final helper = _Helper();
     final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/d')..createSync()).path);
     final app = AppState();
+    n.listStore = app..set('inbox_on_discord', 'on');
     await n.start(app);
     await _until(() => n.state == InboxState.signedOut);
     final sync = CurlSync.forTest(networks: () => [n], me: () => me)..app = app;
@@ -405,7 +538,7 @@ void main() {
   // Matt, 2026-11-28 (GMFB-69): "I'm logged into discord on my phone and other accounts but it's not logging me in on
   // my desktop account". A device settles every network it finds no session of off at its first start, and the sync
   // took that for the person's own switch.
-  test('a network the app settled off by itself is signed in with what the account keeps; one the person switched off on another device is not', () async {
+  test('a disabled helper waits for the local plugin switch even when a sibling is ready', () async {
     final keys = NetKeys.generate();
     final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
     await hub.start();
@@ -421,6 +554,7 @@ void main() {
     final helper = _Helper();
     final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/settled')..createSync()).path);
     final app = AppState();
+    n.listStore = app..set('inbox_on_discord', 'on');
     await n.start(app);
     await _until(() => n.state == InboxState.signedOut);
     // As the first start leaves it (Inbox._startOne): off, and nobody pressed anything.
@@ -433,7 +567,10 @@ void main() {
     expect(helper.signIns, isEmpty, reason: 'switched off by the person on another device: left off');
     elsewhere = false;
     await sync.pull();
-    expect(helper.signIns, [{'token': 'phone-token'}], reason: 'off only because the app settled it: signed in');
+    expect(helper.signIns, isEmpty, reason: 'the helper is still disabled here');
+    app.set('inbox_on_discord', 'on');
+    await sync.pull();
+    expect(helper.signIns, [{'token': 'phone-token'}]);
   });
 
   // Matt, 2026-11-28: "it's switched on it just says sign in". One try was all a synced sign-in ever got on a device:
@@ -455,6 +592,7 @@ void main() {
     final helper = _Helper()..refuse = 'no connection';
     final n = AccountHelper(discordService, link: () async => helper, folder: (Directory('${dir.path}/again')..createSync()).path);
     final app = AppState();
+    n.listStore = app..set('inbox_on_discord', 'on');
     await n.start(app);
     await _until(() => n.state == InboxState.signedOut);
     var clock = at;
@@ -496,6 +634,7 @@ void main() {
     final old = AppState();
     final helper2 = _Helper();
     final n2 = AccountHelper(discordService, link: () async => helper2, folder: (Directory('${dir.path}/old')..createSync()).path);
+    n2.listStore = old..set('inbox_on_discord', 'on');
     await n2.start(old);
     await _until(() => n2.state == InboxState.signedOut);
     await me.curlKeep({

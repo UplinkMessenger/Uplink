@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/claude/assistant.dart';
 import 'package:ghost_messaging/claude/claude_agent.dart';
 import 'package:ghost_messaging/claude/claude_browser.dart';
 import 'package:ghost_messaging/claude/claude_dm.dart';
@@ -213,6 +214,47 @@ void main() {
     );
   });
   tearDown(() => runner.dispose());
+
+  test('a Codex task, its question and a follow-up sync between phone and desktop', () async {
+    final sent = <Map>[];
+    final computer = ClaudeRunner(
+      desk,
+      device: 'Mac',
+      setup: () => const ClaudeDeskSetup(assistant: Assistant.codex, folder: '/code'),
+      key: () async => 'sk-proj-test-abcdefghijklmnop',
+      send: (_, url, _, body) async {
+        sent.add(jsonDecode(body!) as Map);
+        return (status: 200, body: jsonEncode({'output': [
+          {'type': 'message', 'role': 'assistant', 'phase': 'final_answer', 'content': [
+            {'type': 'output_text', 'text': sent.length == 1 ? 'Question: Keep the icon?' : 'Kept the icon.'},
+          ]},
+        ]}));
+      },
+      log: log,
+      home: '/home',
+      claimWait: Duration.zero,
+      notes: (_) async => '',
+      shellFor: (_) => FakeClaudeShell((_) => throw StateError('unexpected shell')),
+      browserFor: _FakeBrowser.new,
+    );
+    addTearDown(computer.dispose);
+    computer.start();
+    final task = phone.write('Update the button', model: 'gpt-5.4-mini', effort: 'medium');
+    await _settle();
+    expect(sent.single['instructions'], contains('You are Codex'));
+    expect(sent.single['instructions'], contains('.codex/worktrees'));
+    expect(sent.single['model'], 'gpt-5.4-mini');
+    expect(sent.single['reasoning'], {'effort': 'medium'});
+    expect(phone.stateOf(task).status, ClaudeTaskStatus.asking);
+    phone.write('Yes', root: task);
+    await _settle();
+    expect(sent, hasLength(2));
+    expect(sent.last['input'][1]['phase'], 'final_answer');
+    expect(sent.last['input'].last['content'].first['text'], 'Yes');
+    expect(phone.threadOf(task).last.text, 'Kept the icon.');
+    expect(desk.stateOf(task).status, ClaudeTaskStatus.done);
+    expect(phone.stateOf(task).status, ClaudeTaskStatus.done);
+  });
 
   test('a task written on the phone is worked on through the Anthropic API on the computer, and answered in its thread on both', () async {
     runner.start();

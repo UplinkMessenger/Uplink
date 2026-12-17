@@ -416,16 +416,16 @@ class OwnRoom {
 
   /// Puts [packet] in the room: for whoever is in it now, and kept for whoever joins later where [keep].
   ///
-  /// Kept, it is not said to be until whoever keeps the rooms has answered after it ([HubCarrier.alive]): a relay
-  /// answers nothing to a room's packet, and one written to a connection the phone let die goes nowhere (Matt,
-  /// 2026-12-07). And never in a relay's own copy of the room ([_apart]): kept there it would be said to be kept, and
-  /// no other device would be handed it.
+  /// Report retention only on an explicit receipt from the room authority.
+  /// Older relays may deliver a packet without confirming retention.
   Future<Handed> _put(Uint8List packet, {required bool keep}) async {
     if (hub.state.value != CarrierState.up) throw CarrierError('not connected to the relay server');
     if (!_in || (keep && _apart)) throw CarrierError('not in that room');
-    hub.sendRoom(room, frame(device, packet), keep: keep);
-    if (!keep) return Handed.passed;
-    if (!await hub.alive(within: keptWait, rooms: true)) throw CarrierError('the relay server did not answer');
+    if (!keep) {
+      hub.sendRoom(room, frame(device, packet));
+      return Handed.passed;
+    }
+    if (!await hub.keepRoom(room, frame(device, packet), within: keptWait)) throw CarrierError('the room did not confirm storage');
     return Handed.held;
   }
 }

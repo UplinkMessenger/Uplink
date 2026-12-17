@@ -2,13 +2,13 @@
 
 > Send and request coins in a chat, the Uplink wallet built from your account, and moving Stardust to it and back.
 
-The **Wallet** plugin lets you send MON and USDC on Monad to a friend from your chat with them, ask them for some, and share your address. It works with two kinds of wallet: the **Uplink wallet**, made from your account with nothing to install, and a wallet app you already have, connected over WalletConnect. Either way, nothing moves until you approve it.
+**Wallet** lets you send MON and USDC on Monad to a friend from your chat with them, ask them for some, and share your address. It works with two kinds of wallet: the **Uplink wallet**, made from your account with nothing to install, and a wallet app you already have, connected over WalletConnect. Either way, nothing moves until you approve it.
 
 > **Coins sent can't be taken back.** A transfer is final once it's sent. Uplink can't undo one, and neither can your friend's app. Check who and how much on the approval before you press it.
 
-## Add it
+## Turn on Wallet in chats
 
-The Wallet is off until you add it: **Settings › Plugins**, find **Wallet** in Discover, and press **Add**. It is Uplink's own plugin. It reaches two outside services once used: Monad's public servers to read balances and transfers (through your relay, so they see the relay's address and not yours), and WalletConnect when you connect a wallet app.
+Open **Settings › Profile & account › Wallet** and turn on **Wallet in chats**. It reaches two outside services once used: Monad's public servers to read balances and transfers (through your relay, so they see the relay's address and not yours), and WalletConnect when you connect a wallet app.
 
 ## In a chat with a friend
 

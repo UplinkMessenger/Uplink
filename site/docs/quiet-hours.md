@@ -4,7 +4,7 @@
 
 Quiet hours keeps strangers silent at night, and makes sure spam, political texts, debt collectors and sales never make a sound.
 
-On from the start. Its choices are on its page in **Settings › Plugins**.
+Open **Settings › Notifications & sounds › Quiet hours**. This starts on.
 
 A quiet text is still shown, on its own notification channel; it just doesn't buzz. Decided on your phone as each text arrives.
 

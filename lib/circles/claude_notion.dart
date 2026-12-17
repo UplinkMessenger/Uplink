@@ -14,7 +14,7 @@ import '../notion/notion.dart';
 
 /// Claude's tools over one Notion integration, for one question.
 class ClaudeNotionTools {
-  ClaudeNotionTools(this.notion, {this.board, required this.asker, required this.askerId, required this.circle});
+  ClaudeNotionTools(this.notion, {this.author = 'Claude', this.board, required this.asker, required this.askerId, required this.circle});
   final Notion notion;
 
   /// The feedback board's database id; null where the circle named none.
@@ -25,6 +25,7 @@ class ClaudeNotionTools {
   final String circle;
 
   /// The most a tool's answer says.
+  final String author;
   static const most = 12000;
 
   static Map<String, Object?> _tool(String name, String description, Map<String, Object?> props, List<String> required) => {
@@ -151,7 +152,7 @@ class ClaudeNotionTools {
         {
           'object': 'block',
           'type': 'callout',
-          'callout': {'rich_text': rich('Reporter: $asker · Uplink id $askerId · filed by Claude from $circle'), 'icon': {'type': 'emoji', 'emoji': '🙋'}},
+          'callout': {'rich_text': rich('Reporter: $asker · Uplink id $askerId · filed by $author from $circle'), 'icon': {'type': 'emoji', 'emoji': '🙋'}},
         },
         if (d.isNotEmpty) {'object': 'block', 'type': 'paragraph', 'paragraph': {'rich_text': rich(d)}},
       ],

@@ -1773,7 +1773,6 @@ class Buddies extends ChangeNotifier {
   /// (lib/stardust/pay_to_dm.dart), said with it.
   Future<Buddy> add(String username, {String? keyPrefix, String? pay}) async {
     if (_remote) return Buddy.fromJson((await _ask({'op': 'add', 'u': username, 'kp': ?keyPrefix}))['buddy'])!;
-    Analytics.instance.capture(UsageEvent.friendRequested);
     final typed = splitUsername(username);
     var name = typed.name;
     if (_port.username == null) throw MeError('Choose your own username first.');
@@ -1833,7 +1832,10 @@ class Buddies extends ChangeNotifier {
     await _save();
     // The relay is told where they live before the request goes, so it can pass it on.
     if (b.home != null) homes?.give(b.home!);
-    await _sendAsk(b, me.key);
+    final sent = await _sendAsk(b, me.key);
+    if (sent && !_unreached.contains(b.id)) {
+      Analytics.instance.capture(UsageEvent.friendRequested, {'retry': had?.state == 'asked'});
+    }
     return b;
   }
 
@@ -1869,7 +1871,6 @@ class Buddies extends ChangeNotifier {
   /// one answer (found in review, 2026-11-23).
   Future<Buddy> accept(Buddy b) async {
     if (_remote) return Buddy.fromJson((await _ask({'op': 'accept', 'id': b.id}))['buddy'])!;
-    Analytics.instance.capture(UsageEvent.friendAccepted);
     var it = b;
     if (b.state == 'invited' && !b.checked) {
       final (:said, :refused) = await _lookUpWhy(b.username, b.id, dial: true, who: b);
@@ -1893,8 +1894,13 @@ class Buddies extends ChangeNotifier {
     // (name@relay): this relay's directory isn't theirs.
     if (b.state == 'invited' && splitUsername(it.username).relay == null) NameWatch.instance?.confirmed(b.id, tidyHandle(it.username));
     final yes = it.copyWith(state: 'yes');
+    final incoming = byId(b.id)?.state == 'invited';
     _put(yes);
     await _save();
+    if (incoming) {
+      Analytics.instance.capture(UsageEvent.friendAccepted);
+      Analytics.instance.capture(UsageEvent.friendEstablished, {'direction': 'incoming'});
+    }
     // A request paid to reach this account, accepted: the Stardust goes back to them (GMFB-161).
     if (b.state == 'invited' && b.pay.isNotEmpty) onPaidAnswer?.call(b, false);
     // Their record is given the relay now, just before the yes, so the yes is passed on to theirs.
@@ -2080,6 +2086,7 @@ class Buddies extends ChangeNotifier {
         }
         // Friends now: they are told where this account lives (they heard it with the request; again costs little).
         if (had.state == 'asked') {
+          Analytics.instance.capture(UsageEvent.friendEstablished, {'direction': 'outgoing'});
           _unreached.remove(from);
           unawaited(_tellHome(from));
         }

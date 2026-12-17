@@ -355,7 +355,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 60));
       }
       expect(tester.widget<NavPill>(find.byType(NavPill)).active, 'contacts');
-      expect(find.text('Search contacts'), findsOneWidget);
+      expect(find.text('Search by name, @handle or number'), findsOneWidget);
       expect(find.text('Mom'), findsOneWidget);
       if (autoUpdateGoldenFiles) await expectLater(find.byType(DesktopApp), matchesGoldenFile('shots/mac-10-contacts-${dark ? 'dark' : 'light'}.png'));
       // The rings stand evenly along the sidebar's foot: the first by its start, the last by its end.
@@ -546,8 +546,8 @@ void main() {
       final paneLogo = find.byKey(const ValueKey('pane-logo'));
       expect(tester.widget<LoadingLogo>(paneLogo).width, 248);
       expect(tester.widget<LoadingLogo>(paneLogo).color, tester.element(paneLogo).tokens.color('app-ink'));
-      expect(tester.getRect(paneLogo).width, closeTo(248, 0.01));
-      expect(tester.getRect(paneLogo).height, closeTo(248 / LoadingLogo.shape, 0.01));
+      expect(tester.getRect(paneLogo).width, closeTo(248 * 1.05, 0.01));
+      expect(tester.getRect(paneLogo).height, closeTo(248 * 1.05 / LoadingLogo.shape, 0.01));
       expect(tester.getRect(find.text('Choose a conversation')).top, greaterThanOrEqualTo(tester.getRect(paneLogo).bottom));
       tester.view.physicalSize = const Size(1100 * 2.0, 740 * 2.0);
 

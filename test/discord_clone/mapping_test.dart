@@ -112,7 +112,7 @@ void main() {
     });
 
     test('@everyone\'s permissions are the circle\'s everyone set, less what signs', () {
-      expect(plan.everyone, {CirclePerm.write, CirclePerm.voice, CirclePerm.invite, CirclePerm.claude});
+      expect(plan.everyone, {CirclePerm.write, CirclePerm.voice, CirclePerm.invite, CirclePerm.claude, CirclePerm.codex});
       expect(plan.everyone.any((p) => p.signs), isFalse);
     });
 

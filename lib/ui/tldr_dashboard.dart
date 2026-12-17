@@ -142,9 +142,16 @@ class _TldrDashboardState extends State<TldrDashboard> {
       color: t.color('glacier-bg'),
       child: LayoutBuilder(builder: (context, box) {
         final pad = (box.maxWidth * .032).clamp(16.0, 32.0);
-        // Only the pinned progress bar takes the status bar inset.
+        // The safe area must change immediately. Only the optional
+        // progress card should move the list as summaries start and finish.
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          TldrAiBar(day: day, top: MediaQuery.paddingOf(context).top, pad: pad),
+          SizedBox(height: MediaQuery.paddingOf(context).top),
+          AnimatedSize(
+            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 180),
+            alignment: Alignment.topCenter,
+            curve: Curves.easeOut,
+            child: TldrAiBar(day: day, pad: pad),
+          ),
           Expanded(
             child: MediaQuery.removePadding(
               context: context,
@@ -875,7 +882,7 @@ class TldrCardView extends StatelessWidget {
           builder: (context, state) => Container(
             foregroundDecoration: state.focused ? BoxDecoration(border: Border.all(color: accent), borderRadius: radius) : null,
             decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-ink').withValues(alpha: .05) : null, borderRadius: radius),
-            padding: EdgeInsetsDirectional.only(start: t.space(3)),
+            padding: EdgeInsetsDirectional.only(start: t.space(3), end: t.space(2)),
             child: ExcludeSemantics(child: Row(children: [
               _Face(card: c, size: 35),
               SizedBox(width: t.space(3)),

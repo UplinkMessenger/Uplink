@@ -370,6 +370,17 @@
     </application>
 
     <queries>
+        <package android:name="com.infamousvague.ghostmessaging.adapter.tdjson" />
+        <package android:name="com.infamousvague.ghostmessaging.adapter.signal" />
+        <package android:name="com.infamousvague.ghostmessaging.adapter.whatsapp" />
+        <package android:name="com.infamousvague.ghostmessaging.adapter.matrix" />
+        <package android:name="com.infamousvague.ghostmessaging.adapter.messenger" />
+        <package android:name="com.infamousvague.ghostmessaging.adapter.instagram" />
+        <package android:name="com.infamousvague.ghostmessaging.adapter.discord" />
+        <package android:name="com.infamousvague.ghostmessaging.adapter.twitter" />
+        <package android:name="com.infamousvague.ghostmessaging.adapter.slack" />
+        <package android:name="com.infamousvague.ghostmessaging.adapter.teams" />
+        <package android:name="com.infamousvague.ghostmessaging.adapter.googlechat" />
         <!-- Ghost Keyboard, so Settings can say whether it is on this phone. -->
         <package android:name="com.infamousvague.devkeyboard" />
         <!-- Its colour, kept in step with your bubbles' (AccentSync.kt). -->

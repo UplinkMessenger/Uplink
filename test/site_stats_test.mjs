@@ -101,6 +101,18 @@ test('entry campaign follows the visit, active clicks extend it and idle clicks 
   assert.equal(p.sent.at(-1).properties.utm_source, undefined);
 });
 
+test('conversion categories and owned domains stay separate', () => {
+  const p = page();
+  for (const [url, event] of Object.entries({
+    '/uplink.apk': 'download', '/uplink-keys.zip': 'extension_download', '/app/': 'web_app_open',
+    '/app/admin/': 'admin_open', '/uplink-admin-mac.dmg': 'admin_download', '/uplink-admin-setup.exe': 'admin_download',
+    '/downloads/uplink-under-the-hood.apk': 'demo_download', '/uplink-relay-mac.dmg': 'relay_download',
+    'https://uplinkmessenger.com/download/': 'download_page', 'ghostmsg://join/private': 'deep_link',
+    'https://satellite.im.external.test/': 'outbound', '/docs/': 'docs_click',
+  })) assert.equal(p.click(url), 'site_' + event, url);
+  assert.doesNotMatch(JSON.stringify(p.sent), /private/);
+});
+
 test('bounded retry uses one UUID and skips permanent failures', async () => {
   for (const status of [0, 429, 503, 400]) {
     const p = page({ status });
@@ -135,4 +147,79 @@ test('vitals contain only numeric measurements and are emitted once even when re
   assert.equal(metrics.$web_vitals_CLS_value, .5);
   assert.equal(metrics.$pageview_id, p.sent[0].properties.$pageview_id);
   assert.doesNotMatch(JSON.stringify(samples), /private/);
+});
+
+test('partner form reports validation, rate limiting, failure and completion without the fields', async () => {
+  const listeners = {}, stats = [];
+  const elements = Object.fromEntries(['name', 'org', 'email', 'kind', 'what', 'website'].map(k => [k, { value: 'private', focus() {} }]));
+  const form = {
+    elements, addEventListener(name, fn) { listeners[name] = fn; }, reset() {},
+    querySelectorAll: () => [elements.name, elements.email], querySelector: () => ({}),
+  };
+  let status = 429;
+  const site = {
+    location: { hash: '', pathname: '/partners/' },
+    document: { getElementById: () => null, querySelectorAll: () => [], querySelector: s => s === '.pv-form' ? form : null },
+    window: { uplinkStats: (event, fields) => stats.push([event, fields.result]) },
+    fetch: async () => ({ status, ok: status === 200 }),
+  };
+  runInNewContext(readFileSync(new URL('../site/pages.js', import.meta.url), 'utf8'), site);
+  const submit = () => listeners.submit({ preventDefault() {} });
+  await submit();
+  elements.email.value = 'private@example.com';
+  await submit();
+  status = 500;
+  await submit();
+  status = 200;
+  await submit();
+  assert.deepEqual(stats.map(([, result]) => result), ['submitted', 'invalid', 'submitted', 'rate_limited', 'submitted', 'failed', 'submitted', 'done']);
+  assert.ok(stats.every(([event]) => event === 'site_partner_request'));
+});
+
+test('call attempts from each route record a denied microphone without a name, code or raw error', async () => {
+  const events = [], elements = {};
+  const getElementById = id => elements[id] ??= {
+    value: 'private', dataset: {}, classList: { toggle() {} }, querySelectorAll: () => [],
+    firstElementChild: { lastChild: {} }, addEventListener(event, fn) { this[event] = fn; },
+  };
+  const browser = {
+    navigator: { mediaDevices: { getUserMedia() {} } },
+    location: new URL('https://satellite.im/'), document: { getElementById },
+    window: { uplinkStats: (event, props) => events.push([event, props]) },
+    addEventListener() {}, setTimeout, clearTimeout,
+    newCode: () => 'private', readCode: () => ({ code: 'private' }),
+    openMic: async () => { throw Object.assign(Error('private'), { name: 'NotAllowedError' }); },
+  };
+  const source = readFileSync(new URL('../site/call.js', import.meta.url), 'utf8');
+  runInNewContext(source.replace(/^import .*$/gm, ''), browser);
+  await elements['call-start'].click();
+  elements['call-join'].submit({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  await elements['call-enter'].click();
+  await elements['call-again'].click();
+  assert.deepEqual(events.filter(([event]) => event === 'site_call_started').map(([, p]) => p.route), ['new', 'code', 'invite', 'retry']);
+  assert.equal(events.filter(([event, p]) => event === 'site_call_failed' && p.reason === 'denied').length, 4);
+  assert.equal(events.filter(([event]) => event === 'site_call_joined').length, 0);
+  assert.doesNotMatch(JSON.stringify(events), /private/);
+});
+
+test('newsletter validation and captcha load failures are separate from completed signups', async () => {
+  const stats = [], handlers = {};
+  const email = { value: 'private', addEventListener() {}, focus() {} };
+  const form = {
+    elements: new Proxy({}, { get: () => ({ value: '' }) }),
+    querySelector: s => s === 'button' ? {} : email, addEventListener: (name, fn) => { handlers[name] = fn; },
+  };
+  const classList = { add() {}, remove() {}, toggle() {} };
+  const card = { classList, querySelector: s => s === 'form' ? form : s === '.news-said' ? { classList } : null };
+  const browser = {
+    window: { uplinkStats: (event, props) => stats.push([event, props]) },
+    document: { getElementById: () => card, createElement: () => ({}), head: { appendChild: s => queueMicrotask(s.onerror) } },
+  };
+  runInNewContext(readFileSync(new URL('../site/news.js', import.meta.url), 'utf8'), browser);
+  await handlers.submit({ preventDefault() {} });
+  email.value = 'private@example.com';
+  await handlers.submit({ preventDefault() {} });
+  assert.deepEqual(stats.map(([, props]) => props.result), ['submitted', 'invalid', 'submitted', 'load_failed']);
+  assert.doesNotMatch(JSON.stringify(stats), /private/);
 });

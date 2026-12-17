@@ -3,7 +3,7 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
-import '../inbox/google_chat.dart';
+import '../inbox/office_flutter.dart' show GoogleChatConnection;
 import '../inbox/inbox.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
@@ -15,7 +15,7 @@ import '../l10n/words.dart';
 /// the browser to come back to it on this device (a listener on 127.0.0.1, closed as soon as it has).
 class GoogleChatSignInScreen extends StatefulWidget {
   const GoogleChatSignInScreen({super.key, required this.network});
-  final GoogleChat network;
+  final GoogleChatConnection network;
 
   @override
   State<GoogleChatSignInScreen> createState() => _GoogleChatSignInScreenState();

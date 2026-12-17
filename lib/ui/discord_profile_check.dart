@@ -1,0 +1,182 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
+
+import '../art/app_icon.dart';
+import '../art/lucide.g.dart';
+import '../desktop/platform.dart';
+import '../inbox/discord_oauth.dart';
+import '../kit/semantic_colors.dart';
+import '../kit/settings_kit.dart';
+import '../me/me.dart' show networks;
+import '../net/net.dart';
+import '../platform_info.dart';
+import '../sms.dart';
+import 'me.dart' show NetworkMark;
+
+/// A separate profile check in Settings > Connections. Neither starting nor
+/// completing it enables the message helper or changes the public profile.
+class DiscordProfileCheck extends StatefulWidget {
+  const DiscordProfileCheck({super.key, this.attempt, this.openBrowser});
+
+  final DiscordOAuth Function()? attempt;
+  final Future<bool> Function(String)? openBrowser;
+
+  static bool get available =>
+      DiscordOAuth.configured &&
+      (PlatformInfo.isMacOS || PlatformInfo.isWindows || PlatformInfo.isLinux) &&
+      Sms.standalone;
+
+  @override
+  State<DiscordProfileCheck> createState() => _DiscordProfileCheckState();
+}
+
+class _DiscordProfileCheckState extends State<DiscordProfileCheck> {
+  DiscordOAuth? _attempt;
+  String? _name;
+  String? _problem;
+  bool _storing = false;
+
+  // Standalone's local store forgets this non-secret label on account wipe.
+  // Never write an authorization code, grant, or browser URL to it.
+  final _owner = Net.instance.id;
+  String get _key => 'discord_profile_check_$_owner';
+
+  @override
+  void initState() {
+    super.initState();
+    if (_owner != null && Sms.standalone) _restore();
+  }
+
+  Future<void> _restore() async {
+    try {
+      final name = await Sms.instance.secretRead(_key);
+      if (mounted && _attempt == null && !_storing && _name == null && name != null && name.startsWith('@')) {
+        setState(() => _name = name);
+      }
+    } catch (_) {
+      // An unavailable local store must not block a one-time profile check.
+    }
+  }
+
+  @override
+  void dispose() {
+    _attempt?.cancel();
+    super.dispose();
+  }
+
+  void _cancel() {
+    _attempt?.cancel();
+    setState(() => _attempt = null);
+  }
+
+  Future<void> _remember(String? name) async {
+    setState(() {
+      _storing = true;
+      _problem = null;
+    });
+    try {
+      if (_owner != null && Net.instance.id == _owner && Sms.standalone) {
+        await Sms.instance.secretKeep(_key, name ?? '');
+      }
+      if (mounted) setState(() => _name = name);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        if (name != null) _name = name;
+        _problem = name == null
+            ? 'Couldn’t remove the saved name. Try again.'
+            : 'Verified for this session. Uplink couldn’t save the name.';
+      });
+    } finally {
+      if (mounted) setState(() => _storing = false);
+    }
+  }
+
+  Future<void> _start() async {
+    if (_attempt != null || _storing) return;
+    final attempt = widget.attempt?.call() ?? DiscordOAuth();
+    setState(() {
+      _problem = null;
+      _attempt = attempt;
+    });
+    try {
+      final label = await attempt.authorize(widget.openBrowser ?? MacPlatform.openLink);
+      if (!mounted || _attempt != attempt || Net.instance.id != _owner) return;
+      unawaited(MacPlatform.returnFromSignIn());
+      setState(() => _attempt = null);
+      await _remember(label);
+    } on DiscordSignInProblem catch (problem) {
+      if (!mounted || _attempt != attempt) return;
+      if (problem == DiscordSignInProblem.denied || problem == DiscordSignInProblem.verification) {
+        unawaited(MacPlatform.returnFromSignIn());
+      }
+      setState(() {
+        _problem = switch (problem) {
+          DiscordSignInProblem.configuration => 'Check the Discord client ID for this build.',
+          DiscordSignInProblem.portInUse =>
+            'Couldn’t open the local sign-in port. Close other sign-in windows and try again.',
+          DiscordSignInProblem.browser =>
+            'Couldn’t open the default browser. Check your browser settings and try again.',
+          DiscordSignInProblem.denied => 'Discord didn’t grant access. You can try again.',
+          DiscordSignInProblem.expired => 'Sign-in timed out. Start again to get a new link.',
+          DiscordSignInProblem.verification =>
+            'Couldn’t verify your Discord profile. Check your connection and try again.',
+          DiscordSignInProblem.cancelled => null,
+        };
+      });
+    } finally {
+      if (mounted && _attempt == attempt) setState(() => _attempt = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final waiting = _attempt != null;
+    final saved = _name != null;
+    final t = context.tokens;
+    return PaneSection(
+      title: 'Discord profile',
+      description: const Text(
+        'Verify your username on this computer. This won’t connect your chats or change your Uplink profile.',
+      ),
+      footer: _problem == null
+          ? null
+          : Semantics(
+              liveRegion: true,
+              child: Text(_problem!, style: TextStyle(color: t.danger)),
+            ),
+      children: [
+        SettingRow(
+          key: const ValueKey('discord-profile-verify'),
+          icon: NetworkMark(networks.firstWhere((n) => n.id == 'discord')),
+          label: waiting
+              ? 'Waiting for Discord…'
+              : saved
+              ? 'Verify again'
+              : 'Verify with Discord',
+          hint: Semantics(
+            liveRegion: true,
+            child: Text(
+              waiting
+                  ? 'Approve the request in your browser, then return here.'
+                  : saved
+                  ? 'Last verified as $_name'
+                  : 'Opens your browser. No extension needed.',
+            ),
+          ),
+          onPress: waiting || _storing ? null : _start,
+        ),
+        if (waiting)
+          SettingRow(icon: AppIcon(Lucide.x, size: 18), label: 'Cancel', onPress: _cancel)
+        else if (saved)
+          SettingRow(
+            icon: AppIcon(Lucide.trash2, size: 18),
+            label: 'Forget verified name',
+            onPress: _storing ? null : () => _remember(null),
+          ),
+      ],
+    );
+  }
+}

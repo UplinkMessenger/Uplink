@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Makes the app's sticker packs (lib/stickers.dart) from the ghost drawn for the message effects.
-
-Matt, 2026-11-13: "generate 4 sticker packs using our ghost mascot we've developed including a sanrio one".
+Makes Love, Party, Sweet and Mischief. Uplink uses finished APNGs in assets/stickers/uplink/.
+Their file numbers follow this gallery order, kept stable for messages that reference a sticker by name:
+    46 44 45 07 08 09 10 11 12 13 14 20 19 24 33 32 31 36 34 35 28 29 30 38
 
     python3 tool/sticker_packs.py
     python3 tool/sticker_packs.py mischief="~/Desktop/Mischief sticker sheet.png"     keeps a pack's own sheet, then makes all
@@ -10,16 +10,15 @@ Matt, 2026-11-13: "generate 4 sticker packs using our ghost mascot we've develop
 
 The ghost's poses are the characters on the effects' sheets (art/effects/, cut by tool/effect_sprites.py, whose
 cutting this uses at the sheets' full size). A sticker is one pose with a sticker's white edge round it, on a clear
-square. Four packs, sixteen each:
+square. Three packs, sixteen each:
 
-    ghost   the everyday ones: hello, boo, wow, sorry, coffee, asleep
     love    hearts, kisses, flowers
     party   confetti, balloons, fireworks, music
     sweet   the pastel one: the ghost in soft pink, lilac, mint, butter and sky, with little hearts, flowers and
             sparkles. It is our own ghost in the cute pastel manner Matt asked for by naming Sanrio; none of Sanrio's
             characters, names or drawings are in it, since those are Sanrio's and not ours to ship.
 
-A fifth pack is drawn for itself and not made from the effects (Matt, 2026-11-13: "sliced ... the sticker pack
+A fourth pack is drawn for itself and not made from the effects (Matt, 2026-11-13: "sliced ... the sticker pack
 from the desktop"): **mischief**, the dark-cute one, our ghost with little horns and a heart-tipped tail in black,
 purple and hot pink. Its sheet is sixteen stickers, four across and four down, kept in art/stickers/mischief.webp
 (nothing drawn is lost, the background remover's halo cleared) and cut by shape (effect_sprites.cut_grid).
@@ -59,10 +58,6 @@ RIM = 2             # pixels at SIZE: the faint line outside the white edge, so 
 LANCZOS = Image.Resampling.LANCZOS
 
 PACKS = {
-    'ghost': [
-        'bye-h1', 'ghosts-p1', 'ghosts-h1', 'ghosts-h2', 'wow-h1', 'wow-h2', 'wow-h4', 'echo-h1',
-        'ghosts-p4', 'lasers-h2', 'sorry-h1', 'sorry-h2', 'hungry-h1', 'goodMorning-h2', 'ghosts-p3', 'ghosts-h4',
-    ],
     'love': [
         'hearts-h1', 'hearts-h3', 'kisses-h2', 'kisses-h1', 'hearts-h2', 'ghosts-p2', 'hearts-h4', 'kisses-h4',
         'thanks-h1', 'thanks-h3', 'thanks-h4', 'getWell-h2', 'sorry-h4', 'balloons-h4', 'kisses-h3', 'hearts-p4',

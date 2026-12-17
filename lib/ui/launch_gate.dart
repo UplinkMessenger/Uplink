@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../art/loading_logo.dart';
+import 'app_scale.dart';
 
 /// A phone's loading splash (Matt, 2026-11-27: "also on the phone add a loading splash screen using the same logo"):
 /// the logo turning (lib/art/loading_logo.dart) on the page from the app's first frame, the app put under it as soon
@@ -129,7 +130,7 @@ class _LaunchGateState extends State<LaunchGate> {
               opacity: launch.leaving ? 0 : 1,
               duration: LaunchGate.fade,
               onEnd: launch._faded,
-              child: const PhoneSplash(),
+              child: const AppScale(child: PhoneSplash()),
             ),
           ),
         ),

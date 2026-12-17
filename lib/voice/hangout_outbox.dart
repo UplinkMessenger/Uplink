@@ -67,6 +67,22 @@ class HangoutOutbox {
   final List<UnreadPacket> _unread = [];
   final List<QueuedPacket> _unsaid = [];
   final List<UnsentPacket> _unsent = [];
+  final _awaiting = <Map<String, Object?>>[];
+
+  /// Persist signed packets before dispatch. Their existing message ids and
+  /// signatures survive retries, including a restart between commit and reply.
+  List<Map<String, Object?>> get awaiting => List.unmodifiable(_awaiting);
+
+  void awaitReceipt(Map<String, Object?> what) {
+    if (_awaiting.contains(what)) return;
+    _awaiting.add(what);
+    if (_awaiting.length > mostUnsent) _awaiting.removeAt(0);
+    _keepUnsent();
+  }
+
+  void confirmed(Map<String, Object?> what) {
+    if (_awaiting.remove(what)) _keepUnsent();
+  }
   final List<QueuedPacket> _signing = [];
 
   Future<void> _sealing = Future.value();
@@ -80,7 +96,7 @@ class HangoutOutbox {
   bool get hasUnsaid => _unsaid.isNotEmpty;
 
   /// Kept outbound packets waiting to be sent, including those currently queued for signing.
-  int get unsentCount => _unsent.length + _signing.where((w) => w.keep || w.reaction).length;
+  int get unsentCount => _awaiting.length + _unsent.length + _signing.where((w) => w.keep || w.reaction).length;
 
   /// Whether [what] requires an author seal before transmission.
   bool needsSigning(Map<String, Object?> what) => signedKinds.contains(what['t']) && what['sl'] == null && _sealer() != null;
@@ -231,13 +247,21 @@ class HangoutOutbox {
     } catch (_) {}
   }
 
-  void _keepUnsent() => _writeKey('o', jsonEncode([for (final w in _unsent) {'w': w.what, 'r': w.reaction}]));
+  void _keepUnsent() => _writeKey('o', jsonEncode([
+    for (final w in _awaiting) {'w': w, 'receipt': true},
+    for (final w in _unsent) {'w': w.what, 'r': w.reaction},
+  ]));
 
   void _loadUnsent() {
     try {
       for (final j in jsonDecode(_readKey('o') ?? '[]') as List) {
         if (j is Map && j['w'] is Map) {
-          _unsent.add((what: (j['w'] as Map).cast<String, Object?>(), reaction: j['r'] == true));
+          final w = (j['w'] as Map).cast<String, Object?>();
+          if (j['receipt'] == true) {
+            _awaiting.add(w);
+          } else {
+            _unsent.add((what: w, reaction: j['r'] == true));
+          }
         }
       }
     } catch (_) {}

@@ -15,6 +15,7 @@ import '../files/files_store.dart' show FilesStore;
 import '../keys.dart';
 import '../kit/settings_css.dart';
 import '../looks.dart';
+import '../ui/app_scale.dart';
 import '../ui/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography;
 import '../me/me.dart';
@@ -54,6 +55,7 @@ import '../ui/settings_panes.dart' show appVersion;
 /// take the other's place there for ever, and both would write the one store. A browser without the lock between tabs
 /// that makes sure of it is told so, and nothing is started ([Browser.unfit]).
 Future<void> webMain({Browser? browser}) async {
+  Analytics.launchedAt = DateTime.now();
   WidgetsFlutterBinding.ensureInitialized();
   RightClick.watch();
   // A call's media (packages/uplink_voice) reads only while the page can be seen: told how to know that.
@@ -236,6 +238,7 @@ Future<void> _start(Browser b) async {
   Analytics.instance.start(state, appVersion: appVersion);
   usernamePromptLive = true;
   runApp(WebApp(state: state, accents: accents));
+  Analytics.instance.measureFirstFrame();
 }
 
 /// How often a page left open asks whether its browser is still on the account's list.
@@ -301,7 +304,7 @@ class WebApp extends StatelessWidget {
   final AccentSheets accents;
 
   @override
-  Widget build(BuildContext context) => AppScope(
+  Widget build(BuildContext context) => AppScale(child: AppScope(
         state: state,
         child: ListenableBuilder(
           listenable: state,
@@ -331,7 +334,7 @@ class WebApp extends StatelessWidget {
             onGenerateInitialRoutes: (_) => [PageRouteBuilder<void>(settings: const RouteSettings(name: '/'), pageBuilder: (context, _, _) => const WebHome())],
           ),
         ),
-      );
+      ));
 }
 
 /// What the page opens on: a username and a password first (lib/standalone/welcome.dart), then the conversations.
@@ -387,7 +390,7 @@ class _WebNoticeState extends State<WebNotice> {
   Widget build(BuildContext context) {
     const ink = Color(0xFFFFFFFF), soft = Color(0xFFB8B8B8);
     const face = TextStyle(fontFamily: 'Inter Variable', decoration: TextDecoration.none, color: ink);
-    return Directionality(
+    return AppScale(child: Directionality(
       textDirection: TextDirection.ltr,
       child: ColoredBox(
         color: const Color(0xFF000000),
@@ -436,6 +439,6 @@ class _WebNoticeState extends State<WebNotice> {
           ),
         ),
       ),
-    );
+    ));
   }
 }

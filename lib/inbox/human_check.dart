@@ -196,6 +196,9 @@ enum HoldState {
   /// Held; the check could not be sent. The person can let it in or block it.
   unsent,
 
+  /// Held locally without sending anything to the provider.
+  manual,
+
   /// Held for good: two wrong answers. Nothing more is sent.
   failed,
 
@@ -209,7 +212,7 @@ enum HoldState {
   blocked;
 
   /// Kept out of the list.
-  bool get held => this == checking || this == asked || this == unsent || this == failed;
+  bool get held => this == checking || this == asked || this == unsent || this == failed || this == manual;
 }
 
 /// A chat's record.
@@ -394,7 +397,7 @@ class HumanCheck extends ChangeNotifier {
   /// [contacts]: the ids of the network's contacts, asked for only where needed (a network makes its list anew at
   /// each asking).
   static bool candidate(InboxNetwork n, InboxChat c, HumanCheckChoices choices, {Set<String> Function()? contacts}) {
-    if (c.service) return false;
+    if (c.service || !n.personalCheckTarget(c.id)) return false;
     if (c.group && !choices.groups) return false;
     if (n.marksStrangers && !c.stranger) return false;
     return !(contacts ?? () => {for (final k in n.contacts) k.id})().contains(c.id);
@@ -421,6 +424,14 @@ class HumanCheck extends ChangeNotifier {
     Set<String> contacts() => contactIds ??= {for (final k in n.contacts) k.id};
     for (final c in n.chats) {
       final r = st.chats[c.id];
+      // Free channels held by earlier versions, and stop outstanding retries if
+      // the person changed the scope while the helper was loading history.
+      if (r != null && r.state.held && !candidate(n, c, choice, contacts: contacts)) {
+        st.chats.remove(c.id);
+        st.known.add(c.id);
+        changed = true;
+        continue;
+      }
       if (r == null) {
         if (gone.contains(c.id)) continue;
         // Its newest message a check this account sent, from another device most often (the phone asked while the
@@ -439,7 +450,7 @@ class HumanCheck extends ChangeNotifier {
           continue;
         }
         if (!candidate(n, c, choice, contacts: contacts)) continue;
-        st.chats[c.id] = HoldRecord(state: HoldState.checking, title: c.title, at: now);
+        st.chats[c.id] = HoldRecord(state: n.id == 'discord' ? HoldState.manual : HoldState.checking, title: c.title, at: now);
         changed = true;
         unawaited(_look(n, c.id));
         continue;
@@ -450,6 +461,7 @@ class HumanCheck extends ChangeNotifier {
         case HoldState.asked:
         case HoldState.failed:
         case HoldState.unsent:
+        case HoldState.manual:
           if (c.lastFromMe) {
             // The person wrote in it themselves: let in. A check of this app's own is not that.
             if (!_checkText(c.snippet)) {
@@ -482,6 +494,28 @@ class HumanCheck extends ChangeNotifier {
     }
   }
 
+  // Re-resolve at both send sites. A fetch may finish after a release,
+  // sign-out, group setting change or a newly discovered bot identity.
+  bool _current(InboxNetwork n, String id, HoldRecord record, String? account) {
+    final st = _state(n.id);
+    if (st.chats[id] != record || n.account != account || n.state != InboxState.ready) return false;
+    final opts = choices();
+    if (opts == null || !opts.networks.contains(n.id)) return false;
+    final c = n.chats.where((c) => c.id == id).firstOrNull;
+    if (c == null || !candidate(n, c, opts) || n.localList('blocked').contains(id) ||
+        n.localList('deleted').contains(id)) {
+      st.chats.remove(id);
+      st.known.add(id);
+    } else if (n.id == 'discord') {
+      st.chats[id] = record.copyWith(state: HoldState.manual);
+    } else {
+      return true;
+    }
+    _save(n.id);
+    _changed(n);
+    return false;
+  }
+
   /// Whether [m] is a check this account sent (from this device or another of its own).
   static bool _isCheck(InboxMessage m) => m.mine && _checkText(m.text);
 
@@ -497,10 +531,11 @@ class HumanCheck extends ChangeNotifier {
       final st = _state(n.id);
       final r = st.chats[chatId];
       if (r == null || r.state != HoldState.checking) return;
-      st.chats[chatId] = r.copyWith(tried: _now().millisecondsSinceEpoch);
+      final account = n.account;
+      final pending = st.chats[chatId] = r.copyWith(tried: _now().millisecondsSinceEpoch);
       _save(n.id);
       final messages = await _fetch(n, chatId);
-      if (messages == null) return;
+      if (messages == null || !_current(n, chatId, pending, account)) return;
       final mine = [for (final m in messages) if (m.mine && !m.event) m];
       if (mine.any((m) => !_isCheck(m))) {
         st.chats.remove(chatId);
@@ -521,10 +556,12 @@ class HumanCheck extends ChangeNotifier {
       final challenge = maker.make(n.id, chatId, 0);
       try {
         await n.send(chatId, challenge.message());
-        st.chats[chatId] = st.chats[chatId]!.copyWith(state: HoldState.asked, challenge: challenge);
+        if (st.chats[chatId] != pending) return;
+        st.chats[chatId] = pending.copyWith(state: HoldState.asked, challenge: challenge);
       } catch (e) {
         debugPrint('humancheck: ${n.id} $chatId check not sent: $e');
-        st.chats[chatId] = st.chats[chatId]!.copyWith(state: HoldState.unsent);
+        if (st.chats[chatId] != pending) return;
+        st.chats[chatId] = pending.copyWith(state: HoldState.unsent);
       }
       _save(n.id);
       notifyListeners();
@@ -543,8 +580,9 @@ class HumanCheck extends ChangeNotifier {
       final r = st.chats[chatId];
       final challenge = r?.challenge;
       if (r == null || r.state != HoldState.asked || challenge == null) return;
+      final account = n.account;
       final messages = await _fetch(n, chatId);
-      if (messages == null) return;
+      if (messages == null || !_current(n, chatId, r, account)) return;
       final last = messages.lastIndexWhere((m) => m.mine && !m.event);
       final answers = [for (final m in messages.skip(last + 1)) if (!m.mine && !m.event && m.text.trim().isNotEmpty) m.text];
       final now = st.chats[chatId] ?? r;
@@ -561,9 +599,11 @@ class HumanCheck extends ChangeNotifier {
         final next = maker.make(n.id, chatId, now.tries + 1);
         try {
           await n.send(chatId, next.message(again: true));
+          if (st.chats[chatId] != now) return;
           st.chats[chatId] = now.copyWith(challenge: next, tries: now.tries + 1, judged: date);
         } catch (e) {
           debugPrint('humancheck: ${n.id} $chatId second check not sent: $e');
+          if (st.chats[chatId] != now) return;
           st.chats[chatId] = now.copyWith(state: HoldState.unsent, tries: now.tries + 1, judged: date);
         }
       }

@@ -62,7 +62,7 @@ PackTrial tryPack(PluginPack pack, {required String text, String from = '72975',
   }..removeWhere((_, v) => v.isEmpty);
   final asked = registry.incoming(facts, tags, choices);
   return PackTrial(
-    seen: packSees(facts),
+    seen: pack.form == null && packSees(facts),
     tags: {for (final n in tags.names) if (n.startsWith(prefix)) n.substring(prefix.length): tags.detail(n)},
     section: placed?.id.substring(sectionIdOf(pack.id, '').length),
     row: row,

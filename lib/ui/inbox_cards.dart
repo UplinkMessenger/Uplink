@@ -99,7 +99,13 @@ class InboxCardView extends StatelessWidget {
                 label: b.text,
                 child: GlacierPressable(
                   // The Claude chat's own buttons (Stop) are the app's to do, not a page to open.
-                  onPressed: () => ClaudeNetwork.owns(b.url) ? ClaudeNetwork.instance.act(b.url) : Sms.instance.openLink(b.url),
+                  onPressed: () {
+                    if (c is AssistantTaskCard) {
+                      c.network.act(b.url);
+                    } else if (!ClaudeNetwork.owns(b.url)) {
+                      Sms.instance.openLink(b.url);
+                    }
+                  },
                   builder: (context, state) => Container(
                     padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
                     decoration: BoxDecoration(

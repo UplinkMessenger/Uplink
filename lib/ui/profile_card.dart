@@ -488,7 +488,7 @@ class _ProfileCardState extends State<_ProfileCard> {
     final box = trigger.findRenderObject()! as RenderBox;
     showChoices(
       context,
-      anchor: box.localToGlobal(Offset(0, box.size.height + 5)),
+      anchor: RightClick.inOverlay(context, box.localToGlobal(Offset(0, box.size.height + 5))),
       choices: [
         for (final c in widget.more!)
           Choice(c.label, c.icon, () => _run(c), mark: c.mark, hint: c.hint, danger: c.danger),

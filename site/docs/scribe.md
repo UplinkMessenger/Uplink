@@ -4,7 +4,7 @@
 
 Scribe turns a recorded call into words: every line with who said it and when, made on your device. Because [Record call](https://uplinkmessenger.com/docs/record-call/) keeps each voice on its own track, Scribe always knows who's speaking.
 
-**Add it:** **Settings › Plugins › Discover › Scribe › Add**, or for a whole circle. Needs Android 13 or later, or a Mac.
+Open **Settings › Voice & video › Scribe**. This starts off. You need a recording and a supported transcription device. A circle admin controls this separately in **Circle settings › Plugins**.
 
 ## Write out a recording
 

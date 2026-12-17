@@ -4,7 +4,47 @@
 
 A plugin of your own sorts texts the way you'd like them sorted: bills in a tab of their own with the amount on the row, a parcel's tracking number a press away, receipts marked read as they come. It's one file you write by hand that says what to look for in a text and what to do with it. You try it on your own device in Developer mode, then send it to the Marketplace, where it's reviewed before anyone else can add it.
 
-## What a plugin can do
+## Workspace forms in development
+
+Use `ghost-plugin/2` for a form that prepares a draft in the open Slack or Discord channel or thread. A form uses only the answers the person enters. Uplink shows the destination and the combined text before insertion. Sending is a separate step. This example is for local development.
+
+```
+{
+  "format": "ghost-plugin/2",
+  "id": "draftdemo",
+  "version": "1.0.0",
+  "name": "Example note",
+  "tagline": "Preview a note in the current composer",
+  "description": "Enter the subject and preview a draft. You choose whether to insert it.",
+  "symbol": "pencil",
+  "hue": "mint",
+  "shelf": "tools",
+  "labels": [
+    "work"
+  ],
+  "permissions": [
+    "write"
+  ],
+  "rules": {
+    "form": {
+      "fields": [
+        {
+          "id": "subject",
+          "label": "Subject",
+          "kind": "text"
+        }
+      ],
+      "template": "Subject {subject}"
+    }
+  }
+}
+```
+
+Try it in **Settings › General › Developer › Plugins in development**. Use the sample preview without signing in. To test in a connected channel, enable the local pack, choose **Forms**, fill in the field and select **Preview draft**. Cancel to leave the original draft alone.
+
+Declare one to eight fields with unique lowercase IDs. The kinds are `text`, `number` and `choice`. A choice needs two to twelve distinct entries in `choices`. Fields are required unless `required` is false. Use each ID once in braces in the template. Only the `write` permission is allowed. Text rules, saved settings and link actions cannot be mixed with a form.
+
+## What a text plugin can do
 
 - **Tag texts by their words**: "your bill is ready", "amount due $45.20", a tracking number. A tag can keep what it found, like the amount.
 - **Give texts a tab of their own** beside Messages and Codes, or a **kind** in the list's filter that people show or hide.
@@ -21,7 +61,7 @@ A plugin of your own sorts texts the way you'd like them sorted: bills in a tab 
 - It can't change the words of a message, or who a conversation is from: a row always keeps the conversation's own name.
 - It's for you alone, on one device. Plugins from other developers can't be turned on for a whole circle yet.
 
-## One file: ghost-plugin/1
+## Text rules with ghost-plugin/1
 
 A plugin is one file, `<id>.uplinkplugin`, of JSON in the **ghost-plugin/1** format: its name and description, its icon, what it may do, its settings, and its rules. It finds words in a text with [phrases](https://uplinkmessenger.com/docs/plugin-phrases/) like `amount due {amount}`, never with code or regular expressions, so no plugin can hang the app, and one that's slow is paused. Every field is on [The plugin file](https://uplinkmessenger.com/docs/plugin-format/).
 

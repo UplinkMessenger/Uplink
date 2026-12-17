@@ -4,7 +4,7 @@
 
 Replies offers three short replies over the composer when a text waits for an answer, and reminders to follow up.
 
-On from the start.
+Open **Settings › Messages › Replies**. This starts on.
 
 ## Remind me
 

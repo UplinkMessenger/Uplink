@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart';
+import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/games/game_activity.dart';
 import 'package:ghost_messaging/me/lookup_budget.dart';
@@ -135,6 +136,9 @@ void main() {
   });
 
   test('ask by username, the other says yes, and both are friends with each other\'s name', () async {
+    final events = <String>[];
+    Analytics.heard = events.add;
+    addTearDown(() => Analytics.heard = null);
     final world = _World();
     final maya = _Port(world, 'maya', display: 'Maya Chen', line: 'climbing most days');
     final sam = _Port(world, 'sam', display: 'Sam');
@@ -152,6 +156,9 @@ void main() {
 
     await b.accept(b.requests.single);
     await _settle();
+    expect(events.where((e) => e == UsageEvent.friendRequested), hasLength(1));
+    expect(events.where((e) => e == UsageEvent.friendAccepted), hasLength(1));
+    expect(events.where((e) => e == UsageEvent.friendEstablished), hasLength(2));
     expect(a.friends.single.username, 'sam');
     expect(a.friends.single.name, 'Sam');
     expect(b.friends.single.username, 'maya');

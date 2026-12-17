@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/analytics/analytics.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/packet.dart';
@@ -104,6 +105,9 @@ void main() {
   });
 
   test('calling: in the call, and the friend rung, urgently', () async {
+    final events = <String>[];
+    Analytics.heard = events.add;
+    addTearDown(() => Analytics.heard = null);
     final maya = Buddies.instance.byId(_maya)!;
     VoiceChannel? joined;
     bool? withVideo;
@@ -122,7 +126,10 @@ void main() {
     expect(calls.ringingOut, ring.envelope.body['i']);
 
     // Maya came in: answered, no line kept.
+    expect(events, [UsageEvent.callStarted]);
     calls.joined(joined!);
+    calls.joined(joined!);
+    expect(events, [UsageEvent.callStarted, UsageEvent.callAnswered]);
     expect(calls.ringingOut, isNull);
     calls.left(joined!);
     expect(port.sent.length, 1, reason: 'an answered call is not called off');
@@ -140,8 +147,12 @@ void main() {
   });
 
   test('a friend that can\'t be reached is not rung', () async {
+    final events = <String>[];
+    Analytics.heard = events.add;
+    addTearDown(() => Analytics.heard = null);
     port.reachable = false;
     expect(await calls.call(Buddies.instance.byId(_maya)!, join: (_, _) async {}), isFalse);
+    expect(events, [UsageEvent.callRingFailed]);
     expect(port.sent, isEmpty);
   });
 

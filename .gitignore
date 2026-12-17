@@ -83,3 +83,6 @@ app.*.map.json
 # The world's map tiles for the relay globe (tool/map-tiles.mjs), laid over the site from the private folder as the models are.
 /site/map/*.pmtiles
 site/docs/*/audio/
+
+# Local desktop OAuth pilot registration (public client IDs only).
+/desktop-oauth.local.json

@@ -1,0 +1,12 @@
+--- a/lib/held_store.dart
++++ b/lib/held_store.dart
+@@ -220,7 +220,8 @@
+     if (seq <= 0) return null;
+     if (kind == _drop) return p.length == 9 ? (seq: seq, item: null) : null;
+     if (p.length < 17) return null;
+-    final at = DateTime.fromMillisecondsSinceEpoch(v.getInt64(9));
++    // Stored times are epoch milliseconds. Decoding them does not need the host time zone.
++    final at = DateTime.fromMillisecondsSinceEpoch(v.getInt64(9), isUtc: true);
+     if (kind == _add) {
+       if (p.length < 17 + 16 + 2) return null;
+       final to = _hexOf(p, 17, 16);

@@ -101,6 +101,8 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
   /// words, while something is.
   String? _problem;
   String? _busy;
+  int _attempts = 0;
+  bool _completed = false;
 
   @override
   void initState() {
@@ -111,6 +113,9 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
 
   @override
   void dispose() {
+    if (_attempts > 0 && !_completed && _busy == null) {
+      Analytics.instance.capture(UsageEvent.signupExited, {'attempts': _attempts});
+    }
     _username.dispose();
     _password.dispose();
     _referral.dispose();
@@ -122,6 +127,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
   /// the welcome is done all the same.
   Future<void> _go() async {
     if (_busy != null) return;
+    Analytics.instance.capture(UsageEvent.signupSubmitted, {'attempt': ++_attempts});
     final want = tidyHandle(_username.text);
     final password = _password.text;
     if (!Me.goodUsername(want)) {
@@ -169,7 +175,8 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
       Analytics.instance.capture(UsageEvent.signupStopped, {'at': 'account', 'reason': e is AccountError ? 'refused' : 'failed'});
       if (mounted) toast(context, e is AccountError ? e.message : 'Your account couldn\'t be made just now. Make it from Settings › Me.');
     }
-    Analytics.instance.capture(UsageEvent.signupDone, {'account': made});
+    _completed = true;
+    Analytics.instance.capture(UsageEvent.signupDone, {'account': made, 'attempts': _attempts});
     widget.onDone();
   }
 

@@ -4,7 +4,7 @@
 
 Kinds of text sorts texts from numbers not in your contacts by what they're about: deliveries and tracking, food delivery, appointments, payment reminders, notifications and receipts, sales and solicitors, political texts, debt collectors and likely scams. A filter beside the tabs shows or hides each kind in Messages.
 
-On from the start. Its choices are on its page in **Settings › Plugins**.
+Open **Settings › Messages › Kinds of text**. This starts on.
 
 ## The filter
 

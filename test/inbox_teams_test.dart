@@ -3,8 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/office_runtime.dart';
 import 'package:ghost_messaging/inbox/teams.dart';
 
 /// Microsoft Teams chats (lib/inbox/teams.dart; Matt, 2026-11-17: "Let's add support for matrix, microsoft teams and
@@ -200,7 +199,7 @@ void main() {
       Teams(clientId: clientId, login: '$base/login', graph: '$base/graph', slowDown: Duration.zero, folder: '${Directory.systemTemp.path}/ghost-teams-test-${server.port}');
 
   test('the device code, waited on, then a token; chats newest first; messages made plain; send, reply, react, read, delete', () async {
-    final app = AppState();
+    final app = AdapterSession('teams');
     final t = make();
     await t.start(app);
     expect(t.state, InboxState.signedOut);
@@ -291,7 +290,7 @@ void main() {
   });
 
   test('a token refused by Graph is renewed once with the refresh token', () async {
-    final app = AppState();
+    final app = AdapterSession('teams');
     final t = make();
     await t.begin();
     await until(() => t.state == InboxState.ready);
@@ -342,7 +341,7 @@ void main() {
     t.dispose();
 
     final none = make(clientId: '');
-    await none.start(AppState());
+    await none.start(AdapterSession('teams'));
     expect(none.state, InboxState.unavailable);
     expect(none.error, contains('no Microsoft app id'));
     expect(await none.begin(), isNull);

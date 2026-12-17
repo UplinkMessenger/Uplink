@@ -18,8 +18,9 @@ import '../art/app_icon.dart';
 import 'chat_rail.dart';
 import 'chat_rows.dart';
 import 'notion_card.dart';
-import '../circles/claude.dart' show ClaudeCircle, claudeMentionId, claudeName;
-import 'claude_ui.dart' show ClaudeFace, ClaudeTag, claudeClay;
+import '../claude/assistant.dart';
+import '../circles/claude.dart' show AssistantCircle;
+import 'claude_ui.dart' show ClaudeFace, ClaudeTag, assistantColor;
 import 'link_cards.dart';
 import '../notion/notion.dart' show NotionLink;
 import '../art/lucide.g.dart';
@@ -1980,7 +1981,7 @@ class _Message extends StatelessWidget {
   /// [child], pressed for [message]'s writer's profile card, with a hand over it on a computer.
   Widget _toPerson(Widget child) {
     final on = onPerson;
-    if (on == null || _claude) return child;
+    if (on == null || _assistant) return child;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => on(message.from), onSecondaryTap: () => on(message.from), child: Semantics(button: true, child: child)),
@@ -1988,7 +1989,8 @@ class _Message extends StatelessWidget {
   }
 
   /// Claude's answer, written by the install its circle names (lib/circles/claude.dart): drawn with Claude's face.
-  bool get _claude => ClaudeCircle.isAnswer(message, room.channel);
+  Assistant? get _author => Assistant.values.where((a) => AssistantCircle(a).isAnswer(message, room.channel)).firstOrNull;
+  bool get _assistant => _author != null;
 
   /// Someone else's message that mentions you: drawn so it stands out, as other chat apps draw one.
   bool get mentionsMe => message.from != room.me && room.mentionsMe(message);
@@ -2122,27 +2124,27 @@ class _Message extends StatelessWidget {
         first: first,
         last: last,
         at: DateTime.fromMillisecondsSinceEpoch(m.at),
-        face: (size) => _claude ? ClaudeFace(size: size) : _toPerson(ChatFace(room: room, id: m.from, name: name, size: size)),
+        face: (size) => _assistant ? ClaudeFace(size: size, assistant: _author!) : _toPerson(ChatFace(room: room, id: m.from, name: name, size: size)),
         head: [
           // The name over a run's first bubble in its role's colour (the app's primary colour where the role has none),
           // by their role's colour alone (Matt, 2026-11-18: "Remove the crown icon just use role colors").
           if (first && !mine)
             Padding(
               // Room above and below a plate that draws past its box, so it keeps off the bubble (as lib/ui/flat_line.dart).
-              padding: _claude || !NameTag.standsOutOf(room.wornBy(m.from).nameplate)
+              padding: _assistant || !NameTag.standsOutOf(room.wornBy(m.from).nameplate)
                   ? EdgeInsetsDirectional.only(start: faceGap + t.space(3), bottom: 2)
                   : EdgeInsetsDirectional.only(start: faceGap + t.space(3), top: t.space(1), bottom: t.space(2)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 // On their nameplate where they wear one, as in the members list (Matt, 2026-12-02: "The plate should
                 // also show in spaces chats").
                 Flexible(
-                  child: _toPerson(switch (_claude ? '' : (room.wornBy(m.from).nameplate)) {
+                  child: _toPerson(switch (_assistant ? '' : (room.wornBy(m.from).nameplate)) {
                     final plate when plate.isNotEmpty && nameplateStyle(plate) != null =>
                       FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: NameTag(name, key: ValueKey('space-plate-${m.id}'), id: plate, style: pageText(t, t.fontSize('sm'), weight: 'semibold'))),
-                    _ => Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _claude ? claudeClay : (spaceNameInk(t, room, m.from) ?? t.color('app-accent')))),
+                    _ => Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: _assistant ? assistantColor(_author!) : (spaceNameInk(t, room, m.from) ?? t.color('app-accent')))),
                   }),
                 ),
-                if (_claude) const ClaudeTag(small: true) else VerifiedBadge(id: m.from, username: room.usernames[m.from], me: m.from == room.me, size: 15),
+                if (_assistant) ClaudeTag(small: true, assistant: _author!) else VerifiedBadge(id: m.from, username: room.usernames[m.from], me: m.from == room.me, size: 15),
                 // In a blend, the circle they write from (lib/circles/blend.dart).
                 if (_tag case final tag?) ...[SizedBox(width: t.space(1)), CircleTagChip(tag: tag, small: true)],
                 if (!room.fromCircle(m)) ...[SizedBox(width: t.space(1)), _FromWebsite(id: m.id)],
@@ -2225,20 +2227,20 @@ extension on _Message {
     return FlatLine(
       name: name,
       nameEffect: mine ? Me.instance.cosmetics.name : room.wornBy(m.from).name,
-      nameplate: _claude ? '' : (mine ? Me.instance.cosmetics.nameplate : (room.wornBy(m.from).nameplate)),
+      nameplate: _assistant ? '' : (mine ? Me.instance.cosmetics.nameplate : (room.wornBy(m.from).nameplate)),
       at: DateTime.fromMillisecondsSinceEpoch(m.at),
       first: first,
-      face: (size) => _claude ? ClaudeFace(size: size) : ChatFace(room: room, id: m.from, name: name, size: size),
-      nameInk: _claude ? claudeClay : spaceNameInk(t, room, m.from),
+      face: (size) => _assistant ? ClaudeFace(size: size, assistant: _author!) : ChatFace(room: room, id: m.from, name: name, size: size),
+      nameInk: _assistant ? assistantColor(_author!) : spaceNameInk(t, room, m.from),
       badge: (size) => Row(mainAxisSize: MainAxisSize.min, children: [
-        if (_claude) const ClaudeTag() else VerifiedBadge(id: m.from, username: room.usernames[m.from], me: m.from == room.me, size: size),
+        if (_assistant) ClaudeTag(assistant: _author!) else VerifiedBadge(id: m.from, username: room.usernames[m.from], me: m.from == room.me, size: size),
         // In a blend, the circle they write from (lib/circles/blend.dart).
         if (_tag case final tag?) ...[SizedBox(width: t.space(2)), CircleTagChip(tag: tag, small: true)],
         if (!room.fromCircle(m)) ...[SizedBox(width: t.space(2)), _FromWebsite(id: m.id)],
       ]),
       mentionsMe: mentionsMe,
       onMenu: menu,
-      onPerson: onPerson == null || _claude ? null : () => onPerson!(m.from),
+      onPerson: onPerson == null || _assistant ? null : () => onPerson!(m.from),
       reactions: [for (final r in reacted) (emoji: r.emoji, count: r.count, mine: r.mine)],
       reactionsKey: ValueKey('reactions-${m.id}'),
       reactionWho: _whoReacted(reacted),
@@ -2253,7 +2255,7 @@ extension on _Message {
   }
 
   /// Whether [m] may be tipped from here: someone else's, where Stardust is spent on the chain from this device.
-  bool _canTip(HangoutMessage m) => !_claude && !StoreBuild.on && StardustHere.spends && StardustV2.instance.on && room.mayTip(m);
+  bool _canTip(HangoutMessage m) => !_assistant && !StoreBuild.on && StardustHere.spends && StardustV2.instance.on && room.mayTip(m);
 
   /// Opens the tip page for [m] (lib/ui/tips_ui.dart); once paid, the space is told.
   void _tip(BuildContext context, HangoutMessage m, String name) {
@@ -2345,6 +2347,26 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
     builder: (context, _) {
       final circle = Circles.instance.circleOf(room.channel);
       if (circle == null) return button;
+      if (Circles.instance.loadingPeople(circle)) {
+        return GlacierPressable(
+          key: const ValueKey('space-members'),
+          semanticLabel: 'Members'.t,
+          onPressed: () => showSpaceMembers(context, room),
+          builder: (_, _) => SizedBox(
+            key: const ValueKey('space-members-loading'),
+            width: (narrow ? 12 : 22) + 24 + 2 * stride + 22,
+            height: t.touchLayout ? 44 : 36,
+            child: Center(child: Boned(
+              label: 'Loading members…',
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                for (var i = 0; i < 3; i++) BoneWhole.round(child: SizedBox.square(dimension: stride)),
+                const SizedBox(width: 6),
+                const BoneWhole(child: SizedBox(width: 16, height: 12)),
+              ]),
+            )),
+          ),
+        );
+      }
       final people = circlePeople(circle);
       if (people.isEmpty) return button;
       final faces = people.take(3).toList();
@@ -3542,7 +3564,7 @@ class SpaceComposerState extends State<SpaceComposer> {
         toast(context, 'Your role here can\'t send files.', tone: GlacierToastTone.danger);
         return;
       }
-      if (room.sendFiles(List.of(_picked), _uploads, text: _text.text, mentions: _text.mentions, reply: _replying, thread: widget.thread) != null) {
+      if (_queueMessage(() => room.sendFiles(List.of(_picked), _uploads, text: _text.text, mentions: _text.mentions, reply: _replying, thread: widget.thread) != null, files: _picked.length)) {
         setState(() {
           _picked.clear();
           _replying = null;
@@ -3551,11 +3573,25 @@ class SpaceComposerState extends State<SpaceComposer> {
       }
       return;
     }
-    if (room.send(_text.text, mentions: _text.mentions, reply: _replying, thread: widget.thread)) {
+    if (_text.text.trim().isEmpty) return;
+    if (_queueMessage(() => room.send(_text.text, mentions: _text.mentions, reply: _replying, thread: widget.thread))) {
       if (room.heldOwn.isNotEmpty && room.messages.isNotEmpty && room.heldOwn.contains(room.messages.last.id)) toast(context, 'Sent, and held for a moderator: others see it once they let it through.'.t);
-      Analytics.instance.capture(UsageEvent.messageSent, widget.thread != null ? {'chat': 'space_thread'} : {'chat': 'space', 'reply': _replying != null});
       _text.clear();
       if (_replying != null) setState(() => _replying = null);
+    }
+  }
+
+  bool _queueMessage(bool Function() send, {int files = 0, String? kind}) {
+    final props = {
+      'chat': widget.thread != null ? 'space_thread' : 'space', 'reply': _replying != null,
+      'files': files, 'kind': ?kind, 'acceptance': 'local_queue',
+    };
+    Analytics.instance.capture(UsageEvent.messageAttempted, props);
+    var queued = false;
+    try {
+      return queued = send();
+    } finally {
+      Analytics.instance.capture(queued ? UsageEvent.messageSent : UsageEvent.messageFailed, props);
     }
   }
 
@@ -3588,13 +3624,13 @@ class SpaceComposerState extends State<SpaceComposer> {
         people[had] = p;
       }
     }
-    // Claude, where the circle has it and this install may ask it (lib/circles/claude.dart).
-    final claudeIn = ClaudeCircle.answeringIn(room.channel);
-    if (claudeIn != null && Circles.instance.allows(room.channel, CirclePerm.claude)) {
-      // By Claude's own id where the circle names one (lib/circles/claude_voice.dart), offered once.
-      final id = ClaudeCircle.idOf(claudeIn) ?? claudeMentionId;
+    for (final a in Assistant.values) {
+      final config = AssistantCircle(a);
+      final circle = config.answeringIn(room.channel);
+      if (circle == null || !Circles.instance.allows(room.channel, config.permission)) continue;
+      final id = config.idOf(circle) ?? a.name;
       people.removeWhere((p) => p.id == id);
-      people.add(MentionPerson(id: id, name: claudeName, username: 'claude'));
+      people.add(MentionPerson(id: id, name: a.label, username: a.name));
     }
     return people;
   }
@@ -3734,7 +3770,7 @@ class SpaceComposerState extends State<SpaceComposer> {
     final asset = await pickSticker(context);
     if (asset == null || !mounted) return;
     HapticFeedback.lightImpact();
-    if (!widget.room.sendWith(sticker: stickerName(asset), thread: widget.thread)) toast(context, 'Couldn\'t send the sticker.', tone: GlacierToastTone.danger);
+    if (!_queueMessage(() => widget.room.sendWith(sticker: stickerName(asset), thread: widget.thread), files: 1, kind: 'sticker')) toast(context, 'Couldn\'t send the sticker.', tone: GlacierToastTone.danger);
   }
 
   /// The microphone, on the phone (android/.../Voice.kt, as a Telegram chat records) or a computer's own
@@ -3765,7 +3801,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       final changing = VoiceChanger.instance.active;
       if (changing && mounted) toast(context, 'Changing your voice…');
       final path = await VoiceChanger.instance.forSending(await Sms.instance.finishVoice());
-      if (widget.room.sendFiles([(path: path, owned: true)], _uploads, voice: true, thread: widget.thread) == null && mounted) toast(context, 'Couldn\'t send the voice message.', tone: GlacierToastTone.danger);
+      if (!_queueMessage(() => widget.room.sendFiles([(path: path, owned: true)], _uploads, voice: true, thread: widget.thread) != null, files: 1, kind: 'voice') && mounted) toast(context, 'Couldn\'t send the voice message.', tone: GlacierToastTone.danger);
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the voice message: ${voiceProblem(e)}', tone: GlacierToastTone.danger);
     }

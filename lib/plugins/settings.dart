@@ -24,6 +24,7 @@ import '../ui/settings.dart';
 import '../ui/plugins_page/plugin_art.dart' show pluginPicture;
 import '../ui/plugins_page/plugins_page.dart';
 import '../ui/plugins_page/plugin_sync_row.dart';
+import 'catalog.dart';
 import 'networks.dart';
 import 'plugin.dart';
 import 'registry.dart';
@@ -50,7 +51,7 @@ SettingsSection pluginsSection([PluginRegistry? registry]) => SettingsSection(
       summary: (m) {
         final r = registry ?? PluginRegistry.instance;
         final store = AppStore(m.app);
-        final on = [for (final p in r.plugins) if (r.isOn(p, store)) p.name];
+        final on = [for (final p in r.plugins) if (!p.home.inSettings && !p.circleOnly && r.isOn(p, store)) p.name];
         final updates = MarketState.instance.updates.length;
         // Its own words, translated whole (review, 2026-12-04: they stayed English beside a translated "None on").
         return [if (updates > 0) updates == 1 ? '1 update waiting'.t : '{n} updates waiting'.tf({'n': updates}), if (on.isEmpty) 'None on' else ...on].join(' · ');
@@ -105,7 +106,9 @@ const _drawnByTheApp = {'wallet'};
 
 /// Whether [p] has a page of its own in Settings while it is on: anything to set ([PluginRegistry.hasSettings]), or a
 /// network to sign in to.
-bool hasPluginPage(GhostPlugin p, PluginRegistry r) => !_drawnByTheApp.contains(p.id) && (p is NetworkPlugin ? !(p.connection?.soon ?? true) : r.hasSettings(p));
+bool hasPluginPage(GhostPlugin p, PluginRegistry r) =>
+    !_drawnByTheApp.contains(p.id) && !p.circleOnly &&
+    (p is NetworkPlugin ? !(p.connection?.soon ?? true) : p.home.inSettings || r.hasSettings(p));
 
 /// A page of Settings for each plugin that is on and has something to set, a row each under Plugins at the foot of
 /// Settings' list, by name (Matt, 2026-12-12, GMFB-174: "There should be a section in the settings for plugins in the
@@ -125,9 +128,15 @@ List<SettingsSection> pluginPages([PluginRegistry? registry]) {
           label: p.settingsPage?.label ?? p.name,
           icon: _icon(p),
           hue: p.hue,
-          group: pluginPagesGroup,
-          when: (m) => r.isOn(p, AppStore(m.app)),
+          group: p.home.inSettings ? 'preferences' : pluginPagesGroup,
+          when: (m) {
+            if (!p.home.inSettings) return r.isOn(p, AppStore(m.app));
+            if (p.home == FeatureHome.developer) return m.app.flag('dev_mode', fallback: false);
+            if (p.home == FeatureHome.calls) return Sms.callsHere;
+            return true;
+          },
           summary: (m) {
+            if (!r.isOn(p, AppStore(m.app))) return 'Off';
             final n = p is NetworkPlugin ? p.connection : null;
             return n != null ? networkSummary(n) : p.settingsPage?.summary?.call(r.prefsOf(p, AppStore(m.app))) ?? p.tagline;
           },
@@ -141,7 +150,7 @@ List<SettingsSection> pluginPages([PluginRegistry? registry]) {
                     key: ValueKey('plugin-page-switch-${p.id}'),
                     icon: _icon(p),
                     label: p.name,
-                    hint: on ? null : Text('Off. ${p.description}'),
+                    hint: p.scopeHint != null ? Text(p.scopeHint!) : on ? null : Text('Off. ${p.description}'),
                     control: GlacierSwitch(checked: on, onCheckedChange: (yes) => switchPlugin(context, r, p, yes), ariaLabel: p.name),
                   ),
                 ],
@@ -171,12 +180,12 @@ List<Widget> pluginsPane(BuildContext context, AppState app, PluginRegistry regi
       description: Text('Extra things the app can do with your messages. Each one works on this ${Sms.remote ? (PlatformInfo.isIOS ? 'iPhone' : 'computer') : 'phone'} alone, and does nothing while it is off.'),
       footer: registry.plugins.any((p) => hasPluginPage(p, registry)) ? const Tr('Each plugin\'s settings are on its page in Plugins.') : null,
       children: [
-        for (final p in registry.plugins)
+        for (final p in registry.plugins.where((p) => !p.home.inSettings && !p.circleOnly))
           SettingRow(
             icon: AppIcon(p.icon, size: 18),
             label: p.name,
             hint: Text(p.description),
-            control: GlacierSwitch(checked: registry.isOn(p, store), onCheckedChange: (on) => registry.setOn(p, store, on), ariaLabel: p.name),
+            control: GlacierSwitch(checked: registry.isOn(p, store), onCheckedChange: (on) => switchPlugin(context, registry, p, on), ariaLabel: p.name),
           ),
       ],
     ),

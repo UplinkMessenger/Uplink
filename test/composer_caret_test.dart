@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/composer_box.dart';
 import 'package:glacier/glacier.dart';
 
@@ -46,6 +47,45 @@ class _ChatState extends State<_Chat> {
 /// GMFB-147 (Matt, Mac 0.13.40): "When typing in the chatbar the cursor shifts to the left then animates back to the
 /// right spot instead it should just remain in place when typing".
 void main() {
+  testWidgets('the first character enables Send without moving or replacing the tools', (tester) async {
+    final controller = TextEditingController();
+    final focus = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focus.dispose);
+    await pumpScreen(tester, await loadSheet(tester), _Chat(controller: controller, focus: focus), AppState());
+    Finder tool(String name) => find.byKey(ValueKey('composer-$name'));
+    final tools = ['plus', 'stickers', 'mic', 'send'];
+    final positions = [for (final name in tools) tester.getCenter(tool(name))];
+    expect(tester.widget<IconTap>(tool('send')).onPressed, isNull);
+    expect(positions[1].dx, lessThan(positions[2].dx));
+    expect(positions[2].dx, lessThan(positions[3].dx));
+    await tester.enterText(find.byType(EditableText), 'Hi');
+    for (final delay in [0, 80, 250]) {
+      await tester.pump(Duration(milliseconds: delay));
+      expect([for (final name in tools) tester.getCenter(tool(name))], positions);
+      expect(tester.widget<IconTap>(tool('send')).onPressed, isNotNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a narrow pane keeps stickers available under Add while typing', (tester) async {
+    final controller = TextEditingController(text: 'Draft');
+    final focus = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focus.dispose);
+    await pumpScreen(tester, await loadSheet(tester), Center(child: SizedBox(width: 240, child: _Chat(controller: controller, focus: focus))), AppState());
+    expect(find.byKey(const ValueKey('composer-stickers')), findsNothing);
+    expect(find.byKey(const ValueKey('composer-mic')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('composer-plus')));
+    await settle(tester);
+    expect(find.text('Stickers'), findsOneWidget);
+    expect(find.text('Add an attachment'), findsOneWidget);
+    await tester.tap(find.text('Stickers'));
+    await settle(tester);
+    expect(controller.text, 'Draft');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final direction in TextDirection.values) {
     testWidgets('the hint and draft start clear of the attachment button on the first frame in ${direction.name}', (tester) async {
       final sheet = await loadSheet(tester);

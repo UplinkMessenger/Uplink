@@ -19,6 +19,7 @@
  * here with the release key before it goes up (tool/lib/update_sign.mjs; `node tool/update-key.mjs` makes it once):
  * an installed copy takes an update only as that key vouches for it.
  */
+import { readPins, staleFor } from './lib/helper_pins.mjs';
 import { resumed } from './lib/built_ref.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -61,6 +62,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pubspec = readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8');
 const [, versionName, versionCode] = pubspec.match(/^version:\s*([0-9.]+)\+(\d+)/m) ?? fail('No version in pubspec.yaml.');
 requireNotes(ROOT, versionName, args, fail);
+const stale = staleFor(readPins(ROOT), 'windows-x64', ROOT).filter(name => name !== 'gm');
+if (stale.length) fail('Publish the current Windows helper artifacts before releasing: ' + stale.join(', '));
 // windows.json is signed with the release key, which the app believes and nothing else (tool/lib/update_sign.mjs,
 // lib/desktop/updates.dart UpdateSignature): looked for before anything is built, so no release stops after its build.
 const signer = updateSigner(ROOT, fail);

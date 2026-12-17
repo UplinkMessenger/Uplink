@@ -29,6 +29,7 @@ import '../friends/buddies.dart' show Buddies;
 import '../standalone/chats.dart' show UsernameChats;
 import '../l10n/words.dart';
 import '../site.dart';
+import '../claude/assistant.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
 import 'claude_ui.dart' show ClaudeFace;
 
@@ -913,6 +914,7 @@ class _Face extends StatelessWidget {
   Widget build(BuildContext context) {
     // The Claude chat's face, and Claude's in it (lib/claude/claude_network.dart): its own mark, not a "C" (Matt,
     // 2026-12-10: "Claude does not show it's correct logo for the avatar image").
+    if (person.address == 'codex:codex') return ClaudeFace(size: size, square: square, assistant: Assistant.codex);
     if (person.address == ClaudeNetwork.address) return ClaudeFace(size: size, square: square);
     return GlacierScope(
       attrs: {'hue': hueFor(person.address)},
@@ -1063,7 +1065,7 @@ class ChatTitleMenu extends StatelessWidget {
     void open() {
       final box = context.findRenderObject() as RenderBox;
       final overlay = Navigator.of(context, rootNavigator: true).overlay!.context.findRenderObject() as RenderBox;
-      onOpen(RightClick.point ?? overlay.globalToLocal(box.localToGlobal(Offset(0, box.size.height + 4))));
+      onOpen(overlay.globalToLocal(RightClick.point ?? box.localToGlobal(Offset(0, box.size.height + 4))));
     }
     return MenuTarget(open: onMenu ?? open, child: GlacierPressable(
       onPressed: open,
@@ -1106,8 +1108,7 @@ Future<void> showChoices(BuildContext context, {List<Choice> selectionExtras = c
     title = null;
     header = null;
   }
-  final overlay = Navigator.of(context, rootNavigator: true).overlay?.context.findRenderObject();
-  final at = anchor ?? (clicked != null && overlay is RenderBox ? overlay.globalToLocal(clicked) : clicked);
+  final at = anchor ?? RightClick.inOverlay(context, clicked);
   if (profile && context.tokens.graphite && !context.tokens.touchLayout) {
     return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
       opaque: false,
@@ -1171,6 +1172,15 @@ abstract final class RightClick {
   }
 
   static Offset? get point => pending ? _at : null;
+
+  /// Pointer positions are in window coordinates. Menus use the navigator's
+  /// layout coordinates, below any title strip and inside the app scale.
+  static Offset? inOverlay(BuildContext context, Offset? point) {
+    if (point == null) return null;
+    final overlay = Navigator.of(context, rootNavigator: true).overlay?.context.findRenderObject();
+    return overlay is RenderBox ? overlay.globalToLocal(point) : point;
+  }
+
   static String? get selected => pending ? _selectedText : null;
   static bool get pending => _at != null && _when != null &&
       DateTime.now().difference(_when!) <= const Duration(seconds: 2);
@@ -1193,7 +1203,7 @@ abstract final class RightClick {
         DateTime.now().difference(_primaryWhen!) > const Duration(milliseconds: 850)) {
       return null;
     }
-    return _primary;
+    return inOverlay(context, _primary);
   }
 
   static DateTime? _when;
@@ -1380,9 +1390,12 @@ class _EditorMenuState extends State<_EditorMenu> {
   }
 
   @override
-  Widget build(BuildContext context) => _ChoiceMenu(
-    at: widget.at, anchorRight: false, choices: _items, close: widget.close, active: _index, choose: _choose,
-  );
+  Widget build(BuildContext context) {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    return _ChoiceMenu(
+      at: overlay.globalToLocal(widget.at), anchorRight: false, choices: _items, close: widget.close, active: _index, choose: _choose,
+    );
+  }
 }
 
 /// [showChoices] beside the pointer: a small menu with the same choices, standing at [at] and turned back from an edge
@@ -1430,7 +1443,7 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
                 // Reaction rows may contain a horizontal viewport. Give it
                 // a width before IntrinsicWidth measures the other choices.
                 if (header != null) SizedBox(width: t.lenOf('18rem'), child: header),
-                for (final c in choices)
+                ...choiceRows(choices, dismiss, (_, c) =>
                   UsageName(c.label, child: GlacierPressable(
                     key: ValueKey('choice-${c.label}'),
                     autofocus: close == null && identical(c, choices.first),
@@ -1458,7 +1471,7 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
                         ]),
                       );
                     },
-                  )),
+                  ))),
               ]),
             ),
           ),
@@ -1517,7 +1530,7 @@ class _MenuAt extends SingleChildLayoutDelegate {
 /// One row of [showChoices]: its words, its icon, and what pressing it does; [danger] draws it as something that
 /// removes or can't be undone.
 class Choice {
-  const Choice(this.label, this.icon, this.onPress, {this.danger = false, this.mark, this.hint});
+  const Choice(this.label, this.icon, this.onPress, {this.danger = false, this.mark, this.hint, this.reminderAt});
   final String label;
   final LucideIcon icon;
   final VoidCallback onPress;
@@ -1528,6 +1541,91 @@ class Choice {
 
   /// A second line under the label.
   final String? hint;
+
+  /// Present only for a follow-up time offered by a message plugin.
+  final DateTime? reminderAt;
+}
+
+/// Keep consecutive reminder choices together wherever a message menu opens.
+/// Each button still runs its own plugin action with the original timestamp.
+Iterable<Widget> choiceRows(Iterable<Choice> choices, VoidCallback close, Widget Function(int, Choice) row) sync* {
+  var times = <Choice>[];
+  for (final (i, choice) in choices.indexed) {
+    if (choice.reminderAt != null) {
+      times.add(choice);
+      continue;
+    }
+    if (times.isNotEmpty) {
+      yield _ReminderTimes(times, close);
+      times = [];
+    }
+    yield row(i, choice);
+  }
+  if (times.isNotEmpty) yield _ReminderTimes(times, close);
+}
+
+class _ReminderTimes extends StatelessWidget {
+  const _ReminderTimes(this.times, this.close);
+  final List<Choice> times;
+  final VoidCallback close;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final tomorrow = DateTime(now.year, now.month, now.day + 1);
+    final use24 = MediaQuery.alwaysUse24HourFormatOf(context);
+    final ink = t.color('app-ink');
+    final heading = 'Remind me'.t;
+    Widget button(Choice choice) {
+      final at = choice.reminderAt!.toLocal();
+      final date = DateTime(at.year, at.month, at.day);
+      final day = date == today ? 'Today'.t : date == tomorrow ? 'Tomorrow'.t : '${_months[at.month - 1]} ${at.day}';
+      final time = use24 ? '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}' : clock(at);
+      return UsageName(choice.label, child: GlacierPressable(
+        key: ValueKey('choice-${choice.label}'),
+        semanticLabel: '$heading, $day, $time',
+        onPressed: () {
+          close();
+          choice.onPress();
+        },
+        builder: (context, state) => GlacierFocusRing(
+          visible: state.focused,
+          radius: t.radius('md'),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: EdgeInsets.all(t.space(1)),
+            decoration: BoxDecoration(
+              color: state.pressed || state.hovered ? t.chosenWash : t.color('app-paper-3'),
+              borderRadius: BorderRadius.circular(t.radius('md')),
+            ),
+            child: ExcludeSemantics(child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text(day, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
+              Text(time, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+            ])),
+          ),
+        ),
+      ));
+    }
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          AppIcon(Lucide.bell, size: 16, color: ink),
+          SizedBox(width: t.space(2)),
+          Flexible(child: Text(heading, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink))),
+        ]),
+        SizedBox(height: t.space(2)),
+        // Size the targets with the text so they wrap together on narrow screens.
+        SizedBox(width: t.lenOf('18rem'), child: Wrap(spacing: t.space(1), runSpacing: t.space(1), children: [
+          for (final c in times)
+            SizedBox(width: MediaQuery.textScalerOf(context).scale(t.lenOf('5rem')), child: button(c)),
+        ])),
+      ]),
+    );
+  }
 }
 
 /// The sheet [showChoices] raises: a title or a header of its own, then the choices; a window of its own under
@@ -1575,7 +1673,7 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
                     child: Text(title!.t, maxLines: 14, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'), height: 1.4)),
                   ),
                 ?header,
-                for (final (i, c) in choices.indexed)
+                ...choiceRows(choices, () => Navigator.of(context).pop(), (i, c) =>
                   entry(i, UsageName(c.label, child: GlacierPressable(
                       onPressed: () {
                         Navigator.of(context).pop();
@@ -1603,7 +1701,7 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
                           ),
                         );
                       },
-                    ))),
+                    )))),
                 // Room at the foot for a frame's fittings there, clear of the last choice.
                 if (!anchored) SizedBox(height: frame == null ? t.space(2) : t.space(5)),
               ],
@@ -1636,7 +1734,7 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
                   ),
                 if (title != null) _etch(c),
                 ?header,
-                for (final choice in choices)
+                ...choiceRows(choices, () => Navigator.of(context).pop(), (_, choice) =>
                   UsageName(choice.label, child: GlacierPressable(
                     onPressed: () {
                       Navigator.of(context).pop();
@@ -1664,7 +1762,7 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
                         ),
                       );
                     },
-                  )),
+                  ))),
               ]),
             ),
           )),

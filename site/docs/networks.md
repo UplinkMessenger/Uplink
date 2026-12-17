@@ -4,17 +4,19 @@
 
 Link your other chat accounts and their conversations show in Messages beside your texts: read, reply, react, all in one place. Each has its page in **Settings › Connections**. Your messages go between your device and that network directly, never through Uplink's server.
 
-## Every network is a plugin
+## Connect a network
 
-Telegram, Signal, WhatsApp, Matrix, Messenger, Instagram, Discord, X and Slack are all **plugins**. They're off until you switch them on, and while off they don't run or show any chats. Open one under **Settings › Connections** and turn on **Use *network***, then sign in. Turn it off and it's signed out and left alone. Telegram and Signal came switched on before 0.13.62; if you were signed in to one, it stayed on when you updated.
+Choose a service under **Settings › Connections** or in Plugins. Press **Connect**, then sign in. Both pages control the same connection. **Disconnect** signs you out and stops the adapter.
 
 None of them is an official Uplink connection: each signs in the way that network's own website or app does. Some don't allow other apps at all, and those show a warning you agree to first.
 
-On a computer, the part that connects a network is downloaded the first time you switch it on, so it shows **Downloading…** for a moment before you can sign in. Uplink checks it's the right file each time it starts. On Android it's all in the app already.
+On a computer, Uplink downloads the selected adapter and checks it before use. If it fails, try the download again. On supported Android builds, choose **Install**, finish installing the matching adapter in Android, then return and choose **Check installation**. Android manages the separate package. You can uninstall it from system settings.
 
 Your texts, with Google Messages and its RCS chats, are separate: see [Texts and conversations](https://uplinkmessenger.com/docs/texts/).
 
 ## Which networks work where
+
+Teams and Google Chat require a build with their respective sign-in configuration and an available adapter. A service marked unavailable cannot be connected on that device.
 
 | Network | Android | Mac (Apple silicon) | Windows, Linux |
 | --- | --- | --- | --- |
@@ -27,7 +29,7 @@ A Mac with an Intel processor has none of these yet. Neither does Uplink in a br
 
 1. **Your phone number**
 
-   Open **Settings › Connections › Telegram**, turn on **Use Telegram** and tap **Sign in**. Then type the number of your Telegram account, with its country code.
+   Open **Settings › Connections › Telegram**, turn on **Connect Telegram** and tap **Sign in**. Then type the number of your Telegram account, with its country code.
 2. **The code**
 
    Telegram sends a code to your Telegram app (or texts it). Type it in.
@@ -41,7 +43,7 @@ On a Mac linked to your Android phone, where Uplink is signed in to Telegram, **
 
 1. **Link Signal**
 
-   Open **Settings › Connections › Signal**, turn on **Use Signal** and tap **Sign in**. A QR code shows.
+   Open **Settings › Connections › Signal**, turn on **Connect Signal** and tap **Sign in**. A QR code shows.
 2. **Scan it with Signal**
 
    On the phone where Signal is set up: Signal's **Settings › Linked devices › Link new device**, then scan the code. Uplink becomes one of your linked devices, like Signal's desktop app.
@@ -56,14 +58,14 @@ Messages from before you linked don't come over; everything from then on does.
 
 1. **Read the warning**
 
-   Open **Settings › Connections › WhatsApp**, turn on **Use WhatsApp** and tap **Sign in**. It shows the warning; tap **I understand, link WhatsApp** to go on.
+   Open **Settings › Connections › WhatsApp**, turn on **Connect WhatsApp** and tap **Sign in**. It shows the warning; tap **I understand, link WhatsApp** to go on.
 2. **Scan or type the code**
 
    Scan the QR code with WhatsApp's **Linked devices › Link a device**, or tap **Link with phone number instead** and type the 8-letter code into WhatsApp. Your recent chats come over.
 
 ## Matrix
 
-Any Matrix server works. Open **Settings › Connections › Matrix**, turn on **Use Matrix** and tap **Sign in**. Type your server or whole user id (like `@you:matrix.org`; empty means matrix.org), and sign in in the browser. Servers that still take a password have **Or with a password**. To read older encrypted messages, use **Unlock older messages** with your recovery key.
+Any Matrix server works. Open **Settings › Connections › Matrix**, turn on **Connect Matrix** and tap **Sign in**. Type your server or whole user id (like `@you:matrix.org`; empty means matrix.org), and sign in in the browser. Servers that still take a password have **Or with a password**. To read older encrypted messages, use **Unlock older messages** with your recovery key.
 
 ## Messenger, Instagram, Discord, X and Slack
 

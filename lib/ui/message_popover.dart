@@ -145,7 +145,7 @@ class _Popover extends StatelessWidget implements UsagePage {
         // opens a sub context to the effects not a row of effect icons").
         if (choices.isNotEmpty || (effects.isNotEmpty && onEffect != null)) ...[
           SizedBox(height: t.space(2)),
-          _Menu(choices: choices, effects: onEffect == null ? const [] : effects, mine: mine, onEffect: onEffect, close: close, surface: surface),
+          Flexible(child: _Menu(choices: choices, effects: onEffect == null ? const [] : effects, mine: mine, onEffect: onEffect, close: close, surface: surface)),
         ],
       ],
     );
@@ -277,8 +277,8 @@ class _MenuState extends State<_Menu> {
 
     final Widget page;
     if (!_effects) {
-      page = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        for (final c in widget.choices.where((c) => !c.danger)) choice(c),
+      page = SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ...choiceRows(widget.choices.where((c) => !c.danger), widget.close, (_, c) => choice(c)),
         // Above what deletes, under what does not.
         if (widget.effects.isNotEmpty)
           row(
@@ -292,7 +292,7 @@ class _MenuState extends State<_Menu> {
             onPress: () => setState(() => _effects = true),
           ),
         for (final c in widget.choices.where((c) => c.danger)) choice(c),
-      ]);
+      ]));
     } else {
       page = Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         row(
@@ -326,7 +326,7 @@ class _MenuState extends State<_Menu> {
       ]);
     }
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 260),
+      constraints: BoxConstraints(maxWidth: widget.choices.any((c) => c.reminderAt != null) ? t.lenOf('18rem') : 260),
       child: DecoratedBox(
         decoration: widget.surface.copyWith(borderRadius: BorderRadius.circular(t.radius('lg'))),
         child: ClipRRect(

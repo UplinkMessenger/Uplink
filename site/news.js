@@ -61,20 +61,23 @@
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    stat('submitted');
     const address = email.value.trim();
-    if (form.elements[HONEYPOT].value) return say(SAY.bot);
-    if (!address) { email.focus(); return say(SAY.missing); }
-    if (!/\S+@\S+\.\S+/.test(address)) { email.focus(); return say(SAY.invalid); }
+    if (form.elements[HONEYPOT].value) { stat('bot'); return say(SAY.bot); }
+    if (!address) { stat('missing'); email.focus(); return say(SAY.missing); }
+    if (!/\S+@\S+\.\S+/.test(address)) { stat('invalid'); email.focus(); return say(SAY.invalid); }
     button.disabled = true;
     card.classList.add('is-busy');
     say('');
     let widget = null;
     try {
-      try { widget = await recaptcha(); } catch (_) { return say(SAY.loadFailed); }
+      try { widget = await recaptcha(); } catch (_) { stat('load_failed'); return say(SAY.loadFailed); }
       const token = await new Promise((resolve) => { answer = resolve; window.grecaptcha.execute(widget); });
-      if (!token) return say(SAY.bot);
+      if (!token) { stat('bot'); return say(SAY.bot); }
       const body = new URLSearchParams({ field_0: address, [HONEYPOT]: '', 'recaptcha-response': token });
-      const r = await (await fetch(ACTION, { method: 'POST', mode: 'cors', cache: 'no-cache', body })).json();
+      const response = await fetch(ACTION, { method: 'POST', mode: 'cors', cache: 'no-cache', body });
+      if (response.status === 429) { stat('rate_limited'); return say(SAY.failed); }
+      const r = await response.json();
       if (r && r.success) {
         card.classList.add('is-done');
         form.hidden = true;
@@ -85,6 +88,7 @@
       say(code === 'BOT_SUBMISSION' ? SAY.bot : code === 'INVALID_PARAMETERS' ? SAY.invalid : SAY.failed);
       stat(code === 'BOT_SUBMISSION' ? 'bot' : code === 'INVALID_PARAMETERS' ? 'invalid' : 'failed');
     } catch (_) {
+      stat('failed');
       say(SAY.failed);
     } finally {
       button.disabled = false;

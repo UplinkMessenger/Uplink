@@ -31,7 +31,7 @@
  * What it does on the box, in one ssh session, stopping before anything is changed if the build does not run
  * there or the port is someone else's: a user of its own with no shell and no home (ghost-relay); the program in
  * /opt/ghost-relay; what it keeps (the pairings' channels: a hash and a day each) in /var/lib/ghost-relay; a
- * systemd service that restarts it, may write nowhere else, and may use 300 MB and one processor at most.
+ * systemd service that restarts it, may write nowhere else, and may use 512 MB and one processor at most.
  *
  * It reaches the box through tool/lib/box.mjs (its login in ~/.config/uplink/release.env), as tool/release.mjs does.
  */
@@ -282,7 +282,7 @@ EnvironmentFile=-${ENV}
 ExecStart=${DIR}/ghost-relay --host 127.0.0.1 --port ${PORT} --data ${DATA}
 Restart=always
 RestartSec=2
-MemoryMax=300M
+MemoryMax=512M
 CPUQuota=100%
 LimitNOFILE=65536
 NoNewPrivileges=true
@@ -319,6 +319,9 @@ if $SUDO ss -ltnp 2>/dev/null | grep -q ":${PORT} "; then
   { [ -n "$HOLDER" ] && [ "$HOLDER" = "$OURS" ]; } || { echo "x port ${PORT} is in use by something else:"; $SUDO ss -ltnp | grep ":${PORT} "; exit 1; }
 fi
 printf '%s' '${SERVICE.replace(/'/g, "'\\''")}' > "$STAGE/unit"
+relay_ready() {
+  curl -fsS --max-time 4 http://127.0.0.1:${PORT}/readyz | grep -q '"ready":true'
+}
 # Skip only if the actual running program and the desired on-disk configuration agree.
 if [ "${args.includes('--restart') ? 1 : 0}" = 0 ] &&
    $SUDO systemctl is-enabled --quiet ghost-relay &&
@@ -330,7 +333,7 @@ if [ "${args.includes('--restart') ? 1 : 0}" = 0 ] &&
    ${secrets ? `$SUDO cmp -s "$STAGE/env" ${ENV} &&` : ''}
    started=$(date -d "$($SUDO systemctl show -p ExecMainStartTimestamp --value ghost-relay)" +%s) &&
    { ! $SUDO test -e ${ENV} || [ "$($SUDO stat -c %Y ${ENV})" -le "$started" ]; } &&
-   [ "$(curl -fsS --max-time 5 http://127.0.0.1:${PORT}/)" = "Ghost Messaging relay" ]; then
+   [ "$(curl -fsS --max-time 5 http://127.0.0.1:${PORT}/)" = "Ghost Messaging relay" ] && relay_ready; then
   echo 'ok healthy and unchanged, keeping active connections'
   exit 0
 fi
@@ -354,6 +357,12 @@ sleep 2
 $SUDO systemctl is-active ghost-relay >/dev/null || { echo "x the relay did not stay up:"; $SUDO journalctl -u ghost-relay -n 20 --no-pager; exit 1; }
 ANSWER=$(curl -s --max-time 5 http://127.0.0.1:${PORT}/ || true)
 [ "$ANSWER" = "Ghost Messaging relay" ] || { echo "x the relay does not answer on 127.0.0.1:${PORT} (it said: $ANSWER)"; $SUDO journalctl -u ghost-relay -n 20 --no-pager; exit 1; }
+attempt=0
+until relay_ready; do
+  attempt=$((attempt + 1))
+  [ "$attempt" -lt 30 ] || { echo 'x the relay did not become ready. Check shared storage and home connectivity.'; exit 1; }
+  sleep 1
+done
 echo "ok the relay is running as ghost-relay on 127.0.0.1:${PORT}; $(free -m | awk '/^Mem:/ {print $7}') MB of the box's memory is free"
 `;
 

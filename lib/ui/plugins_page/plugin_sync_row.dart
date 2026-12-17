@@ -9,14 +9,18 @@ import '../../kit/settings_kit.dart';
 import '../../l10n/words.dart';
 import '../../me/me.dart';
 import '../../plugins/plugin_sync.dart';
+import '../../plugins/portable_sync.dart';
+import '../common.dart' show Choice, push, showChoices;
+import '../settings.dart' show SettingsSectionScreen;
 
 /// "Sync plugins across my devices" (GMFB-9, @kevin: "It would be convenient to sync plugins across devices at least
 /// for the messaging apps and stuff"): in Settings › Plugins and under the Marketplace's Added. On unless switched off;
 /// without an Uplink account it says so and nothing is synced (lib/plugins/plugin_sync.dart).
 Widget pluginSyncSection(BuildContext context, AppState app) => ListenableBuilder(
-      listenable: Listenable.merge([app, Account.instance, Me.instance.curlLost]),
+      listenable: Listenable.merge([app, Account.instance, Me.instance.curlLost, PortableSync.instance]),
       builder: (context, _) {
         final account = Account.instance.signedIn;
+        final portable = PortableSync.instance;
         final on = app.choice(PluginSync.onKey, '') != 'off';
         return PaneSection(
           key: const ValueKey('plugin-sync'),
@@ -26,7 +30,7 @@ Widget pluginSyncSection(BuildContext context, AppState app) => ListenableBuilde
               icon: const AppIcon(Lucide.refreshCw, size: 18),
               label: 'Sync plugins across my devices',
               hint: Text(account
-                  ? 'Plugins you add or remove here are added or removed on your other devices signed in to your Uplink account. Sign-ins stay on each device: a network added elsewhere asks you to sign in here.'
+                  ? 'Plugins you add or remove here are added or removed on your other devices signed in to your Uplink account. Network setup and the connection list have their own controls.'
                   : 'Sign in to an Uplink account to sync which plugins are on across your devices.'),
               disabled: !account,
               control: GlacierSwitch(
@@ -40,6 +44,14 @@ Widget pluginSyncSection(BuildContext context, AppState app) => ListenableBuilde
                     : null,
               ),
             ),
+            if (account) ...[
+              for (final topic in PortableTopic.values) _topic(portable, topic),
+              if (portable.pending || portable.problem != null)
+                SettingRow(icon: const AppIcon(Lucide.refreshCw, size: 18),
+                    label: portable.problem ?? 'Changes waiting to sync'),
+              if (portable.enabled(PortableTopic.connections))
+                _ConnectionList(key: ValueKey(Account.instance.address), sync: portable),
+            ],
             // The relay says nothing is kept where this device has seen it kept (Me.curlLost): nothing is written
             // over it, so nothing of this device's syncs, and the writers fail quietly. Said here.
             if (account && Me.instance.curlLost.value)
@@ -53,3 +65,86 @@ Widget pluginSyncSection(BuildContext context, AppState app) => ListenableBuilde
         );
       },
     );
+
+Widget _topic(PortableSync sync, PortableTopic topic) {
+  final (label, hint) = switch (topic) {
+    PortableTopic.connections => ('Sync my connection list', 'Share network and workspace names and workspace visibility with your devices. This list contains no sign-in details.'),
+    PortableTopic.preferences => ('Sync plugin preferences', 'Share translation languages, automatic translation, reply suggestions and quiet hours.'),
+    PortableTopic.filters => ('Sync filters and spam preferences', 'Share category visibility, spam sensitivity and muting. Learned senders and exceptions stay here.'),
+    PortableTopic.reminders => ('Sync space reminders', 'Share snoozes and reminders for spaces. Only the device that set a reminder sends an alert. Message text stays here.'),
+  };
+  return SettingRow(
+    key: ValueKey('portable-${topic.name}'),
+    label: label,
+    hint: Text(hint.t),
+    control: GlacierSwitch(checked: sync.enabled(topic), ariaLabel: label,
+      onCheckedChange: (on) => sync.setEnabled(topic, on)),
+  );
+}
+
+class _ConnectionList extends StatefulWidget {
+  const _ConnectionList({super.key, required this.sync});
+  final PortableSync sync;
+  @override
+  State<_ConnectionList> createState() => _ConnectionListState();
+}
+
+class _ConnectionListState extends State<_ConnectionList> {
+  bool expanded = false, hidden = false;
+
+  void _actions(ConnectionListing item) {
+    final sync = widget.sync;
+    final network = item.network;
+    showChoices(context, title: item.label, choices: [
+      if (network != null)
+        Choice(item.status == 'Ready here' ? 'Manage or sign out here' : 'Set up here',
+            Lucide.link, () => push<void>(context, (_) => SettingsSectionScreen('inbox-${network.id}'))),
+      Choice(item.hidden ? 'Show on this device' : 'Hide on this device', Lucide.eye,
+          () => sync.hide(item.id, !item.hidden)),
+      if (!item.forgotten)
+        Choice('Move to top', Lucide.arrowUp, () => sync.moveFirst(item.id)),
+      if (!item.forgotten)
+        Choice('Rename in my list', Lucide.pencil, () {
+          if (!mounted) return;
+          var name = '';
+          showChoices(context, title: 'Rename in my list', header: GlacierInput(
+            placeholder: item.label, ariaLabel: 'Connection label', onChange: (value) => name = value,
+          ), choices: [
+            Choice('Save label', Lucide.check, () { if (mounted && name.trim().isNotEmpty) sync.rename(item.id, name); }),
+            Choice('Use original name', Lucide.refreshCw, () { if (mounted) sync.rename(item.id, ''); }),
+          ]);
+        }),
+      if (item.forgotten)
+        Choice('Add to my connection list', Lucide.link, () => sync.list(item.id, true))
+      else
+        Choice('Forget from my account', Lucide.trash2, () {
+          if (!mounted) return;
+          showChoices(context, title: 'Remove this listing from all your devices? You will stay signed in.', choices: [
+            Choice('Forget from my account', Lucide.trash2, () => sync.list(item.id, false), danger: true),
+          ]);
+        }, danger: true),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = widget.sync.listings;
+    final visible = rows.where((r) => !r.hidden && !r.forgotten).length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SettingRow(label: 'My connections ($visible)', icon: const AppIcon(Lucide.link, size: 18),
+          hint: Text(rows.isEmpty ? 'Connections appear here after setup.'.t :
+            expanded ? 'Choose a connection to manage it.'.t : 'Show connections'.t),
+          onPress: rows.isEmpty ? null : () => setState(() => expanded = !expanded)),
+      if (expanded) ...[
+        for (final item in rows)
+          if (hidden || (!item.hidden && !item.forgotten))
+            SettingRow(key: ValueKey(item.id), label: item.label,
+              hint: Text(item.forgotten ? 'Removed from list'.t : item.hidden ? 'Hidden here'.t : item.status.t),
+              onPress: () => _actions(item)),
+        if (visible < rows.length)
+          SettingRow(label: hidden ? 'Hide removed and hidden listings' : 'Show removed and hidden listings',
+              onPress: () => setState(() => hidden = !hidden)),
+      ],
+    ]);
+  }
+}

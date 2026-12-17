@@ -32,6 +32,7 @@ import 'profile_card.dart' show ProfileFace;
 import 'settings_profile.dart';
 import 'sign_up_from.dart';
 import 'special_badges.dart';
+import 'username_editor.dart';
 import 'username_friends.dart' show acceptRequest, requestLine;
 import '../kit/semantic_colors.dart';
 import '../l10n/words.dart';
@@ -204,12 +205,10 @@ class ProfileScreen extends StatefulWidget implements UsagePage {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   String _tab = 'profile';
-  late final _username = TextEditingController(text: Me.instance.username ?? '');
+  String? _suggestion;
   late final _name = TextEditingController(text: Me.instance.displayName);
   late final _bio = TextEditingController(text: Me.instance.bio);
   late final _status = TextEditingController(text: Me.instance.status);
-  String? _problem;
-  bool _busy = false;
 
   @override
   void initState() {
@@ -223,45 +222,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
-    _username.dispose();
     _name.dispose();
     _bio.dispose();
     _status.dispose();
     super.dispose();
   }
 
-  /// Claims the username typed on the relay server's directory; nothing is asked where it is already this one.
-  Future<void> _claim() async {
-    final want = tidyHandle(_username.text);
-    if (!Me.goodUsername(want)) {
-      setState(() => _problem = 'A username is 3 to 20 letters, numbers, dots or underscores.');
-      return;
-    }
-    if (want == Me.instance.username) return;
-    setState(() {
-      _busy = true;
-      _problem = null;
-    });
-    try {
-      await Me.instance.claimUsername(want);
-      if (mounted) toast(context, 'You\'re @$want');
-    } catch (e) {
-      if (mounted) setState(() => _problem = '$e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   /// Fills the fields from a profile brought in from elsewhere; a line about you already written is kept.
   void _fill(SignUpProfile p) {
     setState(() {
-      if (p.username.isNotEmpty) _username.text = p.username;
+      _suggestion = p.username.isEmpty ? null : tidyHandle(p.username);
       if (p.name.isNotEmpty) _name.text = p.name;
       if (p.status.isNotEmpty) _status.text = p.status;
       if (p.bio.isNotEmpty && _bio.text.trim().isEmpty) _bio.text = p.bio;
     });
     if (p.picture != null) Me.instance.setPicture(p.picture);
-    toast(context, 'Filled in from ${p.from}. Claim the username and save to keep it.');
+    toast(context, 'Filled in from ${p.from}. Save your profile and choose your username separately.');
   }
 
   void _saveProfile() {
@@ -295,15 +271,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final basics = !desktop || _tab == 'profile';
     final appearance = !desktop || _tab == 'appearance';
     final identity = !desktop || _tab == 'identity';
-    Widget field(TextEditingController c, String placeholder, String label, {ValueChanged<String>? onSubmitted, TextCapitalization caps = TextCapitalization.sentences}) => SettingRowBox(
+    Widget field(TextEditingController c, String placeholder, String label) => SettingRowBox(
           child: GlacierInput(
             controller: c,
             placeholder: placeholder,
             ariaLabel: label,
             autoCorrect: false,
-            autoCapitalize: caps,
+            autoCapitalize: TextCapitalization.sentences,
             size: GlacierFieldSize.md,
-            onSubmitted: onSubmitted,
           ),
         );
     return GhostPage(
@@ -353,17 +328,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ],
                       PaneSection(
                         title: 'Username',
-                        description: Text(usernameWords(me.username, taken: me.nameTaken)),
-                        footer: _problem == null ? null : Text(_problem!, style: TextStyle(color: t.danger)),
+                        description: me.username == null ? Text(usernameWords(null, taken: me.nameTaken)) : null,
                         children: [
-                          field(_username, 'username', 'Username', onSubmitted: (_) => _claim(), caps: TextCapitalization.none),
-                          SettingRow(
-                            icon: AppIcon(Lucide.atSign, size: 18),
-                            label: _busy ? 'Checking…' : me.username == null ? 'Claim this username' : 'Change my username',
-                            disabled: _busy || !me.ready,
-                            onPress: _claim,
-                          ),
-                          if (!me.ready) SettingRow(label: 'The relay server isn\'t connected (Settings › Routes).', disabled: true),
+                          usernameRow(context, suggestion: _suggestion),
                           // Usernames as records on Monad (lib/me/name_chain.dart): where this one stands there.
                           // With Monad's mark, and once it is there the transaction on the explorer (name_on_monad.dart).
                           if (me.ownChain != null) OwnNameOnMonadRow(state: me.ownChain!, username: me.username!),
@@ -374,7 +341,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         title: 'What friends see',
                         description: const Tr('Sent to your friends only, never to the relay server. Your status shows in spaces and circles too.'),
                         children: [
-                          field(_name, 'Your name', 'Name'),
+                          field(_name, 'Display name', 'Display name'),
                           field(_status, 'A status: what you\'re up to', 'Status'),
                           field(_bio, 'A line about you', 'About'),
                           SettingRow(
@@ -390,7 +357,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ariaLabel: 'Show friends my number and linked accounts',
                             ),
                           ),
-                          SettingRow(icon: AppIcon(Lucide.check, size: 18), label: 'Save', onPress: _saveProfile),
+                          SettingRow(icon: AppIcon(Lucide.check, size: 18), label: 'Save profile', onPress: _saveProfile),
                         ],
                       ),
                       SizedBox(height: t.space(6)),
@@ -471,7 +438,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               Choice('Give it up', Lucide.trash2, () async {
                                 try {
                                   await me.releaseUsername();
-                                  _username.clear();
+                                  if (mounted) setState(() => _suggestion = null);
                                 } catch (e) {
                                   if (context.mounted) toast(context, '$e', tone: GlacierToastTone.danger);
                                 }

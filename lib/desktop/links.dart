@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../analytics/analytics.dart';
 import '../circles/pending_link.dart';
 import '../friends/add_link.dart' show addLinkUsername;
 import '../ui/add_me.dart' show askToAdd;
@@ -76,6 +77,7 @@ class DeskLinks {
     // A relay's link (`ghostmsg://relay?a=…`, a relay hosted from someone's app; lib/relay_host): asked whether to use
     // it, once the app is set up; before that, there is no relay to switch from, and it is let go.
     if (url.trim().toLowerCase().startsWith('ghostmsg://relay')) {
+      Analytics.instance.capture(UsageEvent.externalOpened, {'kind': 'relay_link'});
       final shell = AppShellState.live;
       if (shell != null && shell.mounted) await askToUseRelay(shell.context, url.trim());
       return;
@@ -85,6 +87,7 @@ class DeskLinks {
     // circle link isn't complete". One that comes before the frame is up (the app started by the link, as a computer
     // or an iPhone is when it wasn't running, or still at the welcome) is held until it is ([takeHeldAdd]).
     if (isAddLink(url)) {
+      Analytics.instance.capture(UsageEvent.externalOpened, {'kind': 'add_link'});
       final shell = AppShellState.live;
       if (shell != null && shell.mounted) {
         askToAdd(shell.context, url.trim());
@@ -96,6 +99,7 @@ class DeskLinks {
     // Any other of the app's own links (a computer's pairing link, ghostmsg://pair/…, read by an iPhone's camera) is
     // not a circle's, and is let go rather than answered "That circle link isn't complete".
     if (url.trim().toLowerCase().startsWith('ghostmsg:') && !url.trim().toLowerCase().startsWith('ghostmsg://join')) return;
+    Analytics.instance.capture(UsageEvent.externalOpened, {'kind': 'circle_link'});
     final link = normalise(url);
     final shell = AppShellState.live;
     if (shell == null || !shell.mounted) {

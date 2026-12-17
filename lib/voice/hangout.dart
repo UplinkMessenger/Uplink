@@ -594,8 +594,37 @@ class HangoutRoom extends ChangeNotifier {
 
   void _notSent(Map<String, Object?> what, {bool reaction = false}) => _outbox.holdUnsent(what, reaction: reaction);
 
-  /// What couldn't go before goes now, in the order it was said.
+  Timer? _retryKept;
+  int _sendFailures = 0;
+  final _sendingKept = Set<Map<String, Object?>>.identity();
+
+  Future<void> _sendConfirmed(HubCarrier hub, String room, Map<String, Object?> what, Uint8List sealed) async {
+    if (!_sendingKept.add(what)) return;
+    var ok = false;
+    try {
+      ok = await hub.keepRoom(room, sealed, within: const Duration(seconds: 10));
+    } catch (_) {
+      // The outbox will retry when the room is reachable.
+    } finally {
+      _sendingKept.remove(what);
+    }
+    if (_closedForPay) return;
+    if (ok) {
+      _outbox.confirmed(what);
+      _sendFailures = 0;
+    } else if (_retryKept == null && opened && reached) {
+      final wait = 3 << math.min(6, _sendFailures++);
+      _retryKept = Timer(Duration(seconds: wait + math.Random().nextInt(wait)), () {
+        _retryKept = null;
+        if (opened && reached) _sendUnsent();
+      });
+    }
+  }
+
   void _sendUnsent() {
+    for (final what in _outbox.awaiting) {
+      if (!_sendingKept.contains(what)) _say(what, keep: true, signed: true, retry: true);
+    }
     for (final w in _outbox.takeUnsent()) {
       w.reaction ? _sendReaction(w.what) : _say(w.what, keep: true);
     }
@@ -631,6 +660,7 @@ class HangoutRoom extends ChangeNotifier {
     for (final w in _outbox.takeUnsaid()) {
       w.reaction ? _sendReaction(w.what) : _say(w.what, keep: w.keep);
     }
+    if (opened && reached && _outbox.awaiting.isNotEmpty) _sendUnsent();
     for (final u in _outbox.takeUnread()) {
       u.reaction ? _heardReaction(u.from, u.bytes) : _heard(u.from, u.bytes);
     }
@@ -817,8 +847,23 @@ class HangoutRoom extends ChangeNotifier {
     if (!_historyReady && _firstHistory == null) _beginHistory().start();
   }
 
+  final _processing = <Future<void>>{};
+  bool _failedReplay = false;
+
+  Future<void> _persistHistory() async {
+    while (_processing.isNotEmpty) {
+      await Future.wait(_processing.toList());
+    }
+    if (_failedReplay) throw StateError('Incomplete history');
+    await SpaceHistory.instance.checkpoint(channel.chatRoom);
+  }
+
   void _duringReplay(Future<void> task) {
-    unawaited(_firstHistory?.track(task) ?? task);
+    final processing = _firstHistory?.track(task) ?? task;
+    _processing.add(processing);
+    unawaited(processing.catchError((Object _) {
+      _failedReplay = true;
+    }).whenComplete(() => _processing.remove(processing)));
   }
 
   void _showHistory() {
@@ -830,6 +875,14 @@ class HangoutRoom extends ChangeNotifier {
   Future<List<String>> _joinChat(String at) {
     final ro = _readOnly;
     final r = route;
+    if (r is HubVoiceRoute) {
+      r.hub.localReplay[at] = _persistHistory;
+      final seed = channel.circle;
+      if (seed != null && !channel.blend && RegExp(r'^[0-9a-f]{64}$').hasMatch(seed)) {
+        final parent = NetCrypto.hex(NetCrypto.derive(NetCrypto.unhex(seed), 'circle room').sublist(0, 16));
+        r.hub.circleClaims[at] = NetCrypto.hex(NetCrypto.sha256(utf8.encode(parent)));
+      }
+    }
     if (ro != null && r is ReadOnlyRoute) return (r as ReadOnlyRoute).joinReadOnly(at, channel.chatToken, ro.join);
     return r.join(at, channel.chatToken);
   }
@@ -963,6 +1016,8 @@ class HangoutRoom extends ChangeNotifier {
   Future<void> close() async {
     if (!opened) return;
     opened = false;
+    _retryKept?.cancel();
+    _retryKept = null;
     _firstHistory?.cancel();
     _firstHistory = null;
     _in = false;
@@ -2227,7 +2282,7 @@ class HangoutRoom extends ChangeNotifier {
     if (s is HangoutAutomodStore) {
       (s as HangoutAutomodStore).keepAutomod(channel.chatRoom, part, words);
     } else if (s is AppHangoutStore) {
-      s.app.set(_automodKey(channel.chatRoom, part), words);
+      s.app.keep(_automodKey(channel.chatRoom, part), words);
     }
   }
 
@@ -2558,7 +2613,7 @@ class HangoutRoom extends ChangeNotifier {
     if (s is HangoutAboutStore) {
       (s as HangoutAboutStore).keepAbout(channel.chatRoom, words);
     } else if (s is AppHangoutStore) {
-      s.app.set(_aboutKey(channel.chatRoom), words);
+      s.app.keep(_aboutKey(channel.chatRoom), words);
     }
   }
 
@@ -2622,7 +2677,7 @@ class HangoutRoom extends ChangeNotifier {
     if (s is HangoutPinStore) {
       (s as HangoutPinStore).keepPin(channel.chatRoom, words);
     } else if (s is AppHangoutStore) {
-      s.app.set(_pinKey(channel.chatRoom), words);
+      s.app.keep(_pinKey(channel.chatRoom), words);
     }
     notifyListeners();
   }
@@ -2658,6 +2713,7 @@ class HangoutRoom extends ChangeNotifier {
 
   /// What the hub says of the room: this device dropped out of it or back in it, or someone came or went.
   void _event(RoomEvent e) {
+    if (e.members != null) _failedReplay = false;
     if (e.closed) {
       _dropped = true;
       _firstHistory?.cancel();
@@ -2695,7 +2751,7 @@ class HangoutRoom extends ChangeNotifier {
   /// deletion, the roster, the description), so a phone that was closed when it was said still has it (Matt, 2026-11-18:
   /// "I can't see their messages in spaces within a circle").
   /// [to]: one in the room, who alone is handed it where the relay can do that ([OneRoute]); never kept.
-  void _say(Map<String, Object?> what, {bool keep = false, String? to, bool signed = false}) {
+  void _say(Map<String, Object?> what, {bool keep = false, String? to, bool signed = false, bool retry = false}) {
     if (outOfBlend) return;
     if (!opened) {
       // Kept for everyone: it goes when the room is next joined ([_unsent]). Anything else is of the moment.
@@ -2704,7 +2760,10 @@ class HangoutRoom extends ChangeNotifier {
     }
     try {
       final sealed = _seal(utf8.encode(jsonEncode(what)), inside: _inside(what));
-      if (sealed == null) return _wait(what, keep: keep);
+      if (sealed == null) {
+        if (!retry) _wait(what, keep: keep);
+        return;
+      }
       // This device's own words signed as they go (Matt, 2026-12-11: "start on the per-message author
       // signatures"): what waited for the relay or the key waited as it was said, and is signed now.
       if (!signed && to == null && _outbox.needsSigning(what)) return _outbox.signAndDeliver(what, keep: keep);
@@ -2712,12 +2771,20 @@ class HangoutRoom extends ChangeNotifier {
       if (to != null && !keep && r is OneRoute && (r as OneRoute).takesOne) {
         (r as OneRoute).sendTo(_inRoom ?? hubRoom, to, sealed);
       } else if (keep && r is HubVoiceRoute) {
-        r.sendKept(_inRoom ?? hubRoom, sealed);
-      } else {
+        final room = _inRoom ?? hubRoom;
+        if (!reached) {
+          if (!retry) _notSent(what);
+        } else if (r.hub.confirmsRoom(room)) {
+          _outbox.awaitReceipt(what);
+          unawaited(_sendConfirmed(r.hub, room, what, sealed));
+        } else if (!retry) {
+          r.sendKept(room, sealed);
+        }
+      } else if (!retry) {
         r.send(_inRoom ?? hubRoom, sealed);
       }
     } catch (_) {
-      if (keep) _notSent(what);
+      if (keep && !retry) _notSent(what);
     }
   }
 

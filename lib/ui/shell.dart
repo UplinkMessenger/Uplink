@@ -41,6 +41,7 @@ import '../me/me.dart';
 import '../app_lock/app_lock.dart';
 import '../app_state.dart';
 import '../market/market_state.dart';
+import '../plugins/catalog.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins, PackNotice, registryIdOf;
 import 'market/marketplace_screen.dart';
 import '../art/app_icon.dart';
@@ -1522,6 +1523,11 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         if (mounted && _side.currentState != null) plugins(section: section, plugin: plugin, seek: seek, arg: arg);
       });
       return;
+    }
+    if (plugin != null && featureHomes[plugin]?.inSettings == true) {
+      final page = plugin == 'wallet' ? 'wallet' : 'plugin-$plugin';
+      if (_settingsHas(page)) return settings(page, seek);
+      return settings(featureHomes[plugin]!.section == 'developer' ? 'about-app' : 'conversations');
     }
     // Which page: the one named; Discover for a plugin, a setting or a search; and Discover for one not offered now
     // (developer mode off, an admin signed out).

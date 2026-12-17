@@ -182,7 +182,9 @@ class _RelayPillState extends State<RelayPill> {
     final screen = MediaQuery.sizeOf(overlay).width;
     if (box == null || !box.hasSize) return 600;
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final room = rtl ? screen - box.localToGlobal(Offset.zero).dx : box.localToGlobal(box.size.bottomRight(Offset.zero)).dx;
+    final over = Overlay.of(context).context.findRenderObject();
+    final end = box.localToGlobal(rtl ? Offset.zero : box.size.bottomRight(Offset.zero), ancestor: over).dx;
+    final room = rtl ? screen - end : end;
     return math.max(360, math.min(600, room - 12));
   }
 

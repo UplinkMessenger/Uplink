@@ -49,9 +49,11 @@ android {
     // "I am okay with the trim").
     packaging { jniLibs { useLegacyPackaging = true; excludes += listOf("lib/armeabi-v7a/**", "lib/armeabi/**", "lib/x86/**", "lib/x86_64/**") } }
 
-    // TDLib for the Telegram inbox (lib/inbox/telegram.dart), built by tool/build-tdlib.sh android into the app's
-    // build folder: taken in where it is there; without it, Telegram says it isn't in this build.
-    sourceSets { getByName("main") { jniLibs.srcDir("../../build/tdlib/android") } }
+    // Optional adapters ship in separately installed APKs. Exclude old
+    // --ship output as well, even on incremental builds.
+    packaging { jniLibs {
+        excludes += listOf("lib/**/libtdjson.so", "lib/**/libsignalsidecar.so", "lib/**/libwhatsappsidecar.so", "lib/**/libmatrixsidecar.so", "lib/**/libmessengersidecar.so", "lib/**/libinstagramsidecar.so", "lib/**/libdiscordsidecar.so", "lib/**/libtwittersidecar.so", "lib/**/libslacksidecar.so", "lib/**/libteamssidecar.so", "lib/**/libgooglechatsidecar.so")
+    } }
 
     // The direct network's core (native/p2p; lib/net/p2p/node_ffi.dart, P2pCore.kt), built by tool/build-p2p.sh android
     // into the app's build folder in the same way: taken in where it is there; without it the app has no direct route

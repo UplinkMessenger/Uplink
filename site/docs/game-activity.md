@@ -4,7 +4,7 @@
 
 Game activity shows friends, and the people in your spaces, which game you're playing on your computer and for how long: **Playing Hades II · 40 min** beside your name and on your profile card.
 
-Off until you add it, in **Settings › Plugins › Discover › Game activity**. A Mac or a Windows PC looks for a game. A phone can't see what else is running, so it says nothing of its own, but it shows what your friends are playing whether or not you add it.
+Open **Settings › Presence › Game activity**. This starts off. Sharing requires a Mac or Windows PC.
 
 ## How it knows
 

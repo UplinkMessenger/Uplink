@@ -7,6 +7,12 @@ manually upload plugins for development testing and a listing process. Move plug
 button on the navigation rail with a marketplace icon. Add a submission area with a form to accept an icon,
 description, plugin tags, etc".
 
+## Current formats and review
+
+The [catalog](plugin-catalog.md) is generated from the shipping registry. Device settings, circle choices and connection controls retain their existing IDs. The [implementation guide](plugin-workspaces.md) covers the workspace host, form review, adapter delivery and verification. Text rules use `ghost-plugin/1`. The separate draft format `ghost-plugin/2` has no text classifiers. Both use the same review and signature envelope.
+
+## Original text pack design
+
 A plugin from another developer is a **pack**: one file of JSON in the format `ghost-plugin/1`, holding its manifest
 and its rules and nothing that runs. The app compiles a pack into the extension points its built-in plugins already
 use (tags, sections, rows, buttons, incoming rules, settings), and finds words with a phrase language of its own in

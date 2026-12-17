@@ -29,7 +29,24 @@ Future<void> shot(String name) async {
 void main() {
   setUpAll(_fonts);
 
-  testWidgets('a known history reminder stays above the first conversation throughout loading', (tester) async {
+  testWidgets('a late history reminder and its dismissal leave the first conversation in place', (tester) async {
+    final sheet = await loadSheet(tester);
+    ListPhone([ListPhone.conversation(9, '+15551230009', 'hi', name: 'Maya')]).install();
+    final state = AppState();
+    await pumpScreen(tester, sheet, const ConversationsScreen(), state, size: const Size(1280, 800), platform: 'desktop');
+    final first = find.byType(ConversationRow).first;
+    final before = tester.getRect(first);
+    state.setFlag('history_partial', true);
+    await settle(tester);
+    expect(find.byType(HistoryPartNotice), findsOneWidget);
+    expect(tester.getRect(first), before);
+    state.setFlag('history_partial', false);
+    await settle(tester);
+    expect(find.byType(HistoryPartNotice), findsNothing);
+    expect(tester.getRect(first), before);
+  });
+
+  testWidgets('a known history reminder stays in place throughout loading', (tester) async {
     final sheet = await loadSheet(tester);
     final phone = ListPhone([ListPhone.conversation(9, '+15551230009', 'hi', name: 'Maya')])
       ..held.add('conversationsPage')

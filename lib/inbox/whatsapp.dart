@@ -90,6 +90,9 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   InboxStep get step => _state == InboxState.signedOut || _state == InboxState.signingIn ? InboxStep.code : InboxStep.none;
   @override
   String? get error => _error;
+  /// Used locally to match a connection even after a display name changes.
+  String? get portableAccountId => _jid?.split('@').first.split(':').first;
+
   @override
   String? get account => _account;
 
@@ -144,6 +147,16 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       }
       if (s['linked'] == false) await _clearLeft();
     } catch (_) {}
+  }
+
+  @override
+  Future<void> releaseRuntime() async {
+    final link = _link;
+    if (link != null) _ended(link);
+    helperDone();
+    _state = InboxState.unavailable;
+    notifyListeners();
+    await link?.close();
   }
 
   /// The helper ended (a crash, or the system let it go): whatever waited on it fails, and it is started again
@@ -634,7 +647,10 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   /// and the time), which WhatsApp's id replaces once the helper answers.
   Future<void> _send(String chatId, String text, {Map<String, Object?>? quote}) async {
     text = text.trim();
-    if (text.isEmpty || _state != InboxState.ready) return;
+    if (text.isEmpty || _state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     final local = <String, Object?>{'id': 'local-$now', 'ts': now, 'from': _jid ?? '', 'mine': true, 'text': text, 'media': const [], 'state': 'sending', 'quote': ?quote};
     _messages.putIfAbsent(chatId, () => []).add(local);
@@ -648,6 +664,7 @@ class WhatsApp extends InboxNetwork with HelperWatch {
       local['state'] = 'sent';
       _error = null;
     } catch (e) {
+      sendFailed();
       local['state'] = 'failed';
       _error = '$e';
     }
@@ -771,7 +788,10 @@ class WhatsApp extends InboxNetwork with HelperWatch {
 
   @override
   Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
-    if (_state != InboxState.ready) return;
+    if (_state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     for (final (i, path) in paths.indexed) {
       final ext = path.split('.').last.toLowerCase();
       // A voice message changed by Voice changer is an MP3 (lib/voice/voice_changer.dart), and says so.

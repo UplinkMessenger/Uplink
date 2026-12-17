@@ -93,7 +93,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
       await Sms.instance.openBridgeAccess();
       return; // Back here when Android's page is left (_look).
     }
-    await Sms.instance.requestPermissions();
+    await Sms.instance.requestPermissions(from: 'setup');
     await _look();
     widget.onDone();
   }

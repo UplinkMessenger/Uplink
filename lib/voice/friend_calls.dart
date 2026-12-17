@@ -139,16 +139,20 @@ class FriendCalls {
   Future<bool> call(Buddy buddy, {bool video = false, Future<void> Function(VoiceChannel c, bool video)? join}) async {
     final me = _port.myId;
     final peer = _port.peerOf(buddy.id);
-    if (me == null || peer == null) return false;
-    Analytics.instance.capture(UsageEvent.callStarted, {'kind': 'friend', 'video': video});
+    bool failed(String reason) {
+      Analytics.instance.capture(UsageEvent.callRingFailed, {'kind': 'friend', 'video': video, 'reason': reason});
+      return false;
+    }
+    if (me == null || peer == null) return failed('unavailable');
     // A call is a room on one relay: a friend on another would ring and never come into it (whoever asks for the call,
     // not only the conversation's button).
-    if (Buddies.instance.apart(buddy)) return false;
+    if (Buddies.instance.apart(buddy)) return failed('different_relay');
     final c = channelWith(me, buddy.id, buddy.shown);
     await (join ?? (c, v) => Voice.instance.join(c, video: v))(c, video);
     final id = NetCrypto.hex(NetCrypto.randomBytes(8));
     final sent = await _port.send(peer, Envelope(kind: 'voice', body: {'t': 'call', 'i': id, 'v': video, 'n': _myName}), urgent: true);
-    if (!sent) return false;
+    if (!sent) return failed('not_sent');
+    Analytics.instance.capture(UsageEvent.callStarted, {'kind': 'friend', 'video': video});
     final out = _out = _Outgoing(id, buddy, video, c);
     Sounds.instance.loop(UiSound.ringOut);
     out.gives = Timer(ringFor, () => _unanswered(out, 'no answer'));
@@ -159,6 +163,7 @@ class FriendCalls {
   void joined(VoiceChannel c) {
     final out = _out;
     if (out == null || out.channel.room != c.room) return;
+    Analytics.instance.capture(UsageEvent.callAnswered, {'kind': 'friend', 'video': out.video});
     out.gives?.cancel();
     _out = null;
     Sounds.instance.stopLoop(UiSound.ringOut);
@@ -180,6 +185,7 @@ class FriendCalls {
 
   /// Stops ringing out, tells the friend's devices to stop ringing, and keeps the line in the conversation.
   void _cancel(_Outgoing out, String why) {
+    Analytics.instance.capture(UsageEvent.callUnanswered, {'reason': why == 'no answer' ? 'timeout' : 'cancelled', 'video': out.video});
     out.gives?.cancel();
     _out = null;
     Sounds.instance.stopLoop(UiSound.ringOut);
@@ -232,6 +238,7 @@ class FriendCalls {
         _out = null;
         Sounds.instance.stopLoop(UiSound.ringOut);
         _notes.note(_addressOf(out.buddy), 'Declined · ${out.video ? 'video call' : 'call'}', out: true);
+        Analytics.instance.capture(UsageEvent.callUnanswered, {'reason': 'declined', 'video': out.video});
         ended.value = '${out.buddy.shown} declined';
         if (v.session?.channel.room == out.channel.room) unawaited(v.leave());
         return true;

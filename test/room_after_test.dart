@@ -12,8 +12,6 @@ import 'support/hub_pair.dart';
 // what came while it was away and not the month again on every join (relay/lib/hub.dart keptFor).
 void main() {
   test('a device back in a space is handed what was kept while it was away, after a restart too, and not the rest', () async {
-    HubCarrier.joinSettles = const Duration(milliseconds: 50);
-    addTearDown(() => HubCarrier.joinSettles = const Duration(seconds: 30));
     var clock = DateTime.utc(2026, 12, 5, 12);
     final memory = MemoryHub(Hub(now: () => clock));
     const room = 'abababababababababababababababab';

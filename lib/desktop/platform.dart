@@ -101,6 +101,19 @@ class MacPlatform {
   MacPlatform._();
   static const _system = MethodChannel('ghost_desktop/system');
 
+  /// Return focus after a user-initiated browser sign-in. Verification is
+  /// independent of whether this desktop can bring a window forward.
+  static Future<void> returnFromSignIn() async {
+    if (!PlatformInfo.isMacOS) return;
+    try {
+      await _system.invokeMethod<void>('returnFromSignIn');
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    }
+  }
+
   /// Whether the running Mac app has a stable signing team across rebuilds.
   static Future<bool> hasSigningTeam() async {
     try {

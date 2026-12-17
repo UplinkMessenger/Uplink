@@ -190,8 +190,8 @@ void main() {
     expect(seen(phoneStore), 3);
 
     // The copy from before, with Discord in it, is what the relay holds again (n: 1, from a writer that saw nothing).
-    final (other, _, _, _) = await device();
-    await other.curlKeep({'v': 1, 'entries': discord}).timeout(wait);
+    final (other, _, _, otherHub) = await device();
+    await raw(other, otherHub(), {'v': 1, 'n': 1, 'entries': discord});
     expect((await other.curlKept(strict: true).timeout(wait))!['n'], 1);
 
     await phoneBack();
@@ -286,7 +286,7 @@ void main() {
     expect(againStore.choice(Me.curlSeenAtName(key), ''), 'ws://127.0.0.1:$port/hub');
   });
 
-  test('two devices that write one after the other from the same reading leave the same counter, and both read what is left', () async {
+  test('a stale writer is rejected after reconnect and the first edit survives', () async {
     final (a, aStore, aBack, _) = await device();
     await a.curlKeep({'v': 1, 'entries': const <String, Object?>{}}).timeout(wait);
     final aRead = (await a.curlKept(strict: true).timeout(wait))!;
@@ -294,10 +294,10 @@ void main() {
     final bRead = (await b.curlKept(strict: true).timeout(wait))!;
     await b.curlKeep({...bRead, 'entries': discord}).timeout(wait);
     await aBack();
-    await a.curlKeep({...aRead, 'entries': {'slack': 1}}).timeout(wait);
-    expect((seen(aStore), seen(bStore)), (2, 2));
+    await expectLater(a.curlKeep({...aRead, 'entries': {'slack': 1}}).timeout(wait), throwsA(isA<MeError>().having((e) => e.code, 'code', 'conflict')));
+    expect((seen(aStore), seen(bStore)), (2, 2), reason: "the reconnect refresh saw the accepted edit");
     final left = (await a.curlKept(strict: true).timeout(wait))!;
-    expect(left, {'v': 1, 'entries': {'slack': 1}, 'n': 2}, reason: 'the last writer\'s, as before');
+    expect(left, {'v': 1, 'entries': discord, 'n': 2});
     final (bAgain, _, _, _) = await device();
     expect((await bAgain.curlKept(strict: true).timeout(wait))!['n'], 2);
   });

@@ -783,20 +783,29 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
   }
 
   final people = <CirclePerson>[];
+  // Resolve the manifest once per roster. Looking up each person's role,
+  // colour and rank separately reparses every assignment for every member.
+  final roles = m.roles;
+  final assignments = m.roleAssignments;
+  final rank = <String, int>{};
   for (final id in folded) {
     if (id.isEmpty) continue;
-    final role = m.rolesOf(id).firstOrNull;
+    final assigned = assignments[id] ?? const <String>[];
+    final index = roles.indexWhere((r) => assigned.contains(r.id));
+    final role = index < 0 ? null : roles[index];
+    final admin = id != ownerNow && m.granted(id);
+    rank[id] = id == ownerNow ? -2 : index >= 0 ? index : admin ? -1 : roles.length;
+    final hue = roles.where((r) => assigned.contains(r.id) && r.hue != circleRoleNoHue && circleHues.contains(r.hue)).firstOrNull?.hue;
     people.add(CirclePerson(
-      id: id, name: nameOf(id), owner: id == ownerNow, admin: id != ownerNow && m.granted(id),
+      id: id, name: nameOf(id), owner: id == ownerNow, admin: admin,
       here: id == me || hereNow.contains(id) || calls.containsKey(id), me: id == me,
-      hue: m.nameHueOf(id), roleName: role?.name, roleId: role?.id,
+      hue: hue, roleName: role?.name, roleId: role?.id,
       status: id == me ? Me.instance.status : saying[id] ?? '', room: roomOf[id], voice: calls[id],
       nameplate: id == me ? Me.instance.cosmetics.nameplate : (plates[id] ?? ''),
     ));
   }
   // As the roles stand (Matt, 2026-11-18: "permission hierarchy"): the owner, admins made by hand, then by each one's
   // highest role, then everyone else; by name within each.
-  final rank = {for (final p in people) p.id: m.rankOf(p.id)};
   people.sort((a, b) => rank[a.id] != rank[b.id] ? rank[a.id]! - rank[b.id]! : a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   return people;
 }

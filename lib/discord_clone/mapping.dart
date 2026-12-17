@@ -382,7 +382,7 @@ ClonePlan mapLayout(DiscordLayout layout, {Set<String>? picked, bool threads = t
     }
   }
   // Everyone's: as @everyone's bits say, less what only a signer of the circle may do; Ask Claude as by default.
-  final everyone = everyoneRole == null ? {...CirclePerm.everyoneDefault} : {...circlePermsOf(everyoneRole.permissions), CirclePerm.claude}
+  final everyone = everyoneRole == null ? {...CirclePerm.everyoneDefault} : {...circlePermsOf(everyoneRole.permissions), CirclePerm.claude, CirclePerm.codex}
     ..removeWhere((p) => p.signs);
 
   // Spaces, in Discord's order.

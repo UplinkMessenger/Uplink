@@ -12,8 +12,7 @@
 /// Uplink's relays are back. A circle whose only relay up gives no `direct` is passed over. Tor doesn't change this:
 /// Direct doesn't go through it.
 ///
-/// Stages 2 and 3 (offers and grants, hops between circle relays) are built beside this one: [CircleFallback.relaysOf]
-/// and [CircleFallback.hopVia] are where they plug in. Until then a circle has no relays and nothing moves.
+/// Live grants supply the target list. A direct connection still requires consent.
 library;
 
 import 'dart:async';
@@ -127,9 +126,11 @@ class CircleFallback extends ChangeNotifier {
   /// Where the app keeps that it is on a circle's relays ([OnCircleRelays], JSON).
   static const kept = 'net_circle_fallback';
 
-  /// A circle's relays: its live grants, with how each is reached. STAGE 2 SWAP: `Circles.instance.relaysOf(circle)`,
-  /// mapped to [CircleRelayRoute]. Until it lands, no circle has a relay.
-  static List<CircleRelayRoute> Function(Circle circle) relaysOf = (_) => const [];
+  /// Only signed, active grants. The grant's up field is bandwidth, not availability.
+  static List<CircleRelayRoute> Function(Circle circle) relaysOf = (circle) => [
+    for (final grant in Circles.instance.relaysOf(circle))
+      CircleRelayRoute(name: grant.relay, address: grant.addr, host: grant.host, direct: grant.direct ?? ''),
+  ];
 
   /// Readies the hop through [via] to [to] before the routes dial [to]. STAGE 3 SWAP: the hop between circle relays
   /// (`hop-open` over [via]'s link, docs/CIRCLE_RELAYS.md, section 4). Null until it lands, and then every way onto a
@@ -251,7 +252,13 @@ class CircleFallback extends ChangeNotifier {
         _downSince = null;
         return null;
       }
+      if (on != null && !_granted(on)) {
+        if (_isBusy() || !_official(on.from)) return null;
+        return _back(on, [on.from]);
+      }
+      final before = _hubUrl();
       final up = await _answering();
+      if (before != _hubUrl() || _on != on) return null;
       if (up == null) return null;
       if (on != null) return up.isEmpty || _isBusy() ? null : await _back(on, up);
       if (up.isNotEmpty) {
@@ -267,6 +274,16 @@ class CircleFallback extends ChangeNotifier {
     } finally {
       _looking = false;
     }
+  }
+
+  bool _granted(OnCircleRelays route) {
+    for (final c in _circles()) {
+      if (c.seed != route.circle) continue;
+      final relays = _relaysOf(c);
+      return relays.any((r) => r.address == route.to || r.directAddress == route.to) &&
+          (route.via.isEmpty || relays.any((r) => r.address == route.via));
+    }
+    return false;
   }
 
   bool _isBusy() => _busy?.call() ?? false;
@@ -300,9 +317,14 @@ class CircleFallback extends ChangeNotifier {
         }
         if (_isBusy() || _hubUrl() != from) return null;
       }
-      if (via != null) await hopVia!(via, plan.to);
+      final route = OnCircleRelays(circle: plan.circle.seed, circleName: plan.circle.name, from: from, to: url, via: via?.address ?? '', hostName: plan.to.hostName);
+      if (_isBusy() || _hubUrl() != from || !_granted(route)) return null;
+      if (via != null) {
+        await hopVia!(via, plan.to);
+        if (_isBusy() || _hubUrl() != from || !_granted(route)) return null;
+      }
       await _move(url, via: via);
-      _keep(OnCircleRelays(circle: plan.circle.seed, circleName: plan.circle.name, from: from, to: url, via: via?.address ?? '', hostName: plan.to.hostName));
+      _keep(route);
       net.noted('Uplink\'s relays didn\'t answer for ${after.inSeconds} s: on ${plan.circle.name}\'s relays${via == null ? ', directly' : ', through a hop'}');
       return url;
     }
@@ -337,6 +359,7 @@ class CircleFallback extends ChangeNotifier {
       if (hopVia == null) continue;
       final to = up[_random.nextInt(up.length)];
       final others = [for (final r in up) if (r.name != to.name) r];
+      if (others.isEmpty) continue;
       hopped.add(CircleFallbackPlan(c, to, others[_random.nextInt(others.length)]));
     }
     return [...hopped, ...straight];

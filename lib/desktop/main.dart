@@ -19,6 +19,7 @@ import '../kit/settings_css.dart';
 import '../looks.dart';
 import '../packs/resource_pack.dart';
 import '../ui/claude_settings.dart';
+import '../ui/app_scale.dart';
 import '../ui/text_scale.dart';
 import '../main.dart' show InkOverrides, ghostTypography;
 import '../sounds.dart';
@@ -76,7 +77,12 @@ import '../standalone/unreadable.dart';
 import '../friends/handover.dart' show DeskHandover;
 import '../standalone/welcome.dart';
 import '../ui/account_screens.dart' show RestartScreen, SignInScreen;
-import '../ui/common.dart' show RightClick, push;
+import '../ui/common.dart' show RightClick, push, toast, Choice, showChoices;
+import '../ui/sync_watch.dart' show ColdSyncWatch;
+import '../art/lucide.g.dart';
+import '../inbox/workspaces.dart' show InboxWorkspaces;
+import '../net/kept_files.dart' show keptDir;
+import 'review_sync.dart';
 import 'ui/link_offer.dart';
 import '../l10n/words.dart';
 import '../net/tunnel/tunnel.dart' show Tunnel, TunnelHttpOverrides;
@@ -151,6 +157,11 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   final paired = await store.load() != null;
   final ownDir = Directory('${store.dir.path}/own');
   final adopted = paired && DeskOwnCalls.adoptedIn(ownDir);
+  ReviewSync? review;
+  if (const bool.fromEnvironment('UPLINK_REVIEW') && PlatformInfo.isMacOS && !adopted && !store.keychain && store.dir.path == DeskStore.defaultDir().path) {
+    review = ReviewSync(store.dir);
+    await review.prepare(() => keptDir('spaces'));
+  }
   var alone = !paired;
   if (!adopted) {
     final mine = StandaloneCalls(Directory('${store.dir.path}/standalone'), keychain: store.keychain);
@@ -225,8 +236,6 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   GmWeb.instance.changed.stream.listen(Sms.instance.changes.add);
   unawaited(GmWeb.instance.start(store.dir));
   await link.start();
-  // Circles' invite links opened into the app (lib/desktop/links.dart).
-  unawaited(DeskLinks.start());
   // Voice channels (lib/voice): the computer's own connection to the hub, made once it has a channel.
   // The interface sounds (lib/sounds.dart) read the person's choices from here.
   Sounds.instance.start(state);
@@ -293,6 +302,8 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   await InstalledPlugins.instance.load(state, appVersion: appVersion);
   // Usage events to PostHog, under the username (lib/analytics), as the phone's start does (lib/main.dart).
   Analytics.instance.start(state, appVersion: appVersion);
+  // Process held launch links once the user's usage preference and identity are loaded.
+  unawaited(DeskLinks.start());
   // Which plugins are on, synced across the Uplink account's devices (GMFB-9: lib/plugins/plugin_sync.dart): the
   // person's switches heard from here on; the account's list is met once the relay is reached.
   PluginSync.instance.start(state);
@@ -330,7 +341,8 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // The title strip bare from the first frame where the app opens on signing up, or on linking a phone again (DeskHome
   // says so for itself after each frame).
   DeskTitleBar.setup.value = alone ? state.choice('me_username', '').isEmpty : link.phone == null;
-  runApp(DesktopApp(sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents));
+  runApp(DesktopApp(review: alone ? review : null, sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents));
+  Analytics.instance.measureFirstFrame();
 }
 
 /// While linked: the phone's identity asked for once (then the app opens again on it, with friends of its own), and
@@ -476,7 +488,8 @@ void _takeMe(AppState state, Object? me, {bool onlyMissing = false}) {
 /// The computer's app, once the splash is done: the phone's own screens over the link to the phone, with the
 /// pairing wizard, the welcome or the frame as things stand ([DeskHome]).
 class DesktopApp extends StatefulWidget {
-  const DesktopApp({super.key, required this.sheet, required this.state, required this.link, required this.calls, required this.store, this.envPeers = const [], this.updates, this.accents, this.relaunch});
+  final ReviewSync? review;
+  const DesktopApp({super.key, this.review, required this.sheet, required this.state, required this.link, required this.calls, required this.store, this.envPeers = const [], this.updates, this.accents, this.relaunch});
   final TokenSheet sheet;
 
   /// The stylesheets with the bubble colour chosen everywhere as the accent (lib/accent.dart); [sheet] alone where
@@ -509,13 +522,116 @@ class _DesktopAppState extends State<DesktopApp> {
   /// [pages] as they are: a call being recorded shows in its banner over the call, whose Mixer opens the tracks full
   /// screen (lib/ui/recording_float.dart); nothing floats over the pages but the note that a call moved to another
   /// of the person's devices (lib/ui/call_moved_note.dart, GMFB-50).
-  Widget _recorded(Widget pages) => CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: pages));
+  Widget _recorded(Widget pages) {
+    final body = CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: pages));
+    final review = widget.review;
+    if (review == null) return body;
+    return ColdSyncWatch(
+      visible: review.watching,
+      progress: _syncProgress,
+      onDismiss: () {
+        setState(() => review.watching = false);
+        unawaited(review.dismissMonitor());
+      },
+      child: body,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     FilesShareIn.navigateWith(_navigator);
     SignInAsks.navigateWith(_navigator);
+    final review = widget.review;
+    if (review?.error != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final overlay = _navigator.currentState?.overlay;
+        if (overlay == null) return;
+        toast(overlay.context, review!.error!);
+      });
+    }
+  }
+
+  bool _savedMemberships = false;
+
+  String get _accountStatus {
+    if (widget.review?.roomsOnly == true) return 'Rooms only';
+    if (_savedMemberships) return 'Using saved memberships';
+    if (Circles.instance.all.isNotEmpty || widget.state.choice('acct_taken', '').isNotEmpty) return '';
+    if (Circles.instance.loadingList) return 'Fetching circles…';
+    final error = Account.instance.lastListError;
+    if (error != null && error.message.startsWith('Too many')) return 'Account request limit reached';
+    return 'Account list unavailable';
+  }
+
+  String _syncProgress() {
+    final calls = Sms.calls;
+    final own = calls is DeskTexts ? calls.own : calls;
+    final chats = own is StandaloneCalls ? own.chats.threads.length : 0;
+    final discord = Inbox.instance.named('discord');
+    final servers = discord is InboxWorkspaces ? (discord as InboxWorkspaces).everyWorkspace.length : 0;
+    final count = Circles.instance.all.length;
+    final status = _accountStatus;
+    return '$chats ${chats == 1 ? 'DM' : 'DMs'} · $count ${count == 1 ? 'circle' : 'circles'} · $servers Discord servers${status.isEmpty ? '' : ' · $status'}';
+  }
+
+  Future<void> _loadMemberships(ReviewSync review) async {
+    final app = widget.state;
+    final account = app.choice('acct_address', '');
+    final device = app.choice('acct_device', '');
+    final circles = Circles.instance;
+    try {
+      final saved = await review.savedMemberships(account, device);
+      if (!mounted || app.choice('acct_address', '') != account || app.choice('acct_device', '') != device) return;
+      if (circles.all.isNotEmpty || app.choice('acct_taken', '').isNotEmpty) return;
+      if (circles.fromAccount(saved) > 0) {
+        setState(() {
+          review.watching = true;
+          _savedMemberships = true;
+        });
+        return;
+      }
+    } catch (_) {
+      // Leave the recovery folder intact if it can't be read.
+    }
+    final context = _navigator.currentState?.overlay?.context;
+    if (context != null && context.mounted) toast(context, 'No saved circle memberships available for this account.');
+  }
+
+  void _reviewSync() {
+    final context = _navigator.currentState?.overlay?.context;
+    final review = widget.review;
+    if (context == null || review == null) return;
+    if (widget.state.choice('acct_address', '').isEmpty) {
+      toast(context, 'Sign in to an Uplink account to restore your circles and chats.');
+      return;
+    }
+    if (Voice.instance.session != null) {
+      toast(context, 'Leave the call on this device before restarting Review.');
+      return;
+    }
+    final recover = Circles.instance.all.isEmpty && !Circles.instance.loadingList && widget.state.choice('acct_taken', '').isEmpty;
+    Future<void> restart({bool roomsOnly = false}) async {
+      try {
+        await SpaceHistory.instance.flush();
+        await review.request(Sms.instance.restartApp, roomsOnly: roomsOnly);
+      } catch (_) {
+        if (context.mounted) toast(context, 'Could not restart Review. Try again.');
+      }
+    }
+    showChoices(
+      context,
+      title: recover
+          ? '$_accountStatus. Use circle memberships from the last reset to fetch room history from the relay, or clear the caches and start again.'
+          : 'Clear all caches to restart with empty chat, circle and server lists. Replaying only rooms keeps memberships, DMs and servers. Both options keep sign-ins, drafts and a recovery copy.',
+      choices: [
+        if (recover) Choice('Use saved circle memberships', Lucide.circleDot, () => _loadMemberships(review)),
+        if (Circles.instance.all.isNotEmpty || Voice.instance.channels.any((c) => c.hangout))
+          Choice('Replay circles and spaces only', Lucide.circleDot, () => restart(roomsOnly: true)),
+        Choice('Clear cache and restart', Lucide.refreshCw, () => restart()),
+        Choice('Cancel', Lucide.x, () {}),
+      ],
+    );
   }
 
   @override
@@ -528,7 +644,7 @@ class _DesktopAppState extends State<DesktopApp> {
       store: store,
       envPeers: envPeers,
       updates: updates,
-      child: AppScope(
+      child: AppScale(child: AppScope(
         state: state,
         child: ListenableBuilder(
           listenable: state,
@@ -567,7 +683,7 @@ class _DesktopAppState extends State<DesktopApp> {
                           // An overlay of the window's own over the strip and the pages, so what the strip's
                           // buttons open under themselves (the relay pill's map, lib/ui/relay_pill.dart) is drawn
                           // over the pages: the strip stands above the app's navigator and its overlay.
-                          ? Overlay.wrap(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [DeskTitleBar(navigator: _navigator), Expanded(child: UnderStrip(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!))))]))
+                          ? Overlay.wrap(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [DeskTitleBar(navigator: _navigator, onReviewSync: widget.review == null ? null : _reviewSync), Expanded(child: UnderStrip(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!))))]))
                           : PerformanceUnder(navigator: _navigator, child: _recorded(child!)),
                     ),
                   ),
@@ -577,7 +693,7 @@ class _DesktopAppState extends State<DesktopApp> {
             home: const DeskHome(),
           ),
         ),
-      ),
+      )),
     );
   }
 }
@@ -747,7 +863,7 @@ class _SplashApp extends StatelessWidget {
   final ValueListenable<SplashStep> step;
 
   @override
-  Widget build(BuildContext context) => WidgetsApp(
+  Widget build(BuildContext context) => AppScale(child: WidgetsApp(
         title: 'Uplink',
         color: const Color(0xFF4F5BD5),
         debugShowCheckedModeBanner: false,
@@ -757,5 +873,5 @@ class _SplashApp extends StatelessWidget {
           typography: ghostTypography(state.emoji),
           child: LaunchSplash(step: step),
         )),
-      );
+      ));
 }

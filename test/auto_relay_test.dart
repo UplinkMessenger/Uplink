@@ -18,7 +18,7 @@ void main() {
     expect(fasterRelay(at('sea').hub, world({'sea': 160, 'fra': 20}))?.code, 'fra');
     expect(fasterRelay(at('sea').hub, world({'sea': 40, 'fra': 30})), isNull, reason: '10 ms nearer is under 25');
     expect(fasterRelay(at('sea').hub, world({'sea': 200, 'fra': 160})), isNull, reason: '40 ms nearer is under a quarter of 200');
-    expect(fasterRelay(at('sea').hub, world({'sea': 200, 'fra': 140}))?.code, 'fra');
+    expect(fasterRelay(at('sea').hub, world({'sea': 200, 'fra': 140})), isNull, reason: 'the onward leg adds 50 ms');
     expect(fasterRelay(at('fra').hub, world({'fra': 20, 'sea': 160})), isNull, reason: 'already the nearest');
   });
 

@@ -144,6 +144,16 @@ class Matrix extends InboxNetwork with HelperWatch {
     } catch (_) {}
   }
 
+  @override
+  Future<void> releaseRuntime() async {
+    final link = _link;
+    if (link != null) _ended(link);
+    helperDone();
+    _state = InboxState.unavailable;
+    notifyListeners();
+    await link?.close();
+  }
+
   /// The helper ended (a crash, or the system let it go): whatever waited on it fails, and it is started again
   /// (lib/inbox/helper_watch.dart). What it was signed in to still shows meanwhile.
   void _ended(MatrixLink link) {
@@ -794,12 +804,16 @@ class Matrix extends InboxNetwork with HelperWatch {
   /// Sends [text], as a reply to [replyTo] where given, or into the thread that hangs from [thread].
   Future<void> _send(String chatId, String text, String? replyTo, {String? thread}) async {
     text = text.trim();
-    if (text.isEmpty || _state != InboxState.ready) return;
+    if (text.isEmpty || _state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     // Answering an invite accepts it.
     if (isInvite(chatId)) {
       try {
         await acceptInvite(chatId);
       } catch (e) {
+        sendFailed();
         _error = '$e';
         notifyListeners();
         return;
@@ -824,6 +838,7 @@ class Matrix extends InboxNetwork with HelperWatch {
       }
       _error = null;
     } catch (e) {
+      sendFailed();
       local['state'] = 'failed';
       _error = '$e';
     }
@@ -890,7 +905,10 @@ class Matrix extends InboxNetwork with HelperWatch {
 
   @override
   Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
-    if (_state != InboxState.ready) return;
+    if (_state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     for (final (i, path) in paths.indexed) {
       final ext = path.split('.').last.toLowerCase();
       // A voice message changed by Voice changer is an MP3 (lib/voice/voice_changer.dart), and says so.

@@ -866,6 +866,8 @@ void main() {
     await tester.pump();
     expect(replies, isNotEmpty, reason: 'replies are being made now');
     expect(card, findsNothing, reason: 'making replies is not summing up');
+    // The bar is gone immediately. Its space closes over the next 180 ms.
+    await tester.pump(const Duration(milliseconds: 200));
     expect(tester.hasRunningAnimations, isFalse, reason: 'nothing left moving');
     for (final c in replies) {
       if (!c.isCompleted) c.complete(null);

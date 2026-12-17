@@ -1,11 +1,14 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/plugins/conversation.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'package:ghost_messaging/plugins/replies.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/ui/common.dart';
+import 'package:ghost_messaging/ui/message_popover.dart';
 
 import 'support/list_harness.dart';
 import 'support/test_plugins.dart';
@@ -36,6 +39,76 @@ void main() {
   late PluginRegistry shipped;
   setUp(() => shipped = PluginRegistry.instance);
   tearDown(() => PluginRegistry.instance = shipped);
+
+  testWidgets('inline times wrap with large text and use the local 24-hour clock', (tester) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final state = AppState();
+    const key = ValueKey('message');
+    await pumpScreen(tester, await loadSheet(tester), const SizedBox(key: key), state, size: const Size(320, 480));
+    final now = DateTime.now();
+    final times = remindTimes(DateTime(now.year, now.month, now.day, 17, 15));
+    var chosen = -1;
+    showMessagePopover(tester.element(find.byKey(key)), bubble: const Rect.fromLTWH(12, 110, 160, 36), outgoing: true, choices: [
+      Choice('Unrelated bell', Lucide.bell, () {}),
+      for (final (i, time) in times.indexed)
+        Choice('Option $i', Lucide.bell, () => chosen = i, reminderAt: time.at.toUtc()),
+      Choice('Snooze', Lucide.clock, () {}),
+    ]);
+    await settle(tester);
+    expect(find.text('Unrelated bell'), findsOneWidget);
+    expect(find.text('Remind me'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Tomorrow'), findsNWidgets(2));
+    expect(tester.getCenter(find.text('09:00')).dy, greaterThan(tester.getCenter(find.text('18:15')).dy));
+    await tester.ensureVisible(find.text('18:00'));
+    await tester.tap(find.text('18:00'));
+    await settle(tester);
+    expect(chosen, 1);
+  });
+
+  testWidgets('one reminder row uses the plugin times across midnight in each message menu', (tester) async {
+    final today = DateTime.now();
+    final late = DateTime(today.year, today.month, today.day, 23, 25);
+    final plugin = RepliesPlugin(now: () => late);
+    final registry = PluginRegistry([plugin, TicketsPlugin()]);
+    final plugins = ConversationPlugins(thread: 7, people: () => const [Person(address: '70001')], registry: registry);
+    final message = _message('Your ticket 4411 is ready');
+    final scheduled = <int>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
+      if (call.method != 'remind') return null;
+      scheduled.add(call.arguments['at'] as int);
+      return true;
+    });
+    final state = AppState();
+    await pumpScreen(tester, await loadSheet(tester), _Page(plugins, message), state);
+    final context = tester.element(find.byType(_Page));
+    final choices = plugins.message(context, message);
+    final times = remindTimes(late);
+    expect(choices.map((c) => c.reminderAt).whereType<DateTime>(), times.map((t) => t.at));
+    for (var i = 0; i < times.length; i++) {
+      if (i == 0) {
+        showMessagePopover(context, bubble: const Rect.fromLTWH(20, 100, 195, 40), outgoing: false, choices: choices);
+      } else {
+        showChoices(context, anchor: i == 1 ? const Offset(35, 110) : null, choices: choices);
+      }
+      await settle(tester);
+      expect(find.text('Remind me'), findsOneWidget);
+      expect(find.text('Tomorrow'), findsNWidgets(3));
+      final buttons = [for (final t in times) find.text(clock(t.at))];
+      expect(buttons.map((b) => tester.getCenter(b).dy).toSet(), hasLength(1), reason: 'Menu $i, ${buttons.map(tester.getRect)}');
+      await tester.tap(buttons[i]);
+      await settle(tester);
+      expect(scheduled, times.take(i + 1).map((t) => t.at.millisecondsSinceEpoch));
+      expect(find.text('Remind me'), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+    }
+    state.setFlag('plugin_replies_nudge', false);
+    await settle(tester);
+    expect(plugins.message(context, message).map((c) => c.label), ['Copy 4411']);
+  });
 
   testWidgets('a plugin\'s buttons for the header and the composer, and its line in a message\'s menu, each do their work', (tester) async {
     final registry = PluginRegistry([TicketsPlugin()]);

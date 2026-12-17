@@ -27,13 +27,14 @@ import '../inbox/bluesky.dart';
 import '../inbox/alerts.dart';
 import '../claude/claude_network.dart' show ClaudeNetwork;
 import '../inbox/helper_store.dart';
+import '../inbox/android_adapter.dart';
 import '../inbox/inbox.dart';
 import '../inbox/workspaces.dart' show InboxWorkspace, WorkspaceFeature, workspacesOf;
 import '../inbox/mastodon.dart';
 import '../desktop/ui/qr.dart';
 import '../inbox/signal.dart';
-import '../inbox/teams.dart';
-import '../inbox/google_chat.dart';
+import '../inbox/office_flutter.dart' show TeamsConnection;
+import '../inbox/office_flutter.dart' show GoogleChatConnection;
 import '../inbox/whatsapp.dart';
 import '../inbox/matrix.dart';
 import '../net/pair_room.dart';
@@ -49,6 +50,7 @@ import '../sms.dart';
 import '../plugins/codes.dart' show signInCode;
 import 'link_cards.dart';
 import 'claude_ui.dart' show ClaudeFace;
+import 'assistant_tasks.dart';
 import 'inbox_cards.dart';
 import '../plugins/plugin.dart' show MessageFacts;
 import 'chat_rail.dart';
@@ -79,7 +81,10 @@ import 'flat_line.dart';
 import 'thread.dart' show LinkedText;
 import 'me.dart' show NetworkMark;
 import '../inbox/account_helper.dart';
+import '../plugins/workspace_access.dart';
+import 'workspace/workspace_tools.dart';
 import 'inbox_signin_helper.dart';
+import 'discord_profile_check.dart';
 import 'inbox_thread.dart';
 import 'thread_aside.dart';
 import 'settings.dart';
@@ -115,7 +120,7 @@ InboxNetwork? inboxOfTab(String? tab) => tab != null && tab.startsWith('*inbox-'
 
 /// A network's logo, as Settings › Me draws it.
 Widget inboxMark(InboxNetwork network, {double size = 18, bool badge = false}) => network is ClaudeNetwork
-    ? ClaudeFace(size: size)
+    ? ClaudeFace(size: size, assistant: network.assistant)
     : NetworkMark(
         me.networks.where((n) => n.id == network.id).firstOrNull ?? me.Network(network.id, network.name, 'blue', network.name[0], signIn: false),
         size: size,
@@ -215,7 +220,8 @@ void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat) {
 /// on the page as a circle's are (lib/ui/flat_line.dart; Matt, 2026-11-25: "For channels on slack and other groups please
 /// use the same chat UI without the bubbles we use with text channels on circles").
 class InboxChatScreen extends StatefulWidget implements UsagePage {
-  const InboxChatScreen({super.key, required this.network, required this.chatId, this.fallback});
+  const InboxChatScreen({super.key, required this.network, required this.chatId, this.fallback, this.source});
+  final WorkspaceRef? source;
   final InboxNetwork network;
   final String chatId;
 
@@ -281,6 +287,17 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
       await _n.markRead(widget.chatId);
     }).whenComplete(() {
       if (mounted) setState(() => _asked = true);
+      final source = widget.source;
+      if (source != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || source.chat != widget.chatId) return;
+          if (source.check(_n, WorkspaceEffect.openSource) != WorkspaceResult.completed) {
+            toast(context, 'This saved source is unavailable.');
+            return;
+          }
+          _jump(source.message);
+        });
+      }
     });
     _updates.addListener(_changed);
     _scroll.addListener(_nearTop);
@@ -534,7 +551,26 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
           rule: true,
           // A workspace's chat (Slack's; lib/inbox/workspaces.dart): its members, its pins, and plugins' buttons.
           actions: [
-            ...workspaceChatActions(context, _n, widget.chatId),
+            if (_n case final ClaudeNetwork assistant)
+              GlacierPressable(
+                key: const ValueKey('task-layout'), semanticLabel: 'Task layout'.t,
+                onPressed: () => TaskLayout.choose(context, assistant),
+                builder: (_, state) => Container(
+                  margin: const EdgeInsetsDirectional.only(end: 10), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(color: t.color(state.hovered || state.focused ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(10)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    AppIcon(TaskLayout.of(assistant).icon, size: 16, color: t.color('app-ink')),
+                    const SizedBox(width: 6), ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width < 400 ? 86 : 140),
+                      child: Text(TaskLayout.of(assistant).label, style: pageText(t, 13, weight: 'medium'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    const SizedBox(width: 5), AppIcon(Lucide.chevronDown, size: 13, color: t.color('app-ink')),
+                  ]),
+                ),
+              ),
+            ...workspaceChatActions(context, _n, widget.chatId,
+              draft: () => _composer.currentState?.workspaceDraft,
+              insert: (before, text) => _composer.currentState?.insertWorkspaceDraft(before, text) ?? false),
             // A group's people, in a drawer (lib/ui/group_members.dart); its details and rules stay behind the name.
             if (group && !merged && _n.listsGroupMembers)
               IconTap(key: const ValueKey('group-members'), icon: Lucide.users, label: 'Members', onPressed: () => showGroupMembers(context, _n, widget.chatId, title: chat?.title ?? _n.name, photo: chat?.avatar)),
@@ -602,7 +638,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
             ]),
           ),
           // A workspace channel's topic over its messages (lib/ui/workspace/workspace_pages.dart).
-          body: _withTopic(list.isEmpty && !_asked && _n.state == InboxState.ready
+          body: _n is ClaudeNetwork
+              ? AssistantTasks(network: _n as ClaudeNetwork, threads: threads, open: _openThread, menu: _messageMenu, selected: openThreadId)
+              : _withTopic(list.isEmpty && !_asked && _n.state == InboxState.ready
               // Its messages in bones until the network has answered once: "No messages yet" was said at once, of
               // every chat, before anything had been asked (lib/ui/skeleton.dart).
               ? SkeletonChat(
@@ -1708,8 +1746,9 @@ List<Widget> _connectionsBody(BuildContext context) {
   return [
     if (on.isNotEmpty) PaneSection(title: 'Connected', description: intro, children: [for (final n in on) row(n)]),
     if (off.isNotEmpty) PaneSection(title: on.isEmpty ? 'Official networks' : 'Add a connection', description: on.isEmpty ? intro : null, children: [for (final n in off) row(n)]),
+    if (DiscordProfileCheck.available) const DiscordProfileCheck(),
     if (pluginRows.isNotEmpty)
-      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: n.enabled ? _summary(n) : 'Off')]),
+      PaneSection(title: 'Plugins', description: on.isEmpty && off.isEmpty ? const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [intro, SizedBox(height: 8), pluginIntro]) : pluginIntro, children: [for (final n in pluginRows) row(n, hint: !n.canConnect ? 'Unavailable' : n.enabled ? _summary(n) : 'Off')]),
     if (soon.isNotEmpty) PaneSection(title: 'Coming soon', children: [for (final n in soon) row(n)]),
   ];
 }
@@ -1719,7 +1758,7 @@ String _summary(InboxNetwork n) => n.soon ? 'Coming soon' : n.fetching != null ?
       InboxState.ready => 'Signed in${n.account == null ? '' : ' as ${n.account}'}',
       InboxState.signingIn => 'Signing in…',
       InboxState.signedOut => 'Not signed in',
-      InboxState.unavailable => 'Not in this build',
+      InboxState.unavailable => n.wanting ? 'Setup needed' : 'Not in this build',
     };
 
 /// [_summary] for a network's plugin: the line under its name in Settings' list (lib/plugins/settings.dart).
@@ -1752,7 +1791,7 @@ Future<void> turnOffNetwork(BuildContext context, InboxNetwork n) async {
 
 /// Opens [n]'s own sign-in page: for a network with workspaces signed in already (Slack's), adding another.
 void openInboxSignIn(BuildContext context, InboxNetwork n) {
-  final page = switch (n) { Telegram tg => TelegramSignInScreen(network: tg), Bluesky b => BlueskySignInScreen(network: b), Mastodon m => MastodonSignInScreen(network: m), Signal sg => SignalLinkScreen(network: sg), Teams tm => TeamsSignInScreen(network: tm), GoogleChat gc => GoogleChatSignInScreen(network: gc), WhatsApp wa => WhatsAppLinkScreen(network: wa), Matrix mx => MatrixSignInScreen(network: mx), AccountHelper h => HelperSignInScreen(network: h), _ => null };
+  final page = switch (n) { Telegram tg => TelegramSignInScreen(network: tg), Bluesky b => BlueskySignInScreen(network: b), Mastodon m => MastodonSignInScreen(network: m), Signal sg => SignalLinkScreen(network: sg), TeamsConnection tm => TeamsSignInScreen(network: tm), GoogleChatConnection gc => GoogleChatSignInScreen(network: gc), WhatsApp wa => WhatsAppLinkScreen(network: wa), Matrix mx => MatrixSignInScreen(network: mx), AccountHelper h => HelperSignInScreen(network: h), _ => null };
   if (page != null) push<void>(context, (_) => page);
 }
 
@@ -1762,21 +1801,21 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
   // not such a one, and keeps its switch.
   final plugin = !n.official && !n.soon;
   final absent = n.state == InboxState.unavailable && !n.wanting && n.fetching == null;
-  final showToggle = plugin && !absent;
+  final showToggle = plugin && (!absent || n.enabled);
   final showMain = !plugin || n.enabled || absent;
   return [
     if (showToggle)
       PaneSection(
-        title: 'Plugin',
-        description: Text('${n.name} is a plugin, not an official Uplink connection. Switch it on to connect it; switch it off and it is signed out and left alone.'),
+        title: 'Connection',
+        description: Text('Connect to use ${n.name} on this device. Disconnecting signs you out.'),
         children: [
           SettingRow(
             key: const ValueKey('plugin-switch'),
             icon: _icon(Lucide.puzzle),
-            label: 'Use ${n.name}',
+            label: n.enabled ? 'Disconnect ${n.name}' : 'Connect ${n.name}',
             control: GlacierSwitch(checked: n.enabled, ariaLabel: 'Use ${n.name}', onCheckedChange: (want) {
               if (!want) return unawaited(turnOffNetwork(context, n));
-              // On on the account's other devices too, where it offers its sign-in (GMFB-9: lib/plugins/plugin_sync.dart).
+              // Other devices keep their own download decision.
               PluginSync.instance.switched('net${n.id}', true);
               unawaited(Inbox.instance.enable(n));
             }),
@@ -1821,7 +1860,13 @@ Widget _accountCard(BuildContext context, InboxNetwork n, {required String title
         ] else if (fetching != null)
           // What it runs on is being fetched (lib/inbox/helper_store.dart): signing in waits for it.
           SettingRow(key: const ValueKey('helper-fetching'), icon: _icon(Lucide.download), label: 'Downloading…', hint: Text('{percent}% of what {name} needs on this computer'.tf({'percent': '${(fetching * 100).round()}', 'name': n.name})), disabled: true)
-        else if (n.state == InboxState.unavailable && n.wanting)
+        else if (n.state == InboxState.unavailable && n.wanting && AndroidAdapter.offers(n.helperName)) ...[
+          SettingRow(icon: _icon(Lucide.download), label: 'Install ${n.name} adapter',
+              hint: const Text('Finish installing in Android, then come back here.'),
+              onPress: () => Sms.instance.openLink(AndroidAdapter.url(n.helperName!))),
+          SettingRow(icon: _icon(Lucide.arrowRight), label: 'Check installation',
+              onPress: () => unawaited(Inbox.instance.enable(n))),
+        ] else if (n.state == InboxState.unavailable && n.wanting)
           // The fetch failed (the footer says why): asked for again.
           SettingRow(key: const ValueKey('helper-retry'), icon: _icon(Lucide.download), label: 'Try the download again', onPress: () => unawaited(Inbox.instance.enable(n)))
         else if (n.state == InboxState.unavailable)
@@ -2209,6 +2254,12 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
   late final EmojiShortcodeSuggester _shortcodes;
   late final _focus = FocusNode(onKeyEvent: (node, e) => _shortcodes.key(e) ?? KeyEventResult.ignored);
   final _field = GlobalKey<EditableTextState>();
+  String? get workspaceDraft => mounted && _editing == null && _replying == null && !_sendingFiles ? _text.text : null;
+  bool insertWorkspaceDraft(String before, String text) {
+    if (workspaceDraft != before) return false;
+    _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    return true;
+  }
   Offset? _fieldDown;
 
   @override
@@ -2293,7 +2344,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       final dir = await Directory.systemTemp.createTemp('ghost-sticker');
       final file = File('${dir.path}/${asset.split('/').last}');
       await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
-      await _n.sendFiles(widget.chatId, [file.path], sticker: true);
+      await _submit(() => _n.sendFiles(widget.chatId, [file.path], sticker: true), files: 1, kind: 'sticker');
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the sticker: $e', tone: GlacierToastTone.danger);
     }
@@ -2345,7 +2396,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       final changing = VoiceChanger.instance.active;
       if (changing && mounted) toast(context, 'Changing your voice…');
       final path = await VoiceChanger.instance.forSending(await Sms.instance.finishVoice());
-      await _n.sendFiles(widget.chatId, [path], voice: true);
+      await _submit(() => _n.sendFiles(widget.chatId, [path], voice: true), files: 1, kind: 'voice');
     } catch (e) {
       if (mounted) toast(context, 'Couldn\'t send the voice message: ${voiceProblem(e)}', tone: GlacierToastTone.danger);
     }
@@ -2382,6 +2433,12 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
     _focus.requestFocus();
   }
 
+  Future<void> _submit(Future<void> Function() send, {int files = 0, String? kind, bool reply = false, bool thread = false}) =>
+      Analytics.instance.submitMessage({
+        'chat': thread ? 'network_thread' : 'network', 'network': _n.id, 'files': files,
+        'kind': ?kind, 'reply': reply, 'acceptance': 'adapter',
+      }, () => InboxNetwork.accepted(send));
+
   /// Sends what is waiting: the files with the words as their caption, else the words, as a reply where one is being
   /// written.
   Future<void> _send() async {
@@ -2409,13 +2466,11 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       });
       _text.clear();
       final thread = widget.thread;
-      Analytics.instance.capture(UsageEvent.messageSent, {'chat': thread != null ? 'network_thread' : 'network', 'network': _n.id, 'files': files.length});
       try {
-        if (thread != null) {
-          await _n.sendFilesInThread(widget.chatId, thread, files, caption: text);
-        } else {
-          await _n.sendFiles(widget.chatId, files, caption: text);
-        }
+        await _submit(
+          () => thread != null ? _n.sendFilesInThread(widget.chatId, thread, files, caption: text) : _n.sendFiles(widget.chatId, files, caption: text),
+          files: files.length, thread: thread != null,
+        );
       } catch (e) {
         // Kept in the box, with the network's reason said.
         if (mounted) {
@@ -2437,11 +2492,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       if (_sendingFiles) return;
       _text.clear();
       setState(() => _sendingFiles = true);
-      Analytics.instance.capture(UsageEvent.messageSent, {'chat': 'network_thread', 'network': _n.id});
       try {
-        await _n.replyInThread(widget.chatId, thread, text);
+        await _submit(() => _n.replyInThread(widget.chatId, thread, text), thread: true, reply: true);
       } catch (e) {
-        Analytics.instance.capture(UsageEvent.messageFailed, {'chat': 'network_thread', 'network': _n.id, 'error': e.runtimeType.toString()});
         if (mounted) {
           if (_text.text.isEmpty) _text.text = text;
           toast(context, 'Couldn\'t send: ${'$e'.replaceFirst(RegExp(r'^(Bad state|StateError|Unsupported operation|Exception): '), '')}', tone: GlacierToastTone.danger);
@@ -2452,13 +2505,17 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
       return;
     }
     _text.clear();
-    Analytics.instance.capture(UsageEvent.messageSent, {'chat': 'network', 'network': _n.id, 'reply': replying != null});
-    if (replying != null) {
-      setState(() => _replying = null);
-      await _n.reply(widget.chatId, replying.id, text);
-      return;
+    if (replying != null) setState(() => _replying = null);
+    try {
+      await _submit(() => replying == null ? _n.send(widget.chatId, text) : _n.reply(widget.chatId, replying.id, text), reply: replying != null);
+    } catch (_) {
+      if (!mounted) return;
+      if (_text.text.isEmpty) {
+        _text.text = text;
+        setState(() => _replying ??= replying);
+      }
+      toast(context, 'Couldn\'t send the message.', tone: GlacierToastTone.danger);
     }
-    await _n.send(widget.chatId, text);
   }
 
   @override
@@ -2526,6 +2583,15 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           },
         );
         return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_editing == null && _replying == null && workspacesOf(_n) != null)
+            WorkspaceForms(network: _n, chat: widget.chatId, root: widget.thread,
+              current: () => mounted ? WorkspaceRef.capture(_n, widget.chatId, root: widget.thread) : null,
+              existing: () => _text.text,
+              insert: (text) {
+                if (!mounted || _editing != null || _replying != null || _sendingFiles) return false;
+                _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+                return true;
+              }),
           if (_editing != null)
             draftBar(context, editing: true, cancel: _finishEdit,
               jump: widget.jump == null ? null : () => widget.jump!(_editing!.id),
@@ -2574,7 +2640,9 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                   padding: EdgeInsets.symmetric(vertical: t.lenOf('0.3rem')),
                   child: Stack(children: [
                     if (_text.text.isEmpty)
-                      IgnorePointer(child: Text(widget.thread != null ? 'Reply in thread' : 'Message on ${_n.name}', style: style.copyWith(color: composerTokens(t).color('app-ink-3')), strutStyle: strut, textHeightBehavior: composerLeading)),
+                      IgnorePointer(child: Text(widget.thread != null ? 'Reply in thread'.t : _n is ClaudeNetwork
+                          ? (_n as ClaudeNetwork).assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t
+                          : 'Message on ${_n.name}', style: style.copyWith(color: composerTokens(t).color('app-ink-3')), strutStyle: strut, textHeightBehavior: composerLeading)),
                     // A picture pasted on a computer goes with the message, as one added with + does
                     // (lib/ui/paste_images.dart; Matt, 2026-11-20: "pasting a screenshot into the compose bar
                     // isn't adding attachements").

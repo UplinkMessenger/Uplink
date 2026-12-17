@@ -27,6 +27,7 @@ import '../circles/circle_list.dart' show talkingAlone;
 import '../common.dart';
 import '../dialup/bevel.dart' show isBevelChrome;
 import '../sidebar_voice.dart';
+import '../sidebar_space.dart';
 import '../shell.dart';
 import '../voice_screen.dart';
 
@@ -103,7 +104,7 @@ class DiscordVoiceTile extends StatelessWidget {
         ? 'Stage · $count in it'
         : '$count in voice';
     final limit = channel.limit > 0 ? '$count/${channel.limit}' : '$count';
-    return GlacierPressable(
+    return SidebarSpaceRow(child: GlacierPressable(
       key: ValueKey('workspace-voice-${channel.id}'),
       onPressed: onPress,
       semanticLabel: [channel.name, channel.stage ? 'Stage channel'.t : 'Voice channel'.t, if (count > 0) '$count in it', if (here) 'You are in this call'.t].join(', '),
@@ -134,10 +135,8 @@ class DiscordVoiceTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
+                  SpaceLabel(
                     channel.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: pageText(t, t.spaceTree ? t.treeLabel.fontSize! : t.fontSize('md'), weight: here ? 'semibold' : 'medium', color: ink),
                   ),
                   if (sub != null && (!t.spaceTree || !live))
@@ -178,7 +177,7 @@ class DiscordVoiceTile extends StatelessWidget {
           ],
         ),
       ),
-    );
+    ));
   }
 }
 

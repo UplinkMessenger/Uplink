@@ -40,6 +40,15 @@ abstract final class StoreBuild {
 
   /// The Settings sections the App Store build has none of, each with why.
   static const sectionsLeftOut = {
+    'plugin-performance': 'Performance lives under Developer.',
+    'wallet': 'Wallet actions are unavailable in this build.',
+    'storage': 'The text cleanup page requires a text inbox.',
+    'plugin-cleaner': 'The text cleanup page requires a text inbox.',
+    'plugin-codes': 'Codes requires a text inbox.',
+    'plugin-kinds': 'Text categories require a text inbox.',
+    'plugin-spam': 'Spam requires a text inbox.',
+    'plugin-strangers': 'Unknown numbers requires a text inbox.',
+    'plugin-quiet': 'Quiet hours requires a text inbox.',
     'tests': 'Developer tools are unavailable in store builds.',
     'android-alerts': 'Android-only notification preferences.',
     'rcs': 'Phone messaging through Google Messages is Android-only.',
@@ -57,6 +66,7 @@ abstract final class StoreBuild {
   static const pluginsLeftOut = {
     'wallet': 'Crypto: MON and USDC on Monad sent from a connected wallet. App Review takes wallets only from an organisation\'s account, and looks hard at crypto in chats (3.1.5).',
     'spotify': 'Spotify DJ: the Spotify app\'s sound captured and played to everyone in a call, which Spotify\'s terms forbid (5.2.3).',
+    'codex': 'Codex sends circle questions to an outside AI, as Claude does.',
     'claude': 'Claude answering in a circle: members\' messages go to an outside AI, which App Review asks to be disclosed and agreed to by each of them first (5.1.2(i)).',
     'notion': 'Notion link cards and Claude\'s Notion tools: a token shared with every member of a circle; left out with Claude.',
     'humancheck': 'Human check: a challenge sent from the person\'s account on another network, which this build has none of.',

@@ -102,7 +102,7 @@ class HumanCheckPlugin extends GhostPlugin {
   @override
   List<PluginReach> get reaches => const [
         PluginReach(Lucide.messageSquare, 'New chats on the networks you choose, on this device', 'Looked at here. The question is made and the answer judged on this device; nothing is sent anywhere else.'),
-        PluginReach(Lucide.bot, 'Sends one message for you in a new chat', 'An automatic check, which says it is one, and a second try after a wrong answer. Never to your contacts, groups, or a chat you wrote in.'),
+        PluginReach(Lucide.bot, 'Checks new chats', 'One question and one retry in eligible chats. Groups require an extra choice. Never in channels or threads. Discord requests wait for your review without a message.'),
       ];
 
   /// The person's choices while it is on, for lib/inbox/human_check.dart; null while it is off.
@@ -131,7 +131,7 @@ class HumanCheckPlugin extends GhostPlugin {
         const PluginSetting.heading(label: 'Networks', hint: 'A first message from someone new here waits for their answer. Chats there already, and your contacts, are never held.'),
         for (final (id, name) in networks) PluginSetting.toggle(key: netKey(id), label: name, icon: Lucide.messageSquare, fallback: false),
         const PluginSetting.heading(label: 'Who is asked'),
-        const PluginSetting.toggle(key: 'groups', label: 'Groups too', hint: 'A group you were added to by someone new is held and asked as well.', icon: Lucide.users, fallback: false),
+        const PluginSetting.toggle(key: 'groups', label: 'Groups too', hint: 'Include private group conversations. Channels and threads are excluded. Discord requests are held for manual review.', icon: Lucide.users, fallback: false),
         const PluginSetting.note(
           label: 'Never asked',
           hint: 'Your contacts on the network, a chat you have written in, the network\'s own account and bots (sign-in codes come from those).',
@@ -151,6 +151,7 @@ String heldWords(HoldRecord r) => switch (r.state) {
       HoldState.checking => 'New · about to be asked',
       HoldState.asked => r.tries > 0 ? 'Wrong once · asked again' : 'Asked · waiting for an answer',
       HoldState.unsent => 'The question couldn\'t be sent',
+      HoldState.manual => 'Waiting for your review',
       HoldState.failed => 'Answered wrong twice',
       _ => '',
     };

@@ -4,7 +4,7 @@
 
 Performance shows what Uplink itself is using, in a small row across the top of the window: how much of the processor, how much memory, how many frames it's drawing, and how many spikes there have been. It keeps a log you can copy and send, which is the quickest way to tell us what the app was doing when it felt slow or used up a battery.
 
-**Add it:** **Settings › Plugins › Discover › Performance › Add**. Remove it there when you're done: it's a tool for looking into the app, not something to leave on.
+Open **Settings › General › Developer › Performance**. This starts off. Developer mode must be enabled.
 
 ## The row
 

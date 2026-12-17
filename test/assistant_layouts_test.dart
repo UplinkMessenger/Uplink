@@ -1,0 +1,219 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/claude/assistant.dart';
+import 'package:ghost_messaging/claude/claude_agent.dart';
+import 'package:ghost_messaging/claude/claude_dm.dart';
+import 'package:ghost_messaging/claude/claude_network.dart';
+import 'package:ghost_messaging/claude/claude_runner.dart';
+import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/ui/assistant_tasks.dart';
+import 'package:ghost_messaging/ui/claude_settings.dart';
+import 'package:ghost_messaging/ui/inbox_ui.dart';
+import 'package:ghost_messaging/ui/settings.dart';
+
+import 'support/list_harness.dart';
+
+void main() {
+  setUpAll(() async {
+    for (final (family, file) in [('Inter Variable', 'InterVariable'), ('JetBrains Mono Variable', 'JetBrainsMonoVariable')]) {
+      await (FontLoader(family)..addFont(File('assets/fonts/$file-latin.ttf').readAsBytes().then(ByteData.sublistView))).load();
+    }
+  });
+
+  late AppState app;
+  setUp(() {
+    ListPhone(const []).install();
+    Inbox.instance = Inbox.of(const []);
+    ClaudeNetwork.debugReset();
+    app = AppState();
+    final now = DateTime.now();
+    final noon = DateTime(now.year, now.month, now.day, 12);
+    final tasks = [
+      ('Polish the mobile composer', 'Should the attachment button stay visible while typing?', ClaudeTaskStatus.asking, .84, 7),
+      ('Fix unread counts across devices', 'Running flutter test test/inbox_test.dart', ClaudeTaskStatus.running, .32, 19),
+      ('Add keyboard shortcuts to search', 'Added Cmd+K and Escape. All 12 tests passed.', ClaudeTaskStatus.done, 1.16, 66),
+      ('Update the release notes', 'Drafted a summary of the new voice controls.', ClaudeTaskStatus.done, .18, 1550),
+      ('Review the relay reconnect logic', 'The retry tests pass with the new backoff.', ClaudeTaskStatus.done, .67, 1660),
+    ];
+    for (final a in Assistant.values) {
+      final messages = <ClaudeMessage>[];
+      final states = <ClaudeTaskState>[];
+      for (final (i, (title, reply, status, cost, minutes)) in tasks.indexed) {
+        final at = noon.subtract(Duration(minutes: minutes)).millisecondsSinceEpoch;
+        messages.add(ClaudeMessage(id: 't$i', by: ClaudeBy.me, text: title, at: at));
+        messages.add(ClaudeMessage(id: 'r$i', by: ClaudeBy.claude, root: 't$i', text: reply, at: at + 1000));
+        states.add(ClaudeTaskState(task: 't$i', status: status, at: at + 2000, runner: 'MacBook Pro', doing: status.open ? reply : '', cost: cost));
+      }
+      app.set('plugin_${a.name}', 'on');
+      app.keep('${a.name}_desk', jsonEncode({'run': false, 'folder': '/Users/ava/Development'}));
+      app.keep('${a.name}_pick_model', a.defaultModel);
+      app.keep('${a.name}_pick_effort', 'high');
+      app.keep('${a.name}_dm', jsonEncode({'m': messages, 's': states}));
+    }
+    ClaudeNetwork.codexForTest = (
+      send: (_, _, _, _) => throw StateError('unexpected request'),
+      log: ClaudeTaskMemory(),
+      shell: (_) => FakeClaudeShell((_) => throw StateError('unexpected command')),
+      key: 'sk-proj-test-key-123456',
+    );
+    ClaudeNetwork.startApp(app);
+    for (final n in ClaudeNetwork.visible) {
+      n.dm.here('MacBook Pro');
+    }
+  });
+  tearDown(() {
+    ClaudeNetwork.debugReset();
+    ClaudeNetwork.codexForTest = null;
+    Inbox.instance = null;
+  });
+
+  testWidgets('both plugins have separate layouts, threads, filters, pins and actions', (tester) async {
+    final sheet = await loadSheet(tester);
+    final n = ClaudeNetwork.codex;
+    final claude = ClaudeNetwork.instance;
+    expect(ClaudeNetwork.visible.map((a) => a.id), containsAll(['claude', 'codex']));
+    expect(n.setup.model, 'gpt-5.5');
+    expect(claude.setup.model, 'opus');
+    expect(n.picksIn('codex').first.options.map((o) => o.$1), isNot(contains('opus')));
+    expect(n.chats.single.network, 'codex');
+    expect(n.chats.single.id, 'codex');
+    await n.pin('codex', false);
+    expect(claude.pinned, isTrue);
+    expect(n.pinned, isFalse);
+    expect(TaskLayout.values.map((l) => l.name), ['focus', 'timeline', 'board', 'terminal']);
+    n.layout = 'inbox';
+    expect(n.layout, 'focus');
+    await pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: n.id), app);
+    expect(find.byKey(const ValueKey('codex-face')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('task-layout')));
+    await settle(tester);
+    expect(find.text('Inbox'), findsNothing);
+    expect(find.text('Focus'), findsNothing);
+    expect(find.text('Focus + Inbox'), findsWidgets);
+    await tester.tap(find.text('Board').last);
+    await settle(tester);
+    expect(n.layout, 'board');
+    expect(claude.layout, 'focus');
+    await tester.tap(find.byKey(const ValueKey('task-layout')));
+    await settle(tester);
+    await tester.tap(find.text('Focus + Inbox').last);
+    await settle(tester);
+    expect(n.layout, 'focus');
+    expect(claude.layout, 'focus');
+    await tester.tap(find.byKey(const ValueKey('task-action-t1')));
+    await settle(tester);
+    expect(n.dm.stateOf('t1').status, ClaudeTaskStatus.stopped);
+    expect(claude.dm.stateOf('t1').status, ClaudeTaskStatus.running);
+    await tester.tap(find.byKey(const ValueKey('filter-you')));
+    await settle(tester);
+    expect(claude.filterIn(claude.id), 'all');
+    expect(find.text('Fix unread counts across devices'), findsNothing);
+    await tester.tap(find.text('Answer in thread'));
+    await settle(tester);
+    expect(find.text('Reply in thread'), findsOneWidget);
+    n.setFilterIn(n.id, 'working');
+    await settle(tester);
+    expect(find.textContaining('Should the attachment button', findRichText: true), findsOneWidget);
+    await pumpScreen(tester, sheet, const SizedBox(), app);
+    ClaudeNetwork.debugReset();
+    ClaudeNetwork.startApp(app);
+    expect(ClaudeNetwork.codex.layout, 'focus');
+    expect(ClaudeNetwork.codex.pinned, isFalse);
+    app.set('plugin_codex', 'off');
+    expect(ClaudeNetwork.visible.single.id, 'claude');
+  });
+
+  testWidgets('Focus + Inbox promotes a question once, then the active task and finally a regular list', (tester) async {
+    final sheet = await loadSheet(tester);
+    final n = ClaudeNetwork.instance;
+    final task = n.dm.write('A new task');
+    await pumpScreen(
+      tester,
+      sheet,
+      InboxChatScreen(network: n, chatId: n.id),
+      app,
+      size: const Size(414, 1200),
+    );
+    Finder row(String id) => find.byKey(ValueKey('task-$id'));
+    expect(find.text('Answer in thread'), findsOneWidget);
+    expect(row('t0'), findsOneWidget);
+    expect(tester.getTopLeft(row('t0')).dy, lessThan(tester.getTopLeft(row(task)).dy));
+    expect(find.text('Running flutter test test/inbox_test.dart'), findsOneWidget);
+    expect(find.text('Added Cmd+K and Escape. All 12 tests passed.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('task-action-t0')));
+    await settle(tester);
+    expect(row('t0'), findsNothing);
+    expect(find.text('Open thread'), findsOneWidget);
+    expect(tester.getTopLeft(row('t1')).dy, lessThan(tester.getTopLeft(row(task)).dy));
+    n.setFilterIn(n.id, 'archived');
+    await settle(tester);
+    expect(row('t0'), findsOneWidget);
+    expect(find.text('Answer in thread'), findsNothing);
+    n.setFilterIn(n.id, 'done');
+    await settle(tester);
+    expect(row('t2'), findsOneWidget);
+    expect(find.text('Other tasks'), findsNothing);
+    expect(find.text('Open thread'), findsNothing);
+  });
+
+  testWidgets('finishing the last focused task restores the inbox without animating incompatible borders', (tester) async {
+    final sheet = await loadSheet(tester);
+    final n = ClaudeNetwork.codex;
+    n.dm.say(n.dm.stateOf('t1').copyWith(status: ClaudeTaskStatus.done));
+    await pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: n.id), app);
+    expect(find.text('Answer in thread'), findsOneWidget);
+    n.dm.say(n.dm.stateOf('t0').copyWith(status: ClaudeTaskStatus.done));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 65));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Answer in thread'), findsNothing);
+    expect(find.text('Other tasks'), findsNothing);
+    expect(find.text('Polish the mobile composer'), findsOneWidget);
+    await settle(tester);
+  });
+
+  testWidgets('Codex settings have a separate key, model and permission controls', (tester) async {
+    addClaudeSettings();
+    addTearDown(() => SettingsSources.remove(claudeSettingsSections));
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, const SettingsSectionScreen('codex'), app, size: const Size(412, 1750));
+    expect(find.text('OpenAI API key'), findsOneWidget);
+    expect(find.text('…3456'), findsOneWidget);
+    await tester.tap(find.text('5.4 mini'));
+    await settle(tester);
+    expect(ClaudeNetwork.codex.setup.model, 'gpt-5.4-mini');
+    expect(ClaudeNetwork.instance.setup.model, 'opus');
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/settings.png'));
+  });
+
+  for (final a in Assistant.values) {
+    testWidgets('${a.label} layouts on narrow and wide screens', (tester) async {
+      final sheet = await loadSheet(tester);
+      final n = ClaudeNetwork.of(a);
+      for (final layout in TaskLayout.values) {
+        n.layout = layout.name;
+        for (final width in [320, 414, 1024]) {
+          await pumpScreen(
+            tester,
+            sheet,
+            InboxChatScreen(key: ValueKey((a, layout, width)), network: n, chatId: n.id),
+            app,
+            size: Size(width.toDouble(), width == 1024 ? 790 : 896),
+            theme: a.isCodex ? 'dark' : 'light',
+            direction: width == 320 ? TextDirection.rtl : TextDirection.ltr,
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.text('Polish the mobile composer'), findsOneWidget);
+          if (autoUpdateGoldenFiles && width != 320) {
+            await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/${layout.name}-${a.name}-$width.png'));
+          }
+        }
+      }
+    });
+  }
+}

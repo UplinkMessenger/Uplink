@@ -17,8 +17,6 @@ void main() {
   final token = 'cd' * 32;
 
   test('a device on a relay whose rooms are on the box is handed what the box kept, whatever its old copy of the room said', () async {
-    HubCarrier.joinSettles = const Duration(milliseconds: 50);
-    addTearDown(() => HubCarrier.joinSettles = const Duration(seconds: 30));
     final net = RelayNet();
     const homeUrl = 'wss://home.test/hub', nearUrl = 'wss://near.test/hub';
     final home = net.relay('home.test', keep: const [homeUrl, nearUrl]);

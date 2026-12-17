@@ -573,6 +573,12 @@ class HubCarrier implements Carrier, QuietSender {
     }
     _marks.clear();
     _tried.clear();
+    _fences.clear();
+    _admission.clear();
+    for (final c in _receipts.values) {
+      if (!c.isCompleted) c.complete(false);
+    }
+    _receipts.clear();
     for (final c in _joining.values) {
       if (!c.isCompleted) c.completeError(CarrierError(why));
     }
@@ -619,8 +625,10 @@ class HubCarrier implements Carrier, QuietSender {
     if (identical(_ws, ws)) {
       // Closed by the hub for a newer connection of this same device (relay/lib/hub.dart, 4409): a second window of the
       // app, started from the same folder (GMFB-47). Said to the rooms, so a call is left and not mended.
-      _drop('the connection was lost', replaced: ws is HubLinkEnd && (ws as HubLinkEnd).closeCode == 4409);
-      _lost('The connection to the relay server was lost');
+      final code = ws is HubLinkEnd ? (ws as HubLinkEnd).closeCode : null;
+      _drop('the connection was lost', replaced: code == 4409);
+      _lost('The connection to the relay server was lost',
+          again: code == 4012 && _spread ? Duration(milliseconds: 100 + _random.nextInt(500)) : null);
     }
     _late.remove(ws);
   }
@@ -635,6 +643,10 @@ class HubCarrier implements Carrier, QuietSender {
     _again?.cancel();
     if (passRefused != null) {
       if (again != null) _again = Timer(again, _connect);
+      return;
+    }
+    if (again != null) {
+      _again = Timer(again, _connect);
       return;
     }
     // Sooner at first, then every half minute: a phone that is offline for hours does not hammer at it.
@@ -655,6 +667,19 @@ class HubCarrier implements Carrier, QuietSender {
     if (!held && !(data is List<int> && _late.contains(ws))) return;
     if (held && _ready) heardAt = _now().millisecondsSinceEpoch;
     if (data is List<int>) {
+      if (held && data.length == 21 && data[0] == 10) {
+        final room = NetCrypto.hex(data.sublist(1, 17));
+        final tag = ByteData.sublistView(Uint8List.fromList(data)).getUint32(17);
+        final fence = _fences[room];
+        if (fence != null && fence.tag == tag && fence.remaining == 0) {
+          unawaited(_completedReplay(ws, room, fence));
+        }
+        return;
+      }
+      if (held && data.length > 33 && (data[0] == 2 || data[0] == 4)) {
+        final fence = _fences[NetCrypto.hex(data.sublist(1, 17))];
+        if (fence != null && fence.remaining > 0) fence.remaining--;
+      }
       if (data.length > 17 && data[0] == 1) {
         _arrived.add(Arrived(id, Uint8List.fromList(data.sublist(17)), from: NetCrypto.hex(data.sublist(1, 17))));
       } else if (data.length > 18 && data[0] == 7 && data.length > 18 + data[17]) {
@@ -722,7 +747,7 @@ class HubCarrier implements Carrier, QuietSender {
         } catch (_) {}
       }
       if (!identical(_ws, ws)) return;
-      ws.say(jsonEncode({'id': signer.id, 'key': base64Encode(signer.publicKey), 'sig': base64Encode(sig), if (v2) 'v': 2, if (v2) 'host': host, if (device.isNotEmpty) 'device': device, if (device.isNotEmpty) 'stamp': true, 'one': true, if (_hubMode != 'online') 'mode': _hubMode, 'pass': ?proof}));
+      ws.say(jsonEncode({'id': signer.id, 'key': base64Encode(signer.publicKey), 'sig': base64Encode(sig), if (v2) 'v': 2, if (v2) 'host': host, if (device.isNotEmpty) 'device': device, if (device.isNotEmpty) 'stamp': true, 'one': true, 'sync': 2, if (_hubMode != 'online') 'mode': _hubMode, 'pass': ?proof}));
     } else if (m.containsKey('ok') && !_ready) {
       if (m['ok'] != true) {
         _drop('refused');
@@ -764,6 +789,9 @@ class HubCarrier implements Carrier, QuietSender {
       // Where this connection's rooms are, as the relay says it: a rooms' relay's address, or '' for the relay itself
       // (relay/lib/hub.dart; absent from a relay with no rooms' relay, or one from before). A join's `after` is from the
       // copy of the room it was told by, so the times kept for another place are forgotten here.
+      sharedReady = m['shared'] != false;
+      _supportsReplay = m.containsKey('shared');
+      storage = m['storage'] as String?;
       final rooms = m['rooms'];
       final at = rooms is String && rooms.length <= 300 ? (rooms.isEmpty ? url : rooms) : null;
       if (at != roomsAt) {
@@ -788,11 +816,13 @@ class HubCarrier implements Carrier, QuietSender {
       if (_awaySaid) ws.say(jsonEncode({'away': true}));
       if (_push != null) ws.say(jsonEncode({'push': _push}));
       for (final e in _joined.entries) {
-        ws.say(jsonEncode({'join': e.key, 'token': e.value, 'ro': ?_readOnly[e.key], 'after': _afterFor(e.key)}));
+        _sendJoin(ws, e.key, e.value);
       }
       for (final e in _looked.entries) {
         ws.say(jsonEncode({'look': e.key, 'token': e.value}));
       }
+    } else if (m['receipt'] is int) {
+      _receipts.remove(m['receipt'])?.complete(m['kept'] == true);
     } else if (m.containsKey('pong')) {
       // The relay is there ([alive]).
       _answered(ws, '${m['pong']}');
@@ -867,23 +897,31 @@ class HubCarrier implements Carrier, QuietSender {
         return;
       }
       if (m.containsKey('ok')) {
+        if (m.containsKey('replay') && m['replay'] != _fences[room]?.tag) return;
         final c = _joining.remove(room);
         if (m['ok'] == true) {
           final members = (m['members'] as List? ?? const []).cast<String>();
           if (m['ice'] is Map) callRelay = (m['ice'] as Map).cast<String, Object>();
           if (m['at'] is int) {
             // The time of this join, to ask from at the next: the route's own to keep, or whoever joined's ([join]).
-            if (_asks.containsKey(room)) {
+            final fence = _fences[room];
+            if (fence != null && m['replay'] == fence.tag && m['count'] is int) {
+              fence.at = m['at'] as int;
+              fence.remaining = m['count'] as int;
+              _admission.add(room);
+            } else if (_asks.containsKey(room)) {
               _settle(ws, room, m['at'] as int);
-            } else {
-              _joinedAtLater(room, m['at'] as int);
             }
+            // An older relay without a fence can still replay. Elapsed time
+            // alone never proves a backlog was received.
           }
           c?.complete(members);
           _rooms.add(RoomEvent(room, members: members));
         } else {
-          _joined.remove(room);
-          _asks.remove(room);
+          if (m['retry'] != true) {
+            _joined.remove(room);
+            _asks.remove(room);
+          }
           c?.completeError(CarrierError(switch (m['err']) {
             'full' => 'that room is full',
             'admins only' => 'only the circle\'s admins can join this call',
@@ -1003,7 +1041,7 @@ class HubCarrier implements Carrier, QuietSender {
   /// said with each join.
   ///
   /// [after] and [settled]: with either, the time this room is asked from is whoever joins it's to keep, not the
-  /// route's ([recallJoinedAt] and [rememberJoinedAt] are never asked or told of it, nor does [joinSettles] count).
+  /// route's ([recallJoinedAt] and [rememberJoinedAt] are never asked or told of it).
   /// [after] is asked at each join of the room, this one and each made again as the route signs in, and what it
   /// answers is said to the relay as it is (`after`: the relay hands over what the room kept since then; 0 for all it
   /// keeps); without it 0 is said. [settled] is told the relay's time of a join (the `at` of its answer) once
@@ -1025,7 +1063,7 @@ class HubCarrier implements Carrier, QuietSender {
     final done = _joining[room] ??= Completer<List<String>>();
     final ws = _ws;
     if (ws == null || !_ready) return done.future;
-    ws.say(jsonEncode({'join': room, 'token': token, 'ro': ?ro, 'after': _afterFor(room)}));
+    _sendJoin(ws, room, token);
     return done.future.timeout(const Duration(seconds: 8), onTimeout: () {
       if (identical(_joining[room], done)) _joining.remove(room);
       throw CarrierError('the relay server did not answer');
@@ -1041,6 +1079,63 @@ class HubCarrier implements Carrier, QuietSender {
   /// Where this connection's rooms are, as the relay said as it signed in: a rooms' relay's hub address, this relay's
   /// own, or null where it said nothing (a relay with no rooms' relay, or one from before 0.13.25's relay).
   String? roomsAt;
+  bool sharedReady = true;
+  bool _supportsReplay = false;
+  String? storage;
+  int _tag = 0;
+  int _nextTag() => _tag = (_tag % 0x7fffffff) + 1;
+  final _fences = <String, _ReplayFence>{};
+  final _admission = <String>{};
+  final _receipts = <int, Completer<bool>>{};
+
+  /// Where a consumer batches local writes, wait for them before checkpointing.
+  Future<void> Function(String room)? flushReplay;
+  final circleClaims = <String, String>{};
+  final localReplay = <String, Future<void> Function()>{};
+
+  void _sendJoin(HubLink ws, String room, String token) {
+    final fence = _fences[room] = _ReplayFence(_nextTag());
+    ws.say(jsonEncode({'join': room, 'token': token, 'ro': ?_readOnly[room], 'after': _afterFor(room), if (_supportsReplay) 'replay': fence.tag, 'circle': ?circleClaims[room]}));
+  }
+
+  Future<void> _completedReplay(HubLink ws, String room, _ReplayFence fence) async {
+    // Deliver the async stream events first. A failed flush leaves the old cursor.
+    await Future<void>.delayed(Duration.zero);
+    try {
+      await localReplay[room]?.call();
+      await flushReplay?.call(room);
+      if (!identical(_ws, ws) || !identical(_fences[room], fence) || !_joined.containsKey(room)) return;
+      _fences.remove(room);
+      if (_asks.containsKey(room)) {
+        _asks[room]?.settled?.call(fence.at);
+      } else {
+        rememberJoinedAt?.call(room, fence.at);
+        _joinedAt[room] = fence.at;
+      }
+    } catch (_) {
+      // The next join will request the same history.
+    }
+  }
+
+  bool confirmsRoom(String room) => _admission.contains(room);
+
+  Future<bool> keepRoom(String room, Uint8List packet, {required Duration within}) async {
+    if (!_ready || !_joined.containsKey(room) || !sharedReady) return false;
+    if (!_admission.contains(room)) {
+      sendRoom(room, packet, keep: true);
+      return false; // Best effort on a legacy relay. No retention receipt.
+    }
+    final tag = _nextTag();
+    final reply = _receipts[tag] = Completer<bool>();
+    try {
+      final seq = ByteData(4)..setUint32(0, tag);
+      _ws!.say([11, ...NetCrypto.unhex(room), ...seq.buffer.asUint8List(), ...packet]);
+      return await reply.future.timeout(within, onTimeout: () => false);
+    } finally {
+      _receipts.remove(tag);
+    }
+  }
+
   int? Function(String room)? recallJoinedAt;
   void Function(String room, int at)? rememberJoinedAt;
 
@@ -1048,23 +1143,10 @@ class HubCarrier implements Carrier, QuietSender {
   /// missed (a message taken twice is taken once, by its id).
   static const joinGrace = 5000;
 
-  /// How long this device stays connected in a room before its join counts: what the room kept is handed over after the
-  /// join's answer, and a connection lost before it was all written is handed it again on the next join.
-  @visibleForTesting
-  static Duration joinSettles = const Duration(seconds: 30);
-
-  void _joinedAtLater(String room, int at) {
-    final ws = _ws;
-    Timer(joinSettles, () {
-      if (!identical(_ws, ws) || !_ready || !_joined.containsKey(room)) return;
-      _joinedAt[room] = at;
-      rememberJoinedAt?.call(room, at);
-    });
-  }
-
   /// Forgets when [room] was last joined: its next join is handed all the room keeps (a space whose messages this
   /// device no longer holds).
   void forgetJoinedAt(String room) {
+    _fences.remove(room);
     _joinedAt.remove(room);
     if ((recallJoinedAt?.call(room) ?? 0) > 0) rememberJoinedAt?.call(room, 0);
   }
@@ -1164,6 +1246,10 @@ class HubCarrier implements Carrier, QuietSender {
   void leave(String room) {
     _readOnly.remove(room);
     _asks.remove(room);
+    _admission.remove(room);
+    _fences.remove(room);
+    circleClaims.remove(room);
+    localReplay.remove(room);
     final left = _joined.remove(room) != null;
     for (final e in _marks.entries.where((e) => e.value.room == room).toList()) {
       _marks.remove(e.key);
@@ -1192,4 +1278,11 @@ class HubCarrier implements Carrier, QuietSender {
     if (!_ready || !_joined.containsKey(room)) throw CarrierError('not in that room');
     _ws?.say([keep ? 3 : 2, ...NetCrypto.unhex(room), ...packet]);
   }
+}
+
+
+class _ReplayFence {
+  _ReplayFence(this.tag);
+  final int tag;
+  int remaining = -1, at = 0;
 }

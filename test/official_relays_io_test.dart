@@ -76,7 +76,7 @@ void main() {
     });
   }
 
-  test('a relay that answers anything but 200 is reached, with nothing said; one that refuses the connection is not', () async {
+  test('failed HTTP replies and refused connections cannot win selection', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((req) {
       req.response.statusCode = 404;
@@ -85,8 +85,7 @@ void main() {
     });
     final port = server.port;
     final got = await askMeshDirect(Uri.parse('http://127.0.0.1:$port/mesh'));
-    expect(got, isNotNull);
-    expect(got!.$2, isNull);
+    expect(got, isNull);
     await server.close(force: true);
     expect(await askMeshDirect(Uri.parse('http://127.0.0.1:$port/mesh')), isNull);
   });

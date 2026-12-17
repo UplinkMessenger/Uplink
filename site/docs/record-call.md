@@ -4,7 +4,7 @@
 
 Record call records a space's call to one video file (MP4): first everyone together, then each voice on a track of its own, named for them. Edit one person's voice without the others, or listen to just one. Everyone in the call is asked first, and only people who say yes are in it.
 
-**Add it:** **Settings › Plugins › Discover › Record call › Add**, or for a whole circle in **Circle settings › Plugins**. Works on Android, Mac, iPhone and Windows.
+Open **Settings › Voice & video › Record call**. This starts off. A circle admin controls this separately in **Circle settings › Plugins**.
 
 ## Record a call
 

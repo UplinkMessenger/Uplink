@@ -276,7 +276,10 @@ class Mastodon extends InboxNetwork {
   @override
   Future<void> send(String chatId, String text) async {
     text = text.trim();
-    if (text.isEmpty || _state != InboxState.ready) return;
+    if (text.isEmpty || _state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     final local = 'local-${++_sent}';
     _messages[chatId] = [...messagesOf(chatId), InboxMessage(id: local, text: text, date: DateTime.now(), mine: true, state: 'sending')];
     notifyListeners();
@@ -294,6 +297,7 @@ class Mastodon extends InboxNetwork {
       _chats = [for (final c in _chats) c.id == chatId ? c.copyWith(snippet: text, date: sent.date, lastFromMe: true) : c]..sort((a, b) => b.date.compareTo(a.date));
       _error = null;
     } catch (e) {
+      sendFailed();
       _messages[chatId] = [for (final x in messagesOf(chatId)) x.id == local ? InboxMessage(id: local, text: text, date: x.date, mine: true, state: 'failed') : x];
       _error = _plain(e);
     }

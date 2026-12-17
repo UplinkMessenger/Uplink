@@ -300,7 +300,8 @@ void main() {
       helper.event({'ev': 'chat', 'id': 't1', 'title': 'Jo', 'group': false, 'unread': 0, 'last': 1});
       await settle();
       helper.answer = (r) => r['op'] == 'send' ? throw StateError('Messenger isn\'t connected') : null;
-      await n.send('t1', 'hello');
+      final accepted = await InboxNetwork.accepted(() => n.send('t1', 'hello'));
+      expect(accepted, isFalse);
       expect(n.messagesOf('t1').single.state, 'failed');
       expect(n.error, 'Messenger isn\'t connected');
       n.dispose();

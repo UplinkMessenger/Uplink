@@ -226,7 +226,6 @@
     [/\/(ghost-messaging|uplink)-setup\.exe$/, 'windows'],
     [/\/(ghost-messaging|uplink)-linux\.deb$/, 'linux'],
     [/\/(ghost-messaging|uplink)-linux-x64\.tar\.gz$/, 'linux-tar'],
-    [/\/(ghost-messaging|uplink)-keys\.zip$/, 'extension'],
   ];
   // Uplink Relay (docs/host-relay): an event of its own, so the "get Uplink" funnel counts the app alone.
   const RELAY_FILES = [
@@ -242,16 +241,23 @@
     try { u = new URL(a.href, location.href); } catch (_) { return; }
     const w = where(a);
     const main = a.classList.contains('getit-main');
+    if (u.protocol === 'ghostmsg:') return send('site_deep_link', { where: w });
+    if (!/^https?:$/.test(u.protocol)) return;
     if (u.origin === location.origin || owned(u.hostname)) {
       if (/^\/app\/admin(\/|$)/.test(u.pathname)) return send('site_admin_open', { where: w });
+      if (/^\/download\/?$/.test(u.pathname)) return send('site_download_page', { where: w });
+      if (/\/(ghost-messaging|uplink)-keys\.zip$/.test(u.pathname)) return send('site_extension_download', { where: w });
+      if (/\/uplink-under-the-hood\.apk$/.test(u.pathname)) return send('site_demo_download', { where: w });
+      const admin = FILES.find(([re]) => re.test(u.pathname.replace('/uplink-admin-', '/uplink-')));
+      if (admin && u.pathname.includes('/uplink-admin-')) return send('site_admin_download', { platform: admin[1], where: w });
       const file = FILES.find(([re]) => re.test(u.pathname));
       if (file) return send('site_download', { platform: file[1], where: w, main });
       const relay = RELAY_FILES.find(([re]) => re.test(u.pathname));
-      if (relay) return send('site_relay_download', { kind: relay[1], file: u.pathname.slice(1, 60), where: w });
-      if (/^\/app(\/|$)/.test(u.pathname)) return send('site_web_app_open', { where: w, main });
+      if (relay) return send('site_relay_download', { kind: relay[1], file: u.pathname.split('/').pop(), where: w });
+      if (/^\/app(\/|$)/.test(u.pathname) || u.hostname === 'app.satellite.im') return send('site_web_app_open', { where: w, main });
       if (/^\/docs(\/|$)/.test(u.pathname) && !location.pathname.startsWith('/docs')) return send('site_docs_click', { where: w, to: u.pathname.slice(0, 60) });
       return;
     }
-    if (/^https?:$/.test(u.protocol)) send('site_outbound', { domain: u.hostname, where: w });
+    send('site_outbound', { domain: u.hostname, where: w });
   }, { capture: true });
 })();

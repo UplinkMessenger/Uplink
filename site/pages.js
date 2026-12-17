@@ -54,21 +54,25 @@
   // Partners: the request goes to the site's own server (tool/deploy-partners.mjs), which files it on the Notion board
   // "Uplink Partnership Requests". Nothing is kept in the page.
   const form = document.querySelector('.pv-form');
+  const partner = (result) => window.uplinkStats?.('site_partner_request', { result });
+  form?.addEventListener('focusin', () => partner('started'), { once: true });
   if (form) form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    partner('submitted');
     const said = form.querySelector('.pv-form-said'), button = form.querySelector('button[type=submit]');
     const missing = [...form.querySelectorAll('[required]')].find((f) => !f.value.trim());
-    if (missing) { missing.focus(); said.textContent = 'Please fill in your name, email and what you have in mind.'; return; }
+    if (missing) { partner('missing'); missing.focus(); said.textContent = 'Please fill in your name, email and what you have in mind.'; return; }
     const email = form.elements.email;
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value.trim())) { email.focus(); said.textContent = 'That email address doesn’t look right.'; return; }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value.trim())) { partner('invalid'); email.focus(); said.textContent = 'That email address doesn’t look right.'; return; }
     const body = Object.fromEntries(['name', 'org', 'email', 'kind', 'what', 'website'].map((n) => [n, form.elements[n].value.trim()]));
     button.disabled = true; said.textContent = 'Sending…';
     try {
       const res = await fetch('/partners/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (res.status === 429) said.textContent = 'That’s a lot of requests from here: please try again in an hour.';
+      if (res.status === 429) { partner('rate_limited'); said.textContent = 'That’s a lot of requests from here: please try again in an hour.'; }
       else if (!res.ok) throw new Error(String(res.status));
-      else { form.reset(); said.textContent = 'Thank you. We have your request and will write back to the address you gave.'; }
+      else { partner('done'); form.reset(); said.textContent = 'Thank you. We have your request and will write back to the address you gave.'; }
     } catch {
+      partner('failed');
       said.textContent = 'That didn’t send. Please try again in a minute, or reach us on X.';
     }
     button.disabled = false;

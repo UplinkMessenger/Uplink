@@ -111,12 +111,19 @@ class VoiceScreen extends StatelessWidget implements UsagePage {
           Widget laid(Widget? stage) => Stack(children: [
                 Positioned.fill(
                   bottom: overDock,
-                  child: LiveCallPeople(
-                    layout: layout,
-                    whole: !Sms.computer,
-                    stage: stage,
-                    // A press on the count of those who don't fit: everyone, as the list.
-                    onEveryone: (context) => push<void>(context, (context) => GhostPage(title: 'People', body: ListView(padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom), children: [CallPanel(session: s, videos: false)]))),
+                  child: ListenableBuilder(
+                    listenable: s,
+                    builder: (context, people) => Padding(
+                      padding: EdgeInsets.only(bottom: s.deafened ? CallDock.noticeHeight(context) : 0),
+                      child: people,
+                    ),
+                    child: LiveCallPeople(
+                      layout: layout,
+                      whole: !Sms.computer,
+                      stage: stage,
+                      // A press on the count of those who don't fit: everyone, as the list.
+                      onEveryone: (context) => push<void>(context, (context) => GhostPage(title: 'People', body: ListView(padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom), children: [CallPanel(session: s, videos: false)]))),
+                    ),
                   ),
                 ),
                 dock,
@@ -418,6 +425,19 @@ class CallDock extends StatelessWidget {
   const CallDock({super.key, required this.session});
   final VoiceSession session;
 
+  // The shared headphoneOff glyph depicts a speaker. Match the headphones on
+  // this toggle, leaving a break in the headband beside the diagonal.
+  static const _headphonesOff = LucideIcon('headphones-off', [
+    'M3 3L21 21',
+    'M5.64 5.64A9 9 0 0 0 3 12V17.5A1.5 1.5 0 0 0 4.5 19H6A1.5 1.5 0 0 0 7.5 17.5V13.5A1.5 1.5 0 0 0 6 12H3',
+    'M8.35 3.77A9 9 0 0 1 21 12V17.2M21 12H18A1.5 1.5 0 0 0 16.5 13.5M16.5 16.5V17.5A1.5 1.5 0 0 0 18 19H19',
+  ], []);
+
+  static double noticeHeight(BuildContext context) {
+    final t = context.tokens;
+    return MediaQuery.textScalerOf(context).scale(t.fontSize('sm')) * 1.5 + 2 * t.space(1) + t.space(2);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
@@ -448,52 +468,67 @@ class CallDock extends StatelessWidget {
     final dock = ListenableBuilder(
       // The pictures too: Pop out comes with the first and goes with the last.
       listenable: Listenable.merge([session, ?media?.remote, ?media?.localVideo, ?media?.localScreen]),
-      builder: (context, _) => ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            padding: EdgeInsets.all(gap + t.len('glacier-hairline')),
-            foregroundDecoration: BoxDecoration(border: Border.all(color: t.color('glacier-border-subtle'), width: t.len('glacier-hairline')), borderRadius: radius),
-            decoration: BoxDecoration(color: t.colorOf('color-mix(in srgb, var(--glacier-bg) 82%, transparent)'), borderRadius: radius),
-            child: Row(mainAxisSize: MainAxisSize.min, spacing: gap, children: [
-              // Pills, each with a chevron that opens the devices to choose from (Matt, 2026-11-15: "on the microphone
-              // icon and the deafen icon make them pill shaped with a little chevron facing up that opens a popover to
-              // select input and output devices respectively").
-              DevicePill(
-                icon: session.muted ? LucideMore.micOff : Lucide.mic,
-                label: session.muted ? 'Unmute' : 'Mute',
-                on: session.muted,
-                onPress: () => session.locked ? sayMicLocked(context, session) : session.setMuted(!session.muted),
-                kind: 'audioinput',
-              ),
-              DevicePill(
-                icon: session.deafened ? LucideMore.headphoneOff : LucideMore.headphones,
-                label: session.deafened ? 'Hear again' : 'Deafen',
-                on: session.deafened,
-                onPress: () => session.setDeafened(!session.deafened),
-                kind: 'audiooutput',
-              ),
-              // The camera's too, where there are cameras to choose between (GMFB-68): a computer or a browser.
-              if (session.videoLocked && isDiscordVoice(session.channel))
-                button(LucideMore.videoOff, 'Video unavailable', () => toast(context, 'Video is unavailable in this Discord channel.'.t))
-              else if (RtcMedia.choosesCamera)
-                DevicePill(icon: session.video ? Lucide.video : LucideMore.videoOff, label: session.video ? 'Turn video off' : 'Turn video on', on: session.video, onPress: () => session.setVideo(!session.video), kind: 'videoinput')
-              else
-                button(session.video ? Lucide.video : LucideMore.videoOff, session.video ? 'Turn video off' : 'Turn video on', () => session.setVideo(!session.video), on: session.video),
-              // The other camera, beside the camera's button, on a phone while video is on (GMFB-57).
-              if (session.canFlipCamera) button(Lucide.refreshCw, 'Flip camera', () => unawaited(session.flipCamera())),
-              if (canOfferScreenShare(session)) button(LucideMore.screenShare, screenShareLabel(session), () => unawaited(toggleScreenShare(context, session)), on: session.screen),
-              // Away from the call with its picture floating over the app (GMFB-64), where there is a picture to float.
-              if (CallPictures.anyIn(session)) button(LucideMore.pictureInPicture, FloatWords.popOut, () => popOutCall(context)),
-              // The call in a small window above every other, for playing a game in a call (GMFB-41,
-              // lib/ui/call_mini.dart): a Mac's and a PC's app.
-              if (CallMini.here) button(LucideMore.minimize, MiniWords.enter, () => unawaited(toggleCallMini(context))),
-              button(LucideMore.phoneOff, 'Leave', () => Voice.instance.leave(), danger: true),
-            ]),
+      builder: (context, _) {
+        final micOff = session.muted || session.deafened;
+        final micLabel = session.deafened ? 'Mic off while deafened'.t : session.muted ? 'Unmute' : 'Mute';
+        final controls = ClipRRect(
+          borderRadius: radius,
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+            child: Container(
+              padding: EdgeInsets.all(gap + t.len('glacier-hairline')),
+              foregroundDecoration: BoxDecoration(border: Border.all(color: t.color('glacier-border-subtle'), width: t.len('glacier-hairline')), borderRadius: radius),
+              decoration: BoxDecoration(color: t.colorOf('color-mix(in srgb, var(--glacier-bg) 82%, transparent)'), borderRadius: radius),
+              child: Row(mainAxisSize: MainAxisSize.min, spacing: gap, children: [
+                // Pills, each with a chevron that opens the devices to choose from (Matt, 2026-11-15: "on the microphone
+                // icon and the deafen icon make them pill shaped with a little chevron facing up that opens a popover to
+                // select input and output devices respectively").
+                DevicePill(
+                  icon: micOff ? LucideMore.micOff : Lucide.mic,
+                  label: micLabel,
+                  on: micOff,
+                  onPress: session.deafened ? null : () => session.locked ? sayMicLocked(context, session) : session.setMuted(!session.muted),
+                  kind: 'audioinput',
+                ),
+                DevicePill(
+                  icon: session.deafened ? _headphonesOff : LucideMore.headphones,
+                  label: session.deafened ? 'Hear again' : 'Deafen',
+                  on: session.deafened,
+                  onPress: () => session.setDeafened(!session.deafened),
+                  kind: 'audiooutput',
+                ),
+                // The camera's too, where there are cameras to choose between (GMFB-68): a computer or a browser.
+                if (session.videoLocked && isDiscordVoice(session.channel))
+                  button(LucideMore.videoOff, 'Video unavailable', () => toast(context, 'Video is unavailable in this Discord channel.'.t))
+                else if (RtcMedia.choosesCamera)
+                  DevicePill(icon: session.video ? Lucide.video : LucideMore.videoOff, label: session.video ? 'Turn video off' : 'Turn video on', on: session.video, onPress: () => session.setVideo(!session.video), kind: 'videoinput')
+                else
+                  button(session.video ? Lucide.video : LucideMore.videoOff, session.video ? 'Turn video off' : 'Turn video on', () => session.setVideo(!session.video), on: session.video),
+                // The other camera, beside the camera's button, on a phone while video is on (GMFB-57).
+                if (session.canFlipCamera) button(Lucide.refreshCw, 'Flip camera', () => unawaited(session.flipCamera())),
+                if (canOfferScreenShare(session)) button(LucideMore.screenShare, screenShareLabel(session), () => unawaited(toggleScreenShare(context, session)), on: session.screen),
+                // Away from the call with its picture floating over the app (GMFB-64), where there is a picture to float.
+                if (CallPictures.anyIn(session)) button(LucideMore.pictureInPicture, FloatWords.popOut, () => popOutCall(context)),
+                // The call in a small window above every other, for playing a game in a call (GMFB-41,
+                // lib/ui/call_mini.dart): a Mac's and a PC's app.
+                if (CallMini.here) button(LucideMore.minimize, MiniWords.enter, () => unawaited(toggleCallMini(context))),
+                button(LucideMore.phoneOff, 'Leave', () => Voice.instance.leave(), danger: true),
+              ]),
+            ),
           ),
-        ),
-      ),
+        );
+        return Column(mainAxisSize: MainAxisSize.min, children: [
+          if (session.deafened)
+            ExcludeSemantics(child: Container(
+              height: noticeHeight(context) - gap,
+              margin: EdgeInsets.only(bottom: gap),
+              padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
+              decoration: BoxDecoration(color: t.color('glacier-bg'), borderRadius: radius),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(micLabel, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink')))),
+            )),
+          controls,
+        ]);
+      },
     );
     return Sms.computer ? Transform.scale(scale: pillScrolledScale, alignment: Alignment.bottomCenter, child: dock) : dock;
   }
@@ -577,7 +612,7 @@ Widget deviceMenu(BuildContext context, String kind, Widget child) => MenuTarget
 );
 
 Future<void> showDeviceChoices(BuildContext context, String kind) async {
-  final anchor = RightClick.take();
+  final anchor = RightClick.inOverlay(context, RightClick.take());
   final v = Voice.instance;
   final camera = kind == 'videoinput';
   final input = kind == 'audioinput';
@@ -1721,7 +1756,7 @@ class DevicePill extends StatefulWidget {
   final LucideIcon icon;
   final String label;
   final bool on;
-  final VoidCallback onPress;
+  final VoidCallback? onPress;
   final String kind;
 
   @override
@@ -1765,20 +1800,22 @@ class _DevicePillState extends State<DevicePill> {
       decoration: BoxDecoration(
         color: ground,
         borderRadius: BorderRadius.circular(ring / 2),
-        border: widget.on ? null : Border.all(color: t.color('glacier-border-subtle'), width: t.len('glacier-hairline')),
+        border: Border.all(color: widget.on ? const Color(0x00000000) : t.color('glacier-border-subtle'), width: t.len('glacier-hairline')),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         GlacierPressable(
           onPressed: widget.onPress,
           semanticLabel: widget.label,
+          toggled: widget.on,
           builder: (context, state) => Container(
-            width: ring - 6,
+            width: ring - 7,
             height: ring,
             padding: const EdgeInsetsDirectional.only(start: 6),
             alignment: Alignment.center,
-            child: MotionCue(cue: Cue.swap, value: widget.icon, ms: 180, child: AppIcon(widget.icon, size: t.lenOf('1.15rem'), wash: false, color: ink)),
+            child: MotionCue(cue: Cue.swap, value: widget.icon, ms: 180, child: AppIcon(widget.icon, size: t.lenOf('1.15rem'), strokeWidth: 1.5, wash: false, color: ink)),
           ),
         ),
+        Container(width: 1, height: ring * 0.45, color: ink.withValues(alpha: 0.32)),
         GlacierMenu(
           open: _open,
           onOpenChange: _setOpen,

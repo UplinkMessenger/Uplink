@@ -2,7 +2,7 @@
 
 > Add plugins for yourself, built in or from other developers, and built-in ones for a whole circle.
 
-Plugins are extras you choose: sort your texts, translate them, record calls, watch together. Some are on from the start; others you add when you want them. They're all in **Settings › Plugins**, the first row of Settings. Everything a plugin does happens on your device unless its page says otherwise.
+Use **Settings › Plugins** for optional tools such as Live captions and Soundboard. Everyday message, call and presence controls have their own settings pages. See [where each feature lives](https://uplinkmessenger.com/docs/plugins/#all).
 
 ## Open Plugins
 
@@ -30,9 +30,9 @@ Besides the built-in plugins, the Marketplace (the plugins in **Settings › Plu
 
 - Their cards say who made them, **By @maya**, with the **Reviewed** mark; their pages say **Reviewed by Uplink**. Built-in plugins say **Built in**.
 - Adding one asks first, in a sheet that says everything it can do, made from the plugin itself: [what a plugin may do](https://uplinkmessenger.com/docs/plugin-permissions/).
-- They only ever see texts from numbers not in your contacts, on the one device they're added on: **Reads texts from numbers not in your contacts**. Never your contacts' texts, group texts, encrypted texts, your own, chats on other networks, or circles and spaces, and nothing at all while Uplink can't read your contacts. And they **Can't reach the internet**: a button you press can open the plugin's page in your browser, or copy words to your clipboard.
+- Text filters only see texts from numbers not in your contacts, on the one device they're added on: **Reads texts from numbers not in your contacts**. Never your contacts' texts, group texts, encrypted texts, your own, chats on other networks, or circles and spaces, and nothing at all while Uplink can't read your contacts. And they **Can't reach the internet**: a button you press can open the plugin's page in your browser, or copy words to your clipboard.
 - They never act on a text with a sign-in code in it.
-- **Built-in plugins sort first: a text Codes, Spam filter or a kind of Kinds of text takes stays theirs.** To let a plugin's tab have bills or parcels, switch off that kind in **Settings › Plugins › Discover › Kinds of text**.
+- A visible conversation can also appear in an extra tab. It keeps its primary category and contributes to the unread count once.
 - Something wrong with one? **Report this plugin** on its page. Every report is read.
 - They aren't on iPhone: "Plugins from other developers aren't on iPhone."
 
@@ -41,47 +41,51 @@ Want to make one? [Build a plugin](https://uplinkmessenger.com/docs/build-a-plug
 ## Updates
 
 - When a plugin you've added has a new version, Settings' ring shows a number, and **Settings › Plugins › Updates** lists it, with what's new and **Update**. **Update all** updates those that can't do anything more than before. With none waiting it says **Everything's up to date**.
-- An update that can do more than the version you have asks first: "Update Trips?", with only what it can now do.
+- Read the update details before choosing **Update**. If the app detects new abilities, it lists them for confirmation.
 - A plugin's page says **Update to 1.1.0** too, where one is waiting. Updates are never put in without you, and an update keeps a plugin on or off as you had it.
 - A plugin that's withdrawn from the Marketplace switches itself off, and the app says so. Its page gives the reason and offers **Remove**. One this version of the app can't check or run says why on its page, marked **Withdrawn** or **Not working** on its card, with **Remove**.
 
 ## For a whole circle
 
-Some built-in plugins (marked **Circle** below) can be turned on for everyone in a circle, so every member has them in its spaces without adding them. Whoever may change the circle turns them on in **Circle settings › Plugins**. Plugins from other developers are for one device, and can't be turned on for a circle.
+For features with circle scope, open **Circle settings › Plugins**. A circle admin controls availability for the whole circle. For a circle-only tool, **Choose circle** lists the circles you can manage.
 
 *Picture of the app: Circle settings › Plugins.*
 
-## Every built-in plugin
+## Where to find each feature
 
-| Plugin | What it does | Starts |
-| --- | --- | --- |
-| [Record call](https://uplinkmessenger.com/docs/record-call/) | Record a call, a named track for each voice. Circle. | Off |
-| [Scribe](https://uplinkmessenger.com/docs/scribe/) | Write out a recording, who said what. Circle. | Off |
-| [Live captions](https://uplinkmessenger.com/docs/live-captions/) | Everyone's words in a call, as they're said. Circle. | Off |
-| [Watch together](https://uplinkmessenger.com/docs/watch-together/) | Play a video for everyone in a call. Circle. | Off |
-| [Soundboard](https://uplinkmessenger.com/docs/soundboard/) | Pads that play a sound for everyone in a call. Circle. | Off |
-| [Notion](https://uplinkmessenger.com/docs/notion/) | Notion pages and boards opened out under a link in a circle's spaces. Circle only. | Off |
-| [Spotify](https://uplinkmessenger.com/docs/spotify/) | A queue of songs for a call, played from one person's Spotify on a Mac or a PC. Circle only. | Off |
-| [Auto leveler](https://uplinkmessenger.com/docs/auto-leveler/) | Everyone in a call at about the same loudness, on your device. Circle. | Off |
-| [Voice changer](https://uplinkmessenger.com/docs/voice-changer/) | Voice messages in another voice, with your own ElevenLabs key. | Off |
-| [Claude](https://uplinkmessenger.com/docs/claude/) | Ask Claude with @Claude in a circle's spaces, with an admin's Anthropic API key. Circle only. | Off |
-| [Wallet](https://uplinkmessenger.com/docs/wallet/) | Send, request and receive coins in a chat with a friend, and your Uplink wallet. | Off |
-| [Game activity](https://uplinkmessenger.com/docs/game-activity/) | The game you're playing, beside your name, from a Mac or a PC. | Off |
-| [Music activity](https://uplinkmessenger.com/docs/music-activity/) | The song you're listening to, beside your name, from a Mac or a PC. | Off |
-| [Performance](https://uplinkmessenger.com/docs/performance/) | What the app is using, in a row at the top. | Off |
-| [Human check](https://uplinkmessenger.com/docs/human-check/) | First messages from strangers on the networks you choose, held until they answer a question. | Off |
-| [Translate](https://uplinkmessenger.com/docs/translate/) | Translate texts on your phone. | Off |
-| [Codes](https://uplinkmessenger.com/docs/codes/) | Sign-in codes in their own tab. | On |
-| [Spam filter](https://uplinkmessenger.com/docs/spam/) | Spam in its own tab. | On |
-| [Kinds of text](https://uplinkmessenger.com/docs/kinds/) | Sorts strangers' texts by kind, with a filter. | On |
-| [Unknown numbers](https://uplinkmessenger.com/docs/unknown-numbers/) | What an unknown number likely is. | On |
-| [Quiet hours](https://uplinkmessenger.com/docs/quiet-hours/) | Strangers silent at night. | On |
-| [Link previews](https://uplinkmessenger.com/docs/link-previews/) | Links as cards. | On |
-| [Quick actions](https://uplinkmessenger.com/docs/quick-actions/) | Buttons for dates, addresses, tracking numbers. | On |
-| [Replies](https://uplinkmessenger.com/docs/replies/) | Suggested replies and reminders. | On |
-| [Cleaner](https://uplinkmessenger.com/docs/cleaner/) | Delete conversations by kind. | On |
+These are the starting choices for a new account. Existing settings stay as you chose them. Availability depends on the device and build. Circle choices are separate from your personal choices.
 
-The networks you link (Telegram, Signal, WhatsApp, Discord, Slack and the rest) are plugins too, added from the same place: [Telegram, Signal and more](https://uplinkmessenger.com/docs/networks/).
+| Feature | Settings page | Starts | Scope |
+| --- | --- | --- | --- |
+| [Codes](https://uplinkmessenger.com/docs/codes/) | Messages | On | device |
+| [Kinds of text](https://uplinkmessenger.com/docs/kinds/) | Messages | On | device |
+| [Spam filter](https://uplinkmessenger.com/docs/spam/) | Privacy & security | On | device |
+| [Link previews](https://uplinkmessenger.com/docs/link-previews/) | Messages | On | device |
+| [Quick actions](https://uplinkmessenger.com/docs/quick-actions/) | Messages | On | device |
+| [Replies](https://uplinkmessenger.com/docs/replies/) | Messages | On | device |
+| [Quiet hours](https://uplinkmessenger.com/docs/quiet-hours/) | Notifications & sounds | On | device |
+| [Unknown numbers](https://uplinkmessenger.com/docs/unknown-numbers/) | Privacy & security | On | device |
+| [Human check](https://uplinkmessenger.com/docs/human-check/) | Plugins | Off | device |
+| [Cleaner](https://uplinkmessenger.com/docs/cleaner/) | Storage | On | device |
+| [Translate](https://uplinkmessenger.com/docs/translate/) | Messages | Off | device |
+| [Record call](https://uplinkmessenger.com/docs/record-call/) | Voice & video | Off | device, circle |
+| [Scribe](https://uplinkmessenger.com/docs/scribe/) | Voice & video | Off | device, circle |
+| [Live captions](https://uplinkmessenger.com/docs/live-captions/) | Plugins | Off | device, circle |
+| [Watch together](https://uplinkmessenger.com/docs/watch-together/) | Plugins | Off | device, circle |
+| [Soundboard](https://uplinkmessenger.com/docs/soundboard/) | Plugins | Off | device, circle |
+| [Auto leveler](https://uplinkmessenger.com/docs/auto-leveler/) | Voice & video | Off | device, circle |
+| [Voice changer](https://uplinkmessenger.com/docs/voice-changer/) | Plugins | Off | device |
+| [Game activity](https://uplinkmessenger.com/docs/game-activity/) | Presence | Off | device |
+| [Music activity](https://uplinkmessenger.com/docs/music-activity/) | Presence | Off | device |
+| [Performance](https://uplinkmessenger.com/docs/performance/) | Developer | Off | device |
+| [Notion](https://uplinkmessenger.com/docs/notion/) | Plugins | Off | circle |
+| [Claude](https://uplinkmessenger.com/docs/claude/) | Plugins | Off | device, circle |
+| Codex | Plugins | Off | device, circle |
+| [Spotify](https://uplinkmessenger.com/docs/spotify/) | Plugins | Off | circle |
+| [Wallet](https://uplinkmessenger.com/docs/wallet/) | Wallet | Off | device |
+| Discord cloner | Plugins | Off | device |
+
+To use a [network](https://uplinkmessenger.com/docs/networks/), open **Settings › Connections** and choose **Connect**. You can also manage it in Plugins. Connecting on another device does not download the adapter here.
 
 ---
 

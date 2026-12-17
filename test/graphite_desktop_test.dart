@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/desktop/ui/launch_splash.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/kit/graphite.dart';
@@ -285,19 +286,28 @@ void main() {
     expect(tester.getRect(tab('Filter')).left - remote.right, closeTo(7, .01));
     expect(tester.getSize(tab('Filter')), const Size.square(40));
     expect(find.byType(SplitInboxSelector), findsOneWidget);
+    String heading() {
+      final page = find.descendant(of: find.byType(ConversationsScreen), matching: find.byType(GhostPage));
+      return (tester.widget<GhostPage>(page).titleWidget as Text).data!;
+    }
+    expect(heading(), 'Messages');
+    expect(find.byWidgetPredicate((w) => w is IconTap && w.label == 'New message' && w.icon == Lucide.squarePen), findsOneWidget);
     await tester.tap(tab('Codes'));
     await settle(tester);
+    expect(heading(), 'Codes');
     tester.widget<GlacierPressable>(tab('Codes')).focusNode!.requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await settle(tester);
     expect(tester.widget<GlacierPressable>(tab('WhatsApp')).selected, isTrue);
+    expect(heading(), 'WhatsApp');
     expect(tester.widget<GlacierPressable>(tab('Codes')).selected, isFalse);
     // The dashboard beside the list can show the same sender and snippet.
     Finder inList(String text) => find.descendant(of: find.byType(ConversationsScreen), matching: find.text(text));
     expect(inList('Sam Rivera'), findsOneWidget);
     await tester.tap(tab('Messages'));
     await settle(tester);
+    expect(heading(), 'Messages');
     expect(inList('Aria'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

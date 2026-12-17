@@ -1536,7 +1536,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
       _card(
         t,
         key: const ValueKey('wallet-home-activity'),
-        padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
+        padding: EdgeInsets.all(t.space(2)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final (i, (c, a)) in rows.indexed) ...[
             if (i > 0) _rule(t),
@@ -1548,7 +1548,7 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
                 visible: state.focused,
                 radius: _r(t, 'md'),
                 child: Container(
-                  padding: EdgeInsets.symmetric(vertical: t.space(3), horizontal: t.space(1)),
+                  padding: EdgeInsets.all(t.space(3)),
                   decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-2') : null, borderRadius: BorderRadius.circular(_r(t, 'md'))),
                   child: Row(children: [
                     NetworkIcon(c, size: 36),

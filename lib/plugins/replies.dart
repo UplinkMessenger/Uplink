@@ -196,6 +196,7 @@ class RepliesPlugin extends GhostPlugin {
                   PluginAction(
                     label: 'Remind me ${t.label.toLowerCase()}',
                     icon: Lucide.bell,
+                    reminderAt: t.at,
                     run: (host) => _remind(host, place.facts.thread, '', place.facts.text, t.at, t.label),
                   ),
               ]),

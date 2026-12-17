@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart' show UsagePage;
+import '../claude/claude_network.dart';
 import '../inbox/inbox.dart';
 import '../inbox/threads.dart';
 import 'common.dart';
@@ -85,11 +86,15 @@ class _InboxThreadViewState extends State<InboxThreadView> {
 
   InboxNetwork get _n => widget.network;
   late final _updates = _n.changesFor(widget.chatId);
+  List<InboxMessage> _messages() => switch (_n) {
+    ClaudeNetwork n => n.threadMessages(widget.root.id),
+    _ => _n.shownMessages(widget.chatId),
+  };
 
   /// The thread's replies, oldest first: those the chat keeps under the message ([InboxThreads]), or, where the
   /// message itself is not held (the thread was opened from one of its replies), every message that names it.
   List<InboxMessage> _replies() {
-    final all = _n.shownMessages(widget.chatId);
+    final all = _messages();
     final under = InboxThreads.of(all).repliesOf(widget.root.id);
     if (under.isNotEmpty) return under;
     return [for (final m in all) if (m.thread == widget.root.id) m]..sort((a, b) => a.date.compareTo(b.date));
@@ -136,7 +141,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
     return ListenableBuilder(
       listenable: _updates,
       builder: (context, _) {
-        final all = _n.shownMessages(widget.chatId);
+        final all = _messages();
         // The message as the network holds it now (edited since, reacted to), or as the thread was opened.
         final root = all.where((m) => m.id == widget.root.id).firstOrNull ?? widget.root;
         final replies = _replies();

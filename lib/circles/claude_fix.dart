@@ -2,7 +2,7 @@
 /// bugs in uplink simply by talking to him in chat", then "Yes, build it").
 ///
 /// **Where.** On the computer that answers for the circle (lib/circles/claude.dart) and holds a copy of Uplink's code,
-/// where its admin has turned it on: Circle settings › Plugins › Claude › Fixes from chat, which names the code's folder,
+/// where its admin has turned it on: Circle settings › Plugins › $_who › Fixes from chat, which names the code's folder,
 /// the one space fixes are asked for in, and what a fix may spend. All of it is kept on that computer alone.
 ///
 /// **Who.** Only the circle's owner (its manifest, signed, names them) and this computer itself. Anyone else asking is
@@ -37,6 +37,9 @@ import '../platform_info.dart';
 import '../voice/hangout.dart';
 import 'circles.dart';
 import 'claude.dart';
+import '../claude/assistant.dart';
+import '../claude/claude_agent.dart';
+import '../claude/claude_runner.dart';
 
 /// What fixing from chat is set to for one circle, on this computer.
 @immutable
@@ -95,12 +98,17 @@ typedef ClaudeRunResult = ({int code, String out, String err});
 typedef ClaudeRun = ({Future<ClaudeRunResult> done, void Function() kill}) Function(String exe, List<String> args, String dir, {Map<String, String>? env});
 
 class ClaudeFixer extends ChangeNotifier {
-  ClaudeFixer._();
+  ClaudeFixer._([this.assistant = Assistant.claude]);
+  final Assistant assistant;
+  String get _who => assistant.label;
+  String get _id => assistant.name;
   static ClaudeFixer instance = ClaudeFixer._();
+  static final codex = ClaudeFixer._(Assistant.codex);
+  static ClaudeFixer of(Assistant a) => a.isCodex ? codex : instance;
 
   @visibleForTesting
-  factory ClaudeFixer.forTest({required FsStore store, required ClaudeRun run, String claude = 'claude', bool computer = true, Future<String?> Function(String path)? read}) {
-    final f = ClaudeFixer._()
+  factory ClaudeFixer.forTest({required FsStore store, required ClaudeRun run, String claude = 'claude', Assistant assistant = Assistant.claude, bool computer = true, Future<String?> Function(String path)? read}) {
+    final f = ClaudeFixer._(assistant)
       .._store = store
       ..run = run
       .._claude = claude
@@ -110,7 +118,7 @@ class ClaudeFixer extends ChangeNotifier {
   }
 
   FsStore? _store;
-  FsStore get store => _store ?? ClaudeHost.instance.secrets;
+  FsStore get store => _store ?? ClaudeHost.of(assistant).secrets;
   ClaudeRun run = _process;
   String? _claude;
 
@@ -133,7 +141,7 @@ class ClaudeFixer extends ChangeNotifier {
 
   final Map<String, ClaudeFixSetup> _setups = {};
 
-  static String _name(String seed) => 'claude_fix_$seed';
+  String _name(String seed) => '${_id}_fix_$seed';
 
   Future<ClaudeFixSetup> setupFor(String seed) async {
     final had = _setups[seed];
@@ -142,11 +150,13 @@ class ClaudeFixer extends ChangeNotifier {
     try {
       raw = await store.read(_name(seed));
     } catch (_) {}
-    ClaudeFixSetup s;
+    var s = ClaudeFixSetup(on: !assistant.isCodex);
     try {
-      s = raw == null || raw.isEmpty ? const ClaudeFixSetup() : ClaudeFixSetup.fromJson(jsonDecode(raw));
+      if (raw != null && raw.isNotEmpty) {
+        final data = jsonDecode(raw);
+        if (data is Map && (!assistant.isCodex || data['on'] is bool)) s = ClaudeFixSetup.fromJson(data);
+      }
     } catch (_) {
-      s = const ClaudeFixSetup();
     }
     return _setups[seed] = s;
   }
@@ -174,8 +184,8 @@ class ClaudeFixer extends ChangeNotifier {
   static final _fix = RegExp(r'^fix\b[:,]?\s*', caseSensitive: false);
 
   /// What [m] asks to be fixed: its words after "@Claude fix"; null where it asks nothing of the kind.
-  static String? fixOf(HangoutMessage m, {String? id}) {
-    final q = ClaudeCircle.question(m, id: id);
+  static String? fixOf(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) {
+    final q = AssistantCircle(assistant).question(m, id: id);
     final f = _fix.firstMatch(q);
     if (f == null) return null;
     final rest = q.substring(f.end).trim();
@@ -183,18 +193,18 @@ class ClaudeFixer extends ChangeNotifier {
   }
 
   /// Whether [m] says to stop the fix under way.
-  static bool stops(HangoutMessage m, {String? id}) => RegExp(r'^stop\b', caseSensitive: false).hasMatch(ClaudeCircle.question(m, id: id));
+  static bool stops(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => RegExp(r'^stop\b', caseSensitive: false).hasMatch(AssistantCircle(assistant).question(m, id: id));
 
   static final _land = RegExp(r'^(land|merge|commit)( (it|them|all|everything|(all |the |your )?(fixes|worktrees|branches|work)))?( (to|into|onto|on) main)?[.!]*$', caseSensitive: false);
   static final _release = RegExp(r'^(release|ship)( (it|now|uplink|a new version|v?(\d+\.\d+\.\d+)))?( now)?[.!]*$', caseSensitive: false);
 
   /// Whether [m] says to put every fix on main: "@Claude land", "@Claude merge the fixes", "@Claude commit them to main".
-  static bool lands(HangoutMessage m, {String? id}) => _land.hasMatch(ClaudeCircle.question(m, id: id).trim());
+  static bool lands(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) => _land.hasMatch(AssistantCircle(assistant).question(m, id: id).trim());
 
   /// What [m] says to release: '' for the next version, the version where it names one ("@Claude release 0.12.95");
   /// null where it asks no release.
-  static String? releaseOf(HangoutMessage m, {String? id}) {
-    final r = _release.firstMatch(ClaudeCircle.question(m, id: id).trim());
+  static String? releaseOf(HangoutMessage m, {String? id, Assistant assistant = Assistant.claude}) {
+    final r = _release.firstMatch(AssistantCircle(assistant).question(m, id: id).trim());
     return r == null ? null : (r.group(4) ?? '');
   }
 
@@ -211,20 +221,20 @@ class ClaudeFixer extends ChangeNotifier {
   /// Every "@Claude fix" gets an answer: the fix, or why not here (a phone answering, fixes off, another space, someone
   /// not allowed). [say] writes Claude's words in the chat as Claude (ClaudeHost.say).
   Future<bool> take(HangoutRoom room, Circle c, HangoutMessage m, {required String me, required Future<void> Function(String words) say}) async {
-    final id = ClaudeCircle.idOf(c);
-    final stop = stops(m, id: id);
-    final land = !stop && lands(m, id: id);
-    final release = stop || land ? null : releaseOf(m, id: id);
-    final what = stop || land || release != null ? null : fixOf(m, id: id);
+    final id = AssistantCircle(assistant).idOf(c);
+    final stop = stops(m, id: id, assistant: assistant);
+    final land = !stop && lands(m, id: id, assistant: assistant);
+    final release = stop || land ? null : releaseOf(m, id: id, assistant: assistant);
+    final what = stop || land || release != null ? null : fixOf(m, id: id, assistant: assistant);
     if (!stop && !land && release == null && what == null) return false;
-    final where = ClaudeCircle.hostNameOf(c).isEmpty ? 'the device I answer from' : ClaudeCircle.hostNameOf(c);
+    final where = AssistantCircle(assistant).hostNameOf(c).isEmpty ? 'the device I answer from' : AssistantCircle(assistant).hostNameOf(c);
     if (!(computer ?? canHere)) {
-      await say('I can only change Uplink\'s code from a computer, and I answer from $where. Set Claude up from a Mac, Windows or Linux computer that the circle\'s owner uses, and ask me there.');
+      await say('I can only change Uplink\'s code from a computer, and I answer from $where. Set $_who up from a Mac, Windows or Linux computer that the circle\'s owner uses, and ask me there.');
       return true;
     }
     final s = await setupFor(c.seed);
-    if (!s.on) {
-      await say('Fixes from chat are off on $where. Its owner can turn them on there, in Circle settings › Plugins › Claude › Fixes from chat.');
+    if (!s.on || (assistant.isCodex && me != c.manifest.ownerId)) {
+      await say('Fixes from chat are off on $where. Its owner can turn them on there, in Circle settings › Plugins › $_who › Fixes from chat.');
       return true;
     }
     if (s.space.isNotEmpty && room.channel.seed != s.space) {
@@ -240,7 +250,7 @@ class ClaudeFixer extends ChangeNotifier {
         asked.remove(asked.keys.first);
       }
       await keep(c.seed, s.copyWith(asked: asked));
-      await say('Only the circle\'s owner can ask me to change Uplink\'s code. If this is one of your own devices, allow it on $where, in Circle settings › Plugins › Claude › Fixes from chat.');
+      await say('Only the circle\'s owner can ask me to change Uplink\'s code. If this is one of your own devices, allow it on $where, in Circle settings › Plugins › $_who › Fixes from chat.');
       return true;
     }
     if (stop) {
@@ -254,7 +264,7 @@ class ClaudeFixer extends ChangeNotifier {
       return true;
     }
     if (_now != null) {
-      await say('I\'m still on "${_now!.what}". Ask again when it\'s done, or say @Claude stop.');
+      await say('I\'m still on "${_now!.what}". Ask again when it\'s done, or say @$_who stop.');
       return true;
     }
     if (land) {
@@ -315,7 +325,7 @@ class ClaudeFixer extends ChangeNotifier {
       await keep(seed, s.copyWith(repo: p));
       return p;
     }
-    final to = fetchedTo(home);
+    final to = '$home/.uplink/$_id/Uplink';
     if (await readFile('$to/pubspec.yaml') != null) {
       await run('git', ['-C', to, 'pull', '--ff-only', '-q'], to).done;
       return to;
@@ -335,7 +345,7 @@ class ClaudeFixer extends ChangeNotifier {
 
   Future<void> _fixIt(HangoutRoom room, Circle c, HangoutMessage m, ClaudeFixSetup s, String what, Future<void> Function(String words) say) async {
     final id = m.id.replaceAll(RegExp(r'[^0-9A-Za-z]'), '').padRight(6, '0').substring(0, 6).toLowerCase();
-    final branch = 'claude/fix-$id';
+    final branch = '$_id/fix-$id';
     final title = what.isEmpty ? (m.reply?.text ?? 'the message above') : what;
     final short = title.length > 60 ? '${title.substring(0, 59)}…' : title;
     var killed = false;
@@ -345,7 +355,7 @@ class ClaudeFixer extends ChangeNotifier {
     try {
       final repo = await repoFor(c.seed, s, say);
       if (repo == null || killed) return;
-      final dir = '$repo/.claude/worktrees/claude-fix-$id';
+      final dir = '$repo/.$_id/worktrees/$_id-fix-$id';
       final base = await run('git', ['-C', repo, 'rev-parse', 'HEAD'], repo).done;
       final add = await run('git', ['-C', repo, 'worktree', 'add', '-b', branch, dir, 'HEAD'], repo).done;
       if (base.code != 0 || add.code != 0) {
@@ -355,20 +365,14 @@ class ClaudeFixer extends ChangeNotifier {
       final from = base.out.trim();
       await say('On it, on branch `$branch` in $repo. I\'ll write here when it\'s done.');
       if (killed) return;
-      final r = await _claudeIn(dir, c, [
-        '-p', promptFor(what, m, c),
-        '--allowedTools', allowed.join(' '),
-        '--disallowedTools', denied.join(' '),
-        '--append-system-prompt', systemFor(branch),
-        '--max-budget-usd', s.budget.toStringAsFixed(2),
-      ], most, say, () => killed, (k) => stop = () {
+      final r = await _runAgent(dir, c, promptFor(what, m, c), systemFor(branch), s.budget, false, say, () => killed, (k) => stop = () {
             killed = true;
             k();
           });
       if (r == null) return;
       final log = await run('git', ['-C', dir, 'log', '--oneline', '$from..HEAD'], dir).done;
       final stat = await run('git', ['-C', dir, 'diff', '--shortstat', '$from..HEAD'], dir).done;
-      await say(reportFor(branch: branch, dir: dir, result: r, commits: log.out.trim(), stat: stat.out.trim(), stopped: killed));
+      await say(reportFor(assistant: assistant, branch: branch, dir: dir, result: r, commits: log.out.trim(), stat: stat.out.trim(), stopped: killed));
     } catch (e) {
       await say('The fix stopped: $e');
     } finally {
@@ -381,7 +385,45 @@ class ClaudeFixer extends ChangeNotifier {
   /// which this computer holds as the one answering for the circle; Claude Code's own sign-in on this computer where it
   /// hasn't, or where the key is refused. (It was the other way round, and a stale Claude Code sign-in stopped a fix with
   /// the key set.) Null, with the chat told why, where neither signs in. [onKill] is handed what stops the run.
-  Future<ClaudeRunResult?> _claudeIn(String dir, Circle c, List<String> args, Duration limit, Future<void> Function(String words) say, bool Function() killed, void Function(void Function() kill) onKill) async {
+  Future<ClaudeRunResult?> _runAgent(String dir, Circle c, String prompt, String system, double budget, bool release,
+      Future<void> Function(String words) say, bool Function() killed, void Function(void Function() kill) onKill) async {
+    final limit = release ? releaseMost : most;
+    if (assistant.isCodex) {
+      final host = ClaudeHost.of(assistant);
+      final key = await (keyOf ?? host.keyFor)(c.seed);
+      if (key == null || killed()) return null;
+      final shell = _CircleShell(dir, run, release);
+      final cancel = Completer<void>();
+      void stop() {
+        if (!cancel.isCompleted) cancel.complete();
+        unawaited(shell.close());
+      }
+      onKill(stop);
+      final setup = ClaudeDeskSetup(assistant: assistant, model: host.config.modelOf(c).id, budget: budget, push: false, prs: false, merge: false, release: release);
+      final agent = ClaudeAgent(send: host.send, key: key, setup: setup, root: dir, shell: shell);
+      try {
+        final outcome = await agent.work([
+          {'role': 'user', 'content': prompt},
+        ], system: '$system\nRun a single command at a time, without shell operators. Each starts in $dir. '
+            'Allowed commands: ${shell.prefixes.join(', ')}.',
+          stopped: () => cancel.isCompleted || killed(), poked: () => cancel.future, tools: ClaudeAgent.legacyTools,
+        ).timeout(limit, onTimeout: () {
+          stop();
+          return ClaudeOutcome(text: 'Time limit reached.', cost: 0, error: true);
+        });
+        final failed = outcome.error || outcome.overBudget || outcome.refused || killed();
+        return (code: failed ? 1 : 0, out: jsonEncode({'result': outcome.text, 'total_cost_usd': outcome.cost}), err: '');
+      } finally {
+        stop();
+      }
+    }
+    final args = [
+      '-p', prompt,
+      '--allowedTools', (release ? releaseAllowed : allowed).join(' '),
+      '--disallowedTools', (release ? releaseDenied : denied).join(' '),
+      '--append-system-prompt', system,
+      '--max-budget-usd', budget.toStringAsFixed(2),
+    ];
     final exe = _claude ?? await _findClaude();
     Future<ClaudeRunResult> launch({Map<String, String>? env}) {
       final job = run(exe, [
@@ -428,7 +470,7 @@ class ClaudeFixer extends ChangeNotifier {
   /// (branches, and main's new commits as `git log --oneline`), what was left as it was, and why main couldn't move where
   /// it couldn't.
   Future<({List<String> landed, List<String> held, String commits, String? error})> landAll(String repo) async {
-    final heads = await _git(['-C', repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/claude/fix-*'], repo);
+    final heads = await _git(['-C', repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/$_id/fix-*'], repo);
     final branches = [for (final l in heads.out.split('\n')) if (l.trim().isNotEmpty) l.trim()];
     if (branches.isEmpty) return (landed: <String>[], held: <String>[], commits: '', error: null);
     final at = await _worktrees(repo);
@@ -439,11 +481,11 @@ class ClaudeFixer extends ChangeNotifier {
       final st = await _git(['-C', w, 'status', '--porcelain'], w);
       if (st.code != 0 || st.out.trim().isEmpty) continue;
       await _git(['-C', w, 'add', '-A'], w);
-      await _git(['-C', w, 'commit', '-q', '-m', 'What Claude left uncommitted on $b'], w);
+      await _git(['-C', w, 'commit', '-q', '-m', 'What $_who left uncommitted on $b'], w);
     }
     final tip = (await _git(['-C', repo, 'rev-parse', 'refs/heads/main'], repo)).out.trim();
     if (tip.isEmpty) return (landed: <String>[], held: branches, commits: '', error: 'there is no main branch here.');
-    final tmp = '$repo/.claude/worktrees/claude-land-${DateTime.now().millisecondsSinceEpoch}';
+    final tmp = '$repo/.$_id/worktrees/$_id-land-${DateTime.now().millisecondsSinceEpoch}';
     final add = await _git(['-C', repo, 'worktree', 'add', '-q', '--detach', tmp, tip], repo);
     if (add.code != 0) return (landed: <String>[], held: branches, commits: '', error: _firstLine(add.err));
     final landed = <String>[], held = <String>[];
@@ -550,10 +592,10 @@ class ClaudeFixer extends ChangeNotifier {
       final tip = (await _git(['-C', repo, 'rev-parse', 'refs/heads/main'], repo)).out.trim();
       final version = asked.isNotEmpty ? asked : nextVersion((await _git(['-C', repo, 'show', '$tip:pubspec.yaml'], repo)).out);
       if (tip.isEmpty || version == null) {
-        await say('I couldn\'t tell which version comes next from main\'s pubspec.yaml. Say @Claude release and the version.');
+        await say('I couldn\'t tell which version comes next from main\'s pubspec.yaml. Say @$_who release and the version.');
         return;
       }
-      final dir = '$repo/.claude/worktrees/claude-release-$version';
+      final dir = '$repo/.$_id/worktrees/$_id-release-$version';
       final add = await _git(['-C', repo, 'worktree', 'add', '-q', '--detach', dir, tip], repo);
       if (add.code != 0) {
         await say('I couldn\'t make a clean copy of main for the release: ${_firstLine(add.err)}');
@@ -561,15 +603,10 @@ class ClaudeFixer extends ChangeNotifier {
       }
       final holder = (await _worktrees(repo))['main'];
       final short = tip.length > 8 ? tip.substring(0, 8) : tip;
-      await say('Releasing Uplink $version from main ($short), in $dir. It takes an hour or two; I\'ll write here when it\'s out, or say @Claude stop.');
+      await say('Releasing Uplink $version from main ($short), in $dir. It takes an hour or two; I\'ll write here when it\'s out, or say @$_who stop.');
       if (killed) return;
-      final r = await _claudeIn(dir, c, [
-        '-p', releasePromptFor(version: version, commit: tip, repo: repo, holder: holder, dir: dir),
-        '--allowedTools', releaseAllowed.join(' '),
-        '--disallowedTools', releaseDenied.join(' '),
-        '--append-system-prompt', releaseSystem,
-        '--max-budget-usd', (s.budget > releaseBudget ? s.budget : releaseBudget).toStringAsFixed(2),
-      ], releaseMost, say, () => killed, (k) => stop = () {
+      final r = await _runAgent(dir, c, releasePromptFor(version: version, commit: tip, repo: repo, holder: holder, dir: dir),
+        releaseSystem, s.budget > releaseBudget ? s.budget : releaseBudget, true, say, () => killed, (k) => stop = () {
             killed = true;
             k();
           });
@@ -697,7 +734,7 @@ class ClaudeFixer extends ChangeNotifier {
   }
 
   /// What the chat is told once the fix has ended.
-  static String reportFor({required String branch, required String dir, required ClaudeRunResult result, required String commits, required String stat, required bool stopped}) {
+  static String reportFor({Assistant assistant = Assistant.claude, required String branch, required String dir, required ClaudeRunResult result, required String commits, required String stat, required bool stopped}) {
     final (said, cost, failed) = _resultOf(result);
     final head = stopped
         ? 'Stopped.'
@@ -709,7 +746,7 @@ class ClaudeFixer extends ChangeNotifier {
       if (commits.isNotEmpty) commits.split('\n').take(10).map((l) => '- $l').join('\n'),
       if (stat.isNotEmpty) stat,
       if (said != null && said.isNotEmpty) '\n$said' else if (failed && result.err.trim().isNotEmpty) '\n${_firstLine(result.err)}',
-      if (commits.isNotEmpty && !failed && !stopped) '\nSay @Claude land to put it on main.',
+      if (commits.isNotEmpty && !failed && !stopped) '\nSay @${assistant.label} land to put it on main.',
       '\nWorktree: $dir${cost == null ? '' : ' · \$${cost.toStringAsFixed(2)}'}',
     ].join('\n');
   }
@@ -771,4 +808,42 @@ class ClaudeFixer extends ChangeNotifier {
     _setups.clear();
     _now = null;
   }
+}
+
+/// The circle exposes fewer tools than a private task. Match the same command
+/// prefixes as Claude Code and launch the program directly, without a shell.
+class _CircleShell extends ClaudeShell {
+  _CircleShell(super.dir, this.launch, this.release);
+  final ClaudeRun launch;
+  final bool release;
+  void Function()? _kill;
+
+  Iterable<String> get prefixes => (release ? ClaudeFixer.releaseAllowed : ClaudeFixer.allowed)
+      .where((s) => s.startsWith('Bash(')).map((s) => s.substring(5, s.length - 3));
+
+  @override
+  Future<({int code, String out})> run(String command) async {
+    const refused = (code: 1, out: 'This command is unavailable in circle chat.');
+    if (RegExp(r'[;&|<>\n\r$]').hasMatch(command) || command.contains(String.fromCharCode(96))) return refused;
+    final args = RegExp(r'''(?:"[^"]*"|'[^']*'|[^\s"']+)''').allMatches(command).map((m) {
+      final word = m[0]!;
+      return word.startsWith('"') || word.startsWith("'") ? word.substring(1, word.length - 1) : word;
+    }).toList();
+    if (args.isEmpty) return refused;
+    final words = args.join(' ');
+    if (!prefixes.any((p) => words == p || words.startsWith('$p '))) return refused;
+    if (args.first == 'git' && args.any({'push', 'clean', 'reset', 'checkout', 'switch'}.contains)) return refused;
+    if (args.first == 'find' && args.any((a) => a.startsWith('-exec') || a == '-delete')) return refused;
+    final job = launch(args.first, args.sublist(1), dir);
+    _kill = job.kill;
+    try {
+      final r = await job.done;
+      return (code: r.code, out: '${r.out}\n${r.err}'.trim());
+    } finally {
+      _kill = null;
+    }
+  }
+
+  @override
+  Future<void> restart() async => _kill?.call();
 }

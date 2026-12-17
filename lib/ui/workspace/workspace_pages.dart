@@ -35,6 +35,9 @@ import '../circles/new_circle.dart' show askCircleWords;
 import '../common.dart';
 import '../shell.dart';
 import 'workspace_screen.dart';
+import 'workspace_tools.dart' show sourceChoices;
+import '../../plugins/workspace_access.dart';
+import '../inbox_ui.dart' show InboxChatScreen;
 
 /// Copies [text] and says [said].
 void copyText(BuildContext context, String text, String said) {
@@ -1012,7 +1015,8 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
 
 /// The buttons a workspace's chat has in its header beside the network's own: Members with how many, Pins, and the
 /// plugins' (Slots.workspaceHeader). None for a chat of no workspace.
-List<Widget> workspaceChatActions(BuildContext context, InboxNetwork n, String chatId) {
+List<Widget> workspaceChatActions(BuildContext context, InboxNetwork n, String chatId,
+    {String? Function()? draft, bool Function(String, String)? insert}) {
   final w = workspacesOf(n);
   final ws = w?.workspaceOf(chatId);
   if (w == null || ws == null) return const [];
@@ -1032,7 +1036,8 @@ List<Widget> workspaceChatActions(BuildContext context, InboxNetwork n, String c
     if (channel && w.offers(WorkspaceFeature.pins)) IconTap(key: const ValueKey('workspace-chat-pins'), icon: Lucide.pin, label: 'Pinned messages', onPressed: () => openWorkspaceAside(context, WorkspacePinsPage(network: n, chatId: chatId), 'pins:$chatId')),
     if (place != null)
       for (final b in reg.actionsIn(Slots.workspaceHeader, place, AppStore(AppState.of(context))))
-        IconTap(icon: b.action.icon, label: b.action.label, onPressed: () => b.action.run(WorkspacePluginHost(reg, b.plugin, context))),
+        IconTap(icon: b.action.icon, label: b.action.label, onPressed: () => b.action.run(WorkspacePluginHost(reg, b.plugin, context,
+          network: n, selected: WorkspaceRef.capture(n, chatId), draft: draft, insert: insert))),
   ];
 }
 
@@ -1190,6 +1195,7 @@ List<Choice> workspaceMessageChoices(BuildContext context, InboxNetwork n, Strin
   final place = WorkspaceMessagePlace(network: n.id, workspace: ws.id, chat: chatId, message: m.id, text: m.text, from: m.senderId, mine: m.mine, thread: m.thread);
   final reg = PluginRegistry.instance;
   return [
+    ...sourceChoices(context, n, chatId, m),
     if (w.offers(WorkspaceFeature.pins))
     Choice('Pin to the channel', Lucide.pin, () async {
       try {
@@ -1200,14 +1206,106 @@ List<Choice> workspaceMessageChoices(BuildContext context, InboxNetwork n, Strin
       }
     }),
     for (final b in reg.actionsIn(Slots.workspaceMessage, place, AppStore(AppState.of(context))))
-      Choice(b.action.label, b.action.icon, () => b.action.run(WorkspacePluginHost(reg, b.plugin, context)), danger: b.action.danger),
+      Choice(b.action.label, b.action.icon, () => b.action.run(WorkspacePluginHost(reg, b.plugin, context,
+          network: n, selected: WorkspaceRef.capture(n, chatId, message: m))), danger: b.action.danger),
   ];
 }
 
 /// What a plugin's action in a workspace is handed: it can say, copy and show a page; a workspace has none of the
 /// app's own conversations to open.
-class WorkspacePluginHost implements PluginHost {
-  WorkspacePluginHost(this.registry, this.plugin, this.context);
+class WorkspacePluginHost implements PluginHost, WorkspaceActions {
+  WorkspacePluginHost(this.registry, this.plugin, this.context, {InboxNetwork? network, this.selected, this.draft, this.insert})
+      : _helper = network is AccountHelper ? network : null,
+        _epoch = network is AccountHelper ? network.accessEpoch : null,
+        _authorized = registry.authorize(plugin,AppStore(AppState.of(context)));
+  final bool Function() _authorized;
+  final AccountHelper? _helper;
+  final int? _epoch;
+  final WorkspaceRef? selected;
+  final String? Function()? draft;
+  final bool Function(String, String)? insert;
+
+  bool get _active => context.mounted && _helper != null && _helper.accessEpoch == _epoch &&
+      identical(registry,PluginRegistry.instance) && _authorized() && selected?.check(_helper, WorkspaceEffect.openSource)==WorkspaceResult.completed;
+
+  @override
+  String? get selectedHandle => _active ? selected?.handle : null;
+
+  List<SavedSource> get _items {
+    final ref = selected;
+    if (ref == null || !_active) return const [];
+    return _helper!.sources.list(plugin.id, ref.provider, ref.account, ref.team);
+  }
+
+  @override
+  List<WorkspaceItem> get savedSources => [
+    for (final s in _items) (handle:s.ref.handle, label:s.label, change:s.change),
+  ];
+
+  @override
+  WorkspaceResult removeSource(String handle) {
+    final source = _items.where((s) => s.ref.handle == handle).firstOrNull;
+    if (source == null) return WorkspaceResult.denied;
+    _helper!.sources.remove(source);
+    return WorkspaceResult.completed;
+  }
+
+  Future<WorkspaceResult> _confirm(WorkspaceRef ref, WorkspaceEffect effect, String action, bool Function() apply,
+      {String? preview}) async {
+    if (!_active) return WorkspaceResult.denied;
+    final n = _helper!;
+    final ws = n.workspaceOf(ref.chat);
+    final channel = n.channelOf(ref.chat);
+    if (ws == null || channel == null) return WorkspaceResult.denied;
+    final status = ref.check(n, effect);
+    if (status != WorkspaceResult.completed) return status;
+    final grant = WorkspaceGrant(plugin:plugin.id,target:ref,effect:effect,active:()=>_active);
+    var result = WorkspaceResult.cancelled;
+    await showChoices(context, title: '${plugin.name} · ${n.name} · ${ws.name} · ${ws.me} · #${channel.name}',
+      header: preview == null ? null : ConstrainedBox(constraints: const BoxConstraints(maxHeight:220),
+        child: SingleChildScrollView(child:Text(preview))),
+      choices:[
+        Choice(action,Lucide.check,(){
+          result = grant.use(n,plugin.id,effect,ref,apply);
+        }),
+      ]);
+    grant.revoke();
+    return result;
+  }
+
+  @override
+  Future<WorkspaceResult> saveSelected(String label, {bool follow = false}) async {
+    final ref = selected;
+    if (ref == null || ref.message.isEmpty || label.trim().isEmpty || label.length > 80) return WorkspaceResult.denied;
+    var saved = WorkspaceResult.cancelled;
+    final result = await _confirm(ref,follow ? WorkspaceEffect.follow : WorkspaceEffect.save,
+        follow ? 'Save and follow changes on this device' : 'Save on this device',(){
+      saved = _helper!.sources.save(plugin.id,ref,label,watch:follow);
+      return saved==WorkspaceResult.completed;
+    },preview:label);
+    return result == WorkspaceResult.cancelled ? saved : result;
+  }
+
+  @override
+  Future<WorkspaceResult> openSource(String handle) async {
+    final item = _items.where((i)=>i.ref.handle==handle).firstOrNull;
+    final ref = selectedHandle == handle ? selected : item?.ref;
+    if (ref==null || item?.change==SelectedChange.deleted) return WorkspaceResult.stale;
+    return _confirm(ref,WorkspaceEffect.openSource,'Open source',(){
+      if (item!=null && !_items.contains(item)) return false;
+      push<void>(context,(_)=>InboxChatScreen(network:_helper!,chatId:ref.chat,source:ref.message.isEmpty ? null : ref));
+      return true;
+    });
+  }
+
+  @override
+  Future<WorkspaceResult> previewDraft(String text) async {
+    final ref = selected;
+    final before = draft?.call();
+    if (ref==null || before==null || insert==null || text.trim().isEmpty || text.length>1800) return WorkspaceResult.denied;
+    final next = before.isEmpty ? text : '$before\n$text';
+    return _confirm(ref,WorkspaceEffect.draft,'Insert draft',()=>insert!(before,next),preview:next);
+  }
   final PluginRegistry registry;
   final GhostPlugin plugin;
   final BuildContext context;
@@ -1232,13 +1330,15 @@ class WorkspacePluginHost implements PluginHost {
   }
 
   @override
-  void open(int thread) {}
+  void open(int thread) => say('Select a workspace source to open it.');
   @override
   Future<void> markRead(int thread) async {}
   @override
   void move(int thread, String? section) {}
   @override
-  void write(String text) {}
+  void write(String text) => unawaited(previewDraft(text).then((r) {
+    if (r == WorkspaceResult.denied) say('Open the channel composer to prepare a draft.');
+  }));
   @override
   Future<void> deleteThread(int thread) async {}
   @override

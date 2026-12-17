@@ -236,7 +236,7 @@ void main() {
     addTearDown(model.dispose);
     final own = [for (final s in pluginPages(registry)) if (s.when!(model)) s];
     expect(own, isNotEmpty);
-    expect(own.every((s) => s.listed && s.group == pluginPagesGroup && s.screen == null), isTrue);
+    expect(own.every((s) => s.listed && s.group == 'preferences' && s.screen == null), isTrue);
   });
 
   testWidgets('Settings\' search finds a plugin by name, and the seek it carries opens the plugin\'s page', (tester) async {
@@ -246,8 +246,8 @@ void main() {
     final section = pluginsSection(registry);
     await pumpScreen(tester, sheet, SectionPage(section: section, model: model), state);
     final context = tester.element(find.byType(SectionPage));
-    final hits = searchSettings(context, model, [section], 'link previews');
-    expect([for (final h in hits) h.setting], contains('Link previews'));
+    final hits = searchSettings(context, model, [section, ...pluginPages(registry)], 'link previews');
+    expect([for (final h in hits) h.section.id], contains('plugin-embeds'));
     // A hit carries the setting it found to the shelves ([SettingsSeek]), which open that plugin: in the app Discover
     // in Settings › Plugins (lib/ui/shell.dart, test/marketplace_test.dart).
     await pumpScreen(tester, sheet, SettingsSeek(seek: 'Link previews', child: pluginsScreen(registry)), state);

@@ -28,7 +28,7 @@ class ClaudeFiles {
 
   static Future<Map<String, Object?>> _put(List<String> paths) async {
     final mineKey = await Me.instance.mineKey();
-    if (mineKey == null) throw StateError('pictures and files to Claude need an Uplink account on this device');
+    if (mineKey == null) throw StateError('task attachments need an Uplink account on this device');
     final seed = FileCard.seedOf(mineKey);
     final channel = FileCard.channelOf(seed);
     final out = <OutgoingFile>[];

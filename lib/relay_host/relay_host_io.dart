@@ -668,6 +668,8 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
           dir: Directory('${data.path}${PlatformInfo.pathSeparator}circles'),
           disk: () => _limits?.filesBytes ?? 0,
           circles: () => fed.ownGrantRooms,
+          keepGranted: hub.keepGranted,
+          diskOk: () => !(traffic?.diskLow ?? false) && !hub.persistenceDegraded,
           shares: () => _limits?.shares ?? const {},
           public: () => _sharePublic,
         );

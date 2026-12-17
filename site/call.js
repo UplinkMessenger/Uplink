@@ -86,9 +86,18 @@ const micTrouble = (e) => ({
   NotReadableError: 'Your microphone won’t start. Another app may be using it. Close that, then try again.',
 })[e.name] ?? 'Your microphone couldn’t be started here. Another browser, such as Chrome or Safari, may do better.';
 
-async function enter(found) {
+let activeCall;
+function left(reason) {
+  if (!activeCall) return;
+  window.uplinkStats?.('site_call_left', { route: activeCall.route, reason, duration_ms: Date.now() - activeCall.at });
+  activeCall = null;
+}
+
+async function enter(found, route) {
   const name = myName();
-  if (busy || !name) return;
+  if (busy || !name || call?.joined) return;
+  window.uplinkStats?.('site_call_started', { route });
+  let failure = 'unsupported', joined = false;
   busy = true;
   const mine = ++tries;
   let mic = null, slow = 0;
@@ -97,17 +106,25 @@ async function enter(found) {
     // The microphone first, and said on the button: nothing else happens until the visitor answers the browser, and a
     // small "Connecting…" meanwhile read as a button that does nothing (Matt, 2026-12-12). Unanswered for a while, it
     // can be pressed again.
+    failure = 'microphone';
     doing('Allow your microphone…');
     say('Your browser is asking to use your microphone. Choose Allow to go on.');
     slow = setTimeout(() => {
       if (mine !== tries || mic) return;
+      window.uplinkStats?.('site_call_permission', { route, result: 'waiting' });
       busy = false;
       doing('');
       say('Still waiting for your OK to use the microphone. ' + HOW + ' Then press the button again.', true);
     }, 8000);
-    const got = await openMic().catch((e) => { throw new Error(micTrouble(e)); });
+    const got = await openMic().catch((e) => {
+      failure = ['NotAllowedError', 'SecurityError'].includes(e.name) ? 'denied' : e.name === 'NotFoundError' ? 'missing' : 'microphone';
+      window.uplinkStats?.('site_call_permission', { route, result: failure });
+      throw new Error(micTrouble(e));
+    });
     if (mine !== tries) { for (const t of got.getTracks()) t.stop(); return; }
     mic = got;
+    window.uplinkStats?.('site_call_permission', { route, result: 'granted' });
+    failure = 'connection';
     busy = true;
     doing('Connecting…');
     say('');
@@ -117,6 +134,7 @@ async function enter(found) {
     const now = call;
     for (let i = 0; i < 100 && !now.joined && !now.full && !now.refused && !now.lost; i++) await new Promise((r) => setTimeout(r, 100));
     if (now !== call) return;
+    failure = call.full ? 'full' : call.refused ? 'refused' : call.lost ? 'connection' : 'timeout';
     if (call.full) throw new Error(`This call is full. ${MOST} people is the most here; Uplink itself takes more.`);
     if (!call.joined) throw new Error('Calls can’t be connected right now. Please try again in a moment.');
     say('');
@@ -124,7 +142,9 @@ async function enter(found) {
     show('call');
     paint();
     timer = setInterval(listen, 200);
-    window.uplinkStats?.('site_call_joined');
+    joined = true;
+    activeCall = { route, at: Date.now() };
+    window.uplinkStats?.('site_call_joined', { route });
   } catch (e) {
     if (mine !== tries) return;
     // An invitation stays connected where only the microphone was missing.
@@ -132,6 +152,7 @@ async function enter(found) {
     say(e.message, true);
     if (box.dataset.state === 'call') show('start');
   } finally {
+    if (!joined) window.uplinkStats?.('site_call_failed', { route, reason: mine === tries ? failure : 'cancelled' });
     clearTimeout(slow);
     if (mic && !call?.joined) for (const t of mic.getTracks()) t.stop();
     if (mine === tries) { busy = false; doing(''); }
@@ -204,6 +225,7 @@ function paint() {
 }
 
 function over(title, why) {
+  left(call?.lost ? 'connection' : 'left');
   drop();
   $('call-over').textContent = title;
   $('call-why').textContent = why;
@@ -226,13 +248,13 @@ function typed(text) {
   return found;
 }
 
-$('call-start').addEventListener('click', () => { window.uplinkStats?.('site_call_started'); enter(readCode(newCode())); });
-$('call-join').addEventListener('submit', (e) => { e.preventDefault(); const found = typed(codeIn.value); if (found) enter(found); else codeIn.focus(); });
-$('call-enter').addEventListener('click', () => enter(code));
+$('call-start').addEventListener('click', () => enter(readCode(newCode()), 'new'));
+$('call-join').addEventListener('submit', (e) => { e.preventDefault(); const found = typed(codeIn.value); if (found) enter(found, 'code'); else { window.uplinkStats?.('site_call_invalid', { route: 'code' }); codeIn.focus(); } });
+$('call-enter').addEventListener('click', () => enter(code, 'invite'));
 $('call-not').addEventListener('click', () => { tries++; busy = false; doing(''); drop(); say(''); history.replaceState(null, '', location.pathname + location.search); show('start'); });
 $('call-mute').addEventListener('click', () => call?.setMuted(!call.muted));
 $('call-leave').addEventListener('click', () => over('You left the call', 'It goes on while anyone is in it, and its code lasts a day.'));
-$('call-again').addEventListener('click', () => enter(code));
+$('call-again').addEventListener('click', () => enter(code, 'retry'));
 $('call-back').addEventListener('click', () => { codeIn.value = ''; say(''); show('start'); });
 $('call-copy-code').addEventListener('click', (e) => copy(e.currentTarget, spaced(code.code)));
 $('call-copy-link').addEventListener('click', (e) => copy(e.currentTarget, link()));
@@ -241,7 +263,7 @@ if (navigator.share && matchMedia('(pointer: coarse)').matches) {
   b.hidden = false;
   b.addEventListener('click', () => navigator.share({ title: 'Join my call on Uplink', url: link() }).catch(() => {}));
 }
-addEventListener('pagehide', () => { if (call?.joined) drop(); });
+addEventListener('pagehide', () => { left('pagehide'); if (call?.joined) drop(); });
 
 /** A link with a call in it: the call, ready to join, with who is in it. */
 async function invited() {

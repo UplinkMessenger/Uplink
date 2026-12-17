@@ -129,16 +129,16 @@ void main() {
     expect(tester.getSize(_key('plugins-home')).width, greaterThan(1150));
     expect(find.byType(PluginSpotlight), findsOneWidget);
     expect(_key('plugins-pane'), findsNothing);
-    for (final id in ['translate', 'codes', 'spam']) {
+    for (final id in ['humancheck', 'voicechanger', 'discordcloner']) {
       expect(_key('plugins-card-$id'), findsOneWidget);
       expect(find.descendant(of: find.byType(PluginSpotlight), matching: _key('plugins-card-$id')), findsOneWidget);
     }
-    final lead = tester.getRect(_key('plugins-card-translate'));
-    final codes = tester.getRect(_key('plugins-card-codes'));
-    final spam = tester.getRect(_key('plugins-card-spam'));
-    expect(codes.left, greaterThan(lead.right));
-    expect(lead.top, codes.top);
-    expect(lead.bottom, closeTo(spam.bottom, 0.1));
+    final lead = tester.getRect(_key('plugins-card-humancheck'));
+    final voicechanger = tester.getRect(_key('plugins-card-voicechanger'));
+    final discordcloner = tester.getRect(_key('plugins-card-discordcloner'));
+    expect(voicechanger.left, greaterThan(lead.right));
+    expect(lead.top, voicechanger.top);
+    expect(lead.bottom, closeTo(discordcloner.bottom, 0.1));
     expect(_key('plugins-shelf-circles'), findsOneWidget);
     if (autoUpdateGoldenFiles) {
       await expectLater(find.byType(AppShell), matchesGoldenFile('../build/plugin-layouts/spotlight-desktop.png'));
@@ -156,24 +156,24 @@ void main() {
     await tester.tap(_key('rail-plugins'));
     await settle(tester);
     final search = find.descendant(of: _key('market-search'), matching: find.byType(EditableText));
-    await tester.enterText(search, 'Translate');
+    await tester.enterText(search, 'Human check');
     await settle(tester);
-    await tester.tap(_key('plugins-card-translate'));
+    await tester.tap(_key('plugins-card-humancheck'));
     await settle(tester);
-    expect(_key('plugins-detail-translate'), findsOneWidget);
+    expect(_key('plugins-detail-humancheck'), findsOneWidget);
     expect(find.byType(PluginSpotlight), findsNothing);
     await tester.tap(_key('rail-plugins'));
     await settle(tester);
-    expect(tester.widget<EditableText>(search).controller.text, 'Translate');
-    expect(_key('plugins-card-codes'), findsNothing);
-    expect(_key('plugins-detail-translate'), findsOneWidget);
+    expect(tester.widget<EditableText>(search).controller.text, 'Human check');
+    expect(_key('plugins-card-voicechanger'), findsNothing);
+    expect(_key('plugins-detail-humancheck'), findsOneWidget);
     await tester.tap(_key('plugins-detail-close'));
     await settle(tester);
-    await tester.tap(_key('plugins-add-translate'));
+    await tester.tap(_key('plugins-add-humancheck'));
     await settle(tester);
     await tester.tap(_key('market-row-added'));
     await settle(tester);
-    expect(_key('plugins-added-translate'), findsOneWidget);
+    expect(_key('plugins-added-humancheck'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -186,16 +186,16 @@ void main() {
     await tester.tap(find.text('Safety').last);
     await settle(tester);
     expect(find.byType(PluginSpotlight), findsNothing);
-    expect(_key('plugins-card-codes'), findsNothing);
-    expect(_key('plugins-card-spam'), findsOneWidget);
-    await tester.tap(_key('plugins-card-quiet'));
+    expect(_key('plugins-card-voicechanger'), findsNothing);
+    expect(_key('plugins-card-discordcloner'), findsNothing);
+    await tester.tap(_key('plugins-card-humancheck'));
     await settle(tester);
-    expect(_key('plugins-detail-quiet'), findsOneWidget);
+    expect(_key('plugins-detail-humancheck'), findsOneWidget);
     await tester.tap(_key('market-categories'));
     await settle(tester);
     await tester.tap(find.text('All categories').last);
     await settle(tester);
-    expect(_key('plugins-detail-quiet'), findsNothing);
+    expect(_key('plugins-detail-humancheck'), findsNothing);
     expect(find.byType(PluginSpotlight), findsOneWidget);
     await tester.tap(_key('rail-settings'));
     await settle(tester);
@@ -208,17 +208,17 @@ void main() {
     await frame(tester, size: const Size(390, 844));
     await tester.tap(_key('rail-plugins'));
     await settle(tester);
-    expect(tester.getTopLeft(_key('plugins-card-codes')).dy, greaterThan(tester.getBottomLeft(_key('plugins-card-translate')).dy));
+    expect(tester.getTopLeft(_key('plugins-card-voicechanger')).dy, greaterThan(tester.getBottomLeft(_key('plugins-card-humancheck')).dy));
     expect(find.byType(PluginSpotlight), findsOneWidget);
     if (autoUpdateGoldenFiles) {
       await expectLater(find.byType(AppShell), matchesGoldenFile('../build/plugin-layouts/spotlight-phone.png'));
     }
-    final height = tester.getSize(_key('plugins-card-translate')).height;
-    await tester.tap(_key('plugins-add-translate'));
+    final height = tester.getSize(_key('plugins-card-humancheck')).height;
+    await tester.tap(_key('plugins-add-humancheck'));
     await settle(tester);
-    expect(_key('plugins-added-translate'), findsOneWidget);
-    expect(tester.getSize(_key('plugins-card-translate')).height, height);
-    expect(_key('plugins-detail-translate'), findsNothing);
+    expect(_key('plugins-added-humancheck'), findsOneWidget);
+    expect(tester.getSize(_key('plugins-card-humancheck')).height, height);
+    expect(_key('plugins-detail-humancheck'), findsNothing);
     await tester.tap(find.bySemanticsLabel('Back').last);
     await settle(tester);
     expect(_key('rail-plugins').hitTestable(), findsOneWidget);
@@ -241,11 +241,11 @@ void main() {
     if (autoUpdateGoldenFiles) {
       await expectLater(find.byType(AppShell), matchesGoldenFile('../build/plugin-layouts/spotlight-rtl.png'));
     }
-    await tester.ensureVisible(_key('plugins-card-codes'));
+    await tester.ensureVisible(_key('plugins-card-voicechanger'));
     await settle(tester);
-    await tester.tap(_key('plugins-card-codes'));
+    await tester.tap(_key('plugins-card-voicechanger'));
     await settle(tester);
-    expect(_key('plugins-detail-codes'), findsOneWidget);
+    expect(_key('plugins-detail-voicechanger'), findsOneWidget);
   });
 
   testWidgets('Graphite catalog shows a single search and the live plugin list', (tester) async {
@@ -258,7 +258,7 @@ void main() {
     await settle(tester);
     expect(_key('market-search'), findsOneWidget);
     expect(_key('plugins-search'), findsNothing);
-    expect(_key('plugins-card-codes'), findsOneWidget);
+    expect(_key('plugins-card-voicechanger'), findsOneWidget);
     expect(_key('plugins-featured'), findsOneWidget);
     expect(find.byType(PluginSpotlight), findsOneWidget);
     if (autoUpdateGoldenFiles) await expectLater(find.byType(AppShell), matchesGoldenFile('../build/catalog-graphite.png'));
@@ -267,7 +267,7 @@ void main() {
     await tester.tap(find.text('For circles').last);
     await settle(tester);
     expect(_key('plugins-shelf-circles'), findsOneWidget);
-    expect(_key('plugins-card-codes'), findsNothing);
+    expect(_key('plugins-card-voicechanger'), findsNothing);
   });
 
   testWidgets('a narrow RTL catalog keeps all three tabs usable at larger text sizes', (tester) async {
@@ -611,7 +611,7 @@ void main() {
     expect(tester.widget<AnimatedOpacity>(opacity).opacity, 0);
   });
 
-  testWidgets('a plugin\'s own section that is off opens Discover in Plugins at it, from a link or the API; on, its page in Settings', (tester) async {
+  testWidgets('a core feature stays in Settings when off, including from legacy links', (tester) async {
     await frame(tester);
     // ui.openSettings('plugin-spam'), and any old link to it: a page of Settings while it is on (GMFB-174).
     shell().settings('plugin-spam');
@@ -622,14 +622,11 @@ void main() {
     state.set('plugin_spam', 'off');
     await settle(tester);
     await settle(tester);
-    expect(shell().settingsSection.value, isNull, reason: 'off, its page is gone: the list is under it');
-    expect(find.byType(SettingsScreen), findsOneWidget);
-    shell().settings('plugin-spam');
+    expect(shell().settingsSection.value, 'plugin-spam');
+    shell().plugins(plugin: 'spam');
     await settle(tester);
-    await settle(tester);
-    expect(shell().settingsOpen, isTrue);
-    expect(shell().settingsSection.value, 'plugins');
-    expect(_key('plugins-detail-spam'), findsOneWidget);
+    expect(_key('plugin-page-switch-spam'), findsOneWidget);
+    expect(_key('plugins-detail-spam'), findsNothing);
     shell().go('messages');
     await settle(tester);
     expect(shell().settingsOpen, isFalse);
@@ -713,9 +710,9 @@ void main() {
       await tester.enterText(find.byType(EditableText).first, 'signal and telegram');
       await settle(tester);
       final hits = [for (final e in find.byType(SettingsSectionRow).evaluate()) (e.widget as SettingsSectionRow).summary];
-      expect(hits, contains('Spam filter'), reason: 'Kinds $kinds');
-      if (kinds == 'on') expect(hits, contains('Kinds of text'));
-      await tester.tap(find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == 'Signal and Telegram' && w.summary == 'Spam filter'));
+      expect(hits, contains('Privacy & security › Spam filter'), reason: 'Kinds $kinds');
+      if (kinds == 'on') expect(hits, contains('Messages › Kinds of text'));
+      await tester.tap(find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == 'Signal and Telegram' && w.summary == 'Privacy & security › Spam filter'));
       await settle(tester);
       await settle(tester);
       expect(shell().settingsSection.value, 'plugin-spam', reason: 'Kinds $kinds');
@@ -778,7 +775,7 @@ void main() {
 
     for (final (size, wide) in [(_phone, false), (_wide, true)]) {
       await frame(tester, size: size);
-      for (final (label, about, page) in [('Bills', 'About Bills', 'plugins-detail-xbills'), ('Codes', 'About Codes', 'plugins-detail-codes')]) {
+      for (final (label, about, page) in [('Bills', 'About Bills', 'plugins-detail-xbills'), ('Codes', 'About Codes', 'plugin-page-switch-codes')]) {
         // The tab's label wraps its press beside the list, which the hit test doesn't name: the menu that opens says it
         // was this tab's.
         wide ? await tester.tap(tab(label), buttons: kSecondaryButton, warnIfMissed: false) : await tester.longPress(tab(label));
@@ -788,7 +785,7 @@ void main() {
         await settle(tester);
         await settle(tester);
         expect(shell().settingsOpen, isTrue);
-        expect(shell().settingsSection.value, 'plugins');
+        expect(shell().settingsSection.value, label == 'Codes' ? 'plugin-codes' : 'plugins');
         expect(_key(page), findsOneWidget, reason: '$label, ${wide ? 'wide' : 'a phone'}');
         shell().go('messages');
         await settle(tester);

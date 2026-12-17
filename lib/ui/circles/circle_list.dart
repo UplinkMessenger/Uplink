@@ -38,6 +38,7 @@ import '../flat_line.dart' show pictureOfSpace;
 import '../hangout_screen.dart' show SpacePicture;
 import '../ripple_avatar.dart';
 import '../sidebar_voice.dart';
+import '../sidebar_space.dart';
 import '../spotify_panel.dart' show SongCover;
 import '../shell.dart';
 import '../sidebar_thread.dart';
@@ -511,7 +512,7 @@ class _NewSpaceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final bevel = isBevelChrome(t);
-    return GlacierPressable(
+    return SidebarSpaceRow(child: GlacierPressable(
       key: const ValueKey('circle-new-space'),
       onPressed: onPress,
       semanticLabel: 'New space',
@@ -535,10 +536,10 @@ class _NewSpaceRow extends StatelessWidget {
             child: AppIcon(Lucide.plus, size: bevel ? 16 : t.lenOf('1.875rem') * 0.5, color: t.color('app-ink-3')),
           ),
           SizedBox(width: t.space(3) + 2),
-          Text('New space', style: t.spaceTree ? t.treeLabel : pageText(t, t.fontSize('md'), color: t.color('app-ink-3'))),
+          Flexible(child: SpaceLabel('New space', style: t.spaceTree ? t.treeLabel : pageText(t, t.fontSize('md'), color: t.color('app-ink-3')))),
         ]),
       ),
-    );
+    ));
   }
 }
 
@@ -612,7 +613,6 @@ class CircleVoicePeople extends StatelessWidget {
     final music = space.music;
     final people = SidebarVoicePeople(
       prefix: 'circle-voice-${space.seed}',
-      nameInset: t.spaceTree ? CircleSpaceTile.treeNameInset(t) : null,
       total: space.people.length,
       session: session,
       listening: space.listening,
@@ -655,9 +655,6 @@ class CircleVoicePeople extends StatelessWidget {
 /// A space's row: its kind's mark in the kind's colour, its name (bold while unread), what is going on in it, then
 /// its unread count or how many are talking.
 class CircleSpaceTile extends StatelessWidget {
-  // Outer margin, inset, space icon and gap to the name.
-  static double treeNameInset(Tokens t) => 11 + 10 + t.lenOf('1.0625rem') + 10;
-
   const CircleSpaceTile({super.key, required this.space, required this.onPress, this.onLongPress, this.selected = false});
   final CircleSpaceView space;
   final VoidCallback onPress;
@@ -680,15 +677,15 @@ class CircleSpaceTile extends StatelessWidget {
     // for a space"); Dial-Up's as small as its rows.
     // A step smaller again (Matt, 2026-11-19: "make the spaces slightly smaller still in the sidebar on circles").
     final mark = bevel ? 28.0 : t.lenOf(t.spaceTree ? '1.0625rem' : '1.875rem');
-    return GlacierPressable(
+    return SidebarSpaceRow(child: GlacierPressable(
       key: ValueKey('circle-space-${space.seed}'),
       onPressed: onPress,
       onLongPress: onLongPress,
       semanticLabel: [space.name, spaceKindTitle(space.kind), if (space.blend) 'blend', if (space.space.adminsOnly && !space.blend) 'admins only', if (space.space.webOpen) 'open to websites', if (space.unread > 0) '${space.unread} unread', ?sub].join(', '),
       builder: (context, state) => Container(
-        // A size nearer the conversations' rows (Matt, 2026-11-18: "The spaces should be a bit larger in the sidebar they
-        // feel small compared to the rest of the app"): a larger mark, name and line, and more room round them.
-        constraints: t.spaceTree ? BoxConstraints(minHeight: t.treeRowHeight) : null,
+        // Reserve the full two-line height for Files and shared-space previews
+        // even when the font's line metrics round down by a pixel.
+        constraints: t.spaceTree ? BoxConstraints(minHeight: compact ? t.treeRowHeight : 44) : null,
         foregroundDecoration: t.spaceTree ? t.rowMark(selected, t.radius('md')) : null,
         margin: t.spaceTree ? const EdgeInsets.symmetric(horizontal: 11) : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
         padding: t.spaceTree ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6) : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
@@ -705,7 +702,7 @@ class CircleSpaceTile extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
-                Flexible(child: Text(space.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.spaceTree ? t.treeLabel.fontSize! : t.fontSize('md'), weight: bold ? 'semibold' : 'medium', color: ink))),
+                Flexible(child: SpaceLabel(space.name, style: pageText(t, t.spaceTree ? t.treeLabel.fontSize! : t.fontSize('md'), weight: bold ? 'semibold' : 'medium', color: ink))),
                 // Its call is the admins' alone (CircleSpace.adminsOnly): shown to everyone, locked.
                 if (space.space.adminsOnly && !space.blend) ...[
                   SizedBox(width: t.space(1) + 2),
@@ -749,7 +746,7 @@ class CircleSpaceTile extends StatelessWidget {
           ],
         ]),
       ),
-    );
+    ));
   }
 }
 

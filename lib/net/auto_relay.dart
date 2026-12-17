@@ -25,24 +25,29 @@ OfficialRelay? fasterRelay(String hubUrl, RelayStatus? Function(OfficialRelay re
   final here = officialRelayAt(hubUrl);
   if (here == null) return null;
   final home = officialRelays.first;
+  // Shared operations traverse both legs. Prefer a working route even
+  // when the first hop of the currently broken route is very fast.
+  int? cost(OfficialRelay r) {
+    final sample = statusOf(r);
+    if (sample == null || !sample.up || sample.ms == null) return null;
+    if (r == home) return sample.ms;
+    final link = sample.links[home.code];
+    if (link == null || !link.up) return null;
+    return sample.ms! + (link.ms ?? 0);
+  }
+
   OfficialRelay? best;
   int? bestMs;
   for (final r in officialRelays) {
-    final s = statusOf(r);
-    final ms = s?.ms;
-    if (s == null || !s.up || ms == null) continue;
-    // Linked to the box, as the relay itself says: its rooms are there.
-    if (r != home && !(s.links[home.code]?.up ?? false)) continue;
-    if (bestMs == null || ms < bestMs) {
+    final ms = cost(r);
+    if (ms != null && (bestMs == null || ms < bestMs)) {
       best = r;
       bestMs = ms;
     }
   }
   if (best == null || best == here) return null;
-  final now = statusOf(here);
-  final nowMs = now?.ms;
-  if (now == null || !now.up || nowMs == null) return best;
-  return bestMs! + margin(nowMs) < nowMs ? best : null;
+  final current = cost(here);
+  return current == null || bestMs! + margin(current) < current ? best : null;
 }
 
 /// How much nearer another relay must be than one [ms] away to be moved to: a quarter, and 25 ms at least.

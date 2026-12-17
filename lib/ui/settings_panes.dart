@@ -35,6 +35,8 @@ import '../ai/qwen.dart';
 import '../files/file_kinds.dart' show fileSize;
 import '../platform_info.dart';
 import '../kit/settings_kit.dart';
+import '../plugins/catalog.dart';
+import '../plugins/registry.dart' show PluginRegistry, AppStore;
 import '../plugins/settings.dart';
 import '../kit/settings_type.dart';
 import '../custom_css.dart';
@@ -132,7 +134,7 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
   }
   if (each.containsKey('developer')) {
     final developer = each.remove('developer')!;
-    final links = [for (final id in ['api', 'tests']) ?part(id, 'developer')];
+    final links = [for (final id in ['api', 'tests', ...FeatureHome.developer.pages]) ?part(id, 'developer')];
     each['developer'] = SettingsSection(
       id: developer.id, label: developer.english, icon: developer.icon, hue: developer.hue, group: developer.group,
       when: developer.when, summary: developer.summary,
@@ -142,13 +144,23 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
       ],
     );
   }
+  final callFeatures = [for (final id in FeatureHome.calls.pages) ?part(id, 'voice')];
+  final voice = each.remove('voice')!;
   listed.addAll([
     folder('you', 'Profile & account', Lucide.userRound, 'me', ['me', 'friends-joining', 'wallet'], inline: {'me'}),
-    folder('conversations', 'Messages', LucideMore.messageCircle, 'preferences', ['messages', 'receipts', 'archived'], inline: {'messages', 'receipts'}),
+    if (FeatureHome.presence.pages.any(each.containsKey))
+      folder('presence', 'Presence', Lucide.userRound, 'me', FeatureHome.presence.pages.toList()),
+    folder('conversations', 'Messages', LucideMore.messageCircle, 'preferences', ['messages', 'receipts', 'archived', ...FeatureHome.messages.pages], inline: {'messages', 'receipts'}),
     folder('alerts', each.containsKey('notifications') ? 'Notifications & sounds' : 'Sounds', Lucide.bell, 'preferences', ['notifications', 'sounds'], inline: {'notifications', 'sounds'}),
-    each.remove('voice')!,
+    SettingsSection(id: voice.id, label: voice.english, icon: voice.icon, hue: voice.hue, group: voice.group,
+      when: voice.when, summary: voice.summary, page: (context, model) => [
+        ...settingsPartsPage(context, model, [for (final p in callFeatures) if (settingsHere(p, model)) p]),
+        ...voice.page(context, model),
+      ]),
     folder('look', 'Appearance', Lucide.palette, 'preferences', ['appearance'], inline: {'appearance'}),
-    folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'usage'], inline: {'security-switches', 'usage'}),
+    folder('security', 'Privacy & security', Lucide.shieldCheck, 'system', ['security-switches', ...FeatureHome.safety.pages, 'encryption', if (Sms.browser) 'vpn', 'blocked', 'pay-to-dm', 'reports', 'usage'], inline: {'security-switches', 'usage'}),
+    if (FeatureHome.storage.pages.any(each.containsKey))
+      folder('storage', 'Storage', Lucide.trash2, 'system', FeatureHome.storage.pages.toList()),
     folder('devices', 'Devices & chat apps', Lucide.link, 'system', ['computers', 'phone', 'account-sessions', 'rcs', 'gmessages', 'connections', 'keyboard']),
     folder('network', 'Routes & VPN', Lucide.route, 'system', ['routes-switches', 'vpn', 'host-relay'], inline: {'routes-switches'}),
     folder('about-app', 'General', Lucide.slidersHorizontal, 'system', ['language', 'shortcuts', 'kept', 'updates', 'mac-updates', 'about', 'mac-about', 'browser-about', 'developer']),
@@ -157,6 +169,7 @@ List<SettingsSection> settingsSectionsOn(SettingsWhere here) {
     part(id, 'look');
   }
   part('processing', 'voice');
+  part('plugin-quiet', 'alerts', inline: false);
   part('message-marks', 'conversations');
   part('android-alerts', 'alerts');
   // Existing direct links, including the former Privacy page, stay valid.
@@ -386,7 +399,18 @@ List<SettingsSection> _sectionsEach() => [
     hue: 'amber',
     group: 'messages',
     summary: (m) => walletSummary(),
-    page: (context, m) => const [WalletScreen(pane: true)],
+    page: (context, m) {
+      final r = PluginRegistry.instance;
+      final wallet = r.plugins.where((p) => p.id == 'wallet').firstOrNull;
+      final store = AppStore(m.app);
+      return [
+        if (wallet != null) PaneSection(children: [
+          SettingRow(label: 'Wallet in chats', hint: const Tr('Show wallet actions in supported conversations. You confirm each transaction.'),
+              control: GlacierSwitch(checked: r.isOn(wallet, store), ariaLabel: 'Wallet in chats', onCheckedChange: (on) => r.setOn(wallet, store, on))),
+        ]),
+        const WalletScreen(pane: true),
+      ];
+    },
   ),
   // The app's own lock (GMFB-46; lib/app_lock, lib/ui/app_lock_ui.dart): a PIN, and the fingerprint or face where the
   // device has one. Not in a browser, which keeps nothing a lock could stand on.

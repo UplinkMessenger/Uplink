@@ -1,6 +1,39 @@
 <p>A plugin of your own sorts texts the way you'd like them sorted: bills in a tab of their own with the amount on the row, a parcel's tracking number a press away, receipts marked read as they come. It's one file you write by hand that says what to look for in a text and what to do with it. You try it on your own device in Developer mode, then send it to the Marketplace, where it's reviewed before anyone else can add it.</p>
 
-<h2 id="can">What a plugin can do</h2>
+<h2 id="forms">Workspace forms in development</h2>
+<p>Use <code>ghost-plugin/2</code> for a form that prepares a draft in the open Slack or Discord channel or thread. A form uses only the answers the person enters. Uplink shows the destination and the combined text before insertion. Sending is a separate step. This example is for local development.</p>
+<pre><code>{
+  "format": "ghost-plugin/2",
+  "id": "draftdemo",
+  "version": "1.0.0",
+  "name": "Example note",
+  "tagline": "Preview a note in the current composer",
+  "description": "Enter the subject and preview a draft. You choose whether to insert it.",
+  "symbol": "pencil",
+  "hue": "mint",
+  "shelf": "tools",
+  "labels": [
+    "work"
+  ],
+  "permissions": [
+    "write"
+  ],
+  "rules": {
+    "form": {
+      "fields": [
+        {
+          "id": "subject",
+          "label": "Subject",
+          "kind": "text"
+        }
+      ],
+      "template": "Subject {subject}"
+    }
+  }
+}</code></pre>
+<p>Try it in <ui>Settings › General › Developer › Plugins in development</ui>. Use the sample preview without signing in. To test in a connected channel, enable the local pack, choose <b>Forms</b>, fill in the field and select <b>Preview draft</b>. Cancel to leave the original draft alone.</p>
+<p>Declare one to eight fields with unique lowercase IDs. The kinds are <code>text</code>, <code>number</code> and <code>choice</code>. A choice needs two to twelve distinct entries in <code>choices</code>. Fields are required unless <code>required</code> is false. Use each ID once in braces in the template. Only the <code>write</code> permission is allowed. Text rules, saved settings and link actions cannot be mixed with a form.</p>
+<h2 id="can">What a text plugin can do</h2>
 <ul>
   <li><b>Tag texts by their words</b>: "your bill is ready", "amount due $45.20", a tracking number. A tag can keep what it found, like the amount.</li>
   <li><b>Give texts a tab of their own</b> beside Messages and Codes, or a <b>kind</b> in the list's filter that people show or hide.</li>
@@ -19,7 +52,7 @@
   <li>It's for you alone, on one device. Plugins from other developers can't be turned on for a whole circle yet.</li>
 </ul>
 
-<h2 id="file">One file: ghost-plugin/1</h2>
+<h2 id="file">Text rules with ghost-plugin/1</h2>
 <p>A plugin is one file, <code>&lt;id&gt;.uplinkplugin</code>, of JSON in the <b>ghost-plugin/1</b> format: its name and description, its icon, what it may do, its settings, and its rules. It finds words in a text with <a href="/docs/plugin-phrases/">phrases</a> like <code>amount due {amount}</code>, never with code or regular expressions, so no plugin can hang the app, and one that's slow is paused. Every field is on <a href="/docs/plugin-format/">The plugin file</a>.</p>
 <pre><code>{
   "format": "ghost-plugin/1",

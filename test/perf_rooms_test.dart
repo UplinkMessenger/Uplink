@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart' show GlacierPressable;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
@@ -15,6 +16,7 @@ import 'package:ghost_messaging/ui/nav_rail.dart' show NavRail;
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/initial_replay.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'support/list_harness.dart';
@@ -211,7 +213,11 @@ void main() {
     final w = await _window(tester, inSpace: true);
     final a = w.people[3], b = w.people[4];
     Finder inChat(String words) => find.descendant(of: find.byType(HangoutChat), matching: find.textContaining(words, findRichText: true));
-    Finder inList(String words) => find.descendant(of: find.byType(CircleList), matching: find.textContaining(words, findRichText: true));
+    // The compact tree exposes the preview in its space button's label.
+    Finder inList(String words) => find.descendant(
+      of: find.byType(CircleList),
+      matching: find.byWidgetPredicate((w) => w is GlacierPressable && (w.semanticLabel?.contains(words) ?? false)),
+    );
     late HangoutMessage said;
     await _does(tester, () {
       a.send('Who has the keys?');
@@ -279,6 +285,9 @@ void main() {
     await maya.open();
     expect((await told(() => unawaited(ines.open()))).shape, greaterThan(0), reason: 'someone came');
     expect((await told(() => maya.send('Hello'))).shape, greaterThan(0), reason: 'the first thing Maya says here');
+    // Measure live changes after the initial replay's own roster notification.
+    await Future<void>.delayed(InitialReplay.quiet);
+    expect(me.receivingHistory, isFalse);
     for (final (what, does) in [
       ('a message', () => maya.send('And again')),
       ('an edit', () => maya.edit(maya.messages.last, 'And once more')),

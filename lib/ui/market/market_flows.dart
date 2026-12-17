@@ -46,7 +46,7 @@ const String marketNoTextsWords = 'This plugin sorts texts, which this computer 
 
 /// Why the listing [l] can't be added on this device, or null where it can.
 String? listingWhyNot(ListingPlugin l) {
-  if (marketNoTexts) return marketNoTextsWords;
+  if (marketNoTexts && l.pack.form == null) return marketNoTextsWords;
   if (l.needsNewerApp) return 'Needs a newer Uplink';
   return null;
 }

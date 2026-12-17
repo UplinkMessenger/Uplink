@@ -4,7 +4,7 @@
 
 Quick actions puts a button under a message for things in it: a date, an address, a tracking number or a phone number.
 
-On from the start.
+Open **Settings › Messages › Quick actions**. This starts on.
 
 | Button | For |
 | --- | --- |

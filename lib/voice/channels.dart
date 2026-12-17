@@ -861,7 +861,6 @@ class Voice extends ChangeNotifier {
 
   /// Rings everyone in [group]: their apps say the group is calling.
   Future<int> ring(Group group) async {
-    Analytics.instance.capture(UsageEvent.callStarted, {'kind': 'group', 'size': group.others.length + 1});
     var told = 0;
     final name = Me.instance.shownName.isEmpty ? 'Someone' : Me.instance.shownName;
     for (final m in group.others) {
@@ -871,6 +870,7 @@ class Voice extends ChangeNotifier {
       if (d.sent) told++;
     }
     // Ringing out until someone comes in (VoiceSession: someone joining stops it), the call is left, or half a minute.
+    Analytics.instance.capture(told > 0 ? UsageEvent.callStarted : UsageEvent.callRingFailed, {'kind': 'group', 'size': group.others.length + 1});
     if (told > 0) {
       Sounds.instance.loop(UiSound.ringOut);
       _ringOutEnds?.cancel();
@@ -1071,12 +1071,24 @@ class Voice extends ChangeNotifier {
       SmsSpaces.instance.heard(room, fresh);
       // A question to Claude, where this device answers for the circle (lib/circles/claude.dart).
       ClaudeHost.instance.heard(room, fresh);
+      ClaudeHost.codex.heard(room, fresh);
     };
     // An SMS space's phone asking members' phones for their numbers, and their answers (lib/circles/sms_space.dart).
     room.onSignal = (from, said) => SmsSpaces.instance.signal(room, from, said);
     room.addListener(() => SmsSpaces.instance.roomChanged(room));
-    room.addListener(_roomSaid);
-    room.shape.addListener(_people.say);
+    // The room and its open chat still receive every update. The global
+    // lists only need the two edges of the initial loading state. In
+    // particular, a new author in one room shouldn't rebuild the roster
+    // and rescan the threads in every other room during replay.
+    var tellingHistory = false;
+    room.addListener(() {
+      final loading = room.receivingHistory;
+      if (!loading || !tellingHistory) _roomSaid();
+      tellingHistory = loading;
+    });
+    room.shape.addListener(() {
+      if (!room.receivingHistory) _people.say();
+    });
     return _hangouts[c.seed] = room;
   }
 
@@ -1184,9 +1196,13 @@ class Voice extends ChangeNotifier {
   /// Hops into [c], leaving any other first. [via] is the route of a call that does not go through the relay (a
   /// Discord voice channel's, through its helper: lib/inbox/discord_voice.dart); the relay's otherwise.
   Future<void> join(VoiceChannel c, {bool video = false, VoiceRoute? via}) async {
+    if (session?.channel.room == c.room || joining?.room == c.room) return;
+    final kind = FriendCalls.isCall(c) ? 'friend' : c.group == null ? 'space' : 'group';
+    final attempt = {'video': video, 'kind': kind};
+    Analytics.instance.capture(UsageEvent.callJoinAttempted, attempt);
     // Each way in that is refused is counted, with why: call_joined is said only once none was.
     Never no(String reason, String why) {
-      Analytics.instance.capture(UsageEvent.callFailed, {'reason': reason, 'video': video});
+      Analytics.instance.capture(UsageEvent.callFailed, {...attempt, 'reason': reason});
       throw StateError(why);
     }
 
@@ -1203,16 +1219,32 @@ class Voice extends ChangeNotifier {
     // A blend this device's circle was taken out of: its call is sealed under a key it no longer has, so it would
     // come in to silence (lib/circles/blends.dart outOf).
     if (c.blend && Circles.instance.blends.outOf(c.seed)) no('blend', 'Your circle is no longer in this blend.');
-    Analytics.instance.capture(UsageEvent.callJoined, {'video': video});
-    if (session?.channel.room == c.room) return;
-    // Pressed again while it is being come into: the one coming in is enough.
-    if (joining?.room == c.room) return;
     // Said at once, before anything is waited for: leaving another call, opening the chat's room and starting the
     // microphone each take a moment (seconds on a Mac), and the press showed nothing until they were done.
     joining = c;
     notifyListeners();
     try {
       await _join(c, route, video: video, own: via != null);
+      final joined = session;
+      if (joined == null || !joined.joined || joined.channel.room != c.room) {
+        Analytics.instance.capture(UsageEvent.callFailed, {...attempt, 'reason': 'cancelled'});
+        return;
+      }
+      Analytics.instance.capture(UsageEvent.callJoined, {'kind': kind, 'video': joined.video});
+      _reportedSession = joined;
+      final rtc = media;
+      if (rtc is RtcMedia) {
+        void connected() {
+          if (!identical(session, joined) || !rtc.links.value.keys.any((id) => rtc.linkUp(id) == true)) return;
+          rtc.links.removeListener(connected);
+          Analytics.instance.capture(UsageEvent.callPeerConnected, {'kind': kind, 'video': joined.video});
+        }
+        rtc.links.addListener(connected);
+        connected();
+      }
+    } catch (error) {
+      Analytics.instance.capture(UsageEvent.callFailed, {...attempt, 'reason': error is TimeoutException ? 'timeout' : 'connection_or_media'});
+      rethrow;
     } finally {
       if (identical(joining, c)) {
         joining = null;
@@ -1224,6 +1256,7 @@ class Voice extends ChangeNotifier {
   /// The call being come into, from the press until it is joined or has failed ([join]): what the screens say
   /// "Connecting…" for (lib/voice/call_wait.dart).
   VoiceChannel? joining;
+  VoiceSession? _reportedSession;
 
   Future<void> _join(VoiceChannel c, VoiceRoute route, {required bool video, bool own = false}) async {
     // Straight from another call into this one: no disconnected and connected, but the user moved sound as this one
@@ -1422,7 +1455,8 @@ class Voice extends ChangeNotifier {
   /// and lets go of the hangout's chat held for the call.
   Future<void> leave() async {
     final s = session;
-    if (s != null) {
+    if (s != null && identical(_reportedSession, s)) {
+      _reportedSession = null;
       final since = s.since;
       Analytics.instance.capture(UsageEvent.callLeft, {if (since != null) 'seconds': DateTime.now().difference(since).inSeconds, 'screen': s.screen, 'video': s.video});
     }
@@ -1541,8 +1575,10 @@ class AppHangoutStore implements HangoutStore, HangoutVotesStore {
   @override
   String? votesOf(String room) => app.choice('hangout_${room}_v', '');
 
+  // HangoutRoom tells its own listeners. Writing the replay journal (names,
+  // cosmetics, reactions, polls and receipts) must not redraw every screen.
   @override
-  void keepVotes(String room, String votes) => app.set('hangout_${room}_v', votes);
+  void keepVotes(String room, String votes) => app.keep('hangout_${room}_v', votes);
 
   /// A space's messages: from its file where this device keeps them in files (lib/voice/space_history.dart), else from
   /// the choices, as before. Read from the choices once files are kept, they are moved into the file and the choice
@@ -1593,7 +1629,7 @@ class AppHangoutStore implements HangoutStore, HangoutVotesStore {
   }
 
   @override
-  void keepRoster(String room, Roster roster) => app.set('hangout_${room}_r', jsonEncode(roster.toJson()));
+  void keepRoster(String room, Roster roster) => app.keep('hangout_${room}_r', jsonEncode(roster.toJson()));
 }
 
 /// A space's thread as its circle's list names it (GMFB-102): the message it hangs from, its replies, the newest's time.

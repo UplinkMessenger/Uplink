@@ -1,9 +1,9 @@
 <p>Link your other chat accounts and their conversations show in Messages beside your texts: read, reply, react, all in one place. Each has its page in <ui>Settings › Connections</ui>. Your messages go between your device and that network directly, never through Uplink's server.</p>
 
-<h2 id="official-and-plugins">Every network is a plugin</h2>
-<p>Telegram, Signal, WhatsApp, Matrix, Messenger, Instagram, Discord, X and Slack are all <b>plugins</b>. They're off until you switch them on, and while off they don't run or show any chats. Open one under <ui>Settings › Connections</ui> and turn on <b>Use <i>network</i></b>, then sign in. Turn it off and it's signed out and left alone. Telegram and Signal came switched on before 0.13.62; if you were signed in to one, it stayed on when you updated.</p>
+<h2 id="official-and-plugins">Connect a network</h2>
+<p>Choose a service under <ui>Settings › Connections</ui> or in Plugins. Press <b>Connect</b>, then sign in. Both pages control the same connection. <b>Disconnect</b> signs you out and stops the adapter.</p>
 <p>None of them is an official Uplink connection: each signs in the way that network's own website or app does. Some don't allow other apps at all, and those show a warning you agree to first.</p>
-<p>On a computer, the part that connects a network is downloaded the first time you switch it on, so it shows <b>Downloading…</b> for a moment before you can sign in. Uplink checks it's the right file each time it starts. On Android it's all in the app already.</p>
+<p>On a computer, Uplink downloads the selected adapter and checks it before use. If it fails, try the download again. On supported Android builds, choose <b>Install</b>, finish installing the matching adapter in Android, then return and choose <b>Check installation</b>. Android manages the separate package. You can uninstall it from system settings.</p>
 <p>Your texts, with Google Messages and its RCS chats, are separate: see <a href="/docs/texts/">Texts and conversations</a>.</p>
 
 <m-screen title="Connections" back>
@@ -11,6 +11,7 @@
 </m-screen>
 
 <h2 id="where">Which networks work where</h2>
+<p>Teams and Google Chat require a build with their respective sign-in configuration and an available adapter. A service marked unavailable cannot be connected on that device.</p>
 <table>
   <tr><th>Network</th><th>Android</th><th>Mac (Apple silicon)</th><th>Windows, Linux</th></tr>
   <tr><td>Telegram, Signal, WhatsApp, Matrix</td><td>Yes</td><td>Yes</td><td>Not yet</td></tr>
@@ -21,7 +22,7 @@
 <h2 id="telegram">Telegram</h2>
 <steps>
 <step title="Your phone number">
-<p>Open <ui>Settings › Connections › Telegram</ui>, turn on <b>Use Telegram</b> and tap <b>Sign in</b>. Then type the number of your Telegram account, with its country code.</p>
+<p>Open <ui>Settings › Connections › Telegram</ui>, turn on <b>Connect Telegram</b> and tap <b>Sign in</b>. Then type the number of your Telegram account, with its country code.</p>
 <m-screen title="Sign in to Telegram" back><m-field label="Your phone number" value="+1 555 010 0199"/><m-btn kind="primary" tap>Next</m-btn></m-screen>
 </step>
 <step title="The code">
@@ -36,7 +37,7 @@
 <h2 id="signal">Signal</h2>
 <steps>
 <step title="Link Signal">
-<p>Open <ui>Settings › Connections › Signal</ui>, turn on <b>Use Signal</b> and tap <b>Sign in</b>. A QR code shows.</p>
+<p>Open <ui>Settings › Connections › Signal</ui>, turn on <b>Connect Signal</b> and tap <b>Sign in</b>. A QR code shows.</p>
 <m-screen title="Link Signal" back><m-p>Scan this with Signal</m-p><m-qr/></m-screen>
 </step>
 <step title="Scan it with Signal">
@@ -50,7 +51,7 @@
 <note kind="warn" title="WhatsApp doesn't support this"><p>WhatsApp has no official way for other apps to link, and it may ban accounts it sees using unofficial apps. Uplink tells you this before linking. Only link an account you could live without.</p></note>
 <steps>
 <step title="Read the warning">
-<p>Open <ui>Settings › Connections › WhatsApp</ui>, turn on <b>Use WhatsApp</b> and tap <b>Sign in</b>. It shows the warning; tap <b>I understand, link WhatsApp</b> to go on.</p>
+<p>Open <ui>Settings › Connections › WhatsApp</ui>, turn on <b>Connect WhatsApp</b> and tap <b>Sign in</b>. It shows the warning; tap <b>I understand, link WhatsApp</b> to go on.</p>
 </step>
 <step title="Scan or type the code">
 <p>Scan the QR code with WhatsApp's <ui>Linked devices › Link a device</ui>, or tap <b>Link with phone number instead</b> and type the 8-letter code into WhatsApp. Your recent chats come over.</p>
@@ -59,7 +60,7 @@
 </steps>
 
 <h2 id="matrix">Matrix</h2>
-<p>Any Matrix server works. Open <ui>Settings › Connections › Matrix</ui>, turn on <b>Use Matrix</b> and tap <b>Sign in</b>. Type your server or whole user id (like <code>@you:matrix.org</code>; empty means matrix.org), and sign in in the browser. Servers that still take a password have <b>Or with a password</b>. To read older encrypted messages, use <b>Unlock older messages</b> with your recovery key.</p>
+<p>Any Matrix server works. Open <ui>Settings › Connections › Matrix</ui>, turn on <b>Connect Matrix</b> and tap <b>Sign in</b>. Type your server or whole user id (like <code>@you:matrix.org</code>; empty means matrix.org), and sign in in the browser. Servers that still take a password have <b>Or with a password</b>. To read older encrypted messages, use <b>Unlock older messages</b> with your recovery key.</p>
 
 <h2 id="discord-x-slack">Messenger, Instagram, Discord, X and Slack</h2>
 <p>These sign in with your browser's own sign-in. The <a href="/docs/browser-extension/">browser extension</a> does it for every device, or you can paste a request copied from the site's developer tools. <b>Messenger</b> and <b>Instagram</b> bring your chats. <b>Discord</b> brings your direct messages and group chats, and each server you choose as a workspace on the rail, with no voice: see <a href="/docs/discord/">Discord</a>. <b>X</b> brings your direct messages; they're end-to-end encrypted, so Uplink asks once for your 4-digit X Chat passcode (the one x.com/messages asks for) and doesn't keep it. <b>Slack</b> puts each workspace on the rail, below your circles, with its channels and direct messages; add another from a workspace's menu.</p>

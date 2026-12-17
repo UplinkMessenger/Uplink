@@ -19,6 +19,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../account/account.dart';
+import '../analytics/analytics.dart';
 import '../app_state.dart';
 
 /// Set once the recovery words have been shown on this device (or written down and checked): the account is backed up.
@@ -36,7 +37,12 @@ const remindEvery = Duration(days: 15);
 bool Function() accountWithoutPassword = () => Account.instance.noPasswordYet;
 
 /// The words were shown here, or written down and checked: no reminder again.
-void wordsBackedUp(AppState app) => app.setFlag(wordsBackedUpKey, true);
+void wordsBackedUp(AppState app) {
+  if (!app.flag(wordsBackedUpKey, fallback: false)) {
+    Analytics.instance.capture(UsageEvent.backupCompleted, {'method': 'words_shown'});
+  }
+  app.setFlag(wordsBackedUpKey, true);
+}
 
 /// An account just made at sign-up: the first reminder [remindEvery] from [now].
 void startSecureReminder(AppState app, {DateTime? now}) => _remindFrom(app, now ?? DateTime.now());

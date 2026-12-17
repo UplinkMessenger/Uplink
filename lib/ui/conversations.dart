@@ -607,7 +607,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final folding = _section == null;
     if (folding) merged.noteTexts([...?_all, ...shown]);
     final chats = [
-      for (final n in [...Inbox.instance.ready, if (folding) merged, if (folding && ClaudeNetwork.shown) ClaudeNetwork.instance])
+      for (final n in [...Inbox.instance.ready, if (folding) merged, if (folding) ...ClaudeNetwork.visible])
         for (final c in widget.archived ? n.archivedChats : n.shownChats)
           if ((workspaceChatsHere || !inAWorkspace(c)) &&
               !(folding && merged.folds(c)) &&
@@ -1247,7 +1247,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final net = inboxOfTab(section);
     if (net != null) return net.state == InboxState.ready ? [for (final c in net.shownChats) if (c.unread > 0) c] : const [];
     return [
-      for (final n in [...Inbox.instance.ready, if (section == null) merged, if (section == null && ClaudeNetwork.shown) ClaudeNetwork.instance])
+      for (final n in [...Inbox.instance.ready, if (section == null) merged, if (section == null) ...ClaudeNetwork.visible])
         for (final c in n.shownChats)
           // A workspace's are counted on its face on the rail.
           if (c.unread > 0 &&
@@ -1359,7 +1359,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   void _menu(Conversation c) {
     showChoices(context, title: c.title, choices: [
       // Plugins: where a tap on the row is a section's own (a code's tap copies it), opening it is offered here.
-      if (_section != null && _plugins.look(context, c)?.$1.tap != null) Choice('Open conversation', Lucide.messageSquare, () => _open(c)),
+      if (_section != null && _plugins.look(context, c, section: _section)?.$1.tap != null) Choice('Open conversation', Lucide.messageSquare, () => _open(c)),
       Choice('Select', Lucide.circleCheck, () => _toggle(c)),
       ?ChatSearch.text(context, c, () => _open(c)),
       Choice('Chat settings', Lucide.settings, () async {
@@ -1738,7 +1738,6 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           onPassword: () => secure((_) => const ChangePasswordScreen()),
           onLater: () => secureReminderLater(app),
         ),
-      if (partDue) HistoryPartNotice(onDismiss: () => app.setFlag('history_partial', false)),
     ];
 
     // The Circles and network tabs don't depend on the phone's SMS read.
@@ -1940,7 +1939,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             final held = rows[at] as Conversation;
             final c = held.id == open && held.unread ? held.copyWith(unread: false) : held;
             // Plugins: in a section, the row is drawn as the section's plugin describes it (a code large, with Copy).
-            final look = _section == null ? null : _plugins.look(this.context, c);
+            final look = _section == null ? null : _plugins.look(this.context, c, section: _section);
             final selected = _selecting ? _selected.contains(c.id) : c.id == beside;
             // Dragged left it archives, further it deletes (asked first), right it pins: lib/ui/swipe_actions.dart.
             return SwipeActions(
@@ -2000,15 +1999,28 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // nothing else there, the page has no bar (Matt, 2026-11-19: "if there is no mark as read or cleaner icons rendered
     // at the top remove the extra space above the searchbar too").
     // A plugin's buttons (the cleaner's Clean up) are rows under the search now (_quickRows), but in Dial-Up's title bar.
+    // A history handover can finish while the user is reading the list.
+    // Keep the first visible conversation anchored when the notice arrives.
     Widget messages() => MenuTarget(
       open: _section == circlesTab || _all == null ? null : () => _backgroundMenu(shown),
-      child: _watched(body),
+      child: LayoutBuilder(builder: (context, box) => Column(children: [
+        Expanded(child: _watched(body)),
+        if (partDue)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: box.maxHeight * 0.45),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.only(bottom: dialup ? 0 : MediaQuery.paddingOf(context).bottom + (framed ? AppShell.pillRoom(context) : 0)),
+              child: HistoryPartNotice(onDismiss: () => app.setFlag('history_partial', false)),
+            ),
+          ),
+      ])),
     );
     final headerButtons = widget.archived || _selecting || !dialup ? const <Widget>[] : _plugins.header(context, ListPlace(section: _section, shown: shown.length, groups: _plugins.groups(_all ?? const [])));
+    final scope = graphite ? inbox?.name ?? _plugins.tabName(_section) : 'Messages';
     final page = GhostPage(
       // Mark all read and Share feedback are rows under the search now (_quickRows): the bar holds a plugin's buttons alone.
       noBar: !graphite && !dialup && !widget.archived && !_selecting && framed && headerButtons.isEmpty,
-      title: widget.archived ? 'Archived' : (dialup ? 'Chat List' : 'Messages'),
+      title: widget.archived ? 'Archived' : (dialup ? 'Chat List' : scope),
       back: widget.archived && !_selecting,
       // A newer version waiting: above the title and the search (Matt, 2026-11-14: "move the update banner on desktop
       // and mobile to show at the top of the sidebar above where it says messages and has the search bar").
@@ -2021,7 +2033,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       // redundant"): the row keeps its buttons. The archive keeps its name, and Dial-Up its title bar's.
       titleWidget: !_selecting
           ? (widget.archived || dialup ? null : graphite
-              ? Text('Messages'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textAt(t.lenOf('1.25rem'), weight: 'bold', tracking: -0.65, color: t.color('app-ink')))
+              ? Text(scope.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textAt(t.lenOf('1.25rem'), weight: 'bold', tracking: -0.65, color: t.color('app-ink')))
               : const SizedBox.shrink())
           : Row(children: [
               if (!widget.archived) const SizedBox(width: 0) else SizedBox(width: t.space(3)),
@@ -2040,7 +2052,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
           ...headerButtons,
           if (graphite) ...[
             IconTap(icon: Lucide.ellipsis, label: 'More options', size: 18, box: 34, color: t.color('app-ink-2'), onPressed: () => _messageActions(unreadHere)),
-            IconTap(icon: Lucide.plus, label: 'New message', size: 20, box: 34, color: t.color('app-ink-2'), onPressed: _compose),
+            IconTap(icon: Lucide.squarePen, label: 'New message', size: 20, box: 34, color: t.color('app-ink-2'), onPressed: _compose),
           ],
           // Shown alone, with no frame and so no pill: the two it would hold.
           // The same plain plus as the pill's, that says New (Matt, 2026-11-17).
@@ -2226,8 +2238,8 @@ class _RefreshableListState extends State<RefreshableList> {
 
 /// Over the list until it is dismissed, where the app this one replaced keeps RCS chats: why some people's texts may
 /// not be arriving, and the way to what to do about it (Settings › Android).
-/// Your other device handed over your newest conversations and not all of them (GMFB-53: an answer is at most
-/// Friends.historyParts parts): said over the list, until put away.
+/// The other device handed over only the newest conversations. Keep this
+/// below the list until dismissed, including during the initial read.
 class HistoryPartNotice extends StatelessWidget {
   const HistoryPartNotice({super.key, required this.onDismiss});
   final VoidCallback onDismiss;
@@ -2254,11 +2266,31 @@ class HistoryPartNotice extends StatelessWidget {
 
 /// The recovery words, put off at sign-up, still to be written down (GMFB-3): the way to them, or put away.
 /// The reminder to back up the account (lib/ui/secure_reminder.dart): its recovery words, or a password, or Later.
-class _SecureNotice extends StatelessWidget {
+class _SecureNotice extends StatefulWidget {
   const _SecureNotice({required this.onWords, required this.onPassword, required this.onLater});
   final VoidCallback onWords;
   final VoidCallback onPassword;
   final VoidCallback onLater;
+
+  @override
+  State<_SecureNotice> createState() => _SecureNoticeState();
+}
+
+class _SecureNoticeState extends State<_SecureNotice> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        Analytics.instance.capture(UsageEvent.backupReminder, {'action': 'shown'});
+      }
+    });
+  }
+
+  VoidCallback _action(String action, VoidCallback callback) => () {
+    Analytics.instance.capture(UsageEvent.backupReminder, {'action': action});
+    callback();
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -2284,9 +2316,9 @@ class _SecureNotice extends StatelessWidget {
               Text('If you lose this device, your recovery words or a password bring your account back.'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
               SizedBox(height: t.space(2)),
               Wrap(spacing: t.space(4), runSpacing: t.space(2), children: [
-                link('Back up your recovery words'.t, onWords),
-                link('Set a password'.t, onPassword),
-                link('Later'.t, onLater, quiet: true),
+                link('Back up your recovery words'.t, _action('words', widget.onWords)),
+                link('Set a password'.t, _action('password', widget.onPassword)),
+                link('Later'.t, _action('later', widget.onLater), quiet: true),
               ]),
             ]),
           ),

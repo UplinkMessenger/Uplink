@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../analytics/analytics.dart';
 import '../app_lock/app_lock.dart';
 import '../app_state.dart';
 import '../island_notice.dart';
@@ -151,6 +152,7 @@ class DeskNotices {
     }
     final shell = AppShellState.live;
     if (shell == null || !shell.mounted) return;
+    Analytics.instance.capture(UsageEvent.notificationOpened, {'kind': 'thread'});
     try {
       final people = await Sms.instance.people(thread);
       if (!shell.mounted) return;

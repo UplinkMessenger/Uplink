@@ -43,6 +43,22 @@ void main() {
     expect(app.choice('hangout_${room}_m', ''), '');
   });
 
+  test('a failed encoding or rename prevents a replay checkpoint until retry', () async {
+    final history = SpaceHistory.instance;
+    var failed = true;
+    history.writeLater(room, () {
+      if (failed) throw const FormatException();
+      return 'saved';
+    });
+    await expectLater(history.checkpoint(room), throwsStateError);
+    failed = false;
+    final occupied = Directory('${dir.path}/$room.json.new')..createSync();
+    await expectLater(history.checkpoint(room), throwsStateError);
+    occupied.deleteSync();
+    await history.checkpoint(room);
+    expect(File('${dir.path}/$room.json').readAsStringSync(), 'saved');
+  });
+
   test('a burst of messages is made into JSON once, when it is written or read, and the newest of it is what is kept', () async {
     var made = 0;
     for (var i = 1; i <= 50; i++) {

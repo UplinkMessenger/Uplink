@@ -387,6 +387,8 @@ void main() {
       await tester.pump();
       final avatar = find.descendant(of: find.byKey(const ValueKey('workspace-voice-300-11')), matching: find.byType(Avatar));
       expect(tester.widget<Avatar>(avatar).people.single.photo, '/tmp/ann.png');
+      // Let the file lookup finish so the avatar's loading animation can stop.
+      await tester.runAsync(settle);
       expect(find.text('2/2'), findsOneWidget, reason: 'how full a channel with a limit is');
       expect(find.byKey(const ValueKey('workspace-voice-300-12-deaf')), findsOneWidget);
       expect(find.byKey(const ValueKey('workspace-voice-300-11-muted')), findsOneWidget);

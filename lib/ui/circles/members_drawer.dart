@@ -258,9 +258,7 @@ class CircleMembersList extends StatelessWidget {
         final c = circles.bySeed(seed);
         // On a new device the roster is inferred from greetings and
         // message authors. Don't sort it anew for each historical author.
-        final loading = c != null && (circles.loadingSpaces(c) ||
-            (!circles.hasSeenPeople(c) && c.channels.any((ch) =>
-                Voice.instance.heldHangout(ch)?.receivingHistory ?? Voice.instance.loadingHistory(ch))));
+        final loading = c != null && circles.loadingPeople(c);
         return _Roster(
           key: ValueKey(seed),
           circle: c,

@@ -47,6 +47,49 @@ class Snoozed extends ChangeNotifier {
 
   AppState? _app;
   Timer? _timer;
+  bool get loaded => _app != null;
+  // A mirrored snooze changes the list here, but only the originating device alerts.
+  final _mirrored = <String>{};
+
+  Map<String, int> get spaceTimers => {
+    for (final e in _until.entries) if (e.key.startsWith('space:')) e.key: e.value.until,
+    for (final e in _messages.entries) if (e.key.startsWith('space:')) e.key: e.value.until,
+  };
+
+  /// Only ids and deadlines cross devices. No titles or message excerpts.
+  void mirror(Map<String, int> incoming) {
+    if (!loaded) return;
+    final old = spaceTimers;
+    var changed = false;
+    for (final key in _mirrored.difference(incoming.keys.toSet())) {
+      _mirrored.remove(key);
+      _until.remove(key);
+      _messages.remove(key);
+      changed = true;
+    }
+    for (final e in incoming.entries) {
+      if (!e.key.startsWith('space:') || e.value <= now().millisecondsSinceEpoch) continue;
+      if (old[e.key] == e.value && _mirrored.contains(e.key)) continue;
+      _mirrored.add(e.key);
+      final chat = chatOf(e.key);
+      if (chat == e.key) {
+        _until[e.key] = (until: e.value, title: '');
+      } else {
+        _messages[e.key] = (until: e.value, title: '', words: '');
+        _reminders.remove(e.key);
+      }
+      _woken.remove(chat);
+      changed = true;
+    }
+    if (changed) _save();
+  }
+
+  bool mirrored(String key) => _mirrored.contains(key);
+
+  void cancelSynced(String key) {
+    _mirrored.remove(key);
+    if (_until.remove(key) != null || _messages.remove(key) != null) _save();
+  }
 
   /// Each snoozed conversation's key: until when (ms), and what it was called when snoozed.
   Map<String, ({int until, String title})> _until = {};
@@ -70,6 +113,7 @@ class Snoozed extends ChangeNotifier {
     _read(app.choice(storeKey, '{}'));
     _watch();
     wakeDue();
+    notifyListeners();
   }
 
   /// The half-minute look runs only while something is snoozed: with nothing, nothing wakes the app for it (Matt,
@@ -89,6 +133,7 @@ class Snoozed extends ChangeNotifier {
     _timer?.cancel();
     _timer = null;
     _app = null;
+    _mirrored.clear();
     _until = {};
     _woken = {};
     _messages = {};
@@ -102,6 +147,8 @@ class Snoozed extends ChangeNotifier {
     try {
       final j = jsonDecode(raw);
       if (j is! Map) return;
+      _mirrored.clear();
+      if (j['mirrored'] is List) _mirrored.addAll((j['mirrored'] as List).whereType<String>());
       final u = j['u'], w = j['w'];
       Map<String, ({int until, String title, String words})> messages(Object? m) => {
             if (m is Map)
@@ -125,6 +172,7 @@ class Snoozed extends ChangeNotifier {
     _app?.set(storeKey, jsonEncode({
       'u': {for (final e in _until.entries) e.key: {'at': e.value.until, 't': e.value.title}},
       'w': [..._woken],
+      if (_mirrored.isNotEmpty) 'mirrored': _mirrored.toList(),
       if (_messages.isNotEmpty) 'm': {for (final e in _messages.entries) e.key: {'at': e.value.until, 't': e.value.title, 'x': e.value.words}},
       if (_reminders.isNotEmpty) 'r': {for (final e in _reminders.entries) e.key: {'at': e.value.until, 't': e.value.title, 'x': e.value.words}},
     }));
@@ -161,6 +209,7 @@ class Snoozed extends ChangeNotifier {
 
   /// Puts [key] away until [when].
   void snooze(String key, DateTime when, {String title = ''}) {
+    _mirrored.remove(key);
     _until[key] = (until: when.millisecondsSinceEpoch, title: title);
     _woken.remove(key);
     _save();
@@ -168,6 +217,7 @@ class Snoozed extends ChangeNotifier {
 
   /// Brings [key] back now, without a notification.
   void unsnooze(String key) {
+    _mirrored.remove(key);
     if (_until.remove(key) == null) return;
     _save();
   }
@@ -187,6 +237,7 @@ class Snoozed extends ChangeNotifier {
   /// Puts message [id] in [chat] away until [when]: [title] is what the conversation is called, [words] the message's.
   void snoozeMessage(String chat, String id, DateTime when, {String title = '', String words = ''}) {
     final key = message(chat, id);
+    _mirrored.remove(key);
     _messages[key] = (until: when.millisecondsSinceEpoch, title: title, words: words);
     _reminders.remove(key);
     _save();
@@ -194,6 +245,7 @@ class Snoozed extends ChangeNotifier {
 
   /// Takes message [id] in [chat]'s snooze off, without a reminder.
   void unsnoozeMessage(String chat, String id) {
+    _mirrored.remove(message(chat, id));
     if (_messages.remove(message(chat, id)) == null) return;
     _save();
   }
@@ -241,14 +293,14 @@ class Snoozed extends ChangeNotifier {
     for (final e in due) {
       _until.remove(e.key);
       _woken.add(e.key);
-      woke(e.key, e.value.title);
+      if (!_mirrored.remove(e.key)) woke(e.key, e.value.title);
     }
     for (final e in dueMessages) {
       _messages.remove(e.key);
       _reminders[e.key] = (until: at, title: e.value.title, words: e.value.words);
       final chat = chatOf(e.key);
       _woken.add(chat);
-      wokeMessage(chat, e.key.substring(chat.length + 1), e.value.title, e.value.words);
+      if (!_mirrored.remove(e.key)) wokeMessage(chat, e.key.substring(chat.length + 1), e.value.title, e.value.words);
     }
     _save();
   }

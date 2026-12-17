@@ -156,7 +156,7 @@ void main() {
       final model = SettingsModel(AppState());
       addTearDown(model.dispose);
       final listed = [for (final s in settingsSections) if (s.listed && settingsHere(s, model) && s.group != 'plugins' && s.group != pluginPagesGroup) s.label];
-      expect(listed, ['Profile & account', 'Messages', 'Notifications & sounds', 'Voice & video', 'Appearance', 'Privacy & security', 'Devices & chat apps', 'Routes & VPN', 'General']);
+      expect(listed, ['Profile & account', 'Presence', 'Messages', 'Notifications & sounds', 'Voice & video', 'Appearance', 'Privacy & security', 'Storage', 'Devices & chat apps', 'Routes & VPN', 'General']);
       SettingsSection byId(String id) => settingsSections.firstWhere((s) => s.id == id);
       (String, String?) opened(String id, [String? seek]) {
         final (s, at) = settingsOpenedAt(byId(id), model, seek);
@@ -256,7 +256,7 @@ void main() {
       // list"), then the source's, the app's own and the source's after.
       expect(ids.take(2), ['plugins', 'before']);
       // The plugins' own pages last of all (GMFB-174), after a source's own.
-      final plugins = [for (final id in own) if (id.startsWith('plugin-')) id];
+      final plugins = [for (final s in settingsSections) if (s.group == pluginPagesGroup) s.id];
       expect(plugins, isNotEmpty);
       expect(ids.sublist(ids.length - plugins.length), plugins);
       ids.removeRange(ids.length - plugins.length, ids.length);

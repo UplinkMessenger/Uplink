@@ -88,12 +88,12 @@ void main() {
   test('a plugin with nothing to set, or whose settings are Settings\' own, has no page; the others are under Plugins, by name', () {
     final model = SettingsModel(state);
     addTearDown(model.dispose);
-    for (final id in ['spotify', 'wallet', 'cleaner', 'actions', 'strangers', 'performance', 'notion', 'recordcall', 'netbluesky']) {
+    for (final id in ['spotify', 'wallet', 'notion', 'netbluesky']) {
       final p = PluginRegistry.instance.plugins.where((p) => p.id == id).firstOrNull;
       if (p == null) continue;
       expect(hasPluginPage(p, PluginRegistry.instance), isFalse, reason: id);
     }
-    for (final id in ['codes', 'spam', 'kinds', 'translate', 'netdiscord', 'netslack']) {
+    for (final id in ['codes', 'spam', 'kinds', 'translate', 'cleaner', 'actions', 'strangers', 'performance', 'recordcall', 'netdiscord', 'netslack']) {
       final p = PluginRegistry.instance.plugins.firstWhere((p) => p.id == id);
       expect(hasPluginPage(p, PluginRegistry.instance), isTrue, reason: id);
     }
@@ -102,7 +102,14 @@ void main() {
     expect(all.sublist(all.length - pages.length), [for (final s in pages) s.id], reason: 'last of all');
     final names = [for (final s in pages) s.label];
     expect(names, [...names]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase())));
-    expect(pages.where((s) => s.when!(model)).map((s) => s.id), containsAll(['plugin-codes', 'plugin-spam', 'plugin-kinds']), reason: 'on as the app ships');
+    final homes = {for (final p in settingsSections) p.id: p.inside};
+    expect(homes['plugin-codes'], 'conversations');
+    expect(homes['plugin-cleaner'], 'storage');
+    expect(homes['plugin-spam'], 'security');
+    expect(homes['plugin-performance'], 'developer');
+    expect(homes['plugin-recordcall'], 'voice');
+    expect(homes['plugin-musicactivity'], 'presence');
+    expect(pages.map((e) => e.id), isNot(contains('plugin-spam')));
     expect(settingsGroupLabel(pluginPagesGroup), 'Plugins');
   });
 
@@ -202,42 +209,25 @@ void main() {
 
   for (final size in [_phone, _wide]) {
     final wide = size == _wide;
-    testWidgets('${wide ? 'beside its page' : 'on a phone'}: the group heads its rows at the list\'s foot, and a row opens the plugin\'s page in Settings', (tester) async {
+    testWidgets('${wide ? 'beside its page' : 'on a phone'}: the safety folder opens Spam without a marketplace installation', (tester) async {
       await ready();
       await frame(tester, size: size);
       await openSettings(tester);
-      expect(_key('settings-plugins'), findsOneWidget);
-      expect(listed(tester).take(9), ['Profile & account', 'Messages', 'Notifications & sounds', 'Voice & video', 'Appearance', 'Privacy & security', 'Devices & chat apps', 'Routes & VPN', 'General']);
-      expect(listed(tester).skip(9).toList(), ['Codes', 'Kinds of text', 'Link previews', 'Show all']);
-      final more = _key('settings-plugins-expand');
-      await tester.ensureVisible(more);
+      expect(listed(tester), containsAll(['Profile & account', 'Presence', 'Messages', 'Storage']));
+      expect(listed(tester), isNot(contains('Spam filter')));
+      shell().settings('security');
       await settle(tester);
-      await tester.tap(more);
+      final spam = _key('settings-part-plugin-spam');
+      await tester.ensureVisible(spam);
       await settle(tester);
-      final rows = listed(tester);
-      final heading = tester.getTopLeft(find.byKey(const ValueKey('settings-plugins-heading'), skipOffstage: false)).dy;
-      final under = [for (final l in rows) if (tester.getTopLeft(row(l)).dy > heading) l];
-      expect(under, containsAllInOrder(['Codes', 'Kinds of text', 'Link previews', 'Quiet hours', 'Replies', 'Spam filter']));
-      expect(under, isNot(contains('Cleaner')), reason: 'nothing to set');
-      expect(rows.last, under.last, reason: 'the group is the list\'s last');
-      expect(rows.first, 'Profile & account');
-      if (wide) expect(shell().settingsSection.value, 'you', reason: 'Settings still opens at Me');
-      await tester.ensureVisible(row('Spam filter'));
-      await settle(tester);
-      await tester.tap(row('Spam filter'));
+      await tester.tap(spam);
       await settle(tester);
       await settle(tester);
-      expect(shell().settingsSection.value, 'plugin-spam');
-      expect(state.flag('settings_all_plugins', fallback: false), isFalse);
-      if (wide) {
-        expect(listed(tester), isNot(contains('Quiet hours')));
-        expect(listed(tester), contains('Spam filter'));
-      }
       expect(_key('plugin-page-switch-spam'), findsOneWidget);
       expect(find.text('Relaxed'), findsOneWidget);
       expect(find.byType(MarketplaceScreen), findsNothing, reason: 'not through the Plugins page');
       if (wide) {
-        expect(tester.widget<SettingsSectionRow>(row('Spam filter')).selected, isTrue);
+        expect(find.byType(MarketplaceScreen), findsNothing);
         expect(_key('plugin-strictness'), findsOneWidget);
         await tester.tap(find.text('Relaxed'));
         await settle(tester);
@@ -245,7 +235,7 @@ void main() {
       }
     });
 
-    testWidgets('${wide ? 'beside its page' : 'on a phone'}: switched off from its page, the page goes to somewhere it can be added again', (tester) async {
+    testWidgets('${wide ? 'beside its page' : 'on a phone'}: a disabled core feature remains reachable', (tester) async {
       await ready();
       await frame(tester, size: size);
       shell().settings('plugin-codes');
@@ -256,21 +246,11 @@ void main() {
       await settle(tester);
       await settle(tester);
       expect(state.choice('plugin_codes', ''), 'off');
-      if (wide) {
-        // Plugins beside the list, where it can be added again.
-        expect(shell().settingsSection.value, 'plugins');
-        expect(find.byType(MarketplaceScreen), findsOneWidget);
-      } else {
-        expect(shell().settingsSection.value, isNull);
-        expect(find.byType(SettingsScreen), findsOneWidget);
-      }
-      expect(row('Codes'), findsNothing);
-      // A link to it, off, is the plugin in Discover, with Add.
+      expect(_key('plugin-page-switch-codes'), findsOneWidget);
       shell().settings('plugin-codes');
       await settle(tester);
-      await settle(tester);
-      expect(shell().settingsSection.value, 'plugins');
-      expect(_key('plugins-detail-codes'), findsOneWidget);
+      expect(shell().settingsSection.value, 'plugin-codes');
+      expect(find.byType(MarketplaceScreen), findsNothing);
     });
   }
 
@@ -332,6 +312,7 @@ void main() {
 
   testWidgets('drawn right to left, the heading and its rows start at the right', (tester) async {
     await ready();
+    state.setFlag('plugin_humancheck', true);
     Words.instance.setForTest('ar', const {});
     await frame(tester, size: _wide, direction: TextDirection.rtl);
     await openSettings(tester);
@@ -339,7 +320,7 @@ void main() {
     final list = tester.getRect(find.byType(SettingsScreen));
     expect(tester.getRect(heading).right, greaterThan(list.center.dx));
     expect(Directionality.of(tester.element(heading)), TextDirection.rtl, reason: 'its word at the start, which is the right');
-    expect(tester.getRect(row('Codes')).right, closeTo(tester.getRect(heading).right, 40));
+    expect(tester.getRect(row('Human check')).right, closeTo(tester.getRect(heading).right, 40));
   });
 
   // The pictures: the list's foot, wide and on a phone, light and dark, in build/settings.
@@ -347,12 +328,13 @@ void main() {
     for (final size in [_phone, _wide]) {
       testWidgets('picture: the Plugins group, ${size == _wide ? 'wide' : 'phone'}, ${dark ? 'dark' : 'light'}', (tester) async {
         await ready();
+    state.setFlag('plugin_humancheck', true);
         await frame(tester, size: size, dark: dark);
         await openSettings(tester);
         await tester.ensureVisible(find.byKey(const ValueKey('settings-plugins-heading'), skipOffstage: false));
         await settle(tester);
         if (size == _wide) {
-          await tester.tap(row('Kinds of text'));
+          await tester.tap(row('Human check'));
           await settle(tester);
           await settle(tester);
         }

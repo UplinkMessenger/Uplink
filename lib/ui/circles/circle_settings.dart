@@ -25,6 +25,7 @@ import '../../voice/soundboard.dart' show circleSounds, boardCircleMost;
 import '../../plugins/notion.dart';
 import '../notion_settings.dart';
 import '../claude_ui.dart' show ClaudeCircleSection, ClaudeMark;
+import '../../claude/assistant.dart';
 import '../../circles/claude.dart' show ClaudeCircle;
 import '../soundboard_screen.dart';
 import '../../plugins/registry.dart' show PluginRegistry;
@@ -625,7 +626,7 @@ class _SectionBody extends StatelessWidget {
           for (final p in ordered) ...[
             SettingRow(
               key: ValueKey('circle-plugin-${p.id}'),
-              icon: p.id == ClaudeCircle.pluginId ? const ClaudeMark(size: 18) : AppIcon(p.icon, size: 18),
+              icon: p.id == 'codex' ? const ClaudeMark(size: 18, assistant: Assistant.codex) : p.id == ClaudeCircle.pluginId ? const ClaudeMark(size: 18) : AppIcon(p.icon, size: 18),
               label: p.name,
               hint: Text(p.scopes.contains(PluginScope.server) ? '${p.tagline} ${PluginScope.server.hint}.' : p.tagline),
               control: GlacierSwitch(
@@ -640,6 +641,7 @@ class _SectionBody extends StatelessWidget {
             ),
             if (p.id == 'recordcall') _recordingsTo(context, c, edit),
             if (p.id == NotionPlugin.pluginId) NotionCircleSection(key: const ValueKey('circle-notion-config'), circle: c, edit: edit),
+            if (p.id == 'codex') ClaudeCircleSection(key: const ValueKey('circle-codex-config'), circle: c, edit: edit, assistant: Assistant.codex),
             if (p.id == ClaudeCircle.pluginId) ClaudeCircleSection(key: const ValueKey('circle-claude-config'), circle: c, edit: edit),
             if (p.id == SoundboardPlugin.pluginId)
               PaneSection(

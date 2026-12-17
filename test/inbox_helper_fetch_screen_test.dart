@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/helper_store.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 
@@ -54,6 +55,34 @@ class _Fetched extends InboxNetwork {
 }
 
 void main() {
+  testWidgets('Telegram only offers sign-in when configured and never retries a download it did not start', (tester) async {
+    ListPhone(const []).install();
+    final root = (await tester.runAsync(() => Directory.systemTemp.createTemp('telegram-screen')))!;
+    addTearDown(() => root.deleteSync(recursive: true));
+    var downloads = 0;
+    HelperStore.instance = HelperStore(
+      pins: const {'mac-arm64/tdjson': HelperPin(file: 'libtdjson.dylib', version: 'v', sha256: 'aa', bytes: 400)},
+      root: root,
+      platform: 'mac-arm64',
+      fetch: (url, path, {most, required got, required stop}) async { downloads++; },
+    );
+    addTearDown(() => HelperStore.instance = HelperStore());
+    addTearDown(() => Inbox.instance = null);
+    final sheet = await loadSheet(tester);
+
+    for (final tg in [Telegram(apiId: 0, apiHash: 'hash'), Telegram(apiId: 1, apiHash: ''), Telegram(apiId: 1, apiHash: 'hash')]) {
+      Inbox.instance = Inbox.of([tg]);
+      final app = AppState();
+      await tester.runAsync(() => Inbox.instance.start(app));
+      await tester.runAsync(() => Inbox.instance.enable(tg));
+      await pumpScreen(tester, sheet, Builder(builder: (context) => networkPluginCard(context, tg)), app);
+      expect(find.byKey(const ValueKey('helper-retry')), findsNothing);
+      expect(find.text('Not in this build'), tg.configured ? findsNothing : findsOneWidget);
+      expect(find.text('Sign in'), tg.configured ? findsOneWidget : findsNothing);
+      expect(downloads, 0, reason: 'Telegram waits for sign-in before fetching TDLib');
+    }
+  });
+
   testWidgets('a network switched on says how much of its helper is here; where the download fails it says why and asks again', (tester) async {
     ListPhone(const []).install();
     final root = (await tester.runAsync(() => Directory.systemTemp.createTemp('helper-screen')))!;

@@ -97,7 +97,7 @@ void main() {
       Analytics.instance.useForTest(app, version: '1.0.0');
       Analytics.instance.capture(UsageEvent.messageSent, {'chat': 'thread'});
       Analytics.instance.capture(UsageEvent.messageSent, {'chat': 'thread'});
-      Analytics.instance.capture(UsageEvent.friendAccepted);
+      Analytics.instance.capture(UsageEvent.friendEstablished);
       Analytics.instance.capture(UsageEvent.callJoined, {'video': false});
       Analytics.instance.capture(UsageEvent.circleJoined, {'via': 'link'});
       Analytics.instance.capture(UsageEvent.tap);
@@ -184,6 +184,149 @@ void main() {
     await Analytics.instance.flush();
     expect(names().where((n) => n == 'app_opened'), hasLength(1), reason: 'opened once');
     expect(names(), contains('message_sent'));
+  });
+
+  group('reporting outcomes', () {
+    final analytics = Analytics.instance;
+
+    test('the usable frame waits until the splash leaves and respects opt-out', () async {
+      final app = AppState();
+      analytics.useForTest(app);
+      final start = DateTime.utc(2026, 12, 17);
+      Analytics.launchedAt = start;
+      addTearDown(() => Analytics.launchedAt = null);
+      analytics.now = () => start.add(const Duration(milliseconds: 2100));
+      final splash = Completer<void>();
+      analytics.measureFirstFrame(splashGone: splash.future);
+      await analytics.flush();
+      expect(sent, isEmpty);
+      splash.complete();
+      await splash.future;
+      await analytics.flush();
+      expect(names(), ['app_first_frame']);
+      expect(props(events().single)['first_frame_ms'], 2100);
+      final pending = Completer<void>();
+      analytics.measureFirstFrame(splashGone: pending.future);
+      app.setFlag(Analytics.shareKey, false);
+      analytics.settingsChanged();
+      pending.complete();
+      await pending.future;
+      await analytics.flush();
+      expect(names(), ['app_first_frame']);
+    });
+
+    test('attempts, adapter refusals and throws cannot claim the first successful send', () async {
+      analytics.useForTest(AppState());
+      const fields = {'chat': 'network'};
+      await analytics.submitMessage(fields, () async => false);
+      await expectLater(analytics.submitMessage(fields, () async => throw StateError('private message')), throwsStateError);
+      await analytics.submitMessage(fields, () async => true);
+      await analytics.flush();
+      expect(names(), ['message_attempted', 'message_failed', 'message_attempted', 'message_failed', 'message_attempted', 'message_sent']);
+      expect(jsonEncode(sent), isNot(contains('private message')));
+      expect(events().every((e) => props(e)['schema_version'] == 2), isTrue);
+      expect(events().where((e) => props(e)[r'$set_once'] != null).single, events().last);
+      expect(props(events().last)[r'$set_once'], contains('first_message_at'));
+    });
+
+    test('rejected identity and firsts are retried, acknowledged firsts are account scoped', () async {
+      final app = AppState()..keep('me_username', 'one')..keep('analytics_install_id', 'i' * 32);
+      final transport = analytics.sendWith;
+      analytics.useForTest(app);
+      analytics.begin();
+      analytics.capture(UsageEvent.messageSent);
+      analytics.sendWith = (_, body) async => Analytics.judge(400);
+      await analytics.flush();
+      expect(app.choice('analytics_identified', ''), isEmpty);
+      expect(app.choice('analytics_ack_first_message_at', ''), isEmpty);
+      analytics.sendWith = transport;
+      analytics.useForTest(app);
+      analytics.begin();
+      analytics.capture(UsageEvent.messageSent);
+      await analytics.flush();
+      expect(names().where((n) => n == r'$identify'), hasLength(1));
+      expect(app.choice('analytics_identified', ''), startsWith('one|'));
+      expect(app.choice('analytics_ack_first_message_at', ''), 'one');
+      app.keep('me_username', 'two');
+      analytics.usernameChanged();
+      analytics.capture(UsageEvent.messageSent);
+      await analytics.flush();
+      expect(props(events().last)[r'$set_once'], contains('first_message_at'));
+      expect(app.choice('analytics_ack_first_message_at', ''), 'two');
+    });
+
+    test('one malformed event cannot discard the rest of a batch', () async {
+      analytics.useForTest(AppState());
+      final transport = analytics.sendWith!;
+      analytics.sendWith = (url, body) async {
+        if (body.contains('malformed')) Analytics.judge(400);
+        await transport(url, body);
+      };
+      analytics.capture(UsageEvent.signupSubmitted);
+      analytics.capture('malformed');
+      analytics.capture(UsageEvent.signupTried);
+      await analytics.flush();
+      expect(names(), ['signup_submitted', 'signup_tried']);
+    });
+
+    test('offline activity respects backoff and preserves identity across queue limits', () async {
+      final app = AppState();
+      var calls = 0;
+      final transport = analytics.sendWith;
+      analytics.sendWith = (_, body) async {
+        calls++;
+        throw const FormatException('offline');
+      };
+      analytics.useForTest(app);
+      analytics.begin();
+      app.keep('me_username', 'one');
+      analytics.usernameChanged();
+      analytics.capture(UsageEvent.messageSent);
+      await analytics.flush();
+      for (var i = 0; i < 550; i++) {
+        analytics.capture(UsageEvent.tap);
+      }
+      analytics.wentAway();
+      expect(calls, 1);
+      expect(jsonDecode(app.choice('analytics_queue', '')) as List, hasLength(200));
+      analytics.sendWith = transport;
+      analytics.useForTest(app);
+      analytics.begin();
+      await analytics.flush();
+      expect(names(), containsAll(['app_installed', 'message_sent']));
+      expect(names().where((n) => n == r'$identify'), hasLength(1));
+    });
+
+    test('opt-in starts heartbeat without replay, opt-out cancels and clears pending events', () {
+      fakeAsync((clock) {
+        final app = AppState()..setFlag(Analytics.shareKey, false);
+        analytics.useForTest(app);
+        analytics.begin();
+        analytics.capture(UsageEvent.messageSent);
+        app.setFlag(Analytics.shareKey, true);
+        analytics.settingsChanged();
+        clock.elapse(Analytics.activeEvery + const Duration(seconds: 12));
+        expect(names(), ['app_active']);
+        analytics.capture(UsageEvent.signupDone);
+        app.setFlag(Analytics.shareKey, false);
+        analytics.settingsChanged();
+        clock.elapse(Analytics.activeEvery * 2);
+        expect(names(), ['app_active']);
+        expect(app.choice('analytics_queue', ''), isEmpty);
+      });
+    });
+
+    test('permission outcomes include attempts but state is emitted only on change', () async {
+      analytics.useForTest(AppState());
+      analytics.permissions(false, true, 'startup');
+      analytics.permissions(false, true, 'startup');
+      await analytics.flush();
+      analytics.permissions(false, true, 'startup');
+      analytics.permissions(true, true, 'settings');
+      await analytics.flush();
+      expect(names().where((n) => n == 'permission_request_result'), hasLength(4));
+      expect(events().where((e) => e['event'] == 'notification_permission').map((e) => props(e)['granted']), [false, true]);
+    });
   });
 
   group('nothing is lost', () {

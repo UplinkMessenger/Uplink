@@ -398,6 +398,7 @@ class Circles extends ChangeNotifier {
       final seen = jsonDecode(app.choice('circles_seen', '{}')) as Map;
       for (final e in seen.entries) {
         _seen['${e.key}'] = {for (final p in ((e.value as Map?) ?? const {}).entries) '${p.key}': '${p.value}'};
+        if (_seen['${e.key}']!.isNotEmpty) _knownRosters.add('${e.key}');
       }
       _was.addAll((jsonDecode(app.choice('circles_was', '{}')) as Map).map((k, v) => MapEntry('$k', '$v')));
       for (final e in (jsonDecode(app.choice('circles_last_join', '{}')) as Map).entries) {
@@ -517,11 +518,25 @@ class Circles extends ChangeNotifier {
   /// Who has been seen in [c], by id, with their name ('' where none was given).
   Map<String, String> seenIn(Circle c) => {for (final e in (_seen[c.seed] ?? const <String, String>{}).entries) e.key: bareName(e.value)};
 
-  bool hasSeenPeople(Circle c) => _seen[c.seed]?.isNotEmpty ?? false;
+  // A greeting can populate _seen before any history has arrived. Only a
+  // cached or previously displayed roster is safe to show during a replay.
+  final _knownRosters = <String>{};
+  bool gatheringPeople(Circle c) {
+    if (_knownRosters.contains(c.seed)) return false;
+    final voice = Voice.instance;
+    return c.channels.any((ch) => voice.heldHangout(ch)?.receivingHistory ?? voice.loadingHistory(ch));
+  }
+
+  bool loadingPeople(Circle c) => loadingSpaces(c) || gatheringPeople(c);
 
   /// Keeps [people] (id to name) as seen in [c]; a name is kept over none, a newer over an older. Saved only where
   /// something is new, and told no one: it is asked while the members list is drawn.
   void noteSeen(Circle c, Map<String, String> people) {
+    if (!loadingPeople(c)) _knownRosters.add(c.seed);
+    _rememberPeople(c, people);
+  }
+
+  void _rememberPeople(Circle c, Map<String, String> people) {
     final have = _seen.putIfAbsent(c.seed, () => {});
     var changed = false;
     for (final e in people.entries) {
@@ -944,7 +959,7 @@ class Circles extends ChangeNotifier {
     while (list.length > _notesKept) {
       list.removeAt(0);
     }
-    _app?.set('circles_system', jsonEncode({for (final e in _notes.entries) e.key: [for (final n in e.value) n.toJson()]}));
+    _app?.keep('circles_system', jsonEncode({for (final e in _notes.entries) e.key: [for (final n in e.value) n.toJson()]}));
   }
 
   /// The name [id] goes by in [c], as far as this device knows.
@@ -1724,6 +1739,7 @@ class Circles extends ChangeNotifier {
     _outLater.remove(c.seed)?.cancel();
     _byLink.remove(c.seed);
     _markGone(c.seed);
+    _knownRosters.remove(c.seed);
     all = [for (final x in all) if (x.seed != c.seed) x];
     final room = _rooms.remove(c.seed);
     if (room != null) await room.close();
@@ -2354,6 +2370,8 @@ class Circles extends ChangeNotifier {
     _app?.set('circles_announce', jsonEncode([..._announce]));
   }
 
+  Timer? _historicalJoins;
+
   /// [from] said they joined [seed]'s circle as [name] at [at] (ms).
   void _heardJoined(String seed, String from, String name, int at) {
     final c = bySeed(seed);
@@ -2372,17 +2390,25 @@ class Circles extends ChangeNotifier {
     if (mine.contains(from) || mine.contains(id) || c.manifest.removed.contains(id) || c.manifest.removed.contains(from)) return;
     final heard = _joins.putIfAbsent(seed, () => {});
     final clean = bareName(name);
-    if (clean.isNotEmpty) noteSeen(c, {id: clean});
+    if (clean.isNotEmpty) _rememberPeople(c, {id: clean});
     if (heard.containsKey(id)) return;
     _note(seed, [CircleSystemNote(kind: SystemNoteKind.joined, id: id, name: clean, at: at)]);
     heard[id] = at;
     while (heard.length > _joinsKept) {
       heard.remove(heard.keys.first);
     }
-    _app?.set('circles_joins', jsonEncode(_joins));
+    _app?.keep('circles_joins', jsonEncode(_joins));
     final now = DateTime.now().millisecondsSinceEpoch;
     // Before this device came in, or long ago: taken in, not told of. The circle's owner never joins it.
-    if (at <= (_joinedAt[seed] ?? now) || now - at > joinNews.inMilliseconds || id == c.manifest.ownerId) return;
+    if (at <= (_joinedAt[seed] ?? now) || now - at > joinNews.inMilliseconds || id == c.manifest.ownerId) {
+      // History can contain hundreds of old joins. Refresh just the circle
+      // listeners together, without invalidating the entire application.
+      _historicalJoins ??= Timer(InitialReplay.quiet, () {
+        _historicalJoins = null;
+        notifyListeners();
+      });
+      return;
+    }
     notifyListeners();
     _joined.add(CircleJoin(c, id, clean));
   }
@@ -2454,6 +2480,10 @@ class Circles extends ChangeNotifier {
     _joinedAt.clear();
     _joins.clear();
     _lastJoin.clear();
+    _historicalJoins?.cancel();
+    _historicalJoins = null;
+    _knownRosters.clear();
+    _seen.clear();
     _announce.clear();
     for (final t in _outLater.values) {
       t.cancel();

@@ -49,7 +49,13 @@ export function writePins(root, pins) {
 }
 
 /** Where the helper [name]'s source is, under the checkout: the name the app asks for it by is not always its folder's. */
-export const sourceOf = (name) => `sidecar/${{ gm: 'gmessages', tdjson: 'telegram' }[name] ?? name}`;
+export const officeSources = (name) => [
+  'tool/adapters/run.dart', `tool/adapters/${name}.dart`, 'lib/inbox/office_runtime.dart', 'lib/inbox/inbox_models.dart',
+  'lib/inbox/office_wire.dart', name === 'teams' ? 'lib/inbox/teams.dart' : 'lib/inbox/google_chat.dart',
+  'lib/platform_info.dart', 'lib/platform_info_io.dart', 'lib/files/received_file.dart', 'lib/files/file_kinds.dart', 'pubspec.lock',
+];
+export const officeAdapter = name => ['teams','googlechat'].includes(name);
+export const sourceOf = (name) => officeAdapter(name) ? 'tool/adapters' : `sidecar/${{ gm: 'gmessages', tdjson: 'telegram' }[name] ?? name}`;
 
 /**
  * The version of [name]'s source in the checkout at [root]: what its folder holds, as git names it (the folder's tree,
@@ -59,6 +65,14 @@ export const sourceOf = (name) => `sidecar/${{ gm: 'gmessages', tdjson: 'telegra
  * on, or cannot be told, the pinned file is not the helper this build should run.
  */
 export function sourceVersion(root, name) {
+  if (officeAdapter(name)) {
+    const hash = createHash('sha256');
+    for (const path of officeSources(name)) {
+      if (!existsSync(join(root,path))) return null;
+      hash.update(path).update('\0').update(readFileSync(join(root, path), 'utf8').replace(/\r\n/g, '\n')).update('\0');
+    }
+    return hash.digest('hex').slice(0,12);
+  }
   const asked = spawnSync('git', ['-C', join(root, sourceOf(name)), 'rev-parse', '--verify', '-q', 'HEAD:./'], { encoding: 'utf8' });
   const tree = asked.status === 0 ? asked.stdout.trim() : '';
   return /^[0-9a-f]{40}$/.test(tree) ? tree.slice(0, 12) : null;

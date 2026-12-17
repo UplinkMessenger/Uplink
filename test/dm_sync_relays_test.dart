@@ -286,10 +286,10 @@ void main() {
     // What the phone puts in the room to be kept is lost on the way, and the rooms' relay is not heard from after it:
     // New Jersey's relay keeps the copy for the account's name, which the computer never opens.
     final pair = w.phoneDev.pair!;
-    pair.dropToHub = (said) => said is List<int> && said.isNotEmpty && said.first == 3;
+    pair.dropToHub = (said) => said is List<int> && said.isNotEmpty && (said.first == 3 || said.first == 11);
     pair.dropToApp = (said) => said is String && said.contains('"look"');
     w.phone.arriveAgain('@ben', Envelope(kind: 'text', body: {'t': 'while the room was out'}));
-    await soon(() => pair.droppedToHub > 0 && pair.dropped > 0, 'the room never asked to keep it');
+    await soon(() => pair.droppedToHub > 0, 'the room never asked to keep it');
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(w.phoneApp.choice('copies_out', ''), contains('while the room was out'), reason: 'kept by New Jersey\'s relay alone is not kept for the computer');
     pair

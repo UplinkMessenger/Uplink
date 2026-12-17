@@ -380,7 +380,6 @@ void main() {
     });
     tearDown(() async {
       HubCarrier.markWait = const Duration(seconds: 2);
-      HubCarrier.joinSettles = const Duration(seconds: 30);
       await r.stop();
     });
 
@@ -416,7 +415,6 @@ void main() {
     });
 
     test('a time before any is asked as none, and the route\'s own keeping of join times is neither asked nor told of such a room', () async {
-      HubCarrier.joinSettles = const Duration(milliseconds: 30);
       final asked = <String>[], told = <String>[];
       r
         ..recallJoinedAt = (room) {
@@ -432,8 +430,9 @@ void main() {
       link.tell(joinedAt(room, 5000000));
       link.tell(joinedAt(plain, 5000001));
       await _tick(150);
-      // A room joined as ever is the route's to time, by having stayed connected a while.
-      expect([asked, told], [[plain], ['$plain 5000001']]);
+      // This legacy join has no replay fence.
+      expect([asked, told], [[plain], []]);
+      expect(await r.keepRoom(plain, Uint8List.fromList([1]), within: const Duration(seconds: 1)), isFalse);
       expect(settled, isEmpty, reason: 'no length of time connected settles the other: only its mark');
     });
 
@@ -521,20 +520,21 @@ void main() {
       expect([settled, r.joins(room), r.joins(mark.room)], [isEmpty, isTrue, isFalse]);
     });
 
-    test('against a relay: a first join is settled by a mark this device keeps, the next by the one kept then', () async {
-      HubCarrier.markWait = const Duration(milliseconds: 300);
+    test('the relay replay fence waits for local storage on the first join and after reconnect', () async {
       await up(c);
+      final barrier = Completer<void>();
+      c.flushReplay = (_) => barrier.future;
       await c.join(room, token, after: () => from, settled: settled.add);
       await _tick(100);
-      expect(settled, isEmpty, reason: 'the room keeps no mark yet');
+      expect(settled, isEmpty, reason: 'local writes are still pending');
+      barrier.complete();
       await _until(() => settled.length == 1, 'the first join was never settled');
-      expect(memory.hub.keptIn(mark.room), 1);
-      // Signed in again: joined again by itself, and the mark kept before comes right behind what the room hands over.
+      expect(memory.hub.keptIn(mark.room), 0);
       c.redial('the way out changed');
       await _until(() => settled.length == 2, 'the join made again was never settled');
       expect(settled.last, greaterThanOrEqualTo(settled.first));
       await _tick(400);
-      expect(memory.hub.keptIn(mark.room), 1, reason: 'the mark kept before served: no other was kept');
+      expect(memory.hub.keptIn(mark.room), 0, reason: 'the explicit replay fence needs no mark room');
     });
   });
 }

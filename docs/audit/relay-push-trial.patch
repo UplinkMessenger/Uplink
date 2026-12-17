@@ -1,0 +1,16 @@
+--- a/lib/pushes.dart
++++ b/lib/pushes.dart
+@@ -129,11 +129,11 @@
+   /// Something was held for [id], who is not connected: each of their devices that gave a token is asked to wake, if
+   /// it can be.
+   void held(String id) {
+-    final mine = [for (final e in _tokens.entries) if (_idOf(e.key) == id) e];
+-    if (mine.isEmpty) return;
+     final now = _now();
+     final last = _last[id];
+     if (last != null && now.difference(last) < quiet) return;
++    final mine = [for (final e in _tokens.entries) if (_idOf(e.key) == id) e];
++    if (mine.isEmpty) return;
+     _last[id] = now;
+     // (Only those of the last [quiet] matter: the rest are let go once there are many.)
+     if (_last.length > 50000) _last.removeWhere((_, at) => now.difference(at) >= quiet);

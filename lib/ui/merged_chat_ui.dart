@@ -50,7 +50,7 @@ Widget? mergedBadge(String person) {
 String chatAddressOf(InboxNetwork network, InboxChat chat) => ChatLinks.chat(network.id, chat.id);
 
 /// Whether [chat] can be linked to others: a chat with one person, not a group or a network's own account.
-bool linkable(InboxChat chat) => !chat.group && !chat.service && chat.network != MergedChats.networkId && chat.network != ClaudeNetwork.networkId;
+bool linkable(InboxChat chat) => !chat.group && !chat.service && chat.network != MergedChats.networkId && !ClaudeNetwork.isAssistant(chat.network);
 
 /// The line of a chat's menu that links it to another of the same person's.
 Choice combineChoice(BuildContext context, String address, String title) =>

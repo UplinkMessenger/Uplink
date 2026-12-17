@@ -39,8 +39,8 @@ class TdJson implements TdTransport {
     if (_opened != null) return _opened;
     final tries = <String>[
       ?fetched,
-      if (PlatformInfo.isAndroid) 'libtdjson.so',
-      if (PlatformInfo.isMacOS) ...[
+      if (PlatformInfo.isAndroid && !kReleaseMode) 'libtdjson.so',
+      if (PlatformInfo.isMacOS && !kReleaseMode) ...[
         '${File(PlatformInfo.resolvedExecutable).parent.parent.path}/Frameworks/libtdjson.dylib',
         // A build run from the checkout (flutter run, flutter test), before the release puts it in the app.
         // Never looked for by a released app: whatever folder it was started in could hold anything.

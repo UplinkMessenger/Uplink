@@ -87,7 +87,8 @@ class SmsEffects implements PluginEffects {
 /// (in the order they are asked), how many each has, and which have something unread.
 @immutable
 class Sorted {
-  const Sorted(this.at, this.sections, this.counts, this.unread, {this.others = 0, this.unreadCounts = const {}});
+  const Sorted(this.at, this.sections, this.counts, this.unread, {this.others = 0, this.unreadCounts = const {}, this.views = const {}});
+  final Map<String, Map<int, PluginSection>> views;
   static const none = Sorted({}, [], {}, {});
 
   final Map<int, PluginSection> at;
@@ -201,14 +202,20 @@ class ListPlugins {
       _chatAt = const {};
       return _sorted = Sorted.none;
     }
-    final chatsSeen = Object.hashAll([for (final c in chats) Object.hash(c.key, c.facts.text, c.facts.unread, c.facts.contact, c.facts.outgoing)]);
+    final sections = registry.sections(store);
+    final chatsSeen = Object.hashAll([
+      for (final s in sections) if (s.section.filter) shown(s),
+      for (final c in chats) Object.hash(c.key, c.facts.text, c.facts.unread, c.facts.contact, c.facts.outgoing)
+    ]);
     if (identical(all, _sortedOf) && _sortedTags == tags.version && _sortedStamp == store.stamp && _sortedChats == chatsSeen && _sortedCodes == _codeVersion) return _sorted;
     _sortedOf = all;
     _sortedTags = tags.version;
     _sortedStamp = store.stamp;
     _sortedChats = chatsSeen;
     _sortedCodes = _codeVersion;
-    final sections = registry.sections(store);
+    final views = <String, Map<int, PluginSection>>{};
+    final tabs = [for (final s in sections)
+      if (s.plugin.source != PluginSource.builtIn && !s.section.filter && !s.section.leavesMain) s];
     // With no section there is nothing to sort, unless a plugin that is now off left conversations muted.
     if (sections.isEmpty && store.read(mutedKey) == null) return _sorted = Sorted.none;
     final at = <int, PluginSection>{};
@@ -223,9 +230,16 @@ class ListPlugins {
       listed.add(c.id);
       // Read since a code was waiting in it: what the plugins may do to it is as its words say again.
       if (!c.unread) _codeWaiting.remove(c.id);
-      final s = registry.sectionOf(_judged(c, facts), tags.of(c.id), store, among: sections);
+      final judged = _judged(c, facts);
+      final s = registry.sectionOf(judged, tags.of(c.id), store, among: sections);
       if (s == null) continue;
       at[c.id] = s;
+      if (tabs.isNotEmpty && !_leaves(s)) {
+        for (final view in registry.additionalViews(judged, tags.of(c.id), store, s, tabs)) {
+          (views[view.id] ??= {})[c.id] = view;
+          counts[view.id] = (counts[view.id] ?? 0) + 1;
+        }
+      }
       counts[s.id] = (counts[s.id] ?? 0) + 1;
       if (c.unread) {
         unread.add(s.id);
@@ -258,7 +272,7 @@ class ListPlugins {
       }
     }
     _chatAt = chatAt;
-    return _sorted = Sorted(at, [for (final s in sections) if (counts.containsKey(s.id) || s.section.alwaysNow) s], counts, unread, others: others, unreadCounts: unreadCounts);
+    return _sorted = Sorted(at, [for (final s in sections) if (counts.containsKey(s.id) || s.section.alwaysNow) s], counts, unread, others: others, unreadCounts: unreadCounts, views: views);
   }
 
   /// The section a chat on another network was sorted into ([sort]); null for none.
@@ -313,7 +327,7 @@ class ListPlugins {
     final at = _sorted.at;
     if (at.isEmpty && kinds.isEmpty) return section == null ? all : const [];
     if (section == hiddenView) return [for (final c in all) if (_hidden(at[c.id])) c];
-    if (section != null) return [for (final c in all) if (at[c.id]?.id == section) c];
+    if (section != null) return [for (final c in all) if (at[c.id]?.id == section || _sorted.views[section]?[c.id] != null) c];
     if (searching) return all;
     return [for (final c in all) if (at[c.id] == null ? othersShown() : !_leaves(at[c.id]!)) c];
   }
@@ -392,9 +406,9 @@ class ListPlugins {
 
   /// How [c]'s section draws it, with the host its actions are run with; null where it is drawn as the main list
   /// draws it.
-  (RowLook, PluginHost)? look(BuildContext context, Conversation c) {
+  (RowLook, PluginHost)? look(BuildContext context, Conversation c, {String? section}) {
     final store = _store;
-    final s = _sorted.at[c.id];
+    final s = _sorted.views[section]?[c.id] ?? _sorted.at[c.id];
     if (store == null || s == null) return null;
     final look = registry.look(s, _judged(c, MessageFacts.conversation(c)), tags.of(c.id), store);
     return look == null ? null : (look, _Host(this, s.plugin, context));

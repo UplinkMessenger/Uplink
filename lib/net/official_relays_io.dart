@@ -1,7 +1,7 @@
 /// Asking the official relays how they stand, off the web (official_relays.dart). On an isolate of its own, so the
 /// time is the network's and not the app's busy main isolate's (Matt, 2026-12-06, of a phone showing Seattle at 2,432
 /// ms where the way there and back is under 100: "The relays have insane latency"): one connection to each, `/mesh`
-/// asked once to make it, then three more times, each timed to its answer's first line, the least kept.
+/// asked once on each. Keep the current route and two finalists open for three more samples.
 ///
 /// One isolate for a round, all the relays asked in it at once (they were an isolate each: sixty a minute), and each
 /// over a socket this code holds itself, with no HttpClient between. dart:io's HttpClient, and SecureSocket.connect
@@ -35,19 +35,45 @@ typedef _Sample = (int, String?)?;
 RelayAnswer? _answer(_Sample r) => r == null ? null : (ms: r.$1, mesh: r.$2 == null ? null : OfficialRelays.meshFrom(r.$2!));
 
 // Only the URLs and send port cross into the measuring isolate.
-Future<List<_Sample>> _direct(List<Uri> urls, SendPort? port) => runAside(() => Future.wait(urls.indexed.map((entry) async {
-  final result = await askMeshDirect(entry.$2);
-  port?.send((entry.$1, result));
-  return result;
-})));
+Future<List<_Sample>> _direct(List<Uri> urls, SendPort? port, int current) => runAside(() async {
+  final selection = Completer<Set<int>>();
+  final costs = <int,int>{};
+  var outstanding = urls.length;
+  Timer? deadline;
+  void choose() {
+    if (selection.isCompleted) return;
+    deadline?.cancel();
+    final best = costs.keys.toList()..sort((a,b) => costs[a]!.compareTo(costs[b]!));
+    selection.complete({current, ...best.where((i) => i != current).take(2)});
+  }
+  // A stalled host cannot keep the other sockets open indefinitely.
+  deadline = Timer(const Duration(milliseconds: 1500), choose);
+  return Future.wait(urls.indexed.map((entry) async {
+    final (i,url) = entry;
+    var reported = false;
+    final result = await askMeshDirect(url, refine: urls.length == 1 ? null : (ms, body) async {
+      final mesh = OfficialRelays.meshFrom(body);
+      final home = OfficialRelays.linksFrom(mesh)[homeCode];
+      if (url.host == officialRelays.first.host || home?.up == true) {
+        costs[i] = ms + (home?.ms ?? 0);
+      }
+      reported = true;
+      if (--outstanding == 0) choose();
+      return (await selection.future).contains(i);
+    });
+    if (!reported && --outstanding == 0) choose();
+    port?.send((i, result));
+    return result;
+  }));
+});
 
 /// Ask in parallel. The resulting list is in request order, with null for
 /// each relay that did not answer. [onAnswer] can publish samples early.
-Future<List<RelayAnswer?>> askRelays(List<OfficialRelay> relays, {void Function(int, RelayAnswer?)? onAnswer}) async {
+Future<List<RelayAnswer?>> askRelays(List<OfficialRelay> relays, {OfficialRelay? current, void Function(int, RelayAnswer?)? onAnswer}) async {
   final urls = [for (final r in relays) r.meshUrl];
   if (Tunnel.instance.on) {
     return Future.wait(urls.indexed.map((entry) async {
-      final result = _answer(await _askThroughTunnel(entry.$2));
+      final result = _answer(await _askThroughTunnel(entry.$2, relays.length == 1 ? 4 : 1));
       onAnswer?.call(entry.$1, result);
       return result;
     }));
@@ -61,7 +87,7 @@ Future<List<RelayAnswer?>> askRelays(List<OfficialRelay> relays, {void Function(
     onAnswer!(index, answers[index] = _answer(sample));
   });
   try {
-    final results = await _direct(urls, port?.sendPort);
+    final results = await _direct(urls, port?.sendPort, current == null ? -1 : relays.indexOf(current));
     for (final (i, sample) in results.indexed) {
       if (!received.contains(i)) answers[i] = _answer(sample);
     }
@@ -81,7 +107,7 @@ const _most = 1 << 20;
 /// last answer that was a 200. Null where it could not be reached, or said nothing that is HTTP, in time. The socket
 /// is closed before this returns, whatever happened.
 @visibleForTesting
-Future<(int, String?)?> askMeshDirect(Uri url, {Duration connectWithin = _connectWithin, Duration allWithin = _allWithin}) async {
+Future<(int, String?)?> askMeshDirect(Uri url, {int samples = 4, Future<bool> Function(int ms, String body)? refine, Duration connectWithin = _connectWithin, Duration allWithin = _allWithin}) async {
   final secure = url.scheme == 'https';
   RawSocket? tcp;
   _Wire? wire;
@@ -91,14 +117,25 @@ Future<(int, String?)?> askMeshDirect(Uri url, {Duration connectWithin = _connec
     final w = wire = _Wire(over);
     return await () async {
       final first = await w.get(url);
-      var best = first.$1;
+      var best = first.$2 == 200 ? first.$1 : 0x7fffffff;
       var said = first.$2 == 200 ? first.$3 : null;
-      for (var i = 0; i < 3; i++) {
-        final (took, status, body) = await w.get(url);
-        if (took < best) best = took;
+      if (refine != null) {
+        if (said == null) return null;
+        if (!await refine(best, said)) return (best, said);
+      }
+      for (var i = 1; i < samples; i++) {
+        final (int, int, String) response;
+        try {
+          response = await w.get(url);
+        } catch (_) {
+          if (refine != null && said != null) break;
+          rethrow;
+        }
+        final (took, status, body) = response;
+        if (status == 200 && took < best) best = took;
         if (status == 200) said = body;
       }
-      return (best, said);
+      return said == null ? null : (best, said);
     }().timeout(allWithin);
   } catch (_) {
     return null;
@@ -254,7 +291,7 @@ class _Wire {
 
 /// The same asking through the tunnel, by the HttpClient the app's overrides make (the tunnel's own connection, to the
 /// proxy on this device).
-Future<(int, String?)?> _askThroughTunnel(Uri url) async {
+Future<(int, String?)?> _askThroughTunnel(Uri url, int samples) async {
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 5)
     ..idleTimeout = const Duration(seconds: 10)
@@ -271,14 +308,14 @@ Future<(int, String?)?> _askThroughTunnel(Uri url) async {
     }
 
     final first = await get();
-    var best = first.$1;
+    var best = first.$2 == 200 ? first.$1 : 0x7fffffff;
     var said = first.$2 == 200 ? first.$3 : null;
-    for (var i = 0; i < 3; i++) {
+    for (var i = 1; i < samples; i++) {
       final (took, status, body) = await get();
-      if (took < best) best = took;
+      if (status == 200 && took < best) best = took;
       if (status == 200) said = body;
     }
-    return (best, said);
+    return said == null ? null : (best, said);
   } catch (_) {
     return null;
   } finally {

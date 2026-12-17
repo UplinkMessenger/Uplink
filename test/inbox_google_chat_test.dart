@@ -3,9 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/google_chat.dart';
-import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/inbox/office_runtime.dart';
 
 /// Google Chat (lib/inbox/google_chat.dart; Matt, 2026-11-17: "Let's add support for matrix, microsoft teams and google
 /// chat") against a stand-in for Google's token endpoint, the Chat API and the People API on this computer: the
@@ -157,14 +156,14 @@ void main() {
 
   test('without a client id it is unavailable and says why', () async {
     final g = GoogleChat(clientId: '', clientSecret: '');
-    await g.start(AppState());
+    await g.start(AdapterSession('googlechat'));
     expect(g.state, InboxState.unavailable);
     expect(g.error, contains('no Google app id'));
     expect(await g.begin(), isNull);
   });
 
   test('signed in through the loopback with PKCE; spaces, a thread, a send, a reply into the thread, read', () async {
-    final app = AppState();
+    final app = AdapterSession('googlechat');
     final g = chat();
     await g.start(app);
     expect(g.state, InboxState.signedOut);
@@ -243,7 +242,7 @@ void main() {
 
   test('a refused consent is said, and the listener closes', () async {
     final g = chat();
-    await g.start(AppState());
+    await g.start(AdapterSession('googlechat'));
     final p = Uri.parse((await g.begin())!).queryParameters;
     final redirect = Uri.parse(p['redirect_uri']!);
     final c = HttpClient();
@@ -257,7 +256,7 @@ void main() {
   });
 
   test('a kept sign-in uses the refresh token; a 429 waits; a revoked token signs out', () async {
-    final app = AppState();
+    final app = AdapterSession('googlechat');
     app.set('googlechat_session', jsonEncode({'refresh': 'rt', 'me': '1', 'email': 'matt@work.example', 'scopes': const []}));
     tooMany = true;
     final g = chat();
@@ -273,7 +272,7 @@ void main() {
 
     // Revoked at Google's end, and the access token has run out: signed out, kept sign-in forgotten.
     final h = chat();
-    final app2 = AppState();
+    final app2 = AdapterSession('googlechat');
     app2.set('googlechat_session', jsonEncode({'refresh': 'rt', 'me': '1', 'email': 'matt@work.example'}));
     revoked = true;
     tooMany = false;

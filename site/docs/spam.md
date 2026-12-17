@@ -4,7 +4,7 @@
 
 The spam filter moves texts that look like spam, from numbers not in your contacts, to a **Spam** tab. Nothing is deleted or blocked: a conversation in Spam opens like any other.
 
-On from the start. Its choices are on its page in **Settings › Plugins**.
+Open **Settings › Privacy & security › Spam filter**. This starts on.
 
 ## Spam, and not spam
 

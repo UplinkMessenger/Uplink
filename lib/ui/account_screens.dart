@@ -40,6 +40,7 @@ import 'computers.dart' show PairButton;
 import 'handover_screens.dart';
 import 'sign_in_asks.dart';
 import 'signal_entry.dart';
+import 'username_editor.dart';
 import 'window_chrome.dart' show MacChrome;
 import '../l10n/words.dart';
 import '../store_build.dart';
@@ -54,7 +55,10 @@ const minPassword = 10;
 String shortAddress(String a) => a.length < 14 ? a : '${a.substring(0, 6)}…${a.substring(a.length - 4)}';
 
 /// Settings › Me's Account section: the address and what can be done with it, or the two ways in.
-Widget accountSection(BuildContext context) => ListenableBuilder(listenable: Account.instance, builder: (context, _) => _accountSection(context));
+Widget accountSection(BuildContext context) => ListenableBuilder(
+  listenable: Listenable.merge([Account.instance, Me.instance]),
+  builder: (context, _) => _accountSection(context),
+);
 
 /// The account the phone this computer is paired with is signed in to, as it last said; null anywhere else.
 ({String address, String username})? phoneAccountHere() {
@@ -124,6 +128,7 @@ Widget _accountSection(BuildContext context) {
             hint: Text(shortAddress(address)),
             control: _CopyButton(text: address),
           ),
+        if (!Sms.followsPhone) usernameRow(context),
         // A sign-in by password on a device the account doesn't know, waiting for an answer (lib/ui/sign_in_asks.dart):
         // here too, for where its sheet was put away unanswered.
         for (final ask in account.asks)
@@ -1229,6 +1234,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     });
     try {
       _first ? await Account.instance.setPassword(_next.text) : await Account.instance.changePassword(_old.text, _next.text);
+      if (_first) Analytics.instance.capture(UsageEvent.backupCompleted, {'method': 'password_set'});
       if (mounted) {
         toast(context, _first ? 'Password set'.t : 'Password changed'.t);
         Navigator.of(context).pop();

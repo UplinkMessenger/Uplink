@@ -78,6 +78,9 @@ class Signal extends InboxNetwork with HelperWatch {
   InboxStep get step => _state == InboxState.signedOut || _state == InboxState.signingIn ? InboxStep.code : InboxStep.none;
   @override
   String? get error => _error;
+  /// Used locally to match a connection even after a display name changes.
+  String? get portableAccountId => _aci;
+
   @override
   String? get account => _account;
 
@@ -129,6 +132,16 @@ class Signal extends InboxNetwork with HelperWatch {
       }
       if (s['linked'] == false) await _clearLeft();
     } catch (_) {}
+  }
+
+  @override
+  Future<void> releaseRuntime() async {
+    final link = _link;
+    if (link != null) _ended(link);
+    helperDone();
+    _state = InboxState.unavailable;
+    notifyListeners();
+    await link?.close();
   }
 
   /// The helper ended (a crash, or the system let it go): whatever waited on it fails, and it is started again
@@ -628,7 +641,10 @@ class Signal extends InboxNetwork with HelperWatch {
   @override
   Future<void> reply(String chatId, String messageId, String text) async {
     text = text.trim();
-    if (text.isEmpty || _state != InboxState.ready) return;
+    if (text.isEmpty || _state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     final ts = int.parse(messageId);
     final author = _authorOf(chatId, ts) ?? '';
     final quoted = (_messages[chatId] ?? const []).where((x) => x['ts'] == ts).firstOrNull;
@@ -643,6 +659,7 @@ class Signal extends InboxNetwork with HelperWatch {
       local['state'] = 'sent';
       _error = null;
     } catch (e) {
+      sendFailed();
       local['state'] = 'failed';
       _error = '$e';
     }
@@ -834,7 +851,10 @@ class Signal extends InboxNetwork with HelperWatch {
   @override
   Future<void> send(String chatId, String text) async {
     text = text.trim();
-    if (text.isEmpty || _state != InboxState.ready) return;
+    if (text.isEmpty || _state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     final local = <String, Object?>{'ts': DateTime.now().millisecondsSinceEpoch, 'from': '', 'mine': true, 'text': text, 'media': const [], 'state': 'sending'};
     _messages.putIfAbsent(chatId, () => []).add(local);
     _chats.putIfAbsent(chatId, () => {'unread': 0})['last'] = local['ts'];
@@ -845,6 +865,7 @@ class Signal extends InboxNetwork with HelperWatch {
       local['state'] = 'sent';
       _error = null;
     } catch (e) {
+      sendFailed();
       local['state'] = 'failed';
       _error = '$e';
     }
@@ -857,7 +878,10 @@ class Signal extends InboxNetwork with HelperWatch {
 
   @override
   Future<void> sendFiles(String chatId, List<String> paths, {String caption = '', bool voice = false, bool sticker = false}) async {
-    if (_state != InboxState.ready) return;
+    if (_state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     for (final (i, path) in paths.indexed) {
       final ext = path.split('.').last.toLowerCase();
       // A voice message changed by Voice changer is an MP3 (lib/voice/voice_changer.dart), and says so.

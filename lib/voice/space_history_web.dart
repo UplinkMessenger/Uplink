@@ -14,5 +14,7 @@ class SpaceHistory {
 
   void writeLater(String room, String Function() make) {}
 
+  Future<void> checkpoint(String room) async {}
+
   Future<void> flush() async {}
 }

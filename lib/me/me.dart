@@ -367,6 +367,7 @@ class Me extends ChangeNotifier {
     if (identical(hub, _hub)) return;
     _sub?.cancel();
     if (_stateListener != null) _hub?.state.removeListener(_stateListener!);
+    _resetRequests();
     _hub = hub;
     ready = false;
     if (hub == null) return;
@@ -374,7 +375,9 @@ class Me extends ChangeNotifier {
     void changed() {
       if (hub.state.value == CarrierState.up) {
         if (_inUse || _woken) _hello();
-      } else if (ready) {
+      } else {
+        _resetRequests();
+        if (!ready) return;
         ready = false;
         notifyListeners();
       }
@@ -387,7 +390,7 @@ class Me extends ChangeNotifier {
 
   /// Says hello, with this install's own username, so the relay can name it (relay/lib/handles.dart `_shown`: taken
   /// only where it is the one this install holds).
-  void _hello() => _hub?.sayHandles({'dir': 'hello', if (username != null) 'name': username});
+  void _hello() => _hub?.sayHandles({'dir': 'hello', 'sync': 2, if (username != null) 'name': username});
 
   /// Speaks to the server for the first time, where nothing has been before (the Me page as it opens).
   void wake() {
@@ -403,10 +406,62 @@ class Me extends ChangeNotifier {
 
   /// What the relay says, by its `dir`: an answer goes to whoever waits for it ([_waiting]); the rest change what is
   /// kept here.
+  bool syncV2 = false;
+  int _rid = 0, _generation = 0;
+  int get syncGeneration => _generation;
+  final _wireCache = <String, Map<String, dynamic>>{};
+  final _hints = <int>{};
+  Timer? _refresh;
+  void Function()? onPortableSync;
+
+  void _resetRequests() {
+    _generation++;
+    _refresh?.cancel();
+    _refresh = null;
+    _hints.clear();
+    _wireCache.clear();
+    _curlReading = null;
+    syncV2 = false;
+    for (final c in _waiting.values.toList()) {
+      if (!c.isCompleted) c.completeError(MeError('The relay connection changed.'));
+    }
+    _waiting.clear();
+  }
+
   void _heard(Map<String, dynamic> m) {
+    if (m['rid'] is int) {
+      final reply = _waiting.remove('sync:#${m['rid']}');
+      if (reply == null) return;
+      if (m['dir'] == 'err') {
+        reply.completeError(MeError(m['err'] as String? ?? 'Sync failed.', code: m['code'] as String?));
+      } else {
+        reply.complete(m);
+      }
+      return;
+    }
+    if (m['dir'] == 'sync-changed') {
+      final index = m['index'];
+      if (index is! int || index < 0 || index > 5) return;
+      _hints.add(index);
+      _refresh ??= Timer(const Duration(milliseconds: 300), () {
+        _refresh = null;
+        final updates = {..._hints};
+        _hints.clear();
+        if (updates.contains(0)) unawaited(KeptLists.instance.pull().catchError((Object _) => false));
+        if (updates.contains(1)) {
+          unawaited(PluginSync.instance.sync());
+          unawaited(CurlSync.instance.pull());
+          unawaited(syncOwnWords());
+        }
+        if (updates.any((i) => i >= 2)) onPortableSync?.call();
+      });
+      return;
+    }
     final network = m['p'] as String?;
     switch (m['dir']) {
       case 'hello':
+        syncV2 = m['sync'] == 2;
+        if (syncV2) onPortableSync?.call();
         ways = (m['ways'] as Map? ?? const {}).cast<String, String>();
         ready = true;
         _takeSouls(m);
@@ -536,7 +591,7 @@ class Me extends ChangeNotifier {
         final about = m['about'] as String?;
         // An error about a name asked of another relay is lib/net/homes.dart's.
         if (about == 'whois' && m['at'] != null) break;
-        final error = MeError((m['err'] as String?) ?? 'That did not work.');
+        final error = MeError((m['err'] as String?) ?? 'That did not work.', code: m['code'] as String?);
         // A check that fails, or a code that is not the one sent, answers whoever waits for "linked". A lookup's refusal
         // names no name: it is the one lookup in flight's, lookups going one at a time ([whois]).
         for (final key in [
@@ -636,15 +691,66 @@ class Me extends ChangeNotifier {
     final stand = asking;
     if (stand != null) return stand(what);
     final hub = _hub;
-    if (hub == null || !hub.sayHandles(what)) return Future.error(MeError('The relay server can\'t be reached right now.'));
-    _app?.setFlag('me_used', true);
     key ??= '$answer:${what['p'] ?? ''}';
-    _waiting.remove(key);
+    if (_waiting.containsKey(key)) return Future.error(MeError('A request of this kind is already pending.', code: 'busy'));
+    if (hub == null || !hub.sayHandles(what)) return Future.error(MeError('The relay server is unavailable.'));
+    _app?.setFlag('me_used', true);
     final done = _waiting[key] = Completer<Map<String, dynamic>>();
     return done.future.timeout(wait, onTimeout: () {
-      _waiting.remove(key);
+      if (identical(_waiting[key], done)) _waiting.remove(key);
       throw MeError('The relay server did not answer.');
     });
+  }
+
+  Future<Map<String, dynamic>> _record(String dir, {int? slot, String? blob, String? base}) async {
+    final generation = _generation;
+    final cacheKey = slot != null ? 'slot$slot' : dir.startsWith('curl') ? 'curl' : 'lists';
+    final cached = _wireCache[cacheKey];
+    final rid = syncV2 ? ++_rid : null;
+    final m = await _ask({
+      'dir': dir, 'v': 2, 'slot': ?slot, 'rid': ?rid,
+      'blob': ?blob, 'base': ?base, if (blob != null) 'epoch': ?cached?['epoch'], if (blob == null && cached?['written'] != true) 'known': ?cached?['rev'],
+    }, dir, key: rid == null ? null : 'sync:#$rid');
+    if (generation != _generation || dir != m['dir']) throw MeError('Sync context changed.');
+    if (m['unchanged'] == true) {
+      if (cached == null || cached['rev'] != m['rev'] || cached['epoch'] != m['epoch']) throw MeError('Sync revision unavailable.');
+      return cached;
+    }
+    if (blob == null) {
+      _wireCache[cacheKey] = m;
+    } else {
+      if (m['ok'] != true) throw MeError('Sync write failed.');
+      _wireCache.remove(cacheKey);
+    }
+    return m;
+  }
+
+  /// Separate sealed namespaces for portable choices. A legacy client cannot
+  /// replace these values when updating an older whole-account document.
+  Future<({String revision, String epoch, Map<String, Object?> value})> portableRead(int slot) async {
+    if (!syncV2) throw MeError('This relay needs a sync update.');
+    final generation = _generation;
+    final key = await _curlKey();
+    if (key == null || generation != _generation) throw MeError('Account unavailable.');
+    final m = await _record('sync-read', slot: slot);
+    if (m['durable'] != true) throw MeError('This relay only has temporary storage.', code: 'volatile');
+    final rev = m['rev'] as String, epoch = m['epoch'] as String;
+    if (m['blob'] == null && rev == '0') return (revision: rev, epoch: epoch, value: <String, Object?>{});
+    final clear = NetCrypto.open(NetCrypto.derive(key, 'uplink sync slot v1 $slot'), base64Decode(m['blob'] as String));
+    if (clear == null) throw MeError('This synced record could not be opened.');
+    final data = (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();
+    if (data['v'] != 1) throw MeError('A newer app is required for these settings.');
+    return (revision: rev, epoch: epoch, value: data);
+  }
+
+  Future<void> portableWrite(int slot, String revision, Map<String, Object?> value) async {
+    if (!syncV2) throw MeError('This relay needs a sync update.');
+    final generation = _generation;
+    final key = await _curlKey();
+    if (key == null || generation != _generation) throw MeError('Account unavailable.');
+    final sealed = NetCrypto.seal(NetCrypto.derive(key, 'uplink sync slot v1 $slot'), utf8.encode(jsonEncode(value)));
+    final result = await _record('sync-write', slot: slot, base: revision, blob: base64Encode(sealed));
+    if (result['durable'] != true) throw MeError('This relay only has temporary storage.', code: 'volatile');
   }
 
   // --- what this install keeps on the relay for itself (Matt, 2026-11-15: "add them to a ignore or archive list on my
@@ -677,17 +783,21 @@ class Me extends ChangeNotifier {
   Future<void> keep(Map<String, Object?> what) async {
     final key = _keptKey;
     if (key == null) throw MeError('The relay server can\'t be reached right now.');
-    await _ask({'dir': 'keep', 'blob': base64Encode(NetCrypto.seal(key, utf8.encode(jsonEncode(what))))}, 'keep');
+    await _record('keep', base: _wireCache['lists']?['rev'] as String? ?? '0', blob: base64Encode(NetCrypto.seal(key, utf8.encode(jsonEncode(what)))));
   }
 
   /// What this install kept on the relay, opened; null where nothing is kept or it can't be opened.
-  Future<Map<String, Object?>?> kept() async {
+  Future<Map<String, Object?>?> kept({bool strict = false}) async {
     final key = _keptKey;
-    if (key == null) return null;
-    final m = await _ask({'dir': 'kept'}, 'kept');
+    if (key == null) {
+      if (strict) throw MeError('List sync is unavailable.');
+      return null;
+    }
+    final m = await _record('kept');
     final blob = m['blob'];
     if (blob is! String || blob.isEmpty) return null;
     final clear = NetCrypto.open(key, base64Decode(blob));
+    if (strict && clear == null) throw MeError('The saved lists could not be opened.');
     return clear == null ? null : (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();
   }
 
@@ -753,6 +863,7 @@ class Me extends ChangeNotifier {
 
   /// Forgets the cached cURL key (on sign-out, when the account's words change).
   void forgetCurlKey() {
+    _resetRequests();
     _curlKeyReads++;
     _curlKeyCache = null;
   }
@@ -786,7 +897,7 @@ class Me extends ChangeNotifier {
 
   void _curlSaw(List<int> key, int n) {
     if (n > _curlSeen(key)) _app?.set(curlSeenName(key), '$n');
-    final at = _hub?.url ?? '';
+    final at = _hub?.roomsAt ?? _hub?.url ?? '';
     if (at.isNotEmpty && _app?.choice(curlSeenAtName(key), '') != at) _app?.set(curlSeenAtName(key), at);
   }
 
@@ -797,7 +908,7 @@ class Me extends ChangeNotifier {
 
   /// Whether the relay in use is the one this device has seen a numbered copy at.
   bool _curlSeenHere(List<int> key) {
-    final at = _hub?.url ?? '';
+    final at = _hub?.roomsAt ?? _hub?.url ?? '';
     return at.isNotEmpty && _curlSeen(key) > 0 && _app?.choice(curlSeenAtName(key), '') == at;
   }
 
@@ -810,12 +921,26 @@ class Me extends ChangeNotifier {
   /// Keeps [what] (the synced cURL entries, the plugin list, the profile's words) on the relay for the account, sealed,
   /// with a counter one above the higher of [what]'s own and the highest this device has seen: whatever the caller
   /// read and wrote back, or made afresh, the copy it leaves is newer than any this device knows of.
-  Future<void> curlKeep(Map<String, Object?> what) async {
+  Future<void> curlKeep(Map<String, Object?> what, {bool fromRead = false}) async {
+    final generation = _generation;
     final key = await _curlKey();
+    if (generation != _generation) throw MeError('Sync context changed.');
     if (key == null) throw MeError('The relay server can\'t be reached right now.');
     final seen = _curlSeen(key), own = curlCounterOf(what) ?? 0;
     final n = (own > seen ? own : seen) + 1;
-    await _ask({'dir': 'curl-keep', 'blob': base64Encode(NetCrypto.seal(key, utf8.encode(jsonEncode({...what, 'n': n}))))}, 'curl-keep');
+    if (!fromRead && own > 0 && _wireCache['curl'] == null) await curlKept(strict: true);
+    if (generation != _generation) throw MeError('Sync context changed.');
+    final cached = _wireCache['curl'];
+    if (fromRead && (cached == null || cached['written'] == true || own != (cached['number'] ?? 0))) {
+      throw MeError('The synced document changed.', code: 'conflict');
+    }
+    if (cached != null && cached['number'] != null && own != 0 && own < (cached['number'] as int)) {
+      throw MeError('The synced document changed.', code: 'conflict');
+    }
+    final response = await _record('curl-keep', base: cached?['rev'] as String? ?? '0',
+        blob: base64Encode(NetCrypto.seal(key, utf8.encode(jsonEncode({...what, 'n': n})))));
+    if (generation != _generation) throw MeError('Sync context changed.');
+    if (response['rev'] != null) _wireCache['curl'] = {'rev': response['rev'], 'epoch': response['epoch'], 'number': n, 'blob': null, 'written': true};
     // Only once the relay has answered: a write that never arrived must not make this device refuse the copy that
     // is still there.
     _curlSaw(key, n);
@@ -837,7 +962,9 @@ class Me extends ChangeNotifier {
   /// writes the blob back (plugin sync, which keeps its list beside the cURL entries) must not take an unreadable blob
   /// for an empty one and write over what it couldn't read.
   Future<Map<String, Object?>?> curlKept({bool strict = false}) async {
+    final generation = _generation;
     final key = await _curlKey();
+    if (generation != _generation) throw MeError('Sync context changed.');
     if (key == null) {
       if (strict) throw MeError('No Uplink account on this device.');
       return null;
@@ -845,8 +972,14 @@ class Me extends ChangeNotifier {
     // Two readers at one moment share one asking (GMFB-69): the sign-ins' sync and the plugins' sync both read this
     // at the relay's hello, on timers started a line apart and on coming back, and the second asking took the first's
     // place in the waiting slot, so the sign-ins' reading never had its answer and nothing synced was ever applied.
-    final reading = _curlReading ??= _ask({'dir': 'curl-kept'}, 'curl-kept').whenComplete(() => _curlReading = null);
-    final m = await reading;
+    final reading = _curlReading ??= _record('curl-kept');
+    late final Map<String, dynamic> m;
+    try {
+      m = await reading;
+      if (generation != _generation) throw MeError('Sync context changed.');
+    } finally {
+      if (identical(_curlReading, reading)) _curlReading = null;
+    }
     final blob = m['blob'];
     if (blob is! String || blob.isEmpty) {
       curlLost.value = _curlSeenHere(key);
@@ -861,6 +994,7 @@ class Me extends ChangeNotifier {
     } catch (_) {}
     if (opened != null) {
       final seen = _curlSeen(key), n = curlCounterOf(opened);
+      m['number'] = n ?? 0;
       final old = n != null ? n < seen : seen > 0 && !curlNow().isBefore(curlCounterNeededFrom);
       if (old) {
         if (strict) throw MeError('What the account keeps is older than what this device has seen.');
@@ -1194,33 +1328,33 @@ class Me extends ChangeNotifier {
   /// away, or signed in later, finds. Newer there is taken here ([takeOwn]); newer here is written there. Nothing where
   /// no account is signed in to here or the relay can't be reached; a slot that can't be opened is never written over.
   Future<void> syncOwnWords() async {
-    try {
-      if (!await curlReady()) return;
-      int atOf(Map<String, Object?>? whole) {
-        final p = whole?['profile'];
-        final w = p is Map ? p['words'] : null;
-        return w is Map && w['t'] is int ? w['t'] as int : 0;
+    final generation = _generation;
+    for (var attempt = 0; attempt < 3 && generation == _generation; attempt++) {
+      try {
+        final kept = await curlKept(strict: true);
+        if (generation != _generation || (kept != null && kept['v'] != 1)) return;
+        final profile = kept?['profile'] as Map?;
+        final words = profile?['words'] as Map?;
+        final thereAt = words?['t'] as int? ?? 0;
+        final at = ownAt('words');
+        if (thereAt > at) takeOwn('words', thereAt, words!);
+        if (at <= thereAt) return;
+        await curlKeep({
+          ...?kept,
+          'v': 1,
+          'entries': kept?['entries'] ?? const <String, Object?>{},
+          'profile': {
+            ...?profile,
+            'words': {...?words, 't': at, ..._ownWords()},
+          },
+        }, fromRead: true);
+        return;
+      } on MeError catch (e) {
+        if (e.code != 'conflict') return;
+      } catch (_) {
+        // Never replace a profile that could not be read.
+        return;
       }
-
-      final kept = await curlKept(strict: true);
-      final thereAt = atOf(kept);
-      if (thereAt > ownAt('words')) takeOwn('words', thereAt, ((kept!['profile'] as Map)['words'] as Map));
-      final at = ownAt('words');
-      if (at <= thereAt) return;
-      // Read again just before writing, as the sign-ins' sync does: what another device kept meanwhile stays.
-      final fresh = await curlKept(strict: true);
-      if (atOf(fresh) >= at) return;
-      await curlKeep({
-        ...?fresh,
-        // The sign-ins' sync writes nothing into a slot without its version, so a first one here says it.
-        'v': fresh?['v'] ?? 1,
-        'entries': fresh?['entries'] ?? const <String, Object?>{},
-        'profile': {
-          'words': {'t': at, ..._ownWords()},
-        },
-      });
-    } catch (_) {
-      // The relay away, the slot unreadable: nothing written; the next sync tries again.
     }
   }
 
@@ -1235,7 +1369,7 @@ class Me extends ChangeNotifier {
     // One with a slur or hate in it isn't asked for: the relay refuses it as the automod reads names (`unfit`).
     if (!automodCheckName(tidyHandle(name)).ok) {
       Analytics.instance.capture(UsageEvent.usernameRefused, {'reason': 'unfit'});
-      throw MeError('That username isn\'t allowed. Choose another.');
+      throw MeError('That username isn\'t allowed. Choose another.', code: 'unfit');
     }
     final Map<String, dynamic> got;
     try {
@@ -1248,11 +1382,12 @@ class Me extends ChangeNotifier {
     }
     if (got['ok'] != true) {
       Analytics.instance.capture(UsageEvent.usernameRefused, {'reason': got['err'] == 'taken' || got['err'] == 'unfit' ? got['err'] : 'refused'});
-      throw MeError(switch (got['err']) {
+      final err = got['err'];
+      throw MeError(switch (err) {
         'taken' => '@${tidyHandle(name)} is taken.',
         'unfit' => 'That username isn\'t allowed. Choose another.',
         _ => 'That username can\'t be used.',
-      });
+      }, code: err is String ? err : null);
     }
     _app?.set('me_username', tidyHandle(name));
     Analytics.instance.capture(UsageEvent.usernameClaimed);

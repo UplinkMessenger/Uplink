@@ -11,6 +11,7 @@ import 'package:glacier/glacier.dart' show GlacierPressable;
 import '../app_state.dart';
 import '../l10n/words.dart';
 import '../me/me.dart';
+import '../net/carrier.dart' show CarrierState;
 import '../net/net.dart' show Net;
 import '../net/relay_web.dart';
 import '../platform_info.dart';
@@ -37,7 +38,7 @@ import '../web/http.dart' show pageHttp;
 ///   what waits is kept ([_queueKey]) and goes with the next launch, the first events go within seconds ([_soon]), and
 ///   an install not yet tied to its username is tied at the next start ([_identifiedKey]).
 /// - A batch PostHog refused was sent again for ever, with everything after it stuck behind. Now a refusal that
-///   sending again can't mend drops that batch ([_Refused]); anything else is tried again, each wait longer than the
+///   sending again can't mend isolates malformed events ([_Refused]). Transient failures are retried later, each wait longer than the
 ///   last ([_retryIn]).
 /// - Nothing said an install was new: there is [UsageEvent.appInstalled] once for each, and
 ///   [UsageEvent.appUpdated] with the version left.
@@ -82,7 +83,7 @@ class Analytics {
   static const _identifiedKey = 'analytics_identified';
 
   /// Sent once [_most] are waiting, or every [_every]; a batch is [_most] at most. Never more than [_keep] held while
-  /// sending fails, the newest [_keepKept] of them kept across a launch.
+  /// sending fails, up to [_keepKept] of them kept across a launch, with priority for milestones.
   static const _most = 40, _keep = 500, _keepKept = 200;
   static const _every = Duration(seconds: 10);
 
@@ -95,6 +96,11 @@ class Analytics {
   /// When this process began (main.dart sets it first thing): app_opened says how long it took to be ready.
   static DateTime? launchedAt;
   bool _launchSaid = false;
+  static const buildNumber = int.fromEnvironment('GHOST_BUILD');
+  DateTime? _frontAt, _lastInput, _relayLost;
+  bool _relayUp = false;
+  int _batchLimit = _most;
+  int _generation = 0;
 
   /// How often an app in use says it still is ([beat]): under five minutes, so a count of who was seen in the last
   /// five finds everyone sitting in a call or reading (Matt, 2026-12-09: "three of us are online in a voice chat but
@@ -103,7 +109,7 @@ class Analytics {
   Timer? _activeTimer;
 
   /// Whether this device is in a call: a phone's call goes on with the app in the background, and is someone online.
-  static bool Function() inCall = () => Voice.instance.session != null;
+  static bool Function() inCall = () => Voice.instance.session?.joined == true;
 
   AppState? _app;
   String _version = '';
@@ -142,6 +148,11 @@ class Analytics {
     _activeTimer?.cancel();
     _activeTimer = null;
     _launchSaid = false;
+    _generation++;
+    _batchLimit = _most;
+    _wasOn = app.flag(shareKey);
+    _frontAt = _lastInput = _relayLost = null;
+    _relayUp = false;
     _failures = 0;
     _sending = false;
     screen = '';
@@ -179,6 +190,7 @@ class Analytics {
     Me.instance.addListener(_meChanged);
     WidgetsBinding.instance.addObserver(_Lifecycle(this));
     app.addListener(_appChanged);
+    Net.instance.addListener(_relayChanged);
     _wasOn = app.flag(shareKey);
     unawaited(_loadWords(bundle ?? rootBundle));
     _watchErrors();
@@ -186,6 +198,24 @@ class Analytics {
       begin();
     } else {
       _unopened = true;
+    }
+  }
+
+  void _relayChanged() {
+    if (!enabled || _unopened) return;
+    final state = Net.instance.hub?.state.value;
+    if (state == null || state == CarrierState.off) {
+      _relayLost = null;
+      _relayUp = false;
+    } else if (state == CarrierState.up) {
+      final lost = _relayLost;
+      _relayLost = null;
+      _relayUp = true;
+      if (lost != null) capture(UsageEvent.relayConnection, {'state': 'recovered', 'after_s': now().difference(lost).inSeconds});
+    } else if (_relayUp) {
+      _relayLost = now();
+      _relayUp = false;
+      capture(UsageEvent.relayConnection, {'state': 'lost'});
     }
   }
 
@@ -234,10 +264,29 @@ class Analytics {
     final startup = !_launchSaid && began != null ? now().difference(began).inMilliseconds : null;
     _launchSaid = true;
     capture(UsageEvent.appOpened, {r'$set': _person, if (startup != null && startup >= 0 && startup < 600000) 'startup_ms': startup});
+    _frontAt = now();
     _beatStart();
+    _relayChanged();
     _identify();
     _keepNow();
     _flushIn(_soon);
+  }
+
+  /// Called when the main UI replaces the splash. A desktop may still be syncing after [begin].
+  void measureFirstFrame({Future<void>? splashGone}) {
+    final began = launchedAt;
+    if (began == null || !enabled || _unopened) return;
+    final generation = _generation;
+    void ready() {
+      if (_generation != generation || !enabled) return;
+      final elapsed = now().difference(began).inMilliseconds;
+      if (elapsed >= 0 && elapsed < 600000) capture(UsageEvent.firstFrame, {'first_frame_ms': elapsed});
+    }
+    if (splashGone != null) {
+      unawaited(splashGone.then((_) => ready()));
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => ready());
+    }
   }
 
   /// What PostHog keeps of the person: their latest platform, version and how this install runs.
@@ -270,7 +319,7 @@ class Analytics {
   /// joined or made a circle. What activation is measured by.
   static const _firsts = {
     UsageEvent.messageSent: 'first_message_at',
-    UsageEvent.friendAccepted: 'first_friend_at',
+    UsageEvent.friendEstablished: 'first_friend_at',
     UsageEvent.friendRequested: 'first_friend_request_at',
     UsageEvent.callJoined: 'first_call_at',
     UsageEvent.circleJoined: 'first_circle_at',
@@ -282,11 +331,22 @@ class Analytics {
   Map<String, Object?> _withFirst(String event, Map<String, Object?> props) {
     final key = _firsts[event];
     final app = _app;
-    if (key == null || app == null || app.choice('analytics_$key', '').isNotEmpty) return props;
+    if (key == null || app == null) return props;
+    final owner = distinctId;
+    if (app.choice('analytics_ack_$key', '') == owner ||
+        _queue.any((e) => e['event'] == event && e['distinct_id'] == owner && (e['properties'] as Map)[r'$set_once'] != null)) {
+      return props;
+    }
     final at = now().toUtc().toIso8601String();
-    app.keep('analytics_$key', at);
     final once = props[r'$set_once'];
     return {...props, r'$set_once': {if (once is Map) ...once, key: at}};
+  }
+
+  // Count each foreground interval once, capped at a beat if a platform suspended the timer.
+  int _foregroundMs() {
+    final start = _frontAt;
+    _frontAt = _awaySince == null ? now() : null;
+    return start == null ? 0 : now().difference(start).inMilliseconds.clamp(0, activeEvery.inMilliseconds);
   }
 
   /// The heartbeat started, once: every [activeEvery] it [beat]s.
@@ -299,12 +359,31 @@ class Analytics {
     final call = inCall();
     final front = _awaySince == null;
     if (!front && !call) return;
-    capture(UsageEvent.appActive, {'in_call': call, 'in_front': front});
+    if (!enabled || _unopened) return;
+    capture(UsageEvent.appActive, {
+      'in_call': call, 'in_front': front, 'foreground_ms': _foregroundMs(),
+      'recent_input': _lastInput != null && now().difference(_lastInput!) <= activeEvery,
+    });
   }
 
   String? get _usernameKept {
     final u = Me.instance.started ? (Me.instance.username ?? '') : (_app?.choice('me_username', '') ?? '');
     return u.isEmpty ? null : u;
+  }
+
+  void permissions(bool granted, bool contacts, String from, {bool requested = true}) {
+    if (!enabled || _unopened) return;
+    final props = {'granted': granted, 'contacts': contacts, 'from': from};
+    if (requested) capture(UsageEvent.permissionRequest, props);
+    final state = '$granted|$contacts';
+    final pending = _queue.reversed.where((e) => e['event'] == UsageEvent.notificationPermission).firstOrNull;
+    final last = pending == null ? _app?.choice('analytics_permissions', '') : _permissionState(pending);
+    if (last != state) capture(UsageEvent.notificationPermission, props);
+  }
+
+  String _permissionState(Map<String, Object?> event) {
+    final props = event['properties'] as Map;
+    return "${props['granted']}|${props['contacts']}";
   }
 
   /// The id events go under: the username, else this install's own.
@@ -355,6 +434,28 @@ class Analytics {
 
   // --- capturing --------------------------------------------------------------------------------------------------
 
+  /// Count acceptance separately from delivery. A failed bubble never activates a first message.
+  Future<void> submitMessage(Map<String, Object?> props, Future<bool> Function() send) async {
+    capture(UsageEvent.messageAttempted, props);
+    final generation = _generation;
+    final tracking = enabled && !_unopened;
+    final owner = _named;
+    bool accepted;
+    try {
+      accepted = await send();
+    } catch (error) {
+      if (tracking && generation == _generation && owner == _named) {
+        capture(UsageEvent.messageFailed, {...props, 'error': _errorKind(error)});
+      }
+      rethrow;
+    }
+    if (!tracking || generation != _generation || owner != _named) {
+      if (accepted) heard?.call(UsageEvent.messageSent);
+      return;
+    }
+    capture(accepted ? UsageEvent.messageSent : UsageEvent.messageFailed, {...props, if (!accepted) 'error': 'refused'});
+  }
+
   /// Records [event], with [props] beside it: kept to send with the next batch.
   /// Told of every event captured, whether or not usage is shared: what the app counts for itself (the feedback strip
   /// over the compose box counts messages sent, lib/ui/feedback_tab.dart). Nothing told here leaves the device.
@@ -390,23 +491,54 @@ class Analytics {
         'country': ?country,
         'utc_offset': utcOffset,
         r'$lib': 'uplink',
+        'schema_version': 2,
+        if (buildNumber > 0) 'app_build': buildNumber,
         r'$lib_version': _version,
         r'$geoip_disable': true,
         ...props,
       },
     });
-    if (_queue.length > _keep) _queue.removeRange(0, _queue.length - _keep);
-    if (_queue.length >= _most) {
-      _keepSoon();
-      unawaited(flush());
-    } else if (UsageEvent.urgent.contains(event)) {
-      // Written down at once: these are the ones that must not be lost with an app closed the next second.
+    final important = _important(_queue.last);
+    if (_queue.length > _keep) _trim(_queue, _keep);
+    if (important) {
       _keepNow();
-      _flushIn(_soon);
     } else {
       _keepSoon();
-      _flushIn(_every);
     }
+    if (_sending || _failures > 0 && _timer != null) return;
+    if (_queue.length >= _most) {
+      unawaited(flush());
+    } else {
+      _flushIn(important ? _soon : _every);
+    }
+  }
+
+  static bool _important(Map<String, Object?> event) =>
+      UsageEvent.urgent.contains(event['event']) || (event['properties'] as Map)[r'$set_once'] != null;
+
+  // Preserve ordering. Evict ordinary UI activity before identity and activation events.
+  static void _trim(List<Map<String, Object?>> events, int limit) {
+    var excess = events.length - limit;
+    if (excess <= 0) return;
+    events.removeWhere((event) {
+      if (excess == 0 || _important(event)) return false;
+      excess--;
+      return true;
+    });
+    if (excess > 0) events.removeRange(0, excess);
+  }
+
+  void _acknowledge(Map<String, Object?> event) {
+    final props = event['properties'] as Map;
+    final who = event['distinct_id'];
+    if (who is! String) return;
+    final install = props[r'$anon_distinct_id'];
+    if (event['event'] == r'$identify' && install is String && who == _named && _app?.choice(_installKey, '') == install) {
+      _app?.keep(_identifiedKey, '$who|$install');
+    }
+    if (event['event'] == UsageEvent.notificationPermission) _app?.keep('analytics_permissions', _permissionState(event));
+    final key = _firsts[event['event']];
+    if (key != null && props[r'$set_once'] != null) _app?.keep('analytics_ack_$key', who);
   }
 
   /// Sends within [wait], sooner where a send is due sooner already. Not while a failed send waits its turn again.
@@ -439,10 +571,11 @@ class Analytics {
       return;
     }
     _sending = true;
+    final generation = _generation;
     try {
       // A few batches at most in one go: what an offline week left goes over the next minutes, not in one burst.
       for (var i = 0; i < 5 && _queue.isNotEmpty; i++) {
-        final batch = _queue.take(_most).toList();
+        final batch = _queue.take(_batchLimit).toList();
         try {
           // Never waited on for ever: a send that hung would hold [_sending] and nothing after it would go.
           final url = usageUrl;
@@ -451,8 +584,19 @@ class Analytics {
             url,
             jsonEncode({'api_key': projectKey, 'sent_at': now().toUtc().toIso8601String(), 'batch': batch}),
           ).timeout(const Duration(seconds: 30));
-        } on _Refused {
-          // Dropped below, as if sent.
+          if (generation != _generation) break;
+          for (final event in batch) {
+            _acknowledge(event);
+          }
+          _batchLimit = _most;
+        } on _Refused catch (error) {
+          if (generation != _generation) break;
+          // Isolate a malformed or oversized event without discarding its valid neighbours.
+          if (batch.length > 1 && const {400, 413, 422}.contains(error.status)) {
+            _batchLimit = batch.length ~/ 2;
+            continue;
+          }
+          _batchLimit = _most;
         }
         // By what they are, not by where they were: the list may have lost its oldest while this was being sent.
         final sent = {for (final e in batch) e['uuid']};
@@ -461,7 +605,11 @@ class Analytics {
       }
     } catch (_) {
       // Offline, PostHog unreachable or busy: kept, and tried again after a while, whether or not anything new comes.
-      _failures++;
+      if (generation == _generation) {
+        _timer?.cancel();
+        _timer = null;
+        _failures++;
+      }
     } finally {
       _sending = false;
       _keepNow();
@@ -518,8 +666,9 @@ class Analytics {
     _keepTimer = null;
     final app = _app;
     if (app == null) return;
-    final from = max(0, _queue.length - _keepKept);
-    app.keep(_queueKey, _queue.isEmpty ? '' : jsonEncode(_queue.sublist(from)));
+    final kept = _queue.toList();
+    _trim(kept, _keepKept);
+    app.keep(_queueKey, kept.isEmpty ? '' : jsonEncode(kept));
   }
 
   /// Takes up what an earlier launch left unsent. Anything unreadable is let go.
@@ -555,9 +704,11 @@ class Analytics {
     final install = app.choice(_installKey, '');
     if (install.isEmpty) return;
     final pair = '$name|$install';
-    if (app.choice(_identifiedKey, '') == pair) return;
+    if (app.choice(_identifiedKey, '') == pair ||
+        _queue.any((e) => e['event'] == r'$identify' && e['distinct_id'] == name && (e['properties'] as Map)[r'$anon_distinct_id'] == install)) {
+      return;
+    }
     capture(r'$identify', {r'$anon_distinct_id': install, r'$set': _person});
-    app.keep(_identifiedKey, pair);
   }
 
   /// A username claimed: the install's id merged into it, so what came before is theirs too. One let go: events go
@@ -575,13 +726,13 @@ class Analytics {
         // From another username (an account switched, a relay changed): never merged, two people aren't one. The
         // install's id is theirs no longer either.
         _app?.keep(_installKey, '');
-        capture(r'$identify', {r'$set': _person});
         _session = null;
+        capture(r'$identify', {r'$set': _person});
       }
       _flushIn(_soon);
     } else {
       capture(UsageEvent.signedOut);
-      unawaited(flush());
+      if (_failures == 0) unawaited(flush());
       _named = null;
       _app?.keep(_installKey, '');
       _session = null;
@@ -592,14 +743,34 @@ class Analytics {
   @visibleForTesting
   void usernameChanged() => _meChanged();
 
+  @visibleForTesting
+  void settingsChanged() => _appChanged();
+
   bool _wasOn = true;
   void _appChanged() {
     final on = _app?.flag(shareKey) ?? false;
     if (on != _wasOn) {
       _wasOn = on;
       if (!on) {
+        _generation++;
+        _timer?.cancel();
+        _timer = null;
+        _activeTimer?.cancel();
+        _activeTimer = null;
+        _session = null;
+        _failures = 0;
+        _batchLimit = _most;
+        _frontAt = _lastInput = _relayLost = _screenAt = null;
+        _relayUp = false;
         _queue.clear();
         _keepNow();
+      } else if (enabled && !_unopened) {
+        // Start collecting from now, without manufacturing another launch or replaying the gap.
+        _frontAt = _screenAt = now();
+        _named = _usernameKept;
+        _beatStart();
+        _identify();
+        _relayChanged();
       }
     }
     // The username is one of the app's choices: heard here too, where [Me] has not started (a paired computer).
@@ -632,9 +803,9 @@ class Analytics {
   void wentAway() {
     if (_awaySince != null) return;
     _awaySince = now();
-    capture(UsageEvent.appBackgrounded, {if (_screenAt != null) 'screen_s': now().difference(_screenAt!).inSeconds});
+    capture(UsageEvent.appBackgrounded, {'foreground_ms': _foregroundMs(), if (_screenAt != null) 'screen_s': now().difference(_screenAt!).inSeconds});
     _keepNow();
-    unawaited(flush());
+    if (_failures == 0) unawaited(flush());
   }
 
   /// The app is in front again.
@@ -649,6 +820,7 @@ class Analytics {
     final since = _awaySince;
     if (since == null) return;
     _awaySince = null;
+    _frontAt = now();
     capture(UsageEvent.appForegrounded, {'away_s': now().difference(since).inSeconds});
     // The page in front is looked at from now.
     if (_screenAt != null) _screenAt = now();
@@ -759,9 +931,33 @@ class Analytics {
 
   void _pressed(BuildContext context, {required bool long}) {
     if (!enabled) return;
+    _lastInput = now();
     final label = labelOf(context);
-    final where = controlOf(context);
+    final where = controlId(context) ?? controlOf(context);
     capture(long ? UsageEvent.longPress : UsageEvent.tap, {'where': where, 'label': ?label, 'control': label == null ? where : '$where: $label'});
+  }
+
+  // Literal UI keys survive web minification. Never report arbitrary keys, which can include user data.
+  static const _controls = {
+    'welcome-sign-in', 'welcome-continue', 'welcome-add-referral', 'composer-send', 'composer-plus',
+    'add-friend', 'add-me-copy', 'add-me-qr', 'call-friend', 'call-banner-pop-out', 'call-more',
+    'call-island-leave', 'call-island-mute', 'call-island-open', 'call-mini-leave', 'call-mini-mute',
+    'call-mini-deafen', 'call-mini-back', 'quick-mark-read', 'messages-open-palette', 'archived-row',
+    'share-feedback', 'feedback-tab-open', 'hover-react-more', 'hover-reply', 'hover-thread', 'hover-edit',
+    'composer-emoji', 'composer-stickers', 'composer-mic', 'composer-field', 'secure-notice',
+  };
+
+  static String? controlId(BuildContext context) {
+    String? found;
+    bool check(BuildContext element) {
+      final widget = element.widget;
+      if (widget is Overlay || widget is Navigator) return false;
+      final key = widget.key;
+      if (key is ValueKey<String> && _controls.contains(key.value)) found = key.value;
+      return found == null;
+    }
+    if (check(context)) context.visitAncestorElements(check);
+    return found;
   }
 
   /// The app's own English words (assets/l10n/app_en.arb, which tool/l10n.dart makes from the code): a control's
@@ -931,6 +1127,13 @@ class Analytics {
   }
 
   static String _errorKind(Object error) {
+    if (error is TypeError) return 'TypeError';
+    if (error is StateError) return 'StateError';
+    if (error is RangeError) return 'RangeError';
+    if (error is ArgumentError) return 'ArgumentError';
+    if (error is FormatException) return 'FormatException';
+    if (error is TimeoutException) return 'TimeoutException';
+    if (error is FlutterError) return 'FlutterError';
     final n = error.runtimeType.toString();
     return n.startsWith('minified:') ? 'Error' : n;
   }
@@ -1042,6 +1245,19 @@ enum UsageLayer { app, pane, list }
 
 /// The app's own actions, as PostHog names them.
 abstract final class UsageEvent {
+  static const firstFrame = 'app_first_frame';
+  static const signupExited = 'signup_exited';
+  static const signupSubmitted = 'signup_submitted';
+  static const backupReminder = 'backup_reminder';
+  static const backupCompleted = 'backup_completed';
+  static const friendEstablished = 'friend_established';
+  static const messageAttempted = 'message_attempted';
+  static const callJoinAttempted = 'call_join_attempted';
+  static const callRingFailed = 'call_ring_failed';
+  static const callUnanswered = 'call_unanswered';
+  static const callAnswered = 'call_answered';
+  static const callPeerConnected = 'call_peer_connected';
+  static const externalOpened = 'external_opened';
   static const appInstalled = 'app_installed';
   static const appUpdated = 'app_updated';
   static const appOpened = 'app_opened';
@@ -1096,13 +1312,14 @@ abstract final class UsageEvent {
   /// is online, with `in_call` for who is in a call.
   static const appActive = 'app_active';
 
-  /// A message that did not go: {chat, kind}. message_sent is said as it is tried.
+  /// A message that did not go: {chat, kind}. message_sent means accepted locally or by the network.
   static const messageFailed = 'message_failed';
 
   /// A call that could not be joined: {reason}.
   static const callFailed = 'call_failed';
 
   /// Asked to show notifications: {granted, from}.
+  static const permissionRequest = 'permission_request_result';
   static const notificationPermission = 'notification_permission';
 
   /// A notification pressed: {kind}.
@@ -1116,13 +1333,14 @@ abstract final class UsageEvent {
 
   /// A task written to Claude in the Claude chat: {model, effort, files, reply}.
   static const claudeTask = 'claude_task';
+  static const codexTask = 'codex_task';
 
   /// A plugin turned on or off: {plugin, on}.
   static const pluginToggled = 'plugin_toggled';
 
   /// What goes within seconds, not with the next batch: who someone is and that they came, which a launch closed
   /// early would otherwise leave for the next.
-  static const urgent = {appInstalled, appUpdated, usernameClaimed, signedIn, signedOut, accountCreated, onboardingDone, signupDone, signupStopped, updateRestarted, r'$identify'};
+  static const urgent = {appInstalled, appUpdated, usernameClaimed, signedIn, signedOut, accountCreated, onboardingDone, signupSubmitted, signupExited, signupDone, signupStopped, updateRestarted, r'$identify'};
 }
 
 /// Tells [Analytics] what is on top of one Navigator, once it has been built. One on each: the app's own

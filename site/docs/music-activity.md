@@ -4,7 +4,7 @@
 
 Music activity shows friends, and the people in your spaces, the song you're listening to on your computer: **Listening to** with the song and its artist on your profile card, and how far in it is, **1:12 ─────── 2:46**, with a bar that moves. Members lists say **Listening to** under your name.
 
-Off until you add it, in **Settings › Plugins › Discover › Music activity**. A phone says nothing of its own, but shows what your friends are listening to whether or not you add it.
+Open **Settings › Presence › Music activity**. This starts off. Sharing requires a Mac or Windows PC.
 
 ## Which players
 

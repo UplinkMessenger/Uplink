@@ -124,7 +124,7 @@ void main() {
       await h.shoot(tester, const SettingsSectionScreen('inbox-messenger'), 'helper-settings', dark: dark);
       // A plugin is off until switched on; then its warning and sign-in show (Matt, 2026-11-20: "Setup all these other
       // services as plugins ... off by default").
-      expect(find.text('Use Messenger'), findsOneWidget);
+      expect(find.text('Connect Messenger'), findsOneWidget);
       expect(find.text('Sign in'), findsNothing);
       await tester.tap(find.descendant(of: find.byKey(const ValueKey('plugin-switch')), matching: find.byType(GlacierSwitch)));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));

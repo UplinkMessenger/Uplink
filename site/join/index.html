@@ -413,7 +413,14 @@ const hubUrl = new URLSearchParams(location.search).get('hub') ?? (link.relay ? 
 let username = store.get('ghost-voice-username');
 $('name').value = store.get('ghost-voice-name') || (username ? '@' + username : '');
 const me = await identity(true);
-let hub, hangout, chat;
+let hub, hangout, chat, joining;
+const inviteStat = (result) => window.uplinkStats?.('site_invite_join', { kind: chatOnly ? 'chat' : 'voice', result });
+function finishJoin(result) {
+  if (!joining) return;
+  clearTimeout(joining);
+  joining = null;
+  inviteStat(result);
+}
 let wantMic = true, wantCam = false, preview = null;
 
 function rename() {
@@ -485,7 +492,9 @@ function paint() {
   if (!hangout) return;
   const n = hangout.here.length;
   $('here').textContent = n === 0 ? 'Nobody is here yet. Be the first.' : plural(n, 'person is', 'people are') + ' here.';
+  if (hangout.full || hangout.refused || hangout.lost) finishJoin(hangout.full ? 'full' : hangout.refused ? 'refused' : 'connection');
   if (!hangout.joined) return;
+  finishJoin(chat?.putOut ? 'refused' : 'joined');
   // Put out by a moderator, or banned: leave, and say why.
   if (chat?.putOut) {
     hangout.leave();
@@ -574,6 +583,7 @@ function paint() {
 function paintChatOnly() {
   $('here').textContent = link.kind === 'files' ? 'A Files space: its chat is here, its files in the app.' : 'A texting space: a chat, no voice.';
   if (!chat?.opened) return;
+  finishJoin(chat.putOut ? 'refused' : 'opened');
   if (chat.putOut) {
     chat.close();
     $('left-title').textContent = chat.putOut;
@@ -647,6 +657,9 @@ $('join').onclick = async () => {
   const name = $('name').value.trim() || (username ? '@' + username : 'Guest');
   store.set('ghost-voice-name', $('name').value.trim());
   $('join').disabled = true;
+  finishJoin('cancelled');
+  inviteStat('submitted');
+  joining = setTimeout(() => finishJoin('timeout'), 30000);
   error('lobby-error', '');
   try {
     if (!hub?.up) await connect();
@@ -658,6 +671,7 @@ $('join').onclick = async () => {
     show('call');
     paint();
   } catch (e) {
+    finishJoin(e.name === 'NotAllowedError' ? 'denied' : chat?.putOut ? 'refused' : 'failed');
     error('lobby-error', e.name === 'NotAllowedError' ? 'Allow the microphone to join: your browser asks for it.' : e.message);
   } finally {
     $('join').disabled = false;
@@ -665,7 +679,7 @@ $('join').onclick = async () => {
 };
 $('mic').onclick = () => hangout.setMuted(!hangout.muted);
 $('cam').onclick = () => hangout.setVideo(!hangout.video).catch((e) => error('call-error', 'The camera couldn’t be opened: ' + e.message));
-$('leave').onclick = () => { if (!chatOnly) hangout.leave(); chat?.close(); show('left'); };
+$('leave').onclick = () => { finishJoin('cancelled'); if (!chatOnly) hangout.leave(); chat?.close(); show('left'); };
 $('rejoin').onclick = () => { show('lobby'); paint(); };
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(location.href); $('copy').textContent = 'Copied'; setTimeout(() => ($('copy').textContent = 'Copy link'), 1800); } catch (_) {}

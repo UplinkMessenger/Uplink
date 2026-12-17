@@ -22,6 +22,27 @@ import java.util.concurrent.Executors
  * Every provider call runs on one background thread, in order.
  */
 open class MainActivity : FlutterActivity() {
+    // Never execute from Downloads or from the app's writable files. The
+    // installed adapter must match this app's signer, version and exact ID.
+    private fun adapterPath(name: String?): String? {
+        val helper = name ?: return null
+        val id = if (helper == "tdjson") helper else helper.removeSuffix("sidecar")
+        if (id !in setOf("tdjson", "signal", "whatsapp", "matrix", "messenger", "instagram", "discord", "twitter", "slack", "teams", "googlechat")) return null
+        if (helper != (if (id == "tdjson") id else "${id}sidecar")) return null
+        val pkg = "$packageName.adapter.$id"
+        return try {
+            val pm = packageManager
+            if (pm.checkSignatures(packageName, pkg) != android.content.pm.PackageManager.SIGNATURE_MATCH) return null
+            val info = pm.getPackageInfo(pkg, 0)
+            if (info.longVersionCode != pm.getPackageInfo(packageName, 0).longVersionCode) return null
+            val app = info.applicationInfo ?: return null
+            if (!app.enabled) return null
+            java.io.File(app.nativeLibraryDir, "lib$helper.so").takeIf { it.isFile }?.absolutePath
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+            null
+        }
+    }
+
     companion object {
         /** The conversation open on the screen (-1 for none) and whether the app is in front, for notifications. */
         @Volatile var openThread: Long = -1
@@ -616,9 +637,7 @@ open class MainActivity : FlutterActivity() {
                 // one copied to a file of this app's own, which TDLib sends from; a recording ended as a file; and a
                 // file that came opened in whichever app reads it.
                 "pickFiles" -> pickImages(result, any = true)
-                // A helper of the app's, by its name, in the native libraries Android unpacks (the Signal helper,
-                // libsignalsidecar.so): its path where it is there.
-                "helperPath" -> result.success(java.io.File(applicationInfo.nativeLibraryDir, "lib${call.argument<String>("name")}.so").takeIf { it.exists() }?.path)
+                "helperPath" -> result.success(adapterPath(call.argument<String>("name")))
                 // The folder of this installed app's that Android's backup never takes (lib/net/kept_files_io.dart: the
                 // ledger the relay is checked by keeps its files under it), as Android gives it.
                 "keptDir" -> result.success(noBackupFilesDir.absolutePath)

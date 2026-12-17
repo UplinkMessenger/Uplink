@@ -153,6 +153,13 @@ class Device implements AccountPort, AccountRelay, AccountProfiles {
   }
 }
 
+class _ReadingDevice extends Device implements AccountTakesIn {
+  _ReadingDevice(super.relayAccounts, super.handles);
+
+  @override
+  Future<void> takeIn(AccountBackup kept) async {}
+}
+
 /// A device whose relay hands it [said] as its "removal" (a relay saying what isn't so, or one replaying old words).
 class _Told extends Device {
   _Told(super.relayAccounts, super.handles);
@@ -279,6 +286,18 @@ void main() {
 
   /// Another account, beside [made]'s.
   Future<(Device, AccountDraft)> made2() => made(name: 'nell');
+
+  test('a failed account list read stays distinguishable from an empty list until a successful retry', () async {
+    final reader = _ReadingDevice(accounts, handles);
+    await reader.claim('maya');
+    final account = reader.account;
+    await account.create(account.draft(), 'correct horse battery');
+    reader.answersLost.add('acct-seed');
+    await expectLater(account.takeIn(force: true), throwsA(isA<AccountUnanswered>()));
+    expect(account.lastListError, isA<AccountUnanswered>());
+    expect(await account.takeIn(force: true), isTrue);
+    expect(account.lastListError, isNull);
+  });
 
   test('an install with friends makes an account: its own key kept, the words in secure storage, nothing in the clear', () async {
     final before = NetKeys.generate();

@@ -7,17 +7,26 @@ import '../claude/claude_network.dart';
 import '../kept_lists.dart';
 import '../store_build.dart';
 import 'account_helper.dart';
+import 'android_adapter.dart';
 import 'bluesky.dart';
-import 'google_chat.dart';
+import 'office_bridge.dart';
+import 'inbox_models.dart';
 import 'helper_store.dart';
 import 'helper_watch.dart';
 import 'mastodon.dart';
 import 'merged_chats.dart';
 import 'matrix.dart';
 import 'signal.dart';
-import 'teams.dart';
+
 import 'whatsapp.dart';
 import 'telegram.dart';
+
+export 'inbox_models.dart';
+
+/// Whether the person is online in Uplink: the app in use and their status Online or Busy (lib/net/net.dart sets it
+/// with setAway and setMode). Networks that can show them online too follow it (Slack: HelperService.sharesPresence;
+/// Matt, 2026-12-09: "make sure that when I'm online in Uplink it shows me as online in slack").
+final ValueNotifier<bool> onlineInUplink = ValueNotifier<bool>(true);
 
 /// Direct messages from other networks, read and answered in Uplink (Matt, 2026-11-15: "Let's build in telegram and
 /// bluesky for now, since we can't send outbound messages anything without the ability to back and forth is
@@ -27,405 +36,6 @@ import 'telegram.dart';
 ///
 /// A network is one of [InboxNetwork]; the list shows each signed-in one as a tab of its own (lib/ui/conversations.dart)
 /// and its chats open in lib/ui/inbox_ui.dart.
-
-/// Where a network stands.
-enum InboxState {
-  /// This build cannot run it (Telegram without its app id, or without its library on this computer).
-  unavailable,
-
-  /// Not signed in.
-  signedOut,
-
-  /// Partway through signing in: [InboxNetwork.step] says what it waits for.
-  signingIn,
-
-  /// Signed in, and its chats arriving.
-  ready,
-}
-
-/// What a sign-in waits for next.
-/// [elsewhere]: waiting for another device signed in to the account to approve this one (Telegram's login link).
-enum InboxStep { none, phone, code, password, credentials, elsewhere }
-
-/// A conversation on another network.
-@immutable
-class InboxChat {
-  const InboxChat({
-    required this.network,
-    required this.id,
-    required this.title,
-    required this.date,
-    this.snippet = '',
-    this.unread = 0,
-    this.group = false,
-    this.avatar,
-    this.lastFromMe = false,
-    this.pinned = false,
-    this.service = false,
-    this.stranger = false,
-    this.cold = false,
-    this.flag,
-    this.muted = false,
-  });
-
-  /// [InboxNetwork.id] of the network it is on.
-  final String network;
-
-  /// The network's own name for it.
-  final String id;
-  final String title;
-  final DateTime date;
-  final String snippet;
-  final int unread;
-  final bool group;
-
-  /// The address of its picture, where the network gives one.
-  final String? avatar;
-
-  /// The last message was this account's.
-  final bool lastFromMe;
-
-  /// Pinned at the top of the network's own list.
-  final bool pinned;
-
-  /// The network's own account or a bot, not a person: where sign-in codes come from (Telegram's 777000).
-  final bool service;
-
-  /// Someone not in this account's contacts wrote first (Telegram's "Report spam" bar): spam is looked for (scams.dart).
-  final bool stranger;
-
-  /// A stranger wrote and this account never answered: Telegram still offers to report them (its action bar).
-  final bool cold;
-
-  /// What the network itself says of the account, where it marks it ("Telegram marks this account as a scam").
-  final String? flag;
-
-  /// Muted on the network itself (Telegram's own mute): no notification from Uplink either (lib/inbox/alerts.dart).
-  final bool muted;
-
-  /// With what a new message or a read changes; the rest (pinned, muted, the stranger marks) as it is.
-  InboxChat copyWith({String? title, DateTime? date, String? snippet, int? unread, String? avatar, bool? lastFromMe}) => InboxChat(
-        network: network,
-        id: id,
-        title: title ?? this.title,
-        date: date ?? this.date,
-        snippet: snippet ?? this.snippet,
-        unread: unread ?? this.unread,
-        group: group,
-        avatar: avatar ?? this.avatar,
-        lastFromMe: lastFromMe ?? this.lastFromMe,
-        pinned: pinned,
-        service: service,
-        stranger: stranger,
-        cold: cold,
-        flag: flag,
-        muted: muted,
-      );
-}
-
-/// A picture, video, sound or file in an [InboxMessage] (Matt, 2026-11-15: "Is it possible to send and receive
-/// attachments through telegram too?"). [path] is the file on this device once the network has brought it down
-/// ([InboxNetwork.fileOf]); [thumbPath] a small picture of a video, where it has one.
-@immutable
-class InboxMedia {
-  const InboxMedia({required this.kind, required this.fileId, this.path, this.name, this.size = 0, this.width = 0, this.height = 0, this.duration = 0, this.thumbId, this.thumbPath});
-
-  /// "photo", "sticker", "video", "audio" or "file". A sticker is a picture drawn on its own, with no bubble round it
-  /// (Matt, 2026-11-20: "stickers in telegram chat and others render inside chat bubbles instead of transparent
-  /// backgrounds when sent and when recieved").
-  final String kind;
-
-  /// The kind a file of [mime] is shown as; [sticker] where the network said it is one.
-  static String kindOf(String mime, {bool sticker = false}) => mime.startsWith('image/')
-      ? (sticker ? 'sticker' : 'photo')
-      : mime.startsWith('video/')
-          ? 'video'
-          : mime.startsWith('audio/')
-              ? 'audio'
-              : 'file';
-  final int fileId;
-  final String? path;
-  final String? name;
-  final int size, width, height;
-
-  /// Seconds, for a video or a sound.
-  final int duration;
-  final int? thumbId;
-  final String? thumbPath;
-
-  /// With [path] as where the file [file] is on this device: the media itself or its small picture, whichever has
-  /// that id; unchanged where neither does.
-  InboxMedia withPath(int file, String path) => InboxMedia(
-        kind: kind, fileId: fileId, path: file == fileId ? path : this.path, name: name, size: size, width: width, height: height,
-        duration: duration, thumbId: thumbId, thumbPath: file == thumbId ? path : thumbPath);
-}
-
-/// One kind of reaction on a message: the emoji, how many gave it, and whether you are one of them.
-@immutable
-class InboxReaction {
-  const InboxReaction({required this.emoji, this.count = 1, this.mine = false});
-  final String emoji;
-  final int count;
-  final bool mine;
-}
-
-/// One "@…" in a message's words that names a person on the network (Matt, 2026-11-19: "when clicking on a @mention
-/// anywhere including signal and telegram chats show this profile popup with actions available for the user in context
-/// of where it's placed"). [start] and [length] are UTF-16 offsets into [InboxMessage.text], as Dart's string indices
-/// are; [user] is the network's own id for the person ('' where only a username is known), [username] their username
-/// without the '@' ('' where only an id is known).
-@immutable
-class InboxMention {
-  const InboxMention({required this.start, required this.length, this.user = '', this.username = ''});
-  final int start;
-  final int length;
-  final String user;
-  final String username;
-
-  @override
-  bool operator ==(Object other) => other is InboxMention && other.start == start && other.length == length && other.user == user && other.username == username;
-
-  @override
-  int get hashCode => Object.hash(start, length, user, username);
-
-  @override
-  String toString() => 'InboxMention($start+$length, user: $user, username: $username)';
-}
-
-/// What a network's API says of a person, for the profile card a tapped @mention opens (Matt, 2026-11-19: "when using
-/// telegram and other outside apps we should proxy through any profile information their APIs make available").
-@immutable
-class InboxProfile {
-  const InboxProfile({
-    required this.network,
-    required this.id,
-    this.name = '',
-    this.username = '',
-    this.bio = '',
-    this.status = '',
-    this.avatar,
-    this.number = '',
-    this.bot = false,
-    this.seen = '',
-  });
-
-  /// [InboxNetwork.id] of the network they are on, and the network's own id for them.
-  final String network;
-  final String id;
-  final String name;
-
-  /// Without the '@'.
-  final String username;
-  final String bio;
-
-  /// A line of their own beside the name: Signal's about-emoji and about, or a Telegram emoji status; '' where none.
-  final String status;
-
-  /// Their picture on this device, as [InboxContact.avatar].
-  final String? avatar;
-  final String number;
-  final bool bot;
-
-  /// Their presence in words where known ("online", "last seen recently"), else ''.
-  final String seen;
-}
-
-/// Whether the person is online in Uplink: the app in use and their status Online or Busy (lib/net/net.dart sets it
-/// with setAway and setMode). Networks that can show them online too follow it (Slack: HelperService.sharesPresence;
-/// Matt, 2026-12-09: "make sure that when I'm online in Uplink it shows me as online in slack").
-final ValueNotifier<bool> onlineInUplink = ValueNotifier<bool>(true);
-
-/// One message in an [InboxChat], as every network's messages are shown: its words, who and when, and what the
-/// network says besides (files, reactions, the message it answers, edits).
-@immutable
-class InboxMessage {
-  const InboxMessage({
-    required this.id,
-    required this.text,
-    required this.date,
-    required this.mine,
-    this.sender = '',
-    this.state = 'sent',
-    this.media = const [],
-    this.reactions = const [],
-    this.replyTo,
-    this.replyText,
-    this.replySender,
-    this.event = false,
-    this.edited = false,
-    this.versions = const [],
-    this.mentions = const [],
-    this.senderId = '',
-    this.thread,
-    this.cards = const [],
-    this.cardsOnly = false,
-    this.via,
-  });
-  final String id;
-
-  /// In a chat of one person's chats put together (lib/inbox/merged_chats.dart), where it came or went: the network's
-  /// id ('telegram'), 'uplink' for an Uplink friend's, 'sms' for a text. Null in a network's own chat.
-  final String? via;
-
-  /// What an app lays out beside its words (Slack's attachments and blocks: an alert's colour, title, fields and
-  /// links), drawn under them as cards (lib/ui/inbox_cards.dart; Matt, 2026-12-09: "get bot messages to show the
-  /// detail cards under messages like updates I get from staging alerts"). [cardsOnly] where [text] is only the
-  /// cards' own summary, for a list's preview: the cards are shown and not the words again.
-  final List<InboxCard> cards;
-  final bool cardsOnly;
-
-  /// The words drawn in its bubble: none where the cards say them.
-  String get shownText => cardsOnly && cards.isNotEmpty ? '' : text;
-
-  /// The message whose thread this is in, by its [id], where the network keeps a thread's replies apart from the chat
-  /// (Slack, Google Chat; Matt, 2026-12-02: "support threads from other app integrations like slack"); null for one in
-  /// the chat itself, the message a thread hangs from among them. Shown in that thread, with a line under the message
-  /// it hangs from saying how many (lib/inbox/threads.dart).
-  final String? thread;
-
-  /// The people its words @mention, in order ([InboxMention]).
-  final List<InboxMention> mentions;
-
-  /// Who wrote it, as the network's own id for them (Telegram's user id, Signal's ACI), where known; '' else.
-  final String senderId;
-
-  /// Changed by whoever wrote it since it was sent (Matt, 2026-11-17: "Add support for edited messages on telegram and
-  /// signal and the ability to see the original message"), and what it said before, the first first: [original] is
-  /// what was sent. Empty where it was edited before this device saw it: the network keeps no earlier words.
-  final bool edited;
-  final List<String> versions;
-  String? get original => versions.isEmpty ? null : versions.first;
-
-  /// Something that happened in the chat rather than something someone said ("Esther joined the group", a pin, a new
-  /// name): drawn as a small line across the middle, not a bubble, as the network's own app does.
-  final bool event;
-
-  /// Its reactions, a kind each (Matt, 2026-11-17: "Id like to be able to reply to messages as well as react to
-  /// telegram and signal messages").
-  final List<InboxReaction> reactions;
-
-  /// The message it answers, by [id], and what that one said and who said it, where the network tells.
-  final String? replyTo;
-  final String? replyText;
-  final String? replySender;
-  final String text;
-  final DateTime date;
-  final bool mine;
-
-  /// Its pictures, videos, sounds and files, where it has any.
-  final List<InboxMedia> media;
-
-  /// Who wrote it, where that is someone else in a group.
-  final String sender;
-
-  /// "sending", "sent" or "failed", for this account's own.
-  final String state;
-}
-
-/// One of an app's cards under a message ([InboxMessage.cards]), as Slack's attachments and Block Kit lay one out:
-/// a colour down its edge, a line above it, who it is from, a title (a link where [link] is given), words, labelled
-/// fields (two to a row where [InboxCardField.short]), a footer and its time, and buttons that open an address.
-@immutable
-class InboxCard {
-  const InboxCard({this.color, this.pretext = '', this.author = '', this.title = '', this.link, this.source, this.images = const [], this.text = '', this.fields = const [], this.footer = '', this.date, this.buttons = const []});
-
-  /// As a helper gives one: `{"color": "#rrggbb", "pretext", "author", "title", "link", "text", "fields": [{"title",
-  /// "value", "short"}], "footer", "ts" (ms), "buttons": [{"text", "url"}]}`.
-  factory InboxCard.of(Map m) {
-    final hex = '${m['color'] ?? ''}'.replaceFirst('#', '');
-    final rgb = hex.length == 6 ? int.tryParse(hex, radix: 16) : null;
-    final ts = (m['ts'] as num?)?.toInt();
-    String s(String k) => '${m[k] ?? ''}'.trim();
-    return InboxCard(
-      color: rgb == null ? null : 0xFF000000 | rgb,
-      pretext: s('pretext'),
-      author: s('author'),
-      title: s('title'),
-      link: _web(s('link')),
-      source: _web(s('source')),
-      images: [
-        if (m['images'] case final List images)
-          for (final image in images)
-            if (image is Map)
-              if (_web(image['url']) case final url?) (url: url, alt: '${image['alt'] ?? ''}'.trim()),
-      ],
-      text: s('text'),
-      fields: [
-        for (final f in (m['fields'] as List? ?? const []))
-          if (f is Map) InboxCardField('${f['title'] ?? ''}'.trim(), '${f['value'] ?? ''}'.trim(), short: f['short'] == true),
-      ],
-      footer: s('footer'),
-      date: ts == null || ts <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(ts),
-      buttons: [
-        for (final b in (m['buttons'] as List? ?? const []))
-          if (b is Map)
-            if (_web(b['url']) case final url?) (text: '${b['text'] ?? url}', url: url),
-      ],
-    );
-  }
-
-  /// 0xAARRGGBB, where the app gave one.
-  final int? color;
-  final String pretext, author, title, text, footer;
-  final String? link, source;
-  final List<({String url, String alt})> images;
-
-  // Helper-supplied buttons may open web pages only. Local app actions are
-  // created directly by the app and never decoded from a bridge.
-  static String? _web(Object? value) {
-    if (value is! String) return null;
-    final uri = Uri.tryParse(value.trim());
-    return uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty && uri.userInfo.isEmpty ? value.trim() : null;
-  }
-
-  final List<InboxCardField> fields;
-  final DateTime? date;
-  final List<({String text, String url})> buttons;
-
-  /// Every card in [list], a helper's `cards`.
-  static List<InboxCard> listOf(Object? list) => [for (final c in (list as List? ?? const [])) if (c is Map) InboxCard.of(c)];
-}
-
-/// One labelled value on an [InboxCard].
-@immutable
-class InboxCardField {
-  const InboxCardField(this.title, this.value, {this.short = false});
-  final String title, value;
-  final bool short;
-}
-
-/// Someone in a network's own contacts (Matt, 2026-11-16: "Show telegram and signal contacts when linked with icons to
-/// show which each is and filters, where contacts can be messages on multiple platforms as which you like to use when
-/// stating a conversation"). lib/inbox/people.dart puts them together with the phone's contacts, by number or name.
-@immutable
-class InboxContact {
-  const InboxContact({required this.network, required this.id, required this.name, this.number, this.avatar, this.handle, this.workspace, this.workspaceName, this.fromLookup = false});
-
-  /// [InboxNetwork.id] of the network they are on.
-  final String network;
-
-  /// The network's own name for them: Telegram's user id, Signal's ACI.
-  final String id;
-  final String name;
-
-  /// Their phone number as the network has it (+1…), where it shares one.
-  final String? number;
-
-  /// Their picture on this device, once brought down.
-  final String? avatar;
-
-  /// A username, where they have one (Telegram's @name).
-  final String? handle;
-
-  /// Slack DMs belong to a specific workspace. The same member can be in several.
-  final String? workspace;
-  final String? workspaceName;
-
-  /// A person returned by an explicit service lookup, outside local chats.
-  final bool fromLookup;
-
-  (String, String?, String) get key => (network, workspace, id);
-}
 
 // --- a group's details, and changing them (Matt, 2026-11-16: "Add them to a drawer when pressing and holding on the
 // group name add support for all supported featues") ----------------------------------------------------------------
@@ -616,6 +226,17 @@ class InboxFilter {
 }
 
 abstract class InboxNetwork extends ChangeNotifier {
+  // Some adapters show a failed bubble instead of throwing. Scope that result to this one
+  // async operation, including when a merged chat delegates to another adapter.
+  static final _failureKey = Object();
+  static Future<bool> accepted(Future<void> Function() send) async {
+    var failed = false;
+    await runZoned(send, zoneValues: {_failureKey: () { failed = true; }});
+    return !failed;
+  }
+
+  void sendFailed() => (Zone.current[_failureKey] as void Function()?)?.call();
+
   /// Its short name in keys and addresses ("telegram"), and its name as shown ("Telegram").
   String get id;
   String get name;
@@ -682,6 +303,9 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// (Telegram's own word). Elsewhere [InboxChat.stranger] says nothing either way.
   bool get marksStrangers => false;
 
+  /// A workspace adapter must explicitly identify a personal chat before a hold.
+  bool personalCheckTarget(String chatId) => id != 'slack' && id != 'discord';
+
   // The lists last made for [shownChats] and [archivedChats], and what each was made from: made again only when
   // that changes.
   String? _shownKey, _archivedKey;
@@ -699,14 +323,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Whether two lists of chats would draw the same rows: a network that asks its service every so often tells its
   /// listeners only when the answer differs from the last, where every asking drew the whole list of conversations
   /// again for nothing (docs/performance-audit.md, finding 8).
-  static bool sameChats(List<InboxChat> a, List<InboxChat> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      final x = a[i], y = b[i];
-      if (x.id != y.id || x.title != y.title || x.snippet != y.snippet || x.unread != y.unread || x.date != y.date || x.avatar != y.avatar || x.lastFromMe != y.lastFromMe || x.group != y.group || x.pinned != y.pinned || x.muted != y.muted) return false;
-    }
-    return true;
-  }
+  static bool sameChats(List<InboxChat> a, List<InboxChat> b) => sameInboxChats(a, b);
 
   /// Goes up each time this network tells its listeners anything: what was worked out from it is worked out again.
   int stamp = 0;
@@ -968,7 +585,7 @@ abstract class InboxNetwork extends ChangeNotifier {
   String? get helperName => null;
 
   /// Its helper is not on this computer yet and would be fetched first: switching it on downloads it.
-  bool get wanting => helperName != null && state == InboxState.unavailable && HelperStore.instance.wanting(helperName!);
+  bool get wanting => helperName != null && state == InboxState.unavailable && (AndroidAdapter.offers(helperName) || HelperStore.instance.offers(helperName!));
 
   /// Its helper keeps ending on this device (lib/inbox/helper_watch.dart): [error] says so, signed in or not.
   bool get troubled => false;
@@ -983,6 +600,11 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// Clears what an earlier sign-out left on this device, as the app starts, where nothing is started to do it: a network
   /// switched off, or one that needs no helper ([Inbox.start]).
   Future<void> clearLeft(AppState app) async {}
+
+  /// Stop the process on disconnect even when sign-in was never completed.
+  Future<void> releaseRuntime() async {}
+
+  bool get canConnect => !soon && (enabled || state != InboxState.unavailable || wanting || fetching != null);
 
   /// Whether this plugin network is switched on (Settings › Connections › Plugins, kept per network). Official ones are
   /// always on. An unset switch reads as off; [Inbox.start] settles it once on upgrade, keeping a network already
@@ -1098,30 +720,6 @@ abstract class InboxNetwork extends ChangeNotifier {
   }
 }
 
-class LookupPermission implements Exception {
-  const LookupPermission(this.message);
-  final String message;
-}
-
-/// One complete international number, never a prefix or a list.
-String? lookupNumber(String query) {
-  final phone = query.trim().replaceAll(RegExp(r'[\s().-]'), '');
-  return RegExp(r'^\+[1-9][0-9]{6,14}$').hasMatch(phone) ? phone : null;
-}
-
-/// Whether [c] answers [query]: by name, by handle (with its '@' or without), or by three or more digits of a number.
-/// Nobody answers nothing.
-bool contactAnswers(InboxContact c, String query) {
-  final q = query.trim().toLowerCase();
-  if (q.isEmpty) return false;
-  if (c.name.toLowerCase().contains(q)) return true;
-  final h = c.handle?.toLowerCase();
-  final bare = q.startsWith('@') ? q.substring(1) : q;
-  if (h != null && bare.isNotEmpty && h.contains(bare)) return true;
-  final digits = q.replaceAll(RegExp(r'\D'), '');
-  return digits.length >= 3 && (c.number ?? '').replaceAll(RegExp(r'\D'), '').contains(digits);
-}
-
 /// The networks, as the app holds them.
 class Inbox {
   Inbox._(this.networks);
@@ -1157,8 +755,8 @@ class Inbox {
         Signal(),
         WhatsApp(),
         Matrix(),
-        Teams(),
-        GoogleChat(),
+        TeamsBridge(),
+        GoogleChatBridge(),
         AccountHelper(messengerService),
         AccountHelper(instagramService),
         AccountHelper(discordService),
@@ -1184,6 +782,7 @@ class Inbox {
     if (id == MergedChats.networkId) return MergedChats.instance;
     // The Claude chat (lib/claude/claude_network.dart), the same.
     if (id == ClaudeNetwork.networkId) return ClaudeNetwork.instance;
+    if (id == 'codex') return ClaudeNetwork.codex;
     return null;
   }
 
@@ -1236,25 +835,35 @@ class Inbox {
   Future<void> _startOne(InboxNetwork n, AppState app) async {
     await n.clearLeft(app);
     final key = 'inbox_on_${n.id}';
-    // Plugins (every network) are off until switched on. 'off' never starts; 'on' starts; an
-    // unset switch is an install from before plugins existed, started once to find a session it was already signed
-    // in to — kept on where there was one, settled off where there wasn't.
-    final unset = !n.official && app.choice(key, '') != 'on';
-    if (unset && app.choice(key, '') == 'off') return;
-    // A switch nobody set, on a computer that would have to fetch the network's helper first: nothing is downloaded for
-    // a network never used here, and its switch is settled off. Where it kept something from before (Telegram and
-    // Signal were built in until 2026-12-11, and always started), it starts, fetching what it runs on.
-    if (unset && n.helperName != null && HelperStore.instance.wanting(n.helperName!) && !await n.keptHere(app)) {
-      app.set(key, 'off');
-      return;
+    final unset = !n.official && app.choice(key, '').isEmpty;
+    if (!n.official && app.choice(key, '') == 'off') return;
+    // A stored session predates connection switches. Never probe or launch
+    // an adapter to discover one. Re-read the switch after async disk I/O.
+    if (unset && n.helperName != null) {
+      final kept = await n.keptHere(app);
+      if (app.choice(key, '').isNotEmpty) return;
+      if (!kept) {
+        app.set(key, 'off');
+        return;
+      }
+      app.set(key, 'on');
     }
+    await _launch(n, app);
+    if (unset && app.choice(key, '').isEmpty) app.set(key, (n.state == InboxState.ready || n.state == InboxState.signingIn) ? 'on' : 'off');
+  }
+
+  final _launches = <InboxNetwork, Future<void>>{};
+  final _stops = <InboxNetwork, Future<void>>{};
+
+  Future<void> _launch(InboxNetwork n, AppState app) => _launches[n] ??=
+      _start(n, app).whenComplete(() { _launches.remove(n); });
+
+  Future<void> _start(InboxNetwork n, AppState app) async {
     try {
       await n.start(app);
     } catch (e) {
       debugPrint('inbox: ${n.id} did not start: $e');
     }
-    // Only where it is still unset: switched on by hand while this was starting, it stays on.
-    if (unset && app.choice(key, '').isEmpty) app.set(key, (n.state == InboxState.ready || n.state == InboxState.signingIn) ? 'on' : 'off');
   }
 
   /// Where it is kept that the person switched network [id] off ([disable]), apart from the switch itself: the switch
@@ -1264,18 +873,22 @@ class Inbox {
 
   /// Switches a plugin network on and starts it, so it can be signed in to.
   Future<void> enable(InboxNetwork n) async {
-    n.listStore?.set('inbox_on_${n.id}', 'on');
-    n.listStore?.set(offByHandKey(n.id), '');
-    try {
-      await n.start(n.listStore!);
-    } catch (e) {
-      debugPrint('inbox: ${n.id} did not start: $e');
-    }
+    final store = n.listStore;
+    if (n.soon || store == null) return;
+    if (_stops.containsKey(n)) await _stops[n];
+    store.set('inbox_on_${n.id}', 'on');
+    store.set(offByHandKey(n.id), '');
+    await _launch(n, store);
     notifyChange();
   }
 
-  /// Switches a plugin network off: signed out where it was signed in, and not started again until switched on.
-  Future<void> disable(InboxNetwork n) async {
+  /// Cancel any fetch before signing out. A reconnect waits for deletion.
+  Future<void> disable(InboxNetwork n) =>
+      _stops[n] ??= _disconnect(n).whenComplete(() { _stops.remove(n); });
+
+  Future<void> _disconnect(InboxNetwork n) async {
+    if (n.helperName != null) HelperStore.instance.cancel(n.helperName!);
+    await _launches[n];
     final store = n.listStore;
     if (n.state == InboxState.ready || n.state == InboxState.signingIn) {
       await n.signOut();
@@ -1284,10 +897,17 @@ class Inbox {
       // device's: the account's other devices keep theirs.
       await (n is AccountHelper ? n.signOut(shared: false) : n.signOut());
     }
+    if (n is OfficeBridge) {
+      if (store!=null && await n.keptHere(store)) await n.signOut();
+      n.disconnect();
+    }
     n.listStore?.set('inbox_on_${n.id}', 'off');
     n.listStore?.set(offByHandKey(n.id), 'hand');
-    // What a computer fetched for it goes too: switched on again, it is fetched again.
-    if (n.helperName != null) unawaited(HelperStore.instance.forget(n.helperName!));
+    try {
+      await n.releaseRuntime();
+    } finally {
+      if (n.helperName != null) await HelperStore.instance.forget(n.helperName!);
+    }
     notifyChange();
   }
 

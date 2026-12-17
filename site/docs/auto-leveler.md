@@ -4,7 +4,7 @@
 
 Auto leveler brings everyone in a call to about the same loudness on your device. The friend who always sounds far away comes up, and the one shouting into their microphone comes down, so you stop changing volumes in the middle of a call.
 
-**Add it:** **Settings › Plugins › Discover › Auto leveler › Add**, or turn it on for a whole circle in **Circle settings › Plugins**.
+Open **Settings › Voice & video › Auto leveler**. This starts off. A circle admin controls this separately in **Circle settings › Plugins**.
 
 ## How it works
 

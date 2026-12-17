@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../ui/app_scale.dart';
+
 /// What an iPhone or a computer of its own shows in the app's place where what it keeps couldn't be read as it started
 /// (StandaloneCalls.loadAgain): said, and nothing started, so nothing is written over what is there. Drawn with no
 /// stylesheet, since it stands before anything is loaded.
@@ -14,7 +16,7 @@ class StoreUnreadableNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     const ink = Color(0xFFFFFFFF), soft = Color(0xFFB8B8B8);
     const face = TextStyle(fontFamily: 'Inter Variable', decoration: TextDecoration.none, color: ink);
-    return Directionality(
+    return AppScale(child: Directionality(
       textDirection: TextDirection.ltr,
       child: ColoredBox(
         color: const Color(0xFF000000),
@@ -32,6 +34,6 @@ class StoreUnreadableNotice extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }

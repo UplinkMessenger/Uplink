@@ -1,14 +1,13 @@
-import '../app_seen.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 import 'package:pointycastle/digests/sha256.dart';
 
-import '../app_state.dart';
-import 'inbox.dart';
+import 'office_runtime.dart';
 
 /// Google Chat, read and answered from here (Matt, 2026-11-17: "Let's add support for matrix, microsoft teams and
 /// google chat").
@@ -30,7 +29,7 @@ import 'inbox.dart';
 /// (`people:batchGet`, `directory.readonly`) for anyone still nameless; the Chat user id is the People API's person id.
 ///
 /// No push: the spaces are asked for every [_idle], the open one every [_open], and a 429 doubles the wait.
-class GoogleChat extends InboxNetwork {
+class GoogleChat extends GoogleChatConnection {
   GoogleChat({
     HttpClient? client,
     this.soon = false,
@@ -84,7 +83,7 @@ class GoogleChat extends InboxNetwork {
   @override
   String get name => 'Google Chat';
 
-  AppState? _app;
+  AdapterSession? _app;
   InboxState _state = InboxState.signedOut;
   String? _error;
 
@@ -142,6 +141,10 @@ class GoogleChat extends InboxNetwork {
   InboxStep get step => _state == InboxState.signingIn ? InboxStep.elsewhere : InboxStep.none;
   @override
   String? get error => configured ? _error : 'This build has no Google app id yet, so Google Chat can\'t sign in here.';
+  /// Used locally to match a connection even after a display name changes.
+  @override
+  String? get portableAccountId => _me;
+
   @override
   String? get account => _email;
   @override
@@ -163,7 +166,7 @@ class GoogleChat extends InboxNetwork {
   bool get canReact => true;
 
   @override
-  Future<void> start(AppState app) async {
+  Future<void> start(AdapterSession app) async {
     _app = app;
     if (!configured) return;
     final kept = app.choice(_sessionKey, '');
@@ -183,6 +186,7 @@ class GoogleChat extends InboxNetwork {
 
   /// Starts listening on 127.0.0.1 and answers Google's consent page to open in the browser; null where it can't
   /// begin. The rest happens as the browser comes back: [state] turns ready, or [error] says why not.
+  @override
   Future<String?> begin() async {
     if (!configured) return null;
     await cancel();
@@ -223,6 +227,7 @@ class GoogleChat extends InboxNetwork {
   }
 
   /// Stops waiting for a sign-in begun with [begin].
+  @override
   Future<void> cancel() async {
     if (_listener == null) return;
     await _closeListener();
@@ -715,7 +720,10 @@ class GoogleChat extends InboxNetwork {
   /// Sends [text], into [thread] where given: shown at once as "sending", then as Google has it, or "failed".
   Future<void> _post(String chatId, String text, String? thread) async {
     text = text.trim();
-    if (text.isEmpty || _state != InboxState.ready) return;
+    if (text.isEmpty || _state != InboxState.ready) {
+      sendFailed();
+      return;
+    }
     final local = 'local-${++_sent}';
     _messages[chatId] = [...messagesOf(chatId), InboxMessage(id: local, text: text, date: DateTime.now(), mine: true, state: 'sending')];
     notifyListeners();
@@ -729,6 +737,7 @@ class GoogleChat extends InboxNetwork {
       _chats = [for (final c in _chats) c.id == chatId ? c.copyWith(snippet: text, date: sent.date, lastFromMe: true) : c]..sort((a, b) => b.date.compareTo(a.date));
       _error = null;
     } catch (e) {
+      sendFailed();
       _messages[chatId] = [for (final x in messagesOf(chatId)) x.id == local ? InboxMessage(id: local, text: text, date: x.date, mine: true, state: 'failed') : x];
       _error = _plain(e);
     }

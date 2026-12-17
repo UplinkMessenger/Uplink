@@ -36,6 +36,9 @@ import '../../market/market_state.dart';
 import '../../plugins/pack/pack.dart' show DevPack, InstalledPack, InstalledPlugins, packAddressIssue, packIdOf, packLabels;
 import '../../inbox/inbox.dart' show InboxState;
 import '../../plugins/networks.dart';
+import '../../circles/circles.dart';
+import '../circles/circle_settings.dart' show circleSettingsShown, CircleSettingsSection, openCircleSettingsFull;
+import '../../plugins/catalog.dart';
 import '../../plugins/plugin.dart';
 import '../../plugins/registry.dart';
 import '../../sms.dart';
@@ -57,7 +60,7 @@ import '../shell.dart' show AppShell;
 
 /// The plugins featured at the head of the page, in this order, those the app has. The App Store build has no texts
 /// for Codes and Spam to read (lib/store_build.dart), so it features what calls and circles have.
-List<String> get featuredPlugins => StoreBuild.on ? const ['translate', 'watch', 'recordcall'] : const ['translate', 'codes', 'spam'];
+List<String> get featuredPlugins => StoreBuild.on ? const ['watch', 'soundboard', 'captions'] : const ['humancheck', 'voicechanger', 'discordcloner'];
 
 /// From this wide, a plugin's page stands beside the shelves rather than over them.
 const double pluginsWide = 720;
@@ -66,7 +69,7 @@ const double pluginsWide = 720;
 String pluginsHere() => Sms.remote ? (PlatformInfo.isIOS ? 'iPhone' : 'computer') : 'phone';
 
 /// What plugins are, in a line: the band's.
-String pluginsLine() => 'Extras for your messages, built in or from other developers, each on this ${pluginsHere()} alone.';
+String pluginsLine() => 'Optional tools for your conversations, calls and circles.';
 
 /// What a shelf chip stands for: every plugin (null), those added, or one shelf.
 const String _added = 'added';
@@ -189,7 +192,7 @@ class _PluginsPageState extends State<PluginsPage> {
   /// Every plugin the shelves have: the registry's (built-ins, the store packs that run, the dev packs while developer
   /// mode is on), then each store pack that doesn't run, then the checked listings for plugins not on this device (or
   /// a copy on it by another developer, which is offered as a new plugin).
-  List<GhostPlugin> _every() => marketPlugins(_registry, widget.market);
+  List<GhostPlugin> _every() => widget.market == null ? _registry.plugins.toList() : marketPlugins(_registry, widget.market);
 
   /// The plugin [id] among all three kinds, a listing only where asked for one or none else has the id.
   GhostPlugin? _find(String? id, {bool listing = false, List<GhostPlugin>? plugins}) {
@@ -199,7 +202,7 @@ class _PluginsPageState extends State<PluginsPage> {
   }
 
   /// Listings and stuck packs are never asked of the registry: a leftover switch must not make a listing read as added.
-  bool _isOn(GhostPlugin p, PluginStore store) => p is ListingPlugin || p is StuckPackPlugin ? false : _registry.isOn(p, store);
+  bool _isOn(GhostPlugin p, PluginStore store) => p.circleOnly || p is ListingPlugin || p is StuckPackPlugin ? false : _registry.isOn(p, store);
 
   @override
   void didChangeDependencies() {
@@ -240,6 +243,18 @@ class _PluginsPageState extends State<PluginsPage> {
   /// Adds [p]: a built-in or a store pack that is off is its switch; a listing asks first; a dev pack asks the first
   /// time, and whenever it can do something new since it was agreed to.
   void _add(GhostPlugin p) {
+    if (p.circleOnly) {
+      const section = CircleSettingsSection.plugins;
+      final managed = Circles.instance.all.where((c) => circleSettingsShown(c).contains(section));
+      if (managed.isEmpty) return toast(context, 'A circle admin can enable this in Circle settings → Plugins.');
+      showChoices(context, title: 'Choose a circle', choices: [
+        for (final c in managed) Choice(c.name, Lucide.circleDot, () {
+          if (circleSettingsShown(c).contains(section)) openCircleSettingsFull(context, c.seed, section: section);
+        }),
+      ]);
+      return;
+    }
+    if (p is NetworkPlugin && (p.connection?.enabled ?? false)) return _openPlugin(p);
     final store = AppStore(AppState.of(context));
     if (p is ListingPlugin) return unawaited(addListing(context, p, market: widget.market));
     if (p.source == PluginSource.dev) return unawaited(switchOnDev(context, p, _registry, store));
@@ -248,7 +263,7 @@ class _PluginsPageState extends State<PluginsPage> {
 
   /// Add on a card, or null where it can't be pressed: a stuck pack, or a listing this device can't take.
   VoidCallback? _addOf(GhostPlugin p) {
-    if (p is StuckPackPlugin) return null;
+    if (p is StuckPackPlugin || !p.availableHere) return null;
     if (p is ListingPlugin && listingWhyNot(p) != null) return null;
     return () => _add(p);
   }
@@ -269,8 +284,8 @@ class _PluginsPageState extends State<PluginsPage> {
     final add = _addOf(p);
     showChoices(context, title: p.name, choices: [
       Choice('Open', Lucide.externalLink, () => _openPlugin(p)),
-      if (!on && add != null) Choice('Add', Lucide.plus, add),
-      if (on || p is StuckPackPlugin) Choice('Remove', Lucide.trash2, () => _switch(p, false), danger: true),
+      if (!on && add != null) Choice(p.addLabel, Lucide.plus, add),
+      if (on || p is StuckPackPlugin) Choice(p.removeLabel, Lucide.trash2, () => _switch(p, false), danger: true),
       if (p is ListingPlugin || p.source == PluginSource.reviewed) Choice('Report', Lucide.flag, () => unawaited(reportPlugin(context, p, market: widget.market))),
     ]);
   }
@@ -498,7 +513,8 @@ class _PluginsPageState extends State<PluginsPage> {
 
   List<Widget> _page(BuildContext context, Tokens t, PluginStore store, _Results results, {required bool wide, GhostPlugin? open}) {
     final (:every, :found, :shelf, :fromDevelopers, :inDevelopment, :circled) = results;
-    final featured = [for (final id in featuredPlugins) ...every.where((p) => p.id == id && p.source == PluginSource.builtIn)];
+    final picks = widget.market == null ? const ['translate', 'codes', 'spam'] : featuredPlugins;
+    final featured = [for (final id in picks) ...every.where((p) => p.id == id && p.source == PluginSource.builtIn)];
     final added = [for (final p in every) if (_isOn(p, store)) p];
     final stuck = every.whereType<StuckPackPlugin>().toList();
     final shelves = [for (final s in PluginShelf.values) if (every.any((p) => p.shelf == s)) s];
@@ -562,7 +578,7 @@ class _PluginsPageState extends State<PluginsPage> {
             Padding(
               padding: EdgeInsets.only(bottom: t.space(3)),
               child: Text(
-                'A circle\'s owner or admins turn these on for everyone in it, in the circle\'s settings. Added here, one works for you in your own spaces and calls too.',
+                'Circle admins choose tools in Circle settings. Tools with personal controls can also run outside circles.',
                 style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4),
               ),
             ),
@@ -852,7 +868,7 @@ class _CatalogFilter extends StatelessWidget {
 List<GhostPlugin> marketPlugins(PluginRegistry registry, MarketState? market) {
   final here = InstalledPlugins.instance;
   return [
-    ...registry.plugins,
+    for (final p in registry.plugins) if (!p.home.inSettings) p,
     for (final p in here.store)
       if (!p.running) StuckPackPlugin(p),
     if (market != null && here.storeAllowed)
@@ -893,7 +909,7 @@ Widget pluginDetailOf(
   final store = AppStore(AppState.of(context));
   final listing = plugin is ListingPlugin;
   final stuck = plugin is StuckPackPlugin;
-  final added = listing || stuck ? false : registry.isOn(plugin, store);
+  final added = listing || stuck || plugin.circleOnly ? false : registry.isOn(plugin, store);
   final page = plugin.source == PluginSource.builtIn ? null : _packPage(context, registry, plugin, market: market, onAdd: onAdd, onLabel: onLabel);
   return PluginDetail(
     key: ValueKey('plugins-page-${plugin.id}'),
@@ -934,7 +950,7 @@ PackPage _packPage(BuildContext context, PluginRegistry registry, GhostPlugin pl
     pack: pack,
     onAdd: kind == PackKind.listing ? onAdd : null,
     // Under the buttons, why Add can't be pressed: not the nohere words again, which have their own box.
-    whyNot: plugin is ListingPlugin && !marketNoTexts ? listingWhyNot(plugin) : null,
+    whyNot: plugin is ListingPlugin && (!marketNoTexts || pack?.form != null) ? listingWhyNot(plugin) : null,
     adding: plugin is ListingPlugin && m.adding(plugin.pack.id),
     updateTo: update?.listing.version,
     onUpdate: update == null ? null : () => unawaited(updateStorePack(context, update.listing, market: m)),
@@ -947,7 +963,7 @@ PackPage _packPage(BuildContext context, PluginRegistry registry, GhostPlugin pl
     // A plugin in development pauses as a store pack does, and its pause is kept across a reload of the same copy.
     paused: (kind == PackKind.store && installed?.problem == 'paused') || (kind == PackKind.dev && dev?.problem == 'paused'),
     onUnpause: id == null ? null : () => here.unpause(id),
-    nohere: marketNoTexts,
+    nohere: marketNoTexts && pack?.form == null,
     takenFrom: plugin is ListingPlugin ? _takenFrom(here.storeOf(plugin.pack.id), plugin) : null,
     shotOf: kind == PackKind.listing || kind == PackKind.store ? m.shotOf : null,
     onLabel: onLabel,
@@ -993,9 +1009,9 @@ class PluginsEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final store = AppStore(AppState.of(context));
-    final all = [...registry.plugins, ...extra];
+    final all = [for (final p in registry.plugins) if (!p.home.inSettings) p, ...extra];
     final featured = [for (final id in featuredPlugins) ...all.where((p) => p.id == id && p.source == PluginSource.builtIn)];
-    final added = registry.plugins.where((p) => registry.isOn(p, store)).length;
+    final added = registry.plugins.where((p) => !p.home.inSettings && !p.circleOnly && registry.isOn(p, store)).length;
     final radius = isBevelChrome(t) ? 0.0 : t.radius('lg') * 1.2;
     return GlacierPressable(
       key: const ValueKey('plugins-entry'),

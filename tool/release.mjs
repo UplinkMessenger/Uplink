@@ -39,6 +39,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { telegramDefines } from './telegram-defines.mjs';
 import { requireNotes } from './lib/notes.mjs';
+import { buildAdapter } from './lib/android_adapters.mjs';
 import { requireGuards } from './lib/guards.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -176,12 +177,12 @@ if (existsSync(join(ROOT, 'sidecar/gmessages/SOURCE_URL'))) {
 // stays under 200mb"); its source is public with the app's (sidecar/signal/SOURCE_URL).
 if (existsSync(join(ROOT, 'sidecar/signal/SOURCE_URL'))) {
   say('> Building the Signal helper for the phone');
-  run('sh', [join(ROOT, 'tool/build-signalsidecar.sh'), 'android', '--ship'], { cwd: ROOT });
+  run('sh', [join(ROOT, 'tool/build-signalsidecar.sh'), 'android'], { cwd: ROOT });
 }
 // The WhatsApp helper for the phone (sidecar/whatsapp, on whatsmeow, MPL-2.0; lib/inbox/whatsapp.dart), into jniLibs.
 if (existsSync(join(ROOT, 'sidecar/whatsapp/SOURCE_URL'))) {
   say('> Building the WhatsApp helper for the phone');
-  run('sh', [join(ROOT, 'tool/build-whatsappsidecar.sh'), 'android', '--ship'], { cwd: ROOT });
+  run('sh', [join(ROOT, 'tool/build-whatsappsidecar.sh'), 'android'], { cwd: ROOT });
 }
 // The account helpers for the phone (sidecar/messenger, sidecar/instagram, sidecar/linkedin;
 // lib/inbox/account_helper.dart), into jniLibs.
@@ -191,12 +192,12 @@ rmSync(join(ROOT, 'android/app/src/main/jniLibs/arm64-v8a/liblinkedinsidecar.so'
 for (const name of ['messenger', 'instagram', 'discord', 'twitter', 'slack']) {
   if (!existsSync(join(ROOT, `sidecar/${name}/SOURCE_URL`))) continue;
   say(`> Building the ${name} helper for the phone`);
-  run('sh', [join(ROOT, 'tool/build-accountsidecar.sh'), name, 'android', '--ship'], { cwd: ROOT });
+  run('sh', [join(ROOT, 'tool/build-accountsidecar.sh'), name, 'android'], { cwd: ROOT });
 }
 // The Matrix helper for the phone (sidecar/matrix; lib/inbox/matrix.dart), into jniLibs.
 if (existsSync(join(ROOT, 'sidecar/matrix/SOURCE_URL'))) {
   say('> Building the Matrix helper for the phone');
-  run('sh', [join(ROOT, 'tool/build-matrixsidecar.sh'), 'android', '--ship'], { cwd: ROOT });
+  run('sh', [join(ROOT, 'tool/build-matrixsidecar.sh'), 'android'], { cwd: ROOT });
 }
 // The direct network's core for the phone (native/p2p, Rust on iroh; lib/net/p2p/node_ffi.dart), built into
 // build/p2p/android, which the app's jniLibs take in. --no-p2p leaves it out, and takes away one built before so that
@@ -215,7 +216,11 @@ say('> TDLib for the Telegram inbox');
 run('sh', [join(ROOT, 'tool/build-tdlib.sh'), 'android'], { cwd: ROOT });
 const telegram = telegramDefines();
 say(telegram.said);
-run('flutter', ['build', 'apk', '--release', '--target-platform', 'android-arm64', `--build-name=${versionName}`, `--build-number=${versionCode}`, ...telegram.args], { cwd: ROOT });
+const adapters = ['signal','whatsapp','matrix','messenger','instagram','discord','twitter','slack']
+  .filter(name => existsSync(join(ROOT,'sidecar',name,'SOURCE_URL')));
+adapters.push('tdjson');
+const adapterFlag = '--dart-define=UPLINK_ANDROID_ADAPTERS=' + adapters.join(',');
+run('flutter', ['build', 'apk', '--release', '--target-platform', 'android-arm64', `--build-name=${versionName}`, `--build-number=${versionCode}`, '--dart-define=GHOST_BUILD=' + versionCode, adapterFlag, ...telegram.args], { cwd: ROOT });
 const built = join(ROOT, 'build/app/outputs/flutter-apk/app-release.apk');
 if (!existsSync(built)) fail(`No APK at ${built}.`);
 // Under 200 MB, Signal's helper and all (Matt, 2026-11-16: "it's okay as long as our app bundle stays under 200mb").
@@ -249,6 +254,14 @@ if (existsSync(pinFile)) {
 const out = join(ROOT, 'build/release');
 mkdirSync(out, { recursive: true });
 copyFileSync(built, join(out, APK));
+const contents = capture('unzip',['-Z1',built]).split('\n');
+for (const name of adapters) {
+  const leaf = name==='tdjson' ? 'libtdjson.so' : `lib${name}sidecar.so`;
+  if (contents.some(f=>f.endsWith('/'+leaf))) fail(`Base APK contains ${name}`);
+  buildAdapter({sdk,buildTool,packageName:PACKAGE,version:versionCode,name,
+    folder:join(ROOT,'build',name==='tdjson'?'tdlib/android/arm64-v8a':`${name}-sidecar/android`),
+    target:join(out,'android-adapters'),signing:process.env.GHOSTMESSAGING_SIGNING || join(CONFIG,'signing.properties'),certificate:digest});
+}
 const bytes = readFileSync(join(out, APK));
 const info = {
   version: versionName,
@@ -281,6 +294,7 @@ box.logIn();
 const STAGE = '/tmp/ghost-messaging-stage';
 box.ssh(`rm -rf ${STAGE} && mkdir -p ${STAGE}`);
 say(`> Uploading (${(info.bytes / 1e6).toFixed(1)} MB)`);
+for (const name of adapters) box.rsync(['--progress'],join(out,'android-adapters',name+'.apk'),`${STAGE}/${name}.apk`);
 box.rsync(['--progress'], join(out, APK), `${STAGE}/${APK}`);
 box.rsync([], join(out, 'apk.json'), `${STAGE}/apk.json`);
 say('> Publishing');
@@ -292,6 +306,10 @@ SUDO=; [ "$(id -u)" -eq 0 ] || SUDO=sudo
 stamp=$(date -u +%Y%m%d%H%M%S)
 $SUDO mkdir -p ${RELEASE} ${BACKUPS}
 if [ -f ${RELEASE}/apk.json ]; then $SUDO mkdir -p ${BACKUPS}/before-$stamp && $SUDO find ${RELEASE} -maxdepth 1 -type f -exec cp -p -t ${BACKUPS}/before-$stamp/ {} +; fi
+$SUDO mkdir -p ${RELEASE}/helpers/android/${versionCode}
+for name in ${adapters.join(' ')}; do
+  $SUDO install -m 644 -o root -g root ${STAGE}/$name.apk ${RELEASE}/helpers/android/${versionCode}/$name.apk
+done
 $SUDO install -m 644 -o root -g root ${STAGE}/${APK} ${RELEASE}/.${APK}.new
 $SUDO mv -f ${RELEASE}/.${APK}.new ${RELEASE}/${APK}
 $SUDO install -m 644 -o root -g root ${STAGE}/apk.json ${RELEASE}/.apk.json.new

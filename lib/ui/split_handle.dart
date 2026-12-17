@@ -85,14 +85,14 @@ class _SplitHandleState extends State<SplitHandle> {
           dragStartBehavior: DragStartBehavior.down,
           // Measured from where the press began, so the line stays under the pointer: the first few pixels, before
           // the move counts as a drag, are not lost.
-          onHorizontalDragDown: widget.vertical ? null : (d) => _lastX = d.globalPosition.dx,
+          onHorizontalDragDown: widget.vertical ? null : (d) => _lastX = d.localPosition.dx,
           onHorizontalDragStart: widget.vertical ? null : (_) => _start(touch),
-          onHorizontalDragUpdate: widget.vertical ? null : (d) => _move(d.globalPosition.dx, d.delta.dx),
+          onHorizontalDragUpdate: widget.vertical ? null : (d) => _move(d.localPosition.dx, d.delta.dx),
           onHorizontalDragEnd: widget.vertical ? null : (_) => _end(),
           onHorizontalDragCancel: widget.vertical ? null : () => setState(() => _held = false),
-          onVerticalDragDown: !widget.vertical ? null : (d) => _lastX = d.globalPosition.dy,
+          onVerticalDragDown: !widget.vertical ? null : (d) => _lastX = d.localPosition.dy,
           onVerticalDragStart: !widget.vertical ? null : (_) => _start(touch),
-          onVerticalDragUpdate: !widget.vertical ? null : (d) => _move(d.globalPosition.dy, d.delta.dy),
+          onVerticalDragUpdate: !widget.vertical ? null : (d) => _move(d.localPosition.dy, d.delta.dy),
           onVerticalDragEnd: !widget.vertical ? null : (_) => _end(),
           onVerticalDragCancel: !widget.vertical ? null : () => setState(() => _held = false),
           onDoubleTap: widget.onReset,

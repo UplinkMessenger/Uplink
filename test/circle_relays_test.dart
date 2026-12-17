@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/circles/relay_offers.dart';
-import 'package:ghost_messaging/circles/welcome.dart' show SystemNoteKind;
 import 'package:ghost_messaging/relay_host/hosting.dart';
 import 'package:ghost_messaging/relay_host/limits.dart' show HostLimits;
 import 'package:ghost_messaging/relay_host/relay_stats.dart' show HostCircleState;
@@ -89,7 +88,6 @@ void main() {
   final people = <_Person>[];
 
   setUp(() {
-    HubCarrier.joinSettles = const Duration(milliseconds: 50);
     net = RelayNet();
     box = net.relay('box.test');
   });
@@ -98,7 +96,6 @@ void main() {
       await p.hub.stop();
     }
     people.clear();
-    HubCarrier.joinSettles = const Duration(seconds: 30);
   });
 
   Future<_Person> person(String name) async {

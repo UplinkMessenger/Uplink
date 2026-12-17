@@ -148,7 +148,10 @@ void main() {
     final (g, c) = (grid(), cell());
     final some = await tester.runAsync(stickerPacks);
     expect(some, isNotEmpty);
-    await pumpScreen(tester, sheet, StickerSheet(key: const ValueKey('b'), packs: some), AppState());
+    // A saved preference for the retired pack should open the first available pack.
+    final state = AppState()..set('sticker_pack', 'ghost');
+    await pumpScreen(tester, sheet, StickerSheet(key: const ValueKey('b'), packs: some), state);
+    expect(find.byKey(const ValueKey('uplink')), findsOneWidget);
     if (autoUpdateGoldenFiles) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
       await settle(tester);

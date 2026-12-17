@@ -58,7 +58,12 @@ class CurlSync {
     // Read again every few minutes while the app runs, not only as the relay says hello or the app comes to the front:
     // a computer's window stays open for days (Matt, 2026-11-21: "Plugins should sync across devices also").
     _every?.cancel();
-    if (a != null) _every = Timer.periodic(const Duration(minutes: 2), (_) => unawaited(pull()));
+    var ticks = 0;
+    if (a != null) {
+      _every = Timer.periodic(const Duration(minutes: 2), (_) {
+        if (!_me().syncV2 || ++ticks % 5 == 0) unawaited(pull());
+      });
+    }
   }
 
   Timer? _every;
@@ -100,7 +105,7 @@ class CurlSync {
       final entries = kept != null && kept['v'] == _version ? (kept['entries'] as Map? ?? const {}).cast<String, Object?>() : const <String, Object?>{};
       final found = <String, ({Map<String, String> cookies, int at})>{
         for (final e in entries.entries)
-          if (_entry(e.value) case final entry?) e.key: entry,
+          e.key: ?_entry(e.value),
       };
       // The phone's, on a paired computer: what it holds and what it can read of the account's, newer winning.
       if (Sms.remote) {
@@ -167,7 +172,7 @@ class CurlSync {
         entries[e.key] = {'gone': e.value};
         changed = true;
       }
-      if (changed) await _me().curlKeep({...kept!, 'entries': entries});
+      if (changed) await _me().curlKeep({...kept!, 'entries': entries}, fromRead: true);
       // Only what was done: another may have been signed out of meanwhile.
       _setGone(app, {for (final e in _goneOf(app).entries) if (gone[e.key] != e.value) e.key: e.value});
     } catch (_) {
@@ -231,7 +236,7 @@ class CurlSync {
       if ((held[id]?.at ?? 0) <= _goneAt(merged[id])) continue;
       merged[id] = entries[id];
     }
-    await _me().curlKeep({...fresh, 'entries': merged});
+    await _me().curlKeep({...fresh, 'entries': merged}, fromRead: true);
   }
 
   /// A short fingerprint of a sign-in's cookies, to know them again without keeping them: SHA-256's first 16 hex digits.
@@ -280,7 +285,7 @@ class CurlSync {
       final m = await Sms.instance.signInsOfPhone();
       return {
         for (final e in ((m['entries'] as Map?) ?? const {}).entries)
-          if (_entry(e.value) case final entry?) '${e.key}': entry,
+          '${e.key}': ?_entry(e.value),
       };
     } catch (_) {
       return const {};
@@ -304,7 +309,7 @@ class CurlSync {
       if (kept['v'] != _version) return;
       final entries = Map<String, Object?>.from((kept['entries'] as Map?)?.cast<String, Object?>() ?? const {});
       entries[serviceId] = {'cookies': cookies, 'at': at, 'from': Account.instance.profiles.deviceName};
-      await _me().curlKeep({...kept, 'entries': entries});
+      await _me().curlKeep({...kept, 'entries': entries}, fromRead: true);
       // Kept in the old one's place: nothing of it is left to remove. Not a sign-out made since.
       _setGone(app, {for (final e in _goneOf(app).entries) if (e.key != serviceId || e.value > at) e.key: e.value});
       app.set('curl_applied_$serviceId', '$at');
@@ -369,6 +374,7 @@ class CurlSync {
     if (at <= already && already > 0) return;
 
     // Not started yet (a plugin switched off, or never started): switch it on so its helper runs, then sign in.
+    if (!n.enabled && n.helperName != null) return;
     if (n.state == InboxState.unavailable) await Inbox.instance.enable(n);
     // A helper just started takes a moment to say it is up: wait for it, rather than give up on this entry until the
     // next pull (the reason a synced Discord never signed in on a phone, 2026-11-21).

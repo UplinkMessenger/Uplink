@@ -46,7 +46,6 @@ void main() {
   final rooms = <HangoutRoom>[];
 
   setUp(() {
-    HubCarrier.joinSettles = const Duration(milliseconds: 50);
     Circles.outSettles = const Duration(milliseconds: 400);
     net = RelayNet();
     box = net.relay('box.test');
@@ -61,7 +60,6 @@ void main() {
       await p.hub.stop();
     }
     people.clear();
-    HubCarrier.joinSettles = const Duration(seconds: 30);
     Circles.outSettles = const Duration(seconds: 3);
   });
 

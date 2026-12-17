@@ -14,7 +14,6 @@ import 'package:ghost_messaging/circles/invite_word.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart';
 import 'package:ghost_messaging/net/carrier.dart';
 import 'package:ghost_messaging/net/crypto.dart';
-import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/voice/voice.dart';
 
 import 'circles_live_kit.dart';
@@ -154,11 +153,6 @@ void main() {
   }, skip: unlessLive, timeout: const Timeout(Duration(minutes: 3)));
 
   test('chat across relays, and its history: for one who was offline, one who comes in later, and one who comes while everyone is away', () async {
-    // A join counts once a device has stayed this long (HubCarrier.joinSettles): what was said while it was away is then
-    // asked of the relay from that join on (`after`), as the app does it.
-    final settles = HubCarrier.joinSettles;
-    HubCarrier.joinSettles = const Duration(seconds: 2);
-    addTearDown(() => HubCarrier.joinSettles = settles);
     final [owner, maya, sam] = await Person.all([('fra', 'Owner'), ('syd', 'Maya'), ('ewr', 'Sam')]);
     final c = (await owner.circles.make(name: fresh('e2e history circle')))!;
     await owner.inRoom(c);

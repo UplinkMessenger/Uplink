@@ -51,8 +51,8 @@ void main() {
       expect(tester.widget<ColoredBox>(find.descendant(of: splash, matching: find.byType(ColoredBox))).color, c.page);
       final logo = tester.widget<LoadingLogo>(find.byKey(const ValueKey('launch-logo')));
       expect(logo.color, c.ink);
-      expect(logo.width, closeTo(412 * 0.62, 0.01), reason: 'most of the way across a phone');
       final box = tester.getRect(find.byType(LoadingLogo));
+      expect(box.width, closeTo(412 * 0.62, 0.01), reason: 'most of the way across a phone');
       expect(box.center.dx, closeTo(206, 0.01));
       expect(box.center.dy, closeTo(446, 0.01));
       // The clock and the bars' marks read on the page: dark on the light one, light on the dark.

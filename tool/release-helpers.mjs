@@ -14,7 +14,7 @@
  *                                                       notarise, run them (flutter test test/helper_release_test.dart),
  *                                                       and only then send the very files that were run
  *   --only signal,whatsapp        these helpers alone (gm, signal, whatsapp, matrix, messenger, instagram, discord,
- *                                 twitter, slack, tdjson)
+ *                                 twitter, slack, tdjson, teams, googlechat)
  *   --platform mac-arm64,linux-x64  these kinds of computer alone (mac-arm64, mac-x64, linux-x64)
  *   --take windows-x64=<folder>   pins files built and signed elsewhere, as they are: Windows' come from its
  *                                 workflow (.github/workflows/windows.yml keeps the signed helpers as an artifact),
@@ -48,7 +48,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, wr
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUILT_FROM, PINS_FILE, notBuiltFrom, readPins, sourceOf, sourceVersion, writePins } from './lib/helper_pins.mjs';
+import { officeAdapter, officeSources, BUILT_FROM, PINS_FILE, notBuiltFrom, readPins, sourceOf, sourceVersion, writePins } from './lib/helper_pins.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Where a copy of the app asks (lib/inbox/helper_store.dart: lib/site.dart's backendUrl), read from the app's own source
@@ -98,7 +98,18 @@ const account = (name) => ({
  * computer it is built for here, the file's name as the app keeps it, how it is made and where the build leaves it.
  * `thin` takes one half of a file built for both kinds of Mac.
  */
+function office(name) {
+  const file = name + '-sidecar';
+  const built = 'build/adapters/' + file;
+  return { source: sourceOf(name), builds: {
+    [process.platform === 'darwin' ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac-x64') : 'linux-x64']: {
+      file, built, make: ['dart',['compile','exe',`tool/adapters/${name}.dart`,'-o',built]]
+    },
+  }};
+}
 const HELPERS = {
+  teams: office('teams'),
+  googlechat: office('googlechat'),
   gm: {
     source: 'sidecar/gmessages',
     builds: {
@@ -136,6 +147,11 @@ const taken = args.flatMap((a, i) => (a === '--take' ? [args[i + 1] ?? ''] : [])
 
 /** The version of a helper's source: what its folder holds, as git names it (tool/lib/helper_pins.mjs, sourceVersion). */
 function versionOf(name) {
+  if (officeAdapter(name)) {
+    const version = sourceVersion(ROOT,name);
+    if (!version || read('git',['status','--porcelain','--',...officeSources(name)],{cwd:ROOT}).trim()) fail(`Commit the sources of ${name} before publishing.`);
+    return version;
+  }
   const helper = HELPERS[name];
   const dir = join(ROOT, helper.source);
   if (!existsSync(join(dir, 'SOURCE_URL'))) fail(`${helper.source} is not here, or names no source: the sidecar submodule is not checked out.`);
@@ -156,6 +172,7 @@ function commitOf(name) {
 
 /** The licence and where the source is, as they go beside the file. */
 function papers(name) {
+  if (officeAdapter(name)) return { licence: readFileSync(join(ROOT,'LICENSE')), source: `Uplink ${name} adapter, source revision ${commitOf(name)}\n` };
   const helper = HELPERS[name];
   const licence = join(ROOT, helper.source, 'LICENSE');
   const source = join(ROOT, helper.source, 'SOURCE_URL');
@@ -195,6 +212,7 @@ if (fromBuilt) {
 } else {
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
+mkdirSync(join(ROOT,'build/adapters'), {recursive:true});
 const builtOnce = new Set();
 for (const name of only) {
   const version = versionOf(name);

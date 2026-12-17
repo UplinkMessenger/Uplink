@@ -39,10 +39,13 @@ import '../inbox_ui.dart' show inboxMark, openInboxChat, openInboxSignIn;
 import '../screen_share.dart' show discordGoLiveChoice;
 import '../shell.dart';
 import '../sidebar_thread.dart';
+import '../sidebar_space.dart';
 import '../../voice/channels.dart' show Voice;
 import 'arrange_channels.dart';
 import 'discord_voice_rows.dart';
 import 'workspace_pages.dart';
+import 'workspace_tools.dart';
+import '../../plugins/workspace_access.dart';
 
 /// A workspace's own colour: its network's, as the network's rows have it (inbox_ui.dart): Slack's purple, Discord's
 /// indigo.
@@ -314,6 +317,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               WorkspaceQuickRow(key: const ValueKey('workspace-browse'), icon: Lucide.hash, label: 'Browse channels'.t, onPress: () => openWorkspacePage(context, WorkspaceChannelsPage(network: _n, workspace: ws.id), 'channels:${ws.key}')),
             if (!t.spaceTree && _w.offers(WorkspaceFeature.people))
               WorkspaceQuickRow(key: const ValueKey('workspace-people'), icon: Lucide.users, label: 'People'.t, onPress: () => openWorkspacePage(context, WorkspaceMembersPage(network: _n, workspace: ws.id), 'people:${ws.key}')),
+            if (_n case final AccountHelper helper)
+              if (helper.sources.list(WorkspaceVault.personal, helper.id, ws.me, ws.id).isNotEmpty)
+                WorkspaceQuickRow(icon: Lucide.bookmark, label: 'Saved sources',
+                    onPress: () => push<void>(context, (_) => SavedSources(network: helper, team: ws))),
             ...plugins,
             if (_error != null)
               Padding(
@@ -697,6 +704,7 @@ class WorkspaceChatTile extends StatelessWidget {
     final bold = (unread > 0 && !muted) || selected;
     final ink = t.color(bold ? 'app-ink' : (muted ? 'app-ink-3' : 'app-ink-2'));
     final mark = t.lenOf(t.spaceTree ? (face == null ? '1.0625rem' : '1.5rem') : '1.875rem');
+    final label = pageText(t, t.spaceTree ? t.treeLabel.fontSize! : t.fontSize('md'), weight: bold ? 'semibold' : 'medium', color: ink);
     final row = GlacierPressable(
       onPressed: onPress,
       onLongPress: onMenu,
@@ -722,7 +730,8 @@ class WorkspaceChatTile extends StatelessWidget {
           SizedBox(width: t.space(3)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.spaceTree ? t.treeLabel.fontSize! : t.fontSize('md'), weight: bold ? 'semibold' : 'medium', color: ink)),
+              if (face == null) SpaceLabel(name, style: label)
+              else Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: label),
               if (line.isNotEmpty) Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color(unread > 0 ? 'app-ink-2' : 'app-ink-3'))),
             ]),
           ),
@@ -733,7 +742,8 @@ class WorkspaceChatTile extends StatelessWidget {
         ]),
       ),
     );
-    return onMenu == null ? row : GestureDetector(behavior: HitTestBehavior.translucent, onSecondaryTap: onMenu, child: row);
+    final tile = face == null ? SidebarSpaceRow(child: row) : row;
+    return onMenu == null ? tile : GestureDetector(behavior: HitTestBehavior.translucent, onSecondaryTap: onMenu, child: tile);
   }
 }
 

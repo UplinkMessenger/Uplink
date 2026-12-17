@@ -2,7 +2,7 @@
 
 > First messages from strangers held until they answer a question.
 
-Human check keeps strangers' first messages out of your way on the networks you choose. When someone new writes to you there, their chat waits out of Messages, with no notification, while your app asks them one small question. A right answer brings the chat in. Bots and spam don't answer.
+Human check holds eligible first messages from strangers for review. On supported networks it can ask the sender a question. Slack and Discord workspace channels, threads and forums never receive automatic challenges. Discord message requests wait for you to review them locally.
 
 Off until you add it, in **Settings › Plugins › Discover › Human check**. It works on phones and computers alike.
 

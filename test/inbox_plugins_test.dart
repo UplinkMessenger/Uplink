@@ -274,13 +274,13 @@ void main() {
       expect(sg.starts, 2, reason: 'on now: started every launch, fetching what it runs on');
     });
 
-    test('where this build pins nothing for it, it is looked at once as before', () async {
+    test('an unavailable or already cached adapter is never probed on first launch', () async {
       final wa = _Net('whatsapp', helper: 'whatsapp');
       Inbox.instance = Inbox.of([wa]);
       final app = AppState();
       expect(wa.wanting, isFalse);
       await Inbox.instance.start(app);
-      expect(wa.starts, 1);
+      expect(wa.starts, 0);
     });
   });
 
