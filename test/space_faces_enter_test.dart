@@ -110,7 +110,7 @@ void main() {
       await _type(tester, 'Morning all!');
       final draft = tester.widget<EditableText>(find.byType(EditableText));
       expect(draft.style.fontSize, size);
-      expect(draft.strutStyle!.fontSize, size);
+      expect(draft.strutStyle.fontSize, size);
     });
   }
 
