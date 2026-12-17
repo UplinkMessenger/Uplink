@@ -781,10 +781,10 @@ void main() {
       expect(find.text('0:23'), findsOneWidget);
       final mic = find.byWidgetPredicate((w) => w is IconTap && w.label == 'Record a voice message');
       expect(mic, findsOneWidget);
-      // Graphite keeps an inactive Send beside the microphone.
+      // Keep an inactive Send beside the microphone until something is typed.
       final send = find.byWidgetPredicate((w) => w is IconTap && w.label == 'Send');
-      expect(send, dark ? findsOneWidget : findsNothing);
-      if (dark) expect(tester.widget<IconTap>(send).onPressed, isNull);
+      expect(send, findsOneWidget);
+      expect(tester.widget<IconTap>(send).onPressed, isNull);
       // One playing: where it has got to, and Pause where Play was.
       Sms.instance.voice.add(const VoicePlayback(part: 911, position: Duration(seconds: 3), length: Duration(milliseconds: 7400), playing: true));
       await _settle(tester);
@@ -1175,27 +1175,23 @@ void main() {
       expect(find.byKey(const ValueKey('market-row-discover')), findsOneWidget);
       expect(find.byKey(const ValueKey('market-row-added')), findsOneWidget);
       await _shoot(tester, sheet, marketPluginsScreen(), '12-plugins-settings', dark: dark);
-      expect(find.text('Codes'), findsWidgets);
-      expect(find.text('Spam filter'), findsWidgets);
+      expect(find.text('Human check'), findsWidgets);
+      expect(find.text('Voice changer'), findsWidgets);
+      expect(find.text('Codes'), findsNothing);
       expect(find.text('Mark as read when copied'), findsNothing);
       await _shoot(tester, sheet, const SettingsSectionScreen('plugin-codes'), '12-plugins-settings-codes', dark: dark);
       expect(find.text('Mark as read when copied'), findsOneWidget);
-      // Settings' list: no band since the Marketplace has it; and a row for each plugin that is on and has something to
-      // set, under Plugins at its foot (Matt, 2026-12-12, GMFB-174), one switched off not among them.
-      await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list', dark: dark);
+      // Settings' list: no band since the Marketplace has it; and a row for each optional plugin that is on and has
+      // something to set, under Plugin settings at its foot (Matt, 2026-12-12, GMFB-174), one switched off not among them.
+      await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list', dark: dark, prefs: const {'plugin_humancheck': 'on', 'plugin_voicechanger': 'on'});
       expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
       Finder row(String label) => find.byWidgetPredicate((w) => w is SettingsSectionRow && w.label == label, skipOffstage: false);
-      final disclosure = find.byKey(const ValueKey('settings-plugins-expand'));
-      await tester.ensureVisible(disclosure);
-      await _settle(tester);
-      await tester.tap(disclosure);
-      await _settle(tester);
-      expect(row('Spam filter'), findsOneWidget);
-      expect(row('Kinds of text'), findsOneWidget);
-      await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list-off', dark: dark, prefs: const {'plugin_spam': 'off'});
+      expect(row('Human check'), findsOneWidget);
+      expect(row('Voice changer'), findsOneWidget);
+      await _shoot(tester, sheet, const SettingsScreen(), '12-plugins-settings-list-off', dark: dark, prefs: const {'plugin_humancheck': 'off', 'plugin_voicechanger': 'on'});
       expect(find.byKey(const ValueKey('plugins-entry')), findsNothing);
-      expect(row('Spam filter'), findsNothing);
-      expect(row('Kinds of text'), findsOneWidget);
+      expect(row('Human check'), findsNothing);
+      expect(row('Voice changer'), findsOneWidget);
       // Kinds of text's own page: each kind, said in a line.
       await _shoot(tester, sheet, const SettingsSectionScreen('plugin-kinds'), '12-plugins-settings-kinds', dark: dark);
       expect(find.text('Sales & solicitors'), findsOneWidget);
@@ -1206,9 +1202,9 @@ void main() {
       await _shootAgain(tester, '12-plugins-settings-spam-rules', dark: dark);
       // Last, as its page is pushed over the shelves on a phone, and taken away after. A plugin's page in Plugins: off,
       // it offers to add it, and its settings wait until it is added.
-      await _shoot(tester, sheet, marketPluginsScreen(open: 'spam'), '12-plugins-settings-off', dark: dark, prefs: const {'plugin_spam': 'off'});
+      await _shoot(tester, sheet, marketPluginsScreen(open: 'humancheck'), '12-plugins-settings-off', dark: dark, prefs: const {'plugin_humancheck': 'off'});
       expect(find.textContaining('Add to Uplink'), findsOneWidget);
-      expect(find.text('Mute conversations in Spam'), findsNothing);
+      expect(find.text('Groups too'), findsNothing);
       Navigator.of(tester.element(find.textContaining('Add to Uplink'))).pop();
       await _settle(tester);
     }
@@ -2232,7 +2228,8 @@ void main() {
       final copy = find.text('Copy text');
       expect(copy, findsOneWidget);
       final words = tester.getRect(held.first);
-      expect(tester.getTopLeft(copy).dx, inInclusiveRange(words.left, words.right), reason: 'the menu is under the bubble it is for');
+      expect(tester.getTopLeft(copy).dx, greaterThan(side), reason: 'the menu stays inside the thread pane');
+      expect(tester.getCenter(copy).dx, inInclusiveRange(words.left, words.right), reason: 'the menu is under the bubble it is for');
       await tester.tapAt(Offset(side + 20, 400));
       await _settle(tester);
       // Something half written in it.

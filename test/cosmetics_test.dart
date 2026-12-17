@@ -206,7 +206,9 @@ void main() {
         expect(find.byType(BadgeSection), findsOneWidget, reason: 'the badge is chosen on the profile page');
         expect(find.byKey(const ValueKey('profile-badge-alpha')), findsOneWidget);
         expect(Me.instance.showcase, 'alpha');
+        await tester.scrollUntilVisible(find.byKey(const ValueKey('profile-badge-bughunter')), 320, scrollable: find.byType(Scrollable).first);
         await tester.ensureVisible(find.byKey(const ValueKey('profile-badge-bughunter')));
+        await tester.pump(const Duration(milliseconds: 100));
         await tester.tap(find.byKey(const ValueKey('profile-badge-bughunter')));
         await tester.pump(const Duration(milliseconds: 100));
         expect(Me.instance.showcase, 'bughunter');

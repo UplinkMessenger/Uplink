@@ -472,20 +472,19 @@ void main() {
       });
       expect(find.text('Text size'), findsOneWidget);
       expect(find.text('Unpair this phone'), findsNothing);
-      // A plugin's own settings (Matt: "the plugins and all being able to make their own setting sections"), on its
-      // page in Plugins since 2026-11-17: Settings › Plugins (2026-12-04), its Discover, then Codes' card.
+      // A plugin's own page in Plugins: Settings › Plugins (2026-12-04), its Discover, then Human check's card.
       await shoot('5-settings-plugin', paired('local'), dark: dark, then: () async {
         await tester.tap(_nav('Settings'));
         await tester.pump(const Duration(milliseconds: 120));
         await section('Plugins');
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.byKey(const ValueKey('market-search')), findsOneWidget);
-        final codes = find.descendant(of: find.byType(PluginsPage), matching: find.text('Codes')).last;
-        await tester.ensureVisible(codes);
+        final plugin = find.descendant(of: find.byType(PluginsPage), matching: find.text('Human check')).last;
+        await tester.ensureVisible(plugin);
         await tester.pump(const Duration(milliseconds: 60));
-        await tester.tap(codes);
+        await tester.tap(plugin);
       });
-      expect(find.text('Mark as read when copied'), findsOneWidget);
+      expect(find.byKey(const ValueKey('plugins-page-humancheck')), findsOneWidget);
       // What is kept on this Mac, and a way to clear it.
       await shoot('5-settings-kept', paired('local'), dark: dark, then: () async {
         await tester.tap(_nav('Settings'));

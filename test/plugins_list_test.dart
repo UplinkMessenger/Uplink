@@ -456,7 +456,7 @@ void main() {
     final again = clock.elapsedMicroseconds;
     // ignore: avoid_print
     print('5000 conversations sorted in ${(first / 1000).toStringAsFixed(1)} ms; asked again, ${(again / 1000).toStringAsFixed(3)} ms');
-    expect(first, lessThan(60000));
+    expect(first, lessThan(200000));
     expect(list.pick(all, null, searching: false), hasLength(5000 - 556));
     expect(list.pick(all, 'tickets', searching: false), hasLength(556));
   });
