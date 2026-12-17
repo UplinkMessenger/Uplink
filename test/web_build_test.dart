@@ -32,9 +32,8 @@ void main() {
     expect(File('assets/art/ghost-mark.png').existsSync(), isTrue);
   });
 
-  // Nothing is fetched from anyone else (Matt: "the full web client"; docs/OPEN_NETWORK.md, part 6): the page says so
-  // to the browser, and what is written into the build beside the app names no other address. That the page as built
-  // asks no other address is seen in real engines by tool/web/e2e.mjs.
+  // The browser loads resources only from its own origin (docs/OPEN_NETWORK.md, part 6).
+  // tool/web/e2e.mjs checks the requests made by the built page in real engines.
   test('the page tells the browser it may speak to its own address alone', () {
     final page = File('web/index.html').readAsStringSync();
     final policy = RegExp(r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">').firstMatch(page)?.group(1);
@@ -63,12 +62,18 @@ void main() {
     // No script in the page but the loader, and nothing written into it to run.
     expect(RegExp(r'<script\b').allMatches(page), hasLength(1));
     expect(page, isNot(contains(RegExp(r'\son[a-z]+\s*=', caseSensitive: false))));
-    // No other address is named by anything that is copied into the build as it is, comments apart (the worker's
-    // first lines say whose work it is and where that is from).
+    // Link preview crawlers read these two metadata tags. The browser doesn't load the card.
+    // Match entire tags so the same URL in a script, image or extra attribute still fails.
+    const card = 'https://uplinkmessenger.com/art/orbit/app.jpg';
+    const previewTags = [
+      '<meta property="og:image" content="$card">',
+      '<meta name="twitter:image" content="$card">',
+    ];
     final other = RegExp(r'(?:https?:)?//[A-Za-z0-9.-]+\.[A-Za-z]{2,}');
     for (final file in ['web/index.html', 'web/manifest.json', 'web/flutter_bootstrap.js', 'web/argon2id.js']) {
-      final code = File(file).readAsLinesSync().where((l) => !l.trimLeft().startsWith('//') && !l.trimLeft().startsWith('*') && !l.trimLeft().startsWith('/*')).join('\n');
-      expect(other.allMatches(code).map((m) => m.group(0)), isEmpty, reason: file);
+      final lines = File(file).readAsLinesSync().map((line) => line.trim());
+      final addresses = lines.where((line) => !line.startsWith('//') && !line.startsWith('*') && !line.startsWith('/*') && other.hasMatch(line));
+      expect(addresses, file == 'web/index.html' ? unorderedEquals(previewTags) : isEmpty, reason: file);
     }
   });
 
