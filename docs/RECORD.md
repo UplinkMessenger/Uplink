@@ -37,6 +37,11 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.14.1** (2026-12-16). Phones share the Graphite space tree, title menus, roster and network selector
+  with desktop. Contacts and New message can search across connected networks. This release also includes
+  contextual menus, scoped search, file and chat refinements, local model selection, revised summaries and
+  loading states that preserve cached content during sync.
+
 - **Uplink 0.14.0** (2026-12-16). Graphite desktop navigation, six themes, reorganized Settings, the new sign-in
   flow, Plugins Spotlight, TL;DR dashboard, My files and Circle member lists. The 21 selected animations respect
   reduced motion. Channel drafts and posted messages share one type size. The default text baseline rises 5%

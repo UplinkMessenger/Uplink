@@ -25,6 +25,14 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.1', '2026-12-16', [
+    'Circle spaces on phones now match the desktop layout. Tap the avatars at the top of a space to see members, or tap its name for more options.',
+    'Search Contacts or New message to find people across connected networks, including people you have never messaged.',
+    'Right-click a message, draft, file or conversation for actions you can take there. Searches can stay within a space or its files.',
+    'Choose a local AI model for summaries. TL;DR highlights requests and changes of plan, and Chat map gives each part of the conversation a clearer topic.',
+    'While your device syncs, placeholders show where content will appear. Previously loaded conversations stay visible during a refresh.',
+    'Chat bubbles take up less room, and My files has simpler Column and Grid views.',
+  ]),
   ReleaseNotes('0.14.0', '2026-12-16', [
     'Graphite brings a new desktop layout, six color themes and a consistent sidebar across Messages, Circles and Settings.',
     'Signing in and creating an account are easier in small windows, with the next step kept in view.',
