@@ -2450,7 +2450,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                             top: 2,
                             child: GlacierPressable(
                               onPressed: () => _removeAttachment(a),
-                              semanticLabel: FileKind.of(_draftName(a)) == FileKind.video ? 'Remove video' : 'Remove picture',
+                              semanticLabel: FileKind.of(_draftName(a)) == FileKind.video ? 'Remove video'.t : 'Remove picture'.t,
                               builder: (context, state) => Container(
                                 width: 22,
                                 height: 22,
