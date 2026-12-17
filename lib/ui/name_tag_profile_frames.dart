@@ -1139,7 +1139,7 @@ List<(String, ProfileFrame)> _orbitPlates() {
 
 /// The Orbit frame and the Orbit plate as they would be sold, each at its five levels: the galaxy (a ring or the plate),
 /// its silver rails, the core (Prismatic's hub or Moonfae's orb, chosen from here), the orbit with the core riding it,
-/// and the stars. Ids are 'lv-<line>-<level>'.
+/// and the stars. Ids are `lv-<line>-<level>`.
 List<AvatarFrame> orbitFrameLadder() => [
   for (final moonfae in [false, true])
     for (var lv = 1; lv <= 5; lv++)
@@ -1199,7 +1199,7 @@ final _orbitPlatesMade = <String, ProfileFrame>{};
   return (level: m == null ? orbitTop : int.parse(m.group(1)!), moonfae: m?.group(2) == 'moonfae');
 }
 
-/// Whether [id] is the Orbit plate as worn ('orbit-<level>-<wings>').
+/// Whether [id] is the Orbit plate as worn (`orbit-<level>-<wings>`).
 bool isOrbitPlate(String id) => _orbitShape.hasMatch(id);
 
 /// Whether [id] is the Orbit frame, as worn or as it is shown before it is bought ('orbit').
@@ -1234,9 +1234,10 @@ NameplateStyle _orbitStyle(String id) =>
 /// [name] on the Orbit plate [id] (orbitPlateOf), in [style]: the galaxy plate as long as the name, the orbit round
 /// it, on the app's clock where motion is welcome.
 class OrbitTag extends StatefulWidget {
-  const OrbitTag(this.name, this.id, this.style, {super.key});
+  const OrbitTag(this.name, this.id, this.style, {super.key, this.textColor});
   final String name, id;
   final TextStyle style;
+  final Color? textColor;
 
   @override
   State<OrbitTag> createState() => _OrbitTagState();
@@ -1288,14 +1289,14 @@ class _OrbitTagState extends State<OrbitTag> {
     final f = style.fontSize ?? 14;
     final g = orbitTagGeometry(widget.id, f);
     final frame = orbitPlateOf(widget.id);
-    final ts = style.copyWith(color: const Color(0xFFFFFFFF), fontStyle: FontStyle.italic, fontWeight: FontWeight.w800);
+    final ts = style.copyWith(color: widget.textColor ?? const Color(0xFFFFFFFF), fontStyle: FontStyle.italic, fontWeight: FontWeight.w800);
     final edge = ts.copyWith(
       color: null,
       foreground: Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = f * 0.15
         ..strokeJoin = StrokeJoin.round
-        ..color = const Color(0xB3120A1E),
+        ..color = _letterEdge(widget.textColor, const Color(0xB3120A1E)),
     );
     final words = widget.name.toUpperCase();
     return Semantics(

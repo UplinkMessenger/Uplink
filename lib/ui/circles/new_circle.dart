@@ -878,7 +878,9 @@ class CircleRoleTag extends StatelessWidget {
 /// The colour a circle member's name is drawn in: their highest coloured role's, as Discord does (Matt, 2026-11-18:
 /// "closer to discord server settings"); with none, the owner's and admins' red, as a space's admins
 /// (Role.defaultColor); null for a member with neither, the text's own.
-Color? circleRoleInk(Tokens t, CirclePerson p) => p.hue != null ? circleHueInk(t, p.hue!) : (p.owner || p.admin ? t.colorOf(Role.defaultColor(Role.admin)!) : null);
+Color? circleRoleInk(Tokens t, CirclePerson p) => p.hue != null ? circleHueInk(t, p.hue!) : (p.owner || p.admin ? circleAdminInk(t) : null);
+
+Color circleAdminInk(Tokens t) => t.colorOf(Role.defaultColor(Role.admin)!);
 
 /// A circle hue as words are drawn in it on this page: the look's own reading of it, as a settings row's icon.
 Color circleHueInk(Tokens t, String hue) => settingsHue(t.child(attrs: {'hue': hue}));

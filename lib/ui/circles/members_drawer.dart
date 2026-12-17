@@ -187,13 +187,15 @@ class _Frame extends StatelessWidget {
 /// Stable ids keep the disclosure state independent of the locale and of role renames.
 typedef MemberGroup = ({String id, String title, List<CirclePerson> people});
 
-/// Keep the circle's role order. Within a role, available people come first,
-/// then offline people, both alphabetical. The crown identifies the owner.
+/// Online people appear under their highest role. Everyone offline shares the last section.
+/// Each section is alphabetical, including the owner among the admins.
 List<MemberGroup> circleMemberGroups(List<CirclePerson> people) {
-  final admins = <CirclePerson>[], members = <CirclePerson>[];
+  final admins = <CirclePerson>[], members = <CirclePerson>[], offline = <CirclePerson>[];
   final roles = <String, List<CirclePerson>>{};
   for (final p in people) {
-    if (p.admin || p.owner) {
+    if (!p.here) {
+      offline.add(p);
+    } else if (p.admin || p.owner) {
       admins.add(p);
     } else if (p.roleName case final name?) {
       (roles[p.roleId ?? name] ??= []).add(p);
@@ -203,7 +205,6 @@ List<MemberGroup> circleMemberGroups(List<CirclePerson> people) {
   }
   MemberGroup group(String id, String title, List<CirclePerson> who) {
     who.sort((a, b) {
-      if (a.here != b.here) return a.here ? -1 : 1;
       final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
       return order != 0 ? order : a.id.compareTo(b.id);
     });
@@ -214,6 +215,7 @@ List<MemberGroup> circleMemberGroups(List<CirclePerson> people) {
     if (admins.isNotEmpty) group('admins', 'Admins'.t, admins),
     for (final e in roles.entries) group('role-${e.key}', e.value.first.roleName!, e.value),
     if (members.isNotEmpty) group('members', 'Members'.t, members),
+    if (offline.isNotEmpty) group('offline', 'Offline'.t, offline),
   ];
 }
 
@@ -271,7 +273,8 @@ class _RosterState extends State<_Roster> {
     if (p.me) 'You'.t,
     if (p.here) 'Online'.t,
     if (p.owner) 'Owner'.t,
-    if (p.admin) 'Admin'.t,
+    if (p.admin || p.owner) ...['Admin'.t, 'Admins'.t],
+    if (!p.admin && !p.owner && p.roleName == null) 'Members'.t,
     if (p.roleName != null) p.roleName!,
     p.status,
     _memberStatus(p),
@@ -396,8 +399,9 @@ class _MemberHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final (icon, ink) = switch (group.id) {
-      'admins' => (Lucide.shieldCheck, t.graphite ? t.unreadBlue : circleHueInk(t, 'blue')),
+      'admins' => (Lucide.shieldCheck, circleAdminInk(t)),
       'members' => (Lucide.users, t.color('app-ink-3')),
+      'offline' => (Lucide.circleDashed, t.color('app-ink-3')),
       _ => (Lucide.tag, hue == null ? t.color('app-ink-2') : circleHueInk(t, hue!)),
     };
     final size = t.lenOf('0.75rem');
@@ -514,7 +518,8 @@ class CircleMemberRow extends StatelessWidget {
     final ground = t.color(t.graphite ? 'app-graphite-aside' : 'app-paper-2');
     final bevel = isBevelChrome(t);
     final quiet = bevel ? DialupColors.of(t).inkSoft : t.color('app-ink-3');
-    final ink = !p.here ? quiet : bevel ? DialupColors.of(t).ink : t.color('app-ink');
+    final roleInk = circleRoleInk(t, p);
+    final ink = roleInk ?? (!p.here ? quiet : bevel ? DialupColors.of(t).ink : t.color('app-ink'));
     final status = _memberStatus(p);
     final statusIcon = p.voice != null ? LucideMore.headphones : p.here && p.status.isNotEmpty ? Lucide.messageSquare : null;
     return GlacierPressable(
@@ -524,7 +529,7 @@ class CircleMemberRow extends StatelessWidget {
       builder: (context, state) {
         final highlight = state.hovered || state.pressed ? t.color('app-paper-3') : null;
         return Container(
-          constraints: BoxConstraints(minHeight: math.max(44, t.lenOf('3.125rem'))),
+          constraints: BoxConstraints(minHeight: p.here ? math.max(44, t.lenOf('3.125rem')) : 44),
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
           decoration: BoxDecoration(color: highlight, borderRadius: BorderRadius.circular(t.radius('md'))),
           child: Row(children: [
@@ -575,7 +580,7 @@ class CircleMemberRow extends StatelessWidget {
                                 alignment: AlignmentDirectional.centerStart,
                                 child: Padding(
                                   padding: EdgeInsets.symmetric(vertical: NameTag.standsOutOf(p.nameplate) ? NameTag.plateFor(t.fontSize('sm')) * 0.5 : 0),
-                                  child: NameTag(p.name, key: ValueKey('circle-member-plate-${p.id}'), id: p.nameplate, style: pageText(t, t.fontSize('sm'), weight: 'semibold')),
+                                  child: NameTag(p.name, key: ValueKey('circle-member-plate-${p.id}'), id: p.nameplate, textColor: roleInk, style: pageText(t, t.fontSize('sm'), weight: 'semibold')),
                                 ),
                               ),
                             )
@@ -588,14 +593,16 @@ class CircleMemberRow extends StatelessWidget {
                       ),
                     VerifiedBadge(id: p.id, me: p.me, size: 15),
                   ]),
-                  const SizedBox(height: 1),
-                  Row(children: [
-                    if (statusIcon != null) ...[
-                      AppIcon(statusIcon, size: 13, color: quiet, wash: false),
-                      const SizedBox(width: 5),
-                    ],
-                    Expanded(child: Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('0.75rem'), color: quiet, height: 1.33))),
-                  ]),
+                  if (p.here) ...[
+                    const SizedBox(height: 1),
+                    Row(children: [
+                      if (statusIcon != null) ...[
+                        AppIcon(statusIcon, size: 13, color: quiet, wash: false),
+                        const SizedBox(width: 5),
+                      ],
+                      Expanded(child: Text(status, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('0.75rem'), color: quiet, height: 1.33))),
+                    ]),
+                  ],
                 ]),
               ),
             ),

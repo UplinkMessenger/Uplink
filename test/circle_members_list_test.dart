@@ -13,7 +13,7 @@ import 'package:ghost_messaging/net/packet.dart' show Envelope;
 import 'package:ghost_messaging/ui/hangout_screen.dart' show SpacePicture;
 import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/common.dart' show Avatar;
-import 'package:ghost_messaging/ui/circles/new_circle.dart' show CirclePerson;
+import 'package:ghost_messaging/ui/circles/new_circle.dart' show CirclePerson, circleAdminInk, circleHueInk;
 import 'package:ghost_messaging/ui/name_tags.dart' show GalaxyFrame, GalaxyWings, NameTag, galaxyId, galaxyTop;
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/hangout.dart';
@@ -69,12 +69,14 @@ void main() {
     messenger.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
   });
 
-  test('the owner sorts among admins, with offline people last within each role', () {
+  test('the owner sorts among admins and all offline people share one alphabetical section at the end', () {
     final groups = circleMemberGroups(_people);
-    expect([for (final g in groups) '${g.title} ${g.people.length}'], ['Admins 3', 'Testers 3', 'Members 2']);
-    expect(groups[0].people.map((p) => p.id), ['o', 'a1', 'a2']);
-    expect(groups[1].people.map((p) => p.id), ['t2', 't1', 't3']);
-    expect(groups[2].people.map((p) => p.id), ['m1', 'm2']);
+    expect([for (final g in groups) '${g.title} ${g.people.length}'], ['Admins 2', 'Testers 2', 'Members 1', 'Offline 3']);
+    expect(groups[0].people.map((p) => p.id), ['o', 'a1']);
+    expect(groups[1].people.map((p) => p.id), ['t2', 't1']);
+    expect(groups[2].people.map((p) => p.id), ['m1']);
+    expect(groups.last.people.map((p) => p.id), ['t3', 'm2', 'a2']);
+    expect(circleMemberGroups(const [CirclePerson(id: 'o', name: 'Matt', owner: true)]).single.id, 'offline');
     final admins = circleMemberGroups(const [
       CirclePerson(id: 'o', name: 'Matt', owner: true, here: true),
       CirclePerson(id: 'a', name: 'Ana', admin: true, here: true),
@@ -85,9 +87,9 @@ void main() {
 
   test('custom role ids stay distinct even when names coincide with each other or a built-in group', () {
     final groups = circleMemberGroups(const [
-      CirclePerson(id: 'a', name: 'Ana', admin: true, roleName: 'Staff'),
-      CirclePerson(id: 'b', name: 'Ben', roleId: 'one', roleName: 'Admins'),
-      CirclePerson(id: 'c', name: 'Cal', roleId: 'two', roleName: 'Admins'),
+      CirclePerson(id: 'a', name: 'Ana', here: true, admin: true, roleName: 'Staff'),
+      CirclePerson(id: 'b', name: 'Ben', here: true, roleId: 'one', roleName: 'Admins'),
+      CirclePerson(id: 'c', name: 'Cal', here: true, roleId: 'two', roleName: 'Admins'),
     ]);
     expect(groups.map((g) => g.id), ['admins', 'role-one', 'role-two']);
     expect(groups.map((g) => g.people.single.id), ['a', 'b', 'c']);
@@ -138,8 +140,19 @@ void main() {
     });
     final aside = CircleMembersAside(seed: c.seed, onClose: () {}, onAddPeople: () {});
     Finder byKey(String key) => find.byKey(ValueKey(key));
+    final offline = byKey('circle-member-group-offline');
+    Color? nameColor(String name) => tester.widget<Text>(find.text(name)).style!.color;
     for (final theme in ['light', 'dark']) {
-      await pumpScreen(tester, h.sheet, aside, AppState()..setTheme(theme), theme: theme, platform: 'desktop', size: const Size(268, 596));
+      await pumpScreen(tester, h.sheet, aside, AppState()..setTheme(theme), theme: theme, platform: 'desktop', size: const Size(268, 628));
+      final t = tester.element(offline).tokens;
+      expect(nameColor('Ella Brooks'), circleAdminInk(t));
+      expect(nameColor('Jordan Lee'), circleAdminInk(t));
+      expect(nameColor('Sam Rivera'), circleHueInk(t, designers.hue));
+      expect(nameColor('Alex Kim'), circleHueInk(t, designers.hue));
+      expect(find.text('Offline'), findsOneWidget);
+      expect(find.descendant(of: offline, matching: find.text('2')), findsOneWidget);
+      expect(tester.getTopLeft(offline).dy, greaterThan(tester.getTopLeft(byKey('circle-member-${me.id}')).dy));
+      expect(tester.getTopLeft(find.text('Alex Kim')).dy, greaterThan(tester.getTopLeft(offline).dy));
       if (autoUpdateGoldenFiles) {
         await expectLater(find.byType(CircleMembersAside), matchesGoldenFile('shots/circle-members-list-$theme.png'));
       }
@@ -163,8 +176,18 @@ void main() {
     await tester.tap(find.text('Designers'));
     await settle(tester);
     expect(find.text('Sam Rivera'), findsNothing);
+    expect(find.text('Alex Kim'), findsOneWidget);
+    await tester.tap(offline);
+    await settle(tester);
+    expect(find.text('Alex Kim'), findsNothing);
+    expect(find.text('Nina Patel'), findsNothing);
     await tester.tap(byKey('members-search'));
     await settle(tester);
+    await tester.enterText(find.byType(EditableText), 'designers');
+    await settle(tester);
+    expect(find.text('Alex Kim'), findsOneWidget);
+    expect(find.descendant(of: offline, matching: find.text('1')), findsOneWidget);
+    expect(find.text('Nina Patel'), findsNothing);
     await tester.enterText(find.byType(EditableText), 'lounge');
     await settle(tester);
     expect(find.byType(CircleMemberRow), findsNWidgets(3));
@@ -176,6 +199,8 @@ void main() {
     await settle(tester);
     expect(byKey('members-search-field'), findsNothing);
     expect(find.text('Sam Rivera'), findsNothing, reason: 'search does not change the fold state');
+    expect(find.text('Alex Kim'), findsNothing);
+    await tester.tap(offline);
     await tester.tap(find.text('Designers'));
     await settle(tester);
     voice.session = null;
@@ -184,6 +209,11 @@ void main() {
     expect(find.text('In Lounge'), findsOneWidget);
     expect(find.text('In the studio'), findsOneWidget);
     expect(byKey('circle-member-muted-sam'), findsNothing, reason: 'the relay only reports room membership');
+    voice.putLook(channel.room, ['sam', 'alex']);
+    await tester.pump();
+    expect(find.descendant(of: offline, matching: find.text('1')), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Alex Kim')).dy, lessThan(tester.getTopLeft(offline).dy));
+    expect(nameColor('Alex Kim'), nameColor('Sam Rivera'));
     await pumpScreen(tester, h.sheet, aside, AppState(), size: const Size(200, 700), platform: 'desktop', direction: TextDirection.rtl);
     expect(tester.takeException(), isNull);
 
@@ -194,7 +224,7 @@ void main() {
     await settle(tester);
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await settle(tester);
-    expect(find.descendant(of: byKey('profile-name'), matching: find.text('Sam Rivera')), findsOneWidget);
+    expect(find.descendant(of: byKey('profile-name'), matching: find.text('Alex Kim')), findsOneWidget);
   });
 
   testWidgets('each row has a dot for on or away and says what the person says; a press opens them', (tester) async {
@@ -204,7 +234,8 @@ void main() {
       for (final p in _people) CircleMemberRow(key: ValueKey('circle-member-${p.id}'), person: p, onPress: () => pressed.add(p.id)),
     ]);
     await pumpScreen(tester, h.sheet, rows, AppState());
-    expect(find.text('Offline'), findsNWidgets(3));
+    expect(find.text('Offline'), findsNothing, reason: 'the section heading already says Offline');
+    expect(find.bySemanticsLabel('Kevin Wu, Offline'), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-member-owner')), findsOneWidget);
     expect(find.text('Playing Hades II'), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-member-dot-a1')), findsOneWidget);
@@ -290,6 +321,9 @@ void main() {
       );
     }
     expect(find.byKey(const ValueKey('circle-member-plate-a1')), findsOneWidget);
+    final plate = find.byKey(const ValueKey('circle-member-plate-a1'));
+    final name = find.descendant(of: plate, matching: find.byType(Text));
+    expect(tester.widgetList<Text>(name).last.style!.color, circleHueInk(tester.element(plate).tokens, 'indigo'));
     expect(find.byKey(const ValueKey('circle-member-plate-t1')), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-member-plate-m1')), findsNothing);
     expect(find.byKey(const ValueKey('circle-member-plate-m2')), findsNothing, reason: 'a plate this build hasn\'t got: the name alone');

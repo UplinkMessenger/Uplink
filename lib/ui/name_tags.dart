@@ -443,10 +443,16 @@ NameplateStyle? nameplateStyle(String id) {
   return (left: left, right: right, above: above);
 }
 
+// A role can be any colour, including the colour of the plate underneath the letters.
+Color _letterEdge(Color? textColor, Color original) {
+  if (textColor == null) return original;
+  return textColor.computeLuminance() < 0.18 ? const Color(0xFFFFFFFF) : const Color(0xFF09090B);
+}
+
 /// [name] on the nameplate [id]: the medallion at its left, the plate as long as the name, the effect round it. Where
 /// [id] is no plate this build has, the name alone, in [style].
 class NameTag extends StatelessWidget {
-  const NameTag(this.name, {super.key, this.id = '', this.plate, required this.style});
+  const NameTag(this.name, {super.key, this.id = '', this.plate, required this.style, this.textColor});
   final String name;
   final String id;
 
@@ -455,6 +461,9 @@ class NameTag extends StatelessWidget {
 
   /// The name's own style; its size sets the plate's (its colour is the plate's ink).
   final TextStyle style;
+
+  /// Override just the lettering when colour identifies a role in a member list.
+  final Color? textColor;
 
   /// The time every moving plate is drawn at, where a picture of it is being made (tool/nameplates); null in the app.
   @visibleForTesting
@@ -498,9 +507,9 @@ class NameTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = plate ?? nameplateStyle(id);
-    if (s == null) return Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
-    if (isOrbitPlate(s.id)) return OrbitTag(name, s.id, style);
-    if (s.inline) return _InlineTag(name, s, style);
+    if (s == null) return Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: style.copyWith(color: textColor));
+    if (isOrbitPlate(s.id)) return OrbitTag(name, s.id, style, textColor: textColor);
+    if (s.inline) return _InlineTag(name, s, style, textColor: textColor);
     final size = style.fontSize ?? 14;
     final h = plateFor(size);
     final room = _room(s);
@@ -517,7 +526,7 @@ class NameTag extends StatelessWidget {
     final start = s.cap == PlateCap.none ? room.left * h + ends : capCentre + cap / 2 + h * (s.cap.slim ? 0.2 : 0.14);
     final words = s.mono ? name : name.toUpperCase();
     final ink = style.copyWith(
-      color: s.ink,
+      color: textColor ?? s.ink,
       fontSize: size * 1.16,
       fontWeight: FontWeight.w800,
       fontStyle: s.mono ? FontStyle.normal : FontStyle.italic,
@@ -533,7 +542,7 @@ class NameTag extends StatelessWidget {
         ..style = PaintingStyle.stroke
         ..strokeWidth = size * 0.16
         ..strokeJoin = StrokeJoin.round
-        ..color = s.inkEdge,
+        ..color = _letterEdge(textColor, s.inkEdge),
     );
     final text = Stack(children: [
       if (s.inkEdge.a > 0) Text(words, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: edge),

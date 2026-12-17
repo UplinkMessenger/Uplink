@@ -238,10 +238,11 @@ void main() {
       expect(aside, findsOneWidget);
       expect(find.byType(CircleMembersList), findsOneWidget);
       expect(AppShellState.live!.circleMembersOpen, _circle.seed);
-      // Offline people stay under their role.
+      // Both people are offline. The list shows just one section.
       expect(find.byType(CircleMemberRow), findsNWidgets(2));
-      expect(find.byKey(const ValueKey('circle-member-group-members')), findsOneWidget);
-      expect(find.descendant(of: aside, matching: find.text('Offline')), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('circle-member-group-members')), findsNothing);
+      expect(find.byKey(const ValueKey('circle-member-group-offline')), findsOneWidget);
+      expect(find.descendant(of: aside, matching: find.text('Offline')), findsOneWidget);
       // At the window's end, as tall as the window.
       expect(tester.getRect(aside).right, size.width);
       expect(tester.getRect(aside).height, size.height);

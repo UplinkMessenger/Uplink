@@ -217,10 +217,11 @@ class _PlateProgram {
 
 /// [name] on the inline plate [s], in [style].
 class _InlineTag extends StatefulWidget {
-  const _InlineTag(this.name, this.s, this.style);
+  const _InlineTag(this.name, this.s, this.style, {this.textColor});
   final String name;
   final NameplateStyle s;
   final TextStyle style;
+  final Color? textColor;
 
   @override
   State<_InlineTag> createState() => _InlineTagState();
@@ -277,7 +278,7 @@ class _InlineTagState extends State<_InlineTag> {
     // The name's own ink where the plate keeps it: what a neutral plate is drawn in too.
     final ink = s.appInk ? (style.color ?? DefaultTextStyle.of(context).style.color ?? const Color(0xFF808080)) : s.ink;
     final ts = style.copyWith(
-      color: ink,
+      color: widget.textColor ?? ink,
       fontStyle: s.italic ? FontStyle.italic : null,
       fontWeight: s.heavy ? FontWeight.w800 : null,
       fontFamily: s.mono ? 'JetBrains Mono Variable' : null,
@@ -286,7 +287,7 @@ class _InlineTagState extends State<_InlineTag> {
     final words = s.caps ? name.toUpperCase() : name;
     Widget text = Text(words, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: ts);
     final shade = s.inkGradient;
-    if (shade != null) {
+    if (shade != null && widget.textColor == null) {
       text = ShaderMask(
         blendMode: BlendMode.srcIn,
         shaderCallback: (r) => LinearGradient(colors: shade).createShader(r),
@@ -300,7 +301,7 @@ class _InlineTagState extends State<_InlineTag> {
           ..style = PaintingStyle.stroke
           ..strokeWidth = f * 0.15
           ..strokeJoin = StrokeJoin.round
-          ..color = s.inkEdge,
+          ..color = _letterEdge(widget.textColor, s.inkEdge),
       );
       text = Stack(children: [Text(words, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, style: edge), text]);
     }
