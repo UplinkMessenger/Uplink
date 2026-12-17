@@ -40,6 +40,9 @@ test('activation requires readiness and a rollback checks disk compatibility fir
   assert.match(inspect, /ready compatible/);
   assert.match(steps.activate, /alive && ready required/);
   assert.match(steps.rollback, /alive && ready compatible/);
+  assert.match(steps.activate, /peerJournal/);
+  assert.match(steps.activate, /syncSlots/);
+  assert.match(steps.rollback, /forward\.log/);
   const stop = steps.rollback.indexOf('systemctl stop');
   const check = steps.rollback.indexOf('/sync.log');
   const swap = steps.rollback.indexOf('mv "$stage" "$bin"');

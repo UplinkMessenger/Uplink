@@ -11,6 +11,9 @@ import 'package:ghost_messaging/inbox/curl_sync.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart';
+import 'package:ghost_messaging/plugins/pack/pack.dart';
+import 'package:ghost_messaging/plugins/plugin.dart';
+import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/me/cosmetics.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/carrier.dart';
@@ -174,7 +177,69 @@ void main() {
     final raw = (await a.portableRead(0)).value.toString();
     expect(raw,isNot(contains('/local/path')));
     expect(raw,isNot(contains('user')));
+    expect(phone.saveDraft('room', 'disabled'), isNull);
+    for (final sync in [phone, desk]) {
+      sync.setEnabled(PortableTopic.drafts, true);
+    }
+    final draft = phone.saveDraft('room', 'phone text')!;
+    desk.saveDraft('room', 'desk text');
+    await phone.exchange();
+    await desk.exchange();
+    await phone.exchange();
+    expect(phone.draftsFor('room').map((d) => d.text), unorderedEquals(['phone text','desk text']));
+    expect(desk.draftsFor('other'), isEmpty);
+    expect(desk.draftsFor('room', now: DateTime.now().add(const Duration(days: 8))), isEmpty);
+    phone.saveDraft('room', 'phone edited', previous: draft);
+    desk.saveDraft('room', '', previous: draft);
+    await phone.exchange();
+    await desk.exchange();
+    expect(desk.draftsFor('room').any((d) => d.text == 'phone edited'), isTrue);
+    final current = desk.draftsFor('room').singleWhere((d) => d.text == 'phone edited');
+    desk.saveDraft('room', '', previous: current);
+    await desk.exchange();
+    await phone.exchange();
+    expect(phone.draftsFor('room').single.text, 'desk text');
+
+    const pack = PluginPack(id: 'mytest', version: '1.0.0', name: 'Test', tagline: '', description: '',
+        hue: 'blue', shelf: 'other', labels: [], settings: [
+          PackSetting(type: 'toggle', key: 'stars', label: 'Stars'),
+          PackSetting(type: 'words', key: 'secret', label: 'Local'),
+          PackSetting(type: 'choice', key: 'place', label: 'Position', options: [SettingOption('top','Top')], choice: 'top'),
+        ]);
+    final approval = PackApproval(plugin: pack.id, version: pack.version, sha256: 'a' * 64, key: '', sig: '', at: 1);
+    final plugin = PackPlugin(pack, source: PluginSource.reviewed, approval: approval);
+    final beforeRegistry = PluginRegistry.instance;
+    addTearDown(() => PluginRegistry.instance = beforeRegistry);
+    PluginRegistry.instance = PluginRegistry([plugin]);
+    final prefs = PluginRegistry.instance.prefsOf(plugin, AppStore(aState));
+    prefs.set('stars', 'on');
+    prefs.set('secret', 'local words');
+    prefs.set('place', 'bad option');
+    phone.setEnabled(PortableTopic.packs, true);
+    await phone.exchange();
+    desk.setEnabled(PortableTopic.packs, true);
+    await desk.exchange();
+    final copy = PluginRegistry.instance.prefsOf(plugin, AppStore(bState));
+    expect(copy.get('stars'), 'on');
+    expect(copy.get('secret'), isNull);
+    expect(copy.get('place'), isNull);
+    expect((await a.portableRead(5)).value.toString(), isNot(contains('local words')));
+
+    // Simulate a replaced store. Normal sync refuses it until explicit recovery.
+    phone.setEnabled(PortableTopic.packs, false);
+    final state = aState.choice('portable_shared_5_state', '');
+    final saved = PortableDocument.restore(state)..accepted = 'previous';
+    aState.keep('portable_shared_5_state', saved.local());
+    phone.setEnabled(PortableTopic.packs, true);
+    await phone.exchange();
+    expect(phone.problem, contains('review'));
+    await phone.reconcile();
+    await phone.exchange();
+    expect(phone.problem, isNull);
+    expect(phone.recoveryStatus, contains('Reconciled'));
+
     bState.set('acct_address','different');
+    expect(desk.draftsFor('room'), isEmpty);
     expect(desk.enabled(PortableTopic.connections),isFalse);
     expect(desk.listings,isEmpty);
   });

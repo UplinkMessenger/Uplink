@@ -723,7 +723,8 @@ class HubCarrier implements Carrier, QuietSender {
       Tunnel.instance.learnOnion(Uri.tryParse(url)?.host ?? '', m['onion']);
       // A hosted relay's address names the relay: another answering there is not signed in to (found in the second
       // review, 2026-11-23: nothing checked it).
-      final named = GhostRelayAddress.parse(url);
+      final requested = GhostRelayAddress.parse(url);
+      final named = ws is HoppedHubLink ? requested?.withNode(ws.targetNode) : requested;
       if (named != null && !HubRelay.proves(m, named)) {
         _drop('wrong relay');
         _lost(wrongRelayWords);
@@ -733,7 +734,7 @@ class HubCarrier implements Carrier, QuietSender {
       // it, bound to the host dialled ([greetingV2]); to one from before, as ever.
       final v2 = m['v2'] == true;
       final nonce = NetCrypto.unhex(m['hello'] as String);
-      final host = hostOf(url);
+      final host = named?.signedHost ?? hostOf(url);
       final sig = await signer.sign(v2 ? signedV2(host, nonce) : [...utf8.encode(greeting), ...nonce]);
       // A hub that asks for a pass phrase is shown a proof of it for this connection ([HubPass]), where one was given;
       // with none it is told nothing, and says so.
@@ -1095,7 +1096,7 @@ class HubCarrier implements Carrier, QuietSender {
 
   void _sendJoin(HubLink ws, String room, String token) {
     final fence = _fences[room] = _ReplayFence(_nextTag());
-    ws.say(jsonEncode({'join': room, 'token': token, 'ro': ?_readOnly[room], 'after': _afterFor(room), if (_supportsReplay) 'replay': fence.tag, 'circle': ?circleClaims[room]}));
+    ws.say(jsonEncode({'join': room, 'token': token, 'ro': ?_readOnly[room], 'after': _afterFor(room), if (_supportsReplay) 'replay': fence.tag, if (_supportsReplay && localReplay.containsKey(room) && !_readOnly.containsKey(room)) 'recover': true, 'circle': ?circleClaims[room]}));
   }
 
   Future<void> _completedReplay(HubLink ws, String room, _ReplayFence fence) async {

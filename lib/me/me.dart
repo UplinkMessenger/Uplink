@@ -441,7 +441,7 @@ class Me extends ChangeNotifier {
     }
     if (m['dir'] == 'sync-changed') {
       final index = m['index'];
-      if (index is! int || index < 0 || index > 5) return;
+      if (index is! int || index < 0 || index > 7) return;
       _hints.add(index);
       _refresh ??= Timer(const Duration(milliseconds: 300), () {
         _refresh = null;
@@ -713,7 +713,10 @@ class Me extends ChangeNotifier {
     }, dir, key: rid == null ? null : 'sync:#$rid');
     if (generation != _generation || dir != m['dir']) throw MeError('Sync context changed.');
     if (m['unchanged'] == true) {
-      if (cached == null || cached['rev'] != m['rev'] || cached['epoch'] != m['epoch']) throw MeError('Sync revision unavailable.');
+      if (cached == null || cached['rev'] != m['rev'] || cached['epoch'] != m['epoch']) {
+        _wireCache.remove(cacheKey);
+        throw MeError('Sync revision unavailable.');
+      }
       return cached;
     }
     if (blob == null) {
@@ -723,6 +726,54 @@ class Me extends ChangeNotifier {
       _wireCache.remove(cacheKey);
     }
     return m;
+  }
+
+  /// Read a surviving satellite copy without disturbing the authoritative
+  /// revision cache. Never return the satellite's provider sign-ins to a merger.
+  Future<({String source, Map<String, Object?> value})?> edgeRead(int index) async {
+    if (!syncV2) throw MeError('This relay needs a sync update.');
+    final generation = _generation, rid = ++_rid;
+    final m = await _ask({'dir': 'edge-read', 'index': index, 'rid': rid}, 'edge-read',
+        key: 'sync:#$rid', wait: const Duration(seconds: 10));
+    if (generation != _generation || m['dir'] != 'edge-read' || m['index'] != index) throw MeError('Sync context changed.');
+    if (m['blob'] == null && m['rev'] == '0') return null;
+    final key = index == 0 ? _keptKey : await _curlKey();
+    if (key == null || generation != _generation) throw MeError('Account unavailable.');
+    final clear = NetCrypto.open(index < 2 ? key : NetCrypto.derive(key, 'uplink sync slot v1 ${index - 2}'), base64Decode(m['blob'] as String));
+    if (clear == null) throw MeError('The satellite record could not be opened.');
+    final doc = (jsonDecode(utf8.decode(clear)) as Map).cast<String, Object?>();
+    if (doc['v'] != 1) throw MeError('Unsupported recovery record.');
+    final value = index == 1 ? <String, Object?>{'v': 1, 'plugins': doc['plugins'], 'profile': doc['profile']} : doc;
+    return (source: '${m['epoch'] as String}:${m['rev'] as String}', value: value);
+  }
+
+  /// Merge only versioned choices into a freshly opened home snapshot.
+  /// The counter and all provider records belong to the authoritative store.
+  Future<void> recoverChoices(Map<String, Object?> edge, {required bool plugins}) async {
+    final generation = _generation;
+    final home = await curlKept(strict: true);
+    if (generation != _generation || (home != null && home['v'] != 1)) throw MeError('Sync context changed.');
+    final next = <String, Object?>{'v': 1, 'entries': const <String, Object?>{}, ...?home};
+    var changed = false;
+    if (plugins && edge['plugins'] != null) {
+      final section = home?['plugins'] as Map?;
+      if (section != null && section['v'] != PluginSyncList.version) throw MeError('Unsupported plugin record.');
+      final before = PluginSyncList.parse(section);
+      final merged = PluginSyncList.merge(before, PluginSyncList.parse(edge['plugins']));
+      if (!PluginSyncList.same(before, merged)) {
+        next['plugins'] = {...?section, 'v': PluginSyncList.version,
+          'list': {...?section?['list'] as Map?, ...PluginSyncList.encode(merged)['list'] as Map}};
+        changed = true;
+      }
+    }
+    final profile = home?['profile'] as Map?;
+    final words = (edge['profile'] as Map?)?['words'] as Map?;
+    final at = words?['t'];
+    if (words != null && at is int && at > ((profile?['words'] as Map?)?['t'] as int? ?? 0) && at > ownAt('words')) {
+      next['profile'] = {...?profile, 'words': words};
+      changed = true;
+    }
+    if (changed) await curlKeep(next, fromRead: true);
   }
 
   /// Separate sealed namespaces for portable choices. A legacy client cannot

@@ -39,6 +39,7 @@ import 'call_float.dart' show CallPageMark;
 import 'boned.dart';
 import 'held_space.dart';
 import 'common.dart';
+import 'synced_draft.dart';
 import 'automod_screens.dart';
 import 'connecting_banner.dart';
 import 'emoji_picker.dart';
@@ -3405,6 +3406,7 @@ class SpaceComposer extends StatefulWidget {
 class SpaceComposerState extends State<SpaceComposer> {
   /// The words being written, and who the "@Name"s in them mean (lib/ui/mention_field.dart).
   final _text = MentionController();
+  bool _restoringDraft = false;
   late final _focus = FocusNode(onKeyEvent: _mentionKeys);
 
   /// The emoji a ":jo" being written finds, over the box, and a whole ":joy:" put in as 😂 (lib/ui/emoji_suggestions.dart;
@@ -3440,7 +3442,7 @@ class SpaceComposerState extends State<SpaceComposer> {
       if (typing != _typing && mounted) setState(() => _typing = typing);
       _findMentions();
       // Told to the room as typing (lib/typing.dart), but not while a message already sent is being changed.
-      _typingOut.changed(_editing == null ? _text.text : '');
+      if (!_restoringDraft) _typingOut.changed(_editing == null ? _text.text : '');
     });
     if (widget.write) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3893,6 +3895,15 @@ class SpaceComposerState extends State<SpaceComposer> {
           if (_query != null && _found.isNotEmpty)
             MentionSuggestions(people: _found, chosen: _chosen, onPick: _pickMention, inkOf: (p) => spaceNameInk(t, widget.room, p.id)),
           EmojiSuggestions(suggester: _shortcodes),
+          SyncedDraft(chat: 'space:${widget.room.channel.chatRoom}:${widget.thread ?? ''}', controller: _text,
+            editing: () => _editing != null, restore: (text) {
+              _restoringDraft = true;
+              try {
+                _text.load(text, const []);
+              } finally {
+                _restoringDraft = false;
+              }
+            }),
           if (_editing != null) draftBar(context, editing: true, cancel: _stopEditing,
             jump: widget.jump == null ? null : () => widget.jump!(_editing!.id),
             child: _EditingBar(words: _editing!.text, onClose: _stopEditing)),

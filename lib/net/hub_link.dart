@@ -17,6 +17,12 @@ abstract class HubLink {
   Future<void> close();
 }
 
+/// A hosted connection whose last leg terminates at a grant-pinned node.
+/// The URL stays node-less, so a missing hop cannot become a direct dial.
+abstract interface class HoppedHubLink implements HubLink {
+  String get targetNode;
+}
+
 /// A link that can say what the hub closed it with (a WebSocket's close code): 4409 where a newer connection of the
 /// same device took its place (GMFB-47). Apart from [HubLink], so a link that can't say need not.
 abstract class HubLinkEnd {

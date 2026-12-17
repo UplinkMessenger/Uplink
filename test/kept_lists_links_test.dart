@@ -22,6 +22,20 @@ void main() {
         'msgs': ['sms7'],
       };
 
+  test('recovery respects removals, keeps unknown fields and is idempotent', () async {
+    const key = 'inbox_telegram_pinned';
+    var home = <String, Object?>{'v': 1, 'inbox': {key: 'home'}, 'removed': {key: 'gone'}, 'future': 5};
+    final edge = {'v': 1, 'inbox': {key: 'edge${sep}gone', 'inbox_telegram_password': 'skip'}, 'removed': {key: 'home'}};
+    var writes = 0;
+    final kept = KeptLists.forTest(read: () async => home, write: (next) async { home = next; writes++; })..app = AppState();
+    await kept.recover(edge);
+    await kept.recover(edge);
+    expect(writes, 1);
+    expect(home['future'], 5);
+    expect(home['inbox'], {key: 'home${sep}edge'});
+    expect(home['removed'], {key: 'gone'});
+  });
+
   test('a computer reads back the account\'s links and leaves its other lists alone', () async {
     final app = AppState();
     final kept = KeptLists.forTest(read: () async => account(), write: (_) async {})

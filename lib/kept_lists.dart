@@ -63,6 +63,32 @@ class KeptLists {
   bool _shared(String key) => shares(key) && (key == ChatLinks.key || _list.hasMatch(key));
   Set<String> _items(Object? raw) => raw is String ? raw.split(_sep).where((e) => e.isNotEmpty).toSet() : <String>{};
 
+  /// Import missing set members without resurrecting observed removals.
+  /// A newer explicit home addition beats a stale satellite deletion.
+  Future<void> recover(Map<String, Object?> edge) => _serial(() async {
+    final account = _account;
+    final home = await _read();
+    if (account != _account || edge['v'] != 1 || (home != null && home['v'] != 1)) {
+      throw MeError('List recovery context changed.');
+    }
+    final inbox = Map<String, Object?>.from(home?['inbox'] as Map? ?? const {});
+    final removed = Map<String, Object?>.from(home?['removed'] as Map? ?? const {});
+    final old = Map<String, Object?>.from(edge['inbox'] as Map? ?? const {});
+    final gone = Map<String, Object?>.from(edge['removed'] as Map? ?? const {});
+    var changed = false;
+    for (final k in {...old.keys, ...gone.keys}.where(_shared)) {
+      final live = _items(inbox[k]);
+      final dead = _items(removed[k])..addAll(_items(gone[k]).difference(live));
+      live.addAll(_items(old[k]).difference(dead));
+      if ((inbox[k] ?? '') != live.join(_sep) || (removed[k] ?? '') != dead.join(_sep)) {
+        inbox[k] = live.join(_sep);
+        removed[k] = dead.join(_sep);
+        changed = true;
+      }
+    }
+    if (changed) await _write({...?home, 'v': 1, 'inbox': inbox, 'removed': removed});
+  });
+
   // Three-way merge against the last observed server state. Local removals
   // subtract only the items this device saw. A stale device cannot undo a
   // remote unpin by echoing its entire list. Links have their own timestamps.

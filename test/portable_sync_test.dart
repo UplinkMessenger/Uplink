@@ -1,6 +1,9 @@
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:ghost_messaging/me/me.dart';
+import 'package:ghost_messaging/ui/synced_draft.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart';
@@ -8,6 +11,47 @@ import 'package:ghost_messaging/snooze.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'draft composer debounces text, skips message edits and offers a separate copy after send',
+    (tester) async {
+      final app = AppState()..set('acct_address', 'a');
+      final sync = PortableSync.forTest(Me.forTest(), [])
+        ..start(app)
+        ..setEnabled(PortableTopic.drafts, true);
+      final text = TextEditingController();
+      var editing = false;
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SyncedDraft(
+            chat: 'first',
+            controller: text,
+            sync: sync,
+            editing: () => editing,
+            restore: (s) => text.text = s,
+          ),
+        ),
+      );
+      text.text = 'unfinished';
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(sync.draftsFor('first').single.text, 'unfinished');
+      editing = true;
+      text.text = 'existing message';
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(sync.draftsFor('first').single.text, 'unfinished');
+      editing = false;
+      text.text = 'unfinished';
+      sync.saveDraft('first', 'second copy');
+      text.clear();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(sync.draftsFor('first').single.text, 'second copy');
+      expect(find.text('Resume a synced draft'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      sync.dispose();
+      text.dispose();
+    },
+  );
 
   test(
     'two workspaces and two accounts have stable, scoped, opaque identities',

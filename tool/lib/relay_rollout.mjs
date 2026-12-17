@@ -57,7 +57,12 @@ ready() {
   body=$(curl -fsS --max-time 4 http://127.0.0.1:18787/readyz) || return 1
   # Older binaries return the root banner on every unrecognized route.
   if [ "$1" = compatible ] && [ "$body" = "Ghost Messaging relay" ]; then return 0; fi
-  printf '%s' "$body" | grep -q '"ready":true'
+  printf '%s' "$body" | grep -q '"ready":true' || return 1
+  if [ "$1" = required ]; then
+    printf '%s' "$body" | grep -q '"syncSlots":6' || return 1
+    printf '%s' "$body" | grep -q '"peerJournal":true' || return 1
+    printf '%s' "$body" | grep -q '"forwardDurable":true' || return 1
+  fi
 }
 current() {
   pid=$($SUDO systemctl show --value -p MainPID ghost-relay)
@@ -111,6 +116,7 @@ test "$(hash "$stage")" = ${sha}`,
 ready compatible
 case "$body" in
   "Ghost Messaging relay") format=legacy ;;
+  *'"syncSlots":6'*'"peerJournal":true'*) format=current ;;
   *) format=journal ;;
 esac
 echo "$format" | $SUDO tee "$previous.format" >/dev/null
@@ -123,17 +129,17 @@ ${restart()}`,
 test "$(hash "$bin")" = ${sha}
 test "$(hash "$previous")" = ${host.sha}
 format=$($SUDO cat "$previous.format")
-if [ "$format" = legacy ]; then
+if [ "$format" != current ]; then
   # Stop the writer before deciding whether the previous binary can read
   # all committed data. A legacy reader could silently fork newer edits.
   $SUDO systemctl stop ghost-relay
-  if $SUDO test -s /var/lib/ghost-relay/sync.log || $SUDO grep -Eq '^GHOST_FED_GRANTS=.+' "$config" 2>/dev/null; then
+  if $SUDO test -s /var/lib/ghost-relay/forward.log || $SUDO test -s /var/lib/ghost-relay/sync.log || $SUDO grep -Eq '^GHOST_FED_GRANTS=.+' "$config" 2>/dev/null; then
     echo "Unsafe downgrade. Keeping ${sha} because journal or replica data needs a compatible reader." >&2
     $SUDO systemctl start ghost-relay
     exit 1
   fi
 else
-  test "$format" = journal
+  test "$format" = current
 fi
 $SUDO cp -p "$previous" "$stage"
 $SUDO mv "$stage" "$bin"

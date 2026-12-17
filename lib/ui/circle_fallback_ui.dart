@@ -24,7 +24,7 @@ Future<bool> askCircleRelayDirect(BuildContext context, String hostName) async {
   await showChoices(
     context,
     title: '{host}\'s relay will see your IP address. Go on?'.tf({'host': hostName}),
-    choices: [Choice('Go on', Lucide.check, () => yes = true, hint: 'This circle has no second relay to hide it.')],
+    choices: [Choice('Go on', Lucide.check, () => yes = true, hint: 'Direct connects to this host while Uplink is offline.')],
   );
   return yes;
 }

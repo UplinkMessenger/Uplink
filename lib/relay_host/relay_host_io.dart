@@ -17,6 +17,7 @@ import 'package:ghost_relay/traffic.dart';
 import 'package:ghost_relay/public_relays.dart' show PublicConfig, PublicStore;
 import 'package:ghost_relay/ws_door.dart' show WireBudget, WireHold;
 
+import '../circles/circles.dart' show Circles;
 import '../account/account.dart' show AppAccountProfiles;
 import '../net/home_record.dart' show canonicalHub;
 import '../net/hub_carrier.dart';
@@ -28,7 +29,7 @@ import '../net/p2p/p2p.dart';
 import '../platform_info.dart';
 import '../sms.dart';
 import 'address.dart';
-import 'direct_link.dart' show DirectFrames;
+import 'direct_link.dart' show DirectFrames, CircleBridge;
 import 'handover.dart';
 import 'hosting.dart';
 import 'lan_door.dart';
@@ -877,11 +878,12 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       _channelOpen = true;
       p2p.busy(true);
       try {
-        p2p.node.openToAll(const {P2pChannel.hub});
+        p2p.node.openToAll(const {P2pChannel.hub, P2pChannel.relays});
       } catch (_) {}
       try {
         _directSub = p2p.node.opened.listen((s) {
           if (s.channel == P2pChannel.hub) _takeStream(s);
+          if (s.channel == P2pChannel.relays) _takeHop(s, p2p);
         }, onError: (Object _) {});
       } catch (_) {}
       unawaited(p2p.up().then((_) => _directChanged(), onError: (Object _) {}));
@@ -911,6 +913,38 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
     _notifyIfChanged();
   }
 
+  final _bridges = <CircleBridge>{};
+
+  String? _circleTarget(String room, String target) {
+    final node = _directNode;
+    if (!_channelOpen || _hub == null || _direct?.on != true || _direct?.helpersOnly != false ||
+        limits?.directWhenDown != true || node == null || target == relayId || !circlesChosen.contains(room)) {
+      return null;
+    }
+    for (final c in Circles.instance.all) {
+      if (roomHashOf(c.room) != room) continue;
+      final grants = Circles.instance.relaysOf(c);
+      if (!grants.any((g) => g.relay == relayId && g.direct == node)) return null;
+      for (final g in grants) {
+        if (g.relay == target && g.direct != node) return g.direct;
+      }
+    }
+    return null;
+  }
+
+  void _takeHop(P2pStream s, P2p p2p) {
+    if (_bridges.length >= 8 || _bridges.any((b) => b.incoming.nodeId == s.nodeId) || limits?.directWhenDown != true) {
+      unawaited(s.close().catchError((Object _) {}));
+      return;
+    }
+    final bridge = CircleBridge(s);
+    _bridges.add(bridge);
+    unawaited(bridge.run(_circleTarget, (node) {
+      final helper = p2p.helpers.firstOrNull;
+      return p2p.node.open(node, P2pChannel.hub, hint: helper == null ? null : Whereabouts(helper: helper), timeout: const Duration(seconds: 10));
+    }).whenComplete(() => _bridges.remove(bridge)));
+  }
+
   void _takeStream(P2pStream s) {
     final hub = _hub;
     if (hub == null) {
@@ -934,6 +968,7 @@ class RelayHost extends ChangeNotifier implements RelayHosting, PublicSharing, S
       } catch (_) {}
       p2p.busy(false);
     }
+    await Future.wait([for (final b in _bridges.toList()) b.close()]);
     await _directSub?.cancel();
     _directSub = null;
     for (final s in _directSockets.toList()) {

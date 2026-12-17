@@ -49,6 +49,15 @@ Widget pluginSyncSection(BuildContext context, AppState app) => ListenableBuilde
               if (portable.pending || portable.problem != null)
                 SettingRow(icon: const AppIcon(Lucide.refreshCw, size: 18),
                     label: portable.problem ?? 'Changes waiting to sync'),
+              SettingRow(
+                label: portable.recovering ? 'Checking relay copies…' : 'Recover synced data',
+                icon: const AppIcon(Lucide.refreshCw, size: 18),
+                hint: Text(portable.recoveryStatus ?? 'Use the relay where changes went missing. Merge surviving copies with the home relay.'),
+                onPress: portable.recovering ? null : () => showChoices(context,
+                  title: 'Merge saved copies with the home relay?',
+                  choices: [Choice('Merge my data', Lucide.refreshCw, portable.reconcile,
+                    hint: 'Combine inbox lists, newer profile text, enabled plugin choices and sync groups from this device and relay. This can restore missing data across devices. Provider sign-ins stay unchanged.')]),
+              ),
               if (portable.enabled(PortableTopic.connections))
                 _ConnectionList(key: ValueKey(Account.instance.address), sync: portable),
             ],
@@ -68,6 +77,8 @@ Widget pluginSyncSection(BuildContext context, AppState app) => ListenableBuilde
 
 Widget _topic(PortableSync sync, PortableTopic topic) {
   final (label, hint) = switch (topic) {
+    PortableTopic.drafts => ('Sync unsent drafts', 'Share encrypted text up to 8 KiB per draft for seven days in Uplink chats and spaces. Attachments and SMS stay here.'),
+    PortableTopic.packs => ('Sync reviewed plugin settings', 'Share switches and menu choices for matching reviewed versions. Free text and plugins with incoming rules stay here.'),
     PortableTopic.connections => ('Sync my connection list', 'Share network and workspace names and workspace visibility with your devices. This list contains no sign-in details.'),
     PortableTopic.preferences => ('Sync plugin preferences', 'Share translation languages, automatic translation, reply suggestions and quiet hours.'),
     PortableTopic.filters => ('Sync filters and spam preferences', 'Share category visibility, spam sensitivity and muting. Learned senders and exceptions stay here.'),

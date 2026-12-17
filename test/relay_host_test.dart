@@ -394,6 +394,43 @@ void main() {
     setUp(() => w = World(helpers: const [helper]));
     tearDown(() => w.stop());
 
+    test('a two-hop Direct stream verifies the target node, carries traffic and never dials around the bridge', () async {
+      final dest = w.install(w.account('dest'), computer: true);
+      final via = w.install(w.account('via'), computer: true);
+      final client = w.install(w.account('client'), network: 'cafe');
+      for (final device in [dest, via, client]) { await device.start(); }
+      final host = makeHost(Kept(), timer: w.clock.timer, p2p: () => dest.p2p);
+      addTearDown(host.shutdown);
+      await host.setOn(true);
+      await w.until(() => host.directUrl != null, 'target unavailable');
+      await via.p2p.up();
+      via.p2p.node.openToAll(const {P2pChannel.relays});
+      final room = 'c' * 64;
+      final target = dest.p2p.nodeId!;
+      final subscription = via.p2p.node.opened.where((s) => s.channel == P2pChannel.relays).listen((stream) {
+        CircleBridge(stream).run((r, id) => r == room && id == host.relayId ? target : null,
+          (node) => via.p2p.node.open(node, P2pChannel.hub, hint: const Whereabouts(helper: helper)));
+      });
+      addTearDown(subscription.cancel);
+      final address = GhostRelayAddress.parse(host.directUrl!)!.withNode(null);
+      final joined = HubCarrier(url: address.toString(), signer: KeysSigner(client.account.keys),
+          retry: const Duration(hours: 1), now: w.clock.now, dial: (_) => dialCircleHop(client.p2p,
+              via: via.p2p.nodeId!, room: room, relay: address.relay, target: target));
+      addTearDown(joined.stop);
+      await joined.start();
+      await w.until(() => joined.state.value == CarrierState.up, 'sign-in failed over the bridge: ${joined.problem}');
+      expect(host.hub!.signsV2(client.account.id), true);
+      expect(w.mesh.dials.where((d) => d.channel == P2pChannel.relays).map((d) => d.to), [via.p2p.nodeId]);
+      expect(w.mesh.dials.where((d) => d.channel == P2pChannel.hub).map((d) => d.to), [target]);
+      final local = OnHost(host);
+      await local.up();
+      expect(await joined.send(Peer(id: local.id), Uint8List.fromList([4, 1])), Handed.passed);
+      await w.until(() => local.got.isNotEmpty, 'delivery failed');
+      expect(local.got.single.bytes, [4, 1]);
+      await local.carrier.stop();
+      await joined.stop();
+    });
+
     test('a device anywhere reaches it by its node id on channel 1, Direct on at both ends, and it and this app reach each other', () async {
       final hostDevice = w.install(w.account('hana'), computer: true), joiner = w.install(w.account('jo'), network: 'cafe');
       await hostDevice.start();

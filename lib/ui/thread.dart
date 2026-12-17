@@ -59,6 +59,7 @@ import 'space_chat_files.dart';
 import 'text_attachment.dart';
 import 'boned.dart';
 import 'common.dart';
+import 'synced_draft.dart';
 import 'snooze_ui.dart';
 import '../snooze.dart';
 import 'emoji_picker.dart';
@@ -413,7 +414,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       // The composer draws itself again as the words change (it listens to them): the messages above are not
       // redrawn for a keystroke.
       // Told as typing to a friend, or a group of friends (lib/typing.dart), but not while a sent one is changed.
-      _typingOut.changed(_editing == null ? _text.text : '');
+      if (!_restoringDraft) _typingOut.changed(_editing == null ? _text.text : '');
       // What is typed and not sent is kept for this conversation, a moment after the typing stops.
       if (_editing != null) return;
       _draftSave?.cancel();
@@ -2248,6 +2249,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         _ => 'Sent · ${messageWhen(m.date)}',
       };
 
+  bool _restoringDraft = false;
+
   Widget _composer(Tokens t) {
     final editing = _editing != null;
     // The field's own tokens for what is typed in it (lib/ui/composer_box.dart): a look may write on another ground there.
@@ -2270,6 +2273,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       child: Padding(
         padding: composerFootPadding(t),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if ((_isGhost || _e2e.on) && _typingChat != null)
+            SyncedDraft(chat: _typingChat!, controller: _text, editing: () => _editing != null,
+              restore: (text) {
+                _restoringDraft = true;
+                try {
+                  _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+                } finally {
+                  _restoringDraft = false;
+                }
+              }),
           // Both phones have Uplink and nothing has been exchanged: encryption is offered, until it is
           // turned on or the banner is dismissed (Matt, 2026-11-13: "a banner that can be dismissed asking the user
           // to enable encryption for better security").

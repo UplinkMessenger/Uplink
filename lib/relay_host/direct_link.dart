@@ -130,3 +130,74 @@ class DirectHubLink implements HubLink {
     if (!_said.isClosed) unawaited(_said.close());
   }
 }
+
+
+class _Hopped extends DirectHubLink implements HoppedHubLink {
+  _Hopped(super.stream, this.targetNode, {required super.onClose});
+  @override
+  final String targetNode;
+}
+
+Future<HubLink> dialCircleHop(P2p p2p, {required String via, required String room, required String relay, required String target}) async {
+  if (!p2p.on || p2p.helpersOnly || via == target) throw const DirectDialError('Circle route unavailable.');
+  p2p.busy(true);
+  P2pStream? stream;
+  try {
+    await p2p.up();
+    final helper = p2p.helpers.firstOrNull;
+    stream = await p2p.node.open(via, P2pChannel.relays, hint: helper == null ? null : Whereabouts(helper: helper), timeout: const Duration(seconds: 10));
+    await stream.add(utf8.encode(jsonEncode({'v': 1, 'room': room, 'relay': relay}))).timeout(const Duration(seconds: 5));
+    return _Hopped(stream, target, onClose: () => p2p.busy(false));
+  } catch (_) {
+    p2p.busy(false);
+    await stream?.close();
+    rethrow;
+  }
+}
+
+/// One hop, never recursive. Resolve the target from the host's own live
+/// grants, never from a caller-provided network address.
+class CircleBridge {
+  CircleBridge(this.incoming);
+  final P2pStream incoming;
+  P2pStream? _out;
+  Timer? _check;
+  bool _closed = false;
+
+  Future<void> close() async {
+    _closed = true;
+    _check?.cancel();
+    await Future.wait([for (final stream in [incoming, ?_out]) stream.close().catchError((Object _) {})]);
+  }
+
+  Future<void> run(String? Function(String room, String relay) resolve, Future<P2pStream> Function(String node) dial) async {
+    final source = StreamIterator(incoming.frames);
+    StreamIterator<Uint8List>? back;
+    Future<void> pipe(StreamIterator<Uint8List> from, P2pStream to) async {
+      while (!_closed && await from.moveNext()) {
+        await to.add(from.current).timeout(const Duration(seconds: 30));
+      }
+    }
+    try {
+      if (!await source.moveNext().timeout(const Duration(seconds: 5)) || source.current.length > 256 || _closed) return;
+      final m = jsonDecode(utf8.decode(source.current)) as Map;
+      final room = m['room'] as String, relay = m['relay'] as String;
+      if (m['v'] != 1 || room.length != 64 || relay.length != 32) return;
+      final node = resolve(room, relay);
+      if (node == null || node == incoming.nodeId) return;
+      final next = _out = await dial(node);
+      if (_closed || resolve(room, relay) != node) return;
+      _check = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (resolve(room, relay) != node) unawaited(close());
+      });
+      back = StreamIterator(next.frames);
+      await Future.any([pipe(source, next), pipe(back, incoming)]);
+    } catch (_) {
+      // Malformed, revoked, timed out or disconnected. Close both legs.
+    } finally {
+      await close();
+      await source.cancel();
+      await back?.cancel();
+    }
+  }
+}

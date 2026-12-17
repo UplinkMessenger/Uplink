@@ -603,11 +603,15 @@ class Net extends ChangeNotifier implements PeerBook {
     notifyListeners();
   }
 
+  ({String url, Future<HubLink> Function() dial})? circleHop;
+
   /// How a relay hosted from an app is dialled (hub_link.dart, HubDials.hosted): this device's own in memory, anyone
   /// else's over the direct network by the node its address names.
   Future<HubLink> _dialHosted(String url) {
     final a = GhostRelayAddress.parse(url);
     if (a == null) return Future.error(const HubDialRefused('That isn\'t a relay\'s address.'));
+    final hop = circleHop;
+    if (hop != null && hop.url == url) return hop.dial();
     final host = _host;
     if (host != null && host.relayId == a.relay) return host.dialHere();
     return dialOverDirect(_p2p, a);
@@ -1734,8 +1738,8 @@ class Net extends ChangeNotifier implements PeerBook {
   /// (lib/friends/buddies.dart).
   ///
   /// [pass]: the phrase the new relay asks for, where it asks one (kept for it alone).
-  Future<void> setHub(String url, {HubRelay? relay, String? pass}) async {
-    final next = Homes.addressOf(relay, url.trim().isEmpty ? defaultHub : url.trim());
+  Future<void> setHub(String url, {HubRelay? relay, String? pass, bool temporary = false}) async {
+    final next = temporary ? null : Homes.addressOf(relay, url.trim().isEmpty ? defaultHub : url.trim());
     // Where the new relay is dialled: [hubUrl], once it is chosen.
     final dialled = url.trim().isEmpty || isFormerDefaultHub(url.trim()) ? homeHub : url.trim();
     final homes = _homes;

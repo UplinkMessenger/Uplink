@@ -15,8 +15,13 @@ import '../inbox/telegram.dart';
 import '../inbox/whatsapp.dart';
 import '../inbox/workspaces.dart';
 import '../me/me.dart';
+import '../kept_lists.dart';
+import 'plugin_sync.dart';
 import '../net/crypto.dart';
 import '../snooze.dart';
+import 'pack/pack_plugin.dart';
+import 'plugin.dart';
+import 'registry.dart';
 
 typedef Fields = Map<String, Object?>;
 
@@ -107,12 +112,34 @@ class PortableDocument {
   static int _order(Fields a, Fields b) {
     final n = (a['n'] as int).compareTo(b['n'] as int);
     if (n != 0) return n;
+    // A concurrent edit survives clearing the version that preceded it.
+    // Only draft tombstones carry the original copy's expiry.
+    if (a.containsKey('expires') != b.containsKey('expires')) {
+      return a.containsKey('expires') ? -1 : 1;
+    }
     final device = (a['d'] as String).compareTo(b['d'] as String);
     return device == 0 ? jsonEncode(a).compareTo(jsonEncode(b)) : device;
   }
 }
 
-enum PortableTopic { connections, preferences, reminders, filters }
+// Slot numbers are part of the wire protocol. Append only.
+enum PortableTopic {
+  connections,
+  preferences,
+  reminders,
+  filters,
+  drafts,
+  packs,
+}
+
+typedef DraftCopy = ({
+  String id,
+  String text,
+  int until,
+  int revision,
+  String author,
+});
+typedef _Setting = ({PluginPrefs prefs, String key, Set<String> values});
 
 typedef _Match = ({
   InboxNetwork network,
@@ -263,6 +290,7 @@ class PortableSync extends ChangeNotifier {
     _epoch++;
     _scheduled?.cancel();
     _repair?.cancel();
+    recoveryStatus = null;
     _docs.clear();
     _matches.clear();
     _local.clear();
@@ -376,7 +404,44 @@ class PortableSync extends ChangeNotifier {
     }
   }
 
+  Map<String, _Setting> _settings() {
+    final registry = PluginRegistry.instance;
+    final settings = <String, _Setting>{};
+    for (final p in registry.plugins.whereType<PackPlugin>()) {
+      final approval = p.approval;
+      if (p.source != PluginSource.reviewed ||
+          p.paused ||
+          approval == null ||
+          approval.plugin != p.pack.id ||
+          approval.version != p.pack.version ||
+          p.pack.rules.incoming.isNotEmpty) {
+        continue;
+      }
+      final prefs = registry.prefsOf(p, AppStore(_app!));
+      for (final s in p.pack.settings) {
+        final key = s.key;
+        if (key == null) continue;
+        final values = switch (s.type) {
+          'toggle' => {'on', 'off'},
+          'choice' => {for (final option in s.options) option.value},
+          _ => <String>{},
+        };
+        if (values.isEmpty) continue;
+        final id = opaque(_account, p.id, approval.sha256, key);
+        settings[id] = (prefs: prefs, key: key, values: values);
+      }
+    }
+    return settings;
+  }
+
   Fields _snapshot(PortableTopic t) => switch (t) {
+    PortableTopic.drafts => {},
+    PortableTopic.packs => {
+      for (final e in _settings().entries)
+        if (e.value.prefs.get(e.value.key) case final String v
+            when e.value.values.contains(v))
+          e.key: v,
+    },
     PortableTopic.connections => {..._local},
     PortableTopic.preferences || PortableTopic.filters => {
       for (final key in t == PortableTopic.filters ? filters : keys)
@@ -450,12 +515,24 @@ class PortableSync extends ChangeNotifier {
     final d = _docs[t]!;
     final timers = Snoozed.instance;
     if (t == PortableTopic.reminders && !timers.loaded) return;
+    final settings = t == PortableTopic.packs
+        ? _settings()
+        : const <String, _Setting>{};
     final incoming = <String, int>{};
     _applying = true;
     try {
       for (final e in d.items.entries) {
         final value = e.value['value'];
         switch (t) {
+          case PortableTopic.drafts:
+            continue;
+          case PortableTopic.packs:
+            final pref = settings[e.key];
+            if (pref != null &&
+                value is String &&
+                pref.values.contains(value)) {
+              pref.prefs.set(pref.key, value);
+            }
           case PortableTopic.connections:
             final match = _matches[e.key];
             final w = match?.spaces;
@@ -499,6 +576,94 @@ class PortableSync extends ChangeNotifier {
     }
   }
 
+  static const draftLifetime = Duration(days: 7);
+  static const _draftSlot = PortableTopic.drafts;
+  String get account => _account;
+  String _draftPrefix(String chat) => '${opaque(_account, 'draft', chat)}:';
+
+  List<DraftCopy> draftsFor(String chat, {DateTime? now}) {
+    final doc = _docs[_draftSlot];
+    if (doc == null || chat.isEmpty) return [];
+    final prefix = _draftPrefix(chat);
+    final at = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final live = <DraftCopy>[];
+    for (final e in doc.items.entries) {
+      if (!e.key.startsWith(prefix)) continue;
+      final v = e.value['value'];
+      if (v is! Map ||
+          v['text'] is! String ||
+          v['until'] is! int ||
+          (v['until'] as int) <= at) {
+        continue;
+      }
+      final text = v['text'] as String;
+      if (text.isEmpty || utf8.encode(text).length > 8192) continue;
+      live.add((
+        id: e.key,
+        text: text,
+        until: v['until'] as int,
+        revision: e.value['n'] as int,
+        author: e.value['d'] as String,
+      ));
+    }
+    return live..sort((a, b) => b.until.compareTo(a.until));
+  }
+
+  // Editing on two devices produces two copies. A send only retires the
+  // version actually loaded in the composer. Expired text is never restored.
+  DraftCopy? saveDraft(
+    String chat,
+    String text, {
+    DraftCopy? previous,
+    DateTime? now,
+  }) {
+    final doc = _docs[_draftSlot];
+    if (doc == null || chat.isEmpty) return null;
+    final at = now ?? DateTime.now();
+    _expire(doc, at);
+    final prefix = _draftPrefix(chat);
+    final old = previous == null ? null : doc.items[previous.id];
+    final same =
+        previous != null &&
+        previous.id.startsWith(prefix) &&
+        old?['n'] == previous.revision &&
+        old?['d'] == previous.author &&
+        old?['value'] != null;
+    if (!same && text.isEmpty) return null;
+    final id = same && previous.author == _device
+        ? previous.id
+        : '$prefix${NetCrypto.hex(NetCrypto.randomBytes(12))}';
+    final tooBig = utf8.encode(text).length > 8192;
+    if (same && (id != previous.id || text.isEmpty || tooBig)) {
+      doc.edit(previous.id, null, _device);
+      doc.items[previous.id]!['expires'] = previous.until;
+    }
+    if (text.isNotEmpty && !tooBig) {
+      doc.edit(id, {
+        'text': text,
+        'until': at.add(draftLifetime).millisecondsSinceEpoch,
+      }, _device);
+    }
+    if (tooBig) {
+      problem = 'Draft exceeds 8 KiB. Only the local composer has the complete text.';
+    }
+    _save(_draftSlot);
+    _schedule(const Duration(milliseconds: 750));
+    notifyListeners();
+    return draftsFor(chat, now: at).where((v) => v.id == id).firstOrNull;
+  }
+
+  void _expire(PortableDocument doc, DateTime now) {
+    final ms = now.millisecondsSinceEpoch;
+    // No older device can restore an expired row. Keep deletion markers
+    // until the last version they retire would itself have expired.
+    doc.items.removeWhere((id, row) {
+      final v = row['value'];
+      final end = v is Map ? v['until'] : row['expires'];
+      return end is int && end <= ms;
+    });
+  }
+
   void _schedule(Duration delay) {
     if (_disposed || _docs.isEmpty) return;
     if (_busy) {
@@ -510,7 +675,116 @@ class PortableSync extends ChangeNotifier {
     _scheduled = Timer(delay, _sync);
   }
 
+  bool recovering = false;
+  String? recoveryStatus;
+
+  /// Explicit recovery only. A new epoch is accepted only by this operation.
+  /// Each group commits independently against the fresh home revision. A
+  /// failed group can be retried without importing the other groups again.
+  Future<void> reconcile() async {
+    if (recovering || _account.isEmpty || _disposed) return;
+    recovering = true;
+    recoveryStatus = null;
+    notifyListeners();
+    final generation = _me.syncGeneration, epoch = _epoch;
+    bool valid() =>
+        !_disposed &&
+        generation == _me.syncGeneration &&
+        epoch == _epoch &&
+        _app!.choice('acct_address', '') == _account;
+    var completed = 0, failed = 0;
+    var edge = true;
+    try {
+      while (_busy && valid()) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      if (!valid()) return;
+      _collect();
+      for (final i in [0, 1, for (final t in _docs.keys) t.index + 2]) {
+        if (!valid()) return;
+        try {
+          ({String source, Fields value})? old;
+          if (edge) {
+            try {
+              old = await _me.edgeRead(i);
+            } on MeError catch (e) {
+              if (e.code != 'noEdge') rethrow;
+              edge = false;
+            }
+          }
+          if (!valid()) return;
+          final marker =
+              'portable_recovered_${_account}_${i}_${old?.source.split(':').first ?? ''}';
+          if (old != null && _app!.choice(marker, '') == old.source && i < 2) {
+            old = null;
+          }
+          if (i < 2) {
+            if (old == null) continue;
+            if (i == 0) {
+              await KeptLists.instance.recover(old.value);
+              if (valid()) await KeptLists.instance.pull();
+            } else {
+              await _me.recoverChoices(
+                old.value,
+                plugins: _app!.choice(PluginSync.onKey, '') != 'off',
+              );
+            }
+          } else {
+            final t = PortableTopic.values[i - 2];
+            final home = await _me.portableRead(t.index);
+            if (!valid()) return;
+            _collect();
+            final d = _docs[t]!;
+            final changed =
+                d.accepted != null &&
+                (home.revision == '0' || home.epoch != d.accepted);
+            if (!changed &&
+                (old == null || _app!.choice(marker, '') == old.source)) {
+              continue;
+            }
+            final before = d.local();
+            final staged = PortableDocument.restore(before);
+            if (old != null) staged.merge(old.value);
+            final next = staged.merge(home.value);
+            if (t == _draftSlot) {
+              _expire(staged, DateTime.now());
+              next['items'] = {...staged.items};
+            }
+            if (!PortableDocument.same(next['items'], home.value['items'])) {
+              await _me.portableWrite(t.index, home.revision, next);
+            }
+            if (!valid()) return;
+            _collect();
+            d.merge(next);
+            d.accepted = home.epoch;
+            d.pending = !PortableDocument.same(next['items'], d.items);
+            _apply(t);
+          }
+          if (!valid()) return;
+          if (old != null) _app!.keep(marker, old.source);
+          completed++;
+        } catch (_) {
+          failed++;
+        }
+      }
+      if (valid()) {
+        recoveryStatus = failed > 0
+            ? 'Recovered $completed groups. $failed could not be merged. Keep the original data and retry.'
+            : completed > 0
+            ? 'Reconciled $completed groups with the home relay.'
+            : 'No additional data found on this route.';
+      }
+    } finally {
+      recovering = false;
+      if (!_disposed) {
+        _schedule(Duration.zero);
+        notifyListeners();
+      }
+    }
+  }
+
   Future<void> _sync() async {
+    if (recovering) return;
     final me = _me;
     final epoch = _epoch, gen = me.syncGeneration;
     bool valid() =>
@@ -538,13 +812,22 @@ class PortableSync extends ChangeNotifier {
               );
             }
             final next = d.merge(remote.value);
+            if (t == _draftSlot) {
+              _expire(d, DateTime.now());
+              next['items'] = {...d.items};
+            }
             d.pending =
-                d.items.isNotEmpty &&
+                (d.items.isNotEmpty ||
+                    (t == _draftSlot && remote.revision != '0')) &&
                 !PortableDocument.same(next['items'], remote.value['items']);
             if (remote.revision != '0') d.accepted = remote.epoch;
             _apply(t);
             if (d.pending) {
               final sent = jsonEncode(d.items);
+              if (t == _draftSlot &&
+                  utf8.encode(jsonEncode(next)).length > 97000) {
+                throw MeError('Draft storage is full.', code: 'quota');
+              }
               await me.portableWrite(t.index, remote.revision, next);
               if (!valid()) return;
               d.accepted = remote.epoch;
