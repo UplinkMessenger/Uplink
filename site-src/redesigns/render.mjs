@@ -1,3 +1,4 @@
+import {islands} from "./islands.mjs";
 import {concepts, icon, number} from './concepts.mjs';
 import {demos, tour} from './previews.mjs';
 
@@ -13,8 +14,8 @@ function slice(html, from, to) {
   return html.slice(start,end);
 }
 const sky = {
-  orbit:'archipelago', signal:'aurora', studio:'observatory', pocket:'coral', inbox:'garden',
-  gravity:'archipelago', workshop:'coral', contact:'garden', atlas:'archipelago',
+  orbit:'archipelago', signal:'aurora', studio:'observatory', pocket:'coral', inbox:'crater',
+  gravity:'outpost', workshop:'orbitals', contact:'garden', atlas:'crater',
 };
 const bat = {signal:'flight', studio:'listen', contact:'hello', workshop:'float'};
 const mascot = pose => `<img class="rd-bat" src="/design/art/${pose}.webp" width="960" height="960" alt="">`;
@@ -32,7 +33,7 @@ function landing(main, d) {
   const rest = main.slice(main.indexOf('<div class="pv-tone " style="--ac:251,113,133"'));
   if(!rest.includes('id="monad"')) throw new Error('Missing end of page');
   const {id,tag,heading,lead,action,first}=d;
-  const art = sky[id] ? `<img fetchpriority="high" class="rd-sky" src="/design/art/${sky[id]}.webp" alt="">` : '';
+  const art = id === 'orbit' ? islands() : sky[id] ? `<img fetchpriority="high" class="rd-sky" src="/design/art/${sky[id]}.webp" alt="">` : '';
   const live = `<section class="rd-live" id="live"><div class="rd-width">
     <div><span class="rd-eyebrow">Public space · Alpha Testers</span><h2>Meet the people<br>trying <em>Uplink.</em></h2>
     <p>Pick a name and say hello. Messages in this public chat appear here and in the app.</p>${embed}</div>

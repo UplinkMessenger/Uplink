@@ -13,7 +13,7 @@ This is the implementation guide for the selected fixes, settings migration and 
 
 ## Fixes
 
-Human check checks the destination before an automated challenge or retry. Workspace channels, threads and forums are ineligible. Discord uses local review even for direct requests. Secondary inbox views can include an item already filed elsewhere, preserving its primary category and unread count. Scope hints cover device, circle, administrator, connection and availability requirements.
+Before sending or retrying an automated challenge, Human check verifies the destination. Workspace channels, threads and forums are ineligible. Discord uses local review even for direct requests. Secondary inbox views can include an item already filed elsewhere, preserving its primary category and unread count. Scope hints cover device, circle, administrator, connection and availability requirements.
 
 The [catalog test](../test/plugin_release_test.dart) compares the registry with the checked-in inventory and help. Run `flutter test --dart-define=UPDATE_PLUGIN_CATALOG=true test/plugin_release_test.dart` after an intentional inventory change and review the diff. The [audit fixtures](audit/plugin_checks_test.dart) cover overlapping views and the disclosure comparison.
 
@@ -55,6 +55,7 @@ flutter test test/plugin_release_test.dart test/human_check_test.dart docs/audit
 flutter test test/workspace_capabilities_test.dart test/slack_workspaces_test.dart test/discord_servers_test.dart
 flutter test test/inbox_teams_test.dart test/inbox_google_chat_test.dart test/helper_publish_test.dart
 (cd packages/uplink_plugin_kit && dart test)
+(cd relay && dart test test/market*_test.dart)
 cmp packages/uplink_plugin_kit/lib/forms.dart relay/lib/market_form.dart
 node tool/build-docs.mjs --check
 ```

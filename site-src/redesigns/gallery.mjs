@@ -6,7 +6,7 @@ export function gallery(){
   <meta name="robots" content="noindex,nofollow"><title>Uplink · Design gallery</title>
   <link rel="icon" href="/icon.png"><link rel="stylesheet" href="gallery.css"></head>
   <body><header><div><img src="/art/uplink-logo.webp" alt="Uplink"><span>Design gallery</span>
-    <a href="/">Current site ${icon('square-arrow-out-up-right')}</a></div></header>
+    <a href="islands/">Floating islands</a><a href="/">Current site ${icon('square-arrow-out-up-right')}</a></div></header>
   <main>
     <div class="lead"><div><h1>Ten ways into <em>Uplink.</em></h1>
     <p>Open a design to try it. Use the arrows in the corner to switch designs on the same page.</p></div>
@@ -16,7 +16,7 @@ export function gallery(){
       <div class="info"><small>${number(i)}</small><div><h2>${d.title}</h2><p>${d.intro}</p></div>${icon('arrow-left')}</div></a>`).join('')}
     </div>
     <section><h2>Artwork</h2><p>Open a background at full size. The mascot is a separate layer in the designs.</p>
-    <div class="art">${['archipelago','garden','coral','aurora','observatory'].map(name=>`<a href="/design/art/${name}.webp" target="_blank" rel="noopener"><img loading="lazy" src="/design/art/${name}.webp" alt="${name}"></a>`).join('')}</div></section>
+    <p><a href="islands/">View floating islands ↗</a> · <a href="/design/art/archipelago-transparent.png" download>Download transparent PNG ↓</a></p><div class="art">${['archipelago','garden','coral','aurora','observatory','crater','outpost','orbitals'].map(name=>`<a href="/design/art/${name}.webp" target="_blank" rel="noopener"><img loading="lazy" src="/design/art/${name}.webp" alt="${name}"></a>`).join('')}</div></section>
   </main>
   <script>
     const modes = [...document.querySelectorAll('button')];

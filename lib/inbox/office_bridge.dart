@@ -59,8 +59,9 @@ abstract class OfficeBridge extends InboxNetwork {
   String? _folder;
   @override
   Future<void> start(AppState app) async {
-    if (_child != null || _disposed || clientId.isEmpty) return;
+    if (_child != null || _disposed) return;
     _store = app;
+    if (clientId.isEmpty) return;
     _error = null;
     try {
       final path = PlatformInfo.isAndroid
@@ -161,7 +162,10 @@ abstract class OfficeBridge extends InboxNetwork {
 
   Future<Object?> _ask(String op, [Map<String, Object?> args = const {}]) async {
     final child = _child;
-    if (child == null) return null;
+    if (child == null) {
+      if (op == 'send' || op == 'reply') sendFailed();
+      return null;
+    }
     final key = ++_serial;
     final pending = _waiting[key] = Completer<Object?>();
     try {
@@ -245,7 +249,7 @@ abstract class OfficeBridge extends InboxNetwork {
   @override
   Future<void> signOut() async {
     await _ask('signOut');
-    _store?.set(_key, '');
+    (_store ?? listStore)?.set(_key, '');
   }
 
   void disconnect() => _close();

@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {concepts, screens} from './concepts.mjs';
 import {render, pages} from './render.mjs';
 import {gallery} from './gallery.mjs';
+import {artPage} from './islands.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const project = join(here, '../..');
@@ -44,6 +45,7 @@ if(!pick) {
   cpSync(join(here,'gallery.css'), join(out,'ideas/gallery.css'));
   if(existsSync(join(here,'thumbs')))cpSync(join(here,'thumbs'), join(out,'ideas/thumbs'), {recursive:true});
   write(join(out,'ideas/index.html'),gallery());
+  write(join(out,'ideas/islands/index.html'),artPage());
 }
 console.log(`Built ${selected.length} designs × ${pages.length} pages in ${out}`);
 

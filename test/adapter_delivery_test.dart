@@ -59,6 +59,26 @@ void main() {
     expect(attempts, 2);
   });
 
+  test('offline clients reject writes and a disconnect clears an old session without a configured ID', () async {
+    final before = HelperStore.instance;
+    addTearDown(() => HelperStore.instance = before);
+    HelperStore.instance = HelperStore(root: dir, platform: 'test', pins: const {});
+    for (final n in <OfficeBridge>[TeamsBridge(clientId: ''), GoogleChatBridge(clientId: '')]) {
+      addTearDown(n.dispose);
+      final inbox = Inbox.of([n]);
+      final app = AppState();
+      final key = '${n.id}_session';
+      app.set(key, 'previous');
+      await inbox.start(app);
+      expect(n.state, InboxState.unavailable);
+      expect(await InboxNetwork.accepted(() => n.send('chat', 'still drafting')), isFalse);
+      expect(await InboxNetwork.accepted(() => n.reply('chat', 'message', 'still drafting')), isFalse);
+      await inbox.disable(n);
+      expect(app.choice(key, ''), isEmpty);
+      expect(n.enabled, isFalse);
+    }
+  });
+
   test('the adapter contract carries replies, media, revisions and reactions', () {
     final m = InboxMessage(
       id: 'a-1',
