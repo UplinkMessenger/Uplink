@@ -75,6 +75,20 @@ test('interrupted uploads retry twice at most and a staged artifact must match i
   assert.equal(calls, 3);
   await assert.rejects(retryTransfer(() => { calls++; fail(1); }, () => {}));
   assert.equal(calls, 4);
-  const { stage } = commands({sha: 'a'.repeat(64)}, {sha: 'b'.repeat(64)});
-  assert.ok(stage.indexOf('hash "$stage"') > 0 && stage.indexOf('hash "$stage"') < stage.indexOf('gzip -dc'));
+  assert.ok(inspect.includes('hash "$candidate"'));
+  const sha = 'b'.repeat(64);
+  let active = false;
+  await rollOut([{code: 'resumed'}], {
+    run: async (_, step, input) => {
+      if (step === inspect) return ['x86_64', active ? sha : 'a'.repeat(64), sha].join('\n');
+      assert.equal(input, undefined, 'no upload to a matching stage');
+      assert.ok(step.includes('hash "$stage"'));
+      assert.ok(step.includes('previous.next'));
+      active = true;
+    },
+    healthy: async () => {},
+    build: () => ({sha, payload: Buffer.alloc(7)}),
+    batch: 1,
+  });
+  assert.ok(active);
 });

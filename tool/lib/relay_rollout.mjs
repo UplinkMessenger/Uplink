@@ -81,6 +81,13 @@ ready compatible
 current
 uname -m
 hash "$bin"
+# Verify staged programs before opening the upload's stdin.
+for candidate in "$bin".stage-*; do
+  if [ -f "$candidate" ] && [ -x "$candidate" ] && [ ! -L "$candidate" ]; then
+    digest=$(hash "$candidate")
+    if [ "$candidate" = "$bin.stage-$digest" ]; then echo "$digest"; fi
+  fi
+done
 `;
 
 export function commands(host, artifact) {
@@ -104,10 +111,7 @@ for n in $(seq 1 20); do
 done
 exit 1`;
   return {
-    stage: guard + `if $SUDO test -x "$stage" && [ "$(hash "$stage")" = ${sha} ]; then
-  exit 0
-fi
-tmp=$(mktemp -d)
+    stage: guard + `tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 gzip -dc > "$tmp/program"
 test "$(hash "$tmp/program")" = ${sha}
@@ -166,10 +170,10 @@ export async function retryTransfer(operation, pause) {
 export async function rollOut(hosts, { run, build, healthy, batch, restart, canary }) {
   const programs = new Map();
   await bounded(hosts, 4, async host => {
-    const [cpu, sha] = (await run(host, inspect)).trim().split(/\s+/);
+    const [cpu, sha, ...staged] = (await run(host, inspect)).trim().split(/\s+/);
     const arch = { x86_64: 'x64', aarch64: 'arm64' }[cpu];
     if (!arch || !/^[a-f0-9]{64}$/.test(sha)) throw new Error(host.code + ' cannot be identified');
-    Object.assign(host, { arch, sha });
+    Object.assign(host, { arch, sha, staged });
   });
   await healthy(hosts);
   if (!build) return;
@@ -184,8 +188,12 @@ export async function rollOut(hosts, { run, build, healthy, batch, restart, cana
     changes.push({ host, artifact, steps: commands(host, artifact) });
   }
   await bounded(changes, 4, async ({ host, steps, artifact }) => {
-    await run(host, steps.stage, artifact.payload);
-    console.log(host.code, 'staged');
+    if (host.staged.includes(artifact.sha)) {
+      console.log(host.code, 'verified existing stage');
+    } else {
+      await run(host, steps.stage, artifact.payload);
+      console.log(host.code, 'staged');
+    }
   });
   const first = changes.find(c => c.host.code === canary) || changes[0];
   if (!first) return;

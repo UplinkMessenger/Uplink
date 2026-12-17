@@ -65,7 +65,9 @@ function run(host, script, input) {
       if (error) reject(Object.assign(new Error(host.code + ' failed SSH or a service check, exit ' + error.code), { code: error.code }));
       else resolve(stdout);
     });
-    ssh.stdin.on('error', reject);
+    // A broken pipe can arrive before SSH reports the transport error.
+    // Use SSH's exit status. Staging also verifies the entire remote hash.
+    ssh.stdin.on('error', error => { if (error.code !== 'EPIPE') reject(error); });
     ssh.stdin.end(input);
   });
   if (input || script === inspect) return retryTransfer(transfer, sleep);
