@@ -50,7 +50,7 @@
     <p>One tag puts a space's chat on any web page: your site's global chat, a live chat beside a stream or an event, a corner for questions. It is the TypeScript library with a face, so a message is sealed in the browser it is written in and opened in the others; the relay carries it and can't read it. People in the Uplink app who have the link are in the same chat.</p>
 
 <h2 id="add">Add it to a page</h2>
-<pre><code>&lt;script src="https://satellite.im/sdk/uplink-chat-0.1.0-09a5c493923f.js" integrity="sha384-EhJrR/YAAi1Z6/36n27Of7JUon0diLLDw9VdXf6m3OSAV14/eMuzJ6SY9WAHsk/F" crossorigin="anonymous" defer&gt;&lt;/script&gt;
+<pre><code>&lt;script src="https://satellite.im/sdk/uplink-chat-0.1.0-6ea9920f0f6c.js" integrity="sha384-Lv5C9dlB/m/qzWzAL5mV7DNvC/l9AbtV5fP68h1nVUih5QyTKKk7VKEUGgiD8aCz" crossorigin="anonymous" defer&gt;&lt;/script&gt;
 &lt;uplink-chat space="https://satellite.im/join/#…"&gt;&lt;/uplink-chat&gt;</code></pre>
 <p>The first line names one version of the script and its hash, so a visitor's browser runs that file or nothing: whoever could change what satellite.im serves could still change nothing on your page. To move to a newer version, take the lines from here again. <code>https://satellite.im/sdk/uplink-chat.js</code>, with no hash, is always the newest, and leaves your page trusting whoever can change that file.</p>
 <p>That is all: no build step and no server of your own. <code>space</code> is a space's link. <a href="/docs/sdk/dashboard/">The dashboard</a> makes one and gives you these two lines with it filled in; <a href="/docs/sdk/cli/"><code>uplink new</code></a> or <a href="/docs/sdk/spaces/">the library</a> make one too.</p>

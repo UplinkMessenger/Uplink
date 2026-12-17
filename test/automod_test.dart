@@ -253,6 +253,26 @@ void main() {
 
     List<String> texts(HangoutRoom r) => [for (final m in r.messages) m.text];
 
+    test('a digit masking a vowel in a slur is blocked on send, edit and receipt', () async {
+      final a = ann.room(channel), b = bob.room(channel);
+      await a.open();
+      await b.open();
+      await _settle();
+      const hidden = 'f8ggot';
+      expect(a.automodRefuses(hidden)?.reasons.single.match, 'f****t');
+      expect(a.send(hidden), isFalse);
+      expect(a.send('Press F8 to start'), isTrue);
+      await _settle();
+      expect(a.edit(a.messages.single, 'F8GG0T!'), isFalse);
+
+      // An older client may still send it. The reader checks it independently.
+      final incoming = {'t': 'msg', 'id': '8' * 16, 'x': hidden, 'n': 'Ann', 'at': DateTime.now().millisecondsSinceEpoch};
+      ann.route.send(channel.chatRoom, NetCrypto.seal(channel.key, utf8.encode(jsonEncode(incoming))));
+      await _settle();
+      expect(texts(b), ['Press F8 to start']);
+      expect(b.heldMessages.single.verdict.action, AutomodAction.block);
+    });
+
     test('blocked is never sent; held waits for the owner, who lets it through for everyone, a latecomer too', () async {
       final o = owner.room(channel), a = ann.room(channel), b = bob.room(channel);
       for (final r in [o, a, b]) {
