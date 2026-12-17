@@ -120,6 +120,7 @@ void main() {
       await h.shoot(tester, const SignInScreen(fromWelcome: true), 'signal-width-${size.width.toInt()}', size: size, dark: true, dir: shots);
       expect(find.text('Sign up').hitTestable(), findsOneWidget);
       expect(tester.getSize(wave).width, lessThanOrEqualTo(560));
+      expect(tester.getBottomLeft(find.text('Sign in').last).dy, lessThan(size.height - 24));
       await tester.tap(find.text('Recovery words'));
       await settle(tester);
       expect(find.byType(EditableText), findsOneWidget);

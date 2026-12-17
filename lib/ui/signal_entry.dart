@@ -88,7 +88,7 @@ class SignalEntry extends StatelessWidget {
                     SizedBox(height: 112, child: wave)
                   else
                     Flexible(
-                      child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 112, maxHeight: 464), child: wave),
+                      child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 92, maxHeight: 464), child: wave),
                     ),
                   form,
                 ],

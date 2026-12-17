@@ -138,11 +138,15 @@ class _SignalWaveState extends State<SignalWave> with SingleTickerProviderStateM
             onPointerUp: _release,
             onPointerCancel: _release,
             // In a wide window the strands end inside the page instead of at the screen edge.
-            child: widget.fadeEdges ? DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: BoxDecoration(gradient: LinearGradient(colors: [paper, clear, clear, paper], stops: const [0, .14, .86, 1])),
-              child: artwork,
-            ) : artwork,
+            child: widget.fadeEdges
+                ? DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(colors: [paper, clear, clear, paper], stops: const [0, .14, .86, 1]),
+                    ),
+                    child: artwork,
+                  )
+                : artwork,
           ),
         ),
         PositionedDirectional(

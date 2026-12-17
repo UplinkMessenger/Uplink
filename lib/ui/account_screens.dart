@@ -925,6 +925,7 @@ class _SignInScreenState extends State<SignInScreen> {
       padding: EdgeInsets.only(bottom: context.tokens.space(4)),
       child: GlacierSegmentedControl(
         fullWidth: true,
+        size: !StoreBuild.on && MediaQuery.sizeOf(context).width < context.tokens.lenOf('24rem') ? GlacierSegmentedSize.sm : GlacierSegmentedSize.md,
         value: _phone ? 'phone' : _words ? 'words' : 'password',
         ariaLabel: 'How to sign in',
         onValueChange: (v) => setState(() {
