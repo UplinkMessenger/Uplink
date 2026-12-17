@@ -273,7 +273,7 @@ void main() {
   );
 
   testWidgets(
-    'the developer action replays a space and leaves a dismissible monitor',
+    'the monitor keeps counting late packets after the room becomes usable',
     (tester) async {
       final hub = FakeHub();
       voice.testRoute = FakeRoute(hub, 'reader');
@@ -317,8 +317,30 @@ void main() {
       expect(find.textContaining('51.0 ms peak'), findsOneWidget);
       await tester.pump(InitialReplay.firstReply);
       await tester.pump(const Duration(seconds: 2));
-      expect(find.textContaining('Replay finished'), findsOneWidget);
+      expect(find.textContaining('Watching sync'), findsOneWidget);
+      expect(room.loadingHistory, isFalse);
       expect(room.messages.single.text, 'kept');
+      int packets() {
+        final label = tester.widget<Text>(find.textContaining('Watching sync')).data!;
+        return int.parse(RegExp(r'(\d+) packets').firstMatch(label)!.group(1)!);
+      }
+
+      final first = packets();
+      await tester.pump(const Duration(minutes: 1));
+      expect(find.textContaining('Watching sync · 63s'), findsOneWidget);
+      final peer = HangoutRoom(
+        channel: general,
+        route: FakeRoute(hub, 'late'),
+        name: 'Grace',
+      );
+      await peer.open();
+      expect(peer.send('late batch'), isTrue);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(packets(), greaterThan(first));
+      expect(room.messages.last.text, 'late batch');
+      expect(room.loadingHistory, isFalse);
+      unawaited(peer.close());
       await tester.tap(find.bySemanticsLabel('Close sync monitor'));
       await tester.pump();
       expect(monitor, findsNothing);

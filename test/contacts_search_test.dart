@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/contact_search.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/ui/boned.dart';
 import 'package:ghost_messaging/ui/common.dart' show IconTap;
 import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
@@ -49,6 +51,10 @@ class _Lookup extends ContactsNetwork {
 }
 
 void main() {
+  setUpAll(() async {
+    final loader = FontLoader('Inter Variable')..addFont(rootBundle.load('assets/fonts/InterVariable-latin.ttf'));
+    await loader.load();
+  });
   late ListPhone phone;
   late _Lookup telegram, slack;
   const jo = InboxContact(network: 'slack', id: 'U1', name: 'Jo Lane', handle: '@jo.work');
@@ -161,6 +167,32 @@ void main() {
     await tester.tap(find.text('Send invitation'));
     await settle(tester);
     expect(matrix.chatsWith, ['@nia:server']);
+  });
+
+  testWidgets('a pending network lookup keeps the hint and results in place', (tester) async {
+    final pending = Completer<List<InboxContact>>();
+    telegram
+      ..hint = 'Search for a public name or the full username, including the @ sign'
+      ..external = (_) => pending.future;
+    await pumpScreen(tester, await loadSheet(tester), const ContactsScreen(), AppState(), size: const Size(350, 760));
+    await tester.enterText(find.byType(EditableText), 'Jo');
+    await settle(tester);
+    final row = find.byKey(const ValueKey('search-beyond-contacts'));
+    final before = tester.getRect(row);
+    final first = tester.getRect(find.text('Jo Lane').first);
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/bones/lookup-real.png'));
+    await tester.tap(row);
+    await settle(tester);
+    expect(find.descendant(of: row, matching: find.byType(Boned)), findsOneWidget);
+    expect(tester.getRect(row), before);
+    expect(tester.getRect(find.text('Jo Lane').first), first);
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/bones/lookup-bones.png'));
+    pending.complete([]);
+    await settle(tester);
+    expect(find.text('No matches on Telegram'), findsOneWidget);
+    expect(tester.getRect(row), before);
+    expect(tester.getRect(find.text('Jo Lane').first), first);
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/bones/lookup-empty.png'));
   });
 
   testWidgets('a late public search cannot open a picker over a different query', (tester) async {

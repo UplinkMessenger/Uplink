@@ -916,7 +916,8 @@ void main() {
             );
             await show(tester, h, people, 'large-text-$device-${room.key}-$n-${layout.name}', layout, size: SpaceHarness.computer, choices: const {'text_scale': '150'});
             expect(tester.takeException(), isNull, reason: why);
-            expect(MediaQuery.textScalerOf(tester.element(find.byType(CallPeople))).scale(10), closeTo(15 * device, 0.001), reason: why);
+            // AppTextScale applies the 150% preference over the 105% default.
+            expect(MediaQuery.textScalerOf(tester.element(find.byType(CallPeople))).scale(10), closeTo(10 * 1.05 * 1.5 * device, 0.001), reason: why);
             expect(accounted(tester), n, reason: why);
             // A name under a face has its whole line: the cell grew with the words, the face gave way.
             for (final id in drawn('call-face-')) {

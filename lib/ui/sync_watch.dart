@@ -100,8 +100,8 @@ void chooseSync(BuildContext context) {
 OverlayEntry? _watch;
 
 /// Collect engine timings without rebuilding on every frame or every packet.
-/// Keep the last reading until dismissed, including the first frame of the
-/// populated page. The engine delivers timings in batches.
+/// A join acknowledges a subscription, not the final packet. Keep measuring
+/// until dismissed, including late batches after the first page is usable.
 class _SyncWatch extends StatefulWidget {
   const _SyncWatch({
     required this.packets,
@@ -119,11 +119,10 @@ class _SyncWatch extends StatefulWidget {
 class _SyncWatchState extends State<_SyncWatch> {
   late final StreamSubscription<Object> _packets;
   late final Timer _tick;
-  Timer? _finish;
   int _total = 0, _ready = 0, _failed = 0, _received = 0;
   int _frames = 0, _slow = 0, _peak = 0;
   double _hz = 60;
-  bool _done = false;
+  int _seconds = 0;
   bool _bottom = false;
 
   @override
@@ -133,7 +132,12 @@ class _SyncWatchState extends State<_SyncWatch> {
     WidgetsBinding.instance.addTimingsCallback(_timings);
     _tick = Timer.periodic(
       const Duration(milliseconds: 200),
-      (_) => setState(() {}),
+      (timer) {
+        // Fast feedback on opening, then one update a second for long runs.
+        if (timer.tick <= 5 || timer.tick % 5 == 0) {
+          setState(() => _seconds = timer.tick ~/ 5);
+        }
+      },
     );
     // Start outside build. Notifying the live rooms rebuilds their pages.
     scheduleMicrotask(() async {
@@ -149,11 +153,6 @@ class _SyncWatchState extends State<_SyncWatch> {
           }
         }),
       );
-      if (!mounted) return;
-      _finish = Timer(const Duration(milliseconds: 1400), () {
-        _stop();
-        setState(() => _done = true);
-      });
     });
   }
 
@@ -176,29 +175,20 @@ class _SyncWatchState extends State<_SyncWatch> {
     }
   }
 
-  void _stop() {
-    _finish?.cancel();
+  @override
+  void dispose() {
     _tick.cancel();
     unawaited(_packets.cancel());
     WidgetsBinding.instance.removeTimingsCallback(_timings);
-  }
-
-  @override
-  void dispose() {
-    if (!_done) _stop();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final status = !_done
-        ? 'Syncing'
-        : _failed > 0
-        ? 'Incomplete'
-        : 'Replay finished';
+    final status = _failed > 0 ? 'Incomplete' : _ready < _total ? 'Syncing' : 'Watching sync';
     final stats = _frames == 0
-        ? (_done ? 'No frame timings available' : 'Measuring frames…')
+        ? 'Measuring frames…'
         : '$_slow/$_frames slow · ${(_peak / 1000).toStringAsFixed(1)} ms peak · ${_hz.round()} Hz';
     final text = pageText(t, t.fontSize('xs'), color: t.color('app-ink'));
     return SafeArea(
@@ -242,7 +232,7 @@ class _SyncWatchState extends State<_SyncWatch> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '$status · $_ready/$_total rooms · $_received packets',
+                              '$status · ${_seconds}s · $_ready/$_total rooms · $_received packets',
                               style: text.copyWith(fontWeight: FontWeight.w600),
                             ),
                             Text(stats, style: text),

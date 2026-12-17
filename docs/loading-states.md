@@ -21,9 +21,9 @@ In a build with developer mode, open **Settings → Developer → Clear cache an
 
 The app clears its image and visual effects caches, invalidates the selected rooms’ message indexes and previews, and clears their last-join markers. It asks the relay for retained history and merges the replies with the saved records. Keys, drafts, saved messages, pending sends, downloads and unrelated chat services stay intact.
 
-The floating monitor counts rooms and incoming packets. Tap the readout to move it between the top and bottom of the window. Close it with ×. A slow frame means that either Flutter’s build or raster time exceeded one refresh interval. Peak shows the longest of those times. For a representative measurement, use a profile or release build on the target device.
+The floating monitor shows elapsed seconds, rooms that answered the initial request and incoming packets. A full sync can take over a minute. **Watching sync** means the initial requests returned and the monitor is still counting late batches. Leave it open through the sync. Tap the readout to move it between the top and bottom of the window. Close it with × to stop measuring. A slow frame means that either Flutter’s build or raster time exceeded one refresh interval. Peak shows the longest of those times. For a representative measurement, use a profile or release build on the target device.
 
-The relay acknowledges a join before sending history and has no final history packet. An uncached chat waits up to 800 ms for a first response, then looks for a 250 ms pause between batches. The loading view ends after at most four seconds of replay. A new invitation still needs its first signed list of spaces. Later packets continue to arrive normally. An incomplete run means at least one room could not refresh or was still busy.
+The relay acknowledges a join before sending history and has no final history packet. An uncached chat waits up to 800 ms for a first response, then looks for a 250 ms pause between batches. The initial skeleton gives way after at most four seconds of replay so the chat can be used while more history arrives. A new invitation still needs its first signed list of spaces. **Incomplete** means at least one room could not refresh or was still busy.
 
 The checks in [circle_sync_loading_test.dart](../test/circle_sync_loading_test.dart) cover the loading transitions, placement and monitor. [circle_join_gaps_test.dart](../test/circle_join_gaps_test.dart) exercises replay against an in-memory relay.
 
@@ -56,8 +56,15 @@ Run the focused loader tests from the Flutter app root.
 flutter test --no-pub test/boned_test.dart test/boned_screens_test.dart test/loading_states_test.dart test/skeleton_coverage_test.dart test/notes_screen_test.dart test/file_previews_test.dart test/market_discover_test.dart
 ```
 
-To inspect the waiting states for Notes and conversation preferences, the following filtered run writes screenshots under `build/bones/`.
+### Visual comparisons
+
+These commands write the loading and reference screenshots under `build/bones/`. Keep the name filter on the second command so unrelated reference images in the repository stay unchanged.
 
 ```sh
-flutter test --no-pub --update-goldens --name 'only an empty note|conversation settings show' test/skeleton_coverage_test.dart test/notes_screen_test.dart
+flutter test --no-pub --update-goldens test/boned_screens_test.dart test/boned_test.dart test/skeleton_coverage_test.dart
+flutter test --no-pub --update-goldens --name 'the fixes form keeps|only an empty note|a pending network lookup' test/claude_circle_screens_test.dart test/notes_screen_test.dart test/contacts_search_test.dart
 ```
+
+Compare matching `-bones` or `-waiting` and `-real` frames at the same scale. The conversation and settings row sheets stack the two versions. Compare the leading edges of the first two rows, the composer, controls and section dividers. Text lengths and item counts can change with the data. The contact search example also captures an empty response after a multi-line hint.
+
+The widget tests measure bounds in addition to rendering examples. The contact grid runs on phone and desktop in both reading directions. [Stream tests](../test/stream_view_key_test.dart) hold a video renderer during startup and check that the skeleton never takes ownership of a live picture. [Sync tests](../test/circle_sync_loading_test.dart) simulate a late packet after a minute and check that the chat stays usable.

@@ -50,11 +50,13 @@ import 'package:ghost_messaging/plugins/plugin.dart' show ListGroup, RowFace;
 import 'package:ghost_messaging/plugins/embeds.dart' show Embeds, Fetched;
 import 'package:ghost_messaging/plugins/ui.dart' show BrandFace, FilterButton, PluginRow, SectionTabs;
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/summaries.dart';
 import 'package:ghost_messaging/stickers.dart';
 import 'package:ghost_messaging/ui/background_picker.dart';
 import 'package:ghost_messaging/ui/chat_settings.dart';
 import 'package:ghost_messaging/ui/common.dart' show GhostLogo, IconTap;
+import 'package:ghost_messaging/ui/inbox_selector.dart' show SplitInboxSelector;
 import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/computers.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
@@ -779,7 +781,10 @@ void main() {
       expect(find.text('0:23'), findsOneWidget);
       final mic = find.byWidgetPredicate((w) => w is IconTap && w.label == 'Record a voice message');
       expect(mic, findsOneWidget);
-      expect(find.byWidgetPredicate((w) => w is IconTap && w.label == 'Send'), findsNothing);
+      // Graphite keeps an inactive Send beside the microphone.
+      final send = find.byWidgetPredicate((w) => w is IconTap && w.label == 'Send');
+      expect(send, dark ? findsOneWidget : findsNothing);
+      if (dark) expect(tester.widget<IconTap>(send).onPressed, isNull);
       // One playing: where it has got to, and Pause where Play was.
       Sms.instance.voice.add(const VoicePlayback(part: 911, position: Duration(seconds: 3), length: Duration(milliseconds: 7400), playing: true));
       await _settle(tester);
@@ -1095,7 +1100,9 @@ void main() {
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
     installSettingsStyles(sheet);
     // Icons alone since 2026-11-15, each tab named for a screen reader.
-    Finder chip(String label) => find.descendant(
+    Finder chip(String label) => find.byType(SplitInboxSelector).evaluate().isNotEmpty
+        ? find.byKey(ValueKey('selector-split-$label'))
+        : find.descendant(
           of: find.byType(SectionTabs),
           matching: find.byWidgetPredicate((w) => (w is Semantics && (w.properties.label == label || (w.properties.label ?? '').startsWith('$label, '))) || (w is Text && w.data == label)),
         );
@@ -1870,9 +1877,10 @@ void main() {
     for (final dark in [false, true]) {
       // Tabs: icons alone, voice among them.
       await _shoot(tester, sheet, const AppShell(), '20-layout-tabs', dark: dark);
-      expect(find.byType(SectionTabs), findsOneWidget);
+      final tabs = find.byType(dark ? SplitInboxSelector : SectionTabs);
+      expect(tabs, findsOneWidget);
       // Circles where Spaces was (Matt, 2026-11-17: "Let's do a circle for now ... with it's own sidebar full of spaces").
-      final circlesTab = find.descendant(of: find.byType(SectionTabs), matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.circleDot));
+      final circlesTab = find.descendant(of: tabs, matching: find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.circleDot));
       expect(circlesTab, findsOneWidget);
       // The call: a banner just above the dock, the people talking rippling in it (Matt, 2026-11-15: "switch the
       // active call to be a banner again in the sidebar just above the navigation bar").
@@ -2095,7 +2103,10 @@ void main() {
     _answerChannel();
     final sheet = (await tester.runAsync(() => loadTokenSheet(more: const ['assets/css/ink.css', 'assets/css/app.css'])))!;
     installSettingsStyles(sheet);
-    await tester.runAsync(() => Summaries.instance.start(AppState()));
+    // A model scan cached by another test belongs to its expired fake clock.
+    Qwen.instance.debugReset();
+    addTearDown(Qwen.instance.debugReset);
+    await Summaries.instance.start(AppState());
     // Maya's newest are hers, unread: the text the person had waiting for the phone is set aside for this picture.
     _summaryPicture = true;
     addTearDown(() => _summaryPicture = false);
@@ -2107,7 +2118,7 @@ void main() {
       // Marked as a summary (the top bar's Stardust mark is drawn with the same icon, and is not counted).
       expect(find.byWidgetPredicate((w) => w is AppIcon && w.icon == Lucide.sparkles).evaluate().where((e) => e.findAncestorWidgetOfExactType<SoulFlame>() == null), hasLength(1), reason: 'marked as a summary');
       // In Settings › Messages: the switch, and that it is made on this phone.
-      await _shoot(tester, sheet, const SettingsSectionScreen('messages'), '17-summary-settings', dark: dark);
+      await _shoot(tester, sheet, const SettingsSectionScreen('conversations'), '17-summary-settings', dark: dark);
       expect(find.text('Summarize unread conversations'), findsOneWidget);
       expect(find.textContaining('nothing is sent anywhere'), findsOneWidget);
     }

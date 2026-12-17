@@ -12,6 +12,7 @@ import 'slider_track.dart';
 import 'interaction_motion.dart';
 
 import 'boned.dart';
+import 'skeleton.dart' show SkeletonPicture;
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -768,6 +769,8 @@ class StreamView extends StatefulWidget {
 }
 
 class _StreamViewState extends State<StreamView> {
+  // Laying out a placeholder must never take the picture from a live tile.
+  late final bool _standIn;
   RTCVideoRenderer? _renderer;
   bool _ready = false, _taking = false;
   late String _id = widget.stream.id;
@@ -781,6 +784,8 @@ class _StreamViewState extends State<StreamView> {
   @override
   void initState() {
     super.initState();
+    _standIn = Boned.within(context);
+    if (_standIn) return;
     if (widget.claim) StreamClaims.take(_id, this);
     StreamClaims.changes.addListener(_claimsChanged);
     unawaited(_take());
@@ -823,6 +828,7 @@ class _StreamViewState extends State<StreamView> {
       setState(() => _ready = true);
     } finally {
       _taking = false;
+      if (mounted && !_ready) setState(() {});
     }
   }
 
@@ -845,7 +851,7 @@ class _StreamViewState extends State<StreamView> {
   @override
   void didUpdateWidget(StreamView old) {
     super.didUpdateWidget(old);
-    if (identical(old.stream, widget.stream)) return;
+    if (_standIn || identical(old.stream, widget.stream)) return;
     if (old.stream.id != widget.stream.id) {
       // Another stream altogether: the renderer is let go of, and one taken for this.
       if (old.claim) StreamClaims.give(_id, this);
@@ -860,14 +866,20 @@ class _StreamViewState extends State<StreamView> {
 
   @override
   void dispose() {
-    StreamClaims.changes.removeListener(_claimsChanged);
-    _drop();
-    if (widget.claim) StreamClaims.give(_id, this);
+    if (!_standIn) {
+      StreamClaims.changes.removeListener(_claimsChanged);
+      _drop();
+      if (widget.claim) StreamClaims.give(_id, this);
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_standIn) return const BoneWhole(child: SizedBox.expand());
+    if (_taking && !_ready && _mine && GlacierTheme.maybeOf(context) != null) {
+      return const SkeletonPicture(label: 'Loading video');
+    }
     final r = _renderer;
     return _ready && r != null ? RTCVideoView(r, mirror: widget.mirror, objectFit: widget.contain ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover) : const SizedBox.shrink();
   }

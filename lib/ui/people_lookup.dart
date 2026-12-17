@@ -7,6 +7,7 @@ import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../inbox/inbox.dart';
 import '../kit/settings_type.dart';
+import 'boned.dart';
 import 'common.dart';
 import 'inbox_ui.dart' show inboxMark;
 
@@ -142,7 +143,8 @@ class _PeopleLookupState extends State<PeopleLookup> {
         : only == null
         ? 'Search beyond contacts'
         : 'Search on ${only.name}';
-    final detail = _feedback ?? (only == null ? 'Choose which network receives your search' : only.lookupHint);
+    final hint = only == null ? 'Choose which network receives your search' : only.lookupHint;
+    final detailStyle = pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'));
     void choose() {
       if (only != null) {
         unawaited(_lookup(only));
@@ -182,7 +184,7 @@ class _PeopleLookupState extends State<PeopleLookup> {
           spacing: t.space(3),
           children: [
             if (_busy != null)
-              const GhostSpinner(size: 18)
+              SizedBox.square(dimension: only == null ? 18 : 22, child: const Center(child: GhostSpinner(size: 18)))
             else if (only != null)
               inboxMark(only, size: 22, badge: true)
             else
@@ -192,7 +194,14 @@ class _PeopleLookupState extends State<PeopleLookup> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title, style: pageText(t, t.fontSize('sm'), weight: 'semibold')),
-                  if (detail != null && _busy == null) Text(detail, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
+                  if (_feedback case final feedback?)
+                    Stack(children: [
+                      // A short result still occupies the original hint's lines.
+                      if (hint != null) Opacity(opacity: 0, child: Text(hint, style: detailStyle)),
+                      Text(feedback, style: detailStyle),
+                    ])
+                  else if (hint != null)
+                    bonedWhile(_busy != null, Text(hint, style: detailStyle)),
                 ],
               ),
             ),

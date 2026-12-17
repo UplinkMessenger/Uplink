@@ -1,8 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/ui/boned.dart';
+import 'package:ghost_messaging/ui/skeleton.dart';
 import 'package:ghost_messaging/ui/voice_screen.dart';
+
+import 'support/list_harness.dart';
 
 /// GMFB-5 (Matt, Mac 0.11.3: "When I switch off video, it shows a still frame of my video on someone elses stream and
 /// the video for their stream never shows up"): call tiles are laid out by place, so when my tile goes the next person's
@@ -20,6 +27,50 @@ class _Stream implements MediaStream {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('a video placeholder keeps its bounds without claiming a live picture', (tester) async {
+    final sheet = await loadSheet(tester);
+    final stream = _Stream('preview');
+    final texture = Completer<Map<String, int>>();
+    var created = 0;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('FlutterWebRTC.Method'), (call) async {
+      if (call.method == 'createVideoRenderer') {
+        created++;
+        return texture.future;
+      }
+      return null;
+    });
+    messenger.setMockStreamHandler(const EventChannel('FlutterWebRTC/Texture7'), MockStreamHandler.inline(onListen: (_, _) {}));
+    final waiting = ValueNotifier(true);
+    final tile = StreamView(stream: stream, claim: true);
+    await pumpScreen(tester, sheet, Center(
+      child: SizedBox(
+        width: 320,
+        height: 180,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: waiting,
+          builder: (_, pending, _) => pending ? Boned(child: tile) : tile,
+        ),
+      ),
+    ), AppState());
+    final before = tester.getRect(find.byType(BoneWhole));
+    expect(before.size, const Size(320, 180));
+    expect(created, 0);
+    expect(StreamClaims.takerOf(stream.id), isNull);
+
+    waiting.value = false;
+    await tester.pump();
+    await tester.pump();
+    expect(created, 1);
+    expect(tester.getRect(find.byType(SkeletonPicture)), before);
+    texture.complete({'textureId': 7});
+    await tester.pumpAndSettle();
+    expect(find.byType(SkeletonPicture), findsNothing);
+    expect(tester.getRect(find.byType(RTCVideoView)), before);
+    await tester.pumpWidget(const SizedBox());
+    waiting.dispose();
+  });
 
   testWidgets('a picture that stays is never drawn on the renderer of one that left', (tester) async {
     var next = 1;
