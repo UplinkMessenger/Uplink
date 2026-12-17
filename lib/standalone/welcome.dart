@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
@@ -19,6 +18,7 @@ import '../ui/account_screens.dart';
 import '../ui/common.dart' show openDocs, push, toast;
 import '../ui/computers.dart' show PairButton;
 import '../ui/referral_page.dart' show referralErrorWords;
+import '../ui/signal_entry.dart';
 import '../ui/secure_reminder.dart' show startSecureReminder;
 import '../kit/semantic_colors.dart';
 import 'standalone.dart' show StandaloneCalls;
@@ -95,6 +95,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
 
   /// A friend's invite code, where one sent them here: optional.
   final _referral = TextEditingController();
+  bool _showReferral = false;
 
   /// What is wrong with what was typed, or why the username could not be had; and what is being done now, in
   /// words, while something is.
@@ -120,6 +121,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
   /// reminds of them later). A username that cannot be had stops here; an account that cannot be made does not, and
   /// the welcome is done all the same.
   Future<void> _go() async {
+    if (_busy != null) return;
     final want = tidyHandle(_username.text);
     final password = _password.text;
     if (!Me.goodUsername(want)) {
@@ -177,134 +179,108 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
   Widget _page(BuildContext context) {
     final t = context.tokens;
     final me = Me.instance;
-    final pad = MediaQuery.paddingOf(context);
     final busy = _busy;
-    final side = math.max(t.space(6), (MediaQuery.sizeOf(context).width - t.lenOf('36rem')) / 2);
-    return ColoredBox(
-      color: t.color('glacier-bg'),
-      child: SettingsPaneScope(
-        finder: SettingsFinder(),
-        child: ListenableBuilder(
-          listenable: me,
-          builder: (context, _) => ListView(
-            // A column of a readable width on an iPad or a wide window, centred.
-            padding: EdgeInsetsDirectional.fromSTEB(side, pad.top + t.space(8), side, pad.bottom + t.space(8)),
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+    final note = welcomeNote(AppState.maybeOf(context)?.choice(StandaloneCalls.noteKey, '') ?? '');
+    return SignalEntry(
+      username: _username,
+      signIn: false,
+      action: Account.instance.signedIn ? null : SignalLink(
+        key: const ValueKey('welcome-sign-in'),
+        label: 'Sign in'.t,
+        onPressed: busy != null ? null : () => push(context, (_) => const SignInScreen(fromWelcome: true)),
+      ),
+      children: [
+        SizedBox(height: t.space(2)),
+        Text(askPassword ? 'Set a password to sign in again.'.t : 'Friends can reach you by this name.'.t,
+            style: pageText(t, t.fontSize('md'), color: t.color('app-ink-2'), height: 1.45)),
+        if (note != null) ...[
+          SizedBox(height: t.space(4)),
+          SettingsCallout(key: const ValueKey('welcome-note'), icon: const AppIcon(Lucide.info, size: 18), child: Text(note)),
+        ],
+        SizedBox(height: t.space(5)),
+        PaneSection(
+          footer: _problem == null ? null : Text(_problem!, style: TextStyle(color: t.danger)),
+          children: [
+            SettingRowBox(
+              child: GlacierInput(
+                key: const ValueKey('welcome-username'),
+                controller: _username,
+                placeholder: 'Username'.t,
+                ariaLabel: 'Username',
+                autoCorrect: false,
+                autoCapitalize: TextCapitalization.none,
+                autoComplete: 'username',
+                size: GlacierFieldSize.md,
+                onSubmitted: (_) => _go(),
+              ),
+            ),
+            if (askPassword) SettingRowBox(
+              child: GlacierInput(
+                key: const ValueKey('welcome-password'),
+                controller: _password,
+                placeholder: 'Password'.t,
+                ariaLabel: 'Password',
+                type: GlacierInputType.password,
+                autoCorrect: false,
+                autoCapitalize: TextCapitalization.none,
+                autoComplete: 'new-password',
+                size: GlacierFieldSize.md,
+                onSubmitted: (_) => _go(),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: t.space(2)),
+        if (!_showReferral)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SignalLink(
+              key: const ValueKey('welcome-add-referral'),
+              label: 'Add invite code'.t,
+              add: true,
+              onPressed: busy != null ? null : () => setState(() => _showReferral = true),
+            ),
+          )
+        else
+          PaneSection(
+            footer: const Tr('Optional. If a friend invited you, their code thanks them with Stardust.'),
             children: [
-              // The app's mark on black, as the computer's first page has it (lib/desktop/ui/wizard.dart).
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Container(
-                  width: t.lenOf('4rem'),
-                  height: t.lenOf('4rem'),
-                  decoration: BoxDecoration(color: const Color(0xFF000000), borderRadius: BorderRadius.circular(t.lenOf('1rem')), border: Border.all(color: t.color('app-rule'))),
-                  alignment: Alignment.center,
-                  child: Image.asset('assets/art/ghost-mark.png', width: t.lenOf('3.2rem'), height: t.lenOf('3.2rem')),
+              SettingRowBox(
+                child: GlacierInput(
+                  key: const ValueKey('welcome-referral'),
+                  controller: _referral,
+                  placeholder: 'Friend\'s invite code'.t,
+                  ariaLabel: 'Friend\'s invite code',
+                  autoCorrect: false,
+                  autoCapitalize: TextCapitalization.characters,
+                  size: GlacierFieldSize.md,
+                  onSubmitted: (_) => _go(),
                 ),
               ),
-              SizedBox(height: t.space(6)),
-              Text('Uplink', style: pageText(t, t.fontSize('2xl'), weight: 'bold', color: t.color('app-ink'), height: 1.2)),
-              SizedBox(height: t.space(2)),
-              Text(askPassword ? 'Pick a username and a password.'.t : 'Pick a username. It is how people find you, and the name they see.'.t, style: pageText(t, t.fontSize('md'), color: t.color('app-ink-2'), height: 1.45)),
-              // Why this device starts with nothing, where it was just made to (lib/account/account.dart).
-              if (welcomeNote(AppState.maybeOf(context)?.choice(StandaloneCalls.noteKey, '') ?? '') case final note?) ...[
-                SizedBox(height: t.space(4)),
-                SettingsCallout(key: const ValueKey('welcome-note'), icon: const AppIcon(Lucide.info, size: 18), child: Text(note)),
-              ],
-              SizedBox(height: t.space(6)),
-              PaneSection(
-                footer: _problem == null ? null : Text(_problem!, style: TextStyle(color: t.danger)),
-                children: [
-                  SettingRowBox(
-                    child: GlacierInput(
-                      key: const ValueKey('welcome-username'),
-                      controller: _username,
-                      placeholder: 'Username'.t,
-                      ariaLabel: 'Username',
-                      autoCorrect: false,
-                      autoCapitalize: TextCapitalization.none,
-                      autoComplete: 'username',
-                      size: GlacierFieldSize.md,
-                      onSubmitted: (_) => _go(),
-                    ),
-                  ),
-                  if (askPassword) SettingRowBox(
-                    child: GlacierInput(
-                      key: const ValueKey('welcome-password'),
-                      controller: _password,
-                      placeholder: 'Password'.t,
-                      ariaLabel: 'Password',
-                      type: GlacierInputType.password,
-                      autoCorrect: false,
-                      autoCapitalize: TextCapitalization.none,
-                      autoComplete: 'new-password',
-                      size: GlacierFieldSize.md,
-                      onSubmitted: (_) => _go(),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: t.space(4)),
-              // A friend's invite code, where one sent them here (lib/ui/referral_page.dart's share words ask for it at
-              // sign-up). Optional: left empty, nothing is sent.
-              PaneSection(
-                footer: const Tr('Optional. If a friend invited you, their code thanks them with Stardust.'),
-                children: [
-                  SettingRowBox(
-                    child: GlacierInput(
-                      key: const ValueKey('welcome-referral'),
-                      controller: _referral,
-                      placeholder: 'Friend\'s invite code'.t,
-                      ariaLabel: 'Friend\'s invite code',
-                      autoCorrect: false,
-                      autoCapitalize: TextCapitalization.characters,
-                      size: GlacierFieldSize.md,
-                      onSubmitted: (_) => _go(),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: t.space(6)),
-              PairButton(
-                key: const ValueKey('welcome-continue'),
-                label: busy ?? (me.ready ? 'Continue' : 'Connecting…'),
-                icon: Lucide.arrowRight,
-                onPressed: busy != null || !me.ready ? null : _go,
-              ),
-              // What is agreed to by making an account, in the App Store build (App Review 1.2: an app where people
-              // write to each other has terms that allow nothing objectionable and no abuse, agreed to before joining).
-              if (StoreBuild.on) ...[
-                SizedBox(height: t.space(4)),
-                Text('By continuing you agree to Uplink\'s terms of use, which allow no objectionable content and no abuse of anyone, and to its privacy policy.'.t, key: const ValueKey('welcome-terms'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45)),
-                SizedBox(height: t.space(2)),
-                Wrap(spacing: t.space(4), children: [
-                  _DocLink('Terms of use', () => openDocs('terms')),
-                  _DocLink('Privacy policy', () => openDocs('privacy')),
-                ]),
-              ],
-              // Someone with an account becomes it instead (Matt, 2026-11-17: "We need to have a way to login to
-              // existing accounts"), from a section of its own on this same page (Matt, 2026-11-20: "it should have an
-              // 'already have an account' section on the first page").
-              if (!Account.instance.signedIn) ...[
-                SizedBox(height: t.space(8)),
-                Container(height: 1, color: t.color('app-rule')),
-                SizedBox(height: t.space(6)),
-                Text('Already have an account?', style: pageText(t, t.fontSize('lg'), weight: 'semibold', color: t.color('app-ink'), height: 1.3)),
-                SizedBox(height: t.space(1)),
-                Text('Sign in with your username and password, or your recovery words.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45)),
-                SizedBox(height: t.space(4)),
-                PairButton(
-                  key: const ValueKey('welcome-sign-in'),
-                  label: 'Sign in',
-                  icon: Lucide.keyRound,
-                  quiet: true,
-                  onPressed: busy != null ? null : () => push(context, (_) => const SignInScreen()),
-                ),
-              ],
             ],
           ),
+        SizedBox(height: t.space(3)),
+        ListenableBuilder(
+          listenable: me,
+          builder: (context, _) => PairButton(
+            key: const ValueKey('welcome-continue'),
+            label: busy ?? (me.ready ? 'Create account'.t : 'Connecting…'.t),
+            icon: Lucide.arrowRight,
+            onPressed: busy != null || !me.ready ? null : _go,
+          ),
         ),
-      ),
+        // What is agreed to by making an account, in the App Store build (App Review 1.2: an app where people
+        // write to each other has terms that allow nothing objectionable and no abuse, agreed to before joining).
+        if (StoreBuild.on) ...[
+          SizedBox(height: t.space(4)),
+          Text('By continuing you agree to Uplink\'s terms of use, which allow no objectionable content and no abuse of anyone, and to its privacy policy.'.t, key: const ValueKey('welcome-terms'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45)),
+          SizedBox(height: t.space(2)),
+          Wrap(spacing: t.space(4), children: [
+            _DocLink('Terms of use', () => openDocs('terms')),
+            _DocLink('Privacy policy', () => openDocs('privacy')),
+          ]),
+        ],
+      ],
     );
   }
 }

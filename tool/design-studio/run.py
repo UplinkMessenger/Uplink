@@ -12,12 +12,15 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 os.chdir(ROOT)
-out = ROOT / 'build/studio'
+motion = '--build-motion' in sys.argv
+out = ROOT / ('build/motion-studio' if motion else 'build/studio')
 out.mkdir(parents=True, exist_ok=True)
 lock = (out / 'lock').open('w')
 try:
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError:
+    if motion:
+        sys.exit('A Motion preview build is already in progress.')
     sys.exit('Uplink Studio is running at http://127.0.0.1:7358/')
 
 if not Path('.dart_tool/package_config.json').exists():
@@ -53,6 +56,16 @@ assets.mkdir(exist_ok=True)
 images = {p.stem:encode(p) for p in Path('tool/design-studio/faces').glob('*.jpg')}
 images['cover'] = encode(Path('site/art/space/hero.webp'))
 (assets / 'images.json').write_text(json.dumps(images))
+
+if motion:
+    # Keep the review build and its asset manifest separate from both the
+    # hot-reload session and the distributable web app.
+    subprocess.run(['flutter', 'build', 'web', '--no-pub', '--release',
+                    '--no-web-resources-cdn', '--no-wasm-dry-run', '--no-tree-shake-icons',
+                    '--dart-define=STUDIO_MOTION=true', '-t', 'test/studio/main.dart',
+                    '-o', str(out / 'web')], cwd=project, check=True)
+    print('Serve with python3 -m http.server 7361 --bind 127.0.0.1 --directory build/motion-studio/web')
+    sys.exit(0)
 
 def snapshot():
     stamps = {}

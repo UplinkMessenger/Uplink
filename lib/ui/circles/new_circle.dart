@@ -10,6 +10,7 @@ import '../../analytics/analytics.dart';
 import '../../platform_info.dart';
 import 'dart:math' as math;
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
@@ -411,7 +412,7 @@ class _NewCircleScreenState extends State<NewCircleScreen> {
             final friends = _buddies.roomFriends;
             return _form([
                 // The circle as it will look: its face, name and first spaces.
-                Center(child: CircleFace(key: const ValueKey('new-circle-face'), hue: _hue, icon: _icon, picture: _picture, size: 76, selected: _picture == null)),
+                Center(child: CircleFace(key: const ValueKey('new-circle-face'), hue: _hue, icon: _icon, picture: _picture, size: 76, selected: _picture == null).previewMotion(context, MotionTarget.identity, value: (_hue, _icon))),
                 SizedBox(height: t.space(2)),
                 Text(name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xl'), weight: 'bold')),
                 SizedBox(height: t.space(2)),

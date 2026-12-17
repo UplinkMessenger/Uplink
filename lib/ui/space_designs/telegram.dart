@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -731,7 +732,7 @@ class _PersonRow extends StatelessWidget {
             ),
             padding: EdgeInsetsDirectional.fromSTEB(_rowLeft, pad, 14, pad),
             child: Row(children: [
-              ExcludeSemantics(child: SpaceFace(key: ValueKey('tg-face-${p.id}'), call: call, person: p, size: _faceSize)),
+              ExcludeSemantics(child: SpaceFace(key: ValueKey('tg-face-${p.id}'), call: call, person: p, size: _faceSize).previewMotion(context, MotionTarget.speaker, value: level > .1, selected: level > .1)),
               const SizedBox(width: _faceGap),
               Expanded(
                 child: ExcludeSemantics(
@@ -902,7 +903,7 @@ class _VideoTile extends StatelessWidget {
                         end: 0,
                         top: 0,
                         height: above,
-                        child: Center(child: ExcludeSemantics(child: SpaceFace(key: ValueKey('tg-tile-${p.id}'), call: call, person: p, size: math.min(56.0, above / 1.85)))),
+                        child: Center(child: ExcludeSemantics(child: SpaceFace(key: ValueKey('tg-tile-${p.id}'), call: call, person: p, size: math.min(56.0, above / 1.85)).previewMotion(context, MotionTarget.speaker, value: talking, selected: talking))),
                       ),
                     ]);
                   }),
@@ -1021,7 +1022,7 @@ class _RoundButton extends StatelessWidget {
                   height: 50,
                   decoration: BoxDecoration(shape: BoxShape.circle, color: ground, border: on || danger ? null : Border.all(color: t.color('app-rule'))),
                   alignment: Alignment.center,
-                  child: AppIcon(icon, size: 22, wash: false, color: mark),
+                  child: AppIcon(icon, size: 22, wash: false, color: mark).previewMotion(context, MotionTarget.callTools, value: on, selected: !danger),
                 ),
               ),
               const SizedBox(height: 6),
@@ -1093,7 +1094,7 @@ class _MicButton extends StatelessWidget {
                     border: live ? null : Border.all(color: locked ? t.color('app-ink-4') : t.color('app-rule'), width: locked ? 1.5 : 1),
                   ),
                   alignment: Alignment.center,
-                  child: AppIcon(icon, size: locked ? 22 : 26, wash: false, color: live ? const Color(0xFFFFFFFF) : t.color(locked ? 'app-ink-3' : 'app-ink')),
+                  child: AppIcon(icon, size: locked ? 22 : 26, wash: false, color: live ? const Color(0xFFFFFFFF) : t.color(locked ? 'app-ink-3' : 'app-ink')).previewMotion(context, MotionTarget.microphone, value: live),
                 ),
               ),
             ]),

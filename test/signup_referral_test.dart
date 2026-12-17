@@ -42,6 +42,9 @@ void main() {
       await pumpScreen(tester, sheet, StandaloneWelcome(onDone: () {}), AppState(), direction: direction);
       final username = find.byKey(const ValueKey('welcome-username'));
       final code = find.byKey(const ValueKey('welcome-referral'));
+      expect(code, findsNothing);
+      await tester.tap(find.byKey(const ValueKey('welcome-add-referral')));
+      await tester.pump();
       expect(code, findsOneWidget);
       expect(tester.getTopLeft(code).dy, greaterThan(tester.getTopLeft(username).dy));
       // The two fields share one column, mirrored or not.

@@ -20,6 +20,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
@@ -912,7 +913,7 @@ class _Face extends StatelessWidget {
           child: room != null
               ? SpacePicture(room: room, id: p.me ? room.me : p.id, builder: (context, picture) => RippleAvatar(name: name, level: loud, muted: p.muted, size: size, child: pictureOfSpace(context, picture, size)))
               : callFace(context, call.channel, p.id, name: name, username: p.username, level: loud, muted: p.muted, size: size),
-        );
+        ).previewMotion(context, MotionTarget.speaker, value: loud > .1, selected: loud > .1);
       },
     );
   }

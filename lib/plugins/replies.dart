@@ -21,6 +21,7 @@ library;
 
 import 'dart:async';
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -264,8 +265,8 @@ class ReplyChips extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         child: Row(children: [
           for (final w in lead) ...[w, SizedBox(width: t.space(2))],
-          for (final r in replies) ...[
-            replyChip(context, r, thread == null ? null : () => thread.write(r)),
+          for (final (i, r) in replies.indexed) ...[
+            replyChip(context, r, thread == null ? null : () => thread.write(r)).previewMotion(context, MotionTarget.suggestions, value: r, order: i),
             SizedBox(width: t.space(2)),
           ],
         ]),

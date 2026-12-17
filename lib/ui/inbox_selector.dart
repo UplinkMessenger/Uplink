@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -136,7 +137,7 @@ class _SplitInboxSelectorState extends State<SplitInboxSelector> {
                 children: [
                   Center(
                     child: ExcludeSemantics(
-                      child: inboxTabIcon(item, widget.iconSize, ink, brand: widget.useBrand?.call(selected) ?? true),
+                      child: inboxTabIcon(item, widget.iconSize, ink, brand: widget.useBrand?.call(selected) ?? true).previewMotion(context, MotionTarget.network, value: selected, selected: selected),
                     ),
                   ),
                   if (item.count > 0)

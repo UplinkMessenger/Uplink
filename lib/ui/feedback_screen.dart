@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/services.dart' show LengthLimitingTextInputFormatter, TextCapitalization, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -336,7 +337,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
               PaneSection(children: [
                 SettingRow(
                   key: const ValueKey('feedback-type'),
-                  icon: AppIcon(_iconOf(_type), size: 18),
+                  icon: AppIcon(_iconOf(_type), size: 18).previewMotion(context, MotionTarget.feedback, value: _type),
                   iconWash: _iconWash(t),
                   label: 'What is it?',
                   value: Text(_type.label),

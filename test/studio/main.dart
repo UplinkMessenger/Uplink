@@ -13,6 +13,7 @@ import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/notes/notes_doc.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/plugins/pack/installed.dart' show InstalledPlugins;
 import 'package:ghost_messaging/ui/chat_settings.dart';
 import 'package:ghost_messaging/ui/circles/new_circle.dart';
 import 'package:ghost_messaging/ui/feedback_screen.dart';
@@ -29,6 +30,7 @@ import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/space_designs/space_design.dart';
 import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 import 'package:ghost_messaging/ui/text_scale.dart';
+import 'package:ghost_messaging/ui/tldr_dashboard.dart' show TldrDashboard;
 import 'package:ghost_messaging/ui/voice_screen.dart';
 import 'package:ghost_messaging/ui/window_chrome.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart';
@@ -43,6 +45,7 @@ import 'fixtures.dart';
 import 'color_picker.dart';
 import 'color_studies.dart';
 import 'network_selector.dart';
+import 'motion_bench.dart';
 
 Future<AccentSheets> loadStyles() async {
   final sheets = AccentSheets([
@@ -56,6 +59,8 @@ Future<AccentSheets> loadStyles() async {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   RightClick.watch();
+  // Keep the standalone review on built-in plugins and in-memory fixtures.
+  if (const bool.fromEnvironment('STUDIO_MOTION')) InstalledPlugins.instance = InstalledPlugins(storeAllowed: false);
   final data = StudioData();
   await data.start();
   addInboxSettings();
@@ -74,6 +79,7 @@ List<Scene> catalog(StudioData data) {
   void shell(String name, void Function(AppShellState shell) show) => add('Uplink', name, () => _Frame(show));
   shell(primary, (s) => s.openThread(1, [Person.from(person(0))]));
   add('Playground', selectorScene, () => const SelectorPlayground());
+  shell('TL;DR', (s) => s.show(const TldrDashboard()));
   shell('Circle roster', (s) => s.openSpace(data.room.channel));
   shell('Orbit Labs', (s) => s.openWorkspace(data.discord, data.discord.workspaces.first));
   shell('Pins beside chat', (s) {
@@ -170,9 +176,11 @@ class Studio extends StatefulWidget {
 class _StudioState extends State<Studio> {
   late AccentSheets styles = widget.sheet;
   late List<Scene> scenes = catalog(widget.data);
+  bool reviewing = const bool.fromEnvironment('STUDIO_MOTION') || Uri.base.queryParameters.containsKey('motion');
   late Scene active = firstScene();
   Scene firstScene() {
     final params = Uri.base.queryParameters;
+    if (reviewing) return scenes.firstWhere((s) => s.name == initialStudy.scene);
     if (params['playground'] == 'networks') return selector;
     final requested = params['scene'] ?? const String.fromEnvironment('STUDIO_SCENE');
     return scenes.where((s) => s.name == requested).firstOrNull ?? scenes.first;
@@ -288,7 +296,13 @@ class _StudioState extends State<Studio> {
       colorScheme: const ColorScheme.dark(primary: Color(0xffcad7ff), surface: Color(0xff202022)),
     ),
     home: Builder(
-      builder: (context) => CallbackShortcuts(
+      builder: (context) => reviewing ? MotionBench(
+        scene: active.name,
+        open: (name) => showScene(scenes.firstWhere((s) => s.name == name)),
+        onBrowse: () => pick(context),
+        onExit: () => setState(() => reviewing = false),
+        child: preview(),
+      ) : CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.keyK, meta: true, shift: true): () => pick(context),
           const SingleActivator(LogicalKeyboardKey.keyR, meta: true, shift: true): () => showScene(active),
@@ -326,6 +340,12 @@ class _StudioState extends State<Studio> {
                           label: Text(active.name == selectorScene ? 'Messages' : 'Selectors'),
                         ),
                       ],
+                      if (MediaQuery.sizeOf(context).width > 760)
+                        TextButton.icon(
+                          onPressed: () => setState(() => reviewing = true),
+                          icon: const Icon(Icons.animation, size: 16),
+                          label: const Text('Motion'),
+                        ),
                       StudyPicker(value: colors.current, onChanged: selectColor),
                       const Expanded(child: WindowDragArea(child: SizedBox.expand())),
                       if (MediaQuery.sizeOf(context).width > 850) ...[

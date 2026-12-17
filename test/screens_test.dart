@@ -511,9 +511,9 @@ Future<void> _onboardingFlow(WidgetTester tester, TokenSheet sheet, {required bo
   await _shootAgain(tester, 'flow-03-username-typed', dark: dark);
   await _shoot(tester, sheet, StandaloneWelcome(onDone: () {}), 'flow-04-username-after-removed', dark: dark, prefs: const {'acct_note': 'removed'});
   // Signing in instead, from the first page.
-  await _shoot(tester, sheet, const SignInScreen(), 'flow-06-sign-in', dark: dark);
-  await _shoot(tester, sheet, const SignInScreen(needsCode: true), 'flow-07-sign-in-texted-code', dark: dark);
-  await _shoot(tester, sheet, const SignInScreen(words: true), 'flow-08-sign-in-recovery-words', dark: dark);
+  await _shoot(tester, sheet, const SignInScreen(fromWelcome: true), 'flow-06-sign-in', dark: dark);
+  await _shoot(tester, sheet, const SignInScreen(fromWelcome: true, needsCode: true), 'flow-07-sign-in-texted-code', dark: dark);
+  await _shoot(tester, sheet, const SignInScreen(fromWelcome: true, words: true), 'flow-08-sign-in-recovery-words', dark: dark);
   await _shoot(tester, sheet, const RestartScreen(), 'flow-09-account-ended', dark: dark);
   _statusSaid = was;
 }
@@ -1040,10 +1040,9 @@ void main() {
       expect(find.text('Uplink is your texting app.'), findsOneWidget);
       Sms.textsOff = textsWere;
       _statusSaid = const {'isDefault': true, 'contacts': true, 'notifications': false, 'phone': true};
-      // Then the first page of one's own: the username alone (Matt, 2026-11-30), and signing in to an account one has
-      // as a section on the same page (Matt, 2026-11-20).
+      // A username to get started, or the header action for an existing account.
       await _shoot(tester, sheet, StandaloneWelcome(onDone: () {}), '0-welcome', dark: dark);
-      expect(find.text('Already have an account?'), findsOneWidget);
+      expect(find.text('Choose a username'), findsOneWidget);
       expect(find.byKey(const ValueKey('welcome-sign-in')), findsOneWidget);
       // The whole first-run flow, a picture a step in the order someone meets it (Matt, 2026-11-29: "add pages for
       // the onboarding flow as that's what we'll clean up next"; tool/figma's "Onboarding flow" page).

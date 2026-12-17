@@ -32,9 +32,7 @@ enum KeyCommand {
   archive('Archive', null, group: 'Go to'),
   voice('Spaces', 'Spaces and the call you are in', group: 'Go to'),
   settings('Settings', null, group: 'Go to'),
-  // Settings › Plugins, where the Marketplace's ring was (Matt, 2026-12-04: "remove shop and rename it to plugins and
-  // place it under settings"), on the key the ring had.
-  plugins('Plugins', 'In Settings', group: 'Go to'),
+  plugins('Plugins', null, group: 'Go to'),
   closePage('Close the page', 'The conversation or page open beside the list', group: 'Go to'),
   toggleSidebar('Show or hide the list', 'Beside a conversation, on a wide window', group: 'Go to'),
   shortcuts('Keyboard shortcuts', 'This list', group: 'Go to'),

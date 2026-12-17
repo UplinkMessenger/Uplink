@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:io';
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -652,7 +653,7 @@ class CircleSpaceTile extends StatelessWidget {
         child: Row(children: [
           // Dial-Up's chosen row is its navy highlight: the mark in the highlight's own ink, where its hue would sink.
           if (highlit) SizedBox.square(dimension: mark, child: Center(child: AppIcon(space.icon, size: mark * 0.56, color: d.onHighlight, wash: false))) else if (space.blend) Opacity(opacity: space.blendOut ? 0.45 : 1, child: BlendBadge(live: space.live && !space.blendOut, size: mark)) else if (t.graphite)
-            AppIcon(space.kind == SpaceKind.text ? Lucide.hash : space.icon, size: mark, color: space.live ? t.online : t.spaceIconInk(space.kind, selected: selected), wash: false)
+            AppIcon(space.kind == SpaceKind.text ? Lucide.hash : space.icon, size: mark, color: space.live ? t.online : t.spaceIconInk(space.kind, selected: selected), wash: false).previewMotion(context, MotionTarget.circle, value: selected, selected: selected)
           else SpaceKindBadge(kind: space.kind, live: space.live, size: mark),
           SizedBox(width: t.graphite ? 10 : t.space(3) + 2),
           Expanded(

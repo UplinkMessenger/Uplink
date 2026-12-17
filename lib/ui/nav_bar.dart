@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/rendering.dart' show HitTestEntry;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -337,10 +338,8 @@ class _RingState extends State<_Ring> {
         onPressed: onPressed,
         semanticLabel: item.label,
         builder: (context, state) {
-          final mark = plain && t.graphite && item.id == 'add-circle'
-              ? NewSpaceMark(size: ring * 0.59, color: ink)
-              : AppIcon(item.icon, size: size, strokeWidth: stroke, color: ink, wash: false);
-          final Widget round = item.logo
+          final mark = AppIcon(item.icon, size: size, strokeWidth: stroke, color: ink, wash: false);
+          final Widget button = item.logo
               ? _logo(t, item.icon, ring, shown, state)
               : shown
               ? GlacierFocusRing(
@@ -378,6 +377,7 @@ class _RingState extends State<_Ring> {
                     child: mark,
                   ),
                 );
+          final round = button.previewMotion(context, MotionTarget.rail, value: shown, selected: shown);
           if (item.count <= 0) return round;
           return Stack(
             clipBehavior: Clip.none,

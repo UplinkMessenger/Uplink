@@ -724,10 +724,7 @@ class _DeskHomeState extends State<DeskHome> {
         }
         // The username is how anyone reaches someone here (lib/standalone/welcome.dart).
         if (Me.instance.username == null) {
-          return _sized(true, Stack(children: [
-            Positioned.fill(child: StandaloneWelcome(onDone: () => setState(() {}))),
-            PositionedDirectional(start: 0, end: 0, top: 0, height: 56, child: const WindowDragArea(child: SizedBox.expand())),
-          ]));
+          return _sized(true, StandaloneWelcome(onDone: () => setState(() {})));
         }
         // No offer to link a phone after the username (Matt, 2026-11-30: "there should only be two setups to entry"):
         // the username and the recovery words are all a computer of its own asks; a phone is linked from Settings ›

@@ -9,7 +9,7 @@
 /// The circles and workspaces are in the order the person put them, some in folders, as Discord's servers are (Matt,
 /// 2026-12-10; lib/ui/rail_order.dart, and lib/ui/rail_folders.dart for the moving and the folders).
 ///
-/// Contacts, My files, the wallet and New are under them, the plus last, scrolling with them, and your face and Settings are a panel
+/// Contacts, My files, Wallet, Plugins and New are under them, the plus last, scrolling with them, and your face and Settings are a panel
 /// laid over the foot of the rail and the list together, as Discord's are (Matt, 2026-12-10: "also justify the +,
 /// friends buttons under the circles in the same sliding part of the navigation rail, make the profile render over the
 /// bottom of the sidebar like discord does ... but replace the notification bell with the settings button";
@@ -62,7 +62,6 @@ class NavRail extends StatelessWidget {
     required this.onSelect,
     required this.onCircle,
     required this.onCircleMenu,
-    required this.onAddCircle,
     this.onFeedback,
     this.onProfile,
     this.workspaces = const [],
@@ -87,7 +86,7 @@ class NavRail extends StatelessWidget {
   /// to a file folder under the friends icon in the navigation rail instead of in the sidebar, also move the + button to
   /// the very bottom of the list of items in the navigation rail"), and the wallet under them (Matt, 2026-12-10: "add a
   /// wallet icon in the sidebar to open the wallet"; lib/ui/wallet/wallet_home.dart).
-  static const scrolled = {'new', 'contacts', 'files', 'wallet'};
+  static const scrolled = {'new', 'contacts', 'files', 'wallet', 'plugins'};
 
   /// The order the person put the circles and workspaces in, and their folders (lib/ui/rail_order.dart): each is taken
   /// and moved by a held finger or the mouse, and dropped onto another to make a folder of the two. Where it is null,
@@ -115,7 +114,7 @@ class NavRail extends StatelessWidget {
   /// The ring at its head: Home, the conversations.
   final NavItem home;
 
-  /// The app's own rings: Contacts, My files, the wallet and New under the circles ([scrolled]), the rest at its foot (unless
+  /// The app's own rings: Contacts, My files, Wallet, Plugins and New under the circles ([scrolled]), the rest at its foot (unless
   /// [foot] is false).
   final List<NavItem> items;
 
@@ -127,7 +126,6 @@ class NavRail extends StatelessWidget {
   /// A circle's menu, and the choices that move it into a folder or out of one, to go among the menu's own
   /// (GMFB-157; lib/ui/rail_folders.dart's _folderChoices).
   final void Function(Circle c, List<Choice> folders) onCircleMenu;
-  final VoidCallback onAddCircle;
 
   /// Share feedback, as a ring just above Settings (Matt, 2026-11-20: "on mobile move the share feedback button just
   /// above the settings cog in the navigation rail"); none where it is somewhere else (the Mac's title strip).
@@ -289,25 +287,17 @@ class NavRail extends StatelessWidget {
     return out;
   }
 
-  /// What scrolls under the circles ([scrolled]), each a little apart: Contacts, My files and the wallet under it, and the plus at the
-  /// very bottom. New's plus is the one plus there: it starts a chat, a group, a space, a circle or joins one by its
-  /// link. On Graphite the separate orbit sits with the circles, above the divider.
+  /// New stays last and includes both creating and joining circles.
   List<Widget> _places(BuildContext context) {
     final t = context.tokens;
     final mine = [for (final item in items) if (scrolled.contains(item.id)) item];
     Widget ring(NavItem item) => NavRing(key: ValueKey('rail-${item.id}'), item: item, shown: item.id == active, onPressed: () => onSelect(item.id));
     final plus = mine.where((i) => i.id == 'new').firstOrNull;
-    final rest = [for (final item in mine) if (item.id != 'new') item];
+    final places = [for (final item in mine) if (item.id != 'new') item, ?plus];
     return [
-      if (t.graphite && plus != null) ...[
-        Center(child: NavRing(key: const ValueKey('rail-add-circle'), item: _addCircle, shown: false, onPressed: onAddCircle)),
+      if (t.graphite && places.isNotEmpty && (circles.isNotEmpty || workspaces.isNotEmpty))
         Center(child: Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: t.space(2)), color: t.color('app-rule'))),
-      ],
-      for (final (i, item) in rest.indexed) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : t.space(2)), child: Center(child: ring(item))),
-      Padding(
-        padding: EdgeInsets.only(top: rest.isEmpty ? 0 : t.space(2)),
-        child: Center(child: plus != null ? ring(plus) : NavRing(key: const ValueKey('rail-add-circle'), item: _addCircle, shown: false, onPressed: onAddCircle)),
-      ),
+      for (final (i, item) in places.indexed) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : t.space(2)), child: Center(child: ring(item))),
     ];
   }
 
@@ -393,7 +383,6 @@ class NavRail extends StatelessWidget {
   }
 }
 
-const _addCircle = NavItem(id: 'add-circle', icon: LucideMore.circlePlus, label: 'New or join a circle', short: 'New circle');
 const _feedback = NavItem(id: 'feedback', icon: LucideMore.messageSquareWarning, label: 'Share feedback', short: 'Feedback');
 
 /// Graphite keeps the same hit area as themes with halos, leaving the face

@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/widgets.dart';
 import 'package:uplink_notes/uplink_notes.dart';
 
@@ -117,7 +118,7 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
         back: true,
         rule: true,
         actions: [
-          if (_earlier) IconTap(key: const ValueKey('notes-earlier'), icon: Lucide.history, label: 'Earlier notes', onPressed: _openEarlier),
+          if (_earlier) IconTap(key: const ValueKey('notes-earlier'), icon: Lucide.history, label: 'Earlier notes', onPressed: _openEarlier).previewMotion(context, MotionTarget.note),
         ],
         body: NotePage(
           key: _page,

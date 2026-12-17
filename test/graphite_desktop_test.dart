@@ -107,6 +107,20 @@ void main() {
     expect(tester.widget<Container>(find.byKey(const ValueKey('presence-busy'))).child, isNotNull);
   });
 
+  testWidgets('Graphite keeps circle creation and joining in the single New menu', (tester) async {
+    ListPhone([]).install();
+    final state = AppState()..setTheme('dark')..set(NavStyle.pref, NavStyle.rail.name);
+    await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
+        size: const Size(1100, 800), platform: 'desktop', theme: 'dark');
+    await settle(tester);
+    expect(find.byKey(const ValueKey('rail-add-circle')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('rail-new')));
+    await settle(tester);
+    expect(find.text('New circle'), findsOneWidget);
+    expect(find.text('Join a circle by link'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('workspace networks, enabled sign-ins and reconnects keep their tabs', (tester) async {
     ListPhone([ListPhone.conversation(1, '+15550202', 'Hi', name: 'Aria')]).install();
     final state = AppState()

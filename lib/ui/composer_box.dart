@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, TextCapitalization, TextInputAction, TextInputType;
 import 'package:flutter/widgets.dart';
@@ -113,7 +114,7 @@ class _ComposerBoxState extends State<ComposerBox> {
         // Lay out both button groups before the field. The hint, draft and caret
         // have their final inset on the first frame, even with custom controls.
         child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          if (plus != null) _inOrder(1, plus),
+          if (plus != null) _inOrder(1, plus.previewMotion(context, MotionTarget.attachment)),
           SizedBox(width: plus == null ? words : gap),
           Expanded(key: const ValueKey('composer-field'), child: _inOrder(0, widget.field)),
           _inOrder(2, AnimatedSwitcher(
@@ -137,14 +138,20 @@ class _ComposerBoxState extends State<ComposerBox> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 if (buttons.isEmpty) SizedBox(width: words) else ...[
-                  ...buttons.take(buttons.length - 1),
+                  for (final button in buttons.take(buttons.length - 1))
+                    if (button.key == const ValueKey('composer-emoji') || button.key == const ValueKey('composer-stickers'))
+                      button.previewMotion(context, MotionTarget.emoji)
+                    else
+                      button,
                   MotionCue(
                     cue: Cue.swap,
                     value: buttons.last.key,
                     onInsert: _hasSwitched,
                     delay: 100,
                     ms: 120,
-                    child: buttons.last,
+                    child: buttons.last.key == const ValueKey('composer-send') || buttons.last.key == const ValueKey('composer-send-hold')
+                        ? buttons.last.previewMotion(context, MotionTarget.send)
+                        : buttons.last,
                   ),
                 ],
               ],

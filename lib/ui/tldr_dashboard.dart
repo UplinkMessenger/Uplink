@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -401,7 +402,7 @@ class _Metric extends StatelessWidget {
     final ring = CustomPaint(
       painter: _Ring(accent, t.color('app-ink').withValues(alpha: .12), count == 0 ? 0 : missed / count),
       child: SizedBox.square(dimension: compact ? 34 : 42, child: Center(child: AppIcon(icon, size: 18, color: accent, wash: false))),
-    );
+    ).previewMotion(context, MotionTarget.metrics, value: (active, missed, count), order: kind.index);
     final label = Column(crossAxisAlignment: compact ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [
       Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm') + 1, weight: 'semibold', color: t.color('app-ink'))),
       SizedBox(height: t.space(1)),
@@ -499,7 +500,7 @@ class _Deck extends StatelessWidget {
                 borderRadius: corner,
               )),
             ),
-        feature ?? _CaughtUpCard(filtered: filtered, onBrowse: onBrowse),
+        (feature ?? _CaughtUpCard(filtered: filtered, onBrowse: onBrowse)).previewMotion(context, MotionTarget.deck, value: card?.title),
       ]),
       if (multiple)
         Padding(
@@ -737,9 +738,9 @@ class _Feature extends StatelessWidget {
                   alignment: sky ? WrapAlignment.start : WrapAlignment.center,
                   spacing: 6, runSpacing: 6,
                   children: [
-                    if (choices.isEmpty) _Pill(words: 'Write a reply'.t, ink: ink, primary: true, onPressed: () => onDraft('')),
+                    if (choices.isEmpty) _Pill(words: 'Write a reply'.t, ink: ink, primary: true, onPressed: () => onDraft('')).previewMotion(context, MotionTarget.replies, value: c.title),
                     for (final (i, words) in choices.indexed)
-                      _Pill(words: words, ink: ink, primary: i == 0, label: 'Reply: {words}'.tf({'words': words}), onPressed: () => onDraft(words)),
+                      _Pill(words: words, ink: ink, primary: i == 0, label: 'Reply: {words}'.tf({'words': words}), onPressed: () => onDraft(words)).previewMotion(context, MotionTarget.replies, value: (c.title, words), order: i),
                   ],
                 ),
         ),
@@ -891,7 +892,7 @@ class TldrCardView extends StatelessWidget {
         if (c.missed)
           IconTap(key: ValueKey('tldr-mark-${c.key}'), icon: Lucide.circleCheck, label: 'Mark as read'.t, size: 17, color: muted, onPressed: onMark)
         else
-          SizedBox.square(dimension: t.lenOf('2.75rem'), child: Center(child: AppIcon(Lucide.checkCheck, size: 17, wash: false, color: _accent(t, TldrKind.dm)))),
+          SizedBox.square(dimension: t.lenOf('2.75rem'), child: Center(child: AppIcon(Lucide.checkCheck, size: 17, wash: false, color: _accent(t, TldrKind.dm)).previewMotion(context, MotionTarget.markRead, value: c.key))),
       ]),
     );
   }

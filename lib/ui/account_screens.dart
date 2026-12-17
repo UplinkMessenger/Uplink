@@ -39,6 +39,7 @@ import 'common.dart';
 import 'computers.dart' show PairButton;
 import 'handover_screens.dart';
 import 'sign_in_asks.dart';
+import 'signal_entry.dart';
 import 'window_chrome.dart' show MacChrome;
 import '../l10n/words.dart';
 import '../store_build.dart';
@@ -734,7 +735,10 @@ String noAccountWords(String hubUrl) => sharedHubFor(hubUrl) == Net.defaultHub
 String noBackupHereWords(String hubUrl) => sharedHubFor(hubUrl) == Net.defaultHub ? '' : ' (${_relayHost(hubUrl)}; if your account was made on another relay, go back and change the relay in Settings › Routes first, or it is made anew here without its friends and circles)';
 
 class SignInScreen extends StatefulWidget implements UsagePage {
-  const SignInScreen({super.key, this.words = false, this.phone = false, this.needsCode = false, this.needsPassword = false, this.username = '', this.waiting});
+  const SignInScreen({super.key, this.fromWelcome = false, this.words = false, this.phone = false, this.needsCode = false, this.needsPassword = false, this.username = '', this.waiting});
+
+  /// The same route also opens from Settings or a paired phone, where returning isn't signing up.
+  final bool fromWelcome;
 
   /// Starting at the wait for another device to approve this one: for the pictures.
   final AccountNeedsApproval? waiting;
@@ -905,6 +909,18 @@ class _SignInScreenState extends State<SignInScreen> {
   @override
   Widget build(BuildContext context) {
     final busy = _busy;
+    Widget page(List<Widget> children) => SignalEntry(
+      username: _username,
+      signIn: true,
+      compact: _phone || _needsPassword || _waiting != null || _needsCode,
+      action: SignalLink(
+        key: const ValueKey('sign-in-return'),
+        label: widget.fromWelcome ? 'Sign up'.t : 'Back'.t,
+        back: !widget.fromWelcome,
+        onPressed: () => Navigator.of(context).maybePop(),
+      ),
+      children: [_gap(context, 4), ...children],
+    );
     final tabs = Padding(
       padding: EdgeInsets.only(bottom: context.tokens.space(4)),
       child: GlacierSegmentedControl(
@@ -935,21 +951,21 @@ class _SignInScreenState extends State<SignInScreen> {
     final elsewhere = signInRelayWords(Net.instance.hubUrl);
     final relay = elsewhere == null ? const <Widget>[] : [SettingsCallout(key: const ValueKey('sign-in-relay'), icon: _icon(Lucide.globe), child: Text(elsewhere)), _gap(context)];
     if (_needsPassword) {
-      return _AccountPage(title: 'Sign in', children: [
+      return page([
         PaneSection(
           title: 'Choose a password',
           description: Text('Your words opened your account, but no backup of it was found on the server${noBackupHereWords(Net.instance.hubUrl)}. Choose a password to keep one again, so you can sign in with your username next time.'),
           footer: _problemText(context, _problem),
           children: [_field(_newPassword, 'New password', 'New password', secret: true, autofill: 'new-password', onSubmitted: (_) => _withNewPassword())],
         ),
-        _gap(context, 8),
+        _gap(context, 5),
         PairButton(label: busy ? 'Signing in…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy ? null : _withNewPassword),
       ]);
     }
     if (_phone) {
       // Leaving this tab, or the screen, takes the panel down, and its code with it. While the account is opened the
       // tabs are off, so the panel is not taken down half way.
-      return _AccountPage(title: 'Sign in', children: [
+      return page([
         IgnorePointer(ignoring: busy, child: tabs),
         HandoverCodePanel(busy: busy, problem: _problem, onWords: (words) => _withWords(words), onFresh: () => setState(() => _problem = null)),
         _gap(context),
@@ -957,7 +973,7 @@ class _SignInScreenState extends State<SignInScreen> {
       ]);
     }
     if (_words) {
-      return _AccountPage(title: 'Sign in', children: [
+      return page([
         tabs,
         PaneSection(
           title: 'Your recovery words',
@@ -972,15 +988,14 @@ class _SignInScreenState extends State<SignInScreen> {
         _gap(context),
         ...relay,
         warning,
-        _gap(context, 8),
+        _gap(context, 5),
         PairButton(label: busy ? 'Opening your account…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy ? null : _withWords),
       ]);
     }
-    return _AccountPage(title: 'Sign in', children: [
+    return page([
       tabs,
       PaneSection(
-        title: 'Your account',
-        footer: _needsCode ? null : _problemText(context, _problem),
+        footer: _needsCode || _problem == null ? null : _problemText(context, _problem),
         children: [
           _field(_username, 'username', 'Username', autofill: 'username'),
           _field(_password, 'Password', 'Password', secret: true, autofill: 'current-password', onSubmitted: (_) => _withPassword()),
@@ -1034,10 +1049,10 @@ class _SignInScreenState extends State<SignInScreen> {
           ],
         ),
       ],
-      _gap(context),
+      _gap(context, 4),
       ...relay,
       warning,
-      _gap(context, 8),
+      _gap(context, 5),
       PairButton(label: busy ? 'Signing in…' : _waiting != null ? 'Waiting for your other device…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy || _waiting != null || (_needsCode && !_sent) ? null : _withPassword),
     ]);
   }

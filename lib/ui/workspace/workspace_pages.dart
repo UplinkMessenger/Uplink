@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -850,7 +851,7 @@ class _WorkspacePinsPageState extends State<WorkspacePinsPage> {
                   : ListView.builder(
                       padding: EdgeInsets.only(bottom: t.space(6) + MediaQuery.paddingOf(context).bottom),
                       itemCount: pins.length,
-                      itemBuilder: (context, i) => _FoundRow(key: ValueKey('pin-${pins[i].id}'), network: widget.network, chatId: widget.chatId, message: pins[i], onMenu: () => _menu(pins[i])),
+                      itemBuilder: (context, i) => _FoundRow(key: ValueKey('pin-${pins[i].id}'), network: widget.network, chatId: widget.chatId, message: pins[i], onMenu: () => _menu(pins[i])).previewMotion(context, MotionTarget.pins, order: i),
                     ),
     );
   }

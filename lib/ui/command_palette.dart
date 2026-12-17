@@ -474,7 +474,7 @@ class CommandPaletteState extends State<CommandPalette> {
       if (!StoreBuild.on) place('wallet', 'Wallet'.t, LucideMore.wallet, shell.openWallet),
       place('settings', 'Settings'.t, Lucide.settings, shell.settings, KeyCommand.settings),
       // Only the places this device has (Keys.offered): no Plugins in a browser.
-      if (Keys.offered(KeyCommand.plugins)) place('plugins', 'Plugins'.t, Lucide.puzzle, () => shell.settings('plugins'), KeyCommand.plugins),
+      if (Keys.offered(KeyCommand.plugins)) place('plugins', 'Plugins'.t, Lucide.puzzle, shell.plugins, KeyCommand.plugins),
       place('shortcuts', 'Keyboard shortcuts'.t, LucideMore.keyboard, () => shell.settings('shortcuts'), KeyCommand.shortcuts),
     ];
   }

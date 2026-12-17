@@ -6,6 +6,7 @@ import '../friends/file_card.dart';
 import '../snooze.dart';
 import 'dart:async';
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -1992,7 +1993,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                             border: Border.all(color: t.color('app-rule')),
                           ),
                           child: Row(children: [
-                            AppIcon(Lucide.search, size: 16, color: t.color('app-ink-3')),
+                            AppIcon(Lucide.search, size: 16, color: t.color('app-ink-3')).previewMotion(context, MotionTarget.search, value: state.hovered),
                             const SizedBox(width: 9),
                             Expanded(child: Text('Search messages'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13, color: t.color('app-ink-3')))),
                             if (shortcut != null) Text(shortcut, style: pageText(t, 11, color: t.color('app-ink-3'))),
@@ -2500,7 +2501,7 @@ class ConversationRow extends StatelessWidget {
       ]),
       child: unread ? Padding(
         padding: EdgeInsetsDirectional.only(start: t.space(2)),
-        child: UnreadBadge(count: unreadCount, mentioned: mentioned, color: t.graphite ? t.unreadBlue : t.unread, compact: t.graphite),
+        child: UnreadBadge(count: unreadCount, mentioned: mentioned, color: t.graphite ? t.unreadBlue : t.unread, compact: t.graphite).previewMotion(context, MotionTarget.unread, value: unreadCount),
       ) : null,
     );
   }

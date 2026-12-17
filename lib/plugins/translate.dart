@@ -168,7 +168,7 @@ class TranslatePlugin extends GhostPlugin {
 
   // Whole on the featured card, which cut the tagline off at "the words as sent s…".
   @override
-  String get pitch => 'Another language, translated on this phone. The original stays, dimmed.';
+  String get pitch => 'Read messages in your language with the original text just above.';
 
   @override
   List<String> get adds => const [

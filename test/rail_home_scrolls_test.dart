@@ -61,7 +61,6 @@ void main() {
                     onSelect: (_) {},
                     onCircle: (_) {},
                     onCircleMenu: (_, _) {},
-                    onAddCircle: () {},
                     order: ordered ? RailOrder.of(state) : null,
                   ),
                 ),

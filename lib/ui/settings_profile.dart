@@ -1,3 +1,4 @@
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -69,7 +70,7 @@ class SettingsProfilePreview extends StatelessWidget implements PaneFindable {
                     DecoratedBox(
                       decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x55ffffff), spreadRadius: 2)]),
                       child: DressedFace(size: size, cosmetics: me.cosmetics,
-                          face: ProfileFace(name: me.shownName, picture: me.pictureSharp, size: size)),
+                          face: ProfileFace(name: me.shownName, picture: me.pictureSharp, size: size)).previewMotion(context, MotionTarget.profile, value: me.pictureSharp),
                     ),
                     const SizedBox(width: 16),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -112,8 +112,8 @@ import '../store_build.dart';
 /// The way round is the pill floating at the list's foot (lib/ui/nav_bar.dart), the one the Mac's sidebar has: a
 /// new chat, the messages, the contacts, the archive with how many are in it, Settings. A new chat and the contacts
 /// open in the pane; Messages, Archive and Settings are the list's place itself: the conversations, the archived ones,
-/// or Settings' sections, with the page of the section chosen in the pane. The plugins are Settings' too, its Plugins
-/// ([plugins]).
+/// or Settings' sections, with the page of the section chosen in the pane. Plugins has a full-width rail destination
+/// as well as its Settings entry ([plugins]).
 ///
 /// On a wide phone (a folding phone opened out, a tablet) the pill is not at the list's foot: it stands up at the
 /// foot of a strip of its own down the window's right, as Ghost.md's dock does there (Matt, 2026-11-14: "on wider
@@ -855,7 +855,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       case KeyCommand.settings:
         settings();
       case KeyCommand.plugins:
-        settings('plugins');
+        plugins();
       case KeyCommand.closePage:
         if (settingsOpen) {
           closeSettings();
@@ -918,7 +918,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   bool get pageOpen => _open != null || settingsOpen;
 
   /// Whether the list can be put away or brought back now ([toggleSide]).
-  bool get canToggleSide => _wide && _open != null && _showing != 'wallet';
+  bool get canToggleSide => _wide && _open != null && !_fullPage;
+
+  bool get _fullPage => _showing == 'wallet' || _showing == 'plugins';
 
   /// Opens the conversation [by] rows below the one open (above, where negative) in the list as it is shown: the first
   /// or the last where none of the list's is open. False where there is no list or nothing in it.
@@ -1479,13 +1481,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     if (_showing == 'settings') close();
   }
 
-  /// Opens Settings › Plugins at one of its pages (Matt, 2026-12-04: "remove shop and rename it to plugins and place it
-  /// under settings"): the Marketplace's ring went, and its list of sections is the page Settings' Plugins opens
-  /// (lib/ui/market/marketplace_screen.dart). [section] is one of its rows' pages; [plugin] (a registry id, 'xbills',
-  /// or a built-in's, 'codes') opens Discover at that plugin's page; [seek] is a setting on that page to light (a
-  /// Settings search found it); [arg] is the section's own: a dev pack's id for `submit` (the form starts with that
-  /// pack), a submission's sid for `mine` (marked and scrolled to). The page is the pane's, with Settings' list in the
-  /// list's place and Plugins marked on it, as a section's own page is; with none of them it is Plugins' own page.
+  /// Opens the rail catalog, or Settings › Plugins on the dock. Links to a
+  /// [section], a [plugin] or a setting ([seek]) keep the Settings sidebar.
+  /// [arg] can be a pack ID, submission ID, search term or 'listing'.
   void plugins({String? section, String? plugin, String? seek, String? arg}) {
     // None in a browser, however they are asked for (a key, a link, an old way in): it has nowhere to keep a plugin
     // (lib/web/app.dart).
@@ -1501,7 +1499,13 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     // (developer mode off, an admin signed out).
     var id = section;
     if (id == null && (plugin != null || seek != null || arg != null)) id = 'discover';
-    if (id == null) return settings('plugins');
+    if (id == null) {
+      if (_style != NavStyle.rail) return settings('plugins');
+      // Keep the search and selection when the active rail button is pressed again.
+      if (_showing == 'plugins' && _open != null) return;
+      home();
+      return show(const MarketplaceScreen.standalone(key: ValueKey('plugins-home')), showing: 'plugins');
+    }
     if (!marketOffered(id, AppState.of(context))) id = 'discover';
     _settingsList();
     show(MarketSectionScreen(id, plugin: plugin, seek: seek, arg: arg, key: ValueKey('plugins-$id-${plugin ?? ''}-${seek ?? ''}-${arg ?? ''}')), showing: 'settings', section: 'plugins');
@@ -1539,6 +1543,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         ]);
       case 'contacts':
         contacts();
+      case 'plugins':
+        plugins();
       case 'wallet':
         // The wallet's own page (lib/ui/wallet/wallet_home.dart), as the rail's ring opens it.
         openWallet();
@@ -1607,15 +1613,6 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         openCircle(c, land: true);
       });
 
-  /// The rail's plus under the circles: a new circle, or one joined by its link.
-  void _addCircle() => showChoices(context, title: 'Add a circle', choices: [
-        Choice('New circle', Lucide.circle, () {
-          if (circleOpen) leaveCircle();
-          show(const NewCircleScreen(key: ValueKey('new-circle')), showing: 'new');
-        }),
-        Choice('Join a circle by link', Lucide.link2, _joinByLink),
-      ]);
-
   /// A circle pressed in the rail: opened in the list's place, or, already open, back to its spaces.
   void _railCircle(Circle c) {
     if (_circleSeed == c.seed && circleOpen) return _circleGo(CircleDock.spaces);
@@ -1639,10 +1636,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         // came with no number anywhere (Matt, 2026-12-10: "New friend requests don't update notification badge").
         NavItem(id: 'contacts', icon: Lucide.users, label: 'Contacts', count: Buddies.instance.waiting),
         NavItem(id: 'archive', icon: Lucide.archive, label: 'Archive', count: archivedCount, menu: _archiveRows),
-        // No Marketplace ring (Matt, 2026-12-04: "remove shop and rename it to plugins and place it under settings"): the
-        // plugins are Settings › Plugins, so Settings counts the updates waiting there, as the ring did, beside who has
-        // joined of those watched for (Settings › Friends joining).
-        NavItem(id: 'settings', icon: Lucide.settings, label: 'Settings', count: Me.instance.unseen + MarketState.instance.updates.length, menu: _settingsRows),
+        // The dock still reaches Plugins through Settings. The rail has a separate update badge.
+        NavItem(id: 'settings', icon: Lucide.settings, label: 'Settings', count: Me.instance.unseen + (_style == NavStyle.rail ? 0 : MarketState.instance.updates.length), menu: _settingsRows),
       ];
 
   /// The ring that is the page shown: none while a circle is open, whose face the rail marks instead.
@@ -1678,13 +1673,19 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // wallet (lib/store_build.dart).
               items: [
                 for (final r in rings)
-                  if (r.id != 'messages' && r.id != 'archive') ...[r, if (r.id == 'contacts' && files != null) files, if (r.id == 'contacts' && !StoreBuild.on) _railWallet],
+                  if (r.id != 'messages' && r.id != 'archive') ...[
+                    r,
+                    if (r.id == 'contacts') ...[
+                      ?files,
+                      if (!StoreBuild.on) _railWallet,
+                      if (!Sms.browser) NavItem(id: 'plugins', icon: Lucide.puzzle, label: 'Plugins', count: MarketState.instance.updates.length),
+                    ],
+                  ],
               ],
               active: _activeRing == 'archive' ? 'messages' : (_activeRing == 'files:mine' ? 'files' : _activeRing),
               onSelect: (id) => id == 'files' ? _openMyFiles() : (id == 'wallet' ? openWallet() : _dockGo(id)),
               onCircle: _railCircle,
               onCircleMenu: (c, folders) => showCircleMenu(context, c, folders: folders),
-              onAddCircle: _addCircle,
               // The networks' workspaces after the circles (lib/inbox/workspaces.dart; Matt, 2026-12-08).
               workspaces: [
                 for (final (n, ws) in railWorkspaces())
@@ -1922,10 +1923,9 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       _membersBeside = membersBeside;
       // The list put away (KeyCommand.toggleSidebar): the pane takes its room. With nothing open the list comes back,
       // so the window is never empty.
-      // The wallet's page is the whole window's (lib/ui/wallet/wallet_home.dart): the list is away while it is open.
-      final hidden = wide && (_sideHidden || _showing == 'wallet') && _open != null;
+      final hidden = wide && (_sideHidden || _fullPage) && _open != null;
       // The title strip's toggle is told how the list stands, after this frame (it is built beside the frame).
-      final canHide = wide && _open != null && _showing != 'wallet';
+      final canHide = canToggleSide;
       WidgetsBinding.instance.addPostFrameCallback((_) => history.sideIs(hidden: hidden, can: canHide));
       // Keep the same divider and resize preference across all Graphite sidebars.
       final preferredSide = _dragged ?? (t.graphite && railed

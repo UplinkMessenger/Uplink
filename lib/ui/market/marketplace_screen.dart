@@ -1,4 +1,4 @@
-/// Settings › Plugins. Discover, Added and pending updates share one search.
+/// Plugins, from the rail or Settings. Discover, Added and pending updates share one search.
 /// Submission and review still go through their role-gated routes.
 library;
 
@@ -110,12 +110,15 @@ List<MarketSection> marketSectionsNow(AppState app, {String? current}) => [for (
 
 /// The catalog opens on Discover, with the other shelves one press away.
 class MarketplaceScreen extends StatefulWidget implements UsagePage {
-  const MarketplaceScreen({super.key});
+  const MarketplaceScreen({super.key}) : standalone = false;
+  const MarketplaceScreen.standalone({super.key}) : standalone = true;
+
+  final bool standalone;
 
   /// What usage events call this page (lib/analytics): Settings' Plugins section's, as its page in the pane is called
   /// (SettingsSectionScreen). Its rows' pages keep the Marketplace's names ('marketplace/discover').
   @override
-  String get usagePage => 'settings/plugins';
+  String get usagePage => standalone ? 'plugins' : 'settings/plugins';
 
   @override
   State<MarketplaceScreen> createState() => _MarketplaceScreenState();
@@ -173,9 +176,9 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
         child: GhostPage(
           title: 'Plugins', rule: true,
           titleWidget: Row(children: [
-            if (PaneRoot.beside(context) && AppShell.maybeOf(context) != null)
+            if (!widget.standalone && PaneRoot.beside(context) && AppShell.maybeOf(context) != null)
               IconTap(icon: Lucide.panelLeft, size: 18, label: 'Toggle sidebar', onPressed: () => AppShell.maybeOf(context)?.toggleSide()),
-            Expanded(child: SettingsTitle('Plugins'.t)),
+            Expanded(child: SettingsTitle('Plugins'.t, sidebar: widget.standalone)),
           ]),
           actions: [
             if (marketOffered('submit', app))
@@ -189,15 +192,16 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
             docsButton('plugins'),
           ],
           body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            Center(child: Container(
+              constraints: BoxConstraints(maxWidth: 1180 + t.space(4) * 2),
+              padding: EdgeInsets.fromLTRB(t.space(4), 14, t.space(4), 6),
               child: LayoutBuilder(builder: (context, box) {
                 final track = t.lenOf(tabs.length == 3 ? '20rem' : '14rem');
                 return box.maxWidth >= track + t.lenOf('15rem')
-                    ? Row(children: [SizedBox(width: track, child: switcher), const SizedBox(width: 16), Expanded(child: field)])
-                    : Column(children: [switcher, const SizedBox(height: 10), field]);
+                    ? Row(spacing: 16, children: [SizedBox(width: track, child: switcher), Expanded(child: field)])
+                    : Column(spacing: 10, children: [switcher, field]);
               }),
-            ),
+            )),
             Expanded(
               child: _tab == 'updates'
                   ? MarketUpdatesPage(embedded: true, query: _query)

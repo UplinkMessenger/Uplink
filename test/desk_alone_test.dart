@@ -93,13 +93,11 @@ void main() {
     // Only a username (Matt, 2026-11-30: "the signup flow should literally just be asking them for their username").
     expect(find.byKey(const ValueKey('welcome-username')), findsOneWidget);
     expect(find.byKey(const ValueKey('welcome-password')), findsNothing);
-    // The username, and a friend's invite code, which may be left empty (Matt, 2026-12-09).
-    expect(find.byType(GlacierInput), findsNWidgets(2));
-    expect(find.byKey(const ValueKey('welcome-referral')), findsOneWidget);
+    // A friend's invite code is optional and opens on request.
+    expect(find.byType(GlacierInput), findsOneWidget);
+    expect(find.byKey(const ValueKey('welcome-add-referral')), findsOneWidget);
     expect(find.byType(PairWizard), findsNothing, reason: 'no phone is asked for before anything else');
-    // Signing in is a section on this same page, not a page first (Matt, 2026-11-20: "it should have an 'already have
-    // an account' section on the first page").
-    expect(find.text('Already have an account?'), findsOneWidget);
+    expect(find.text('Choose a username'), findsOneWidget);
     expect(find.byKey(const ValueKey('welcome-sign-in')), findsOneWidget);
     expect(find.byType(SignInScreen), findsNothing);
     // The title strip holds none of the app's buttons (Stardust, Share feedback, the pills, Back) over signing up
@@ -111,6 +109,9 @@ void main() {
     await settle(tester);
     expect(find.byType(SignInScreen), findsOneWidget);
     expect(DeskTitleBar.setup.value, isTrue);
+    await tester.tap(find.text('Sign up'));
+    await settle(tester);
+    expect(find.byType(StandaloneWelcome), findsOneWidget);
   });
 
   // No offer to link a phone after the username (Matt, 2026-11-30: "there should only be two setups to entry"): the

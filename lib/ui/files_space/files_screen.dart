@@ -13,6 +13,7 @@ library;
 import 'dart:async';
 import 'dart:typed_data' show Uint8List;
 
+import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -750,7 +751,7 @@ class FileRow extends StatelessWidget {
     return _BrowserEntry(
       name: file.name,
       label: '${file.name}, $detail${here ? ', on this device' : ''}',
-      face: FileFace(file: file, size: selected == null ? 40 : 24),
+      face: FileFace(file: file, size: selected == null ? 40 : 24).previewMotion(context, MotionTarget.document, value: selected, selected: selected ?? true),
       detail: selected == null ? detail : showFolder && file.folder != null ? folderWhere(file.folder!) : null,
       selected: selected,
       cached: here,
@@ -777,7 +778,7 @@ class FolderRow extends StatelessWidget {
   Widget build(BuildContext context) => _BrowserEntry(
     name: name,
     label: 'Folder $name, $holds',
-    face: const _SpaceMark(size: 26),
+    face: const _SpaceMark(size: 26).previewMotion(context, MotionTarget.folder, value: selected),
     detail: where ?? holds,
     folder: true,
     selected: selected,
@@ -797,7 +798,7 @@ class FolderTile extends StatelessWidget {
   Widget build(BuildContext context) => _BrowserEntry(
     name: name,
     label: 'Folder $name, $holds',
-    face: const _SpaceMark(size: 30),
+    face: const _SpaceMark(size: 30).previewMotion(context, MotionTarget.folder),
     detail: holds,
     folder: true,
     onPressed: onPressed,
@@ -1150,7 +1151,7 @@ class _UploadButton extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: t.space(3) + 2),
           decoration: BoxDecoration(color: fill.withValues(alpha: state.pressed ? 0.85 : 1), borderRadius: BorderRadius.circular(t.radius('full'))),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            AppIcon(Lucide.hardDriveUpload, size: 16, color: words, wash: false),
+            AppIcon(Lucide.hardDriveUpload, size: 16, color: words, wash: false).previewMotion(context, MotionTarget.upload),
             SizedBox(width: t.space(2)),
             Text('Upload', style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: words)),
           ]),

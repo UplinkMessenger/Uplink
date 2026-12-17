@@ -20,6 +20,30 @@ Studio uses the app widgets in `lib/` and local sample data in `test/studio/`.
 The desktop layout runs in Flutter web. The device list and mic meter use simulated inputs.
 Use a native build to check hardware, calls, or OS integration.
 
+## Motion studies
+
+Open **Motion** in Studio or start at [Daily sweep](http://127.0.0.1:7358/?motion=metrics).
+The numbered menu searches by screen or interaction. **Replay** runs the current study in place.
+**Play all** steps through the screens. Click inside the app to pause the tour. The crosshair outlines the controls during playback.
+Choose 1×, 0.5× or 0.25× to change playback speed. **Preview off** lets you compare the existing app.
+Use the refresh button to reopen a scene after navigating away. Some studies fit a wider desktop layout
+into small windows to keep the relevant side panels visible.
+
+For a separate, local web review with the built-in plugins, run these commands from the repository root.
+
+```sh
+python3 tool/design-studio/run.py --build-motion
+python3 -m http.server 7361 --bind 127.0.0.1 --directory build/motion-studio/web
+```
+
+Open [Uplink Motion](http://127.0.0.1:7361/), [play the tour](http://127.0.0.1:7361/?motion=metrics&play=all), or link to a target such as
+[Quick replies](http://127.0.0.1:7361/?motion=suggestions) or
+[Mic toggle](http://127.0.0.1:7361/?motion=microphone). Press Control-C to stop the server.
+
+The [study catalog and effects](../../test/studio/motion_studies.dart) run inside Studio.
+The [anchors](../../lib/ui/motion_preview.dart) return their original widgets outside that preview.
+System reduced motion and Uplink’s motion preferences take precedence over playback.
+
 ## Color studies
 
 Open **Colors** in Studio, then choose one of 30 numbered studies. Use ⇧⌘[ and ⇧⌘] to step through the list. **Original** restores the sample account’s previous bubble choice and removes the overlay. The studies stay in Studio. They do not add presets to the shipping app.
