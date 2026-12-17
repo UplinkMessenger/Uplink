@@ -1,7 +1,7 @@
 // Verify recovery in a mock fleet. No program is built or executed.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commands, inspect, rollOut } from '../../tool/lib/relay_rollout.mjs';
+import { commands, inspect, retryTransfer, rollOut } from '../../tool/lib/relay_rollout.mjs';
 
 async function afterFailure(failure) {
   const hosts = ['canary', 'a', 'b', 'next'].map(code => ({ code, active: false }));
@@ -62,4 +62,19 @@ test('a failed recovery names the host and candidate that require review', async
     build: () => ({ sha, payload: Buffer.alloc(1) }),
     batch: 1,
   }), new RegExp('west.*unverified.*' + sha + '.*incompatible journal'));
+});
+
+test('interrupted uploads retry twice at most and a staged artifact must match its digest', async () => {
+  const pauses = [];
+  const fail = code => { throw Object.assign(new Error('transfer'), { code }); };
+  let calls = 0;
+  assert.equal(await retryTransfer(() => ++calls === 3 ? 'ok' : fail(255), ms => pauses.push(ms)), 'ok');
+  assert.deepEqual(pauses, [1500, 3000]);
+  calls = 0;
+  await assert.rejects(retryTransfer(() => { calls++; fail(255); }, () => {}));
+  assert.equal(calls, 3);
+  await assert.rejects(retryTransfer(() => { calls++; fail(1); }, () => {}));
+  assert.equal(calls, 4);
+  const { stage } = commands({sha: 'a'.repeat(64)}, {sha: 'b'.repeat(64)});
+  assert.ok(stage.indexOf('hash "$stage"') > 0 && stage.indexOf('hash "$stage"') < stage.indexOf('gzip -dc'));
 });

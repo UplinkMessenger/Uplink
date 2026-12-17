@@ -104,7 +104,10 @@ for n in $(seq 1 20); do
 done
 exit 1`;
   return {
-    stage: guard + `tmp=$(mktemp -d)
+    stage: guard + `if $SUDO test -x "$stage" && [ "$(hash "$stage")" = ${sha} ]; then
+  exit 0
+fi
+tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 gzip -dc > "$tmp/program"
 test "$(hash "$tmp/program")" = ${sha}
@@ -147,6 +150,19 @@ ${restart(false)}`,
   };
 }
 
+// SSH 255 means transport failure. Only repeat inspection or an upload
+// guarded by the previous digest. Activation and rollback are never replayed.
+export async function retryTransfer(operation, pause) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await operation();
+    } catch (e) {
+      if (e.code !== 255 || attempt >= 2) throw e;
+      await pause(1500 * (attempt + 1));
+    }
+  }
+}
+
 export async function rollOut(hosts, { run, build, healthy, batch, restart, canary }) {
   const programs = new Map();
   await bounded(hosts, 4, async host => {
@@ -167,7 +183,10 @@ export async function rollOut(hosts, { run, build, healthy, batch, restart, cana
     }
     changes.push({ host, artifact, steps: commands(host, artifact) });
   }
-  await bounded(changes, 4, ({ host, steps, artifact }) => run(host, steps.stage, artifact.payload));
+  await bounded(changes, 4, async ({ host, steps, artifact }) => {
+    await run(host, steps.stage, artifact.payload);
+    console.log(host.code, 'staged');
+  });
   const first = changes.find(c => c.host.code === canary) || changes[0];
   if (!first) return;
   const activate = async ({ host, steps, artifact }) => {

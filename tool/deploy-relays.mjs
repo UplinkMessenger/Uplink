@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadEnv, openBox } from './lib/box.mjs';
-import { bounded, relayProgram, rollOut } from './lib/relay_rollout.mjs';
+import { bounded, inspect, relayProgram, retryTransfer, rollOut } from './lib/relay_rollout.mjs';
 
 const { values } = parseArgs({ options: {
   deploy: { type: 'boolean' }, primary: { type: 'boolean' }, restart: { type: 'boolean' },
@@ -57,16 +57,19 @@ function run(host, script, input) {
     if (result.status) throw new Error('Seattle failed the relay check');
     return result.stdout.toString();
   }
-  return new Promise((resolve, reject) => {
-    const ssh = execFile('ssh', ['-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ConnectTimeout=10',
+  const transfer = () => new Promise((resolve, reject) => {
+    const ssh = execFile('ssh', ['-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ConnectTimeout=20',
+      '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
       '-o', 'StrictHostKeyChecking=yes', '-i', join(config, 'relays_ed25519'), 'root@' + host.ip, script],
-    { timeout: 180000 }, (error, stdout) => {
-      if (error) reject(new Error(host.code + ' failed SSH or a service check, exit ' + error.code));
+    { timeout: input ? 300000 : 180000 }, (error, stdout) => {
+      if (error) reject(Object.assign(new Error(host.code + ' failed SSH or a service check, exit ' + error.code), { code: error.code }));
       else resolve(stdout);
     });
     ssh.stdin.on('error', reject);
     ssh.stdin.end(input);
   });
+  if (input || script === inspect) return retryTransfer(transfer, sleep);
+  return transfer();
 }
 
 box?.logIn();
