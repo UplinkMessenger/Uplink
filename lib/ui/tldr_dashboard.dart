@@ -499,16 +499,7 @@ class _Deck extends StatelessWidget {
                 borderRadius: corner,
               )),
             ),
-        feature ?? _Backdrop(
-          kind: TldrKind.circle,
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const AppIcon(Lucide.checkCheck, size: 32, wash: false, color: _white),
-            SizedBox(height: t.space(3)),
-            Tr('You’re all caught up', textAlign: TextAlign.center, style: pageText(t, t.fontSize('2xl'), weight: 'bold', tracking: -.8, color: _white)),
-            SizedBox(height: t.space(4)),
-            _Pill(words: filtered ? 'Show all sources'.t : 'Browse read threads'.t, ink: _white, primary: true, onPressed: onBrowse),
-          ]),
-        ),
+        feature ?? _CaughtUpCard(filtered: filtered, onBrowse: onBrowse),
       ]),
       if (multiple)
         Padding(
@@ -518,6 +509,44 @@ class _Deck extends StatelessWidget {
       else if (filtered && card != null)
         Center(child: _Action(icon: Lucide.x, words: 'Show all sources'.t, onPressed: onBrowse)),
     ]);
+  }
+}
+
+class _CaughtUpCard extends StatelessWidget {
+  const _CaughtUpCard({required this.filtered, required this.onBrowse});
+  final bool filtered;
+  final VoidCallback onBrowse;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final mint = _accent(t, TldrKind.dm);
+    return Container(
+      key: const ValueKey('tldr-caught-up'),
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: t.space(5), vertical: t.space(8)),
+      decoration: BoxDecoration(
+        color: t.color('app-paper-2'),
+        border: Border.all(color: t.color('app-rule')),
+        borderRadius: BorderRadius.circular(lookCorner(t, '1.2rem')),
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 48, height: 48,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: mint.withValues(alpha: .11)),
+          alignment: Alignment.center,
+          child: AppIcon(Lucide.checkCheck, size: 26, wash: false, color: mint),
+        ),
+        SizedBox(height: t.space(4)),
+        Tr('You’re all caught up', textAlign: TextAlign.center,
+            style: pageText(t, t.lenOf('1.25rem'), weight: 'semibold', tracking: -.5, color: t.color('app-ink'))),
+        SizedBox(height: t.space(4)),
+        _Pill(
+          words: filtered ? 'Show all sources'.t : 'Browse read threads'.t,
+          ink: t.color('app-ink-2'), primary: false, onPressed: onBrowse,
+        ),
+      ]),
+    );
   }
 }
 

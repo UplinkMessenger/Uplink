@@ -435,6 +435,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final (theme, size) in [('dark', const Size(900, 700)), ('light', const Size(320, 780))]) {
+    testWidgets('the caught-up card needs no image and can reopen a read thread ($theme)', (tester) async {
+      _seedSpaces();
+      await pumpScreen(tester, await loadSheet(tester), const TldrDashboard(), AppState()..setTheme(theme),
+          size: size, platform: size.width > 600 ? 'desktop' : 'mobile', theme: theme);
+      await settle(tester);
+      final mark = find.byKey(const ValueKey('tldr-mark-all'));
+      await tester.ensureVisible(mark);
+      await tester.tap(mark);
+      await settle(tester);
+      final card = find.byKey(const ValueKey('tldr-caught-up'));
+      expect(find.descendant(of: card, matching: find.text('You’re all caught up')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.byType(Image)), findsNothing);
+      await tester.ensureVisible(card);
+      await settle(tester);
+      (await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single)).keep('build/tldr/caught-up-$theme.png');
+      await tester.tap(find.text('Browse read threads'));
+      await settle(tester);
+      expect(card, findsNothing);
+      expect(find.text('Already read'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('a circle draft and its suggested replies belong to the space the spotlight opens', (tester) async {
     _seedSpaces();
     final music = _circle.channels.last;
