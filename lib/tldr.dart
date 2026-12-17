@@ -113,7 +113,7 @@ class TldrCard {
   String transcript({int most = Summaries.most}) {
     if (most > Summaries.most) most = Summaries.most;
     final shown = lines.length > most ? lines.sublist(lines.length - most) : lines;
-    return [for (final l in shown) l.who.isEmpty ? l.text : '${l.who}: ${l.text}'].join('\n');
+    return [for (final l in shown) SummaryKind.line(mine: l.mine, who: l.who, text: l.text)].join('\n');
   }
 
   /// Its newest lines as the device's model reads them for replies (lib/local_ai.dart), the oldest first.
@@ -215,6 +215,7 @@ class TldrDay extends ChangeNotifier {
   Future<void> _textWork = Future.value();
   String? _sign;
   bool? _model;
+  int _generation = 0;
   bool _summing = false;
 
   /// The card whose sentence the device's model is making right now; null while it isn't making one.
@@ -235,8 +236,7 @@ class TldrDay extends ChangeNotifier {
     _buddies = Buddies.instance..addListener(_friendsChanged);
     _blocked = _blockedNow();
     _tick = Timer.periodic(every, (_) => _count());
-    // The device's Qwen fetched (lib/ai/qwen.dart): the cards are gone through by it.
-    Qwen.instance.addListener(_modelChanged);
+    Qwen.instance.selection.addListener(_modelChanged);
     _count();
     _queue(_readTexts);
   }
@@ -247,7 +247,7 @@ class TldrDay extends ChangeNotifier {
     _changes?.cancel();
     _reads?.cancel();
     if (_started) {
-      Qwen.instance.removeListener(_modelChanged);
+      Qwen.instance.selection.removeListener(_modelChanged);
       Voice.instance.removeListener(_soon);
       Circles.instance.removeListener(_soon);
     }
@@ -616,10 +616,15 @@ class TldrDay extends ChangeNotifier {
 
   static String _replyKey(TldrCard c) => '${c.replyKey}@${c.replyLines.lastOrNull?.at.millisecondsSinceEpoch}@${c.replyLines.length}';
 
-  /// The device's model came or went: asked again whether there is one, and the cards gone through.
+  /// A model switch changes both the catch-up and reply suggestions. A result
+  /// already in flight belongs to the previous selection.
   void _modelChanged() {
-    if (Qwen.instance.state != QwenState.ready || _model == true) return;
+    _generation++;
+    _summaries.clear();
+    _replies.clear();
+    _making = null;
     _model = null;
+    notifyListeners();
     unawaited(_sum());
   }
 
@@ -631,9 +636,14 @@ class TldrDay extends ChangeNotifier {
     if (_summing || _gone || !Summaries.chosen(app)) return;
     _summing = true;
     try {
-      _model ??= (await LocalAi.instance.status()) == 'available';
-      if (_model != true) return;
-      while (!_gone) {
+      while (!_gone && Summaries.chosen(app)) {
+        final generation = _generation;
+        if (_model == null) {
+          final status = await LocalAi.instance.status();
+          if (_gone || generation != _generation) continue;
+          _model = status == 'available';
+        }
+        if (_model != true) return;
         final sentence = _cards.where(_needsSentence).firstOrNull;
         if (sentence != null) {
           final key = _summaryKey(sentence);
@@ -642,11 +652,12 @@ class TldrDay extends ChangeNotifier {
           if (!shown) notifyListeners();
           String? said;
           try {
-            said = await LocalAi.instance.summarize(sentence.transcript());
+            said = await LocalAi.instance.summarize(sentence.transcript(), kind: SummaryKind.tldr);
           } catch (_) {
             said = null;
           }
           if (_gone) return;
+          if (generation != _generation) continue;
           _summaries[key] = said;
           // Still [_making] while another card waits for its sentence, so the card at the top doesn't blink.
           if (!_cards.any(_needsSentence)) _making = null;
@@ -664,6 +675,7 @@ class TldrDay extends ChangeNotifier {
           replies = null;
         }
         if (_gone) return;
+        if (generation != _generation) continue;
         _replies[key] = replies;
         notifyListeners();
       }

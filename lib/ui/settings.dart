@@ -18,6 +18,8 @@ import '../wallet/wallet.dart' show Wallet;
 import '../analytics/analytics.dart';
 import '../me/me.dart';
 import '../app_state.dart';
+import '../ai/qwen.dart';
+import '../summaries.dart';
 import '../backgrounds.dart' show lookCorner;
 import '../effects.dart';
 import '../kit/fold.dart';
@@ -136,7 +138,8 @@ class SettingsModel extends ChangeNotifier {
     // And the Marketplace's catalog: Plugins' line says how many updates wait there (lib/plugins/settings.dart).
     _market = MarketState.instance..addListener(_say);
     // And whatever the sections that come from outside are read from (a computer's link to its phone).
-    _watching = SettingsSources.watched;
+    _watching = [...SettingsSources.watched, Summaries.instance, Qwen.instance];
+    if (Qwen.deviceRunsIt) unawaited(Qwen.instance.look());
     for (final w in _watching) {
       w.addListener(_say);
     }

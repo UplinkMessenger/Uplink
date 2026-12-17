@@ -6,6 +6,7 @@ import 'package:llamadart/llamadart.dart';
 
 import '../platform_info.dart';
 import 'qwen_files_io.dart' if (dart.library.js_interop) 'qwen_files_web.dart' as files;
+import 'summary_prompt.dart';
 
 /// The fetch the model's own file is brought in by, for whatever else is fetched whole and believed only by its
 /// SHA-256 (the other networks' helpers, lib/inbox/helper_store.dart): into [path]`.part`, going on from what an
@@ -21,7 +22,7 @@ enum QwenState {
   /// Not fetched yet (or deleted): it can be.
   absent,
 
-  /// Being fetched: [Qwen.got] of [Qwen.bytes].
+  /// Being fetched: [Qwen.got] of [QwenModel.bytes].
   downloading,
 
   /// On the device, checked, ready to be asked.
@@ -31,33 +32,37 @@ enum QwenState {
   failed,
 }
 
-/// The small language model every device runs for itself (Matt, 2026-12-09: "add a small ollama or qwen llm that
-/// summarizes messages on device and gives suggested messages this will be used on the TL;DR page"; asked how, he
-/// chose llama.cpp in the app and Qwen on every device, in place of Apple Intelligence and Gemini Nano, so the words
-/// read the same everywhere).
-///
-/// - The model is Qwen2.5 1.5B Instruct (Alibaba's, Apache 2.0) at 4 bits, a single 1.1 GB file. Of those tried on
-///   the same three chats it was the smallest to keep straight who said what: Qwen2.5 0.5B and Qwen3 0.6B both got
-///   facts backwards ("You picked up the cake"). Answers take about half a second on a Mac.
-/// - It is fetched once, when the person asks for it (TL;DR's bar, or Settings › Messages › Summaries), from Qwen's
-///   own page on Hugging Face, the way every request of the app goes (through the relay where the address is
-///   masked); a fetch cut short goes on from where it stopped, and the file is used only once its SHA-256 is the one
-///   below. It is kept in the app's folder (`models/`), and can be deleted again.
-/// - It is run by llama.cpp (package:llamadart, in a worker isolate of its own), loaded on first use and let go after
-///   [idle] without a question, as it holds about 1.3 GB while loaded. One question at a time.
-/// - Nothing it reads or says leaves the device. In a browser there is none.
+/// The original filename stays unchanged so existing installs need no migration.
+/// The newer GGUFs are Unsloth's text weights pinned to verified revisions.
+enum QwenModel {
+  qwen25(
+    'Qwen2.5 1.5B', 'qwen2.5-1.5b-instruct-q4_k_m.gguf', 1117320736,
+    'Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main',
+    '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e',
+  ),
+  qwen35Two(
+    'Qwen3.5 2B', 'Qwen3.5-2B-Q4_K_M.gguf', 1280835840,
+    'unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae',
+    'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223',
+  ),
+  qwen35Four(
+    'Qwen3.5 4B', 'Qwen3.5-4B-Q4_K_M.gguf', 2740937888,
+    'unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523',
+    '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4',
+  );
+
+  const QwenModel(this.label, this.file, this.bytes, this._source, this.sha256);
+
+  final String label, file, _source, sha256;
+  final int bytes;
+  String get url => 'https://huggingface.co/$_source/$file';
+}
+
+/// On-device summaries, replies and moderation reviews. Downloads are explicit
+/// and independent. Only one llama.cpp engine is resident at a time.
 class Qwen extends ChangeNotifier {
   Qwen._();
   static final Qwen instance = Qwen._();
-
-  /// What it is called where the person sees it.
-  static const name = 'Qwen2.5 1.5B';
-
-  /// The file, where it comes from, and what it must be.
-  static const file = 'qwen2.5-1.5b-instruct-q4_k_m.gguf';
-  static const url = 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/$file';
-  static const sha256 = '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e';
-  static const bytes = 1117320736;
 
   /// [error] where the file that came was not the one it should be.
   static const wrongFile = 'The model downloaded wrong';
@@ -72,26 +77,51 @@ class Qwen extends ChangeNotifier {
   /// Stands in for the model in tests: answers [system] and [user] (a JSON object where [json]).
   static Future<String?> Function(String system, String user, {bool json})? debugAsk;
 
-  QwenState get state => _state;
-  QwenState _state = QwenState.unsupported;
+  // Consumers of AI answers only need notification when the producer changes,
+  // not on every progress tick or when an unused file is deleted.
+  final _selection = ValueNotifier<QwenModel?>(null);
+  ValueListenable<QwenModel?> get selection => _selection;
+  QwenModel? get active => _selection.value;
+  bool get ready => debugAsk != null || active != null;
 
-  /// The bytes fetched so far, while [state] is [QwenState.downloading].
-  int get got => _got;
-  int _got = 0;
+  final _installed = <QwenModel>{};
+  final _partial = <QwenModel, int>{};
+  int partialBytes(QwenModel model) => _partial[model] ?? 0;
+  QwenModel? _downloading, _failed;
+  bool _busy = false;
+  bool get busy => _busy;
+  bool _supported = false;
 
-  /// Why the last fetch failed, in a few words.
-  String? get error => _error;
-  String? _error;
-
-  /// It is on the device and can be asked.
-  bool get ready => debugAsk != null || _state == QwenState.ready;
-
-  String? get _path {
-    final f = folder ?? files.defaultFolder();
-    return f == null ? null : '$f/models/$file';
+  QwenState stateOf(QwenModel model) {
+    if (!_supported) return QwenState.unsupported;
+    if (_installed.contains(model)) return QwenState.ready;
+    if (_downloading == model) return QwenState.downloading;
+    if (_failed == model) return QwenState.failed;
+    return QwenState.absent;
   }
 
-  bool _looked = false;
+  /// A new download does not interrupt the model that's already in use.
+  QwenState get state {
+    if (active != null) return QwenState.ready;
+    if (_downloading != null) return QwenState.downloading;
+    if (_failed != null) return QwenState.failed;
+    return _supported ? QwenState.absent : QwenState.unsupported;
+  }
+
+  int get got => _got;
+  int _got = 0;
+  String? get error => _error;
+  String? errorFor(QwenModel model) => _failed == model ? _error : null;
+  String? _error;
+
+  String? get _directory {
+    final f = folder ?? files.defaultFolder();
+    return f == null ? null : '$f/models';
+  }
+
+  String _path(QwenModel model) => '$_directory/${model.file}';
+
+  Future<void>? _scan;
   bool _stop = false;
   LlamaEngine? _engine;
   Future<LlamaEngine>? _loading;
@@ -115,79 +145,124 @@ class Qwen extends ChangeNotifier {
     return major > 13 || (major == 13 && minor >= 3);
   }
 
-  /// Looks once for the model on the device.
-  Future<void> look() async {
-    if (_looked) return;
-    _looked = true;
-    final path = _path;
-    if (path == null || !files.filesHere || !deviceRunsIt) return;
-    final size = await files.sizeOf(path);
-    _set(size == bytes ? QwenState.ready : QwenState.absent);
-  }
+  /// Concurrent callers all wait for the same selection and file checks.
+  Future<void> look() => _scan ??= _discover();
 
-  /// Fetches the model, going on from where an earlier fetch stopped; nothing where it is here or being fetched.
-  Future<void> download() async {
-    await look();
-    final path = _path;
-    if (path == null || _state == QwenState.ready || _state == QwenState.downloading || _state == QwenState.unsupported) return;
-    _stop = false;
-    _error = null;
-    _got = 0;
-    _set(QwenState.downloading);
-    var told = DateTime.fromMillisecondsSinceEpoch(0);
+  Future<void> _discover() async {
+    final directory = _directory;
+    if (directory == null || !files.filesHere || !deviceRunsIt) return;
+    String? selected;
     try {
-      await files.fetchInto(url, path, most: bytes, stop: () => _stop, got: (got, _) {
-        _got = got;
-        // Told at most a few times a second: the bar has no more to draw.
-        final now = DateTime.now();
-        if (now.difference(told) > const Duration(milliseconds: 200)) {
-          told = now;
-          notifyListeners();
+      selected = await files.selectedFile(directory);
+      for (final model in QwenModel.values) {
+        final path = _path(model);
+        if (await files.sizeOf(path) == model.bytes) {
+          _installed.add(model);
+        } else {
+          _partial[model] = await files.sizeOf('$path.part') ?? 0;
         }
-      });
-      if (_stop) {
-        _set(QwenState.absent);
-        return;
       }
-      if (await files.partSha256(path) != sha256) {
-        // Not the file it should be: thrown away, so the next fetch starts again.
-        await files.deleteModel(path);
-        throw const FormatException(wrongFile);
-      }
-      await files.keepPart(path);
-      _set(QwenState.ready);
-    } catch (e) {
-      _error = e is FormatException ? e.message : 'Couldn\'t download the model';
-      _set(QwenState.failed);
+    } catch (_) {
+      // An inaccessible file must not prevent startup or the system fallback.
     }
-  }
-
-  /// Stops a fetch; what came is kept, to go on from.
-  void stop() => _stop = true;
-
-  /// Deletes the model from the device.
-  Future<void> delete() async {
-    _stop = true;
-    await _unload();
-    final path = _path;
-    if (path != null) await files.deleteModel(path);
-    _got = 0;
-    _set(path == null ? QwenState.unsupported : QwenState.absent);
-  }
-
-  void _set(QwenState s) {
-    _state = s;
+    _supported = true;
+    _selection.value = _installed.where((m) => m.file == (selected ?? QwenModel.qwen25.file)).firstOrNull;
     notifyListeners();
   }
 
-  /// One sentence on [transcript] (`<name>: <words>` a line, the person's own as `You:`), or one long [message];
-  /// null where it can't say.
-  Future<String?> summarize(String transcript, {bool message = false}) async {
+  /// Serialize changes to the model files, including Stop while verifying.
+  Future<void> _manage(QwenModel model, Future<void> Function() action, String failure) async {
+    await look();
+    if (_busy || !_supported) return;
+    _busy = true;
+    _failed = null;
+    _error = null;
+    try {
+      await action();
+    } catch (e) {
+      _failed = model;
+      _error = e is FormatException ? e.message : failure;
+    } finally {
+      _downloading = null;
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Download and select only after verification. An interrupted download is
+  /// kept under this model's own filename, even when another is tried next.
+  Future<void> download([QwenModel model = QwenModel.qwen25]) => _manage(model, () async {
+    if (_installed.contains(model)) return;
+    final path = _path(model);
+    _stop = false;
+    _got = partialBytes(model);
+    _downloading = model;
+    notifyListeners();
+    var told = DateTime.fromMillisecondsSinceEpoch(0);
+    await files.fetchInto(model.url, path, most: model.bytes, stop: () => _stop, got: (got, _) {
+      _got = _partial[model] = got;
+      final now = DateTime.now();
+      if (now.difference(told) > const Duration(milliseconds: 200)) {
+        told = now;
+        notifyListeners();
+      }
+    });
+    if (_stop) return;
+    final hash = await files.partSha256(path);
+    if (_stop) return;
+    if (hash != model.sha256) {
+      await files.deleteModel(path);
+      _partial.remove(model);
+      throw const FormatException(wrongFile);
+    }
+    await files.keepPart(path);
+    _partial.remove(model);
+    _installed.add(model);
+    await _activate(model);
+  }, 'Couldn\'t download the model');
+
+  void stop() => _stop = true;
+
+  Future<void> use(QwenModel model) => _manage(model, () async {
+    if (!_installed.contains(model) || active == model) return;
+    notifyListeners();
+    await _activate(model);
+  }, 'Couldn\'t switch models');
+
+  Future<void> _activate(QwenModel model) async {
+    await files.selectFile(_directory!, model.file);
+    await _switchTo(model);
+  }
+
+  /// An in-flight generation may still own the engine. Queue its disposal
+  /// before the next generation can load the replacement.
+  Future<void> _switchTo(QwenModel? next) {
+    final change = _turn.then((_) async {
+      await _unload();
+      _selection.value = next;
+    });
+    _turn = change.catchError((Object _) {});
+    return change;
+  }
+
+  Future<void> delete([QwenModel model = QwenModel.qwen25]) => _manage(model, () async {
+    notifyListeners();
+    if (active == model) await _switchTo(null);
+    await files.deleteModel(_path(model));
+    _installed.remove(model);
+    _partial.remove(model);
+    _got = 0;
+  }, 'Couldn\'t delete the model');
+
+  /// One recap of a conversation or a single long message.
+  Future<String?> summarize(String transcript, {SummaryKind kind = SummaryKind.conversation}) async {
+    final message = kind == SummaryKind.message;
     final said = await _ask(
-      message
+      kind.instructions(transcript) ?? (message
           ? 'Summarize the message below for me in one sentence of at most 25 words. Only use facts from the message. No preamble.'
-          : 'Summarize the chat below for me in one sentence of at most 25 words. Each line is "name: message". Lines starting "You:" are mine; everyone else is someone else. Say who said what by name, and say plainly if anyone asked me for something. Only use facts from the chat. No preamble.',
+          : 'Summarize the chat below for me in one sentence of at most 25 words. Each line is "name: message". Lines starting "You:" are mine; everyone else is someone else. Say who said what by name, and say plainly if anyone asked me for something. Only use facts from the chat. No preamble.'),
       '${message ? 'Message' : 'Chat'}:\n$transcript',
+      recap: kind.isRecap,
     );
     final s = said?.trim().replaceAll(RegExp(r'^summary:\s*', caseSensitive: false), '');
     return s == null || s.isEmpty ? null : s;
@@ -245,22 +320,27 @@ class Qwen extends ChangeNotifier {
   };
 
   /// Asks the model, one question at a time, loading it where it isn't; null where it isn't here or fails.
-  Future<String?> _ask(String system, String user, {bool json = false}) {
+  Future<String?> _ask(String system, String user, {bool json = false, bool recap = false}) {
     final test = debugAsk;
     if (test != null) return test(system, user, json: json);
     final asked = _turn.then((_) async {
       await look();
-      if (_state != QwenState.ready) return null;
+      final model = active;
+      if (model == null) return null;
       _letGo?.cancel();
       try {
-        final engine = await (_loading ??= _load());
+        final engine = await (_loading ??= _load(model));
         return await engine
             .create(
               [
                 LlamaChatMessage.fromText(role: LlamaChatRole.system, text: system),
                 LlamaChatMessage.fromText(role: LlamaChatRole.user, text: user),
               ],
-              params: GenerationParams(maxTokens: json ? 90 : 70, temp: json ? 0.5 : 0.2),
+              // Qwen3.5 must spend the short output budget on the answer.
+              enableThinking: false,
+              params: recap
+                  ? GenerationParams(maxTokens: 70, temp: 0, penalty: 1.05)
+                  : GenerationParams(maxTokens: json ? 90 : 70, temp: json ? 0.5 : 0.2),
               responseFormat: json ? _repliesFormat : null,
             )
             .text();
@@ -274,10 +354,9 @@ class Qwen extends ChangeNotifier {
     return asked;
   }
 
-  Future<LlamaEngine> _load() async {
+  Future<LlamaEngine> _load(QwenModel model) async {
     try {
-      // A chat's last forty lines and the question fit in 2,048 tokens; a smaller context holds less in memory.
-      final engine = await LlamaEngine.load(LlamaModel(ModelSource.parse(_path!)), params: const ModelParams(contextSize: 2048));
+      final engine = await LlamaEngine.load(LlamaModel(ModelSource.parse(_path(model))), params: const ModelParams(contextSize: 2048));
       _engine = engine;
       return engine;
     } catch (_) {
@@ -296,11 +375,18 @@ class Qwen extends ChangeNotifier {
 
   /// Puts it back as it was before anything was asked, for tests.
   @visibleForTesting
-  void debugReset({QwenState state = QwenState.unsupported, int got = 0}) {
-    _state = state;
-    _looked = state != QwenState.unsupported;
+  void debugReset({QwenState state = QwenState.unsupported, int got = 0, QwenModel model = QwenModel.qwen25}) {
+    _supported = state != QwenState.unsupported;
+    _scan = _supported ? Future.value() : null;
+    _installed.clear();
+    _partial.clear();
+    if (state == QwenState.ready) _installed.add(model);
+    _downloading = state == QwenState.downloading ? model : null;
+    _failed = state == QwenState.failed ? model : null;
+    _busy = _downloading != null;
     _got = got;
     _error = null;
     _stop = false;
+    _selection.value = state == QwenState.ready ? model : null;
   }
 }

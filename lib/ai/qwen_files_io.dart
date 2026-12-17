@@ -22,6 +22,19 @@ Future<int?> sizeOf(String path) async {
   return await f.exists() ? f.length() : null;
 }
 
+/// Keep the choice beside the downloads. A paired device may have a different
+/// model, and a model can be used before the rest of the app has started.
+Future<String?> selectedFile(String directory) async {
+  final choice = File('$directory/selected');
+  return await choice.exists() ? (await choice.readAsString()).trim() : null;
+}
+
+Future<void> selectFile(String directory, String name) async {
+  final temp = File('$directory/selected.tmp');
+  await temp.writeAsString(name, flush: true);
+  await temp.rename('$directory/selected');
+}
+
 /// Fetches [url] into [path], going on from the [path]`.part` an earlier try left; [got] is told the bytes in hand as
 /// they come, and [stop] ends it early (the part is kept, to go on from). Throws where the server or the disk fails.
 /// [most] is the size the file must be: a part already that long is left to be checked, with nothing asked of the

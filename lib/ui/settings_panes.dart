@@ -1053,6 +1053,8 @@ List<Widget> _sounds(BuildContext context, SettingsModel m) {
 /// whether reaction texts are hung on their messages.
 List<Widget> _messages(BuildContext context, SettingsModel m) {
   final app = m.app;
+  final status = Qwen.instance.ready ? 'available' : Summaries.instance.status;
+  final canSummarize = const {'available', 'downloading', 'downloadable', 'unknown'}.contains(status);
   return [
     PaneSection(title: 'Writing', children: [
       SettingRow(
@@ -1077,19 +1079,19 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
     ]),
     PaneSection(
       title: 'Summaries',
-      footer: Text(switch (Summaries.instance.status) {
-        // Qwen's, where the device has fetched it (lib/ai/qwen.dart).
-        'available' when Qwen.instance.ready => 'Several unread texts in a row, or one long one, are summed up in a line in the list, marked with a sparkle, and TL;DR suggests replies. They are made on this device by Qwen, the on-device model below; nothing is sent anywhere.',
+      footer: Text(switch (status) {
+        'available' when Qwen.instance.ready => '{name} runs on this device for unread summaries, TL;DR, and the chat map.'.tf({'name': Qwen.instance.active?.label ?? 'Qwen'}),
         // A Mac's or an iPhone's are Apple Intelligence's (lib/local_ai.dart, macos/Runner/LocalAi.swift).
         'available' => 'Several unread texts in a row, or one long one, are summed up in a line in the list, marked with a sparkle. They are made on this ${Sms.remote ? 'device by Apple Intelligence' : 'phone by Android\'s own model'}; nothing is sent anywhere.',
         'downloading' || 'downloadable' => Sms.remote ? 'Apple Intelligence is still fetching its model. Summaries begin once it is here; nothing is sent anywhere.' : 'Android is fetching its on-phone model for this, over Wi-Fi. Summaries begin once it is here; nothing is sent anywhere.',
         'unknown' => 'Looking for this device\'s own model.',
+        _ when Qwen.deviceRunsIt => 'Download a model below to enable summaries on this device.'.t,
         _ => Sms.remote ? 'Summaries are made by Apple Intelligence on a Mac or an iPhone that has it switched on, or by Android\'s own model on your phone.' : 'This phone has no on-phone model for summaries (Android\'s Gemini Nano, on newer phones). The list shows the texts as they came.',
       }),
       children: [
         SettingRow(
           label: 'Summarize unread conversations',
-          disabledReason: const {'available', 'downloading', 'downloadable', 'unknown'}.contains(Summaries.instance.status) ? null : Sms.remote ? 'Not on this device' : 'Not on this phone',
+          disabledReason: canSummarize ? null : Qwen.deviceRunsIt ? 'Download a model below' : Sms.remote ? 'Not on this device' : 'Not on this phone',
           control: GlacierSwitch(checked: Summaries.chosen(app), onCheckedChange: (v) => app.setFlag('summaries', v), ariaLabel: 'Summarize unread conversations'),
         ),
         // The map can show excerpts even when summaries are switched off.
@@ -1097,45 +1099,76 @@ List<Widget> _messages(BuildContext context, SettingsModel m) {
           key: const ValueKey('settings-map-summaries'),
           icon: _icon(Lucide.listTree),
           label: 'Summaries on the chat map',
-          disabledReason: Summaries.chosen(app) && const {'available', 'downloading', 'downloadable', 'unknown'}.contains(Summaries.instance.status) ? null : 'Needs summaries on',
+          disabledReason: Summaries.chosen(app) && canSummarize ? null : 'Needs summaries on',
           control: GlacierSwitch(checked: Summaries.chosen(app) && Summaries.mapChosen(app), onCheckedChange: (v) => app.setFlag('chat_map_summaries', v), ariaLabel: 'Summaries on the chat map'),
         ),
-        // The device's own Qwen (lib/ai/qwen.dart; Matt, 2026-12-09: "Qwen everywhere"): fetched, stopped or deleted
-        // here, as from TL;DR's bar.
-        if (Qwen.deviceRunsIt)
-          ListenableBuilder(
-            listenable: Qwen.instance,
-            builder: (context, _) {
-              final q = Qwen.instance;
-              final t = context.tokens;
-              final (doing, run) = switch (q.state) {
-                QwenState.ready => ('Delete'.t, () => unawaited(q.delete())),
-                QwenState.downloading => ('Stop'.t, q.stop),
-                QwenState.failed => ('Try again'.t, () => unawaited(q.download())),
-                _ => ('Download'.t, () => unawaited(q.download())),
-              };
-              final where = switch (q.state) {
-                QwenState.ready => 'On this device'.t,
-                QwenState.downloading => '{got} of {all}'.tf({'got': fileSize(q.got), 'all': fileSize(Qwen.bytes)}),
-                _ => fileSize(Qwen.bytes),
-              };
-              return SettingRow(
-                key: const ValueKey('settings-qwen'),
-                icon: _icon(Lucide.brain),
-                label: 'On-device model'.t,
-                hint: Text('{name} · {where}'.tf({'name': Qwen.name, 'where': where}), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
-                value: Text(doing, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'))),
-                onPress: run,
-              );
-            },
-          ),
       ],
     ),
+    if (Qwen.deviceRunsIt)
+      PaneSection(
+        key: const ValueKey('settings-qwen'),
+        title: 'On-device model',
+        description: const Tr('Downloading a model selects it for summaries and suggested replies. You can switch between installed models at any time.'),
+        footer: const Tr('Models process messages on this device. Larger models use more memory and may take longer to respond.'),
+        children: [for (final model in QwenModel.values) _modelRow(context, model)],
+      ),
     if (!Sms.remote && !StoreBuild.on)
       PaneSection(children: [
         SettingRow(label: 'Phone messaging', icon: _icon(Lucide.smartphone), value: const Text('RCS'), onPress: () => _openSection(context, m, 'rcs')),
       ]),
   ];
+}
+
+SettingRow _modelRow(BuildContext context, QwenModel model) {
+  final q = Qwen.instance;
+  final state = q.stateOf(model);
+  final active = q.active == model;
+  final installed = state == QwenState.ready;
+  final downloading = state == QwenState.downloading;
+  final partial = q.partialBytes(model);
+  final size = fileSize(model.bytes);
+  final detail = switch (state) {
+    QwenState.downloading when q.got >= model.bytes => 'Verifying download…'.t,
+    QwenState.downloading => '{got} of {all}'.tf({'got': fileSize(q.got), 'all': size}),
+    QwenState.ready => active ? 'In use'.t : 'On this device'.t,
+    _ when partial > 0 => '{got} of {all}'.tf({'got': fileSize(partial), 'all': size}),
+    _ => switch (model) {
+      QwenModel.qwen25 => 'Smallest download'.t,
+      QwenModel.qwen35Two => 'Balanced'.t,
+      QwenModel.qwen35Four => 'Most capable'.t,
+    },
+  };
+  final action = switch (state) {
+    QwenState.downloading => 'Stop'.t,
+    QwenState.ready => 'Use'.t,
+    QwenState.failed => 'Try again'.t,
+    _ => partial > 0 ? 'Resume'.t : 'Download'.t,
+  };
+  return SettingRow(
+    key: ValueKey('qwen-${model.name}'),
+    label: model.label,
+    icon: _icon(active ? Lucide.circleCheck : Lucide.brain),
+    disabled: state == QwenState.unsupported || (q.busy && !downloading),
+    hint: Text([if (!downloading && partial == 0) size, detail, ?q.errorFor(model)?.t].join(' · ')),
+    value: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+      if (!active)
+        RowAction(
+          key: ValueKey('qwen-action-${model.name}'),
+          onPress: downloading ? q.stop : () => unawaited(installed ? q.use(model) : q.download(model)),
+          child: Text(action),
+        ),
+      if (installed || (!downloading && partial > 0))
+        IconTap(
+          key: ValueKey('qwen-delete-${model.name}'),
+          icon: Lucide.trash2, size: 16,
+          label: 'Delete {name}'.tf({'name': model.label}),
+          onPressed: () => showChoices(context,
+            title: 'Delete {name} from this device?'.tf({'name': model.label}),
+            choices: [Choice('Delete'.t, Lucide.trash2, () => unawaited(q.delete(model)), danger: true)],
+          ),
+        ),
+    ]),
+  );
 }
 
 List<Widget> _rcs(BuildContext context, SettingsModel m) => [

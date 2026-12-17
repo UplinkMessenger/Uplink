@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/backgrounds.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
@@ -18,6 +21,44 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   // Android is not there: every call is answered with nothing, as a phone that knows nothing would.
   setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async => null));
+
+  testWidgets('Messages lists the three local models and lets you use another download', (tester) async {
+    if (!Qwen.deviceRunsIt) return;
+    final h = await SpaceHarness.load(tester);
+    final q = Qwen.instance;
+    final dir = Directory.systemTemp.createTempSync('qwen-settings-');
+    Qwen.folder = dir.path;
+    q.debugReset();
+    addTearDown(() {
+      Qwen.folder = null;
+      q.debugReset();
+      dir.deleteSync(recursive: true);
+    });
+    Directory('${dir.path}/models').createSync();
+    for (final model in [QwenModel.qwen25, QwenModel.qwen35Four]) {
+      File('${dir.path}/models/${model.file}').openSync(mode: FileMode.write)
+        ..truncateSync(model.bytes)
+        ..closeSync();
+    }
+    await tester.runAsync(q.look);
+    await h.shoot(tester, const SettingsSectionScreen('conversations'), 'model-choices', size: const Size(375, 1120), dir: '../build/settings');
+    for (final name in ['Qwen2.5 1.5B', 'Qwen3.5 2B', 'Qwen3.5 4B']) {
+      expect(find.text(name), findsOneWidget);
+    }
+    expect(find.text('Download'), findsOneWidget);
+    expect(find.text('Use'), findsOneWidget);
+    expect(q.active, QwenModel.qwen25);
+    await tester.ensureVisible(find.text('Use'));
+    await tester.tap(find.text('Use'));
+    for (var i = 0; i < 50 && q.active != QwenModel.qwen35Four; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    }
+    await tester.pump();
+    expect(q.active, QwenModel.qwen35Four, reason: 'Busy ${q.busy}, error ${q.error}');
+    expect(find.descendant(of: find.byKey(const ValueKey('qwen-qwen35Four')), matching: find.textContaining('In use')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   group('updates', () {
     UpdateState failed(String error) => UpdateState(phase: 'failed', error: error, source: 'https://gogho.st');

@@ -78,7 +78,14 @@ class RailTopic {
 }
 
 class ChatTopics extends ChangeNotifier {
-  ChatTopics._();
+  ChatTopics._() {
+    Qwen.instance.selection.addListener(() {
+      _soon?.cancel();
+      // In-flight answers are discarded by the identity check in _work.
+      _chats.clear();
+      notifyListeners();
+    });
+  }
   static final ChatTopics instance = ChatTopics._();
 
   /// Short exchanges already fit in the preview. Keep longer ones within
@@ -98,39 +105,7 @@ class ChatTopics extends ChangeNotifier {
   /// There is a model to ask and the person has summaries on.
   static bool get on => debugOn?.call() ?? instance._on;
 
-  /// Where the device's model stands as asked here (LocalAi.status): a computer never asks for summaries' sake, so
-  /// the map asks itself, once, and again once Qwen is fetched.
-  String _model = 'unknown';
-  bool _looking = false, _heard = false;
-
-  bool get _on {
-    if (!Summaries.instance.topicsChosen) return false;
-    if (Summaries.instance.status == 'available' || _model == 'available') return true;
-    _look();
-    return false;
-  }
-
-  void _look() {
-    if (!_heard) {
-      _heard = true;
-      Qwen.instance.addListener(() {
-        if (Qwen.instance.state == QwenState.ready && _model != 'available') {
-          _model = 'unknown';
-          _look();
-        }
-      });
-    }
-    if (_looking || _model != 'unknown') return;
-    _looking = true;
-    unawaited(LocalAi.instance.status().then((s) {
-      _looking = false;
-      _model = s;
-      if (s == 'available') notifyListeners();
-    }, onError: (Object _) {
-      _looking = false;
-      _model = 'unavailable';
-    }));
-  }
+  bool get _on => Summaries.instance.topicsChosen && Summaries.instance.status == 'available';
 
   /// All loaded messages, oldest section first. The previous section keeps
   /// any events before the next opening. A new prompt in an assistant chat
@@ -222,7 +197,7 @@ class ChatTopics extends ChangeNotifier {
         final m = marks[i];
         if (m.quiet || m.text.trim().isEmpty) continue;
         said.add(i);
-        lines.add('${m.author}: ${m.excerpt}');
+        lines.add(SummaryKind.line(mine: m.mine, who: m.name, text: m.excerpt));
       }
       if (said.isNotEmpty) chunks.add(TopicChunk(section: section, said: said, lines: lines.join('\n')));
     }
@@ -394,7 +369,7 @@ class ChatTopics extends ChangeNotifier {
         final n = entry.value;
         final c = n.waiting.removeAt(0);
         if (n.answers.containsKey(c.key)) continue;
-        final name = brief(await LocalAi.instance.summarize(c.lines));
+        final name = brief(await LocalAi.instance.summarize(c.lines, kind: SummaryKind.chatMap));
         if (!on || !n.keys.contains(c.key) || _chats[entry.key] != n) continue;
         n.answers[c.key] = name;
         n.version++;
@@ -409,8 +384,6 @@ class ChatTopics extends ChangeNotifier {
   @visibleForTesting
   void debugReset() {
     _soon?.cancel();
-    _model = 'unknown';
-    _looking = false;
     _chats.clear();
     _working = false;
   }
@@ -420,7 +393,8 @@ class _Named {
   final Map<String, String?> answers = {};
   Set<String> keys = {};
   List<TopicChunk> waiting = [];
-  int version = 0;
+  // Zero means the map needs to submit its chunks again.
+  int version = 1;
 }
 
 /// A topic drawn from [summary], a model's sentence on [text] (a conversation's lines), where the device's model only

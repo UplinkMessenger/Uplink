@@ -16,8 +16,7 @@ import 'sms.dart';
 ///
 /// Asked for as a row is drawn, one conversation at a time, the newest first, and kept against the conversation's
 /// newest text: the same unread texts are summed up once, also across the app being closed (`summary_<thread>`), and
-/// a new text makes a new summary. Off where the phone has no such model, on a computer, or where the person turned
-/// it off (Settings › Messages › Summaries).
+/// a new text makes a new summary. Off where the device has no model or the person turned it off in Settings.
 class Summaries extends ChangeNotifier {
   Summaries._();
   static final Summaries instance = Summaries._();
@@ -53,19 +52,24 @@ class Summaries extends ChangeNotifier {
   /// 2026-12-12: "it should ignore ignored messages"). Summarize pressed in the conversation itself still works.
   static bool ignored(Conversation c) => c.muted || c.blocked || (c.people.length == 1 && Buddies.instance.isBlockedAddress(c.people.first.address));
 
-  /// Asks the phone where its model stands, and asks for it where it can be had.
+  /// Check the local model on startup and prepare Android's model if needed.
   Future<void> start(AppState app) async {
     _app = app;
-    // Once the device's Qwen is fetched (lib/ai/qwen.dart), it makes the summaries: asked again where it stands.
     if (!_heard) {
       _heard = true;
-      Qwen.instance.addListener(() {
-        if (Qwen.instance.state == QwenState.ready && status != 'available') unawaited(start(app));
+      Qwen.instance.selection.addListener(() {
+        _made.clear();
+        _queue.clear();
+        _queued.clear();
+        status = Qwen.instance.ready ? 'available' : 'unknown';
+        notifyListeners();
+        if (!Qwen.instance.ready) unawaited(start(_app!));
       });
     }
     // The phone's model, or a Mac's or an iPhone's own (lib/local_ai.dart).
-    status = await LocalAi.instance.status();
-    if (status == 'downloadable' && chosen(app) && !Sms.remote) status = await Sms.instance.summaryPrepare();
+    var next = await LocalAi.instance.status();
+    if (next == 'downloadable' && chosen(app) && !Sms.remote) next = await Sms.instance.summaryPrepare();
+    status = Qwen.instance.ready ? 'available' : next;
     notifyListeners();
   }
 
@@ -85,13 +89,16 @@ class Summaries extends ChangeNotifier {
 
   static bool mapChosen(AppState app) => app.flag('chat_map_summaries', fallback: true);
 
-  /// The summary kept across the app being closed (`summary_<thread>`: the time, a tab, the words), read into
-  /// memory; null where none is kept.
+  /// Keep one answer per conversation. Only reuse it with the same model.
+  /// The system model retains the original timestamp-only format.
+  String get _prefix => Qwen.instance.active == null ? '' : '${Qwen.instance.active!.name}@';
+
   ({int at, String? text})? _kept(AppState app, int thread) {
     final raw = app.choice('summary_$thread', '');
     final tab = raw.indexOf('\t');
-    if (tab <= 0) return null;
-    final at = int.tryParse(raw.substring(0, tab));
+    final prefix = _prefix;
+    if (tab <= prefix.length || !raw.startsWith(prefix)) return null;
+    final at = int.tryParse(raw.substring(prefix.length, tab));
     if (at == null) return null;
     final text = raw.substring(tab + 1);
     return _made[thread] = (at: at, text: text.isEmpty ? null : text);
@@ -117,10 +124,12 @@ class Summaries extends ChangeNotifier {
       while (_queue.isNotEmpty) {
         final c = _queue.removeFirst();
         _queued.remove(c.id);
+        final prefix = _prefix;
         final text = await _make(c);
+        if (prefix != _prefix) continue;
         final at = c.date.millisecondsSinceEpoch;
         _made[c.id] = (at: at, text: text);
-        _app?.set('summary_${c.id}', '$at\t${text ?? ''}');
+        _app?.set('summary_${c.id}', '$prefix$at\t${text ?? ''}');
         if (text != null) notifyListeners();
       }
     } finally {

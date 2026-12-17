@@ -30,6 +30,13 @@ struct SummaryAnswer {
   @Guide(description: "One sentence of at most twenty words, in the third person, saying what the messages say and ask")
   var sentence: String
 }
+
+@available(macOS 26.0, iOS 26.0, *)
+@Generable
+struct ChatRecap {
+  @Guide(description: "Only the short factual recap in the language of the messages")
+  var text: String
+}
 #endif
 
 final class LocalAi: NSObject {
@@ -52,8 +59,9 @@ final class LocalAi: NSObject {
       case "summarize":
         let text = args["text"] as? String ?? ""
         let kind = args["kind"] as? String ?? "conversation"
+        let instructions = args["instructions"] as? String
         Task {
-          let said = await LocalAi.summarize(text, kind: kind)
+          let said = await LocalAi.summarize(text, kind: kind, instructions: instructions)
           DispatchQueue.main.async { result(said) }
         }
       case "topic":
@@ -167,10 +175,16 @@ final class LocalAi: NSObject {
   }
 
   /// One sentence on what [text] says: a conversation (a line a text) or one long message. Nil where it can't.
-  static func summarize(_ text: String, kind: String) async -> String? {
+  static func summarize(_ text: String, kind: String, instructions: String? = nil) async -> String? {
     #if canImport(FoundationModels)
     if #available(macOS 26.0, iOS 26.0, *) {
       guard status() == "available", !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+      // Dashboard and map instructions come from the same Dart prompts used by Qwen.
+      if let instructions, kind == "tldr" || kind == "chatMap" {
+        let session = LanguageModelSession(instructions: instructions)
+        let recap = try? await session.respond(to: "Chat:\n\(text.suffix(6000))", generating: ChatRecap.self, options: GenerationOptions(temperature: 0))
+        return recap?.content.text
+      }
       let what = kind == "message" ? "a long text message someone was sent" : "the messages someone was sent while away, a line a message, each starting with who sent it"
       let session = LanguageModelSession(instructions: """
         You summarise \(what), so they can catch up at a glance. Answer with one short sentence of at most twenty \

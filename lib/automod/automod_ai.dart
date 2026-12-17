@@ -87,7 +87,7 @@ abstract class AutomodReviewer {
 class QwenReviewer implements AutomodReviewer {
   const QwenReviewer();
   @override
-  String get label => '${Qwen.name} on this device';
+  String get label => '${Qwen.instance.active?.label ?? 'Qwen'} on this device';
   @override
   Future<AutomodAiReview?> review(String text, AutomodVerdict v) async => automodAiRead(await Qwen.instance.answer(automodAiQuestion, automodAiPrompt(text, v)));
 }

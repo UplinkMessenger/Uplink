@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/chat_topics.dart';
 import 'package:ghost_messaging/local_ai.dart';
 import 'package:ghost_messaging/ui/chat_rail.dart';
@@ -195,13 +196,16 @@ void main() {
 
   group('asking the device\'s model', () {
     late List<String> asked;
+    late List<Object?> kinds;
     setUp(() {
       asked = [];
+      kinds = [];
       ChatTopics.instance.debugReset();
       LocalAi.instance.debugReset();
       ChatTopics.debugOn = () => true;
       LocalAi.debugCalls = (method, args) async {
         if (method != 'summarize') return null;
+        kinds.add(args['kind']);
         asked.add(args['text'] as String);
         return nameTopic(args['text'] as String, const []);
       };
@@ -219,6 +223,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       final pieces = ChatTopics.chunksOf(marks).where((c) => c.size >= ChatTopics.fewest).length;
       expect(asked, hasLength(pieces));
+      expect(kinds, everyElement('chatMap'));
       expect(asked.first, startsWith('You: ok back to the game'));
       expect(asked.first, isNot(contains('rent')));
       expect(ChatTopics.instance.topicsFor('group', marks).map((t) => t.label), ['New game', "Maya's dog", 'Being broke', 'New game']);
@@ -233,6 +238,22 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       expect(asked.length, lessThanOrEqualTo(1));
       expect(ChatTopics.instance.topicsFor('group', marks), hasLength(4));
+    });
+
+    testWidgets('switching models invalidates unchanged map sections', (tester) async {
+      final marks = topicMarks(_now);
+      final topics = ChatTopics.instance;
+      addTearDown(Qwen.instance.debugReset);
+      topics.ask('group', marks);
+      await tester.pump(const Duration(seconds: 2));
+      expect(topics.topicsFor('group', marks), hasLength(4));
+      Qwen.instance.debugReset(state: QwenState.ready, model: QwenModel.qwen35Two);
+      expect(topics.topicsFor('group', marks), isEmpty);
+      expect(topics.versionOf('group'), 0);
+      LocalAi.debugCalls = (method, args) async => 'A new summary.';
+      topics.ask('group', marks);
+      await tester.pump(const Duration(seconds: 2));
+      expect(topics.topicsFor('group', marks).map((t) => t.label), List.filled(4, 'A new summary.'));
     });
 
     testWidgets('with no model, nothing is asked and there are no topics', (tester) async {

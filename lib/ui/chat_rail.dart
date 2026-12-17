@@ -444,7 +444,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       _topicAt = const {};
       return;
     }
-    if (_chunks == null) {
+    if (_chunks == null || model.versionOf(widget.chat) == 0) {
       _chunks = ChatTopics.chunksOf(widget.marks, sections: _sections);
       model.ask(widget.chat, widget.marks, chunks: _chunks);
     } else if (_version == model.versionOf(widget.chat)) {

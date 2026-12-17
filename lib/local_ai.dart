@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'ai/qwen.dart';
+import 'ai/summary_prompt.dart';
 import 'chat_topics.dart' show topicFromSummary;
 import 'sms.dart';
+
+export 'ai/summary_prompt.dart' show SummaryKind;
 
 /// One text of a conversation as the device's model reads it: the person's own or not, whose, the words, when.
 typedef AiLine = ({bool mine, String who, String text, int at});
@@ -26,7 +29,9 @@ typedef AiLine = ({bool mine, String who, String text, int at});
 ///
 /// Answers are kept by what was asked, so a conversation drawn again asks once.
 class LocalAi {
-  LocalAi._();
+  LocalAi._() {
+    Qwen.instance.selection.addListener(_clearAnswers);
+  }
   static final LocalAi instance = LocalAi._();
 
   /// Stands in for the device in tests: each call by its method name and arguments.
@@ -51,7 +56,7 @@ class LocalAi {
         'replies' => qwen.replies([
             for (final m in (args['messages'] as List).cast<Map>()) '${m['mine'] == true ? 'You' : (m['who'] as String? ?? '').isEmpty ? 'Them' : m['who']}: ${m['text']}',
           ].join('\n')),
-        'summarize' => qwen.summarize(args['text'] as String, message: args['kind'] == 'message'),
+        'summarize' => qwen.summarize(args['text'] as String, kind: SummaryKind.values.byName(args['kind'] as String)),
         'topic' => qwen.topic(args['text'] as String, earlier: (args['earlier'] as List).cast<String>()),
         _ => 'available',
       };
@@ -59,7 +64,6 @@ class LocalAi {
     // A phone whose own model only sums up (Gemini Nano): the topic is drawn from its summary. (A Mac's or an iPhone's
     // Apple Intelligence is asked for it itself, below.)
     if (method == 'topic' && !Sms.remote) return _topicFromSummary(args);
-    if (method == 'status' && Qwen.deviceRunsIt && qwen.state == QwenState.downloading) return 'downloading';
     if (!Sms.remote) {
       // The Android phone's own channel.
       return switch (method) {
@@ -107,12 +111,12 @@ class LocalAi {
     });
   }
 
-  /// One sentence on what [text] says, by the device's model: a conversation's lines (`<name>: <words>`, [message]
-  /// false) or one long message. Null where it can't say.
-  Future<String?> summarize(String text, {bool message = false}) {
-    if (text.trim().isEmpty) return Future.value(null);
-    return _keep(_summaries, '${message ? 'm' : 'c'}$text', () async {
-      final r = await _call('summarize', {'text': text, 'kind': message ? 'message' : 'conversation'});
+  /// Keep an independent answer for each use of the same transcript.
+  Future<String?> summarize(String text, {SummaryKind kind = SummaryKind.conversation}) {
+    if (text.trim().isEmpty || (kind.isRecap && !SummaryKind.hasContent(text))) return Future.value(null);
+    return _keep(_summaries, '${kind.name}:$text', () async {
+      final r = await _call('summarize', {'text': text, 'kind': kind.name, if (kind.isRecap) 'instructions': kind.instructions(text)});
+      if (kind.isRecap) return SummaryKind.clean(r as String?);
       final s = (r as String?)?.trim();
       return s == null || s.isEmpty ? null : s;
     });
@@ -144,10 +148,14 @@ class LocalAi {
     return f;
   }
 
-  /// Forgets what was kept, for tests.
-  void debugReset() {
+  void _clearAnswers() {
     _replies.clear();
     _summaries.clear();
+  }
+
+  /// Forgets what was kept, for tests.
+  void debugReset() {
+    _clearAnswers();
     _here = null;
   }
 }

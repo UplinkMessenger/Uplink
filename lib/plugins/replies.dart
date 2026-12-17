@@ -315,7 +315,7 @@ class _SmartReplyChipsState extends State<SmartReplyChips> {
     final c = widget.catchUp;
     if (c == null || _summing) return;
     setState(() => _summing = true);
-    final said = await _ai.summarize(c.text, message: c.message);
+    final said = await _ai.summarize(c.text, kind: c.message ? SummaryKind.message : SummaryKind.conversation);
     if (!mounted) return;
     setState(() {
       _summing = false;

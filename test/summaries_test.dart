@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/ai/qwen.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/summaries.dart';
@@ -82,6 +83,30 @@ void main() {
       expect(Summaries.instance.topicsChosen, isFalse);
       app.setFlag('summaries', true);
       expect(Summaries.instance.topicsChosen, isTrue);
+    });
+
+    test('switching models invalidates both the live and saved unread summary', () async {
+      final app = AppState();
+      final q = Qwen.instance;
+      final summaries = Summaries.instance;
+      final c = Conversation.from({'id': 71, 'date': 3000, 'people': [{'address': '+15551230001', 'name': 'Maya Chen'}], 'snippet': 'bring the cable', 'unread': true});
+      Qwen.debugAsk = (_, _, {json = false}) async => 'Answer from ${q.active!.label}';
+      addTearDown(() async {
+        Qwen.debugAsk = null;
+        q.debugReset();
+        await pumpEventQueue();
+      });
+      q.debugReset(state: QwenState.ready);
+      await summaries.start(app);
+      summaries.want(c);
+      await pumpEventQueue();
+      expect(summaries.of(c), 'Answer from Qwen2.5 1.5B');
+      expect(app.choice('summary_71', ''), contains('Answer from Qwen2.5 1.5B'));
+      q.debugReset(state: QwenState.ready, model: QwenModel.qwen35Two);
+      expect(summaries.of(c), isNull);
+      summaries.want(c);
+      await pumpEventQueue();
+      expect(summaries.of(c), 'Answer from Qwen3.5 2B');
     });
 
     test('an unread conversation is summed up once for its newest text, kept, and made again for a new one', () async {

@@ -592,9 +592,11 @@ void main() {
 
   testWidgets('with the device\'s own model each card is summed up in a sentence; turned off, the newest lines', (tester) async {
     final asked = <String>[];
+    final kinds = <Object?>[];
     LocalAi.debugCalls = (method, args) async {
       if (method == 'status') return 'available';
       if (method == 'summarize') {
+        kinds.add(args['kind']);
         final text = args['text'] as String;
         asked.add(text);
         return text.contains('Maya Chen: Still on for 7?') ? 'Maya found a place near the station and asks if 7 still works.' : null;
@@ -608,10 +610,41 @@ void main() {
     // As the model reads a conversation, the missed before the rest of the day.
     final maya = asked.indexOf('You: Dinner tonight? 🍜\nMaya Chen: I found a place near the station\nMaya Chen: Still on for 7?');
     expect(maya, greaterThanOrEqualTo(0), reason: '$asked');
+    expect(kinds, everyElement('tldr'));
     expect(asked.where((t) => t.contains('Practice moved')), isEmpty, reason: 'a muted group is never read by the model (GMFB-173)');
     expect(asked.indexWhere((t) => t.contains('I booked the cabin')), greaterThan(maya));
     expect(asked.where((t) => t.contains('Call me when you can')), isEmpty, reason: 'one line alone is shown, not summed up');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('changing models refreshes the dashboard and ignores an outstanding old answer', (tester) async {
+    final old = Completer<String?>();
+    final q = Qwen.instance;
+    q.debugReset(state: QwenState.ready);
+    addTearDown(q.debugReset);
+    LocalAi.debugCalls = (method, args) async {
+      if (method == 'status') return 'available';
+      if (method == 'summarize') return q.active == QwenModel.qwen25 ? old.future : q.active!.label;
+      if (method == 'replies') return [q.active!.label];
+      return null;
+    };
+    final day = TldrDay(app: AppState())..start();
+    try {
+      await tester.pump();
+      final card = day.cards.firstWhere((c) => c.key == 'text:1');
+      expect(day.thinking, isNotNull);
+      q.debugReset(state: QwenState.ready, model: QwenModel.qwen35Two);
+      old.complete('Old summary');
+      await tester.pump();
+      expect(day.summaryOf(card), QwenModel.qwen35Two.label);
+      expect(day.repliesOf(card), [QwenModel.qwen35Two.label]);
+      q.debugReset(state: QwenState.ready, model: QwenModel.qwen35Four);
+      await tester.pump();
+      expect(day.summaryOf(card), QwenModel.qwen35Four.label);
+      expect(day.repliesOf(card), [QwenModel.qwen35Four.label]);
+    } finally {
+      day.dispose();
+    }
   });
 
   testWidgets('where the person turned summaries off, the model is not asked', (tester) async {
@@ -1070,7 +1103,7 @@ void main() {
       title: 'Weekend trip',
       lines: [
         (who: 'Sam', text: 'Who is driving?', at: at, mine: false),
-        (who: 'You', text: 'I can', at: at, mine: true),
+        (who: 'Tú', text: 'I can', at: at, mine: true),
         (who: 'Jo', text: 'Saturday works', at: at, mine: false),
         (who: 'Sam', text: 'Booked', at: at, mine: false),
       ],

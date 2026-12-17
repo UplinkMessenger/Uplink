@@ -26,6 +26,7 @@ import '../keys.dart';
 import '../net/net.dart';
 import '../net/p2p/node_factory.dart';
 import '../sms.dart';
+import '../summaries.dart';
 import '../ui/app_lock_ui.dart' show AppLockGate;
 import '../ui/call_mini.dart' show CallMiniFrame;
 import '../ui/call_moved_note.dart';
@@ -229,6 +230,8 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // Voice channels (lib/voice): the computer's own connection to the hub, made once it has a channel.
   // The interface sounds (lib/sounds.dart) read the person's choices from here.
   Sounds.instance.start(state);
+  // Read this computer's model choice and the chat map switches before the first chat opens.
+  unawaited(Summaries.instance.start(state));
   // A Mac's own notifications (lib/desktop/notices.dart; Matt, 2026-12-07: "I'd like to have better notifications in
   // the app"): who wrote and what, said by Notification Center while the app is out of sight. Before anything that
   // brings messages in is started, below.

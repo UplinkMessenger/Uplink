@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -34,7 +33,13 @@ void main() {
     if (dir.existsSync()) dir.deleteSync(recursive: true);
   });
 
-  String modelPath() => '${dir.path}/models/${Qwen.file}';
+  String modelPath([QwenModel model = QwenModel.qwen25]) => '${dir.path}/models/${model.file}';
+
+  void installed(QwenModel model) {
+    File(modelPath(model)).openSync(mode: FileMode.write)
+      ..truncateSync(model.bytes)
+      ..closeSync();
+  }
 
   group('the model\'s file (qwen_files_io.dart)', () {
     test('a fresh fetch writes the part from nothing, and says how much of how much has come', () async {
@@ -117,6 +122,80 @@ void main() {
   });
 
   group('Qwen as Settings sees it', () {
+    test('existing installs keep 1.5B, selection survives restart and deletes are per model', () async {
+      final q = Qwen.instance;
+      for (final model in QwenModel.values) {
+        installed(model);
+      }
+      q.debugReset();
+      await Future.wait([q.look(), q.look()]);
+      expect(q.active, QwenModel.qwen25);
+      for (final model in [QwenModel.qwen35Two, QwenModel.qwen35Four]) {
+        await q.use(model);
+        expect(q.active, model);
+        q.debugReset();
+        await q.look();
+        expect(q.active, model);
+        expect(QwenModel.values.map(q.stateOf), everyElement(QwenState.ready));
+      }
+      await q.delete(QwenModel.qwen35Two);
+      expect(q.active, QwenModel.qwen35Four);
+      expect(q.stateOf(QwenModel.qwen35Two), QwenState.absent);
+      await q.delete(QwenModel.qwen35Four);
+      expect(q.ready, isFalse);
+      expect(File(modelPath()).existsSync(), isTrue);
+      await q.use(QwenModel.qwen25);
+      expect(q.active, QwenModel.qwen25);
+    });
+
+    test('each 3.5 model resumes its own file and a failed check keeps the active model', () async {
+      final q = Qwen.instance;
+      installed(QwenModel.qwen25);
+      hub.body = _bytes(2048);
+      for (final model in [QwenModel.qwen35Two, QwenModel.qwen35Four]) {
+        final part = File('${modelPath(model)}.part')..writeAsBytesSync(hub.body.take(50).toList());
+        q.debugReset();
+        await q.look();
+        expect(q.partialBytes(model), 50);
+        expect(model.sha256, matches(RegExp(r'^[a-f0-9]{64}$')));
+        void checkActive() {
+          expect(q.ready, isTrue);
+          expect(q.active, QwenModel.qwen25);
+        }
+        q.addListener(checkActive);
+        await _here(hub, () => q.download(model));
+        q.removeListener(checkActive);
+        expect(hub.ranges.last, 'bytes=50-');
+        expect(hub.paths.last, startsWith('/unsloth/${model.label.replaceAll(' ', '-')}-GGUF/resolve/'));
+        expect(hub.paths.last, endsWith('/${model.file}'));
+        expect(q.stateOf(model), QwenState.failed);
+        expect(q.errorFor(model), Qwen.wrongFile);
+        expect(q.partialBytes(model), 0);
+        expect(part.existsSync(), isFalse);
+        expect(q.active, QwenModel.qwen25);
+        expect(File(modelPath()).existsSync(), isTrue);
+      }
+    });
+
+    test('stopping one download permits another model without mixing partial files', () async {
+      final q = Qwen.instance;
+      const first = QwenModel.qwen35Two, second = QwenModel.qwen35Four;
+      hub.body = _bytes(256 * 1024);
+      void stop() {
+        if (q.got > 0) q.stop();
+      }
+      q.addListener(stop);
+      await _here(hub, () => Future.wait([q.download(first), q.download(second)]));
+      q.removeListener(stop);
+      expect(hub.asked, 1);
+      expect(q.partialBytes(first), greaterThan(0));
+      await _here(hub, () => q.download(second));
+      expect(hub.ranges, [null, null]);
+      expect(q.partialBytes(first), greaterThan(0));
+      await q.delete(first);
+      expect(File('${modelPath(first)}.part').existsSync(), isFalse);
+    });
+
     test('looked for once: the model is ready only where the file is there whole, and absent otherwise', () async {
       Qwen.instance.debugReset();
       expect(Qwen.instance.state, QwenState.unsupported);
@@ -136,7 +215,7 @@ void main() {
       // test writes nothing like 1.1 GB.
       Qwen.instance.debugReset();
       File(modelPath()).openSync(mode: FileMode.write)
-        ..truncateSync(Qwen.bytes)
+        ..truncateSync(QwenModel.qwen25.bytes)
         ..closeSync();
       await Qwen.instance.look();
       expect(Qwen.instance.state, QwenState.ready);
@@ -160,7 +239,7 @@ void main() {
       addTearDown(() => Qwen.instance.removeListener(heard));
 
       await _here(hub, () => Qwen.instance.download());
-      expect(hub.paths, ['/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/${Qwen.file}'], reason: 'Qwen\'s own file was asked for');
+      expect(hub.paths, ['/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/${QwenModel.qwen25.file}'], reason: 'Qwen\'s own file was asked for');
       expect(states.first, QwenState.downloading);
       expect(Qwen.instance.state, QwenState.failed);
       expect(Qwen.instance.error, Qwen.wrongFile);
@@ -207,7 +286,7 @@ void main() {
 
     test('deleting takes the model and any part off the device, and it is absent again', () async {
       File(modelPath()).openSync(mode: FileMode.write)
-        ..truncateSync(Qwen.bytes)
+        ..truncateSync(QwenModel.qwen25.bytes)
         ..closeSync();
       File('${modelPath()}.part').writeAsBytesSync([1, 2]);
       Qwen.instance.debugReset(state: QwenState.ready, got: 99);
