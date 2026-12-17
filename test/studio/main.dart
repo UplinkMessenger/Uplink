@@ -176,7 +176,8 @@ class Studio extends StatefulWidget {
 class _StudioState extends State<Studio> {
   late AccentSheets styles = widget.sheet;
   late List<Scene> scenes = catalog(widget.data);
-  bool reviewing = const bool.fromEnvironment('STUDIO_MOTION') || Uri.base.queryParameters.containsKey('motion');
+  bool reviewing = Uri.base.queryParameters.containsKey('motion') ||
+      (const bool.fromEnvironment('STUDIO_MOTION') && !Uri.base.queryParameters.containsKey('scene'));
   late Scene active = firstScene();
   Scene firstScene() {
     final params = Uri.base.queryParameters;

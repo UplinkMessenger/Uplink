@@ -8,7 +8,6 @@ import '../../l10n/words.dart';
 import '../../market/listing_plugin.dart';
 import '../../plugins/plugin.dart';
 import '../interaction_motion.dart';
-import '../motion_preview.dart';
 import 'catalog_art.dart';
 import 'market_parts.dart';
 import 'plugin_art.dart';
@@ -27,7 +26,7 @@ class PluginSpotlight extends StatelessWidget {
       final scale = _scale(context);
       final width = box.maxWidth / scale;
       final lead = _feature(context, cards.first, compact: width < 490, stacked: width < 245);
-      final others = [for (final card in cards.skip(1)) _smallCard(context.tokens, card, recommended: true)];
+      final others = [for (final (i, card) in cards.skip(1).indexed) _smallCard(context.tokens, card, order: i + 1)];
       if (others.isEmpty) return lead;
       if (width >= 860) {
         return IntrinsicHeight(
@@ -125,6 +124,7 @@ class PluginSpotlight extends StatelessWidget {
     );
     return _Surface(
       card: card,
+      order: 0,
       padding: 0,
       child: CustomPaint(
         painter: SpotlightBackdrop(compact: compact, direction: Directionality.of(context)),
@@ -187,11 +187,12 @@ class SpotlightGrid extends StatelessWidget {
 
 double _scale(BuildContext context) => (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 1.6);
 
-Widget _smallCard(Tokens t, PluginCard card, {bool recommended = false}) {
+Widget _smallCard(Tokens t, PluginCard card, {int? order}) {
   final p = card.plugin;
   return _Surface(
     card: card,
-    fill: recommended ? Color.alphaBlend(PluginHues.of(t, p.hue).wash, t.color('app-paper')) : null,
+    order: order,
+    fill: order != null ? Color.alphaBlend(PluginHues.of(t, p.hue).wash, t.color('app-paper')) : null,
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -273,7 +274,8 @@ Widget _action(Tokens t, PluginCard c, {bool inverse = false}) {
 }
 
 class _Surface extends StatelessWidget {
-  const _Surface({required this.card, required this.child, this.padding = 16, this.fill});
+  const _Surface({required this.card, required this.child, this.padding = 16, this.fill, this.order});
+  final int? order;
 
   final PluginCard card;
   final Widget child;
@@ -321,7 +323,9 @@ class _Surface extends StatelessWidget {
                     : t.color('app-rule'),
               ),
             ),
-            child: child.previewMotion(context, MotionTarget.plugin, value: card.selected),
+            child: order == null
+                ? child
+                : child.controlMotion(context, ControlEffect.plugin, order: order!, value: (card.plugin.id, card.selected), onInsert: true),
           ),
         );
       },

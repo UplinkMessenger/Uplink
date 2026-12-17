@@ -9,7 +9,6 @@ library;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -707,7 +706,7 @@ class WorkspaceChatTile extends StatelessWidget {
           SizedBox.square(
             dimension: mark,
             child: face ?? (t.graphite
-                ? AppIcon(icon ?? Lucide.hash, size: mark, color: t.color(selected ? 'app-ink' : 'app-ink-3'), wash: false).previewMotion(context, MotionTarget.channel, value: selected)
+                ? AppIcon(icon ?? Lucide.hash, size: mark, color: t.color(selected ? 'app-ink' : 'app-ink-3'), wash: false)
                 : DecoratedBox(
                   decoration: BoxDecoration(color: workspaceInk(t, network).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(t.radius('md'))),
                   child: Center(child: AppIcon(icon ?? Lucide.hash, size: mark * 0.5, color: workspaceInk(t, network), wash: false)),

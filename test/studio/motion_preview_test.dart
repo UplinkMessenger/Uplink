@@ -1,27 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ghost_messaging/ui/motion_preview.dart';
+import 'package:ghost_messaging/ui/interaction_motion.dart';
 import 'motion_bench.dart';
 import 'motion_studies.dart';
 
 void main() {
-  testWidgets('shipping UI gets the identical control with no motion wrapper', (tester) async {
-    const button = SizedBox.square(dimension: 32);
-    await tester.pumpWidget(
-      Builder(
-        builder: (context) {
-          final control = button.previewMotion(context, MotionTarget.attachment);
-          expect(control, same(button));
-          return control;
-        },
-      ),
-    );
-    expect(tester.hasRunningAnimations, isFalse);
-  });
-
   testWidgets('every study replays on its own target and returns to rest without changing layout', (tester) async {
     final director = MotionDirector();
-    expect(studies.map((s) => s.target), unorderedEquals(MotionTarget.values));
+    expect(studies.map((s) => s.target), unorderedEquals(ControlEffect.values));
     final keys = [for (final s in studies) GlobalKey(debugLabel: s.target.name)];
     await tester.pumpWidget(
       MaterialApp(
@@ -31,7 +17,7 @@ void main() {
             builder: (context) => Center(
               child: Wrap(
                 children: [
-                  for (final (i, s) in studies.indexed) SizedBox.square(key: keys[i], dimension: 34).previewMotion(context, s.target),
+                  for (final (i, s) in studies.indexed) SizedBox.square(key: keys[i], dimension: 34).controlMotion(context, s.target),
                 ],
               ),
             ),
@@ -64,17 +50,17 @@ void main() {
           wrap: director.wrap,
           child: Builder(
             builder: (context) => Center(
-              child: GestureDetector(onTap: () => taps++, child: const Text('Press')).previewMotion(context, MotionTarget.send),
+              child: GestureDetector(onTap: () => taps++, child: const Text('Press')).controlMotion(context, ControlEffect.microphone),
             ),
           ),
         ),
       ),
     );
     await tester.pumpWidget(scene(false));
-    final send = studyFor(MotionTarget.send);
-    director.replay(send);
+    final mic = studyFor(ControlEffect.microphone);
+    director.replay(mic);
     await tester.pump();
-    await tester.pump(Duration(milliseconds: send.ms));
+    await tester.pump(Duration(milliseconds: mic.ms));
     expect(tester.hasRunningAnimations, isTrue);
     await tester.tap(find.text('Press'));
     expect(taps, 1);
@@ -86,7 +72,7 @@ void main() {
     expect(tester.hasRunningAnimations, isFalse);
     await tester.pumpWidget(scene(false));
     director.enabled = false;
-    expect(director.replay(send), 0);
+    expect(director.replay(mic), 0);
     await tester.tap(find.text('Press'));
     expect(taps, 3);
     expect(tester.hasRunningAnimations, isFalse);
@@ -103,7 +89,7 @@ void main() {
           onBrowse: () async {},
           onExit: () {},
           child: Builder(
-            builder: (context) => Center(child: const SizedBox.square(dimension: 40).previewMotion(context, initialStudy.target)),
+            builder: (context) => Center(child: const SizedBox.square(dimension: 40).controlMotion(context, initialStudy.target)),
           ),
         ),
       ),

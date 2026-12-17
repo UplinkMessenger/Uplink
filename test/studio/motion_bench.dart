@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ghost_messaging/ui/interaction_motion.dart';
-import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'motion_studies.dart';
 
 const _mint = Color(0xff86edc5);
@@ -41,7 +40,7 @@ class _MotionBenchState extends State<MotionBench> with SingleTickerProviderStat
   bool touring = false, missing = false, busy = false;
   bool get reduced => UiMotion.of(context) == UiMotion.off;
   int get index => studies.indexOf(study);
-  String get number => (index + 1).toString().padLeft(2, '0');
+  String get number => study.number.toString().padLeft(2, '0');
 
   @override
   void initState() {
@@ -154,16 +153,8 @@ class _MotionBenchState extends State<MotionBench> with SingleTickerProviderStat
   // Keep the app at its native width whenever possible. If this control
   // only exists beside another pane, fit that desktop layout into the view.
   double _studyWidth(Study item) => switch (item.target) {
-    Target.markRead ||
-    Target.circle ||
-    Target.member ||
-    Target.pins ||
-    Target.fileMode ||
-    Target.folder ||
-    Target.document ||
-    Target.inspector ||
-    Target.upload => 1240,
-    Target.rail || Target.search || Target.unread || Target.network || Target.channel || Target.profile || Target.settings => 940,
+    Target.markRead || Target.circle || Target.pins || Target.fileMode => 1240,
+    Target.search || Target.unread || Target.network || Target.settings => 940,
     _ => 0,
   };
 
@@ -179,7 +170,7 @@ class _MotionBenchState extends State<MotionBench> with SingleTickerProviderStat
           height: height,
           child: MediaQuery(
             data: MediaQuery.of(context).copyWith(size: Size(width, height)),
-            child: MotionPreview(wrap: director.wrap, child: widget.child),
+            child: MotionPreview(wrap: director.wrap, enabled: director.enabled, speed: director.speed, child: widget.child),
           ),
         ),
       ),
@@ -263,7 +254,6 @@ class _MotionBenchState extends State<MotionBench> with SingleTickerProviderStat
                                 number,
                                 style: const TextStyle(color: _mint, fontSize: 12, fontWeight: FontWeight.w600),
                               ),
-                              if (!tight) Text(' / ${studies.length}', style: const TextStyle(color: _muted, fontSize: 12)),
                               const SizedBox(width: 10),
                               Flexible(
                                 child: Text(
@@ -352,7 +342,7 @@ class _MotionBenchState extends State<MotionBench> with SingleTickerProviderStat
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '${study.scene}   ·   ${study.ms} ms',
+                                  '${index + 1} of ${studies.length}   ·   ${study.scene}   ·   ${study.ms} ms',
                                   maxLines: 1,
                                   style: const TextStyle(color: _muted, fontSize: 11.5),
                                 ),
@@ -488,10 +478,7 @@ class _LibraryState extends State<_Library> {
                             leading: Icon(item.icon, size: 20),
                             title: Text(item.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
                             subtitle: Text(item.scene, style: const TextStyle(fontSize: 12, color: _muted)),
-                            trailing: Text(
-                              (studies.indexOf(item) + 1).toString().padLeft(2, '0'),
-                              style: const TextStyle(fontSize: 12, color: _muted),
-                            ),
+                            trailing: Text(item.number.toString().padLeft(2, '0'), style: const TextStyle(fontSize: 12, color: _muted)),
                             onTap: () => Navigator.pop(context, item),
                           ),
                       ],

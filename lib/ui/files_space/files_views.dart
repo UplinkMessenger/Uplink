@@ -41,7 +41,10 @@ class _ViewSwitcher extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (width >= 123) ...[AppIcon(mode.icon, size: 16, wash: false).previewMotion(context, MotionTarget.fileMode, value: mode == view, selected: mode == view), const SizedBox(width: 6)],
+                        if (width >= 123) ...[
+                          AppIcon(mode.icon, size: 16, wash: false).onActivation(context, ControlEffect.fileMode, mode == view),
+                          const SizedBox(width: 6),
+                        ],
                         Text(mode.label.t),
                       ],
                     ),
@@ -340,7 +343,7 @@ extension _FileViews on _FilesSpaceScreenState {
           ],
         ),
       ),
-    ).previewMotion(context, MotionTarget.inspector, value: f.id);
+    );
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

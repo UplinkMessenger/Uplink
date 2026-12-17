@@ -3,7 +3,6 @@ library;
 
 import 'dart:async';
 
-import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -11,6 +10,7 @@ import 'package:glacier/glacier.dart';
 import 'boned.dart';
 import 'profile_card.dart' show ProfileFace;
 import 'settings_hover.dart';
+import 'interaction_motion.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../dev/test_status.dart' show TestStatusStore;
@@ -1121,7 +1121,7 @@ class SettingsSectionRow extends StatelessWidget {
                           child: AppIcon(settingsDesktop(t) ? settingsOutline(item.icon) : item.icon,
                               color: accent == null ? null : settingsIconInk(t, accent), size: 17, wash: false, strokeWidth: 1.8),
                         ) : item,
-                      ).previewMotion(context, MotionTarget.settings, value: selected)),
+                      ).onActivation(context, ControlEffect.settings, active)),
                       const SizedBox(width: 11),
                       Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(label, style: pageText(t, t.lenOf(desktop ? '0.875rem' : '0.9375rem'),

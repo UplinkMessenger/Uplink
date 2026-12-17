@@ -25,11 +25,11 @@ library;
 
 import 'dart:async';
 
-import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/services.dart' show Clipboard, FilteringTextInputFormatter, HapticFeedback, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../interaction_motion.dart';
 import '../boned.dart';
 import '../../analytics/analytics.dart';
 import '../../app_state.dart';
@@ -704,7 +704,10 @@ class WalletHomeState extends State<WalletHome> with WidgetsBindingObserver, Wal
           hue: WalletHues.wallet,
           padding: EdgeInsets.all(t.space(6)),
           child: Column(children: [
-            Row(mainAxisAlignment: MainAxisAlignment.center, spacing: t.space(2), children: [for (final a in WalletAsset.all) CoinIcon(a, size: 34).previewMotion(context, MotionTarget.wallet)]),
+            Row(mainAxisAlignment: MainAxisAlignment.center, spacing: t.space(2), children: [
+              for (final (i, a) in WalletAsset.all.indexed)
+                CoinIcon(a, size: 34).controlMotion(context, ControlEffect.wallet, order: i),
+            ]),
             SizedBox(height: t.space(4)),
             Text('Connect a wallet you already have, like MetaMask, Phantom or Rainbow, to send MON and USDC on Monad to friends from a chat.'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45)),
             SizedBox(height: t.space(4)),

@@ -6,10 +6,10 @@ library;
 
 import 'dart:async';
 
-import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/widgets.dart';
 import 'package:uplink_notes/uplink_notes.dart';
 
+import 'interaction_motion.dart';
 import '../analytics/analytics.dart';
 import '../art/lucide.g.dart';
 import '../l10n/words.dart';
@@ -49,6 +49,7 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
 
   /// Whether the conversation the note began as has anything in it: Earlier notes is offered only then.
   bool _earlier = false;
+  int _historyOpens = 0;
 
   /// Until what was written in the conversation is folded in, the note is not written in: words typed first would
   /// begin the note without it.
@@ -106,7 +107,10 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  void _openEarlier() => push<void>(context, (_) => ThreadScreen(thread: widget.thread, people: widget.people, earlier: true));
+  void _openEarlier() {
+    setState(() => _historyOpens++);
+    push<void>(context, (_) => ThreadScreen(thread: widget.thread, people: widget.people, earlier: true));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -118,7 +122,9 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
         back: true,
         rule: true,
         actions: [
-          if (_earlier) IconTap(key: const ValueKey('notes-earlier'), icon: Lucide.history, label: 'Earlier notes', onPressed: _openEarlier).previewMotion(context, MotionTarget.note),
+          if (_earlier)
+            IconTap(key: const ValueKey('notes-earlier'), icon: Lucide.history, label: 'Earlier notes', onPressed: _openEarlier)
+                .controlMotion(context, ControlEffect.note, value: _historyOpens, onInsert: true),
         ],
         body: NotePage(
           key: _page,

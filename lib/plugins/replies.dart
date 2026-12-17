@@ -21,10 +21,10 @@ library;
 
 import 'dart:async';
 
-import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../ui/interaction_motion.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -266,7 +266,7 @@ class ReplyChips extends StatelessWidget {
         child: Row(children: [
           for (final w in lead) ...[w, SizedBox(width: t.space(2))],
           for (final (i, r) in replies.indexed) ...[
-            replyChip(context, r, thread == null ? null : () => thread.write(r)).previewMotion(context, MotionTarget.suggestions, value: r, order: i),
+            replyChip(context, r, thread == null ? null : () => thread.write(r)).controlMotion(context, ControlEffect.suggestions, value: r, order: i, onInsert: true),
             SizedBox(width: t.space(2)),
           ],
         ]),

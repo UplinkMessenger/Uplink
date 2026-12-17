@@ -1,8 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import 'dialup/bevel.dart' show isBevelChrome;
+
+part 'control_motion.dart';
+part 'motion_preview.dart';
 
 /// Short feedback for direct interactions. Independent of message-content
 /// effects, which are authored by the sender. Dial-Up keeps its static chrome.
@@ -35,6 +40,7 @@ class MotionCue extends StatefulWidget {
     super.key,
     required this.child,
     this.cue = Cue.rise,
+    this.effect,
     this.value,
     this.enabled = true,
     this.onInsert = false,
@@ -45,6 +51,7 @@ class MotionCue extends StatefulWidget {
 
   final Widget child;
   final Cue cue;
+  final ControlEffect? effect;
   final Object? value;
   final bool enabled, onInsert;
   final int ms, delay;
@@ -72,6 +79,8 @@ class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMix
   void didUpdateWidget(MotionCue old) {
     super.didUpdateWidget(old);
     if (widget.value != old.value) {
+      // A short hover or level dip need not interrupt a cue already playing.
+      if (widget.effect != null && !widget.enabled) return;
       if (widget.cue == Cue.count && old.value is int && widget.value is int) {
         _direction = (widget.value as int) < (old.value as int) ? -1 : 1;
       }
@@ -84,6 +93,8 @@ class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMix
       _clock?.value = 1;
       return;
     }
+    // Audio levels can cross the talking threshold several times per syllable.
+    if (widget.effect == ControlEffect.speaker && (_clock?.isAnimating ?? false)) return;
     final clock = _clock ??= AnimationController(vsync: this)..addListener(() => setState(() {}));
     clock.duration = Duration(milliseconds: widget.ms + widget.delay);
     clock.forward(from: 0);
@@ -99,6 +110,7 @@ class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMix
   Widget build(BuildContext context) {
     final raw = _clock?.value ?? 1;
     final progress = ((raw * (widget.ms + widget.delay) - widget.delay) / widget.ms).clamp(0.0, 1.0);
+    if (widget.effect case final effect?) return effect.frame(context, _style!, progress, widget.child);
     final more = _style == UiMotion.playful;
     final p = _style!.curve.transform(progress);
     final visible = p.clamp(0.0, 1.0);

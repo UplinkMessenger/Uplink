@@ -11,7 +11,6 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -538,7 +537,7 @@ class CircleMemberRow extends StatelessWidget {
               dimension: face,
               child: Stack(clipBehavior: Clip.none, children: [
                 ExcludeSemantics(
-                  child: Opacity(opacity: p.here ? 1 : 0.77, child: CircleMemberFace(person: p, size: face).previewMotion(context, MotionTarget.member, value: p.here, selected: p.here)),
+                  child: Opacity(opacity: p.here ? 1 : 0.77, child: CircleMemberFace(person: p, size: face)),
                 ),
                 PositionedDirectional(
                   end: dotAt,

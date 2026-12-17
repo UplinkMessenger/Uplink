@@ -1,8 +1,8 @@
 import 'dart:math' as math;
-import 'package:ghost_messaging/ui/motion_preview.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'interaction_motion.dart';
 import '../art/app_icon.dart';
 import '../art/lucide_more.dart';
 import '../plugins/ui.dart';
@@ -100,7 +100,7 @@ class _SplitInboxSelectorState extends State<SplitInboxSelector> {
 
     Widget target(InboxTab item, {VoidCallback? toggle, bool open = false}) {
       final funnel = toggle != null;
-      final selected = funnel ? open || filter!.only : item.id == tabs.chosen;
+      final selected = funnel ? open || filter!.only : item.id == stop;
       final name = item.name;
       final node = funnel ? null : _nodes.putIfAbsent(item.id, () => FocusNode(debugLabel: name));
       if (node != null) node.skipTraversal = item.id != stop;
@@ -119,9 +119,9 @@ class _SplitInboxSelectorState extends State<SplitInboxSelector> {
         builder: (context, state) {
           final hover = state.hovered || state.pressed;
           final ink = selected || hover ? t.colorOf('var(--app-tab-ink, #f1f1f2)') : t.colorOf('var(--app-tab-muted, #b5b5bc)');
-          final fill = selected
+          final fill = selected && funnel
               ? t.colorOf('var(--app-tab-active, #373b47)')
-              : hover
+              : hover && !selected
               ? t.colorOf('var(--app-row-hover, #252528)')
               : null;
           return Padding(
@@ -137,7 +137,7 @@ class _SplitInboxSelectorState extends State<SplitInboxSelector> {
                 children: [
                   Center(
                     child: ExcludeSemantics(
-                      child: inboxTabIcon(item, widget.iconSize, ink, brand: widget.useBrand?.call(selected) ?? true).previewMotion(context, MotionTarget.network, value: selected, selected: selected),
+                      child: inboxTabIcon(item, widget.iconSize, ink, brand: widget.useBrand?.call(selected) ?? true),
                     ),
                   ),
                   if (item.count > 0)
@@ -147,7 +147,10 @@ class _SplitInboxSelectorState extends State<SplitInboxSelector> {
                       child: ExcludeSemantics(
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
-                          decoration: BoxDecoration(color: t.colorOf('var(--app-tab-focus, #b2c7ff)'), borderRadius: BorderRadius.circular(6)),
+                          decoration: BoxDecoration(
+                            color: t.colorOf('var(--app-tab-focus, #b2c7ff)'),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
                           child: Text(
                             item.count > 99 ? '99+' : '${item.count}',
                             style: t.textAt(9, color: t.colorOf('var(--app-tab-count-ink, #101010)'), weight: 'bold'),
@@ -164,13 +167,15 @@ class _SplitInboxSelectorState extends State<SplitInboxSelector> {
       return funnel ? button : HoverTip(message: name, below: true, child: button);
     }
 
-    Widget group(String key, List<InboxTab> entries) => Container(
+    Widget group(String key, List<InboxTab> entries) => Padding(
       key: ValueKey(key),
       padding: const EdgeInsets.symmetric(horizontal: 2),
-      decoration: BoxDecoration(color: t.colorOf('var(--app-tab-track, #1b1b1d)'), borderRadius: BorderRadius.circular(10)),
       child: Row(children: [for (final item in entries) Expanded(child: target(item))]),
     );
 
+    final motion = UiMotion.of(context);
+    final preview = context.dependOnInheritedWidgetOfExactType<MotionPreview>();
+    final track = BoxDecoration(color: t.colorOf('var(--app-tab-track, #1b1b1d)'), borderRadius: BorderRadius.circular(10));
     final local = items.where((item) => item.mark == null).toList();
     final services = items.where((item) => item.mark != null).toList();
     return SizedBox(
@@ -187,15 +192,77 @@ class _SplitInboxSelectorState extends State<SplitInboxSelector> {
                   const gap = 7.0;
                   final available = box.maxWidth - (services.isEmpty ? 0 : gap);
                   final unit = math.max(34.0, available / items.length);
-                  final groups = Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(width: unit * local.length, child: group('inbox-sections', local)),
-                      if (services.isNotEmpty) ...[
-                        const SizedBox(width: gap),
-                        SizedBox(width: unit * services.length, child: group('inbox-networks', services)),
+                  final localWidth = unit * local.length;
+                  final serviceWidth = unit * services.length;
+
+                  // Both tracks share a thumb. Keep it in the same scrollable
+                  // coordinate space as the buttons, including the group gap.
+                  Rect slot(int index) {
+                    final remote = index >= local.length;
+                    final start = remote ? localWidth + gap : 0.0;
+                    final count = remote ? services.length : local.length;
+                    final cell = unit - 4 / count;
+                    final column = remote ? index - local.length : index;
+                    return Rect.fromLTWH(start + 3 + column * cell, 3, cell - 2, widget.height - 6);
+                  }
+
+                  final index = [...local, ...services].indexWhere((item) => item.id == stop);
+                  final chosen = slot(index);
+                  final enabled = motion != UiMotion.off && (preview?.enabled ?? true);
+                  Widget selection = DecoratedBox(
+                    key: const ValueKey('inbox-selection'),
+                    decoration: BoxDecoration(color: t.colorOf('var(--app-tab-active, #373b47)'), borderRadius: BorderRadius.circular(8)),
+                  );
+                  if (preview != null && items.length > 1) {
+                    final adjacent = slot(index == 0 ? 1 : index - 1);
+                    final direction = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
+                    selection = preview.wrap(ControlEffect.network, selection, (adjacent.left - chosen.left) * direction, true, 0);
+                  }
+                  final groups = SizedBox(
+                    width: unit * items.length + (services.isEmpty ? 0 : gap),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        PositionedDirectional(
+                          start: 0,
+                          width: localWidth,
+                          top: 0,
+                          bottom: 0,
+                          child: DecoratedBox(decoration: track),
+                        ),
+                        if (services.isNotEmpty)
+                          PositionedDirectional(
+                            end: 0,
+                            width: serviceWidth,
+                            top: 0,
+                            bottom: 0,
+                            child: DecoratedBox(decoration: track),
+                          ),
+                        AnimatedPositionedDirectional(
+                          // Resize and availability changes establish new bounds immediately.
+                          key: ValueKey((enabled, unit, local.length, services.length)),
+                          start: chosen.left,
+                          width: chosen.width,
+                          top: 3,
+                          bottom: 3,
+                          duration: enabled
+                              ? Duration(milliseconds: (ControlEffect.network.ms / (preview?.speed ?? 1)).round())
+                              : Duration.zero,
+                          curve: Curves.easeOutCubic,
+                          child: IgnorePointer(child: selection),
+                        ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(width: localWidth, child: group('inbox-sections', local)),
+                            if (services.isNotEmpty) ...[
+                              const SizedBox(width: gap),
+                              SizedBox(width: serviceWidth, child: group('inbox-networks', services)),
+                            ],
+                          ],
+                        ),
                       ],
-                    ],
+                    ),
                   );
                   if (unit * items.length <= available) return groups;
                   return SingleChildScrollView(scrollDirection: Axis.horizontal, child: groups);
