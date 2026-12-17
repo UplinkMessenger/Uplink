@@ -25,6 +25,7 @@ Generated from the shipping registry. Run `flutter test --dart-define=UPDATE_PLU
 | gameactivity | Game activity | Presence | Off | device | Yes |
 | musicactivity | Music activity | Presence | Off | device | Yes |
 | performance | Performance | Developer | Off | device | No |
+| powertyping | Power Typing | Plugins | Off | device | Yes |
 | notion | Notion | Plugins | Off | circle | No |
 | claude | Claude | Plugins | Off | device, circle | No |
 | codex | Codex | Plugins | Off | device, circle | No |

@@ -63,6 +63,7 @@ import 'keys.dart';
 import 'gm/rcs_share.dart';
 import 'sms.dart';
 import 'ui/performance_row.dart';
+import 'ui/power_typing.dart';
 import 'ui/circles/circle_invite_card.dart' show openCircleLink;
 import 'ui/common.dart' show GhostPage, RightClick, toast;
 import 'ui/interaction_motion.dart';
@@ -383,7 +384,7 @@ class GhostMessagingApp extends StatelessWidget {
               // call's picture alone (lib/ui/call_pip.dart, GMFB-64).
               // Under the status bar, the Performance plugin's row while it is on (lib/ui/performance_row.dart).
               // The text size chosen in Settings, over every page, sheet and toast (GMFB-41, lib/ui/text_scale.dart).
-              child: AppTextScale(child: InkOverrides(child: _SystemBars(child: RequiredVersionGate(child: AppLockGate(child: GlacierToastProvider(child: PerformanceUnder(navigator: _navigator, statusBar: true, child: CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: CallPipFrame(child: child!)))))))))),
+              child: AppTextScale(child: InkOverrides(child: _SystemBars(child: RequiredVersionGate(child: AppLockGate(child: GlacierToastProvider(child: PerformanceUnder(navigator: _navigator, statusBar: true, child: CallMovedNote(child: RemoteCallNote(navigator: _navigator, child: CallPipFrame(child: PowerTypingLayer(child: child!))))))))))),
             ),
           )),
           home: home ?? const _Home(),

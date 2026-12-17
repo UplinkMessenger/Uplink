@@ -47,6 +47,7 @@ const featureHomes = <String, FeatureHome>{
   'wallet': FeatureHome.wallet,
   'cleaner': FeatureHome.storage,
   'performance': FeatureHome.developer,
+  'powertyping': FeatureHome.optional,
   'captions': FeatureHome.optional,
   'humancheck': FeatureHome.optional,
   'watch': FeatureHome.optional,
