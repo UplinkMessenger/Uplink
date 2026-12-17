@@ -2386,7 +2386,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
               // corner rounded and its top edge drawn in the rail's line (UnderStrip, lib/ui/window_chrome.dart; Matt,
               // 2026-12-12: "make the top corner of the app rounded so the main body of the app feels like it flows
               // into a card like discord and slack do"). Over the list and the pane, drawn there rather than clipped.
-              if (card) ...[
+              if (card && !covered) ...[
                 PositionedDirectional(
                   key: const ValueKey('shell-card-top'),
                   start: railW + UnderStrip.corner,

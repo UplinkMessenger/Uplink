@@ -36,8 +36,8 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
-    // Two panes side by side need room: the list and a conversation.
-    self.minSize = NSSize(width: 760, height: 520)
+    // AppShell shows the list or the conversation on its own in a narrow window.
+    self.minSize = fullMin
     self.title = "Uplink"
     // The window draws edge to edge: no title strip of the Mac's own above the app. Each page's header is the top
     // bar, in the theme's colours, with the three buttons folded down into it and the window dragged by it (Matt,
@@ -212,7 +212,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
 
   /// The window's own frame and least size, kept while the splash is shown.
   private var fullFrame: NSRect?
-  private var fullMin = NSSize(width: 760, height: 520)
+  private var fullMin = NSSize(width: 360, height: 520)
 
   /// The window as it was before it was made the call's mini window (lib/desktop/mini_window.dart, GMFB-41: "An
   /// always-on-top call overlay for games on desktop"): its frame, least size, level and how it is on Spaces.

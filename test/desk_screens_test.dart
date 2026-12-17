@@ -7,6 +7,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/ui/shell.dart' show pillScrolledScale;
 import 'package:ghost_messaging/ui/conversations.dart' show ConversationsScreen;
+import 'package:ghost_messaging/ui/feedback_screen.dart' show FeedbackScreen;
+import 'package:ghost_messaging/ui/thread.dart' show ThreadScreen;
+import 'package:ghost_messaging/ui/window_chrome.dart' show MacChrome;
 import 'package:ghost_messaging/ui/tldr_dashboard.dart' show tldrChoice;
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/loading_logo.dart';
@@ -28,6 +31,7 @@ import 'package:ghost_messaging/ui/common.dart';
 import 'package:glacier/glacier.dart';
 
 import 'support/drawn_ink.dart';
+import 'support/list_harness.dart' show loadSheet, settle;
 
 /// The Mac's screens, drawn at a window's size in light and dark and written to test/shots/mac-* (run with
 /// `flutter test --update-goldens test/desk_screens_test.dart`): the wizard's steps, the conversations with one
@@ -141,6 +145,75 @@ Future<void> _fonts() async {
 
 void main() {
   setUpAll(_fonts);
+  for (final windows in [false, true]) {
+    testWidgets('a phone-sized desktop window keeps the chat and draft (${windows ? 'Windows' : 'Mac'})', (tester) async {
+      final sheet = await loadSheet(tester);
+      final dir = Directory.systemTemp.createTempSync('uplink-resize');
+      final store = DeskStore(dir, keychain: false);
+      final link = PhoneLink(store: _Store(), name: 'Computer', app: '0.6.0')
+        ..phone = PairedPhone(id: 'd387c0690aec58b7', name: 'Phone', key: DeskCrypto.randomBytes(32), mode: 'both', relay: 'wss://satellite.im/relay', since: DateTime.now())
+        ..shownVia = 'local';
+      final calls = _Calls(link, store);
+      final previous = (calls: Sms.calls, strip: MacChrome.stripEnabled, buttons: MacChrome.windowsButtons);
+      addTearDown(() {
+        Sms.calls = previous.calls;
+        MacChrome.stripEnabled = previous.strip;
+        MacChrome.windowsButtons = previous.buttons;
+        tester.view.reset();
+        dir.deleteSync(recursive: true);
+      });
+      Sms.calls = calls;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('ghost_desktop/window'), (_) async => null);
+      MacChrome.stripEnabled = true;
+      MacChrome.windowsButtons = windows;
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = const Size(1100, 740) * 2;
+      final state = AppState()..setTheme(windows ? 'light' : 'dark');
+      await tester.pumpWidget(DesktopApp(sheet: sheet, state: state, link: link, calls: calls, store: store));
+      await settle(tester);
+
+      Future<void> resize(double width) async {
+        tester.view.physicalSize = Size(width, 520) * 2;
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+      }
+
+      final chat = find.byType(ThreadScreen);
+      final list = find.byType(ConversationsScreen);
+      final more = find.byKey(const ValueKey('desk-more'));
+      final row = find.descendant(of: list, matching: find.text('Maya Chen'));
+      await tester.tap(row);
+      await settle(tester);
+      await tester.enterText(find.descendant(of: chat, matching: find.byType(EditableText)).last, 'A draft');
+      await resize(680);
+      expect(tester.getRect(chat).left, greaterThan(0));
+      await resize(360);
+      expect(tester.getRect(chat).width, closeTo(360, .01));
+      expect(list, findsNothing);
+      expect(find.text('A draft'), findsOneWidget);
+      expect(find.byKey(const ValueKey('desk-sidebar')), findsNothing);
+      expect(find.byKey(const ValueKey('shell-card-corner')), findsNothing);
+      if (windows) expect(find.byKey(const ValueKey('win-close')).hitTestable(), findsOneWidget);
+      await resize(1100);
+      expect(list, findsOneWidget);
+      expect(find.text('A draft'), findsOneWidget);
+      expect(more, findsNothing);
+      expect(find.byKey(const ValueKey('desk-sidebar')), findsOneWidget);
+      await resize(360);
+      await tester.tap(find.byKey(const ValueKey('desk-back')));
+      await settle(tester);
+      expect(row.hitTestable(), findsOneWidget);
+      expect(find.byKey(const ValueKey('shell-card-corner')), findsOneWidget);
+      await tester.tap(more);
+      await settle(tester);
+      expect(find.text('VPN settings').hitTestable(), findsOneWidget);
+      expect(find.text('Relay settings'), findsNothing, reason: 'a linked phone manages its own relay');
+      await tester.tap(find.descendant(of: find.byType(GlacierMenuItem), matching: find.text('Share feedback')));
+      await settle(tester);
+      expect(find.byType(FeedbackScreen), findsOneWidget);
+    });
+  }
+
   testWidgets('the Mac\'s screens', (tester) async {
     tester.view.physicalSize = const Size(1100 * 2.0, 740 * 2.0);
     tester.view.devicePixelRatio = 2.0;
@@ -449,7 +522,7 @@ void main() {
       expect(find.text(_kept), findsOneWidget);
       // Its row in Settings' list, far down it, has been brought into view.
       expect(find.descendant(of: find.byType(SettingsList), matching: find.text('General')).hitTestable(), findsOneWidget);
-      // In the smallest window the Mac allows, the two are still side by side.
+      // At 760 points the two are still side by side.
       tester.view.physicalSize = const Size(760 * 2.0, 520 * 2.0);
       await shoot('5-settings-small', paired('local'), dark: dark, dashboard: false, then: () async {
         await tester.tap(_nav('Settings'));
@@ -469,7 +542,7 @@ void main() {
       // Over those words the logo, standing (Matt, 2026-11-28: "make the logo on this section static"), as wide as the launch splash has it and in the page's ink as it is
       // there (Matt, 2026-11-28: "Make the uplink logo on the "choose a conversation" the animated version and make
       // it the same size as it is on the loading page"): the ghost the mark used to be stood there, 40 across. The
-      // pane of the smallest window has the room for all of it.
+      // pane here has the room for all of it.
       final paneLogo = find.byKey(const ValueKey('pane-logo'));
       expect(tester.widget<LoadingLogo>(paneLogo).width, 248);
       expect(tester.widget<LoadingLogo>(paneLogo).color, tester.element(paneLogo).tokens.color('app-ink'));

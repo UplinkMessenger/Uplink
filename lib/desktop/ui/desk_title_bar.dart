@@ -6,12 +6,15 @@ import '../../ui/common.dart' show Choice, MenuTarget, showChoices;
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
+import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
+import '../../sms.dart' show Sms;
 import '../../ui/nav_history.dart';
 import '../../ui/dialup/bevel.dart' show DialupColors, isBevelChrome;
 import '../../ui/feedback_screen.dart';
 import '../../ui/relay_pill.dart';
+import '../../ui/shell.dart' show AppShell;
 import '../../ui/vpn_pill.dart';
 import '../../platform_info.dart';
 import '../../ui/window_chrome.dart';
@@ -68,7 +71,7 @@ class DeskTitleBar extends StatelessWidget {
       );
 
   /// Back and Forward: each lit only while it has somewhere to go; then the list's toggle.
-  Widget _arrows(BuildContext context) => ValueListenableBuilder<NavHistory?>(
+  Widget _arrows({required bool compact}) => ValueListenableBuilder<NavHistory?>(
         valueListenable: NavHistory.live,
         builder: (context, history, _) => ListenableBuilder(
           listenable: Listenable.merge([history, rootChanged]),
@@ -106,7 +109,7 @@ class DeskTitleBar extends StatelessWidget {
               // Show or hide the list, to the arrows' right (Matt, 2026-12-03: "add a sidebar toggle in the titlebar
               // to the right of the arrows"): as the keys do (KeyCommand.toggleSidebar), so only beside something
               // open on a wide window; lit while the list is put away.
-              Padding(
+              if (!compact) Padding(
                 padding: const EdgeInsetsDirectional.only(start: 4),
                 child: _Arrow(
                   key: const ValueKey('desk-sidebar'),
@@ -121,6 +124,35 @@ class DeskTitleBar extends StatelessWidget {
         ),
       );
 
+  void _open(ValueChanged<BuildContext> action) {
+    final under = navigator.currentContext;
+    if (under != null) action(under);
+  }
+
+  // The map popovers need more room than a phone-sized window. Link straight
+  // to the corresponding settings here and keep the title free for dragging.
+  Widget _more(BuildContext context) {
+    return GlacierMenu(
+      placement: Placement.bottomEnd,
+      ariaLabel: 'More'.t,
+      trigger: (context, trigger) => _Arrow(
+        key: const ValueKey('desk-more'),
+        icon: Lucide.ellipsis,
+        label: 'More',
+        on: trigger.isOpen,
+        onPressed: trigger.toggle,
+      ),
+      children: [
+        for (final make in extras) make(context, navigator),
+        if (!PlatformInfo.isWeb)
+          GlacierMenuItem(icon: const AppIcon(Lucide.globe, size: 16), onSelect: () => _open(openVpnSettings), child: const Tr('VPN settings')),
+        if (!PlatformInfo.isWeb && Sms.ownNetwork && relayPillShown(AppState.maybeOf(context)))
+          GlacierMenuItem(icon: const AppIcon(Lucide.shield, size: 16), onSelect: () => _open(openRelaySettings), child: const Tr('Relay settings')),
+        GlacierMenuItem(icon: const AppIcon(LucideMore.messageSquareWarning, size: 16), onSelect: () => _open(FeedbackButton.open), child: const Tr('Share feedback')),
+      ],
+    );
+  }
+
   /// The strip; [bare] while signing up or in ([setup]): its title alone, between the window's own buttons and the end.
   Widget _strip(BuildContext context, {required bool bare}) {
     final t = context.tokens;
@@ -131,11 +163,13 @@ class DeskTitleBar extends StatelessWidget {
     // On Windows the window's own three buttons at the end, the full height of the strip, and outside the part that
     // drags the window (lib/desktop/ui/windows_caption.dart); with them the strip starts with Back, a gap before it.
     final buttons = MacChrome.windowsButtons;
+    final compact = MediaQuery.sizeOf(context).width < AppShell.wideAt;
     final row = WindowDragArea(
       child: Padding(
-        padding: EdgeInsetsDirectional.only(start: buttons ? t.space(2) : MacChrome.stripStart, end: t.space(2)),
+        // The Mac's window buttons stay on the left in right-to-left layouts too.
+        padding: EdgeInsets.only(left: buttons ? t.space(2) : MacChrome.stripStart, right: t.space(2)),
         child: Row(children: [
-          if (!bare) _arrows(context),
+          if (!bare) _arrows(compact: compact),
           Expanded(
             child: Center(
               // The circle or conversation that is open, where one is, and the app's name otherwise (Matt,
@@ -151,7 +185,7 @@ class DeskTitleBar extends StatelessWidget {
               ),
             ),
           ),
-          if (!bare) ...[
+          if (!bare && !compact) ...[
             for (final make in extras) Padding(padding: EdgeInsetsDirectional.only(start: room), child: make(context, navigator)),
             // A shield, then the relay in use, its city and ping, pressed for privacy's switches and the map of every official relay, to move or to take it off the
             // strip (lib/ui/relay_pill.dart;
@@ -162,26 +196,16 @@ class DeskTitleBar extends StatelessWidget {
             if (!PlatformInfo.isWeb && relayPillShown(AppState.maybeOf(context))) Padding(padding: EdgeInsetsDirectional.only(start: room), child: RelayPill(side: 28, under: () => navigator.currentContext)),
             // IP masking and Tor are in the relay pill's popunder, behind its shield (Matt, 2026-12-07: "move ip masking,
             // onion router and the relay into one popunder that has a shield icon").
-            // Souls, with their flame, beside Share feedback (lib/ui/souls.dart; Matt, 2026-11-19).
+          ],
+          if (!bare) ...[
+            // Keep the gift listener active at every width.
             Padding(
               padding: EdgeInsetsDirectional.only(start: room),
-              child: SoulsChip(
-                side: 28,
-                onOpen: () {
-                  final c = navigator.currentContext;
-                  if (c != null) showSouls(c);
-                },
-              ),
+              child: SoulsChip(side: 28, compact: compact, onOpen: () => _open(showSouls)),
             ),
             Padding(
               padding: EdgeInsetsDirectional.only(start: room),
-              child: FeedbackButton(
-                side: 28,
-                onOpen: () {
-                  final c = navigator.currentContext;
-                  if (c != null) FeedbackButton.open(c);
-                },
-              ),
+              child: compact ? _more(context) : FeedbackButton(side: 28, onOpen: () => _open(FeedbackButton.open)),
             ),
           ],
         ]),

@@ -181,7 +181,10 @@ String soulsCount(int n) {
 /// The count of souls with its flame, round like the top bar's other buttons, beside Share feedback. A press says
 /// what souls are. Souls given while the app is open are said as they come.
 class SoulsChip extends StatefulWidget {
-  const SoulsChip({super.key, this.side, this.onOpen});
+  const SoulsChip({super.key, this.side, this.onOpen, this.compact = false});
+
+  /// Show the count in the tooltip alone on a narrow title bar.
+  final bool compact;
 
   /// How tall it is: the bar's buttons' height, unless a strip says less (the Mac's title strip).
   final double? side;
@@ -258,7 +261,7 @@ class _SoulsChipState extends State<SoulsChip> {
               child: Container(
                 height: side,
                 constraints: BoxConstraints(minWidth: side),
-                padding: EdgeInsets.symmetric(horizontal: t.space(3)),
+                padding: EdgeInsets.symmetric(horizontal: widget.compact ? 0 : t.space(3)),
                 decoration: BoxDecoration(
                   color: t.color(state.pressed ? 'app-paper-3' : 'app-paper-2'),
                   borderRadius: BorderRadius.circular(side / 2),
@@ -268,11 +271,13 @@ class _SoulsChipState extends State<SoulsChip> {
                 child: ExcludeSemantics(
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     SoulFlame(size: 16, twinkleOn: n),
-                    SizedBox(width: t.space(1)),
-                    Text(soulsCount(locked > 0 ? locked : n), style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color(locked > 0 ? 'app-ink-3' : 'app-ink'))),
-                    if (locked > 0) ...[
+                    if (!widget.compact) ...[
                       SizedBox(width: t.space(1)),
-                      AppIcon(Lucide.lock, key: const ValueKey('souls-chip-locked'), size: 12, color: t.color('app-ink-3')),
+                      Text(soulsCount(locked > 0 ? locked : n), style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color(locked > 0 ? 'app-ink-3' : 'app-ink'))),
+                      if (locked > 0) ...[
+                        SizedBox(width: t.space(1)),
+                        AppIcon(Lucide.lock, key: const ValueKey('souls-chip-locked'), size: 12, color: t.color('app-ink-3')),
+                      ],
                     ],
                   ]),
                 ),
