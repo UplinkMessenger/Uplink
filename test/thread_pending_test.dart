@@ -13,13 +13,23 @@ import 'support/list_harness.dart';
 /// place to the real conversation the first text made.
 
 /// The phone: [sent] what it was asked to send; its answer is the conversation [madeThread].
-List<String> _phone({required int madeThread, List<Map<String, Object?>> Function(int thread)? messages}) {
+List<String> _phone({
+  required int madeThread,
+  List<Map<String, Object?>> Function(int thread)? messages,
+  List<String> picks = const [],
+  List<String>? photos,
+}) {
   final sent = <String>[];
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
   messenger.setMockMethodCallHandler(const MethodChannel('ghost_messaging/sms'), (call) async {
     final a = (call.arguments as Map?) ?? const {};
     switch (call.method) {
+      case 'pickImages':
+        return picks;
+      case 'photo':
+        photos?.add(a['uri'] as String);
+        return Uint8List.fromList([0, 0, 0, 24, 102, 116, 121, 112]);
       case 'status':
         return const {'isDefault': false, 'contacts': true, 'notifications': true, 'phone': true};
       case 'messages':
@@ -51,6 +61,39 @@ Future<void> _send(WidgetTester tester, String words) async {
 
 void main() {
   const maya = Person(address: '+15551230042', name: 'Maya Chen');
+
+  testWidgets('a damaged image and a document keep their names and can be removed', (tester) async {
+    final photos = <String>[];
+    _phone(madeThread: 9, picks: ['/missing/bad.jpg', '/missing/file.pdf'], photos: photos);
+    await pumpScreen(tester, await loadSheet(tester), const ThreadScreen(thread: 9, people: [maya]), AppState());
+    await tester.tap(find.byKey(const ValueKey('composer-plus')));
+    await settle(tester);
+    for (var i = 0; i < 20 && find.text('bad.jpg').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    expect(photos, ['/missing/bad.jpg']);
+    expect(find.text('bad.jpg'), findsOneWidget);
+    expect(find.text('file.pdf'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Remove picture').first);
+    await settle(tester);
+    expect(find.text('bad.jpg'), findsNothing);
+    expect(find.text('file.pdf'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a video in the composer never goes through the photo decoder, even while sending', (tester) async {
+    final photos = <String>[];
+    _phone(madeThread: 9, picks: ['/missing/clip.mp4'], photos: photos);
+    await pumpScreen(tester, await loadSheet(tester), const ThreadScreen(thread: 9, people: [maya]), AppState());
+    await tester.tap(find.byKey(const ValueKey('composer-plus')));
+    await settle(tester);
+    expect(photos, isEmpty);
+    expect(find.text('clip.mp4'), findsOneWidget);
+    await _send(tester, 'video');
+    expect(photos, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('the first text from a stand-in conversation moves the page to the conversation it made', (tester) async {
     final sent = _phone(madeThread: 412);

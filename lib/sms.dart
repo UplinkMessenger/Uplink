@@ -1679,14 +1679,19 @@ class Sms {
             return const VideoPreview();
           }
         }();
-    _videoPreviews[a.id] = preview;
+    holdVideoPreview(a.id, preview);
     preview.then((p) {
       if (p.empty && identical(_videoPreviews[a.id], preview)) _videoPreviews.remove(a.id);
     });
+    return preview;
+  }
+
+  /// Keep a local frame for a pending video whose temporary id has no phone part.
+  void holdVideoPreview(int id, Future<VideoPreview> preview) {
+    _videoPreviews[id] = preview;
     while (_videoPreviews.length > _videoPreviewsKept) {
       _videoPreviews.remove(_videoPreviews.keys.first);
     }
-    return preview;
   }
 
   /// The video [a] as a file the app's own player opens (lib/ui/video_screen.dart): on the phone android Video.kt's

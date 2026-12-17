@@ -22,6 +22,9 @@ apply_standard_settings(${BINARY_NAME})
 add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 
 # Add dependency libraries. Add any application-specific dependencies here.
+# Flutter also exports _Unwind_RaiseException. Keep the system unwinder first
+# so libmpv's LuaJIT can unwind its scripts when creating attachment previews.
+target_link_libraries(${BINARY_NAME} PRIVATE "-Wl,--push-state,--no-as-needed" gcc_s "-Wl,--pop-state")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 # libfido2 for the app lock's security key is opened as the app runs (security_key.cc): only dl is linked.
