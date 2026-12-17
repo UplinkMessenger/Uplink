@@ -25,6 +25,14 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.0', '2026-12-16', [
+    'Graphite brings a new desktop layout, six color themes and a consistent sidebar across Messages, Circles and Settings.',
+    'Signing in and creating an account are easier in small windows, with the next step kept in view.',
+    'The TL;DR dashboard puts missed conversations first. Circle member lists now group offline members and show role colors.',
+    'My files has a folder sidebar and larger image previews. Open Plugins from the navigation rail to browse Spotlight.',
+    'Text is 5% larger at the default setting. In Circle chats, drafts and posted messages now use the same size.',
+    'New transitions follow your motion preferences, including Reduce Motion. The text stays still while you type.',
+  ]),
   ReleaseNotes('0.13.73', '2026-12-16', [
     'A second step for the app lock: after your PIN or fingerprint, ask for a code from an authenticator app (Authy and the like) or a touch of a security key (YubiKey or any FIDO2 key). Both are optional, in Settings › Lock the app. On Windows the lock opens with Windows Hello.',
     'Your reactions first: the reactions under a message are the ones you give most, with a + to pick any emoji.',

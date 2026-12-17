@@ -37,6 +37,11 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.14.0** (2026-12-16). Graphite desktop navigation, six themes, reorganized Settings, the new sign-in
+  flow, Plugins Spotlight, TL;DR dashboard, My files and Circle member lists. The 21 selected animations respect
+  reduced motion. Channel drafts and posted messages share one type size. The default text baseline rises 5%
+  while the slider still reads 100%. The updated relay returns file metadata with the final page of results.
+
 - **Uplink 0.13.73** (2026-12-16). Matt: "deploy the next version of the app off main". The app lock's optional second
   step (authenticator code, security keys on all five systems, Windows Hello; bb13f825), reactions given most
   (GMFB-175), chat links on computers and across devices (GMFB-176), Deafen on Windows (GMFB-143), About › Version

@@ -72,6 +72,12 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['graphite brings'], Lucide.palette),
+  (['signing in and creating'], Lucide.keyRound),
+  (['the tl;dr dashboard puts'], Lucide.layoutGrid),
+  (['my files has'], Lucide.folderOpen),
+  (['text is 5% larger'], Lucide.text),
+  (['new transitions follow'], Lucide.feather),
   // 0.13.73: the app lock's second step (lib/app_lock), reactions you give most (lib/reaction_usage.dart), chat links on computers, Deafen on Windows.
   (['a second step for the app lock'], Lucide.keyRound),
   (['your reactions first'], LucideMore.smile),
