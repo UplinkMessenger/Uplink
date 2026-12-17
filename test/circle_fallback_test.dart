@@ -185,6 +185,27 @@ void main() {
     expect(f.on, isNull);
   });
 
+  test('a failed return after grant withdrawal stays pending and can retry', () async {
+    final live = [routes.first];
+    final f = fallback(relays: live);
+    cutOfficials();
+    await f.look();
+    clock = clock.add(CircleFallback.after);
+    yes = true;
+    expect(await f.look(), anaDirect);
+    live.clear();
+    onMove = (_) async {
+      await Future<void>.delayed(Duration.zero);
+      here = anaDirect;
+      throw StateError('relay unavailable');
+    };
+    expect(await f.look(), isNull);
+    expect(f.on?.to, anaDirect);
+    onMove = null;
+    expect(await f.look(), sea);
+    expect(f.on, isNull);
+  });
+
   test('a circle with only one relay up and no `direct` from its host is passed over, nothing asked', () async {
     final f = fallback();
     net.down.add(ana);

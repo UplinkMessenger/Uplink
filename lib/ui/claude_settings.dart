@@ -152,19 +152,29 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
         PaneSection(
           title: 'How it works'.t,
           children: [
-            SettingRow(
-              icon: _icon(Lucide.brain),
-              label: 'Model'.t,
-              layout: SettingRowLayout.stacked,
-              control: GlacierSegmentedControl(
-                fullWidth: true,
-                value: s.model,
-                onValueChange: (v) => set(s.copyWith(model: v)),
-                options: assistant.isCodex
-                    ? [for (final m in Assistant.codexModels.entries) GlacierSegmentedOption(value: m.key, label: Text(m.value))]
-                    : const [GlacierSegmentedOption(value: 'fable', label: Text('Fable')), GlacierSegmentedOption(value: 'opus', label: Text('Opus')), GlacierSegmentedOption(value: 'sonnet', label: Text('Sonnet')), GlacierSegmentedOption(value: 'haiku', label: Text('Haiku'))],
+            if (assistant.isCodex)
+              SettingRow(
+                key: const ValueKey('codex-model'),
+                icon: _icon(Lucide.brain),
+                label: 'Model'.t,
+                value: Text(ClaudeNetwork.modelName(s.model)),
+                onPress: () => showChoices(context, title: 'Model'.t, choices: [
+                  for (final m in Assistant.codexModels)
+                    Choice(m.name, m.id == s.model ? Lucide.check : Lucide.sparkles, () => set(n.setup.copyWith(model: m.id)), hint: m.blurb),
+                ]),
+              )
+            else
+              SettingRow(
+                icon: _icon(Lucide.brain),
+                label: 'Model'.t,
+                layout: SettingRowLayout.stacked,
+                control: GlacierSegmentedControl(
+                  fullWidth: true,
+                  value: s.model,
+                  onValueChange: (v) => set(s.copyWith(model: v)),
+                  options: const [GlacierSegmentedOption(value: 'fable', label: Text('Fable')), GlacierSegmentedOption(value: 'opus', label: Text('Opus')), GlacierSegmentedOption(value: 'sonnet', label: Text('Sonnet')), GlacierSegmentedOption(value: 'haiku', label: Text('Haiku'))],
+                ),
               ),
-            ),
             // How hard it thinks, where a task's box chose nothing else (lib/claude/claude_network.dart's pickers).
             SettingRow(
               icon: _icon(Lucide.gauge),

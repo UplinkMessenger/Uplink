@@ -14,6 +14,18 @@ import 'package:ghost_relay/handles.dart';
 import 'account_flow_test.dart' show Device, FakeTexts;
 import 'support/space_call_harness.dart';
 
+/// An earlier relay advertises a verified number but no automatic delivery.
+class _ManualDevice extends Device {
+  _ManualDevice(super.relayAccounts, super.handles);
+
+  @override
+  Future<Map<String, dynamic>> ask(Map<String, Object?> what) async {
+    final answer = await super.ask(what);
+    answer.remove('autoText');
+    return answer;
+  }
+}
+
 /// The account's own pages (lib/ui/account_screens.dart) as a person goes through them: signing in by username and
 /// password (with a texted code where the account has a verified number), by the recovery words, choosing a password
 /// for an account whose words found no backup, changing or first setting a password, and seeing the words again. Each
@@ -118,7 +130,7 @@ void main() {
     await relaySaves(tester);
   });
 
-  testWidgets('an account with a verified number: its number and a code texted to it are asked for, and the code is needed', (tester) async {
+  testWidgets('verified account opens the code screen directly, sends once and supports retry and resend', (tester) async {
     final h = await SpaceHarness.load(tester);
     final (phone, _) = await made(tester, number: true);
     final fresh = Device(accounts, handles);
@@ -126,21 +138,120 @@ void main() {
     await h.shoot(tester, const SignInScreen(username: 'maya'), 'account-pages-sign-in-code', dir: '../build/test-shots');
     await type(tester, 1, password);
     await press(tester, 'Sign in');
-    await until(tester, () => section('Your number'));
+    await until(tester, () => shown('Resend code'));
     expect(fresh.restarts, 0);
-    expect(find.byType(EditableText), findsNWidgets(3), reason: 'no place for a code before one is sent');
-
-    await type(tester, 2, '(415) 555-0100');
-    await press(tester, 'Text me a code');
-    await until(tester, () => shown('Text me another code'));
-    final code = texts.sent['+14155550100'];
-    expect(code, isNotNull, reason: 'texted to the account\'s own number');
-    await press(tester, 'Sign in');
-    expect(find.text('Type the code from the text.'), findsOneWidget);
-    await type(tester, 3, code!);
-    await press(tester, 'Sign in');
+    expect(find.byType(EditableText), findsOneWidget);
+    expect(find.text('Recovery words'), findsNothing);
+    expect(find.text('Password'), findsNothing);
+    expect(shown('Edit number'), isFalse);
+    expect(shown('Text me a code'), isFalse);
+    expect(texts.n, 2, reason: 'one initial verification, one sign-in text');
+    final first = texts.sent['+14155550100'];
+    expect(first, isNotNull);
+    expect(find.byType(EditableText), findsOneWidget);
+    expect(find.textContaining('0100'), findsNothing);
+    for (var i = 0; i < 6; i++) {
+      expect(find.byKey(ValueKey('otp-digit-$i')), findsOneWidget);
+    }
+    await h.again(tester, 'orbit-otp', dir: '../build/test-shots');
+    await type(tester, 0, '123');
+    await press(tester, 'Verify and sign in');
+    expect(fresh.restarts, 0);
+    await type(tester, 0, '001 2-34');
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, '001234');
+    await h.again(tester, 'orbit-otp-filled', dir: '../build/test-shots');
+    await press(tester, 'Verify and sign in');
+    await until(tester, () => find.textContaining('That is not the code').evaluate().isNotEmpty);
+    expect(fresh.restarts, 0);
+    await press(tester, 'Resend code');
+    await until(tester, () => texts.sent['+14155550100'] != first && shown('Resend code'));
+    final code = texts.sent['+14155550100']!;
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, isEmpty);
+    await type(tester, 0, code);
+    await press(tester, 'Verify and sign in');
     await until(tester, () => fresh.restarts == 1);
     expect(fresh.keys.id, phone.keys.id);
+    await relaySaves(tester);
+  });
+
+  testWidgets('a mistyped password sends nothing and back lets you correct it', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    accounts = Accounts(handles: handles, approval: true);
+    await made(tester, number: true);
+    final fresh = Device(accounts, handles);
+    Account.instance = fresh.account;
+    await h.shoot(tester, const SignInScreen(username: 'maya'), 'orbit-login', size: const Size(544, 740), dir: '../build/test-shots', dark: true);
+    await type(tester, 1, 'wrong password');
+    await press(tester, 'Sign in');
+    await until(tester, () => shown('Verification code'));
+    expect(texts.sent, isEmpty);
+    expect(shown('Approve on another device instead'), isTrue);
+    await press(tester, 'Back');
+    await type(tester, 1, password);
+    await press(tester, 'Sign in');
+    await until(tester, () => shown('Verification code'));
+    expect(texts.sent, contains('+14155550100'));
+    await type(tester, 0, '001');
+    await h.again(tester, 'orbit-desktop-otp', dir: '../build/test-shots', dark: true);
+    expect(fresh.restarts, 0);
+    await relaySaves(tester);
+  });
+
+  testWidgets('a correct code with an incorrect password returns to credentials for correction on older relays', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    await made(tester, number: true);
+    final fresh = _ManualDevice(accounts, handles);
+    Account.instance = fresh.account;
+    await h.shoot(tester, const SignInScreen(username: 'maya'), 'orbit-password-retry', dir: '../build/test-shots');
+    await type(tester, 1, 'wrong password');
+    await press(tester, 'Sign in');
+    await until(tester, () => shown('Verify your phone'));
+    await type(tester, 0, '4155550100');
+    await press(tester, 'Text me a code');
+    await until(tester, () => shown('Resend code'));
+    await type(tester, 0, texts.sent['+14155550100']!);
+    await press(tester, 'Verify and sign in');
+    await until(tester, () => shown("That password isn't right."));
+    expect(find.byType(EditableText), findsNWidgets(2));
+    expect(tester.widget<EditableText>(find.byType(EditableText).first).controller.text, 'maya');
+    expect(shown('Resend code'), isFalse);
+    expect(fresh.restarts, 0);
+    await relaySaves(tester);
+  });
+
+  testWidgets('changing the verified number or going back discards the previous challenge but keeps the credentials', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    accounts = Accounts(handles: handles, approval: true);
+    await made(tester, number: true);
+    final fresh = _ManualDevice(accounts, handles);
+    Account.instance = fresh.account;
+    await h.shoot(tester, const SignInScreen(username: 'maya', fromWelcome: true), 'orbit-legacy-login', size: const Size(544, 740), dir: '../build/test-shots', dark: true);
+    await type(tester, 1, password);
+    await press(tester, 'Sign in');
+    await until(tester, () => shown('Verify your phone'));
+    expect(shown('Approve on another device instead'), isTrue);
+    await press(tester, 'Text me a code');
+    expect(shown('Enter a phone number with its country code.'), isTrue);
+    await type(tester, 0, '4155550100');
+    await press(tester, 'Text me a code');
+    await until(tester, () => shown('Resend code'));
+    await type(tester, 0, '001');
+    expect(find.textContaining('ending in 0100'), findsOneWidget);
+    await press(tester, 'Edit number');
+    expect(shown('Verify your phone'), isTrue);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, '4155550100');
+    await press(tester, 'Text me a code');
+    await until(tester, () => shown('Resend code'));
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, isEmpty);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(shown('Sign up'), isTrue);
+    expect(find.byType(EditableText), findsNWidgets(2));
+    expect(tester.widget<EditableText>(find.byType(EditableText).last).controller.text, password);
+    await type(tester, 0, 'nobody');
+    await press(tester, 'Sign in');
+    await until(tester, () => find.textContaining('No account has that username').evaluate().isNotEmpty);
+    expect(fresh.restarts, 0);
     await relaySaves(tester);
   });
 

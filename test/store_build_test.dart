@@ -72,16 +72,16 @@ void main() {
 
   // Only Uplink on an Android phone scans the sign-in code (GMFB-45), so the App Store build signs in by username or
   // recovery words alone, even where it was asked to start on the phone's tab.
-  testWidgets('its sign-in has no Phone tab', (tester) async {
+  testWidgets('its sign-in has no QR code tab', (tester) async {
     final h = await SpaceHarness.load(tester);
     StoreBuild.testAs(true);
     await h.shoot(tester, const SignInScreen(phone: true), 'store-signin');
     expect(find.text('Recovery words'), findsOneWidget);
-    expect(find.text('Phone'), findsNothing);
+    expect(find.text('QR code'), findsNothing);
     expect(find.byKey(const ValueKey('handover-qr')), findsNothing);
     StoreBuild.testAs(false);
     await h.shoot(tester, const SignInScreen(), 'signin');
-    expect(find.text('Phone'), findsOneWidget);
+    expect(find.text('QR code'), findsOneWidget);
   });
 
   // The App Store updates an App Store app (2.5.2, 2.4.5): the build never looks for a newer version, fetches one or

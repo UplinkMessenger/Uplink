@@ -135,7 +135,9 @@ void main() {
     });
     await expectLater(host.check(key), throwsA(isA<ClaudeError>()));
     expect(sent, isEmpty);
-    await host.setUp(c, openKey, model: 'gpt-5.4-mini');
+    expect(host.config.modelOf(c).id, 'gpt-5.5');
+    expect(host.config.models.map((m) => m.id), Assistant.codex.models);
+    await host.setUp(c, openKey, model: 'gpt-6.2-sol');
     final current = Circles.instance.bySeed(c.seed)!;
     expect(host.config.hostOf(current), owner.id);
     expect(ClaudeCircle.modelOf(current).id, 'claude-sonnet-5-5');
@@ -152,7 +154,7 @@ void main() {
     expect(sent.last.url.host, 'api.openai.com');
     expect(sent.last.headers['Authorization'], 'Bearer $openKey');
     final body = jsonDecode(sent.last.body!) as Map;
-    expect(body['model'], 'gpt-5.4-mini');
+    expect(body['model'], 'gpt-6.2-sol');
     expect(body['input'].last['content'], endsWith('Maya asks you: what is 2+2?'));
     final answer = room.messages.last;
     expect([answer.name, answer.text, answer.note?.plugin, answer.reply?.id], ['Codex', 'Four.', 'codex', q.id]);

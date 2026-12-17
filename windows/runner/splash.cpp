@@ -25,8 +25,8 @@ constexpr int kFullWidth = 1463;
 constexpr int kFullHeight = 984;
 constexpr int kSplashWidth = 300;
 constexpr int kSplashHeight = 340;
-constexpr int kCompactWidth = 480;
-constexpr int kCompactHeight = 720;
+constexpr int kCompactWidth = 544;
+constexpr int kCompactHeight = 780;
 
 // Sizes the window to [width] by [height] (96-DPI pixels, scaled to its screen) in the middle of that screen's
 // work area, and no larger than it.

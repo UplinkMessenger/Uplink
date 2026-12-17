@@ -270,16 +270,15 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       fullFrame = frame
       fullMin = minSize
     }
-    let size = NSSize(width: 480, height: 720)
+    let screen = (self.screen ?? NSScreen.main)?.visibleFrame ?? frame
+    let size = NSSize(width: min(544, screen.width), height: min(780, screen.height))
     minSize = size
     styleMask.remove(.resizable)
     standardWindowButton(.closeButton)?.isHidden = false
     standardWindowButton(.miniaturizeButton)?.isHidden = false
     standardWindowButton(.zoomButton)?.isHidden = true
     isMovableByWindowBackground = false
-    let screen = (self.screen ?? NSScreen.main)?.visibleFrame ?? frame
-    let h = min(size.height, screen.height)
-    setFrame(NSRect(x: screen.midX - size.width / 2, y: screen.midY - h / 2, width: size.width, height: h), display: true, animate: frame.width > size.width + 40)
+    setFrame(NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2, width: size.width, height: size.height), display: true, animate: frame.width > size.width + 40)
     placeLights()
   }
 

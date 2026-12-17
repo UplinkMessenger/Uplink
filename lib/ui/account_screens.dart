@@ -28,7 +28,7 @@ import '../desktop/own_calls.dart' show DeskOwnCalls;
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
-import '../me/me.dart' show Me, tidyHandle;
+import '../me/me.dart' show Me, numberFits, tidyHandle, tidyNumber;
 import '../net/net.dart' show Net;
 import '../net/official_relays.dart' show sharedHubFor;
 import '../net/relay_choice.dart' show relayInUseWords;
@@ -36,10 +36,11 @@ import '../platform_info.dart';
 import '../relay_host/words.dart' show signOutHostWords;
 import '../sms.dart';
 import 'common.dart';
-import 'computers.dart' show PairButton;
+import 'computers.dart' show PairButton, PairingCode;
 import 'handover_screens.dart';
 import 'sign_in_asks.dart';
 import 'signal_entry.dart';
+import 'verification_code.dart';
 import 'username_editor.dart';
 import 'window_chrome.dart' show MacChrome;
 import '../l10n/words.dart';
@@ -778,13 +779,14 @@ class _SignInScreenState extends State<SignInScreen> {
   final _number = TextEditingController();
   final _code = TextEditingController();
   final _typedWords = TextEditingController();
-  // The account has a verified number, so a texted code is asked for too; and whether one has been sent yet.
+  // New relays address the linked phone themselves. Only older links or
+  // relays need the number entered here for sending and verification.
   late bool _needsCode = widget.needsCode;
-  bool _sent = false;
-  // Whether a device already signed in can approve this sign-in in the code's place, and whether that was chosen;
-  // and the sign-in waiting for a device's answer now (docs/DEVICE_APPROVAL.md).
+  bool _automatic = false;
+  String? _sentTo;
+  bool get _enteringCode => _automatic || _sentTo != null;
+  bool _texting = false;
   bool _approves = false;
-  bool _approve = false;
   late AccountNeedsApproval? _waiting = widget.waiting;
   // An account opened by its words with no backup on the server: held here while a new password is chosen.
   AccountRestore? _restored;
@@ -801,10 +803,36 @@ class _SignInScreenState extends State<SignInScreen> {
     super.dispose();
   }
 
-  /// Runs one step of signing in with the buttons off: what it throws is shown as the problem, and an account that
-  /// wants a texted code opens the number's section instead.
-  Future<void> _run(Future<void> Function() work) async {
+  bool get _verifying => _needsCode || _waiting != null;
+
+  void _back() {
+    if (_busy) return;
+    if (!_verifying) {
+      Navigator.of(context).maybePop();
+      return;
+    }
     setState(() {
+      _problem = null;
+      if (_waiting != null) {
+        _waiting = null;
+      } else {
+        _backToCredentials();
+      }
+    });
+  }
+
+  void _backToCredentials() {
+    _needsCode = false;
+    _automatic = false;
+    _sentTo = null;
+    _number.clear();
+    _code.clear();
+  }
+
+  Future<void> _run(Future<void> Function() work, {bool texting = false}) async {
+    if (_busy) return;
+    setState(() {
+      _texting = texting;
       _busy = true;
       _problem = null;
     });
@@ -815,6 +843,9 @@ class _SignInScreenState extends State<SignInScreen> {
         setState(() {
           _needsCode = true;
           _approves = e.approves;
+          _automatic = e.automatic;
+          _sentTo = null;
+          _code.clear();
         });
       }
     } on AccountMustWait catch (e) {
@@ -824,22 +855,29 @@ class _SignInScreenState extends State<SignInScreen> {
     } on AccountNeedsApproval catch (e) {
       if (mounted) unawaited(_waitFor(e));
     } catch (e) {
-      if (mounted) setState(() => _problem = e is AccountNotFound ? noAccountWords(Net.instance.hubUrl) : e is AccountError ? e.message : 'That did not work. Try again.');
+      if (!mounted) return;
+      // The relay checks the SMS code before it checks the password.
+      if (_needsCode && e is AccountError && (e is AccountNotFound || e.message == "That password isn't right.")) {
+        _backToCredentials();
+      } else if (_enteringCode && !texting) {
+        _code.selection = TextSelection(baseOffset: 0, extentOffset: _code.text.length);
+      }
+      setState(() => _problem = e is AccountNotFound ? noAccountWords(Net.instance.hubUrl) : e is AccountError ? e.message : 'That did not work. Try again.'.t);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  /// Username and password, with the number and its code once they have been asked for.
-  Future<void> _withPassword() => _run(() async {
+  Future<void> _withPassword({bool approve = false, bool resend = false}) => _run(() async {
         final name = tidyHandle(_username.text);
         if (!Me.goodUsername(name)) throw AccountError('That isn\'t a username.');
         if (_password.text.isEmpty) throw AccountError('Type your password.');
-        final coded = _needsCode && !_approve;
-        if (coded && _code.text.trim().isEmpty) throw AccountError('Type the code from the text.');
-        final restore = await Account.instance.signInWithPassword(name, _password.text, number: coded ? _number.text : null, code: coded ? _code.text.trim() : null, approve: _approve);
-        await _finish(restore);
-      });
+        final verify = _enteringCode && !approve && !resend;
+        if (verify && _code.text.length < VerificationCode.minDigits) throw AccountError('Type the code from the text.'.t);
+        final restore = await Account.instance.signInWithPassword(name, _password.text,
+          number: verify ? _sentTo : null, code: verify ? _code.text : null, approve: approve, autoText: !approve);
+        if (mounted) await _finish(restore);
+      }, texting: resend);
 
   /// The password was taken and a device already signed in has to approve this one: waits for its answer, and signs
   /// in once it approves.
@@ -851,18 +889,23 @@ class _SignInScreenState extends State<SignInScreen> {
     setState(() {
       _waiting = null;
       if (ok != true) {
-        _approve = false;
         _problem = ok == false ? 'That sign-in was refused on your other device.'.t : 'None of your devices answered. Try again, or sign in with your recovery words.'.t;
       }
     });
-    if (ok == true) await _withPassword();
+    if (ok == true) await _withPassword(approve: true);
   }
 
-  /// Asks for a code to be texted to the number typed.
   Future<void> _text() => _run(() async {
-        await Account.instance.textCode(tidyHandle(_username.text), _number.text);
-        if (mounted) setState(() => _sent = true);
-      });
+        final number = _sentTo ?? tidyNumber(_number.text);
+        if (!numberFits(number)) throw AccountError('Enter a phone number with its country code.'.t);
+        await Account.instance.textCode(tidyHandle(_username.text), number);
+        if (!mounted) return;
+        if (_sentTo != null) toast(context, 'A new code is on its way.'.t);
+        setState(() {
+          _sentTo = number;
+          _code.clear();
+        });
+      }, texting: true);
 
   /// The recovery words: each checked against the word list before anything is asked of the server. An account with
   /// no backup kept goes on to choosing a password, so one is kept again.
@@ -914,18 +957,121 @@ class _SignInScreenState extends State<SignInScreen> {
   @override
   Widget build(BuildContext context) {
     final busy = _busy;
-    Widget page(List<Widget> children) => SignalEntry(
-      username: _username,
-      signIn: true,
-      compact: _phone || _needsPassword || _waiting != null || _needsCode,
-      action: SignalLink(
-        key: const ValueKey('sign-in-return'),
-        label: widget.fromWelcome ? 'Sign up'.t : 'Back'.t,
-        back: !widget.fromWelcome,
-        onPressed: () => Navigator.of(context).maybePop(),
+    final t = context.tokens;
+    final back = _verifying || !widget.fromWelcome;
+    Widget page(List<Widget> children, {String? title}) => PopScope(
+      canPop: !_verifying && !busy,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _verifying) _back();
+      },
+      child: SignalEntry(
+        title: title ?? 'Sign in'.t,
+        compact: true,
+        action: SignalLink(
+          key: const ValueKey('sign-in-return'),
+          label: back ? 'Back'.t : 'Sign up'.t,
+          back: back,
+          overSky: true,
+          onPressed: busy ? null : _back,
+        ),
+        children: [_gap(context, 4), ...children],
       ),
-      children: [_gap(context, 4), ...children],
     );
+    Widget hint(String words) => Text(words, style: pageText(t, t.fontSize('md'), height: 1.45, color: t.color('app-ink-2')));
+    final problem = [
+      if (_problem != null) ...[
+        _gap(context, 2),
+        Semantics(liveRegion: true, child: Text(_problem!, style: pageText(t, t.fontSize('sm'), height: 1.4, color: t.danger))),
+      ],
+    ];
+    final waiting = _waiting;
+    if (waiting != null) {
+      return page([
+        hint('Open Uplink on a device already signed in. Approve only if the code matches.'.t),
+        _gap(context, 5),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: PairingCode(key: const ValueKey('sign-in-waiting'), code: waiting.code),
+        ),
+        _gap(context, 5),
+        if (waiting.online == 0) hint('None of your devices is connected right now. Open Uplink on one of them.'.t),
+        if (waiting.online == null) hint('If nothing shows up there within a minute, check your password.'.t),
+        _gap(context, 5),
+        PairButton(label: 'Waiting for your other device…'.t, icon: Lucide.smartphone, onPressed: null),
+        Center(child: SignalLink(label: 'Stop waiting'.t, onPressed: _back)),
+      ], title: 'Approve on another device'.t);
+    }
+    if (_needsCode) {
+      final sent = _sentTo;
+      return page([
+        if (!_enteringCode) ...[
+          hint('Enter the phone number linked to your account. We’ll text you a verification code.'.t),
+          _gap(context, 5),
+          EntryField(
+            key: const ValueKey('sign-in-number'),
+            controller: _number,
+            label: 'Phone number'.t,
+            placeholder: '+1 555 010 0199',
+            icon: Lucide.smartphone,
+            type: GlacierInputType.tel,
+            autofill: 'tel',
+            autofocus: true,
+            disabled: busy,
+            onSubmitted: (_) => _text(),
+          ),
+          ...problem,
+          _gap(context, 5),
+          PairButton(label: busy && _texting ? 'Sending…'.t : 'Text me a code'.t, icon: Lucide.messageSquare, onPressed: busy ? null : _text),
+        ] else ...[
+          if (sent == null)
+            hint('Enter the code from your phone. If no text arrives, check your password and try again.'.t)
+          else
+            hint('Enter the code we texted to the number ending in {digits}.'.tf({'digits': sent.substring(sent.length - 4)})),
+          _gap(context, 5),
+          VerificationCode(
+            controller: _code,
+            busy: busy,
+            invalid: _problem != null && !_texting,
+            onSubmit: _withPassword,
+            onChanged: () {
+              if (_problem != null) setState(() => _problem = null);
+            },
+          ),
+          ...problem,
+          _gap(context, 5),
+          ValueListenableBuilder(
+            valueListenable: _code,
+            builder: (context, value, _) => PairButton(
+              label: busy && !_texting ? 'Signing in…'.t : 'Verify and sign in'.t,
+              icon: Lucide.arrowRight,
+              onPressed: busy || value.text.length < VerificationCode.minDigits ? null : _withPassword,
+            ),
+          ),
+          _gap(context, 2),
+          Wrap(alignment: WrapAlignment.spaceBetween, spacing: 16, children: [
+            SignalLink(label: busy && _texting ? 'Sending…'.t : 'Resend code'.t, onPressed: busy ? null : _automatic ? () => _withPassword(resend: true) : _text),
+            if (!_automatic) SignalLink(
+              label: 'Edit number'.t,
+              onPressed: busy ? null : () => setState(() {
+                _sentTo = null;
+                _problem = null;
+                _code.clear();
+              }),
+            ),
+          ]),
+        ],
+        if (_approves) ...[
+          _gap(context, 4),
+          PairButton(
+            key: const ValueKey('sign-in-approve-instead'),
+            label: 'Approve on another device instead'.t,
+            icon: Lucide.smartphone,
+            quiet: true,
+            onPressed: busy ? null : () => _withPassword(approve: true),
+          ),
+        ],
+      ], title: _enteringCode ? 'Verification code'.t : 'Verify your phone'.t);
+    }
     final tabs = Padding(
       padding: EdgeInsets.only(bottom: context.tokens.space(4)),
       child: GlacierSegmentedControl(
@@ -933,6 +1079,7 @@ class _SignInScreenState extends State<SignInScreen> {
         size: !StoreBuild.on && MediaQuery.sizeOf(context).width < context.tokens.lenOf('24rem') ? GlacierSegmentedSize.sm : GlacierSegmentedSize.md,
         value: _phone ? 'phone' : _words ? 'words' : 'password',
         ariaLabel: 'How to sign in',
+        disabled: busy,
         onValueChange: (v) => setState(() {
           _words = v == 'words';
           _phone = v == 'phone';
@@ -941,7 +1088,7 @@ class _SignInScreenState extends State<SignInScreen> {
         options: [
           const GlacierSegmentedOption(value: 'password', label: Tr('Username')),
           const GlacierSegmentedOption(value: 'words', label: Tr('Recovery words')),
-          if (!StoreBuild.on) const GlacierSegmentedOption(value: 'phone', label: Tr('Phone')),
+          if (!StoreBuild.on) const GlacierSegmentedOption(value: 'phone', label: Tr('QR code')),
         ],
       ),
     );
@@ -950,8 +1097,8 @@ class _SignInScreenState extends State<SignInScreen> {
       // A browser is a device of its own on the account's list each time it signs in, and a private window is a new
       // browser each time: it keeps nothing once closed, so its place on the list stays until it is removed.
       child: Text(Sms.browser
-          ? 'Signing in makes this browser one of your account\'s devices, listed under it until you sign out here or remove it from another. A private window is a new device each time, and keeps nothing once it is closed: sign out before closing it, or remove it later.'
-          : 'Signing in makes this device your account. Anything on it from before, as someone else, is replaced, and the app starts again.'),
+          ? 'This browser will appear in your devices. Sign out before closing a private window to remove it.'.t
+          : 'Signing in replaces the previous account’s data on this device and restarts Uplink.'.t),
     );
     // On a relay of one's own: which relay is asked, since an account is found only on the relay it was made on.
     final elsewhere = signInRelayWords(Net.instance.hubUrl);
@@ -972,7 +1119,7 @@ class _SignInScreenState extends State<SignInScreen> {
       // Leaving this tab, or the screen, takes the panel down, and its code with it. While the account is opened the
       // tabs are off, so the panel is not taken down half way.
       return page([
-        IgnorePointer(ignoring: busy, child: tabs),
+        tabs,
         HandoverCodePanel(busy: busy, problem: _problem, onWords: (words) => _withWords(words), onFresh: () => setState(() => _problem = null)),
         _gap(context),
         warning,
@@ -1000,66 +1147,30 @@ class _SignInScreenState extends State<SignInScreen> {
     }
     return page([
       tabs,
-      PaneSection(
-        footer: _needsCode || _problem == null ? null : _problemText(context, _problem),
-        children: [
-          _field(_username, 'username', 'Username', autofill: 'username'),
-          _field(_password, 'Password', 'Password', secret: true, autofill: 'current-password', onSubmitted: (_) => _withPassword()),
-        ],
+      EntryField(
+        controller: _username,
+        label: 'Username'.t,
+        icon: Lucide.atSign,
+        autofill: 'username',
+        next: true,
+        disabled: busy,
       ),
-      if (_waiting != null) ...[
-        _gap(context),
-        PaneSection(
-          key: const ValueKey('sign-in-waiting'),
-          title: 'Approve on another device',
-          description: Text('Open Uplink on a device already signed in to this account and approve this sign-in there. It shows the same code: {code}'.tf({'code': _waiting!.code})),
-          // No device connected just now; or (an account with a number) nothing says whether the password was right.
-          footer: _waiting!.online == 0
-              ? const Tr('None of your devices is connected right now. Open Uplink on one of them.')
-              : _waiting!.online == null
-                  ? const Tr('If nothing shows up there within a minute, check your password.')
-                  : null,
-          children: [
-            SettingRow(
-              icon: _icon(Lucide.x),
-              label: 'Stop waiting',
-              onPress: () => setState(() {
-                _waiting = null;
-                _approve = false;
-              }),
-            ),
-          ],
-        ),
-      ] else if (_needsCode) ...[
-        _gap(context),
-        PaneSection(
-          title: 'Your number',
-          description: const Tr('This account has a verified number. Type it, and a code is texted to it to show it\'s you.'),
-          footer: _problemText(context, _problem),
-          children: [
-            _field(_number, '+1 555 010 0199', 'Phone number', keyboard: TextInputType.phone, autofill: 'tel'),
-            SettingRow(icon: _icon(Lucide.messageSquare), label: _sent ? 'Text me another code' : 'Text me a code', disabled: busy, onPress: _text),
-            if (_sent) _field(_code, 'Code', 'Code from the text', keyboard: TextInputType.number, autofill: 'one-time-code', onSubmitted: (_) => _withPassword()),
-            // The relay asks the account's devices where it is asked to: no text needed.
-            if (_approves)
-              SettingRow(
-                key: const ValueKey('sign-in-approve-instead'),
-                icon: _icon(Lucide.smartphone),
-                label: 'Approve on another device instead',
-                disabled: busy,
-                onPress: () {
-                  _approve = true;
-                  unawaited(_withPassword());
-                },
-              ),
-          ],
-        ),
-      ],
-      _gap(context, 4),
+      _gap(context, 3),
+      EntryField(
+        controller: _password,
+        label: 'Password'.t,
+        icon: Lucide.lock,
+        type: GlacierInputType.password,
+        autofill: 'current-password',
+        disabled: busy,
+        onSubmitted: (_) => _withPassword(),
+      ),
+      ...problem,
+      _gap(context, 5),
       ...relay,
       warning,
       _gap(context, 5),
-      PairButton(label: busy ? 'Signing in…' : _waiting != null ? 'Waiting for your other device…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy || _waiting != null || (_needsCode && !_sent) ? null : _withPassword),
+      PairButton(label: busy ? 'Signing in…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy ? null : _withPassword),
     ]);
   }
 }

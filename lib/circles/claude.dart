@@ -194,11 +194,7 @@ class AssistantCircle {
   final Assistant assistant;
   String get pluginId => assistant.name;
   CirclePerm get permission => assistant.isCodex ? CirclePerm.codex : CirclePerm.claude;
-  List<ClaudeModel> get models => assistant.isCodex ? const [
-    (id: 'gpt-5.5', name: 'GPT-5.5', blurb: 'Complex coding tasks'),
-    (id: 'gpt-5.4', name: 'GPT-5.4', blurb: 'Everyday coding'),
-    (id: 'gpt-5.4-mini', name: 'GPT-5.4 mini', blurb: 'Quick questions'),
-  ] : ClaudeCircle.models;
+  List<ClaudeModel> get models => assistant.isCodex ? Assistant.codexModels : ClaudeCircle.models;
 
   Map<String, Object?> _of(Circle c) => c.manifest.plugins[pluginId] ?? const {};
 
@@ -229,7 +225,8 @@ class AssistantCircle {
   /// The model [c] answers with: one of [models].
   ClaudeModel modelOf(Circle c) {
     final m = _of(c)['m'];
-    return models.where((x) => x.id == m).firstOrNull ?? models.first;
+    final fallback = assistant.isCodex ? Assistant.codexDefault : ClaudeCircle.defaultModel;
+    return models.where((x) => x.id == m).firstOrNull ?? models.firstWhere((x) => x.id == fallback);
   }
 
   /// The Notion database Claude files feedback in (`fb`), as Notion's API names it; null where none is named.

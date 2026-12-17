@@ -189,11 +189,11 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
     final busy = _busy;
     final note = welcomeNote(AppState.maybeOf(context)?.choice(StandaloneCalls.noteKey, '') ?? '');
     return SignalEntry(
-      username: _username,
-      signIn: false,
+      title: 'Choose a username'.t,
       action: Account.instance.signedIn ? null : SignalLink(
         key: const ValueKey('welcome-sign-in'),
         label: 'Sign in'.t,
+        overSky: true,
         onPressed: busy != null ? null : () => push(context, (_) => const SignInScreen(fromWelcome: true)),
       ),
       children: [
@@ -205,38 +205,33 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
           SettingsCallout(key: const ValueKey('welcome-note'), icon: const AppIcon(Lucide.info, size: 18), child: Text(note)),
         ],
         SizedBox(height: t.space(5)),
-        PaneSection(
-          footer: _problem == null ? null : Text(_problem!, style: TextStyle(color: t.danger)),
-          children: [
-            SettingRowBox(
-              child: GlacierInput(
-                key: const ValueKey('welcome-username'),
-                controller: _username,
-                placeholder: 'Username'.t,
-                ariaLabel: 'Username',
-                autoCorrect: false,
-                autoCapitalize: TextCapitalization.none,
-                autoComplete: 'username',
-                size: GlacierFieldSize.md,
-                onSubmitted: (_) => _go(),
-              ),
-            ),
-            if (askPassword) SettingRowBox(
-              child: GlacierInput(
-                key: const ValueKey('welcome-password'),
-                controller: _password,
-                placeholder: 'Password'.t,
-                ariaLabel: 'Password',
-                type: GlacierInputType.password,
-                autoCorrect: false,
-                autoCapitalize: TextCapitalization.none,
-                autoComplete: 'new-password',
-                size: GlacierFieldSize.md,
-                onSubmitted: (_) => _go(),
-              ),
-            ),
-          ],
+        EntryField(
+          key: const ValueKey('welcome-username'),
+          controller: _username,
+          label: 'Username'.t,
+          icon: Lucide.atSign,
+          autofill: 'username',
+          next: askPassword,
+          disabled: busy != null,
+          onSubmitted: askPassword ? null : (_) => _go(),
         ),
+        if (askPassword) ...[
+          SizedBox(height: t.space(3)),
+          EntryField(
+            key: const ValueKey('welcome-password'),
+            controller: _password,
+            label: 'Password'.t,
+            icon: Lucide.lock,
+            type: GlacierInputType.password,
+            autofill: 'new-password',
+            disabled: busy != null,
+            onSubmitted: (_) => _go(),
+          ),
+        ],
+        if (_problem != null) ...[
+          SizedBox(height: t.space(2)),
+          Semantics(liveRegion: true, child: Text(_problem!, style: pageText(t, t.fontSize('sm'), color: t.danger))),
+        ],
         SizedBox(height: t.space(2)),
         if (!_showReferral)
           Align(
@@ -248,24 +243,21 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
               onPressed: busy != null ? null : () => setState(() => _showReferral = true),
             ),
           )
-        else
-          PaneSection(
-            footer: const Tr('Optional. If a friend invited you, their code thanks them with Stardust.'),
-            children: [
-              SettingRowBox(
-                child: GlacierInput(
-                  key: const ValueKey('welcome-referral'),
-                  controller: _referral,
-                  placeholder: 'Friend\'s invite code'.t,
-                  ariaLabel: 'Friend\'s invite code',
-                  autoCorrect: false,
-                  autoCapitalize: TextCapitalization.characters,
-                  size: GlacierFieldSize.md,
-                  onSubmitted: (_) => _go(),
-                ),
-              ),
-            ],
+        else ...[
+          SizedBox(height: t.space(1)),
+          EntryField(
+            key: const ValueKey('welcome-referral'),
+            controller: _referral,
+            label: "Friend's invite code".t,
+            icon: Lucide.ticket,
+            capitalization: TextCapitalization.characters,
+            disabled: busy != null,
+            autofocus: true,
+            onSubmitted: (_) => _go(),
           ),
+          SizedBox(height: t.space(2)),
+          Text('Optional. If a friend invited you, their code thanks them with Stardust.'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
+        ],
         SizedBox(height: t.space(3)),
         ListenableBuilder(
           listenable: me,

@@ -25,6 +25,16 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.2', '2026-12-17', [
+    'Sign in with your username and password, then enter the code from your phone. If you verified your number before this update, you may need to enter it once more.',
+    'The floating islands from the Uplink website now greet you on the sign-up and sign-in screens. You can pause the animation.',
+    'Give Codex a coding task in Messages with your own OpenAI API key. Choose Astra, Sol, Terra or Luna above the message box.',
+    'Switch between Focus + Inbox, Timeline, Board and Terminal in Claude and Codex. Each chat remembers its own layout.',
+    'Pick up a draft on another device. Turn on encrypted draft sync under Plugins › Your devices to keep unsent text for seven days.',
+    'Choose which plugin settings, filters and reminders to sync. Use Recover synced data if changes are missing on a device.',
+    'Shrink the desktop window to a single chat and keep it beside your work. Widen it to bring the sidebar back.',
+    'Send a sticker from the new Uplink pack. Stickers from older packs still appear in your conversations.',
+  ]),
   ReleaseNotes('0.14.1', '2026-12-16', [
     'Circle spaces on phones now match the desktop layout. Tap the avatars at the top of a space to see members, or tap its name for more options.',
     'Search Contacts or New message to find people across connected networks, including people you have never messaged.',

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/net/forward_secrecy.dart' show MemoryFsStore;
 import 'package:ghost_messaging/net/kept_files.dart';
+import 'package:ghost_messaging/net/kept_files_web.dart' as browser;
 import 'package:ghost_messaging/net/net.dart';
 
 /// Where the ledger is kept (lib/net/kept_files.dart; the review, 2026-11-23, D6): files of its own, out of any backup,
@@ -11,6 +12,12 @@ import 'package:ghost_messaging/net/net.dart';
 /// Android's and the Apple platforms' as they give it, and written one write after another.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('browser startup has no native space directory or filesystem stores', () async {
+    expect(await browser.keptDir('spaces'), isNull);
+    expect(browser.ledgerFiles(), isNull);
+    expect(browser.routesFiles(), isNull);
+  });
 
   test('the folder is one no backup takes, on each kind of device, and the build\'s own', () {
     // As the platform gives it: Android's no-backup folder (getNoBackupFilesDir), an iPhone's Caches in its container,

@@ -88,18 +88,25 @@ watches for a number, and the server answers nobody who does (`Handles._quiet`).
 Settings page and a fact the server can rely on later. Letting friends who have your number hear that you joined is
 the next step, and a decision of its own (see Not yet).
 
-**What this costs in privacy, plainly.** The texting service (Twilio) is given the number, as it must be to text it.
-The relay keeps the number's SHA-256, as it does a handle's, but a number is not a handle: there are only so many,
-and anyone holding `handles.json` could hash every number in a country in an afternoon and read it back. So **the
-server is to be thought of as knowing a verified number**, and which install it belongs to. It still holds no name
-and no key for it.
+**Signing in with a verified number.** Enter your username and password. Uplink opens the code screen and the
+relay requests an SMS only when the password proof matches. If no text arrives, check the password, resend
+the code or use a signed-in device to approve the sign-in where available.
+
+**What the relay can see.** The relay and texting service (Twilio) know the destination. Since 0.14.2 the
+relay keeps a recoverable copy of the verified number sealed with its separate `phone-key`. An operator with
+both the data and that key can recover the number. Unlinking the phone removes the destination from the link.
+The sign-in response never includes the number.
+
+An earlier link has only a hash. A signed-in app that still knows the number can supply it when the relay
+confirms the matching link at connection time. Otherwise, enter the number once and verify a code to upgrade
+the link. Older relays and relays with `phone-key.off` continue to ask for the number.
 
 ## What the server keeps, and what it can see
 
 `handles.json`, beside the pairings' `channels.json`:
 
 - For each install that linked something, per network: **the SHA-256 of the handle, the SHA-256 of the network's own
-  number for the account, and the day.** Never the handle, a name, a token, or anything else the network said.
+  number for the account, and the day.** Verified phones may also have the sealed SMS destination above.
 - Which installs are **listed** (told to watchers). Off until the person turns it on.
 - Each install's **watch list, as the same hashes**, and which of them it has yet to be told about.
 - A secret the proof codes are made from.
@@ -109,10 +116,8 @@ only the install itself links, lists and watches for itself.
 
 What that lets the server see beyond what the hub already saw: that an install has some account on a network, and
 how many handles another is watching for. Someone who already knows a handle can hash it and find it in the file;
-nobody can read a handle out of it. A verified phone number is the exception, kept the same way but few enough to
-be worked back (A phone number, above). It holds no key or name, and tells nobody a number, so it cannot tell a
-watcher how to reach the person who joined: the watcher is told the handle is on Uplink and asks them for their number where they
-already talk.
+the relay stores verified phone links separately under its phone key. A watcher learns that a linked handle is on
+Uplink. The relay never sends that watcher the account's phone number.
 
 **Nothing is said to the server about any of this until the person links an account, adds a handle, or opens
 Settings › Me.** An install that never does is exactly what it was to the hub.

@@ -105,9 +105,9 @@ void main() {
   });
 
   // The window is small for signing up or in (lib/desktop/window_size.dart; Matt, 2026-11-20: "make the sign up / sign
-  // in window smaller"): the welcome fits it, 480 by 720, with nothing cut off.
+  // in window smaller"): the welcome fits it, 544 by 780, with nothing cut off.
   testWidgets('the welcome fits the small window it is shown in', (tester) async {
-    await open(tester, size: const Size(480, 720));
+    await open(tester, size: const Size(544, 780));
     expect(find.byType(StandaloneWelcome), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'nothing overflows');
   });

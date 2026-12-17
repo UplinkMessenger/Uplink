@@ -16,8 +16,21 @@ enum Assistant {
 
   static const claudeModels = ['fable', 'opus', 'sonnet', 'haiku'];
   static const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
-  static const codexModels = {'gpt-5.5': 'GPT-5.5', 'gpt-5.4': 'GPT-5.4', 'gpt-5.4-mini': '5.4 mini'};
-  List<String> get models => isCodex ? codexModels.keys.toList() : claudeModels;
+  // Keep the default independent of display order so an upgrade never changes
+  // the model used by an existing desk or circle without an explicit choice.
+  static const codexDefault = 'gpt-5.5';
+  static const codexModels = [
+    (id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', blurb: 'Complex coding and design'),
+    (id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', blurb: 'Everyday coding and debugging'),
+    (id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', blurb: 'Screenshots and visual tasks'),
+    (id: 'gpt-6-luna', name: 'GPT-6 Luna', blurb: 'Quick, low-cost tasks'),
+    (id: codexDefault, name: 'GPT-5.5', blurb: 'Complex coding tasks'),
+    (id: 'gpt-5.4', name: 'GPT-5.4', blurb: 'Everyday coding'),
+    (id: 'gpt-5.4-mini', name: 'GPT-5.4 mini', blurb: 'Quick questions'),
+  ];
+  static final _codexNames = {for (final m in codexModels) m.id: m.name};
+  static String? codexModelName(String id) => _codexNames[id];
+  List<String> get models => isCodex ? _codexNames.keys.toList() : claudeModels;
   List<String> get efforts => isCodex ? const ['low', 'medium', 'high', 'xhigh'] : claudeEfforts;
-  String get defaultModel => isCodex ? codexModels.keys.first : 'opus';
+  String get defaultModel => isCodex ? codexDefault : 'opus';
 }

@@ -37,6 +37,15 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.14.2** (2026-12-17, build 304). Codex joins Claude in Messages and Circles. Both assistants offer
+  Focus + Inbox, Timeline, Board and Terminal. The Codex picker includes Astra, Sol, Terra and Luna.
+  Plugins › Your devices adds opt-in encrypted draft sync, reviewed plugin preferences and account recovery.
+  Circle connections can fall back through two devices. Desktop windows can shrink to a single chat.
+  The sticker picker includes the Uplink pack and existing messages keep their original stickers.
+  Signup and sign-in share the animated Orbit header and a 544 × 780 desktop window. Accounts with a
+  verified phone can receive a sign-in code automatically and enter it on a separate screen. Older links
+  upgrade when a signed-in device reconnects with the matching number or after manual code verification.
+
 - **Uplink 0.14.1** (2026-12-16). Phones share the Graphite space tree, title menus, roster and network selector
   with desktop. Contacts and New message can search across connected networks. This release also includes
   contextual menus, scoped search, file and chat refinements, local model selection, revised summaries and

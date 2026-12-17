@@ -72,6 +72,14 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['sign in with your username and password'], Lucide.smartphone),
+  (['the floating islands'], Lucide.image),
+  (['give codex a coding task'], Lucide.bot),
+  (['switch between focus + inbox'], Lucide.layoutGrid),
+  (['pick up a draft'], Lucide.refreshCw),
+  (['choose which plugin settings'], Lucide.settings),
+  (['shrink the desktop window'], Lucide.laptop),
+  (['send a sticker from the new uplink'], LucideMore.smile),
   (['circle spaces on phones'], Lucide.users),
   (['search contacts or new message'], Lucide.search),
   (['right-click a message'], Lucide.ellipsis),

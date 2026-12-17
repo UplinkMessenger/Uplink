@@ -38,6 +38,44 @@ class _Browser implements ClaudeBrowsing {
 }
 
 void main() {
+  for (final (id, input, cached, output) in [
+    ('gpt-6.3-astra', 8.0, .40, 40.0),
+    ('gpt-6.2-sol', 2.0, .10, 10.0),
+    ('gpt-6.1-terra', 1.0, .05, 5.0),
+    ('gpt-6-luna', .10, .01, .50),
+  ]) {
+    test('Codex restores and sends $id and charges its own token rates', () async {
+      final restored = ClaudeDeskSetup.fromJson(setup.copyWith(model: id).toJson(), assistant: Assistant.codex);
+      expect(restored.model, id);
+      expect(Assistant.claude.models, isNot(contains(id)));
+      final agent = ClaudeAgent(
+        setup: setup,
+        key: key,
+        root: '/project',
+        shell: FakeClaudeShell((_) => throw StateError('unexpected shell')),
+        send: (_, _, _, body) async {
+          expect(jsonDecode(body!)['model'], id);
+          return (status: 200, body: jsonEncode({
+            'usage': {
+              'input_tokens': 100000,
+              'input_tokens_details': {'cached_tokens': 40000, 'cache_write_tokens': 20000},
+              'output_tokens': 10000,
+            },
+            'output': [
+              {'type': 'message', 'content': [{'type': 'output_text', 'text': 'Done'}]},
+            ],
+          }));
+        },
+      );
+      final result = await agent.work([
+        {'role': 'user', 'content': 'Check'},
+      ], model: id, system: '', stopped: () => false);
+      expect(result.text, 'Done');
+      expect(result.cost, closeTo(input * .065 + cached * .04 + output * .01, 1e-9));
+      expect(OpenAI.cost(id, {'input_tokens': 300000, 'output_tokens': 1000}), closeTo(input * .6 + output * .0015, 1e-9));
+    });
+  }
+
   test('Codex sends multimodal inputs, pairs tool results and preserves reasoning and message phase', () async {
     final requests = <Map>[];
     final sent = <(String, Uri, Map<String, String>)>[];

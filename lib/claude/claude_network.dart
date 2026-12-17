@@ -180,7 +180,7 @@ class ClaudeNetwork extends InboxNetwork {
   String get pickedModel => _app?.choice(_modelKey, '') ?? '';
   String get pickedEffort => _app?.choice(_effortKey, '') ?? '';
 
-  static String modelName(String m) => Assistant.codexModels[m] ?? switch (m) {
+  static String modelName(String m) => Assistant.codexModelName(m) ?? switch (m) {
         'fable' => 'Fable 5.2',
         'opus' => 'Opus 5.5',
         'sonnet' => 'Sonnet 5.5',

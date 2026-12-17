@@ -184,11 +184,43 @@ void main() {
     await pumpScreen(tester, sheet, const SettingsSectionScreen('codex'), app, size: const Size(412, 1750));
     expect(find.text('OpenAI API key'), findsOneWidget);
     expect(find.text('…3456'), findsOneWidget);
-    await tester.tap(find.text('5.4 mini'));
+    await tester.tap(find.byKey(const ValueKey('codex-model')));
+    await settle(tester);
+    for (final name in ['GPT-6.3 Astra', 'GPT-6.2 Sol', 'GPT-6.1 Terra', 'GPT-6 Luna', 'GPT-5.4 mini']) {
+      expect(find.text(name), findsOneWidget);
+    }
+    await tester.tap(find.text('GPT-6 Luna'));
+    await settle(tester);
+    expect(ClaudeNetwork.codex.setup.model, 'gpt-6-luna');
+    await tester.tap(find.byKey(const ValueKey('codex-model')));
+    await settle(tester);
+    await tester.tap(find.text('GPT-5.4 mini'));
     await settle(tester);
     expect(ClaudeNetwork.codex.setup.model, 'gpt-5.4-mini');
     expect(ClaudeNetwork.instance.setup.model, 'opus');
     if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/settings.png'));
+  });
+
+  testWidgets('the chat model menu changes the next task and survives restarting the plugin', (tester) async {
+    final sheet = await loadSheet(tester);
+    final n = ClaudeNetwork.codex;
+    await pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: n.id), app, size: const Size(390, 844));
+    await tester.tap(find.byKey(const ValueKey('pick-model')));
+    await settle(tester);
+    for (final name in ['GPT-6.3 Astra', 'GPT-6.2 Sol', 'GPT-6.1 Terra', 'GPT-6 Luna']) {
+      expect(find.text(name), findsOneWidget);
+    }
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/codex-models.png'));
+    await tester.tap(find.text('GPT-6.1 Terra'));
+    await settle(tester);
+    await n.send(n.id, 'Check this screenshot');
+    expect(n.dm.tasks.singleWhere((m) => m.text == 'Check this screenshot').model, 'gpt-6.1-terra');
+    expect(n.setup.model, 'gpt-5.5');
+    expect(ClaudeNetwork.instance.pickedModel, 'opus');
+    await pumpScreen(tester, sheet, const SizedBox(), app);
+    ClaudeNetwork.debugReset();
+    ClaudeNetwork.startApp(app);
+    expect(ClaudeNetwork.codex.pickedModel, 'gpt-6.1-terra');
   });
 
   for (final a in Assistant.values) {

@@ -40,7 +40,7 @@ import 'claude_dm.dart';
 @immutable
 class ClaudeDeskSetup {
   const ClaudeDeskSetup({this.assistant = Assistant.claude, this.runHere = true, this.folder = '', String? model, this.effort = 'high', this.budget = 20, this.most = 3, this.push = true, this.prs = true, this.merge = true, this.release = true})
-      : model = model ?? (assistant == Assistant.codex ? 'gpt-5.5' : 'opus');
+      : model = model ?? (assistant == Assistant.codex ? Assistant.codexDefault : 'opus');
 
   /// Whether tasks are taken up here.
   final bool runHere;
@@ -50,7 +50,7 @@ class ClaudeDeskSetup {
   /// folder, where none is chosen ([folderOr]).
   final String folder;
 
-  /// The model: fable, opus, sonnet or haiku (Claude Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5: [ClaudeAgent.modelOf]).
+  /// Claude's short model name or the full OpenAI model ID for Codex.
   final String model;
   static const models = Assistant.claudeModels;
 

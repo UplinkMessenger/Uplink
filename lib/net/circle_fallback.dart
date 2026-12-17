@@ -256,7 +256,7 @@ class CircleFallback extends ChangeNotifier {
       }
       if (on != null && (!_granted(on) || _lostHop(on))) {
         if (_isBusy() || !_official(on.from)) return null;
-        return _back(on, [on.from]);
+        return await _back(on, [on.from]);
       }
       final before = _hubUrl();
       final up = await _answering();

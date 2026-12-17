@@ -7,21 +7,29 @@ abstract final class OpenAI {
   static const api = 'https://api.openai.com/v1';
   static Map<String, String> headers(String key) => {'Authorization': 'Bearer $key', 'content-type': 'application/json'};
 
-  // Standard USD / million tokens. The API includes cached tokens in input.
+  // Standard USD per million tokens, including the default 30-minute cache
+  // writes. See https://developers.openai.com/api/docs/pricing .
   static double cost(String model, Object? usage) {
     if (usage is! Map) return 0;
-    final mini = model.startsWith('gpt-5.4-mini');
-    final rate = mini
-        ? 0.75
-        : model.startsWith('gpt-5.4')
-        ? 2.5
-        : 5.0;
+    final (rate, cachedRate, outputRate) = switch (model) {
+      'gpt-6.3-astra' => (8.0, .40, 40.0),
+      'gpt-6.2-sol' => (2.0, .10, 10.0),
+      'gpt-6.1-terra' => (1.0, .05, 5.0),
+      'gpt-6-luna' => (.10, .01, .50),
+      _ when model.startsWith('gpt-5.4-mini') => (.75, .075, 4.50),
+      _ when model.startsWith('gpt-5.4') => (2.50, .25, 15.0),
+      _ => (5.0, .50, 30.0),
+    };
     final input = usage['input_tokens'] as num? ?? 0;
     final output = usage['output_tokens'] as num? ?? 0;
     final details = usage['input_tokens_details'];
+    // These counts are disjoint subsets of input. Do not charge a cached
+    // token a second time at the ordinary input rate.
     final cached = details is Map ? (details['cached_tokens'] as num? ?? 0).clamp(0, input) : 0;
-    final long = !mini && input > 272000;
-    return rate * ((input - cached * .9) * (long ? 2 : 1) + output * (long ? 9 : 6)) / 1e6;
+    final writes = details is Map && model.startsWith('gpt-6') ? (details['cache_write_tokens'] as num? ?? 0).clamp(0, input - cached) : 0;
+    final inputCost = (input - cached + writes * .25) * rate + cached * cachedRate;
+    final long = !model.startsWith('gpt-5.4-mini') && input > 272000;
+    return (inputCost * (long ? 2 : 1) + output * outputRate * (long ? 1.5 : 1)) / 1e6;
   }
 
   static const _string = {'type': 'string'};

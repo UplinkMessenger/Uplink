@@ -476,6 +476,12 @@ class Me extends ChangeNotifier {
         // The server is the word on what is linked there; the phone is the word on which handle each is.
         final there = {for (final l in (m['links'] as List? ?? const [])) (l as Map)['p'] as String: l['k'] as String?};
         links.removeWhere((p, h) => there[p] != handleKey(p, h));
+        // Upgrade a hash-only link only after the relay confirmed this
+        // identity's exact phone hash, and never for a pending unlink.
+        final verified = links['phone'];
+        if (m['needPhoneRoute'] == true && verified != null && !_dropped.contains('phone')) {
+          _hub?.sayHandles({'dir': 'phone-route', 'number': verified});
+        }
         for (final p in _dropped) {
           _hub?.sayHandles({'dir': 'unlink', 'p': p});
         }

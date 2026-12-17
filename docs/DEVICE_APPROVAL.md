@@ -54,7 +54,11 @@ your device means: someone, just now, typed your right password.
   approved: the request waits, the devices are told, the asker hears `wait`. This path was already an online
   password check (ten an hour per account); it still is, but a right guess now gets nothing but a prompt on
   the owner's devices.
-- **Account with a number, asker sends a code.** Today's path.
+- **Account with a verified phone.** When `acct-find` advertises `autoText`, the app requests a code with
+  `acct-text`, `auto: true` and the password proof. The requester gets the same acknowledgement on a password
+  mismatch. Only a matching proof can cause a text to be sent. The relay checks the code against the same
+  account, requesting install and verified phone, then checks the proof again before handing over the backup.
+  Older links and clients use the typed number. See [phone verification](me.md#a-phone-number).
 - **Account with a number, asker sends `wait: true` and no code** (new apps: "Approve on another device
   instead"). Today nobody without the phone can test a password against such an account at all, and that is
   kept: the answer is `wait` whether the password is right or wrong, and devices are told only when it is

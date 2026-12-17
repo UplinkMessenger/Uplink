@@ -378,13 +378,14 @@ class Account extends ChangeNotifier {
   /// The password is stretched here with the settings and salt the relay gives (`acct-find`), and only the proof it
   /// makes ([PasswordKey.auth]) is sent; the relay hands the sealed copy over only for the right one, so nobody can
   /// take the copy away and try passwords against it.
-  Future<AccountRestore> signInWithPassword(String username, String password, {String? number, String? code, bool approve = false}) async {
+  Future<AccountRestore> signInWithPassword(String username, String password, {String? number, String? code, bool approve = false, bool autoText = false}) async {
     final name = tidyHandle(username);
     final found = await relay.ask({'dir': 'acct-find', 'name': name});
     if (found['none'] == true) throw AccountNotFound();
     // The relay asks the account's devices to approve a new one (`approve`; one from before approvals says nothing).
     final approves = found['approve'] == true;
-    if (found['phone'] == true && code == null && !(approve && approves)) throw AccountNeedsCode(approves: approves);
+    final needsText = found['phone'] == true && code == null && !(approve && approves);
+    if (needsText && (!autoText || found['autoText'] != true || approve)) throw AccountNeedsCode(approves: approves);
     final kdf = found['kdf'];
     // Never weaker than an account is made with: a relay offering cheaper settings would be after a proof it could
     // try passwords against more cheaply than the copy it keeps.
@@ -393,11 +394,19 @@ class Account extends ChangeNotifier {
     }
     final pk = await PasswordKey.forKdf(kdf, password);
     if (pk == null) throw AccountError('That account could not be read.');
+    if (needsText) {
+      // Only a deliberate password submission or resend requests a text.
+      // The relay acknowledges the request without revealing the password
+      // result or the verified number to this device.
+      final response = await relay.ask({'dir': 'acct-text', 'name': name, 'auto': true, 'auth': NetCrypto.hex(pk.auth)});
+      throw AccountNeedsCode(approves: approves, automatic: response['requested'] == true);
+    }
     final m = await relay.ask({
       'dir': 'acct-get',
       'name': name,
       'number': ?number,
       'code': ?code,
+      if (code != null && number == null && autoText) 'auto': true,
       'auth': NetCrypto.hex(pk.auth),
       // This app can wait for a device's answer, and what it is, for the prompt on the account's devices.
       if (approves) 'wait': true,
@@ -1258,7 +1267,10 @@ class AccountNotFound extends AccountError {
 
 /// The account has a verified number, and a code texted to it is wanted before its backup is handed over.
 class AccountNeedsCode extends AccountError {
-  AccountNeedsCode({this.approves = false}) : super('A code texted to the account\'s number is needed.');
+  AccountNeedsCode({this.approves = false, this.automatic = false}) : super('A code texted to the account\'s number is needed.');
+
+  /// The relay can send and verify the code without this app knowing the number.
+  final bool automatic;
 
   /// Whether a device already signed in can approve this sign-in in the code's place (docs/DEVICE_APPROVAL.md).
   final bool approves;
