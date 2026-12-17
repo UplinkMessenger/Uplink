@@ -2,7 +2,7 @@
 
 > Get Uplink on an Android phone, a Mac, a Windows PC or a Linux computer.
 
-Uplink comes straight from [satellite.im](https://satellite.im/), not an app store, and keeps itself up to date once it's installed. Or open it in a browser with nothing to install: [In a browser](https://uplinkmessenger.com/docs/install/#web).
+Uplink comes straight from [uplinkmessenger.com](https://uplinkmessenger.com/download/), not an app store, and keeps itself up to date once it's installed. Or open it in a browser with nothing to install: [In a browser](https://uplinkmessenger.com/docs/install/#web).
 
 ## On an Android phone
 

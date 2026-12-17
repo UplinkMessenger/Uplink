@@ -1,6 +1,23 @@
-# A global chat for your platform
+# Add a shared lobby to an app or game
 
-> One space everyone on your platform shares: make it once, keep its key, run a bot and a keeper beside it.
+> Set up one chat room for your community, welcome people with a bot and assign moderators. Keep the owner key off the client.
+
+For a browser lobby, [embed the chat widget](https://uplinkmessenger.com/docs/sdk/web/) with the same public space link for every player. Run a welcome bot on your server with a separate key. To try native game integration, see the experimental [Unity](https://github.com/UplinkMessenger/uplink-unity) and [Unreal Engine](https://github.com/UplinkMessenger/uplink-unreal) projects. Their guides mark them untested and voice audio is unfinished.
+
+## Try the TypeScript welcome bot
+
+The [runnable example](https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/welcome-bot) uses npm 0.1.0 and Node 22.18 or later. Create an open test space in [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/). Replace the placeholder with the public link, keeping the quotes. The bot generates its own identity each time you start it.
+
+```sh
+git clone https://github.com/UplinkMessenger/uplink-sdk.git
+cd uplink-sdk/examples/welcome-bot
+npm ci
+UPLINK_SPACE='YOUR_SPACE_LINK' npm start
+```
+
+Join the same room in a browser. Look for the greeting, then type `!rules` and check the reply for a clickable [message card](https://uplinkmessenger.com/docs/sdk/embeds/). Never pass an owner key to this example.
+
+## Build your own lobby
 
 A global chat is one Uplink space that everyone on your platform shares: your players, your users, your community. Your platform owns it with a key of its own, so your platform decides who may write, who moderates and who is banned, and nobody else can take it over. People join from your site or app, from Uplink, or from a browser, and what they say is sealed end to end.
 
@@ -248,7 +265,7 @@ chat.updateRoster((r) {
 
 ## In your site or app
 
-Put the chat on your pages with two lines ([Chat on a web page](https://uplinkmessenger.com/docs/sdk/web/)), and run it from [the dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/) with the owner's key. Or link people to the space, since its link opens in Uplink or a browser, or draw the chat yourself with the library: [Chat](https://uplinkmessenger.com/docs/sdk/chat/) has all you need.
+Put the chat on your pages with two lines ([Website chat widget](https://uplinkmessenger.com/docs/sdk/web/)), and run it from [the dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/) with the owner's key. Or link people to the space, since its link opens in Uplink or a browser, or draw the chat yourself with the library: [Chat](https://uplinkmessenger.com/docs/sdk/chat/) has all you need.
 
 > **A link is a key.** Everyone who has a space's link holds what it takes to read it, banned or not. A ban takes a person out and keeps their words out: their own app leaves, and everyone else's drops what they write. But they still have the link. To start again without someone reading, make a new space and share its link instead.
 

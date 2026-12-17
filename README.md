@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="https://satellite.im/"><b>satellite.im</b></a> &nbsp;·&nbsp;
+  <a href="https://uplinkmessenger.com/"><b>uplinkmessenger.com</b></a> &nbsp;·&nbsp;
   <a href="#get-uplink">Download</a> &nbsp;·&nbsp;
   <a href="https://satellite.im/app/">Open in a browser</a> &nbsp;·&nbsp;
-  <a href="https://satellite.im/docs/">Docs and help</a>
+  <a href="https://uplinkmessenger.com/docs/">Docs and help</a>
 </p>
 
 <p align="center">
@@ -26,7 +26,9 @@ group spaces you can drop into and talk, and your WhatsApp, Telegram, Signal and
 texts. It is free, it keeps itself up to date, and all of its source is here.
 
 > **Uplink is in alpha.** It is released often and things still change.
-> [Join the alpha](https://satellite.im/docs/alpha/) to try it early and tell us what breaks.
+> [Join the alpha](https://uplinkmessenger.com/docs/alpha/) to try it early and tell us what breaks.
+
+**Building a website?** [Embed live chat with two lines of HTML](https://uplinkmessenger.com/docs/sdk/web/), add comments to posts or put chat beside a stream. [Uplink Admin](https://satellite.im/app/admin/) creates a room and manages who can post. For a custom interface or bot, see the [Uplink SDK](https://uplinkmessenger.com/docs/sdk/).
 
 ## Get Uplink
 
@@ -42,7 +44,7 @@ texts. It is free, it keeps itself up to date, and all of its source is here.
 On Android, choose **Set as default SMS app**, or let Uplink work beside the texting app you have. On a computer,
 pair it with your phone to have your texts there too: on the phone open **Settings › Computers** and scan the code the
 computer shows. Every copy updates itself from then on, with no store in between. The
-[install guide](https://satellite.im/docs/install/) has each step.
+[install guide](https://uplinkmessenger.com/docs/install/) has each step.
 
 A few names inside the source, and the program's own on Linux and Windows, are from before Uplink had its name: they
 stay as they are so that nothing already installed breaks.
@@ -81,13 +83,13 @@ answer them and send pictures without switching apps.
 Each network runs on your own device and talks straight to its own servers. Your chats, codes and sign-ins never pass
 through ours. It is their messages only, not their calls, and not every network is on every computer yet (Telegram and
 Signal aren't on Windows). iMessage is not available to apps other than Apple's own.
-[How each one is linked](https://satellite.im/docs/networks/).
+[How each one is linked](https://uplinkmessenger.com/docs/networks/).
 
 ### On your computer
 
 Uplink for Mac, Windows and Linux shows every conversation, sends texts through your phone (sealed between the two),
 and joins calls and spaces itself. It also runs with no phone at all, signed in to your account.
-[Pairing a computer](https://satellite.im/docs/pairing/).
+[Pairing a computer](https://uplinkmessenger.com/docs/pairing/).
 
 ### Private by default
 
@@ -97,19 +99,19 @@ and joins calls and spaces itself. It also runs with no phone at all, signed in 
   to remove.
 - **Texts stay texts.** SMS and picture messages go through your carrier as they always have. Nothing is copied to us.
 - **Check it, or run it.** Every part is in this repository, and you can
-  [run your own relay](https://satellite.im/docs/self-hosting/) and point the app at it.
+  [run your own relay](https://uplinkmessenger.com/docs/self-hosting/) and point the app at it.
 
-[Privacy and safety, in full](https://satellite.im/docs/privacy/).
+[Privacy and safety, in full](https://uplinkmessenger.com/docs/privacy/).
 
 ### Make it yours
 
 - **Effects.** Balloons for "Happy birthday", confetti for "Congrats", lasers for "pew pew".
 - **Looks.** Four of them, from Uplink's own to one drawn like an old adventure game, with texture packs, your
   bubble colours, chat backgrounds and emoji set (your phone's own, Noto, Twemoji, OpenMoji or a clean outline).
-  [Looks, colours and fonts](https://satellite.im/docs/appearance/).
-- **Plugins.** The [Marketplace](https://satellite.im/docs/plugins/) adds what you want and nothing you don't: a spam
+  [Looks, colours and fonts](https://uplinkmessenger.com/docs/appearance/).
+- **Plugins.** The [Marketplace](https://uplinkmessenger.com/docs/plugins/) adds what you want and nothing you don't: a spam
   filter, translation, a soundboard, a voice changer, Spotify and Notion, and more. A plugin is a small file anyone
-  can write: [build one](https://satellite.im/docs/build-a-plugin/).
+  can write: [build one](https://uplinkmessenger.com/docs/build-a-plugin/).
 
 ## Open source
 
@@ -155,7 +157,7 @@ without them and leaves those features out.
 | [`sidecar/`](sidecar) | The helpers that speak to other chat networks, each a small program of its own. |
 | [`extension/`](extension) [`discord/`](discord) | The browser extension that shares your sign-ins with your devices, and the Discord bot. |
 | [`packages/glacier/`](packages/glacier) | Glacier, the UI kit everything is drawn with. |
-| [`site/`](site) [`docs-src/`](docs-src) | [satellite.im](https://satellite.im/) and its docs. The picture at the top of this page is the site's. |
+| [`site/`](site) [`docs-src/`](docs-src) | [uplinkmessenger.com](https://uplinkmessenger.com/) and its docs. The picture at the top of this page is the site's. |
 | [`tool/`](tool) [`test/`](test) | Build and release scripts, and the tests. |
 | [`docs/`](docs) | Design notes, and [the record](docs/RECORD.md) of every feature as it was built. |
 
@@ -163,11 +165,11 @@ without them and leaves those features out.
 
 The relay is a small server that passes sealed messages between devices. It can't read them, and you don't have to
 use ours: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) sets one up, with a container or without, and
-[the guide on the site](https://satellite.im/docs/self-hosting/) shows how to point the app at it.
+[the guide on the site](https://uplinkmessenger.com/docs/self-hosting/) shows how to point the app at it.
 
 ## Help and feedback
 
-- **Using Uplink:** [satellite.im/docs](https://satellite.im/docs/).
-- **Building on it:** the [developer docs](https://satellite.im/docs/developer/) cover how the app is built and both of
+- **Using Uplink:** [uplinkmessenger.com/docs](https://uplinkmessenger.com/docs/).
+- **Building on it:** the [developer docs](https://uplinkmessenger.com/docs/developer/) cover how the app is built and both of
   its APIs.
 - **Something wrong, or something missing?** Choose **Share feedback** in the app. It takes screenshots too.

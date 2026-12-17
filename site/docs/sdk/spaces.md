@@ -59,6 +59,8 @@ final ours = Space.create('Acme Lobby', owner).onRelay('relay.acme.example');
 
 ## A members-only space has no link
 
+TypeScript requires the [newer source build](https://uplinkmessenger.com/docs/sdk/install/#source) for `Space.createMembersOnly`. The method is missing from npm 0.1.0.
+
 ```ts
 const paid = Space.createMembersOnly('Acme Pro', owner);
 try {

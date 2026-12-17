@@ -81,7 +81,7 @@ Two complete plugins to start from, each one file:
 | [Bills](https://uplinkmessenger.com/docs/examples/bills.uplinkplugin) | An amount found in a text and shown large on its row, a tab and a kind, a setting of the person's own words, and marking receipts read behind a switch. |
 | [Parcels](https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin) | Words between words, tracking codes, a choice setting, a reply to send, a link, moving a conversation back to Messages, and silencing behind a switch. |
 
-They're on this site at `https://satellite.im/docs/examples/bills.uplinkplugin` and `https://satellite.im/docs/examples/parcels.uplinkplugin`, which Developer mode can load as they are, and in the app's repository in [examples/plugins on GitHub](https://github.com/InfamousVague/ghost-messaging/tree/main/examples/plugins), with a note on each. Their ids, `bills` and `parcels`, can't be submitted: give yours an id of its own.
+They're on this site at `https://uplinkmessenger.com/docs/examples/bills.uplinkplugin` and `https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin`, which Developer mode can load as they are, and in the [plugin examples on GitHub](https://github.com/UplinkMessenger/uplink-plugins/tree/main/examples), with a note on each. Their ids, `bills` and `parcels`, can't be submitted: give yours an id of its own.
 
 ---
 

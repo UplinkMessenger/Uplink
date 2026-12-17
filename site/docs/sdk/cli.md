@@ -1,10 +1,10 @@
-# The command line
+# Run a chat room from the command line
 
-> uplink: make a space, read and send, and moderate it from a shell or a script.
+> Use the Uplink CLI to create a room, read messages, post from a script and manage moderators.
 
 `uplink` makes a space for your platform and runs its chat from a terminal, a script or a server, with no code of your own. It is built on the Rust library and speaks to the same relays as the app.
 
-```
+```sh
 cargo install uplink-cli
 ```
 

@@ -1,10 +1,12 @@
-# Uplink SDK
+# Build chat into your website or app
 
-> Put Uplink's sealed chat in your own platform: a global chat, a bot, a moderation tool, from TypeScript, Rust, Go or Dart.
+> Embed a chat widget in HTML or build a custom interface with TypeScript, Rust, Go or Dart. Compare setup, supported features and releases.
 
-The Uplink SDK lets your own platform, site, game or service take part in Uplink from code: make a space, read what is said in it, write, and moderate it. What is said is sealed end to end exactly as in the app. The relay carries bytes it can't read, and the people in a space can be in the Uplink app, in a browser at its link, or in your program.
+[**Embed live chat with HTML** Try a chat room, livestream or feed and copy the widget code. No build step.](https://uplinkmessenger.com/docs/sdk/web/) [**Build your own interface** Choose TypeScript, Rust, Go or Dart for custom chat, bots and moderation.](https://uplinkmessenger.com/docs/sdk/install/)
 
-> **Early days.** The SDK is new and is built in the open at [github.com/UplinkMessenger/uplink-sdk](https://github.com/UplinkMessenger/uplink-sdk). The Rust, Go and Dart libraries are on crates.io, pkg.go.dev and pub.dev; the TypeScript ones aren't on npm yet, and are built from the repository ([Install](https://uplinkmessenger.com/docs/sdk/install/)). Names may still change before 1.0.
+Use [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/) to create a space and set posting permissions. Anyone with the space link can read a shared room. Keep the owner key private.
+
+> **Choose your version.** For the first TypeScript program, run `npm install @uplinkmessenger/uplink-sdk@0.1.0`. Newer features including reactions, pins, members-only spaces and push registration require a [source build](https://uplinkmessenger.com/docs/sdk/install/#source). The [SDK](https://github.com/UplinkMessenger/uplink-sdk) is under active development.
 
 ## A first program
 
@@ -106,7 +108,7 @@ Future<void> main() async {
 
 Run it and open the link it prints, in Uplink or in a browser. You are in the space with your program: what you write there, it prints.
 
-## What it does today
+## Features in the SDK source
 
 - **Spaces:** make a space your key owns, or open one from its link. Text, voice, files and open spaces all have a chat.
 - **Chat:** what the relay kept, new messages as they come, sending, replies, threads three levels deep, reactions, up to 20 pinned messages in order, comments turned off on a post, editing, deleting, typing, and who is there.
@@ -114,9 +116,9 @@ Run it and open the link it prints, in Uplink or in a browser. You are in the sp
 - **Members-only spaces:** paid spaces with no link, read only by those on a signed member list, run from your own server ([Members-only spaces](https://uplinkmessenger.com/docs/sdk/members-only/)).
 - **Push notifications:** a phone woken when a leader posts or someone answers it, with no words in the push ([Push notifications](https://uplinkmessenger.com/docs/sdk/push/)). The relay's side is still to come.
 - **Connecting:** to Uplink's relays or one of your own, signed in with your key.
-- **On a web page:** a space's chat in one tag, and a dashboard where its owner and admins run it ([Chat on a web page](https://uplinkmessenger.com/docs/sdk/web/), [The dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/)).
+- **On a web page:** a space's chat in one tag, and a dashboard where its owner and admins run it ([Website chat widget](https://uplinkmessenger.com/docs/sdk/web/), [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/)).
 
-Not yet: groups of spaces with channels, media and link previews, mentions, reports, search and follows; calls themselves, files, direct messages, and a circle's spaces as one. [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap/) lists them.
+See the [SDK source guide](https://github.com/UplinkMessenger/uplink-sdk#readme) for groups and channels. Check release support before using these features. [What comes next](https://uplinkmessenger.com/docs/sdk/roadmap/) lists them.
 
 ## Four libraries, a command line and a tag
 
@@ -127,7 +129,7 @@ Not yet: groups of spaces with channels, media and link previews, mentions, repo
 | Go | `github.com/UplinkMessenger/uplink-sdk/go` | Go 1.26 and later. |
 | Dart | `uplink_sdk` | Dart 3.5 and later, and Flutter on every platform, the web too. |
 | A shell | `uplink` | A command line on the Rust library: [The command line](https://uplinkmessenger.com/docs/sdk/cli/). |
-| A web page | `<uplink-chat>` | Any page, from one script tag, on the TypeScript library: [Chat on a web page](https://uplinkmessenger.com/docs/sdk/web/). |
+| A web page | `<uplink-chat>` | Any page, from one script tag, on the TypeScript library: [Website chat widget](https://uplinkmessenger.com/docs/sdk/web/). |
 
 Each library is written for its own language rather than wrapped around another, and all of them are tested against the same vectors and against the Rust library on a live relay, so a message written by one reads the same in the others and in the app.
 
@@ -138,7 +140,7 @@ Each library is written for its own language rather than wrapped around another,
 3. **The hub:** one connection to a relay, signed in with your key.
 4. **The chat:** a space's chat, opened over that connection.
 
-[**Install**Add the library for your language, or the command line.](https://uplinkmessenger.com/docs/sdk/install/) [**A global chat for your platform**One space for everyone, with a bot and moderators.](https://uplinkmessenger.com/docs/sdk/global-chat/) [**Chat on a web page**One tag puts the chat on a page.](https://uplinkmessenger.com/docs/sdk/web/) [**The dashboard**Make a space and run it from a browser.](https://uplinkmessenger.com/docs/sdk/dashboard/) [**The command line**A space and its chat from a shell.](https://uplinkmessenger.com/docs/sdk/cli/) [**Keys**Make one, keep it, load it.](https://uplinkmessenger.com/docs/sdk/keys/) [**Spaces and links**Make a space and share its link.](https://uplinkmessenger.com/docs/sdk/spaces/) [**Chat**History, events, sending and replies.](https://uplinkmessenger.com/docs/sdk/chat/) [**Roles and moderation**The signed roster, bans and moderators.](https://uplinkmessenger.com/docs/sdk/moderation/) [**Members-only spaces**A paid space, its member list and its keys.](https://uplinkmessenger.com/docs/sdk/members-only/) [**Push notifications**Wake a phone with no words in the push.](https://uplinkmessenger.com/docs/sdk/push/)
+[**Install** Add the library for your language, or the command line.](https://uplinkmessenger.com/docs/sdk/install/) [**A global chat for your platform** One space for everyone, with a bot and moderators.](https://uplinkmessenger.com/docs/sdk/global-chat/) [**Website chat widget** One tag puts the chat on a page.](https://uplinkmessenger.com/docs/sdk/web/) [**Uplink Admin** Make a space and run it from a browser.](https://uplinkmessenger.com/docs/sdk/dashboard/) [**The command line** A space and its chat from a shell.](https://uplinkmessenger.com/docs/sdk/cli/) [**Keys** Make one, keep it, load it.](https://uplinkmessenger.com/docs/sdk/keys/) [**Spaces and links** Make a space and share its link.](https://uplinkmessenger.com/docs/sdk/spaces/) [**Chat** History, events, sending and replies.](https://uplinkmessenger.com/docs/sdk/chat/) [**Roles and moderation** The signed roster, bans and moderators.](https://uplinkmessenger.com/docs/sdk/moderation/) [**Members-only spaces** A paid space, its member list and its keys.](https://uplinkmessenger.com/docs/sdk/members-only/) [**Push notifications** Wake a phone with no words in the push.](https://uplinkmessenger.com/docs/sdk/push/)
 
 ## What stays private
 

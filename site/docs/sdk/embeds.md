@@ -1,8 +1,10 @@
-# Cards in messages
+# Put buttons and live links in chat messages
 
-> Put a card under a message, a trade or an order with its facts and buttons, that opens the thing in your app when tapped.
+> Attach an order or trade to a message and handle button clicks in your own app. See how the web widget delivers click events.
 
 A message can carry cards: a title, a line or two, facts in a row, buttons, a colour, a link, and data of your app's own. A trading app's channel posts a trade as a card, and a tap on it opens that trade in the trading app; a shop posts an order, a game a match. The app and [the chat on a web page](https://uplinkmessenger.com/docs/sdk/web/) draw them, and the data is sealed with the message like its words.
+
+For a working example, [run the welcome bot](https://uplinkmessenger.com/docs/sdk/global-chat/#bot) and send `!rules` from the [website chat widget](https://uplinkmessenger.com/docs/sdk/web/#cards). The bot replies with a card containing a link to the room guide.
 
 ## Send one
 

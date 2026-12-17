@@ -94,6 +94,9 @@
   }
   const empty = () => { if (!rows.size && open && name) say('Nobody has written yet. Say hello.'); };
 
+  engine.addEventListener('uplink-ready', () => {
+    window.uplinkStats?.('site_demo_ready', { where: 'home', mode: 'chat' });
+  }, { once: true });
   engine.addEventListener('uplink-ready', (e) => {
     me = e.detail.id;
     chat = engine.chat;

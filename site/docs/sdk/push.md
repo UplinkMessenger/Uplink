@@ -2,6 +2,8 @@
 
 > Wake a phone when a leader posts or someone answers it, with no words in the push: registering, opening a hint, and what the relay learns.
 
+> **TypeScript compatibility.** Push registration requires a [newer source build](https://uplinkmessenger.com/docs/sdk/install/#source) than npm 0.1.0.
+
 A phone that isn't in the chat can be woken when a leader posts, or when someone answers something it wrote, without the relay, Apple or Google reading a word. Each message that may wake someone goes with a **hint**: why it may wake someone, in the clear, and, sealed with a key made from the space's, the message's id and who wrote it. Never its words: the app opens the chat at the message to show them.
 
 > **The relay's side is coming.** The libraries do the device's side today. Sending the pushes is the relay's, which `PROTOCOL.md` in the SDK specifies and Uplink's relay doesn't do yet. Until a relay says it sends pushes, registering fails and no hint is sent ([What the relay does](https://uplinkmessenger.com/docs/sdk/push/#relay)).

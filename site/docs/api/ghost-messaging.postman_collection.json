@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Uplink",
-    "description": "The app's API and the relay server's HTTP routes. Made by tool/build-docs.mjs from the app's own method registry and docs-src/api/relay-routes.mjs; the reference is at https://satellite.im/docs/developer/api/. The hub and pairing channels are WebSockets and are documented at https://satellite.im/docs/developer/hub/.",
+    "description": "The app's API and the relay server's HTTP routes. Made by tool/build-docs.mjs from the app's own method registry and docs-src/api/relay-routes.mjs; the reference is at https://uplinkmessenger.com/docs/developer/api/. The hub and pairing channels are WebSockets and are documented at https://uplinkmessenger.com/docs/developer/hub/.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -54,7 +54,7 @@
   "item": [
     {
       "name": "App API",
-      "description": "Version 1. POST {{app}}/api/<method> with the parameters as a JSON object and the token. https://satellite.im/docs/developer/app-api/",
+      "description": "Version 1. POST {{app}}/api/<method> with the parameters as a JSON object and the token. https://uplinkmessenger.com/docs/developer/app-api/",
       "auth": {
         "type": "bearer",
         "bearer": [
@@ -1587,7 +1587,7 @@
     },
     {
       "name": "Relay server API",
-      "description": "Plain HTTP on the relay server. https://satellite.im/docs/developer/relay-api/",
+      "description": "Plain HTTP on the relay server. https://uplinkmessenger.com/docs/developer/relay-api/",
       "auth": {
         "type": "noauth"
       },

@@ -11,16 +11,19 @@ The source of Uplink's user and developer docs, served at https://uplinkmessenge
 - `sdk/`: the Uplink SDK's examples, one file per example in each language (`ts`, `rust`, `go`, `dart`), shown on
   the SDK pages by `<sdk-code file="…" region="…"/>`. `node sdk/check.mjs <uplink-sdk checkout>` builds every one
   against the libraries, so what a page shows compiles: run it after changing either.
+- `widget.css`, `widget.js` enhance the [website chat guide](https://uplinkmessenger.com/docs/sdk/web/).
+  The build expands `<widget-script/>` and `<widget-script framework="next"/>` from the verified widget release.
+  Use [the rendered Markdown](https://uplinkmessenger.com/docs/sdk/web.md) for complete code examples.
 - `docs.css`, `docs.js`: the docs' look and their search, contents, theme switch and the SDK's language switch.
 - `book/`: the book's chapters (Markdown, with the same tags in `<figure>` blocks), the reader's CSS and script, and
   the EPUB's CSS.
 
 ## Building
 
-The docs are built inside Uplink (https://github.com/Satellite-im/Uplink), where this repository is the submodule
+The docs are built inside Uplink (https://github.com/UplinkMessenger/Uplink), where this repository is the submodule
 `docs-src`, since the build reads the app's icons, design tokens and example plugins:
 
-    git clone --recurse-submodules https://github.com/Satellite-im/Uplink
+    git clone --recurse-submodules https://github.com/UplinkMessenger/Uplink
     cd Uplink
     node tool/build-docs.mjs          # the docs, into site/docs
     node tool/build-docs.mjs --check  # whether site/docs is what this makes

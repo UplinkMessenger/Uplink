@@ -2,6 +2,8 @@
 
 > Open a space's chat: its history, what happens in it, sending, replying, threads three levels deep, reactions, pinned messages, comments turned off, editing and typing.
 
+> **TypeScript compatibility.** Nested threads, reactions, pins and controls for comments require a [newer source build](https://uplinkmessenger.com/docs/sdk/install/#source) than npm 0.1.0.
+
 A space's chat, opened over a hub: what was said before you came, what is said while you are there, and everything you can do in it. The same chat the app shows, so people in Uplink see your program's messages as anyone's.
 
 ## Open it

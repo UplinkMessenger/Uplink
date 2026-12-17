@@ -14,9 +14,28 @@
   const shut = (but) => { for (const g of groups) if (g !== but) { g.classList.remove('is-open'); g.querySelector('button').setAttribute('aria-expanded', 'false'); } };
   for (const g of groups) {
     const b = g.querySelector('button');
-    b.addEventListener('click', (e) => { e.stopPropagation(); shut(g); b.setAttribute('aria-expanded', String(g.classList.toggle('is-open'))); });
-    g.addEventListener('mouseenter', () => { if (matchMedia('(hover: hover)').matches) { shut(g); g.classList.add('is-open'); } });
-    g.addEventListener('mouseleave', () => { if (matchMedia('(hover: hover)').matches) g.classList.remove('is-open'); });
+    let fromHover = false;
+    function show(open) {
+      if (open) shut(g);
+      g.classList.toggle('is-open', open);
+      b.setAttribute('aria-expanded', String(open));
+    }
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      // A pointer entering the button already opened the menu. Keep it open on the first click.
+      show(fromHover || !g.classList.contains('is-open'));
+      fromHover = false;
+    });
+    g.addEventListener('mouseenter', () => {
+      if (matchMedia('(hover: hover)').matches && !g.classList.contains('is-open')) {
+        fromHover = true;
+        show(true);
+      }
+    });
+    g.addEventListener('mouseleave', () => {
+      fromHover = false;
+      if (matchMedia('(hover: hover)').matches) show(false);
+    });
   }
   if (groups.length) {
     document.addEventListener('click', () => shut(null));

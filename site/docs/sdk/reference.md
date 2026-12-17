@@ -2,6 +2,8 @@
 
 > Every call and event, side by side in TypeScript, Rust, Go and Dart.
 
+> **TypeScript compatibility.** Reactions, pins, members-only spaces and push registration require a [newer source build](https://uplinkmessenger.com/docs/sdk/install/#source) than npm 0.1.0.
+
 The same calls in each library, named the way each language names things: camelCase getters in TypeScript and Dart, snake_case methods in Rust, exported names and explicit errors in Go. Every one is described on its own page; this is for finding your way across.
 
 In Rust, `?` marks a call that answers a `Result`. In Go, those calls answer an `error` too, and the ones that wait take a `context.Context` first.

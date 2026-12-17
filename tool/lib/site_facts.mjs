@@ -11,7 +11,7 @@
 export const ORIGIN = 'https://uplinkmessenger.com';
 
 export const NAME = 'Uplink';
-export const SUMMARY = 'Uplink is a free, open-source messenger for private text, voice and video, on Android and on Mac, Windows and Linux computers. Chats and calls with friends are encrypted on the device before they leave it, so the relays that carry them pass them along and can\'t read them. It is made by Satellite.im.';
+export const SUMMARY = 'Uplink is a free, open-source messenger from Satellite.im for Android, Mac, Windows, Linux and the web. Chats and calls with friends on Uplink are encrypted end to end. The Uplink SDK also lets developers embed a shared chat room, livestream chat or a feed with comments on a website.';
 
 // Each fact is Markdown (links as [words](/path) on the site, made whole where they are written).
 export const FACTS = [
@@ -28,7 +28,7 @@ export const FACTS = [
     title: 'Where it runs, and what it costs',
     items: [
       'Android (an APK from the site), Mac, Windows, Linux (.deb for Ubuntu and Debian, .tar.gz for any other), and in a browser with nothing to install. A computer pairs with your phone by scanning a code.',
-      'Free, downloaded straight from [the site](/#get). The apps keep themselves up to date.',
+      'Free, downloaded straight from [the site](/download/). The apps keep themselves up to date.',
       'Signing up needs no phone number.',
     ],
   },
@@ -46,6 +46,14 @@ export const FACTS = [
     items: [
       'Twenty relays on six continents, linked to each other: use the nearest, and friends on any of them still reach you. A space\'s last month waits on the relay, still sealed, for whoever was away.',
       'Anyone can run a relay: [Uplink Relay](/docs/host-relay/) on a Mac or a server for your circles, or [a whole one of your own](/docs/self-hosting/). See [Uplink\'s relays](/docs/relays/).',
+    ],
+  },
+  {
+    title: 'Website chat and developer tools',
+    items: [
+      'Add a [live chat widget](/docs/sdk/web/) with two lines of HTML. Visitors join from a browser. See the [React example](/docs/sdk/web/#react) and [Next.js example](/docs/sdk/web/#next).',
+      'Create a space in [Uplink Admin](/docs/sdk/dashboard/). Anyone with the link can read the room. Share only the room link and keep the owner key private.',
+      'Use the [Uplink SDK](/docs/sdk/) for custom chat interfaces, bots and moderation. Check [package versions](/docs/sdk/install/) and the [SDK repository](https://github.com/UplinkMessenger/uplink-sdk) for available features.',
     ],
   },
   {

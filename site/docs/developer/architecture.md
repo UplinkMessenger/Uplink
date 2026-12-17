@@ -2,7 +2,7 @@
 
 > The major parts of Uplink, where each lives in the source, and what it talks to.
 
-Uplink is one Flutter app for Android, iPhone, Mac, Windows, Linux and the browser, a small relay server, and a few helper programs. This page is a map of the source for someone about to read or change it: what each part is for, where it lives, and what it talks to. Paths are from the repository's root ([github.com/InfamousVague/ghost-messaging](https://github.com/InfamousVague/ghost-messaging)).
+Uplink is one Flutter app for Android, iPhone, Mac, Windows, Linux and the browser, a small relay server, and a few helper programs. This page is a map of the source for someone about to read or change it: what each part is for, where it lives, and what it talks to. Paths are from the repository's root ([github.com/UplinkMessenger/Uplink](https://github.com/UplinkMessenger/Uplink)).
 
 **Screens**lib/ui, lib/kit, packages/glacier; lib/web starts them in a browser
 

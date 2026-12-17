@@ -1,3 +1,14 @@
+<p>For a browser lobby, <a href="/docs/sdk/web/">embed the chat widget</a> with the same public space link for every player. Run a welcome bot on your server with a separate key. To try native game integration, see the experimental <a href="https://github.com/UplinkMessenger/uplink-unity">Unity</a> and <a href="https://github.com/UplinkMessenger/uplink-unreal">Unreal Engine</a> projects. Their guides mark them untested and voice audio is unfinished.</p>
+
+<h2 id="bot">Try the TypeScript welcome bot</h2>
+<p>The <a href="https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/welcome-bot">runnable example</a> uses npm 0.1.0 and Node 22.18 or later. Create an open test space in <a href="/docs/sdk/dashboard/">Uplink Admin</a>. Replace the placeholder with the public link, keeping the quotes. The bot generates its own identity each time you start it.</p>
+<pre class="language-sh"><code>git clone https://github.com/UplinkMessenger/uplink-sdk.git
+cd uplink-sdk/examples/welcome-bot
+npm ci
+UPLINK_SPACE='YOUR_SPACE_LINK' npm start</code></pre>
+<p>Join the same room in a browser. Look for the greeting, then type <code>!rules</code> and check the reply for a clickable <a href="/docs/sdk/embeds/">message card</a>. Never pass an owner key to this example.</p>
+
+<h2 id="custom">Build your own lobby</h2>
 <p>A global chat is one Uplink space that everyone on your platform shares: your players, your users, your community. Your platform owns it with a key of its own, so your platform decides who may write, who moderates and who is banned, and nobody else can take it over. People join from your site or app, from Uplink, or from a browser, and what they say is sealed end to end.</p>
 
 <steps>
@@ -48,7 +59,7 @@ uplink ban 77d0…1e</code></pre>
 <sdk-code file="moderation" region="newcomers"/>
 
 <h2 id="embed">In your site or app</h2>
-<p>Put the chat on your pages with two lines (<a href="/docs/sdk/web/">Chat on a web page</a>), and run it from <a href="/docs/sdk/dashboard/">the dashboard</a> with the owner's key. Or link people to the space, since its link opens in Uplink or a browser, or draw the chat yourself with the library: <a href="/docs/sdk/chat/">Chat</a> has all you need.</p>
+<p>Put the chat on your pages with two lines (<a href="/docs/sdk/web/">Website chat widget</a>), and run it from <a href="/docs/sdk/dashboard/">the dashboard</a> with the owner's key. Or link people to the space, since its link opens in Uplink or a browser, or draw the chat yourself with the library: <a href="/docs/sdk/chat/">Chat</a> has all you need.</p>
 
 <note kind="warn" title="A link is a key">
 <p>Everyone who has a space's link holds what it takes to read it, banned or not. A ban takes a person out and keeps their words out: their own app leaves, and everyone else's drops what they write. But they still have the link. To start again without someone reading, make a new space and share its link instead.</p>

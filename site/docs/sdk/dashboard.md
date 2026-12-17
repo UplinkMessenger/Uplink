@@ -1,8 +1,8 @@
-# The dashboard
+# Create and moderate a website chat room
 
-> A web page to make a space, put it on your site and run it: who may write, roles, bans. Your key stays in the tab.
+> Create a room, copy its HTML and choose who can post or comment. Save the owner key privately and share only the room link.
 
-The dashboard is [Uplink Admin](https://uplinkmessenger.com/docs/uplink-admin/): an app for looking after a space from a computer or a browser. Make one for your site, get the two lines that put it on a page, and run it with the owner's key or an admin's. Download it for a Mac, Windows or Linux, or open it at [satellite.im/app/admin](https://satellite.im/app/admin/) (satellite.im/sdk/admin brings you there).
+[Open Uplink Admin](https://satellite.im/app/admin/) to create a space, the room behind a [website chat widget](https://uplinkmessenger.com/docs/sdk/web/). Make one for your site, get the two lines that put it on a page, and run it with the owner's key or an admin's. You can also [download Admin for Mac, Windows or Linux](https://uplinkmessenger.com/docs/uplink-admin/).
 
 > **Your key stays with you.** There is no server of ours in between. The key you add a space with is kept on that computer, in Uplink Admin's own folder and readable only by you (in a browser, in that browser's storage for the site), and never sent anywhere: it signs in to the relay and signs the roster where it is, as the library does in a program. **Forget on this computer** takes it off.
 
@@ -20,7 +20,7 @@ A key is open in one dashboard at a time. Open it in a second tab or on another 
 
 ## Put it on your site
 
-The two lines for a page, with the link filled in. Choose the layout, chat, feed (posts, with their comments) or live (one line a message, as beside a stream), and light, dark or as the visitor's system, then copy them into your page. [Chat on a web page](https://uplinkmessenger.com/docs/sdk/web/) has the rest.
+The two lines for a page, with the link filled in. Choose the layout, chat, feed (posts, with their comments) or live (one line a message, as beside a stream), and light, dark or as the visitor's system, then copy them into your page. [Website chat widget](https://uplinkmessenger.com/docs/sdk/web/) has the rest.
 
 ## Who can write
 

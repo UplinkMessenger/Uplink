@@ -734,7 +734,7 @@ curl -s http://localhost:8765/api/ui.toast -H 'Authorization: Bearer <token>'
 
 ## The source
 
-Uplink is open source (MIT License): [github.com/InfamousVague/ghost-messaging](https://github.com/InfamousVague/ghost-messaging).
+Uplink is open source (MIT License): [github.com/UplinkMessenger/Uplink](https://github.com/UplinkMessenger/Uplink).
 
 ---
 

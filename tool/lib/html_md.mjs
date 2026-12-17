@@ -161,7 +161,7 @@ function block(n, ctx) {
     }
     case 'hr': return '---';
     case 'pre': {
-      const lang = n.attrs['data-lang'] ?? (/language-([a-z0-9]+)/.exec(cls(n)) ?? /language-([a-z0-9]+)/.exec(cls(n.kids.find((k) => k.tag === 'code') ?? {})) ?? [])[1] ?? '';
+      const lang = n.attrs['data-fence'] ?? n.attrs['data-lang'] ?? (/language-([a-z0-9]+)/.exec(cls(n)) ?? /language-([a-z0-9]+)/.exec(cls(n.kids.find((k) => k.tag === 'code') ?? {})) ?? [])[1] ?? '';
       const code = textOf(n).replace(/^\n/, '').replace(/\s+$/, '');
       const fence = code.includes('```') ? '````' : '```';
       return `${fence}${lang}\n${code}\n${fence}`;

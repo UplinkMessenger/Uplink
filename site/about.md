@@ -1,6 +1,6 @@
-# Uplink at a glance
+# Uplink Messenger and the Uplink SDK
 
-> Uplink is a free, open-source messenger for private text, voice and video, on Android and on Mac, Windows and Linux computers. Chats and calls with friends are encrypted on the device before they leave it, so the relays that carry them pass them along and can't read them. It is made by Satellite.im.
+> Uplink is a free, open-source messenger from Satellite.im for Android, Mac, Windows, Linux and the web. Chats and calls with friends on Uplink are encrypted end to end. The Uplink SDK also lets developers embed a shared chat room, livestream chat or a feed with comments on a website.
 
 ## What it is
 
@@ -12,7 +12,7 @@
 ## Where it runs, and what it costs
 
 - Android (an APK from the site), Mac, Windows, Linux (.deb for Ubuntu and Debian, .tar.gz for any other), and in a browser with nothing to install. A computer pairs with your phone by scanning a code.
-- Free, downloaded straight from [the site](https://uplinkmessenger.com/#get). The apps keep themselves up to date.
+- Free, downloaded straight from [the site](https://uplinkmessenger.com/download/). The apps keep themselves up to date.
 - Signing up needs no phone number.
 
 ## Encryption
@@ -26,6 +26,12 @@
 
 - Twenty relays on six continents, linked to each other: use the nearest, and friends on any of them still reach you. A space's last month waits on the relay, still sealed, for whoever was away.
 - Anyone can run a relay: [Uplink Relay](https://uplinkmessenger.com/docs/host-relay/) on a Mac or a server for your circles, or [a whole one of your own](https://uplinkmessenger.com/docs/self-hosting/). See [Uplink's relays](https://uplinkmessenger.com/docs/relays/).
+
+## Website chat and developer tools
+
+- Add a [live chat widget](https://uplinkmessenger.com/docs/sdk/web/) with two lines of HTML. Visitors join from a browser. See the [React example](https://uplinkmessenger.com/docs/sdk/web/#react) and [Next.js example](https://uplinkmessenger.com/docs/sdk/web/#next).
+- Create a space in [Uplink Admin](https://uplinkmessenger.com/docs/sdk/dashboard/). Anyone with the link can read the room. Share only the room link and keep the owner key private.
+- Use the [Uplink SDK](https://uplinkmessenger.com/docs/sdk/) for custom chat interfaces, bots and moderation. Check [package versions](https://uplinkmessenger.com/docs/sdk/install/) and the [SDK repository](https://github.com/UplinkMessenger/uplink-sdk) for available features.
 
 ## Open source, and who makes it
 

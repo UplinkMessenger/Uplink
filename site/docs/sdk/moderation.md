@@ -1,6 +1,8 @@
-# Roles and moderation
+# Control who can post, comment and moderate
 
-> The signed roster: roles, permissions, banning, removing, muting, who pins and turns comments off, read-only newcomers, and feeds where newcomers comment.
+> Give moderators specific permissions, let newcomers read or comment, and manage bans. Learn what people with the room link can still see.
+
+> **TypeScript compatibility.** Reactions, pinning and comment controls require a [newer source build](https://uplinkmessenger.com/docs/sdk/install/#source) than npm 0.1.0.
 
 Who may do what in a space is written in its **roster**: the roles, who has which, who is banned and who is muted. Every roster is signed, by the owner or an admin the owner named, and every app and library checks the signature against the owner in the space's link before believing it. A relay can't change it, and nor can anyone in the space without that standing.
 

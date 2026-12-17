@@ -39,7 +39,7 @@
     <div class="results" id="results" role="listbox" hidden></div>
   </div>
   <button class="theme-btn" type="button" aria-label="Switch between light and dark"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#sun-moon"/></svg></button>
-  <a class="get" href="/#get"><span>Get Uplink</span></a>
+  <a class="get" href="/download/"><span>Get Uplink</span></a>
 </header>
 <div class="frame">
   <aside class="sidebar" id="sidebar"><div class="nav-group"><div class="nav-title">The source</div><a href="/docs/developer/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#braces"/></svg><span>Developer docs</span></a><a href="/docs/developer/architecture/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#network"/></svg><span>How the app is built</span></a><a href="/docs/developer/flows/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#workflow"/></svg><span>How the parts work together</span></a><a href="/docs/developer/build/" aria-current="page"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#terminal"/></svg><span>Build, test and run it</span></a></div><div class="nav-group"><div class="nav-title">APIs</div><a href="/docs/developer/api/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#book-open"/></svg><span>API overview and Postman</span></a><a href="/docs/developer/app-api/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#code"/></svg><span>App API</span></a><a href="/docs/developer/relay-api/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#globe"/></svg><span>Relay server API</span></a><a href="/docs/developer/hub/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#share-2"/></svg><span>The hub and pairing protocols</span></a></div><a class="nav-other" href="/docs/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#arrow-left"/></svg><span>Back to the docs</span></a><a class="nav-other" href="/docs/sdk/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#package"/></svg><span>Uplink SDK</span></a><a class="nav-other" href="/docs/under_the_hood/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#book-open"/></svg><span>Under the hood, the technical book</span></a></aside>
@@ -47,7 +47,7 @@
     <div class="crumb"><span class="needle" aria-hidden="true"></span>The source</div>
     <h1>Build, test and run it</h1>
     <p class="lede">Running the app and the relay from source, the tests, the scripts, and how the code is commented.</p>
-    <p>Everything is in one repository, <a href="https://github.com/InfamousVague/ghost-messaging">github.com/InfamousVague/ghost-messaging</a>, under the MIT License. A build from source isn't signed as the releases are, so it installs as a separate app beside the real one.</p>
+    <p>Clone the app with its submodules from <a href="https://github.com/UplinkMessenger/Uplink">github.com/UplinkMessenger/Uplink</a>, under the MIT License. A build from source isn't signed as the releases are, so it installs as a separate app beside the real one.</p>
 
 <h2 id="need">What you need</h2>
 <ul>
@@ -159,7 +159,7 @@ sh tool/build-link.sh host                     # build/link/host/iroh-relay, for
 </ul>
 
     <nav class="prevnext"><a class="prev" href="/docs/developer/flows/"><small>Previous</small>How the parts work together</a><a class="next" href="/docs/developer/api/"><small>Next</small>API overview and Postman</a></nav>
-    <footer class="foot">Something wrong or missing here? Tell us in the Alpha testers circle, or change it yourself: these docs are open source at <a href="https://github.com/Satellite-im/uplink-docs">Satellite-im/uplink-docs</a> on GitHub. News: <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a>.</footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#need">What you need</a><a href="#run">Run it</a><a href="#web">Build it for a browser</a><a href="#relay">Run the relay</a><a href="#direct">The direct route's core and a link helper</a><a href="#tests">Tests</a><a href="#scripts">Scripts</a><a href="#api-docs">Keeping the API docs true</a><a href="#comments">How the code is commented</a></nav>
 </div>

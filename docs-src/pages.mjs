@@ -129,7 +129,7 @@ export const sections = [
       // For whoever runs the server (GMFB-25, "Self-hosting the relay, documented"): docs/SELF_HOSTING.md as a page of the site.
       // The circle relay as people download it (Matt, 2026-12-06: "offer the download for the relay on the main header"): in Uplink, Uplink Relay on a Mac, the server program, and pairing.
       { slug: 'host-relay', icon: 'hard-drive', title: 'Host a relay for your circles', summary: 'Give your circles drive space and traffic: in Uplink, in Uplink Relay with Uplink closed, or on a server behind a home router. Downloads and pairing.' },
-      { slug: 'self-hosting', icon: 'hard-drive', title: 'Run your own relay', summary: 'Run the relay on a server of your own: what you give up, Docker or a single program, TLS, TURN for calls, and its settings.' },
+      { slug: 'self-hosting', icon: 'hard-drive', title: 'Self-host a relay', heading: 'Run your own Uplink chat relay', head: 'Self-host an Uplink chat relay with Docker or Dart', summary: 'Run a relay on your own server, set up TLS and check the connection. Learn how switching relays changes who you can reach.' },
       { slug: 'feedback', icon: 'message-square-warning', title: 'Share feedback', summary: 'Report a bug or ask for something, with screenshots, from anywhere in the app.' },
       { slug: 'coming-soon', icon: 'clock', title: 'Coming soon', summary: 'What is built but not out yet.', soon: true },
     ],
@@ -171,12 +171,12 @@ export const sdk = [
   {
     title: 'Start',
     pages: [
-      { slug: 'sdk', icon: 'package', title: 'Uplink SDK', head: 'Uplink SDK', summary: 'Put Uplink\'s sealed chat in your own platform: a global chat, a bot, a moderation tool, from TypeScript, Rust, Go or Dart.' },
-      { slug: 'sdk/install', icon: 'download', title: 'Install', summary: 'Add the library for your language to a project, or install the command line.' },
-      { slug: 'sdk/global-chat', icon: 'message-circle', title: 'A global chat for your platform', summary: 'One space everyone on your platform shares: make it once, keep its key, run a bot and a keeper beside it.' },
-      { slug: 'sdk/web', icon: 'app-window', title: 'Chat on a web page', summary: 'One tag puts a space\'s chat on any page, as a global chat, a leader\'s feed with comments, or a live chat beside a stream, with no build step.' },
-      { slug: 'sdk/dashboard', icon: 'layout-grid', title: 'The dashboard', summary: 'A web page to make a space, put it on your site and run it: who may write, roles, bans. Your key stays in the tab.' },
-      { slug: 'sdk/cli', icon: 'terminal', title: 'The command line', summary: 'uplink: make a space, read and send, and moderate it from a shell or a script.' },
+      { slug: 'sdk', icon: 'package', title: 'Uplink SDK', heading: 'Build chat into your website or app', head: 'Open-source chat SDK for web and apps | Uplink', summary: 'Embed a chat widget in HTML or build a custom interface with TypeScript, Rust, Go or Dart. Compare setup, supported features and releases.' },
+      { slug: 'sdk/web', icon: 'app-window', title: 'Website chat widget', heading: 'Add live chat to your website', head: 'Embed a live chat widget on your website | Uplink SDK', summary: 'Add a chat room, livestream chat or a feed with comments using two lines of HTML. Visitors choose a name. Anyone with the link can read the room.' },
+      { slug: 'sdk/dashboard', icon: 'layout-grid', title: 'Create a chat room', heading: 'Create and moderate a website chat room', head: 'Create a chat room and copy the embed code | Uplink Admin', summary: 'Create a room, copy its HTML and choose who can post or comment. Save the owner key privately and share only the room link.' },
+      { slug: 'sdk/install', icon: 'download', title: 'Install', heading: 'Install the Uplink chat SDK', head: 'Install the Uplink chat SDK for TypeScript, Rust, Go or Dart', summary: 'Choose the right package for your language, check which examples match its version and run a chat against a local relay.' },
+      { slug: 'sdk/global-chat', icon: 'message-circle', title: 'Global chat and bots', heading: 'Add a shared lobby to an app or game', head: 'Build a global chat room for your app or game | Uplink SDK', summary: 'Set up one chat room for your community, welcome people with a bot and assign moderators. Keep the owner key off the client.' },
+      { slug: 'sdk/cli', icon: 'terminal', title: 'Command line', heading: 'Run a chat room from the command line', head: 'Send and moderate chat messages from the command line | Uplink', summary: 'Use the Uplink CLI to create a room, read messages, post from a script and manage moderators.' },
     ],
   },
   {
@@ -186,8 +186,8 @@ export const sdk = [
       { slug: 'sdk/spaces', icon: 'link', title: 'Spaces and links', summary: 'Make a space, the kinds there are, and the link that lets people in.' },
       { slug: 'sdk/hub', icon: 'globe', title: 'Connecting', summary: 'Sign in to a relay\'s hub, on Uplink\'s relays or your own, and stay connected.' },
       { slug: 'sdk/chat', icon: 'message-square', title: 'Chat', summary: 'Open a space\'s chat: its history, what happens in it, sending, replying, threads three levels deep, reactions, pinned messages, comments turned off, editing and typing.' },
-      { slug: 'sdk/embeds', icon: 'square-arrow-out-up-right', title: 'Cards in messages', summary: 'Put a card under a message, a trade or an order with its facts and buttons, that opens the thing in your app when tapped.' },
-      { slug: 'sdk/moderation', icon: 'shield', title: 'Roles and moderation', summary: 'The signed roster: roles, permissions, banning, removing, muting, who pins and turns comments off, read-only newcomers, and feeds where newcomers comment.' },
+      { slug: 'sdk/embeds', icon: 'square-arrow-out-up-right', title: 'Interactive message cards', heading: 'Put buttons and live links in chat messages', head: 'Add interactive cards to chat messages | Uplink SDK', summary: 'Attach an order or trade to a message and handle button clicks in your own app. See how the web widget delivers click events.' },
+      { slug: 'sdk/moderation', icon: 'shield', title: 'Chat moderation', heading: 'Control who can post, comment and moderate', head: 'Chat moderation, roles and comment permissions | Uplink SDK', summary: 'Give moderators specific permissions, let newcomers read or comment, and manage bans. Learn what people with the room link can still see.' },
       { slug: 'sdk/members-only', icon: 'lock', title: 'Members-only spaces', summary: 'Paid spaces with no link: a signed member list, keys that change when anyone is removed, what newcomers can read, and running it from your server.' },
       { slug: 'sdk/push', icon: 'bell', title: 'Push notifications', summary: 'Wake a phone when a leader posts or someone answers it, with no words in the push: registering, opening a hint, and what the relay learns.' },
       { slug: 'sdk/reference', icon: 'languages', title: 'Names in each language', summary: 'Every call and event, side by side in TypeScript, Rust, Go and Dart.' },
@@ -196,7 +196,7 @@ export const sdk = [
   {
     title: 'Coming',
     pages: [
-      { slug: 'sdk/roadmap', icon: 'rocket', title: 'What comes next', summary: 'What the SDK does not do yet: groups of spaces with channels, media, mentions, reports, search, follows, the relay\'s pushes and member checks, UI kits, calls, files and direct messages.', soon: true },
+      { slug: 'sdk/roadmap', icon: 'rocket', title: 'What comes next', summary: 'Planned SDK and relay work, including media, search, calls and direct messages.', soon: true },
     ],
   },
 ];

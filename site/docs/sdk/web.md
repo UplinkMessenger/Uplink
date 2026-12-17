@@ -1,25 +1,83 @@
-# Chat on a web page
+# Add live chat to your website
 
-> One tag puts a space's chat on any page, as a global chat, a leader's feed with comments, or a live chat beside a stream, with no build step.
+> Add a chat room, livestream chat or a feed with comments using two lines of HTML. Visitors choose a name. Anyone with the link can read the room.
 
-One tag puts a space's chat on any web page: your site's global chat, a live chat beside a stream or an event, a corner for questions. It is the TypeScript library with a face, so a message is sealed in the browser it is written in and opened in the others; the relay carries it and can't read it. People in the Uplink app who have the link are in the same chat.
+Uplink’s open-source chat widget works on a static HTML page, in [React](https://uplinkmessenger.com/docs/sdk/web/#react) or in [Next.js](https://uplinkmessenger.com/docs/sdk/web/#next). Use Uplink’s relays or [run your own](https://uplinkmessenger.com/docs/self-hosting/). No npm package or backend is required for the HTML embed.
 
-## Add it to a page
+## Embed a live chat room
 
-```
+[Create a room in Uplink Admin](https://satellite.im/app/admin/), called a **space** in Uplink. Save the owner key privately. Copy only the space link and replace `YOUR_SPACE_LINK` below. [Room setup and permissions](https://uplinkmessenger.com/docs/sdk/dashboard/)
+
+**Anyone with the link can read the room.** Messages are encrypted between participants, including people who open the page. Keep billing questions and private support conversations out of public rooms.
+
+```html
 <script src="https://satellite.im/sdk/uplink-chat-0.1.0-6ea9920f0f6c.js" integrity="sha384-Lv5C9dlB/m/qzWzAL5mV7DNvC/l9AbtV5fP68h1nVUih5QyTKKk7VKEUGgiD8aCz" crossorigin="anonymous" defer></script>
-<uplink-chat space="https://satellite.im/join/#…"></uplink-chat>
+<uplink-chat space="YOUR_SPACE_LINK" mode="chat" theme="auto"></uplink-chat>
 ```
 
-The first line names one version of the script and its hash, so a visitor's browser runs that file or nothing: whoever could change what satellite.im serves could still change nothing on your page. To move to a newer version, take the lines from here again. `https://satellite.im/sdk/uplink-chat.js`, with no hash, is always the newest, and leaves your page trusting whoever can change that file.
+Paste both lines inside the page body. The script loads a fixed version of the widget. To update it, replace the script URL and its integrity hash together. The widget fills the available width and defaults to 480 pixels tall.
 
-That is all: no build step and no server of your own. `space` is a space's link. [The dashboard](https://uplinkmessenger.com/docs/sdk/dashboard/) makes one and gives you these two lines with it filled in; [`uplink new`](https://uplinkmessenger.com/docs/sdk/cli/) or [the library](https://uplinkmessenger.com/docs/sdk/spaces/) make one too.
+In the [interactive example](https://uplinkmessenger.com/docs/sdk/web/#widget-builder) with JavaScript enabled, leave the link blank and choose **Try a demo room**. This creates a separate test room on Uplink’s network for this page visit. Use sample messages only. For your own room, paste its public link and choose **Preview room**.
 
-The chat is 480 pixels tall unless you give it a height, and fills whatever height it is given:
+## Test the connection
 
+Serve your page over HTTPS or localhost. Open it in two browser profiles, choose different display names and send a message from each. Both visitors should see both messages. People with the same link can join from Uplink too.
+
+- **No widget?** Check the browser console for a blocked script or a mismatched integrity hash. Copy the whole script tag again.
+- **Can’t connect?** Check that the link includes everything after `#`. Your page must allow the HTTPS script and a WebSocket to the chosen relay. The default hub is `wss://satellite.im/hub`. For a [local relay](https://uplinkmessenger.com/docs/sdk/install/#relay), match its configured host and port.
+- **Can read but can’t write?** Check [who can write](https://uplinkmessenger.com/docs/sdk/dashboard/#write) in Admin. A layout change alone does not change permissions.
+
+The widget uses custom elements, WebSockets and browser storage. The [example tests](https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/website-chat) run in Chrome. Check the browsers you support before launch. The SDK is under active development.
+
+For a busy room, plan for [history and moderator roles](https://uplinkmessenger.com/docs/sdk/global-chat/). The [chat library](https://uplinkmessenger.com/docs/sdk/chat/) receives up to 300 recent packets from the relay, up to a month old. Check hosting terms and capacity with the relay operator before a large event.
+
+## Add chat beside a livestream
+
+Assign a [moderator](https://uplinkmessenger.com/docs/sdk/moderation/) in Admin before the event. Check that viewers can post and that the moderator can remove a test message.
+
+Put the script tag from the embed above on your page once. The following layout places a room beside your video and stacks the two on narrow screens. Replace the video URL and space link. Live mode shows one compact line per message.
+
+```html
+<style>
+  .event { display: grid; gap: 1rem; grid-template-columns: 2fr 1fr; }
+  .event video, .event uplink-chat { width: 100%; min-width: 0; }
+  @media (max-width: 760px) { .event { grid-template-columns: 1fr; } }
+</style>
+<div class="event">
+  <video controls playsinline src="YOUR_VIDEO_URL"></video>
+  <uplink-chat space="YOUR_SPACE_LINK" mode="live"></uplink-chat>
+</div>
 ```
-uplink-chat { height: 70vh; }
+
+## React 19
+
+In a client-rendered React app, place the script tag from the HTML embed once in `index.html`. Render the custom element from a JSX component and pass the space link as a string.
+
+```jsx
+export default function CommunityChat({ space }) {
+  return <uplink-chat space={space} mode="chat" theme="auto" />;
+}
 ```
+
+## Next.js App Router
+
+Use this client component in a page. Next.js loads the script after hydration. Pass the same public link as the `space` prop.
+
+```jsx
+'use client';
+import Script from 'next/script';
+
+export default function StreamChat({ space }) {
+  return (
+    <>
+      <Script src="https://satellite.im/sdk/uplink-chat-0.1.0-6ea9920f0f6c.js" integrity="sha384-Lv5C9dlB/m/qzWzAL5mV7DNvC/l9AbtV5fP68h1nVUih5QyTKKk7VKEUGgiD8aCz" crossOrigin="anonymous"></Script>
+      <uplink-chat space={space} mode="live" theme="auto" />
+    </>
+  );
+}
+```
+
+For complete projects, see the [HTML, React and Next.js examples](https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/website-chat). To build your own interface or run a bot, [install the TypeScript SDK](https://uplinkmessenger.com/docs/sdk/install/) instead.
 
 ## Visitors
 
@@ -48,15 +106,18 @@ Change `space`, `name`, `hub` or `mode` from script and the chat follows.
 
 ## From script
 
-```
-const chat = document.querySelector('uplink-chat');
-chat.addEventListener('uplink-ready', (e) => console.log('in as', e.detail.id));
-chat.addEventListener('uplink-message', (e) => show(e.detail.message));
-chat.addEventListener('uplink-error', (e) => console.warn(e.detail.error));
+Place this script after the element in the page body, before the deferred widget script runs.
 
-await chat.send('hello');   // writes as this visitor
-chat.reconnect();
+```html
+<script>
+const chat = document.querySelector('uplink-chat');
+chat.addEventListener('uplink-ready', () => console.log('Connected'));
+chat.addEventListener('uplink-message', () => console.log('New message'));
+chat.addEventListener('uplink-error', (e) => console.warn(e.detail.error));
+</script>
 ```
+
+After the ready event, use `await chat.send('hello')` in a send button handler and `chat.reconnect()` to retry a connection.
 
 | Event | When, and its detail |
 | --- | --- |
@@ -67,16 +128,15 @@ chat.reconnect();
 
 `chat.chat` is the [SpaceChat](https://uplinkmessenger.com/docs/sdk/chat/) the element opened, once it is open, for a page that wants more than the element shows: the roster, threads, who is typing.
 
-## A feed, and a room beside it
+## Add comments to an announcement feed
 
-With `mode="feed"` each message is a post, in a card of its own, with its comments counted under it; a click opens them over the list, with a way back. Where the space's newcomers have [`comment`](https://uplinkmessenger.com/docs/sdk/moderation/#feed) and its leaders Member, leaders post and everyone else comments. In `chat` a message's thread opens the same way, from Reply in thread.
+In Uplink Admin choose **Leaders post, everyone comments**, then give each author the Member role. Test with a new visitor who can comment but cannot start a post. With `mode="feed"` each message is a post, in a card of its own, with its comments counted under it; a click opens them over the list, with a way back. Where the space's newcomers have [`comment`](https://uplinkmessenger.com/docs/sdk/moderation/#feed) and its leaders Member, leaders post and everyone else comments. In `chat` a message's thread opens the same way, from Reply in thread.
 
+```html
+<uplink-chat space="YOUR_SPACE_LINK" mode="feed"></uplink-chat>
 ```
-<uplink-chat space="https://satellite.im/join/#…" mode="feed"></uplink-chat>   <!-- the leaders' feed -->
-<uplink-chat space="https://satellite.im/join/#…"></uplink-chat>               <!-- another space: the room anyone writes in -->
 
-await chat.send('In with you.', { thread: post.id });   // from script: a comment under a post
-```
+Use the same script tag as the chat example. For a separate discussion room beside the feed, add another widget with its own space link.
 
 ## Cards
 
@@ -126,7 +186,14 @@ Role colours set in the space show on names, and owners, admins and moderators c
 
 ## With a bundler, or on your own server
 
-The element is `web/` in [the SDK's repository](https://github.com/UplinkMessenger/uplink-sdk). Until it is on npm, build it there: `npm install` and `npm run build` give `dist/uplink-chat.js` for a script tag, which you can serve from your own site instead of satellite.im, and `dist/uplink-chat.mjs`, where `import '@uplinkmessenger/uplink-chat'` defines the element and hands you `UplinkChat` and `Keys`.
+The browser widget is distributed as a script. The npm library `@uplinkmessenger/uplink-sdk` provides the underlying API. To serve the widget yourself, build the [web project](https://github.com/UplinkMessenger/uplink-sdk/tree/main/web) in the SDK checkout.
+
+```sh
+cd js && npm ci
+cd ../web && npm ci && npm run build
+```
+
+Serve the pinned file named in `web/dist/integrity.json` with its matching hash, or import `web/dist/uplink-chat.mjs` from your own client bundle.
 
 ---
 

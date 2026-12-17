@@ -6,7 +6,7 @@ Uplink has two APIs. **The app's API** controls one running app: its conversatio
 
 ## The Postman collection
 
-[**ghost-messaging.postman_collection.json**](https://uplinkmessenger.com/docs/api/ghost-messaging.postman_collection.json) (Postman's v2.1 format; Insomnia, Bruno and others read it too). In Postman: **Import**, then choose the file or paste its address, `https://satellite.im/docs/api/ghost-messaging.postman_collection.json`.
+[**ghost-messaging.postman_collection.json**](https://uplinkmessenger.com/docs/api/ghost-messaging.postman_collection.json) (Postman's v2.1 format; Insomnia, Bruno and others read it too). In Postman: **Import**, then choose the file or paste its address, `https://uplinkmessenger.com/docs/api/ghost-messaging.postman_collection.json`.
 
 It holds every method of the app's API and every HTTP route of the relay, each with its parameters described and an example body. It is made from the same lists these pages are drawn from, so it matches them. Set its variables before the first call:
 

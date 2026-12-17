@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Builds satellite.im/docs (Matt, 2026-11-19: "Spend time creating a /docs/ page on ghost messaging ... use glacier UI for it
+ * Builds uplinkmessenger.com/docs (Matt, 2026-11-19: "Spend time creating a /docs/ page on ghost messaging ... use glacier UI for it
  * not the ghost marketing site style, just use the marketing sites color scheme. Please use real mocked elements not
  * screenshots to give users guidance on steps").
  *
@@ -78,6 +78,7 @@
  *   <example-file name="bills"/>  an example plugin's whole file, from plugins/examples
  *   <api-methods/>  every method of the app's API: what it takes, what it answers, a call to try
  *   <relay-routes group="market"/>  one group of the relay's HTTP routes, the same way
+ *   <widget-script/>  the escaped script from site/sdk/integrity.json, or framework="next" for Next.js
  *   <sdk-code file="chat" region="send"/>  an SDK example in all four languages, one shown at a time (docs.js switches them
  *                                        on every block of the page, and remembers): the lines between `// #region send`
  *                                        and its `// #endregion` in docs-src/sdk/<lang>/chat.*, or the whole file without
@@ -85,6 +86,7 @@
  * `tap` puts the ring that says "press here" on a piece.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readWidget, scriptTag } from './lib/widget_script.mjs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { htmlToMarkdown } from './lib/html_md.mjs';
@@ -450,10 +452,14 @@ render['sdk-code'] = (a) => {
   if (!a.file) throw new Error('<sdk-code> needs a file');
   const blocks = SDK_LANGS.map((l, i) => {
     const { text, ext } = sdkPiece(l.id, a.file, a.region);
-    return `<pre data-lang="${l.id}"${i ? ' hidden' : ''}><code>${highlight(text, ext)}</code></pre>`;
+    return `<pre data-lang="${l.id}"${ext === 'sh' ? ' data-fence="sh"' : ''}${i ? ' hidden' : ''}><code>${highlight(text, ext)}</code></pre>`;
   });
   return `<div class="code-tabs"><div class="code-langs" role="group" aria-label="The language of the example">${langButtons()}<button type="button" class="copy" aria-label="Copy the example">${icon('copy')}${icon('check', 'i done')}<span>Copy</span></button></div>${blocks.join('')}</div>`;
 };
+
+// Keep the HTML, Markdown, framework snippets and live preview on the same release.
+const widget = readWidget(join(SITE, 'sdk'));
+render['widget-script'] = ({ framework }) => escCode(scriptTag(widget, framework));
 
 const TAGS = Object.keys(render).sort((a, b) => b.length - a.length).join('|');
 
@@ -505,7 +511,7 @@ function crumbs(p, url) {
 const articleLd = (p, url) => ({
   '@context': 'https://schema.org',
   '@graph': [
-    { '@type': 'TechArticle', '@id': `${url}#article`, headline: p.title, description: p.summary ?? '', url, inLanguage: 'en', image: OG_IMAGE, isPartOf: WEBSITE, author: ORG, publisher: ORG },
+    { '@type': 'TechArticle', '@id': `${url}#article`, headline: p.heading ?? p.title, description: p.summary ?? '', url, inLanguage: 'en', image: OG_IMAGE, isPartOf: WEBSITE, author: ORG, publisher: ORG },
     crumbs(p, url),
   ],
 });
@@ -550,7 +556,7 @@ ${headTags({ title, summary: p.summary ?? '', url, md: at.md ?? `/docs/${mdOf(p)
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@0,500;0,600;0,700;1,700;1,800;1,900&amp;display=swap">
 <link rel="stylesheet" href="/docs/glacier-tokens.css">
-<link rel="stylesheet" href="/docs/docs.css">
+<link rel="stylesheet" href="/docs/docs.css">${p.slug === 'sdk/web' ? '\n<link rel="stylesheet" href="/docs/widget.css">' : ''}
 <script>try{var t=localStorage.getItem('docs-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body data-search="/docs/${book.search}">
@@ -565,22 +571,22 @@ ${headTags({ title, summary: p.summary ?? '', url, md: at.md ?? `/docs/${mdOf(p)
     <div class="results" id="results" role="listbox" hidden></div>
   </div>
   <button class="theme-btn" type="button" aria-label="Switch between light and dark">${icon('sun-moon')}</button>
-  <a class="get" href="/#get"><span>Get Uplink</span></a>
+  <a class="get" href="/download/"><span>Get Uplink</span></a>
 </header>
 <div class="frame">
   <aside class="sidebar" id="sidebar">${nav}</aside>
   <main id="main" class="page">
     <div class="crumb"><span class="needle" aria-hidden="true"></span>${esc(p.section)}</div>
-    <h1>${esc(p.title)}${p.soon ? ' <span class="badge soon">Coming soon</span>' : ''}</h1>
+    <h1>${esc(p.heading ?? p.title)}${p.soon ? ' <span class="badge soon">Coming soon</span>' : ''}</h1>
     ${p.summary ? `<p class="lede">${esc(p.summary)}</p>` : ''}${body.includes('class="code-tabs"') ? langPick() : ''}
     ${body}
     <nav class="prevnext">${prev ? `<a class="prev" href="${hrefOf(prev)}"><small>Previous</small>${esc(prev.title)}</a>` : '<span></span>'}${next ? `<a class="next" href="${hrefOf(next)}"><small>Next</small>${esc(next.title)}</a>` : ''}</nav>
-    <footer class="foot">Something wrong or missing here? Tell us in the Alpha testers circle, or change it yourself: these docs are open source at <a href="https://github.com/Satellite-im/uplink-docs">Satellite-im/uplink-docs</a> on GitHub. News: <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a>.</footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   ${toc}
 </div>
 <script src="/docs/docs.js" defer></script>
-<script src="/stats.js" defer></script>
+<script src="/stats.js" defer></script>${p.slug === 'sdk/web' ? '\n<script src="/docs/widget.js" defer></script>' : ''}
 </body>
 </html>
 `;
@@ -600,7 +606,7 @@ pages.forEach((p) => {
   // The page as Markdown, for /docs/<slug>.md and llms-full.txt: its title and summary, then its body.
   p.url = `${ORIGIN}${hrefOf(p)}`;
   p.md = htmlToMarkdown(body, { origin: ORIGIN, page: p.url });
-  written.set(mdOf(p), `# ${p.title}${p.soon ? ' (Coming soon)' : ''}\n\n${p.summary ? `> ${p.summary}\n\n` : ''}${p.md}\n\n---\n\nThis page on the web: ${p.url}\n`);
+  written.set(mdOf(p), `# ${p.heading ?? p.title}${p.soon ? ' (Coming soon)' : ''}\n\n${p.summary ? `> ${p.summary}\n\n` : ''}${p.md}\n\n---\n\nThis page on the web: ${p.url}\n`);
   // The first 12,000 characters: the plugin reference pages (the file, phrases) are long, and their later parts are what
   // a developer searches for.
   // An SDK example's words once, in TypeScript: the other three would fill the 12,000 with the same thing again (the
@@ -622,7 +628,7 @@ const TECH_MD = '/docs/under_the_hood/uplink-under-the-hood.md'; // and this, wi
 const MORE = `Start with [the docs](/docs/), or read them as a book: [Uplink: The Complete Guide](/docs/the_book/), or how it is built in [Uplink: Under the Hood](/docs/under_the_hood/). For AI agents and other readers that don't browse, every page is also Markdown, listed in [llms.txt](/llms.txt).`;
 
 // "Uplink at a glance" (/about/): the facts, in the docs' frame, with the docs' sidebar.
-const about = { slug: 'about', title: 'Uplink at a glance', summary: SUMMARY, section: 'About Uplink', head: 'Uplink at a glance: what it is, who makes it, and how it keeps chats private', book: books[0] };
+const about = { slug: 'about', title: 'Uplink Messenger and the Uplink SDK', summary: SUMMARY, section: 'About Uplink', head: 'About Uplink Messenger and its open-source chat SDK', book: books[0] };
 const aboutUrl = `${ORIGIN}/about/`;
 const aboutParts = [...FACTS.map((f) => ({ title: f.title, html: `<ul>${f.items.map((x) => `<li>${factHtml(x)}</li>`).join('')}</ul>` })), { title: 'More', html: `<p>${factHtml(MORE)}</p>` }];
 rootWritten.set('about/index.html', shell(about, aboutParts.map((a) => `<h2 id="${idOf(a.title)}">${esc(a.title)}</h2>\n${a.html}`).join('\n'), aboutParts.map((a) => ({ id: idOf(a.title), text: a.title })), -1, {
@@ -649,11 +655,18 @@ rootWritten.set('llms.txt', `# ${NAME}
 
 > ${SUMMARY}
 
-The facts in brief follow; [Uplink at a glance](${aboutUrl}) says them as a page. Below them is every page of the docs, the developer docs and the SDK's, each as Markdown (a page's web address is the same without .md: ${ORIGIN}/docs/calls.md is ${ORIGIN}/docs/calls/).
+## Add chat to a website or app
+
+- [Embed a live chat widget](${ORIGIN}/docs/sdk/web.md) in HTML, React or Next.js. Use chat for a shared room, live for a stream, or feed for posts with comments. The script tag works without npm.
+- [Create a room in Uplink Admin](${ORIGIN}/docs/sdk/dashboard.md) and configure posting permissions. Anyone with the room link can read the conversation. Keep the owner key private. A shared room is unsuitable for confidential support.
+- [Install a chat SDK](${ORIGIN}/docs/sdk/install.md) for custom interfaces and bots. Check release compatibility before copying advanced examples.
+- [Build a global chat and welcome bot](${ORIGIN}/docs/sdk/global-chat.md) or [run your own relay](${ORIGIN}/docs/self-hosting.md).
+
+## [About Uplink](${aboutUrl})
 
 ${FACTS.map((f) => `**${f.title}**\n\n${f.items.map((x) => `- ${whole(x)}`).join('\n')}`).join('\n\n')}
 
-## About Uplink
+## Documentation in Markdown
 
 ${linkLine(about.title, `${ORIGIN}/about.md`, 'The plain facts: what Uplink is, where it runs, what it costs, how it seals what you send, and who makes it.')}
 
@@ -674,7 +687,7 @@ rootWritten.set('llms-full.txt', `# ${NAME}: every page of the docs
 
 The docs, the developer docs and the SDK's, page by page in reading order, as Markdown. The list of them is ${ORIGIN}/llms.txt.
 
-${[`${aboutMd}\n\nSource: ${aboutUrl}`, ...pages.map((q) => `# ${q.title}${q.soon ? ' (Coming soon)' : ''}\n\nSource: ${q.url}\n\n${q.summary ? `> ${q.summary}\n\n` : ''}${q.md}`)].join('\n\n---\n\n')}
+${[`${aboutMd}\n\nSource: ${aboutUrl}`, ...pages.map((q) => `# ${q.heading ?? q.title}${q.soon ? ' (Coming soon)' : ''}\n\nSource: ${q.url}\n\n${q.summary ? `> ${q.summary}\n\n` : ''}${q.md}`)].join('\n\n---\n\n')}
 `);
 
 // The sitemap: the home page, the facts, every docs page and the book. No dates, so --check holds it (search engines
@@ -693,6 +706,7 @@ written.set('icons.svg', sprite());
 for (const b of books) written.set(b.search, JSON.stringify(b.index));
 written.set('docs.css', readFileSync(join(SRC, 'docs.css'), 'utf8'));
 written.set('docs.js', readFileSync(join(SRC, 'docs.js'), 'utf8'));
+for (const file of ['widget.css', 'widget.js']) written.set(file, readFileSync(join(SRC, file), 'utf8'));
 written.set('glacier-tokens.css', `/* Copied from packages/glacier/assets/css/tokens.css by tool/build-docs.mjs: the app's own design tokens. */\n${readFileSync(join(ROOT, 'packages/glacier/assets/css/tokens.css'), 'utf8')}`);
 
 // --- the Postman collection --------------------------------------------------------------------------------------------
@@ -759,7 +773,7 @@ function postmanCollection() {
   return {
     info: {
       name: 'Uplink',
-      description: 'The app\'s API and the relay server\'s HTTP routes. Made by tool/build-docs.mjs from the app\'s own method registry and docs-src/api/relay-routes.mjs; the reference is at https://satellite.im/docs/developer/api/. The hub and pairing channels are WebSockets and are documented at https://satellite.im/docs/developer/hub/.',
+      description: 'The app\'s API and the relay server\'s HTTP routes. Made by tool/build-docs.mjs from the app\'s own method registry and docs-src/api/relay-routes.mjs; the reference is at https://uplinkmessenger.com/docs/developer/api/. The hub and pairing channels are WebSockets and are documented at https://uplinkmessenger.com/docs/developer/hub/.',
       schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
     },
     variable: [
@@ -776,7 +790,7 @@ function postmanCollection() {
     item: [
       {
         name: 'App API',
-        description: `Version ${appApi.version}. POST {{app}}/api/<method> with the parameters as a JSON object and the token. https://satellite.im/docs/developer/app-api/`,
+        description: `Version ${appApi.version}. POST {{app}}/api/<method> with the parameters as a JSON object and the token. https://uplinkmessenger.com/docs/developer/app-api/`,
         auth: { type: 'bearer', bearer: [{ key: 'token', value: '{{token}}', type: 'string' }] },
         item: [
           { name: 'Describe every method', request: { method: 'GET', header: [], url: { raw: '{{app}}/api', host: ['{{app}}'], path: ['api'] }, description: 'Everything the API says of itself, as JSON.' } },
@@ -785,7 +799,7 @@ function postmanCollection() {
       },
       {
         name: 'Relay server API',
-        description: 'Plain HTTP on the relay server. https://satellite.im/docs/developer/relay-api/',
+        description: 'Plain HTTP on the relay server. https://uplinkmessenger.com/docs/developer/relay-api/',
         auth: { type: 'noauth' },
         item: relayApi.map((g) => ({ name: g.title, description: g.summary ?? '', item: g.routes.map(relayItem) })),
       },
@@ -794,7 +808,7 @@ function postmanCollection() {
 }
 written.set('api/ghost-messaging.postman_collection.json', `${JSON.stringify(postmanCollection(), null, 2)}\n`);
 
-// The example plugins, byte for byte (Buffers, never re-encoded), so https://satellite.im/docs/examples/bills.uplinkplugin is
+// The example plugins, byte for byte (Buffers, never re-encoded), so https://uplinkmessenger.com/docs/examples/bills.uplinkplugin is
 // a link Settings › Developer › Plugins in development can load on every platform once the site is deployed
 // (docs-src/pages/plugin-quick-start.html).
 const EXAMPLES = join(ROOT, 'plugins/examples');

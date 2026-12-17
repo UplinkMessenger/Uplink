@@ -2,6 +2,8 @@
 
 > Paid spaces with no link: a signed member list, keys that change when anyone is removed, what newcomers can read, and running it from your server.
 
+> **TypeScript compatibility.** Members-only spaces require a [newer source build](https://uplinkmessenger.com/docs/sdk/install/#source) than npm 0.1.0.
+
 A members-only space is read only by the people on its signed member list: a paid group, a course, a desk your customers subscribe to. It has no link. Its owner lets each member in by their public key, and whoever is removed can read nothing said after they leave.
 
 > **New, and in the SDK only.** The Uplink app doesn't open members-only spaces yet: today they open in the four libraries. The relay's part, which keeps a removed member out of the room, is written down but not yet built in Uplink's relay ([What the relay must do](https://uplinkmessenger.com/docs/sdk/members-only/#relay)). What is said stays sealed from removed members without it.

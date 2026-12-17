@@ -1,0 +1,40 @@
+name: Site discovery
+on:
+  pull_request:
+    paths:
+      - site/**
+      - docs-src
+      - tool/build-docs.mjs
+      - tool/sdk-chat.mjs
+      - apps/admin/lib/ui/widget_script.g.dart
+      - tool/lib/widget_script.mjs
+      - tool/lib/html_md.mjs
+      - tool/lib/site_facts.mjs
+      - test/site_*test.mjs
+      - .github/workflows/site-discovery.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  published-examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Check sitemap, direct links, widget integrity and analytics
+        run: node --test test/site_*test.mjs
+      - name: Type-check the first program exactly as served to agents
+        run: |
+          mkdir "$RUNNER_TEMP/example"
+          awk '/^```ts$/ {copy=1; next} copy && /^```$/ {exit} copy' site/docs/sdk.md > "$RUNNER_TEMP/example/hello.mts"
+          cd "$RUNNER_TEMP/example"
+          test -s hello.mts
+          npm install --ignore-scripts --no-fund --no-audit typescript@5.9.3 @uplinkmessenger/uplink-sdk@0.1.0
+          node_modules/.bin/tsc --noEmit --strict --target es2022 --module nodenext hello.mts

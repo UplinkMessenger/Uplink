@@ -1,3 +1,5 @@
+<p>For a website, start with the <a href="/docs/sdk/web/">live chat widget</a> and choose your relay when you <a href="/docs/sdk/dashboard/#make">create the room</a>. To test locally, use the <a href="/docs/sdk/install/#relay">SDK relay setup</a>. To contribute storage and bandwidth to an existing circle, see <a href="/docs/host-relay/">Host a relay for your circles</a>.</p>
+
 <p>Uplink's relay is one small program. Anyone can run it on a server of their own and point their app at it under <ui>Settings › Routes › Relay server</ui>. This page is for whoever runs that server: what you get and what you give up, how to run it with Docker or as a single program, calls through your own TURN server, a link helper, and how to check it and keep it updated.</p>
 
 <note kind="warn" title="Read this first">
@@ -24,7 +26,7 @@
   <tr><td>Share feedback</td><td>Goes to your relay where you set up a board for it; where you didn't, the app sends it to satellite.im instead, since it is about the app.</td></tr>
   <tr><td>A computer paired to the phone</td><td>Messages go through the phone, so through your relay, and the computer's own connection for spaces goes to the relay the phone uses.</td></tr>
   <tr><td>Stardust</td><td>Counted by each relay apart. The Stardust sheet says whose count it shows; bug bounties and gifts are given on Uplink's relays. A relay of yours linked with Uplink's can be <a href="/docs/stardust/#relays">paid in Stardust</a> for being up.</td></tr>
-  <tr><td>App updates, these docs, the website</td><td>From satellite.im, as before.</td></tr>
+  <tr><td>App updates, these docs, the website</td><td>Use uplinkmessenger.com for the website and docs. App updates use Uplink’s download service.</td></tr>
 </table>
 <p><b>Not done yet:</b> circles, spaces and calls across relays (the app uses one relay at a time, and an invite to a circle elsewhere says which relay to use first); who is online across relays; and signing in by username on another relay than the account's own, until a device that holds the account lists itself there.</p>
 
@@ -48,7 +50,7 @@
   <li>A server with a domain name pointed at it.</li>
   <li>Ports 80 and 443 open.</li>
   <li>A few hundred MB of memory.</li>
-  <li>The source: <a href="https://github.com/InfamousVague/ghost-messaging">github.com/InfamousVague/ghost-messaging</a>. Every sample file named on this page is in <code>relay/deploy/</code>, and the image is built from <code>relay/Dockerfile</code>.</li>
+  <li>The source: <a href="https://github.com/UplinkMessenger/Uplink">github.com/UplinkMessenger/Uplink</a>. Every sample file named on this page is in <code>relay/deploy/</code>, and the image is built from <code>relay/Dockerfile</code>.</li>
 </ul>
 <p>The examples use <code>relay.example.com</code>. Put your own domain in its place.</p>
 
@@ -227,4 +229,4 @@ journalctl -u ghost-relay -f                    # or: docker compose logs -f rel
   <li><b>The link helper:</b> build again, install the program over the old one, and <code>sudo systemctl restart ghost-link</code>.</li>
 </ul>
 <p>A restart drops whoever is connected, and the apps reconnect by themselves. It also loses held packets and presence, which are only in memory unless you set <code>GHOST_HUB_KEEP_HELD=1</code>.</p>
-<p>The same guide, with more about how relays talk to each other, is in the repository: <a href="https://github.com/InfamousVague/ghost-messaging/blob/main/docs/SELF_HOSTING.md">docs/SELF_HOSTING.md</a>.</p>
+<p>The same guide, with more about how relays talk to each other, is in the repository: <a href="https://github.com/UplinkMessenger/Uplink/blob/main/docs/SELF_HOSTING.md">docs/SELF_HOSTING.md</a>.</p>

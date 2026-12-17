@@ -2,7 +2,9 @@
 
 > For people reading, building or scripting Uplink: how it is built, and both of its APIs.
 
-These pages are for people reading or changing Uplink's source, running their own relay, or driving the app from a script. Everything here is open source under the MIT License (the helpers that reach other chat networks, in uplink-bridges, are under the AGPL-3.0, as the mautrix libraries they are built on): [github.com/InfamousVague/ghost-messaging](https://github.com/InfamousVague/ghost-messaging). For how to use the app, see [the docs](https://uplinkmessenger.com/docs/).
+These pages are for people reading or changing Uplink's source, running their own relay, or driving the app from a script. Everything here is open source under the MIT License (the helpers that reach other chat networks, in uplink-bridges, are under the AGPL-3.0, as the mautrix libraries they are built on): [github.com/UplinkMessenger/Uplink](https://github.com/UplinkMessenger/Uplink). For how to use the app, see [the docs](https://uplinkmessenger.com/docs/).
+
+Adding chat to a website? [Try the live chat widget](https://uplinkmessenger.com/docs/sdk/web/) for HTML, React or Next.js. To build your own UI, see [SDK installation and supported versions](https://uplinkmessenger.com/docs/sdk/install/).
 
 ## The source
 

@@ -1,4 +1,5 @@
-<p>The Rust library is on <a href="https://crates.io/crates/uplink-core">crates.io</a>, the Dart one on <a href="https://pub.dev/packages/uplink_sdk">pub.dev</a>, and the Go module on <a href="https://pkg.go.dev/github.com/UplinkMessenger/uplink-sdk/go">pkg.go.dev</a>. The TypeScript library isn't on npm yet: build it from the repository, <a href="https://github.com/UplinkMessenger/uplink-sdk">github.com/UplinkMessenger/uplink-sdk</a>. The command line is installed with Cargo.</p>
+<p>To add a ready-made chat room to a website, use the <a href="/docs/sdk/web/">HTML widget</a> with its pinned script. No npm install is needed. The <a href="https://www.npmjs.com/package/@uplinkmessenger/uplink-sdk">TypeScript library on npm</a> is for a custom UI, bot or service.</p>
+<p>Also available on <a href="https://crates.io/crates/uplink-core">crates.io</a>, <a href="https://pub.dev/packages/uplink_sdk">pub.dev</a> and <a href="https://pkg.go.dev/github.com/UplinkMessenger/uplink-sdk/go">pkg.go.dev</a>.</p>
 
 <h2 id="library">The library</h2>
 <sdk-code file="install"/>
@@ -10,17 +11,25 @@
   <tr><td>Dart</td><td>Dart 3.5, or Flutter</td><td><code>import 'package:uplink_sdk/uplink_sdk.dart';</code></td></tr>
 </table>
 
+<h2 id="source">Which TypeScript version do I need?</h2>
+<p>The <a href="/docs/sdk/#hello">first program</a> works with npm 0.1.0. That version lacks nested thread trees, comment controls, <code>chat.react</code>, <code>chat.pin</code>, <code>Space.createMembersOnly</code> and <code>chat.registerPush</code>. For the newer TypeScript examples, build this <a href="https://github.com/UplinkMessenger/uplink-sdk/commit/27b49e1097b901e09adcc57489e8236d2aa3b76d">SDK revision</a> from your project directory.</p>
+<pre class="language-sh"><code>git clone https://github.com/UplinkMessenger/uplink-sdk.git
+git -C uplink-sdk checkout 27b49e1097b901e09adcc57489e8236d2aa3b76d
+(cd uplink-sdk/js &amp;&amp; npm ci &amp;&amp; npm run build)
+npm install ./uplink-sdk/js</code></pre>
+<p>Check <a href="/docs/sdk/push/">push delivery</a> and <a href="/docs/sdk/members-only/">members-only access</a> against your relay before deployment. The client library alone cannot enable those relay features.</p>
+
 <h2 id="cli">The command line</h2>
-<pre><code>cargo install uplink-cli</code></pre>
+<pre class="language-sh"><code>cargo install uplink-cli</code></pre>
 <p>That puts <code>uplink</code> on your path. <a href="/docs/sdk/cli/">The command line</a> says what it does.</p>
 
 <h2 id="relay">A relay to try it against</h2>
 <p>Everything works against Uplink's own relays, <code>wss://satellite.im/hub</code>, with no account and nothing to sign up for: your key is your account. To test without touching them, run a relay on your own computer from <a href="https://github.com/UplinkMessenger/uplink-relay">uplink-relay</a>:</p>
-<pre><code>git clone https://github.com/UplinkMessenger/uplink-relay
-cd uplink-relay &amp;&amp; dart pub get &amp;&amp; dart run bin/relay.dart --port 8787</code></pre>
-<p>and connect to <code>ws://127.0.0.1:8787/hub</code> instead. <a href="/docs/self-hosting/">Run your own relay</a> covers running one for real.</p>
+<pre class="language-sh"><code>git clone https://github.com/UplinkMessenger/uplink-relay
+cd uplink-relay &amp;&amp; dart pub get
+GHOST_HUB_NAMES=127.0.0.1:8787 dart bin/relay.dart --host 127.0.0.1 --port 8787</code></pre>
+<p>On macOS or Linux the command above enables host-bound sign-in. Connect to <code>ws://127.0.0.1:8787/hub</code> from the SDK or add <code>hub="ws://127.0.0.1:8787/hub"</code> to the widget on localhost. Match the exact host and port. For production, use HTTPS and a secure WebSocket. <a href="/docs/self-hosting/">Run your own relay</a> covers running one for real.</p>
 
 <h2 id="check">The examples on these pages</h2>
-<p>Every example in these docs is a piece of a file in <code>sdk/</code> of <a href="https://github.com/UplinkMessenger/uplink-docs">uplink-docs</a>, and those files are compiled against the libraries before the docs are published:</p>
-<pre><code>node sdk/check.mjs ../uplink-sdk</code></pre>
-<p>So what you copy from here builds. If one doesn't, it is a bug in the docs: tell us.</p>
+<p>The multilingual examples live in <a href="https://github.com/UplinkMessenger/uplink-docs/tree/main/sdk">uplink-docs/sdk</a>. Run this command in the docs checkout to check them against SDK source.</p>
+<pre class="language-sh"><code>node sdk/check.mjs ../uplink-sdk</code></pre>

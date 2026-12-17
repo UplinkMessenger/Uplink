@@ -1,12 +1,90 @@
-<p>One tag puts a space's chat on any web page: your site's global chat, a live chat beside a stream or an event, a corner for questions. It is the TypeScript library with a face, so a message is sealed in the browser it is written in and opened in the others; the relay carries it and can't read it. People in the Uplink app who have the link are in the same chat.</p>
+<p>Uplink’s open-source chat widget works on a static HTML page, in <a href="#react">React</a> or in <a href="#next">Next.js</a>. Use Uplink’s relays or <a href="/docs/self-hosting/">run your own</a>. No npm package or backend is required for the HTML embed.</p>
 
-<h2 id="add">Add it to a page</h2>
-<pre><code>&lt;script src="https://satellite.im/sdk/uplink-chat-0.1.0-6ea9920f0f6c.js" integrity="sha384-Lv5C9dlB/m/qzWzAL5mV7DNvC/l9AbtV5fP68h1nVUih5QyTKKk7VKEUGgiD8aCz" crossorigin="anonymous" defer&gt;&lt;/script&gt;
-&lt;uplink-chat space="https://satellite.im/join/#…"&gt;&lt;/uplink-chat&gt;</code></pre>
-<p>The first line names one version of the script and its hash, so a visitor's browser runs that file or nothing: whoever could change what satellite.im serves could still change nothing on your page. To move to a newer version, take the lines from here again. <code>https://satellite.im/sdk/uplink-chat.js</code>, with no hash, is always the newest, and leaves your page trusting whoever can change that file.</p>
-<p>That is all: no build step and no server of your own. <code>space</code> is a space's link. <a href="/docs/sdk/dashboard/">The dashboard</a> makes one and gives you these two lines with it filled in; <a href="/docs/sdk/cli/"><code>uplink new</code></a> or <a href="/docs/sdk/spaces/">the library</a> make one too.</p>
-<p>The chat is 480 pixels tall unless you give it a height, and fills whatever height it is given:</p>
-<pre><code>uplink-chat { height: 70vh; }</code></pre>
+<h2 id="add">Embed a live chat room</h2>
+<p><a href="https://satellite.im/app/admin/" target="_blank" rel="noopener noreferrer">Create a room in Uplink Admin</a>, called a <b>space</b> in Uplink. Save the owner key privately. Copy only the space link and replace <code>YOUR_SPACE_LINK</code> below. <a href="/docs/sdk/dashboard/">Room setup and permissions</a></p>
+<p><b>Anyone with the link can read the room.</b> Messages are encrypted between participants, including people who open the page. Keep billing questions and private support conversations out of public rooms.</p>
+
+<div class="widget-builder" id="widget-builder">
+  <div class="widget-options" hidden>
+    <label for="widget-link">Public space link</label>
+    <input id="widget-link" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="widget-validation" placeholder="https://satellite.im/join/#…">
+    <div id="widget-validation" role="alert"></div>
+    <div class="widget-settings">
+      <fieldset>
+        <legend>Layout</legend>
+        <div class="widget-modes">
+          <label><input type="radio" name="widget-mode" value="chat" checked><span>Chat</span></label>
+          <label><input type="radio" name="widget-mode" value="live"><span>Live</span></label>
+          <label><input type="radio" name="widget-mode" value="feed"><span>Feed</span></label>
+        </div>
+      </fieldset>
+      <label for="widget-theme">Theme
+        <select id="widget-theme">
+          <option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option>
+        </select>
+      </label>
+    </div>
+    <div id="widget-mode-hint" aria-live="polite"></div>
+  </div>
+  <div class="widget-toolbar" hidden>
+    <b>HTML</b>
+    <button type="button" id="widget-copy">Copy template</button>
+  </div>
+  <pre class="language-html"><code id="widget-code"><widget-script/>
+&lt;uplink-chat space="YOUR_SPACE_LINK" mode="chat" theme="auto"&gt;&lt;/uplink-chat&gt;</code></pre>
+  <div class="widget-actions" hidden>
+    <button type="button" id="widget-preview">Try a demo room</button>
+    <span id="widget-feedback" role="status"></span>
+  </div>
+  <div id="widget-room" data-nosnippet hidden></div>
+</div>
+
+<p>Paste both lines inside the page body. The script loads a fixed version of the widget. To update it, replace the script URL and its integrity hash together. The widget fills the available width and defaults to 480 pixels tall.</p>
+<p>In the <a href="/docs/sdk/web/#widget-builder">interactive example</a> with JavaScript enabled, leave the link blank and choose <b>Try a demo room</b>. This creates a separate test room on Uplink’s network for this page visit. Use sample messages only. For your own room, paste its public link and choose <b>Preview room</b>.</p>
+
+<h2 id="verify">Test the connection</h2>
+<p>Serve your page over HTTPS or localhost. Open it in two browser profiles, choose different display names and send a message from each. Both visitors should see both messages. People with the same link can join from Uplink too.</p>
+<ul>
+  <li><b>No widget?</b> Check the browser console for a blocked script or a mismatched integrity hash. Copy the whole script tag again.</li>
+  <li><b>Can’t connect?</b> Check that the link includes everything after <code>#</code>. Your page must allow the HTTPS script and a WebSocket to the chosen relay. The default hub is <code>wss://satellite.im/hub</code>. For a <a href="/docs/sdk/install/#relay">local relay</a>, match its configured host and port.</li>
+  <li><b>Can read but can’t write?</b> Check <a href="/docs/sdk/dashboard/#write">who can write</a> in Admin. A layout change alone does not change permissions.</li>
+</ul>
+<p>The widget uses custom elements, WebSockets and browser storage. The <a href="https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/website-chat">example tests</a> run in Chrome. Check the browsers you support before launch. The SDK is under active development.</p>
+<p>For a busy room, plan for <a href="/docs/sdk/global-chat/">history and moderator roles</a>. The <a href="/docs/sdk/chat/">chat library</a> receives up to 300 recent packets from the relay, up to a month old. Check hosting terms and capacity with the relay operator before a large event.</p>
+
+<h2 id="live">Add chat beside a livestream</h2>
+<p>Assign a <a href="/docs/sdk/moderation/">moderator</a> in Admin before the event. Check that viewers can post and that the moderator can remove a test message.</p>
+<p>Put the script tag from the embed above on your page once. The following layout places a room beside your video and stacks the two on narrow screens. Replace the video URL and space link. Live mode shows one compact line per message.</p>
+<pre class="language-html"><code>&lt;style&gt;
+  .event { display: grid; gap: 1rem; grid-template-columns: 2fr 1fr; }
+  .event video, .event uplink-chat { width: 100%; min-width: 0; }
+  @media (max-width: 760px) { .event { grid-template-columns: 1fr; } }
+&lt;/style&gt;
+&lt;div class="event"&gt;
+  &lt;video controls playsinline src="YOUR_VIDEO_URL"&gt;&lt;/video&gt;
+  &lt;uplink-chat space="YOUR_SPACE_LINK" mode="live"&gt;&lt;/uplink-chat&gt;
+&lt;/div&gt;</code></pre>
+
+<h2 id="react">React 19</h2>
+<p>In a client-rendered React app, place the script tag from the HTML embed once in <code>index.html</code>. Render the custom element from a JSX component and pass the space link as a string.</p>
+<pre class="language-jsx"><code>export default function CommunityChat({ space }) {
+  return &lt;uplink-chat space={space} mode="chat" theme="auto" /&gt;;
+}</code></pre>
+
+<h2 id="next">Next.js App Router</h2>
+<p>Use this client component in a page. Next.js loads the script after hydration. Pass the same public link as the <code>space</code> prop.</p>
+<pre class="language-jsx"><code>'use client';
+import Script from 'next/script';
+
+export default function StreamChat({ space }) {
+  return (
+    &lt;&gt;
+      <widget-script framework="next"/>
+      &lt;uplink-chat space={space} mode="live" theme="auto" /&gt;
+    &lt;/&gt;
+  );
+}</code></pre>
+<p>For complete projects, see the <a href="https://github.com/UplinkMessenger/uplink-sdk/tree/main/examples/website-chat">HTML, React and Next.js examples</a>. To build your own interface or run a bot, <a href="/docs/sdk/install/">install the TypeScript SDK</a> instead.</p>
 
 <h2 id="visitors">Visitors</h2>
 <p>The first time someone opens the page, their browser makes them a key and keeps it in your site's storage, so they come back as the same person. They pick a name before they first write, and can change it from the chat. Each site's visitors have their own key: the same person on two sites is two people.</p>
@@ -28,13 +106,14 @@
 <p>Change <code>space</code>, <code>name</code>, <code>hub</code> or <code>mode</code> from script and the chat follows.</p>
 
 <h2 id="script">From script</h2>
-<pre><code>const chat = document.querySelector('uplink-chat');
-chat.addEventListener('uplink-ready', (e) =&gt; console.log('in as', e.detail.id));
-chat.addEventListener('uplink-message', (e) =&gt; show(e.detail.message));
+<p>Place this script after the element in the page body, before the deferred widget script runs.</p>
+<pre class="language-html"><code>&lt;script&gt;
+const chat = document.querySelector('uplink-chat');
+chat.addEventListener('uplink-ready', () =&gt; console.log('Connected'));
+chat.addEventListener('uplink-message', () =&gt; console.log('New message'));
 chat.addEventListener('uplink-error', (e) =&gt; console.warn(e.detail.error));
-
-await chat.send('hello');   // writes as this visitor
-chat.reconnect();</code></pre>
+&lt;/script&gt;</code></pre>
+<p>After the ready event, use <code>await chat.send('hello')</code> in a send button handler and <code>chat.reconnect()</code> to retry a connection.</p>
 <table>
   <tr><th>Event</th><th>When, and its detail</th></tr>
   <tr><td><code>uplink-ready</code></td><td>The chat is open. <code>{ id, space }</code>: the visitor's id and the space's name.</td></tr>
@@ -44,12 +123,10 @@ chat.reconnect();</code></pre>
 </table>
 <p><code>chat.chat</code> is the <a href="/docs/sdk/chat/">SpaceChat</a> the element opened, once it is open, for a page that wants more than the element shows: the roster, threads, who is typing.</p>
 
-<h2 id="feed">A feed, and a room beside it</h2>
-<p>With <code>mode="feed"</code> each message is a post, in a card of its own, with its comments counted under it; a click opens them over the list, with a way back. Where the space's newcomers have <a href="/docs/sdk/moderation/#feed"><code>comment</code></a> and its leaders Member, leaders post and everyone else comments. In <code>chat</code> a message's thread opens the same way, from Reply in thread.</p>
-<pre><code>&lt;uplink-chat space="https://satellite.im/join/#…" mode="feed"&gt;&lt;/uplink-chat&gt;   &lt;!-- the leaders' feed --&gt;
-&lt;uplink-chat space="https://satellite.im/join/#…"&gt;&lt;/uplink-chat&gt;               &lt;!-- another space: the room anyone writes in --&gt;
-
-await chat.send('In with you.', { thread: post.id });   // from script: a comment under a post</code></pre>
+<h2 id="feed">Add comments to an announcement feed</h2>
+<p>In Uplink Admin choose <b>Leaders post, everyone comments</b>, then give each author the Member role. Test with a new visitor who can comment but cannot start a post. With <code>mode="feed"</code> each message is a post, in a card of its own, with its comments counted under it; a click opens them over the list, with a way back. Where the space's newcomers have <a href="/docs/sdk/moderation/#feed"><code>comment</code></a> and its leaders Member, leaders post and everyone else comments. In <code>chat</code> a message's thread opens the same way, from Reply in thread.</p>
+<pre class="language-html"><code>&lt;uplink-chat space="YOUR_SPACE_LINK" mode="feed"&gt;&lt;/uplink-chat&gt;</code></pre>
+<p>Use the same script tag as the chat example. For a separate discussion room beside the feed, add another widget with its own space link.</p>
 
 <h2 id="cards">Cards</h2>
 <p>Messages with <a href="/docs/sdk/embeds/">cards</a> show them under their words: title, facts, buttons and footer, with the card's colour down its edge. A click fires <code>uplink-embed</code>; where the page doesn't call <code>preventDefault()</code>, the card's or button's link opens in a new tab. An app with the chat inside it takes the click and opens the trade itself:</p>
@@ -84,4 +161,7 @@ chat.setAttribute('name', account.displayName);</code></pre>
 <p>Role colours set in the space show on names, and owners, admins and moderators carry a tag beside theirs. On a message its writer didn't sign, as the Uplink app's aren't yet, the tag reads <i>Owner · unverified</i>: who wrote it is then the relay's word.</p>
 
 <h2 id="bundler">With a bundler, or on your own server</h2>
-<p>The element is <code>web/</code> in <a href="https://github.com/UplinkMessenger/uplink-sdk">the SDK's repository</a>. Until it is on npm, build it there: <code>npm install</code> and <code>npm run build</code> give <code>dist/uplink-chat.js</code> for a script tag, which you can serve from your own site instead of satellite.im, and <code>dist/uplink-chat.mjs</code>, where <code>import '@uplinkmessenger/uplink-chat'</code> defines the element and hands you <code>UplinkChat</code> and <code>Keys</code>.</p>
+<p>The browser widget is distributed as a script. The npm library <code>@uplinkmessenger/uplink-sdk</code> provides the underlying API. To serve the widget yourself, build the <a href="https://github.com/UplinkMessenger/uplink-sdk/tree/main/web">web project</a> in the SDK checkout.</p>
+<pre class="language-sh"><code>cd js &amp;&amp; npm ci
+cd ../web &amp;&amp; npm ci &amp;&amp; npm run build</code></pre>
+<p>Serve the pinned file named in <code>web/dist/integrity.json</code> with its matching hash, or import <code>web/dist/uplink-chat.mjs</code> from your own client bundle.</p>

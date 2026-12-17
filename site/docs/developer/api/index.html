@@ -39,7 +39,7 @@
     <div class="results" id="results" role="listbox" hidden></div>
   </div>
   <button class="theme-btn" type="button" aria-label="Switch between light and dark"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#sun-moon"/></svg></button>
-  <a class="get" href="/#get"><span>Get Uplink</span></a>
+  <a class="get" href="/download/"><span>Get Uplink</span></a>
 </header>
 <div class="frame">
   <aside class="sidebar" id="sidebar"><div class="nav-group"><div class="nav-title">The source</div><a href="/docs/developer/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#braces"/></svg><span>Developer docs</span></a><a href="/docs/developer/architecture/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#network"/></svg><span>How the app is built</span></a><a href="/docs/developer/flows/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#workflow"/></svg><span>How the parts work together</span></a><a href="/docs/developer/build/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#terminal"/></svg><span>Build, test and run it</span></a></div><div class="nav-group"><div class="nav-title">APIs</div><a href="/docs/developer/api/" aria-current="page"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#book-open"/></svg><span>API overview and Postman</span></a><a href="/docs/developer/app-api/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#code"/></svg><span>App API</span></a><a href="/docs/developer/relay-api/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#globe"/></svg><span>Relay server API</span></a><a href="/docs/developer/hub/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#share-2"/></svg><span>The hub and pairing protocols</span></a></div><a class="nav-other" href="/docs/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#arrow-left"/></svg><span>Back to the docs</span></a><a class="nav-other" href="/docs/sdk/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#package"/></svg><span>Uplink SDK</span></a><a class="nav-other" href="/docs/under_the_hood/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#book-open"/></svg><span>Under the hood, the technical book</span></a></aside>
@@ -50,7 +50,7 @@
     <p>Uplink has two APIs. <b>The app's API</b> controls one running app: its conversations, plugins, other networks and screens. <b>The relay server's API</b> is what every app speaks to the server that carries messages between them. Both are documented in full here, and both are in one Postman collection.</p>
 
 <h2 id="postman">The Postman collection</h2>
-<p><a href="/docs/api/ghost-messaging.postman_collection.json" download><b>ghost-messaging.postman_collection.json</b></a> (Postman's v2.1 format; Insomnia, Bruno and others read it too). In Postman: <b>Import</b>, then choose the file or paste its address, <code>https://satellite.im/docs/api/ghost-messaging.postman_collection.json</code>.</p>
+<p><a href="/docs/api/ghost-messaging.postman_collection.json" download><b>ghost-messaging.postman_collection.json</b></a> (Postman's v2.1 format; Insomnia, Bruno and others read it too). In Postman: <b>Import</b>, then choose the file or paste its address, <code>https://uplinkmessenger.com/docs/api/ghost-messaging.postman_collection.json</code>.</p>
 <p>It holds every method of the app's API and every HTTP route of the relay, each with its parameters described and an example body. It is made from the same lists these pages are drawn from, so it matches them. Set its variables before the first call:</p>
 <table>
   <tr><th>Variable</th><th>Starts as</th><th>What it is</th></tr>
@@ -87,7 +87,7 @@
 <p>The relay is built to carry what it can't read. Packets, rooms' chat, calls' setup, files and account backups are sealed on the device with keys the server never holds. It sees which installs connect, which talk to which, when, and how much. It knows an install by a name made from its public key, and keeps usernames, linked handles and numbers as hashes. <a href="/docs/privacy/">Privacy and safety</a> says the same for people who aren't reading the source.</p>
 
     <nav class="prevnext"><a class="prev" href="/docs/developer/build/"><small>Previous</small>Build, test and run it</a><a class="next" href="/docs/developer/app-api/"><small>Next</small>App API</a></nav>
-    <footer class="foot">Something wrong or missing here? Tell us in the Alpha testers circle, or change it yourself: these docs are open source at <a href="https://github.com/Satellite-im/uplink-docs">Satellite-im/uplink-docs</a> on GitHub. News: <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a>.</footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#postman">The Postman collection</a><a href="#app">The app's API</a><a href="#relay">The relay server's API</a><a href="#see">What the relay can and can't see</a></nav>
 </div>

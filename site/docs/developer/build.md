@@ -2,7 +2,7 @@
 
 > Running the app and the relay from source, the tests, the scripts, and how the code is commented.
 
-Everything is in one repository, [github.com/InfamousVague/ghost-messaging](https://github.com/InfamousVague/ghost-messaging), under the MIT License. A build from source isn't signed as the releases are, so it installs as a separate app beside the real one.
+Clone the app with its submodules from [github.com/UplinkMessenger/Uplink](https://github.com/UplinkMessenger/Uplink), under the MIT License. A build from source isn't signed as the releases are, so it installs as a separate app beside the real one.
 
 ## What you need
 

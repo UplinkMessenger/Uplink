@@ -39,7 +39,7 @@
     <div class="results" id="results" role="listbox" hidden></div>
   </div>
   <button class="theme-btn" type="button" aria-label="Switch between light and dark"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#sun-moon"/></svg></button>
-  <a class="get" href="/#get"><span>Get Uplink</span></a>
+  <a class="get" href="/download/"><span>Get Uplink</span></a>
 </header>
 <div class="frame">
   <aside class="sidebar" id="sidebar"><div class="nav-group"><div class="nav-title">The source</div><a href="/docs/developer/" aria-current="page"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#braces"/></svg><span>Developer docs</span></a><a href="/docs/developer/architecture/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#network"/></svg><span>How the app is built</span></a><a href="/docs/developer/flows/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#workflow"/></svg><span>How the parts work together</span></a><a href="/docs/developer/build/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#terminal"/></svg><span>Build, test and run it</span></a></div><div class="nav-group"><div class="nav-title">APIs</div><a href="/docs/developer/api/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#book-open"/></svg><span>API overview and Postman</span></a><a href="/docs/developer/app-api/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#code"/></svg><span>App API</span></a><a href="/docs/developer/relay-api/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#globe"/></svg><span>Relay server API</span></a><a href="/docs/developer/hub/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#share-2"/></svg><span>The hub and pairing protocols</span></a></div><a class="nav-other" href="/docs/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#arrow-left"/></svg><span>Back to the docs</span></a><a class="nav-other" href="/docs/sdk/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#package"/></svg><span>Uplink SDK</span></a><a class="nav-other" href="/docs/under_the_hood/"><svg class="i" aria-hidden="true"><use href="/docs/icons.svg#book-open"/></svg><span>Under the hood, the technical book</span></a></aside>
@@ -47,8 +47,9 @@
     <div class="crumb"><span class="needle" aria-hidden="true"></span>The source</div>
     <h1>Developer docs</h1>
     <p class="lede">For people reading, building or scripting Uplink: how it is built, and both of its APIs.</p>
-    <p>These pages are for people reading or changing Uplink's source, running their own relay, or driving the app from a script. Everything here is open source under the MIT License (the helpers that reach other chat networks, in uplink-bridges, are under the AGPL-3.0, as the mautrix libraries they are built on): <a href="https://github.com/InfamousVague/ghost-messaging">github.com/InfamousVague/ghost-messaging</a>. For how to use the app, see <a href="/docs/">the docs</a>.</p>
+    <p>These pages are for people reading or changing Uplink's source, running their own relay, or driving the app from a script. Everything here is open source under the MIT License (the helpers that reach other chat networks, in uplink-bridges, are under the AGPL-3.0, as the mautrix libraries they are built on): <a href="https://github.com/UplinkMessenger/Uplink">github.com/UplinkMessenger/Uplink</a>. For how to use the app, see <a href="/docs/">the docs</a>.</p>
 
+<p>Adding chat to a website? <a href="/docs/sdk/web/">Try the live chat widget</a> for HTML, React or Next.js. To build your own UI, see <a href="/docs/sdk/install/">SDK installation and supported versions</a>.</p>
 <h2 id="source">The source</h2>
 <div class="cards">
   <a href="/docs/developer/architecture/"><svg class="i"><use href="/docs/icons.svg#network"/></svg><b>How the app is built</b><small>The major parts, where each lives, and what it talks to.</small></a>
@@ -74,7 +75,7 @@
 <p>Plugins need none of this: a plugin is one file, written by hand. <a href="/docs/build-a-plugin/">Build a plugin</a> is where that starts.</p>
 
     <nav class="prevnext"><span></span><a class="next" href="/docs/developer/architecture/"><small>Next</small>How the app is built</a></nav>
-    <footer class="foot">Something wrong or missing here? Tell us in the Alpha testers circle, or change it yourself: these docs are open source at <a href="https://github.com/Satellite-im/uplink-docs">Satellite-im/uplink-docs</a> on GitHub. News: <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a>.</footer>
+    <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
   <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#source">The source</a><a href="#apis">APIs</a><a href="#sdk">Building on Uplink?</a><a href="#plugins">Making a plugin?</a></nav>
 </div>

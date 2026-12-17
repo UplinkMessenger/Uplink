@@ -18,7 +18,7 @@ From nothing to a plugin of your own in a few minutes: load the example Bills pl
 In **Settings › Developer › Plugins in development**, tap **Load a plugin from a link** and give it this address:
 
 ```
-https://satellite.im/docs/examples/bills.uplinkplugin
+https://uplinkmessenger.com/docs/examples/bills.uplinkplugin
 ```
 
 That works on every platform. Or copy the file's words from anywhere (it's plain text) and tap **Paste a plugin**.

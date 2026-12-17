@@ -5,7 +5,7 @@
    session recording, no cookies, nothing typed into a field. What it sends:
    - $pageview for each page: the address without its #fragment (a deal room's or an invite's key lives there) and
      without its query beyond utm_* and ref, with a username or a circle's word in the path put as * (/add/*, /c/*);
-     the referring page as its origin and path only.
+     the referring origin and, only for our sites, its masked path. A $pageleave counts visible time.
    - site_download {platform, where}, site_relay_download {kind, file, where}, site_web_app_open {where}, site_docs_click {where}, site_outbound {domain}: a
      click on such a link, found by its address alone.
    - Whatever a page's own script names with window.uplinkStats(event, props): the newsletter card's outcome (never the
@@ -36,42 +36,59 @@
     const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
     return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
   };
-  const kept = (store, name) => {
-    try {
-      let v = store.getItem(name);
-      if (!v) { v = uuid7(); store.setItem(name, v); }
-      return v;
-    } catch (_) { return uuid7(); }
+  const read = (store, key) => {
+    try { return window[store].getItem(key); } catch (_) { return null; }
   };
-  const visitor = kept(localStorage, 'uplink-visitor');
-  // A visit ends after 30 minutes without a page or a click, as PostHog's own sessions do.
-  const session = (() => {
-    try {
-      const last = Number(sessionStorage.getItem('uplink-visit-at') || 0);
-      if (Date.now() - last > 30 * 60 * 1000) sessionStorage.removeItem('uplink-visit');
-      sessionStorage.setItem('uplink-visit-at', String(Date.now()));
-    } catch (_) {}
-    return kept(sessionStorage, 'uplink-visit');
-  })();
+  const save = (store, key, data) => {
+    try { window[store].setItem(key, data); } catch (_) {}
+  };
+  const visitor = read('localStorage', 'uplink-visitor') || uuid7();
+  save('localStorage', 'uplink-visitor', visitor);
 
-  // The path with what names a person or a circle taken out.
-  const path = (p) => p.replace(/^\/add\/[^/]+\/?$/, '/add/*').replace(/^\/c\/[^/]+\/?$/, '/c/*');
-  const query = new URLSearchParams(location.search);
-  const campaign = {};
-  for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'ref']) {
-    const v = query.get(k);
-    if (v) campaign[k] = v.slice(0, 100);
-  }
-  const shownQuery = new URLSearchParams(campaign).toString();
+  const owned = (host) => /(^|\.)(gogho\.st|ghost-sms\.com|satellite\.im|uplinkmessenger\.com|deepspaceshipping\.co)$/.test(host);
+  const path = (p) => p.replace(/^\/(add|c)\/.+/i, '/$1/*');
+  const campaignOf = (search) => {
+    const query = new URLSearchParams(search);
+    const tags = {};
+    for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'ref']) {
+      const v = query.get(k);
+      // Keep known assistant sources without admitting arbitrary addresses, links or dotted keys.
+      if (v && (/^[a-z0-9_-]{1,60}$/i.test(v) ||
+          (k === 'utm_source' && /^(chatgpt\.com|perplexity\.ai|claude\.ai|gemini\.google\.com|copilot\.microsoft\.com)$/i.test(v)))) tags[k] = v;
+    }
+    return tags;
+  };
+  const shownQuery = new URLSearchParams(campaignOf(location.search)).toString();
   const pathname = path(location.pathname);
-  const here = `${location.origin}${pathname}${shownQuery ? `?${shownQuery}` : ''}`;
+  const here = location.origin + pathname + (shownQuery ? '?' + shownQuery : '');
   const ref = (() => {
     try {
-      if (!document.referrer) return null;
       const r = new URL(document.referrer);
-      return { url: `${r.origin}${r.origin === location.origin ? path(r.pathname) : r.pathname}`, host: r.host };
+      if (!/^https?:$/.test(r.protocol)) return null;
+      return { url: r.origin + (owned(r.hostname) ? path(r.pathname) : ''), host: r.host };
     } catch (_) { return null; }
   })();
+
+  // Keep the first campaign for this tab's visit. Storage can be blocked, even at property access.
+  const idle = 30 * 60 * 1000;
+  let session = read('sessionStorage', 'uplink-visit');
+  let last = Number(read('sessionStorage', 'uplink-visit-at'));
+  let started = Number(read('sessionStorage', 'uplink-visit-start'));
+  let campaign = campaignOf(read('sessionStorage', 'uplink-campaign') || '');
+  const expired = (now) => !session || !started || now < last || now - last >= idle || now - started >= 86400000;
+  const touch = (now) => {
+    if (expired(now)) {
+      session = uuid7();
+      started = now;
+      campaign = viewed ? {} : campaignOf(shownQuery);
+      save('sessionStorage', 'uplink-visit', session);
+      save('sessionStorage', 'uplink-visit-start', String(started));
+      save('sessionStorage', 'uplink-campaign', viewed ? '' : shownQuery);
+    }
+    last = now;
+    save('sessionStorage', 'uplink-visit-at', String(last));
+  };
+
   const ua = nav.userAgent;
   const os = /android/i.test(ua) ? 'Android' : /iphone|ipad|ipod/i.test(ua) ? 'iOS' : /mac os x/i.test(ua) ? 'Mac OS X' : /windows/i.test(ua) ? 'Windows' : /cros/i.test(ua) ? 'Chrome OS' : /linux/i.test(ua) ? 'Linux' : 'Other';
   const browser = /edg\//i.test(ua) ? 'Microsoft Edge' : /opr\//i.test(ua) ? 'Opera' : /firefox\//i.test(ua) ? 'Firefox' : /chrome\//i.test(ua) ? 'Chrome' : /safari\//i.test(ua) ? 'Safari' : 'Other';
@@ -80,9 +97,11 @@
   const base = () => ({
     distinct_id: visitor,
     $session_id: session,
+    $pageview_id: pageview,
     $process_person_profile: false,
     $lib: 'uplink-site',
     site: 'marketing',
+    schema_version: 2,
     $current_url: here,
     $host: location.host,
     $pathname: pathname,
@@ -98,16 +117,94 @@
     ...campaign,
   });
 
-  const send = (event, props) => {
-    try { sessionStorage.setItem('uplink-visit-at', String(Date.now())); } catch (_) {}
-    const body = JSON.stringify({ api_key: KEY, batch: [{ event, uuid: uuid7(), timestamp: new Date().toISOString(), properties: { ...base(), ...props } }] });
-    // keepalive (and text/plain, which needs no preflight), so a click that leaves the page still arrives.
+  const transmit = (event, props) => {
+    const body = JSON.stringify({ api_key: KEY, batch: [{ event, uuid: uuid7(), timestamp: new Date().toISOString(), properties: { ...props, ...base() } }] });
+    // Retry a transient failure once with the same event UUID, including during navigation.
+    const request = async (retry) => {
+      try {
+        const r = await fetch(URL_, { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' }, credentials: 'omit', referrerPolicy: 'no-referrer' });
+        if (r.status !== 408 && r.status !== 429 && r.status < 500) return;
+        if (retry) setTimeout(() => request(false), 2000);
+      } catch (_) {
+        if (retry) request(false);
+      }
+    };
+    request(true);
+  };
+
+  // Each visible interval is closed once, even when both visibilitychange and pagehide fire.
+  // The website report sums these intervals. A tab becoming visible again isn't a second pageview.
+  let visibleSince = null, viewed = false, away = false, pageview;
+  // Collect only numeric timings for the original, foreground document. Browser performance
+  // entries may include DOM nodes and resource URLs, so never forward the entries themselves.
+  const vitals = {}, observers = [];
+  const observe = (type, handle) => {
     try {
-      fetch(URL_, { method: 'POST', body, keepalive: true, headers: { 'Content-Type': 'text/plain' }, credentials: 'omit' }).catch(noop);
-    } catch (_) {
-      try { nav.sendBeacon(URL_, new Blob([body], { type: 'text/plain' })); } catch (_) {}
+      if (!window.PerformanceObserver?.supportedEntryTypes?.includes(type)) return false;
+      const observer = new PerformanceObserver(list => handle(list.getEntries()));
+      observer.observe({ type, buffered: true });
+      observers.push({ observer, handle });
+      return true;
+    } catch (_) { return false; }
+  };
+  if (!document.hidden) {
+    observe('paint', entries => {
+      for (const entry of entries) {
+        if (entry.name === 'first-contentful-paint') vitals.$web_vitals_FCP_value = Math.round(entry.startTime);
+      }
+    });
+    observe('largest-contentful-paint', entries => {
+      for (const entry of entries) vitals.$web_vitals_LCP_value = Math.round(entry.startTime);
+    });
+    // CLS is the largest burst of unexpected shifts (under a second apart, up to five seconds).
+    let first = 0, lastShift = 0, score = 0;
+    if (observe('layout-shift', entries => {
+      for (const { hadRecentInput, startTime, value: delta } of entries) {
+        if (hadRecentInput) continue;
+        if (startTime - lastShift >= 1000 || startTime - first >= 5000 || !score) {
+          first = startTime;
+          score = 0;
+        }
+        lastShift = startTime;
+        score += delta;
+        vitals.$web_vitals_CLS_value = Math.max(vitals.$web_vitals_CLS_value, score);
+      }
+    })) vitals.$web_vitals_CLS_value = 0;
+  }
+  const leave = () => {
+    if (visibleSince === null) return;
+    const visible_ms = Math.max(0, Date.now() - visibleSince);
+    visibleSince = null;
+    transmit('$pageleave', { visible_ms });
+    if (observers.length) {
+      for (const { observer, handle } of observers.splice(0)) {
+        handle(observer.takeRecords());
+        observer.disconnect();
+      }
+      if (Object.keys(vitals).length) transmit('$web_vitals', vitals);
     }
   };
+  const show = () => {
+    if (away || document.hidden) return;
+    const now = Date.now();
+    if (!viewed || expired(now)) {
+      leave();
+      touch(now);
+      pageview = uuid7();
+      transmit('$pageview', {});
+      viewed = true;
+    }
+    visibleSince ??= now;
+  };
+  const send = (event, props) => {
+    show();
+    if (!viewed) return;
+    if (!away && !document.hidden) touch(Date.now());
+    transmit(event, props);
+  };
+  document.addEventListener('visibilitychange', () => document.hidden ? leave() : show());
+  window.addEventListener('pagehide', () => { away = true; leave(); });
+  window.addEventListener('pageshow', () => { away = false; show(); });
   // For a page's own script. Only short plain values pass, and nothing under a name that could hold an address.
   window.uplinkStats = (event, props = {}) => {
     if (!/^site_[a-z_]+$/.test(event)) return;
@@ -120,7 +217,7 @@
     send(event, clean);
   };
 
-  send('$pageview', {});
+  show();
 
   // Clicks on links, by address alone.
   const FILES = [
@@ -145,7 +242,8 @@
     try { u = new URL(a.href, location.href); } catch (_) { return; }
     const w = where(a);
     const main = a.classList.contains('getit-main');
-    if (u.origin === location.origin || /(^|\.)(gogho\.st|satellite\.im)$/.test(u.hostname)) {
+    if (u.origin === location.origin || owned(u.hostname)) {
+      if (/^\/app\/admin(\/|$)/.test(u.pathname)) return send('site_admin_open', { where: w });
       const file = FILES.find(([re]) => re.test(u.pathname));
       if (file) return send('site_download', { platform: file[1], where: w, main });
       const relay = RELAY_FILES.find(([re]) => re.test(u.pathname));
