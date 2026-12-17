@@ -63,7 +63,7 @@ const pubspec = readFileSync(join(ROOT, 'pubspec.yaml'), 'utf8');
 const [, versionName, versionCode] = pubspec.match(/^version:\s*([0-9.]+)\+(\d+)/m) ?? fail('No version in pubspec.yaml.');
 requireNotes(ROOT, versionName, args, fail);
 const stale = staleFor(readPins(ROOT), 'windows-x64', ROOT).filter(name => name !== 'gm');
-if (stale.length) fail('Publish the current Windows helper artifacts before releasing: ' + stale.join(', '));
+if (stale.length) say('The build will produce new helper artifacts. Update their pins before publishing the app.');
 // windows.json is signed with the release key, which the app believes and nothing else (tool/lib/update_sign.mjs,
 // lib/desktop/updates.dart UpdateSignature): looked for before anything is built, so no release stops after its build.
 const signer = updateSigner(ROOT, fail);
@@ -115,6 +115,9 @@ if (!run) {
 }
 say(`  run ${run} at ${built.sha}`);
 await finished({ run, repo: built.repo, sha: built.sha, what: 'Windows', out, fail, sleep });
+// The runner that signs the installer is also the source of the signed
+// helpers. Let it produce those artifacts before enforcing the release pins.
+if (stale.length) fail(`Run ${run} built the Windows helpers. Publish matching artifacts for ${stale.join(', ')} and rebuild the app with their pins before releasing.`);
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 out('gh', ['run', 'download', run, '--repo', built.repo, '--name', `ghost-messaging-windows-${versionName}`, '--dir', OUT]);
