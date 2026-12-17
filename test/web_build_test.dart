@@ -171,7 +171,7 @@ void main() {
     expect(under, isNot(contains('reverse_proxy')));
     final underTop = RegExp(r'\t\theader \{\n([\s\S]*?)\n\t\t\}').firstMatch(under!)!.group(1)!;
     final underSent = {for (final m in RegExp(r'^\t\t\t([A-Za-z-]+) "([^"]*)"$', multiLine: true).allMatches(underTop)) m.group(1)!: m.group(2)!};
-    expect(underSent, {...sent}..remove('Strict-Transport-Security'));
+    expect(underSent, sent, reason: 'Admin and its worker under /app/ must receive the full app header set.');
     expect(RegExp(r'precompressed br gzip').allMatches(under), hasLength(2));
     expect(RegExp(r'hide \.\*').allMatches(under), hasLength(2));
     expect(site, contains('path /app/clear-site-data\n\t\theader Sec-Fetch-Site same-origin'));

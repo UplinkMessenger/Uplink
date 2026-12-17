@@ -456,8 +456,9 @@ Both addresses tell the browser the same things on every answer (`tool/web/heade
 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
 `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` of `same-origin`, and a `Permissions-Policy` that lets
 the page itself (and nothing framed in it) ask for the camera and the microphone, for calls, and nothing for location
-or the screen; `no-cache`, and a year only for the one file named by its hash. HSTS
-is app.satellite.im's; a relay's own server in front of it says its own.
+or the screen; `no-cache`, and a year only for the one file named by its hash. Caddy sends one year of HSTS on
+app.satellite.im and on satellite.im/app/, including Admin. Each policy applies to the whole host.
+Operators of other relays set their own policy.
 
 ### What a browser keeps, and what that is worth
 
