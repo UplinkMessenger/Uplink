@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
+import '../../art/plugin_icon.dart';
 import '../../sms.dart';
 import '../plugin.dart';
 import '../registry.dart';
@@ -149,7 +150,7 @@ class PackPlugin extends GhostPlugin {
   @override
   String get description => pack.description;
   @override
-  LucideIcon get icon => Lucide.all[pack.symbol] ?? Lucide.puzzle;
+  LucideIcon get icon => Lucide.all[pack.symbol] ?? pluginIcon;
 
   /// Nothing from outside is on until it is added.
   @override

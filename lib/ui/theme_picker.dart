@@ -118,7 +118,8 @@ class ThemePicker extends StatelessWidget implements PaneFindable {
         builder: (_, box) {
           final count = ((box.maxWidth + gap) / (minimum + gap)).floor();
           final across = switch (count) {
-            >= 6 => 6,
+            >= 7 => 7,
+            >= 4 => 4,
             >= 3 => 3,
             >= 2 => 2,
             _ => 1,

@@ -29,6 +29,7 @@ enum Look {
   poolTile('Pool Tile', 'Pool tile', 'A cobalt rail, framed inbox tiles and a white conversation.', Lucide.layoutGrid, light: true, dark: false, keyboard: 'blue'),
   blackCherry('Black Cherry', 'Black cherry', 'A wine sidebar, rose outlines and pink replies on a near-black page.', Lucide.circle, light: false, dark: true, keyboard: 'pink'),
   rose('Rose', 'Rosé', 'A dusty pink rail, berry outlines and an underlined message field.', Lucide.palette, light: true, dark: false, keyboard: 'pink'),
+  orbit('Orbit', 'Uplink’s night sky', 'Cool charcoal panels and soft blue replies.', Lucide.sparkles, light: false, dark: true, keyboard: 'silver'),
   // Uplink's packs, each its own preset in app.css and its own brightness.
   mist('Mist', 'morning fog on pale water', 'A pale aqua page with deep teal ink, and deep teal bubbles of your own.', LucideMore.cloud, light: true, dark: false, keyboard: 'ghost'),
   lamplight('Lamplight', 'a reading lamp late at night: warm, low on blue', 'Warm parchment words on a brown-black page, and amber bubbles. For reading late.', Lucide.lightbulb, light: false, dark: true, keyboard: 'orange'),
@@ -78,7 +79,7 @@ enum Look {
 
   /// Direct choices in Appearance. Graphite is the original Uplink look in
   /// dark mode, so existing preferences and custom bubble colours still apply.
-  static const themes = [ghost, porcelain, surroundings, poolTile, blackCherry, rose];
+  static const themes = [ghost, porcelain, surroundings, poolTile, blackCherry, rose, orbit];
   String get themeLabel => this == ghost ? 'Graphite' : label;
 
   /// This look's packs that are part of the app, each a set of rules of its own.
@@ -97,8 +98,11 @@ enum Look {
   /// and Runestone (Matt, 2026-12-03: "Remove dial up and runestone"). Whoever had one is drawn in Uplink's own.
   static const retired = {'phosphor', 'dialup', 'runestone'};
 
-  /// The look chosen in [app]: Uplink where none was, or one no longer known.
-  static Look of(AppState app) => named(app.choice(pref, 'ghost'));
+  /// A saved look takes precedence over the platform default.
+  static Look of(AppState app) {
+    final choice = app.choice(pref, '');
+    return choice.isEmpty ? app.defaultLook : named(choice);
+  }
 
   static Look named(String name) {
     for (final l in values) {

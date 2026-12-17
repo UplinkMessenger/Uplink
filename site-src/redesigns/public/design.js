@@ -13,7 +13,9 @@ function setDock(open){
   collapse.setAttribute('aria-label',open ? 'Collapse design controls' : 'Compare designs');
 }
 if(collapse){
-  setDock(innerWidth>760);
+  const wide=matchMedia(root.hasAttribute('data-frame')?'(min-width:1300px)':'(min-width:761px)');
+  setDock(wide.matches);
+  wide.addEventListener('change',()=>setDock(wide.matches));
   collapse.onclick = () => setDock(collapse.getAttribute('aria-expanded')!=='true');
 }
 const burger = $('.pv-burger');
@@ -212,36 +214,125 @@ function room(map){
 }
 if($('.rd-map'))room($('.rd-map'));
 
-// Near and far islands have independent drift and depth. The beam is pinned
-// to each beacon in scene coordinates, including during resize and scroll.
+// Keep the beam ends on the painted lights as each island drifts.
 function islands(scene){
-  const west=scene.querySelector('.west'),east=scene.querySelector('.east');
-  const path=scene.querySelector('path'), button=$('.rd-freeze');
-  const rocks=[...scene.querySelectorAll('.rd-rock')];
+  const main=scene.querySelector('.rd-relay-main'), sides=scene.querySelector('.rd-relay-sides');
+  const horizon=scene.querySelector('.rd-relay-far'), controls=all('.rd-freeze, .gt-motion, .fx-motion');
+  // Normalized beacon positions in each painted island.
+  const stations=[
+    ['distant',[.445,.114]],['far',[.772,.121]],['small',[.56,.04]],['middle',[.633,.138]],
+    ['tiny',[.694,.136]],['ridge',[.53,.035]],['arch',[.723,.128]],
+    ['west',[.616,.074],1,0],['east',[.304,.063],.81,2.3],
+  ].map(([name,[u,v],depth,phase],i)=>({
+    name,el:scene.querySelector('.'+name),u,v,depth:depth??.18+i*.071,phase:phase??i*1.3,
+  }));
+  const clouds=scene.querySelector('.rd-clouds'), mist=scene.querySelector('.rd-vapour');
+  const cirrus=scene.querySelector('.rd-cirrus');
+  const blades=scene.querySelectorAll('.rd-rotor'), water=scene.querySelectorAll('.rd-water path');
+  const sock=scene.querySelector('.rd-sock'), tail=scene.querySelector('.rd-tail');
+  const telescope=scene.querySelector('.rd-telescope');
+  const meteors=scene.querySelectorAll('.rd-shower i');
+  // Constant-speed details can run on the browser's animation timeline.
+  // Preserve every blade's angle and each stream's dash length and phase.
+  const loops=[
+    ...Array.from(blades,(blade,i)=>blade.animate({
+      transform:[`rotate(${i*46}deg)`,`rotate(${i*46+360}deg)`]
+    },{duration:360000/[18,13,21][i],iterations:Infinity})),
+    ...Array.from(water,(line,i)=>{
+      const period=i<4?69:138;
+      const offset=-period*(i*.23%1);
+      return line.animate({strokeDashoffset:[offset+'px',(offset-period)+'px']},
+        {duration:1000/(1.06+i*.09),iterations:Infinity});
+    }),
+  ];
   let shown=false,paused=false,frame=0,last=0,time=0;
+  const hero=scene.parentElement;
+  // The chat bubbles share the beacon coordinates used to paint the beams.
+  for(const station of stations){
+    station.bubble=hero.querySelector('[data-station="'+station.name+'"]');
+  }
   let px=0,py=0,x=0,y=0;
+  let bounds,angle;
+  // Movement is internal to the scene. Read its geometry only when the
+  // viewport changes, before updating any transforms or SVG paths.
+  window.addEventListener('scroll',()=>{bounds=null},{passive:true});
   function draw(now){
     const still=reduced.matches;
     if(!still && !paused)time+=last?Math.min(64,now-last)/1000:0;
     last=now;
-    const r=scene.getBoundingClientRect();
-    x=still?0:x+(px-x)*.052;
-    y=still?0:y+(py+Math.max(-.6,Math.min(.7,-r.top/innerHeight))-y)*.055;
+    const r=bounds??=scene.getBoundingClientRect();
+    if(still){x=y=time=0}
+    else if(!paused){
+      x+=(px-x)*.052;
+      y+=(py+Math.max(-.6,Math.min(.7,-r.top/innerHeight))-y)*.055;
+    }
     function shift(el,depth,phase){
       const dx=still?0:depth*(x*12+2*Math.cos(time*.54+phase));
       const dy=still?0:depth*(y*21+8*Math.sin(time*.86+phase));
-      el.style.transform=`translate3d(${dx}px,${dy}px,0)`;
-      return [el.offsetLeft+dx,el.offsetTop+dy];
+      el.style.translate=`${dx}px ${dy}px`;
+      return [dx,dy];
     }
-    const [x1,y1]=shift(west,1,0),[x2,y2]=shift(east,.81,2.3);
-    rocks.forEach((el,i)=>shift(el,.18+i*.103,i*1.3));
-    const a=x1+west.offsetWidth*.623,b=y1+west.offsetHeight*.074;
-    const c=x2+east.offsetWidth*.377,d=y2+east.offsetHeight*.074;
-    path.setAttribute('d',`M ${a},${b} Q ${r.width*.45},${Math.max(b,d)+r.height*.19} ${c},${d}`);
+    const lights={};
+    for(const station of stations){
+      const [dx,dy]=shift(station.el,station.depth,station.phase);
+      lights[station.name]=[station.x+dx,station.y+dy];
+      if(station.bubble)station.bubble.style.transform='translate3d('+(station.x+dx)+'px,'+(station.y+dy)+'px,0)';
+    }
+    shift(mist,.62,4.6);
+    shift(cirrus,1.13,5.2);
+    cirrus.style.transform=`translateX(${Math.sin(time*.21)*1.8}%)`;
+    shift(clouds,1.36,2.6);
+    const gust=Math.sin(time*1.7)*5+Math.sin(time*3.9)*2;
+    sock.setAttribute('transform',`rotate(${gust})`);
+    tail.setAttribute('transform',`rotate(${Math.sin(time*3.9-.9)*8+gust} 61 8)`);
+    // Three observing positions. A cosine ease stops the barrel at each one.
+    const bearing=[0,14,-8,0], step=Math.floor(time/14)%3;
+    const sweep=(1-Math.cos(Math.PI*Math.min(1,Math.max(0,(time%14-4)/5))))/2;
+    const nextAngle=bearing[step]+(bearing[step+1]-bearing[step])*sweep;
+    if(nextAngle!==angle){
+      angle=nextAngle;
+      telescope.style.rotate=angle+'deg';
+    }
+    meteors.forEach((el,i)=>{
+      const p=(time+[.66,.48,4.8][i])%[8,8,12][i]/[1.65,1.4,1.85][i];
+      if(p>=1){
+        if(el.style.opacity!=='0')el.style.opacity='0';
+        return;
+      }
+      const x0=[.96,.93,.63][i],y0=[-.045,.03,-.02][i];
+      const distance=p*r.width*[.65,.45,.55][i];
+      el.style.transform=`translate3d(${x0*r.width-distance}px,${y0*r.height+distance*.43}px,0) rotate(-23.27deg)`;
+      el.style.opacity=String(Math.min(1,p*4,(1-p)*3));
+    });
+    function arc([a,b],[c,d],bow){
+      const sag=Math.min(r.height*.07,Math.abs(c-a)*bow);
+      return `M${a},${b} Q${(a+c)/2},${(b+d)/2+sag*2} ${c},${d}`;
+    }
+    const {arch,distant,tiny,far,small,west,east,middle,ridge}=lights;
+    if(root.dataset.frame==='ribbon'){
+      sides.setAttribute('d',arc(middle,far,.07)+arc(far,small,.08)+arc(small,ridge,.085)+arc(ridge,distant,.07));
+      horizon.setAttribute('d',r.width<=700?arc(arch,far,.05)+arc(tiny,ridge,.05):arc(arch,west,.05)+arc(east,tiny,.05));
+    }else{
+      sides.setAttribute('d',arc(arch,distant,.07)+arc(distant,tiny,.085)+arc(far,small,.07));
+      horizon.setAttribute('d',arc(tiny,far,.06));
+    }
+    const [a,b]=west,[c,d]=east;
+    main.setAttribute('d',`M${a},${b} Q${r.width*.45},${Math.max(b,d)+r.height*.125} ${c},${d}`);
     frame=still||paused||document.hidden||!shown?0:requestAnimationFrame(draw);
   }
   function sync(){
     cancelAnimationFrame(frame);
+    bounds=null;
+    for(const loop of loops){
+      if(shown&&!paused&&!document.hidden&&!reduced.matches)loop.play();
+      else loop.pause();
+      if(reduced.matches)loop.currentTime=0;
+    }
+    for(const station of stations){
+      const {el,u,v}=station;
+      station.x=el.offsetLeft+el.offsetWidth*u;
+      station.y=el.offsetTop+el.offsetHeight*v;
+    }
     last=0;
     draw(performance.now());
   }
@@ -250,13 +341,17 @@ function islands(scene){
     px=e.clientX/innerWidth-.5;py=e.clientY/innerHeight-.5;
   });
   scene.parentElement.addEventListener('pointerleave',()=>{px=0;py=0});
-  button.onclick=()=>{
+  function toggleMotion(){
     paused=!paused;
-    button.setAttribute('aria-pressed',String(paused));
-    button.title=paused?'Resume island motion':'Pause island motion';
-    button.setAttribute('aria-label',button.title);
+    hero.classList.toggle('scene-paused',paused);
+    for(const button of controls){
+      button.setAttribute('aria-pressed',String(paused));
+      button.title=paused?'Resume scene motion':'Pause scene motion';
+      button.setAttribute('aria-label',button.title);
+    }
     sync();
-  };
+  }
+  for(const button of controls)button.addEventListener('click',toggleMotion);
   new ResizeObserver(sync).observe(scene);
   new IntersectionObserver(([entry])=>{shown=entry.isIntersecting;sync()}).observe(scene);
   document.addEventListener('visibilitychange',sync);
@@ -264,4 +359,3 @@ function islands(scene){
   sync();
 }
 if($('.rd-scene'))islands($('.rd-scene'));
-

@@ -13,6 +13,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
+import '../../art/plugin_icon.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
@@ -224,7 +225,7 @@ class _MarketTextAreaState extends State<MarketTextArea> {
 
 /// What a submission's or a pack's tile is drawn from: its symbol on its hue, or its icon, with no plugin behind it.
 class MarketFace extends GhostPlugin {
-  MarketFace({required this.id, required this.name, String symbol = 'puzzle', this.hue = 'slate', this.iconPng}) : icon = Lucide.all[symbol] ?? Lucide.puzzle;
+  MarketFace({required this.id, required this.name, String symbol = 'puzzle', this.hue = 'slate', this.iconPng}) : icon = Lucide.all[symbol] ?? pluginIcon;
 
   /// A submission's tile: its symbol on its hue, as the developer's words gave them.
   factory MarketFace.of(SubmissionView s) => MarketFace(id: 'x${s.plugin}', name: s.name.ifEmpty(s.plugin), symbol: s.symbol, hue: s.hue);

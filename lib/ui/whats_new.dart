@@ -6,6 +6,7 @@ import '../art/app_icon.dart';
 import '../art/ghost_icons.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
+import '../art/plugin_icon.dart';
 import '../changelog.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart' show Sms;
@@ -72,6 +73,8 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['orbit is now the default'], Lucide.palette),
+  (['sign in or create an account in a wider'], Lucide.laptop),
   (['sign in with your username and password'], Lucide.smartphone),
   (['the floating islands'], Lucide.image),
   (['give codex a coding task'], Lucide.bot),
@@ -124,7 +127,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['a card on a computer'], Lucide.panelLeft),
   (['rail folders on every device'], Lucide.folder),
   (['profiles open from a face'], Lucide.userRound),
-  (['a plugins group in settings'], Lucide.puzzle),
+  (['a plugins group in settings'], pluginIcon),
   (['quieter summaries'], Lucide.eyeOff),
   (['someone joins your call'], Lucide.volume2),
   (['web app catches up'], Lucide.refreshCw),
@@ -145,7 +148,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['signed by who wrote it'], Lucide.penLine),
   (['encryption, reviewed again'], Lucide.lock),
   (['calmer and lighter'], Lucide.pause),
-  (['plugins from a file on linux'], Lucide.puzzle),
+  (['plugins from a file on linux'], pluginIcon),
   (['claude\'s browser starts again'], Lucide.bot),
   // 0.13.63: programs sent on a network not opened from the chat (lib/files/received_file.dart), and a username signed
   // for only where it is this install's own (lib/me/me.dart, lib/me/name_chain.dart).
@@ -421,7 +424,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['satellite.im', 'uplinkmessenger.com'], Lucide.globe),
   (['call views'], Lucide.layoutGrid),
   (['clearer mac calls'], Lucide.audioLines),
-  (['plugins in settings'], Lucide.puzzle),
+  (['plugins in settings'], pluginIcon),
   (['hover bar'], LucideMore.smile),
   (['smaller status dots'], Lucide.circleDot),
   // 0.13.14: masking this device's address, and link previews fetched by the relay.
@@ -481,7 +484,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['sms', 'by text', 'texting'], Lucide.smartphone),
   (['mention', '@'], Lucide.atSign),
   (['what\'s new', 'changelog'], Lucide.sparkles),
-  (['plugin'], Lucide.puzzle),
+  (['plugin'], pluginIcon),
   (['profile', 'status'], Lucide.circleUser),
   (['banner', 'picture', 'photo'], Lucide.image),
   (['remove', 'ban'], Lucide.userMinus),

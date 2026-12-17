@@ -9,6 +9,7 @@ import 'dart:typed_data';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
+import '../art/plugin_icon.dart';
 import '../plugins/pack/pack.dart';
 import '../plugins/plugin.dart';
 import 'market_models.dart';
@@ -43,7 +44,7 @@ class ListingPlugin extends GhostPlugin {
   @override
   String? get version => pack.version;
   @override
-  LucideIcon get icon => Lucide.all[pack.symbol] ?? Lucide.puzzle;
+  LucideIcon get icon => Lucide.all[pack.symbol] ?? pluginIcon;
   @override
   Uint8List? get iconPng => pack.icon;
 
@@ -84,7 +85,7 @@ class StuckPackPlugin extends GhostPlugin {
   @override
   PluginShelf get shelf => PluginShelf.values.asNameMap()[_pack?.shelf] ?? PluginShelf.tools;
   @override
-  LucideIcon get icon => Lucide.all[_pack?.symbol ?? _kept('symbol')] ?? Lucide.puzzle;
+  LucideIcon get icon => Lucide.all[_pack?.symbol ?? _kept('symbol')] ?? pluginIcon;
   @override
   Uint8List? get iconPng => _pack?.icon;
   @override

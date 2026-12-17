@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1774 887" preserveAspectRatio="none">
+  <!-- Match the two foreground silhouettes in crystal-valley.webp. A soft
+       outer edge retains the light cast by the gems against the new sky. -->
+  <defs>
+    <path id="banks" d="M0 887V150L13 133 24 175 19 251 51 185 135 126 138 156 136 221 86 358 104 346 103 362 94 390 105 380 139 363 132 407 92 477 112 465 125 460 123 477 108 507 132 495 139 510 151 536 161 546 161 493 183 458 201 494 201 581 212 567 216 582 215 637 231 605 253 586 256 616 242 655 260 647 263 672 276 667 280 690 290 699 288 723 313 710 345 751 375 757 540 793 646 821V887Z
+      M1774 887V269L1761 254 1731 314 1733 427 1721 414 1717 433 1719 460 1692 431 1687 462 1702 537 1691 523 1688 545 1683 525 1658 502 1640 536 1645 577 1631 568 1627 592 1593 578 1595 601 1560 615 1531 657 1537 689 1527 701 1529 736 1513 715 1508 755 1490 737 1483 761 1463 782 1400 795 1349 786 1283 807 1140 836V887Z"/>
+    <filter id="bloom" x="-10%" y="-15%" width="120%" height="130%">
+      <feGaussianBlur stdDeviation="19"/>
+    </filter>
+    <linearGradient id="ends">
+      <stop offset=".13" stop-color="white"/>
+      <stop offset=".32" stop-color="white" stop-opacity="0"/>
+      <stop offset=".68" stop-color="white" stop-opacity="0"/>
+      <stop offset=".87" stop-color="white"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#ends)">
+    <use href="#banks" filter="url(#bloom)" opacity=".68"/>
+    <use href="#banks"/>
+  </g>
+</svg>

@@ -1256,6 +1256,66 @@ body:has(.app-headerPane) .app-statusScrim {
   --app-rail-rule: #F8DDDD;
 }
 
+/* Orbit: charcoal panes with a cool cast and muted blue replies. */
+:root:root:root:root[data-theme-preset='orbit'] {
+  --glacier-gray-1: #121418;
+  --glacier-gray-2: #171A1F;
+  --glacier-gray-3: #1F232A;
+  --glacier-gray-4: #262B33;
+  --glacier-gray-5: #303640;
+  --glacier-gray-6: #545C68;
+  --glacier-gray-7: #7F8998;
+  --glacier-gray-8: #959FAE;
+  --glacier-gray-9: #AFB7C2;
+  --glacier-gray-10: #BEC6D1;
+  --glacier-gray-11: #D5DBE3;
+  --glacier-gray-12: #F3F5F8;
+  --glacier-radius-scale: 1.1;
+  --app-orbit-primary: #F0F6FF;
+  --glacier-focus-ring: var(--app-orbit-primary);
+  --app-accent: var(--app-orbit-primary);
+  --app-on-accent: #121418;
+  --app-pair-fill: var(--app-orbit-primary);
+  --app-on-pair-fill: #121418;
+  --app-online: #7DD3B0;
+  --app-voice-mark: var(--app-ink-2);
+  --app-rule: transparent;
+  --app-card-rule: transparent;
+  --app-settings-group: plain;
+  --app-control-border: #717D8D;
+  --app-bubble-mine: #33465F;
+  --app-on-bubble-mine: #FFFFFF;
+  --app-sent-stroke: transparent;
+  --app-bubble-theirs: #232931;
+  --app-received-stroke: transparent;
+  --app-graphite-selection: #242F3D;
+  --app-selection-mark: bar;
+  --app-selection-stroke: #9ABCE5;
+  --app-graphite-unread: #9ABCE5;
+  --app-graphite-count: #C0D5F0;
+  --app-graphite-aside: #101216;
+  --app-graphite-compose: #1D2128;
+  --app-graphite-edge: transparent;
+  --app-compose-shape: pill;
+  --app-compose-radius: 26px;
+}
+[data-theme-preset='orbit'] .app-side,
+[data-theme-preset='orbit'] .settingsGraphiteList {
+  --app-paper: #0D0F12;
+  --app-paper-2: #1A1E24;
+  --app-paper-3: #242F3D;
+  --app-ink: #F3F5F8;
+  --app-ink-2: #C8CED7;
+  --app-ink-3: #AAB2BF;
+  --app-ink-4: #8A96A6;
+}
+[data-theme-preset='orbit'] .app-side.app-rail {
+  --app-paper: #08090B;
+  --app-paper-2: #171A1F;
+  --app-paper-3: #252B34;
+  --app-rail-rule: transparent;
+}
+
 /* Mist: morning fog on pale water. A faintly aqua white page, deep-teal ink, deep-teal bubbles of your own. Light. */
 :root[data-theme-preset='mist'] {
   --glacier-gray-1: #F8FEFD;

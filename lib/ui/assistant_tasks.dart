@@ -694,7 +694,7 @@ class _Task extends StatelessWidget {
               : terminal
               ? Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), child: logLine())
               : Padding(
-                  padding: const EdgeInsets.only(top: 13, bottom: 9),
+                  padding: const EdgeInsets.fromLTRB(16, 13, 16, 9),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

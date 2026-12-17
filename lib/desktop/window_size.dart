@@ -1,6 +1,7 @@
 import '../platform_info.dart';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 
 /// Under `flutter test`, which draws no window.
 bool get isUnderTest => PlatformInfo.environment.containsKey('FLUTTER_TEST');
@@ -11,13 +12,23 @@ bool get isUnderTest => PlatformInfo.environment.containsKey('FLUTTER_TEST');
 abstract final class DeskWindow {
   static const _channel = MethodChannel('ghost_desktop/window');
   static bool? _compact;
+  static bool get supportsOrbit => PlatformInfo.isMacOS && !isUnderTest;
+  static final orbitWelcome = ValueNotifier(false);
+  static const orbitWidth = 600.0;
+  static const orbitMargin = 66.0;
+  static bool extended = false;
 
   /// Small ([on]) or the window's own size; said once for each change.
   static Future<void> compact(bool on) async {
     if (_compact == on || isUnderTest) return;
     _compact = on;
     try {
-      await _channel.invokeMethod<void>('compact', on);
+      if (on && orbitWelcome.value && PlatformInfo.isMacOS) {
+        extended = await _channel.invokeMethod<bool>('orbitCompact', {'margin': orbitMargin, 'width': orbitWidth}) ?? false;
+      } else {
+        extended = false;
+        await _channel.invokeMethod<void>('compact', on);
+      }
     } catch (_) {
       // A window that can't (Linux): as it is.
     }

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
+import '../art/plugin_icon.dart';
 
 /// Every icon Settings draws, by the name the web app imports it under from `@glacier/icons` (a proxy over
 /// lucide-react), plus the app's own back arrow (art/Icons.tsx `ArrowLeft`).
@@ -79,7 +80,7 @@ LucideIcon _kit(SettingsGlyph glyph) => switch (glyph) {
       SettingsGlyph.hardDriveUpload => Lucide.hardDriveUpload,
       SettingsGlyph.info => Lucide.info,
       SettingsGlyph.mic => Lucide.mic,
-      SettingsGlyph.puzzle => Lucide.puzzle,
+      SettingsGlyph.puzzle => pluginIcon,
       SettingsGlyph.search => Lucide.search,
       SettingsGlyph.shapes => Lucide.shapes,
       SettingsGlyph.sparkles => Lucide.sparkles,

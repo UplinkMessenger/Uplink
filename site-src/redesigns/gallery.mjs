@@ -9,7 +9,7 @@ export function gallery(){
     <a href="islands/">Floating islands</a><a href="/">Current site ${icon('square-arrow-out-up-right')}</a></div></header>
   <main>
     <div class="lead"><div><h1>Ten ways into <em>Uplink.</em></h1>
-    <p>Open a design to try it. Use the arrows in the corner to switch designs on the same page.</p></div>
+    <p>Open a design to try it, or <a href="orbit/frames/"><u>compare ten Orbit headers with live chat</u></a>.</p></div>
     <div class="modes"><button aria-pressed="true">${icon('laptop')} Desktop</button><button aria-pressed="false">${icon('smartphone')} Mobile</button></div></div>
     <div class="grid">${concepts.map((d,i)=>`<a id="${d.id}" href="${d.id}/">
       <div class="view"><img ${i<2?'':'loading="lazy"'} width="1440" height="900" src="thumbs/${d.id}.webp" alt="${d.title} homepage"></div>

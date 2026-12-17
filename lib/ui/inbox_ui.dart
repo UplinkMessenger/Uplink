@@ -22,6 +22,7 @@ import '../reaction_usage.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
+import '../art/plugin_icon.dart';
 import '../backgrounds.dart';
 import '../inbox/bluesky.dart';
 import '../inbox/alerts.dart';
@@ -1811,7 +1812,7 @@ List<Widget> _paneBody(BuildContext context, InboxNetwork n) {
         children: [
           SettingRow(
             key: const ValueKey('plugin-switch'),
-            icon: _icon(Lucide.puzzle),
+            icon: _icon(pluginIcon),
             label: n.enabled ? 'Disconnect ${n.name}' : 'Connect ${n.name}',
             control: GlacierSwitch(checked: n.enabled, ariaLabel: 'Use ${n.name}', onCheckedChange: (want) {
               if (!want) return unawaited(turnOffNetwork(context, n));

@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { decode } from './lib/html_md.mjs';
 import { ORIGIN } from './lib/site_facts.mjs';
+import { cardTags } from './lib/share_images.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const HERE = join(ROOT, 'docs-src/book'); // the reader's CSS and script, the EPUB's CSS (and the guide's chapters)
@@ -303,10 +304,7 @@ const reader = `<!doctype html>
 <meta property="og:title" content="${esc(TITLE)}">
 <meta property="og:description" content="${esc(DESCRIPTION)}">
 <meta property="og:url" content="${URL}">
-<meta property="og:image" content="${URL}cover.jpg">
-<meta property="og:image:width" content="1264">
-<meta property="og:image:height" content="1680">
-<meta name="twitter:card" content="summary">
+${cardTags(URL,esc(TITLE))}
 <script type="application/ld+json">${JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'Book',

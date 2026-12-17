@@ -14,7 +14,7 @@ import 'package:glacier/glacier.dart';
 
 import '../app_state.dart';
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
+import '../art/plugin_icon.dart';
 import '../kit/settings_kit.dart';
 import '../sms.dart';
 import '../market/market_state.dart';
@@ -45,7 +45,7 @@ List<SettingsSection> pluginsSettings() => PluginRegistry.instance.isEmpty ? con
 SettingsSection pluginsSection([PluginRegistry? registry]) => SettingsSection(
       id: 'plugins',
       label: 'Plugins',
-      icon: const AppIcon(Lucide.puzzle, size: 18),
+      icon: const AppIcon(pluginIcon, size: 18),
       hue: 'rose',
       group: 'plugins',
       summary: (m) {

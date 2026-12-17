@@ -37,6 +37,10 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.14.3** (2026-12-17, build 305). Orbit is the default dark theme and desktop starts in dark mode.
+  Saved themes and bubble colors take precedence. The desktop sign-in and account creation window now uses
+  a 684 × 760 layout, with the Orbit scene around the form and a cool white primary button.
+
 - **Uplink 0.14.2** (2026-12-17, build 304). Codex joins Claude in Messages and Circles. Both assistants offer
   Focus + Inbox, Timeline, Board and Terminal. The Codex picker includes Astra, Sol, Terra and Luna.
   Plugins › Your devices adds opt-in encrypted draft sync, reviewed plugin preferences and account recovery.

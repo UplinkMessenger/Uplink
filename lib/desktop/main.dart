@@ -198,7 +198,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // made small for it. Read only now that what answers the screens is chosen (Sms.calls, above): read before, as 0.10.0
   // did, the choices came from nowhere and every launch started with none, a computer of its own back at the welcome
   // (Matt, 2026-11-20: "when signing in the app re launches and I have to login twice").
-  final state = AppState();
+  final state = AppState.desktop();
   // Where each space's messages are kept, found before any space is read (lib/voice/space_history.dart).
   final loaded = await Future.wait<Object?>([AccentSheets.load(), state.load(), SpaceHistory.instance.ready()]);
   // The language chosen, loaded before the first page is drawn (lib/l10n/words.dart, GMFB-32).
@@ -336,11 +336,13 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   if (firstSync) {
     await waitForDesktopSync(state, step, local: Future.wait<void>([peopleUp, inboxUp]), account: Me.instance.firstSync);
   }
-  await leaveSplashWindow(compact: alone && state.choice('me_username', '').isEmpty);
+  final welcome = alone && state.choice('me_username', '').isEmpty;
+  DeskWindow.orbitWelcome.value = DeskWindow.supportsOrbit && welcome;
+  await leaveSplashWindow(compact: welcome);
   usernamePromptLive = true;
   // The title strip bare from the first frame where the app opens on signing up, or on linking a phone again (DeskHome
   // says so for itself after each frame).
-  DeskTitleBar.setup.value = alone ? state.choice('me_username', '').isEmpty : link.phone == null;
+  DeskTitleBar.setup.value = alone ? welcome : link.phone == null;
   runApp(DesktopApp(review: alone ? review : null, sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents));
   Analytics.instance.measureFirstFrame();
 }
@@ -774,7 +776,10 @@ class _DeskHomeState extends State<DeskHome> {
   /// wizard (lib/desktop/window_size.dart). Anything but the app itself is [setup]: the title strip holds none of the
   /// app's buttons over it (DeskTitleBar.setup), told after the frame, since the strip is built before this page.
   Widget _sized(bool compact, Widget child, {bool setup = true}) {
+    final welcome = DeskWindow.supportsOrbit && child is StandaloneWelcome;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      DeskWindow.orbitWelcome.value = welcome;
       DeskTitleBar.setup.value = setup;
       unawaited(DeskWindow.compact(compact));
     });

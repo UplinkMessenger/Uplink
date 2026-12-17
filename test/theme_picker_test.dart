@@ -34,9 +34,84 @@ void main() {
     }
   });
 
+  test('desktop starts in Orbit and honors saved looks and bubble colors', () {
+    final state = AppState.desktop();
+    expect(state.theme, 'dark');
+    expect(state.look, Look.orbit);
+    expect(state.bubble, 'theme');
+    expect(ghostAttrs(state, 'desktop')['theme-preset'], 'orbit');
+    expect(ghostAttrs(state, 'desktop')['theme'], 'dark');
+    state.setTheme('light');
+    expect(state.look, Look.ghost);
+    expect(state.bubble, 'white');
+    state.setTheme('dark');
+    expect(state.look, Look.orbit);
+    state.setLook(Look.ghost);
+    expect(state.choice(Look.pref, ''), 'ghost');
+    expect(state.look, Look.ghost);
+    expect(state.bubble, 'white');
+    state.setLook(Look.porcelain);
+    state.setBubble('pink');
+    expect(state.look, Look.porcelain);
+    expect(state.bubble, 'pink');
+    expect(AppState().look, Look.ghost);
+  });
+
+  testWidgets('system dark mode selects Orbit until a preset is chosen', (tester) async {
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    final app = AppState();
+    await tester.pumpWidget(AppScope(
+      state: app,
+      child: Builder(builder: (context) => Text(AppState.of(context).look.name, textDirection: TextDirection.ltr)),
+    ));
+    expect(find.text('ghost'), findsOneWidget);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pump();
+    expect(find.text('orbit'), findsOneWidget);
+    expect(app.bubble, 'theme');
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pump();
+    expect(find.text('ghost'), findsOneWidget);
+    app.setLook(Look.ghost);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pump();
+    expect(find.text('ghost'), findsOneWidget);
+  });
+
+  testWidgets('Orbit keeps flat reading surfaces legible on both layouts', (tester) async {
+    final base = await loadSheet(tester);
+    for (final platform in ['desktop', 'mobile']) {
+      final page = Tokens.root(base, attrs: Look.orbit.attrs(platform: platform, theme: 'light'));
+      final side = page.child(classes: {'app-side'});
+      final rail = page.child(classes: {'app-side', 'app-rail'});
+      expect(page.isDark && page.graphite, isTrue);
+      expect(page.color('glacier-bg').toARGB32(), 0xff121418);
+      expect(side.color('glacier-bg').toARGB32(), 0xff0d0f12);
+      expect(rail.color('glacier-bg').toARGB32(), 0xff08090b);
+      expect(page.color('app-graphite-compose').toARGB32(), 0xff1d2128);
+      expect(page.color('app-bubble-mine').toARGB32(), 0xff33465f);
+      for (final token in ['app-accent', 'app-pair-fill', 'glacier-focus-ring']) {
+        expect(page.color(token).toARGB32(), 0xfff0f6ff, reason: '$platform $token');
+      }
+      expect(contrast(page.color('app-on-accent'), page.color('app-accent')), greaterThanOrEqualTo(4.5));
+      for (final surface in [page, side, rail]) {
+        final paper = surface.color('glacier-bg');
+        for (final ink in ['app-ink', 'app-ink-2', 'app-ink-3']) {
+          expect(contrast(surface.color(ink), paper), greaterThanOrEqualTo(4.5), reason: '$platform $ink');
+        }
+      }
+      expect(contrast(page.color('app-on-bubble-mine'), page.color('app-bubble-mine')), greaterThanOrEqualTo(4.5));
+      expect(contrast(page.color('app-on-pair-fill'), page.color('app-pair-fill')), greaterThanOrEqualTo(4.5));
+      expect(contrast(page.color('app-ink'), page.color('app-bubble-theirs')), greaterThanOrEqualTo(4.5));
+      expect(contrast(page.color('app-ink-3'), page.color('app-graphite-compose')), greaterThanOrEqualTo(4.5));
+      expect(contrast(side.color('app-ink'), side.selection), greaterThanOrEqualTo(4.5));
+    }
+  });
+
   testWidgets('shipped themes match the selected studies across panes and chat surfaces', (tester) async {
     final base = await loadSheet(tester);
-    for (final look in Look.themes.skip(1)) {
+    for (final look in Look.themes.skip(1).where((look) => look != Look.orbit)) {
       final study = studies.singleWhere((s) => s.name == look.after);
       final source = study.apply(base);
       for (final platform in ['desktop', 'mobile']) {
@@ -157,6 +232,7 @@ void main() {
         'Pool Tile',
         'Black Cherry',
         'Rose',
+        'Orbit',
       ]);
       for (final look in [...Look.themes, Look.ghost]) {
         expect(option(look).hitTestable(), findsOneWidget);
@@ -214,6 +290,17 @@ void main() {
       expect(app.look, Look.ghost);
       expect(app.theme, 'system');
       expect(app.bubble, 'blue');
+      expect(app.choice(Look.pref, ''), isEmpty);
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await settle(tester);
+      expect(tester.widget<GlacierPressable>(option(Look.orbit)).selected, isTrue);
+      expect(app.bubble, 'blue');
+      expect(tester.element(option(Look.orbit)).tokens.color('app-paper').toARGB32(), 0xff121418);
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+      await settle(tester);
+      expect(tester.widget<GlacierPressable>(option(Look.orbit)).selected, isFalse);
+      expect(app.theme, 'system');
     });
   }
 }

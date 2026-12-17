@@ -10,11 +10,22 @@ import 'store_build.dart';
 /// message is sent, previews and the code button as a notification is made). Calls' settings read their choices here
 /// ([VoiceChoices], packages/uplink_voice).
 class AppState extends ChangeNotifier implements VoiceChoices {
+  AppState() : _initialMode = 'system';
+  AppState.desktop() : _initialMode = 'dark';
+
+  final String _initialMode;
+  Brightness _systemBrightness = Brightness.light;
+
+  /// A saved preset always wins. Otherwise Orbit is the dark counterpart of
+  /// Uplink's light appearance, including when the system changes modes.
+  Look get defaultLook => theme == 'dark' || (theme == 'system' && _systemBrightness == Brightness.dark) ? Look.orbit : Look.ghost;
+
   /// Every choice, a string under its key, as last read or set.
   final Map<String, String> _prefs = {};
 
   /// Reads the choices, once, before anything is drawn. Where they cannot be read every choice is its default.
   Future<void> load() async {
+    _systemBrightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
     try {
       _prefs.addAll(await Sms.instance.prefs());
     } catch (_) {}
@@ -85,20 +96,18 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   void changed() => notifyListeners();
 
   /// system, light, dark.
-  String get theme => choice('theme', 'system');
+  String get theme => choice('theme', _initialMode);
   void setTheme(String v) => set('theme', v);
 
   /// The emoji set (lib/emoji_sets.dart): 'system' is the phone's own.
   String get emoji => choice('emoji', 'system');
   void setEmoji(String v) => set('emoji', v);
 
-  /// Your own bubbles: white where nothing has been chosen (Matt, 2026-11-14: "change the default chat bubble to
-  /// be white"; it was 'ghost', Ghost Keyboard's primary), 'ink' the page's ink on paper, 'wallpaper' the accent
-  /// Android takes from the phone's wallpaper (lib/backgrounds.dart).
-  String get bubble => choice('bubble', 'white');
+  /// Orbit supplies the reply color in dark mode. A chosen color overrides it.
+  String get bubble => choice('bubble', look == Look.orbit ? 'theme' : 'white');
   void setBubble(String v) => set('bubble', v);
 
-  /// The look of the whole app (lib/looks.dart): Uplink, the app's own, where none was chosen.
+  /// The look of the whole app (lib/looks.dart).
   Look get look => Look.of(this);
 
   /// Choosing a look makes your bubbles the look's own ('theme'); going back to Uplink puts back the colour they had
@@ -112,14 +121,19 @@ class AppState extends ChangeNotifier implements VoiceChoices {
   /// choosing the look again brings its pack back ([Look.last]): Uplink in Lamplight is still in Lamplight after a
   /// while in Sharp.
   void setLook(Look l) {
-    if (l == look) return;
+    if (l == look) {
+      // Choosing Graphite while still on the system's light palette must
+      // pin it before the picker switches the mode to dark.
+      if (choice(Look.pref, '').isEmpty) keep(Look.pref, l.name);
+      return;
+    }
     if (look == Look.ghost && bubble != 'theme') set('bubble_before_look', bubble);
     keep(Look.packPref(look.family), look.isPack ? look.name : '');
     keep(Look.packPref(l.family), l.isPack ? l.name : '');
     set('theme_bubble', l.keyboard);
     set(Look.pref, l.name);
     if (l != Look.ghost) {
-      if (bubble != 'theme') setBubble('theme');
+      if (choice('bubble', '') != 'theme') setBubble('theme');
     } else if (bubble == 'theme') {
       setBubble(choice('bubble_before_look', 'white'));
     }
@@ -182,16 +196,49 @@ class AppState extends ChangeNotifier implements VoiceChoices {
 }
 
 /// Puts [state] over the app, for [AppState.of], and rebuilds what reads it each time the state says it changed.
-class AppScope extends StatelessWidget {
+class AppScope extends StatefulWidget {
   const AppScope({super.key, required this.state, required this.child});
   final AppState state;
   final Widget child;
 
   @override
+  State<AppScope> createState() => _AppScopeState();
+}
+
+class _AppScopeState extends State<AppScope> with WidgetsBindingObserver {
+  AppState get state => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    state._systemBrightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+  }
+
+  @override
+  void didUpdateWidget(AppScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state != state) state._systemBrightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    final previous = state.look;
+    state._systemBrightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    if (previous != state.look) state.changed();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: state,
         builder: (context, _) {
-          final scope = _AppScope(state: state, version: Object(), child: child);
+          final scope = _AppScope(state: state, version: Object(), child: widget.child);
           // Keep media changes (e.g. keyboard insets) out of the preference
           // listener, and preserve the navigator when motion is toggled.
           return Builder(builder: (context) {

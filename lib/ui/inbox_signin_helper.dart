@@ -7,6 +7,7 @@ import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
+import '../art/plugin_icon.dart';
 import '../desktop/private_browser.dart';
 import '../inbox/account_helper.dart';
 import '../inbox/curl_sync.dart';
@@ -171,7 +172,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
               alignment: Alignment.center,
               // 0: the extension's way, before the numbered steps.
               child: n == 0
-                  ? AppIcon(Lucide.puzzle, size: 13, color: current ? t.color('app-paper') : t.color('app-ink-3'))
+                  ? AppIcon(pluginIcon, size: 13, color: current ? t.color('app-paper') : t.color('app-ink-3'))
                   : Text('$n', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: current ? t.color('app-paper') : t.color('app-ink-3'))),
             ),
             Expanded(
@@ -212,7 +213,7 @@ class _HelperSignInScreenState extends State<HelperSignInScreen> {
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              AppIcon(Lucide.puzzle, size: 20, color: t.color('app-ink')),
+              AppIcon(pluginIcon, size: 20, color: t.color('app-ink')),
               SizedBox(width: t.space(2)),
               Expanded(child: Text('Easier: the Uplink keys extension', style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink')))),
             ]),

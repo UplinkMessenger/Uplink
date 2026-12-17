@@ -57,6 +57,7 @@ import '../sounds.dart';
 import 'common.dart';
 import 'new_group.dart';
 import '../art/lucide_more.dart';
+import '../art/plugin_icon.dart';
 import 'call_float.dart' show CallFloatLayer;
 import 'call_mini.dart' show toggleCallMini;
 import '../desktop/mini_window.dart' show CallMini;
@@ -1712,7 +1713,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                     if (r.id == 'contacts') ...[
                       ?files,
                       if (!StoreBuild.on) _railWallet,
-                      if (!Sms.browser) NavItem(id: 'plugins', icon: Lucide.puzzle, label: 'Plugins', count: MarketState.instance.updates.length),
+                      if (!Sms.browser) NavItem(id: 'plugins', icon: pluginIcon, label: 'Plugins', count: MarketState.instance.updates.length),
                     ],
                   ],
               ],

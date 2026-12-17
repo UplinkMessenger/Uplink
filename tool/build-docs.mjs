@@ -91,6 +91,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { htmlToMarkdown } from './lib/html_md.mjs';
 import { FACTS, NAME, ORIGIN, SUMMARY, factsMarkdown } from './lib/site_facts.mjs';
+import { cardImage, cardTags } from './lib/share_images.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'docs-src');
@@ -497,7 +498,6 @@ const mdOf = (p) => (p.slug === 'index' ? 'index.md' : `${p.slug}.md`);
 
 // --- what a page says of itself to search and AI agents (see WHAT ELSE IT WRITES) --------------------------------------
 
-const OG_IMAGE = `${ORIGIN}/art/space/og.jpg?v=2`; // the home page's own (site/index.html), 1200x630
 const ORG = { '@type': 'Organization', '@id': `${ORIGIN}/#org`, name: 'Satellite.im', url: `${ORIGIN}/` };
 const WEBSITE = { '@type': 'WebSite', '@id': `${ORIGIN}/#website`, name: NAME, url: `${ORIGIN}/` };
 // JSON-LD in a <script>: `<` written as \u003c, so no words in it can close the script.
@@ -511,7 +511,7 @@ function crumbs(p, url) {
 const articleLd = (p, url) => ({
   '@context': 'https://schema.org',
   '@graph': [
-    { '@type': 'TechArticle', '@id': `${url}#article`, headline: p.heading ?? p.title, description: p.summary ?? '', url, inLanguage: 'en', image: OG_IMAGE, isPartOf: WEBSITE, author: ORG, publisher: ORG },
+    { '@type': 'TechArticle', '@id': `${url}#article`, headline: p.heading ?? p.title, description: p.summary ?? '', url, inLanguage: 'en', image: cardImage(url), isPartOf: WEBSITE, author: ORG, publisher: ORG },
     crumbs(p, url),
   ],
 });
@@ -522,10 +522,7 @@ ${md ? `<link rel="alternate" type="text/markdown" href="${md}" title="This page
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(summary)}">
 <meta property="og:url" content="${url}">
-<meta property="og:image" content="${OG_IMAGE}">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">
+${cardTags(url,esc(title))}
 ${jsonLd(ld)}`;
 // A page's words for the search: its scripts first (the alpha guide has one), then its icons and tags.
 const strip = (h) => h.replace(/<script\b[\s\S]*?<\/script>/g, ' ').replace(/<svg[\s\S]*?<\/svg>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/g, ' ').replace(/\s+/g, ' ').trim();

@@ -5,90 +5,121 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../art/app_icon.dart';
+import '../art/loading_logo.dart';
 import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
-import 'orbit_header.dart';
+import '../looks.dart';
+import 'orbit_scene.dart';
 import 'window_chrome.dart';
+
+/// Keep the form, including its verification step, in Orbit over the night
+/// scene. The app's own theme and accessible type settings remain intact.
+class OrbitEntryTheme extends StatelessWidget {
+  const OrbitEntryTheme({super.key, required this.builder});
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final outer = context.tokens;
+    if (outer.attrs['theme-preset'] == 'orbit') return builder(context);
+    return GlacierTheme(
+      sheet: outer.sheet,
+      attrs: {
+        ...Look.orbit.attrs(platform: outer.attrs['platform'] ?? 'mobile'),
+        if (outer.attrs['font'] == 'readable') 'font': 'readable',
+      },
+      typography: outer.typography,
+      child: Builder(builder: builder),
+    );
+  }
+}
 
 /// Shared first-launch, sign-in and verification layout. Only the artwork
 /// animates. The whole page can scroll above a keyboard or on a short display.
 class SignalEntry extends StatelessWidget {
-  const SignalEntry({super.key, required this.title, required this.action, required this.children, this.compact = false});
+  const SignalEntry({super.key, required this.title, required this.action, required this.children, this.compact = false, this.primary, this.footer = const []});
 
   final String title;
   final bool compact;
   final SignalLink? action;
   final List<Widget> children;
+  final Widget? primary;
+  final List<Widget> footer;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final paper = t.color('app-paper');
+    final mac = OrbitScene.compactOf(context);
+    // Keep the text column clear and let the primary button extend under the banks.
+    final crystalMargin = mac ? 17.0 : 0.0;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final padding = MediaQuery.paddingOf(context);
     return LayoutBuilder(builder: (context, box) {
-      final width = math.min(544.0, box.maxWidth);
-      final wide = box.maxWidth > width;
-      final side = width < 380 ? 20.0 : width < 480 ? 28.0 : 40.0;
-      final available = math.max(0.0, box.maxHeight - keyboard - padding.bottom - (wide ? padding.top + 32 : 0));
-      final height = compact
-          ? (available * .36).clamp(width * .46, width * .64)
-          : (available * .48).clamp(width * .5, width * .8);
-      final header = WindowDragArea(
-        child: SizedBox(
-          height: height,
-          child: Stack(fit: StackFit.expand, children: [
-            const OrbitHeader(),
-            if (action != null)
-              PositionedDirectional(
-                top: (wide ? 0 : padding.top) + 8,
-                end: 16,
-                start: 16 + TopBarLights.roomOf(context),
-                child: Align(alignment: AlignmentDirectional.centerEnd, child: action),
-              ),
-          ]),
-        ),
-      );
-      final form = Container(
-        constraints: BoxConstraints(minHeight: wide ? 0 : math.max(0, available - height)),
-        padding: EdgeInsets.fromLTRB(side, compact ? 20 : 28, side, 32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(title, style: pageText(t, t.fontSize('2xl'), weight: 'bold', height: 1.2, color: t.color('app-ink'))),
-            ),
-            ...children,
-          ],
-        ),
-      );
-      final content = ColoredBox(
-        color: paper,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [header, form]),
-      );
-      return ColoredBox(
-        color: wide ? t.color('app-paper-2') : paper,
-        child: SafeArea(
-          top: wide,
-          child: Padding(
-            padding: EdgeInsets.only(bottom: keyboard),
-            child: SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      final width = box.maxWidth;
+      final gutter = width < 380 ? 12.0 : width < 480 ? 18.0 : 32.0;
+      final inset = width < 380 ? 12.0 : width < 480 ? 18.0 : 26.0;
+      final fieldPadding = EdgeInsets.symmetric(horizontal: inset + crystalMargin);
+      final logoSpace = (box.maxHeight * (compact ? .32 : .39) - padding.top - 60 - (mac && compact ? 26 : 0)).clamp(90.0, 330.0);
+      final logo = math.min(compact ? 154.0 : 196.0, logoSpace * .88);
+      return OrbitFrame(
+        action: action,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: keyboard),
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 24),
+            child: Center(
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: wide ? available + 32 : 0),
-                child: Center(
-                  child: SizedBox(
-                    width: width,
-                    child: wide
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            child: ClipRRect(borderRadius: BorderRadius.circular(24), child: content),
-                          )
-                        : content,
+                constraints: BoxConstraints(maxWidth: 462 + 2 * crystalMargin),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  WindowDragArea(
+                    child: SizedBox(
+                      height: keyboard > 0 ? 16 : logoSpace,
+                      child: keyboard > 0 ? null : Align(
+                        alignment: const Alignment(0, -.55),
+                        child: Semantics(
+                          image: true,
+                          label: 'Uplink',
+                          child: LoadingLogo(width: logo, color: const Color(0xffffffff), turning: false),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  Container(
+                    padding: EdgeInsets.symmetric(vertical: width < 380 ? 16 : 24),
+                    decoration: BoxDecoration(
+                      color: t.color('app-paper').withValues(alpha: .94),
+                      border: Border.all(color: t.color('app-ink-4').withValues(alpha: .5)),
+                      borderRadius: BorderRadius.circular(26),
+                      boxShadow: const [BoxShadow(color: Color(0x38030b29), blurRadius: 36, offset: Offset(0, 12))],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: fieldPadding,
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            Semantics(
+                              header: true,
+                              child: Text(title, style: pageText(t, t.fontSize(mac ? 'xl' : '2xl'), weight: 'bold', height: 1.2, color: t.color('app-ink'))),
+                            ),
+                            ...children,
+                          ]),
+                        ),
+                        if (primary != null)
+                          Padding(
+                            padding: mac ? EdgeInsets.fromLTRB(8, compact ? 0 : 24, 8, 0) : fieldPadding,
+                            child: primary,
+                          ),
+                        if (footer.isNotEmpty)
+                          Padding(
+                            padding: fieldPadding,
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: footer),
+                          ),
+                      ],
+                    ),
+                  ),
+                ]),
               ),
             ),
           ),
@@ -184,7 +215,7 @@ class SignalLink extends StatelessWidget {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
                     decoration: BoxDecoration(
-                      color: Color(state.hovered || state.focused ? 0xee0a1029 : 0xaa0a1029),
+                      color: t.color(state.hovered || state.focused ? 'app-paper-3' : 'app-paper').withValues(alpha: .86),
                       borderRadius: BorderRadius.circular(24),
                       border: Border.all(color: Color(state.focused ? 0xffffffff : 0x66ffffff)),
                     ),

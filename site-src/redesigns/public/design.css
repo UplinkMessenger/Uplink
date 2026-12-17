@@ -1,5 +1,7 @@
-@font-face {font-family:Inter;src:url(/fonts/InterVariable-latin.ttf);font-weight:100 900;font-display:swap}
-@font-face {font-family:Saira;src:url(Saira-BlackItalic.ttf);font-weight:700 900;font-style:italic;font-display:swap}
+@font-face {font-family:Inter;src:url(InterVariable-latin.woff2) format('woff2'),url(/fonts/InterVariable-latin.ttf) format('truetype');font-weight:100 900;font-display:swap}
+@font-face {font-family:Saira;src:url(Saira-BlackItalic.woff2) format('woff2'),url(Saira-BlackItalic.ttf) format('truetype');font-weight:700 900;font-style:italic;font-display:swap}
+/* Reuse the loaded Inter face in the walkthroughs. */
+.gm {--font:Inter,system-ui,sans-serif}
 
 :root {
   --u-bg:#060810; --u-bg-2:#0c0f19; --u-paper:#101420; --u-body:Inter,system-ui,sans-serif;
@@ -47,8 +49,8 @@
 .rd-content {position:relative;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:4%;min-height:max(680px,calc(100svh - var(--bar)));padding-block:clamp(42px,6vh,104px)}
 .rd-copy {position:relative;z-index:3;min-width:0;pointer-events:none}
 .rd-copy>* {pointer-events:auto}
-.rd-hero h1,.rd-live h2,.rd-tour h2,.rd-end h2 {margin:0;line-height:1;letter-spacing:-.062em;font:800 clamp(57px,6.65vw,108px)/.99 var(--u-body);letter-spacing:-.067em;text-wrap:balance}
-.rd-content em,.rd-live em,.rd-tour em {font:italic 900 1.045em/.93 Saira,system-ui,sans-serif;letter-spacing:-.054em;color:var(--highlight)}
+.rd-hero h1,.rd-live h2,.rd-tour h2,.rd-end h2 {margin:0;line-height:1;letter-spacing:-.062em;font:800 clamp(57px,6.65vw,108px)/.99 var(--u-body);letter-spacing:-.046em;text-wrap:balance}
+.rd-content em,.rd-live em,.rd-tour em {font:italic 900 1.045em/.93 Saira,system-ui,sans-serif;letter-spacing:-.037em;color:var(--highlight)}
 .rd-summary>p:first-child,.rd-live p:not([class]),.rd-end p:first-of-type,.rd-tour-head p {
   font:440 clamp(16px,1.32vw,21px)/1.55 var(--u-body);letter-spacing:-.017em;
   max-width:49ch;margin:24px 0 30px;color:var(--u-ink-2);text-wrap:pretty
@@ -69,7 +71,7 @@
 .rd-end .note .u-i {width:16px}
 .rd-bat {pointer-events:none;object-fit:contain;filter:drop-shadow(0 18px 24px #15094744)}
 .rd-demo {position:relative;min-width:0}
-.rd-demo button:not(.stage button),.rd-guide button,.rd-switch button {color:inherit;font:inherit;background:none;cursor:pointer;border:0;padding:0;transition:background .2s,color .2s,transform .2s}
+:where(.rd-demo button:not(.stage button),.rd-guide button,.rd-switch button) {color:inherit;font:inherit;background:none;cursor:pointer;border:0;padding:0;transition:background .2s,color .2s,transform .2s}
 .rd-demo button:not(.stage button):active,.rd-guide button:active {transform:scale(.97)}
 .rd-demo a,.rd-guide a {font:600 14px/1.4 var(--u-body);color:var(--highlight);gap:4px;min-height:44px}
 .rd-demo a:hover,.rd-guide a:hover {text-decoration:underline;text-underline-offset:4px}
@@ -336,26 +338,132 @@
 
 /* Layered relay landscape. The main scene and the fullscreen view use the same art. */
 .rd-scene {position:absolute;inset:0;z-index:-2;pointer-events:none;overflow:hidden;background:#0d194a}
-.rd-back,.rd-scene svg {width:100%;height:100%;position:absolute;inset:0;object-fit:cover}
-.rd-scene svg {filter:drop-shadow(0 0 4px #abcfff)}
-.rd-rock,.rd-mesa {position:absolute;display:block;will-change:transform}
-.rd-rock {background:url(art/islets.webp) no-repeat;background-size:300% 100%;aspect-ratio:1}
-.rd-rock.distant {left:11%;width:13%;top:31%;opacity:.8}
-.rd-rock.far {right:7%;width:15%;top:36%;background-position:right;opacity:.85}
-.rd-rock.small {right:1%;width:12%;top:66%;background-position:left}
-.rd-rock.middle {left:5%;top:70%;width:18%;background-position:center}
-.rd-mesa {aspect-ratio:760/695;height:auto}
-.rd-mesa.west {width:22%;left:-4%;top:46%}
-.rd-mesa.east {width:19%;right:-3%;top:53%;scale:-1 1}
+.rd-scene svg {width:100%;height:100%;position:absolute;inset:0;overflow:visible}
+.rd-scene>svg {filter:drop-shadow(0 0 4px #abcfff)}
+.rd-scene .rd-relays {filter:drop-shadow(0 0 2px #afbbff)}
+.rd-rock,.rd-mesa {position:absolute;display:block;will-change:translate}
+.rd-rock {background:url(art/peaks.webp) no-repeat;background-size:200% 200%;aspect-ratio:1}
+.rd-rock:is(.middle,.distant,.far) {background-image:url(art/terraces.webp)}
+.rd-water {opacity:.72;mask-image:linear-gradient(black 77%,transparent)}
 .rd-freeze,.rd-landscape a {position:absolute;z-index:4;left:22px;bottom:18px;display:grid;place-items:center;background:#0a102994;border:1px solid #ffffff49;border-radius:50%;color:white;width:44px;height:44px;cursor:pointer}
 .rd-freeze:hover {background:#141831}
 .rd-freeze[aria-pressed=false] svg+svg,.rd-freeze[aria-pressed=true] svg:first-child {display:none}
 .rd-landscape {margin:0;background:#050911}
 .rd-landscape main {position:relative;isolation:isolate;height:100svh;overflow:hidden}
 .rd-landscape a {bottom:auto;top:20px;width:auto;text-decoration:none;font:550 14px Inter;display:flex;gap:9px;padding:0 15px;border-radius:24px}
-.rd-landscape .west {left:-1%;width:25%;top:47%}
-.rd-landscape .east {right:0;width:22%;top:58%}
-.rd-landscape .middle {left:24%;top:63%;width:13%}
-.rd-landscape .far {right:16%;top:42%}
-.rd-landscape .small {right:22%;top:61%}
+.rd-scene {container-type:size;--island:clamp(15cqw,44cqh,25cqw)}
+.rd-back,.rd-sky-base,.rd-crescent {position:absolute;inset:0;width:100%;height:100%;max-width:none}
+/* A 1254px detail pass over the original sky's 576px square at (1096, 76).
+   Match the sky coordinates and feather the perimeter well outside the rings. */
+.rd-planet {
+  position:absolute;right:0;top:calc(100% * 76 / 941);
+  width:calc(100% * 576 / 1672);height:calc(100% * 576 / 941);
+  mask-image:radial-gradient(ellipse 70% 46% at 72% 56%,black 76%,transparent);
+}
+.rd-crescent {display:none}
+.rd-shower {position:absolute;inset:0;overflow:hidden}
+.rd-shower i {position:absolute;display:block;transform-origin:0 50%;width:clamp(88px,14vw,310px);height:4px;border-radius:100%;background:linear-gradient(90deg,#fff 4%,#ffadff 15%,#c46eff99 55%,transparent);filter:drop-shadow(0 0 4px #ff73ff);opacity:0}
+.rd-shower i:after {content:"";position:absolute;left:-6px;top:-2px;width:23px;height:8px;background:white;box-shadow:0 0 8px 2px #ffb9ff,0 0 16px #cc89ff;border-radius:100%}
+.rd-shower i:nth-child(2) {height:2px;width:8vw;filter:drop-shadow(0 0 4px #71bffe);background:linear-gradient(90deg,white,#9dc4ff 12%,transparent)}
+.rd-shower i:nth-child(2):after {width:13px;height:4px;top:-1px;box-shadow:0 0 8px #6dc9ff}
+.rd-shower i:nth-child(3) {height:2px;width:10vw}
+.rd-shower i:nth-child(3):after {width:14px;height:5px}
+.rd-rock.distant {left:20.4%;width:7%;top:58%;opacity:.9;background-position:right top}
+.rd-rock.far {right:20%;width:7.6%;top:67%;background-position:right bottom;opacity:.94}
+.rd-rock.small {right:1%;width:6%;top:50%;background-position:left top}
+.rd-rock.middle {left:17.7%;top:72%;width:9.4%;background-position:left bottom}
+.rd-rock.tiny {left:32%;width:4.3%;top:69%;background-position:left bottom;opacity:.8}
+.rd-rock.ridge {right:27%;width:6.3%;top:77%;background-position:right bottom}
+.rd-rock.arch {left:-1.8%;width:7%;top:32%;background-position:right top}
+.rd-mesa {aspect-ratio:760/695;height:auto}
+.rd-mesa.west {width:var(--island);left:calc(12.7% - var(--island)*.62);top:calc(50% - var(--island)*.065)}
+.rd-mesa.east {aspect-ratio:6/5;width:calc(var(--island)*.78);left:calc(89% - var(--island)*.24);top:calc(61% - var(--island)*.041)}
+.rd-mesa.east img {display:block;width:100%;height:100%}
+.rd-telescope {
+  position:absolute;inset:0;transform-origin:64.4% 23.2%;
+  clip-path:polygon(50% 8%,56% 9%,58% 12%,58.2% 13.3%,61% 15.9%,61.7% 16%,63.6% 17.7%,64.2% 17.8%,65.6% 20.6%,64.5% 23.7%,62% 24.1%,60% 22.2%,58% 20.2%,56.4% 18.9%,55% 18.3%,51.5% 16.6%);
+}
+.rd-vapour,.rd-clouds,.rd-cirrus {position:absolute;bottom:-4%;left:-3%;width:106%;max-width:none;height:100%;pointer-events:none}
+.rd-vapour {height:90%;bottom:-4%;opacity:.76}
+.rd-cirrus {bottom:1%;height:93%;width:110%;left:-5%;opacity:.85}
+.rd-clouds {bottom:-2%}
+@container (aspect-ratio < 1.45) {
+  .rd-back {width:calc(100cqh * 1672 / 941);left:auto}
+  .rd-crescent {display:block;object-fit:cover;object-position:left;mask-image:linear-gradient(90deg,black 35%, transparent 65%)}
+  .rd-mesa.west {width:32%;left:-6%;top:55%}
+  .rd-mesa.east {width:29%;left:77%;top:65%}
+}
+@container (aspect-ratio < 1) {
+  .rd-back {width:100%}
+  .rd-sky-base {object-fit:cover;object-position:center}
+  .rd-planet {
+    width:57%;height:auto;aspect-ratio:1;top:calc(55% - 28cqw);
+    mask-image:radial-gradient(ellipse 77% 49% at 80% 51%,black 72%,transparent);
+  }
+  .rd-crescent {width:172%;height:auto;object-fit:fill;mask-image:radial-gradient(ellipse 14% 28% at 10% 16%,black 49%,transparent)}
+  .rd-scene .rd-mesa.west {width:46%;left:-11%;top:59%}
+  .rd-scene .rd-mesa.east {width:38%;left:69%;top:66%}
+  .rd-rock.middle {left:22%;width:17%;top:73%}
+  .rd-rock.distant {left:24%;width:15%;top:54%}
+  .rd-rock.far {right:23%;width:15%;top:60%}
+  .rd-rock.tiny {left:40%;width:9%;top:67%}
+  .rd-rock.arch {left:-5%;width:13%;top:42%}
+  .rd-rock.small {width:10%;top:55%}
+  .rd-rock.ridge {width:11%;top:78%}
+  .rd-cirrus {bottom:-3%}
+  .rd-vapour,.rd-clouds {width:112%;height:85%;left:-6%}
+}
+@media(prefers-reduced-motion:reduce){
+  .rd-freeze {display:none}
+  .rd-scene *,.rd-map * {transition:none!important;animation:none!important}
+  html {scroll-behavior:auto}
+}
+
+[data-design=orbit] .rd-content {justify-content:flex-start;padding-top:clamp(74px,12svh,168px)}
+[data-design=orbit] .rd-hero::before {background:radial-gradient(ellipse at 50% 30%,#04091e88,transparent 57%)}
+[data-design=orbit] .rd-content h1 {font-size:clamp(52px,5.75vw,100px)}
+[data-design=orbit] .rd-demo:empty {display:none}
+
+/* Keep the Orbit copy off the horizon on narrow and short screens. */
+[data-design=orbit] .rd-actions .getit-more {justify-content:center}
+[data-design=orbit] .rd-hero .rd-content h1 {letter-spacing:-.045em}
+@media (max-width:960px){
+  [data-design=orbit] .pv-bar .u-nav {display:none}
+  [data-design=orbit] .rd-copy {max-width:660px}
+  [data-design=orbit] .rd-content {padding-top:clamp(68px,10svh,96px)}
+  [data-design=orbit] .rd-content h1 {font-size:clamp(44px,7.5vw,67px)}
+  [data-design=orbit] .rd-content em {white-space:nowrap}
+}
+@media (max-width:700px){
+  :root[data-design=orbit] {--bar:64px}
+  [data-design=orbit] .pv-bar>.u-wrap:first-child {gap:7px;width:93%}
+  [data-design=orbit] .pv-bar .u-brand img {height:38px}
+  [data-design=orbit] .pv .pv-bar .u-btn--sm {padding:9px 13px;font-size:13px}
+  [data-design=orbit] .rd-content {padding-top:clamp(62px,10svh,92px);width:93%}
+  [data-design=orbit] .rd-hero .rd-copy {max-width:510px}
+  [data-design=orbit] .rd-content h1 {font-size:clamp(35px,11.4vw,61px);line-height:1.03}
+  [data-design=orbit] .rd-eyebrow {font-size:10px;letter-spacing:.09em;gap:8px;margin-bottom:16px}
+  [data-design=orbit] .rd-eyebrow>span {font-size:10px;padding:5px 7px}
+  [data-design=orbit] .rd-summary p {font-size:clamp(14px,3.85vw,17px);line-height:1.45;margin:15px auto 22px;max-width:38ch}
+  [data-design=orbit] .rd-hero .rd-actions {gap:8px}
+  [data-design=orbit] .rd-hero .rd-actions :is(.u-btn,.rd-link) {min-height:48px;font-size:13px}
+  [data-design=orbit] .rd-hero .rd-link {padding-inline:12px;gap:6px}
+  [data-design=orbit] .rd-hero .getit-main {padding-inline:12px;max-width:44vw;justify-content:center}
+  [data-design=orbit] .rd-hero .getit-name {display:block;font-size:13px;text-wrap:balance}
+  [data-design=orbit] .rd-hero .getit-face {gap:6px}
+  [data-design=orbit] .rd-hero .getit-face :is(.u-i,small) {display:none}
+  [data-design=orbit] .rd-hero .getit-more {width:44px}
+  [data-design=orbit] .rd-hero .getit-menu {width:min(84vw,300px);max-height:39svh}
+  [data-design=orbit] .rd-hero::before {background:radial-gradient(ellipse 75% 25% at 50% 27%,#04091eaa,transparent)}
+  [data-design=orbit] .rd-freeze {bottom:16px;left:12px}
+}
+@media(max-width:380px){
+  [data-design=orbit] .rd-hero .rd-link {padding-inline:10px}
+  [data-design=orbit] .rd-hero .rd-link svg {display:none}
+  [data-design=orbit] .pv .pv-bar .u-btn--sm {padding-inline:9px}
+}
+@media(max-height:780px) and (min-width:961px){
+  [data-design=orbit] .rd-content {padding-top:clamp(45px,8svh,76px)}
+  [data-design=orbit] .rd-content h1 {font-size:clamp(48px,5.2vw,76px)}
+}
 

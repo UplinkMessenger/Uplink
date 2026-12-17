@@ -2,7 +2,7 @@
 export const concepts = [
   {
     id: 'orbit', title: 'Orbit', tone: '#9feaff', ink: '#965011',
-    intro: 'Switch between a group chat, a voice space and shared files in a desktop preview.',
+    intro: 'Follow the signal between floating islands above the clouds.',
     tag: 'Free, open-source messenger', heading: 'Private chat for <em>your crew.</em>',
     lead: 'Give your friends a place to talk, jump into a video call and share full-size files. Uplink encrypts it all on your device.',
     action: ['message-circle', 'Try live chat', '#live'], first: 'voice',

@@ -20,6 +20,7 @@ import 'package:glacier/glacier.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
+import '../../art/plugin_icon.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../market/market_files.dart';
@@ -306,7 +307,7 @@ class DevPluginScreen extends StatelessWidget {
                       if (d.source.reloadable)
                         SettingRow(key: ValueKey('dev-plugin-reload-$packId'), icon: icon(Lucide.refreshCw), label: 'Reload', hint: Text(d.source.kind == 'link' ? 'Fetches it again from ${d.source.url}.' : 'Reads the file again.'), onPress: () => unawaited(loadDevPlugin(context, () => here.reloadDev(packId)))),
                       if (shell != null)
-                        SettingRow(key: ValueKey('dev-plugin-open-$packId'), icon: icon(Lucide.puzzle), label: 'Open in Plugins', onPress: () => unawaited(openPluginsPage(context, 'discover', plugin: registryIdOf(packId)))),
+                        SettingRow(key: ValueKey('dev-plugin-open-$packId'), icon: icon(pluginIcon), label: 'Open in Plugins', onPress: () => unawaited(openPluginsPage(context, 'discover', plugin: registryIdOf(packId)))),
                       // Its newest copy is what would be sent: one that doesn't load can't be, and the form opened on
                       // it held another plugin (review, 2026-11-20).
                       if (shell != null && !marketOnIphone)

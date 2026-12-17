@@ -1,0 +1,56 @@
+/* The published homepage and its quiet preview share the original
+   header artwork, cloud bank and newsletter. */
+.gt-night {
+  position:absolute;inset:0 0 -1px;z-index:-1;overflow:hidden;pointer-events:none;
+  background:
+    radial-gradient(ellipse at 50% 46%,#354a9277,transparent 67%),
+    linear-gradient(#123579,#101f4d 45%,#080f2c 90%,#080f28);
+  mask-image:linear-gradient(transparent,black min(310px,44%));
+}
+.gt-night::before {
+  content:"";position:absolute;inset:0;background:url(orbit-lights.svg) 43% 50% / 617px 346px;
+  opacity:.65;mask-image:linear-gradient(black 64%,transparent);
+}
+
+/* Use the same icon shelf, walkthroughs and SDK panel as the illustrated
+   homepage. Only the spacing and the navy backdrop change here. */
+#features[data-scene=night] {
+  background:linear-gradient(#080f28,#090f24 70%,#0a1025);
+  padding:clamp(52px,6vw,96px) 0 clamp(48px,5vw,84px);
+}
+#descent {scroll-margin-top:calc(40svh - var(--bar))}
+.fx-intro {padding:0}
+#fx-title,.deep-scene .deep-copy {text-shadow:none}
+.orbit-world .horizon {
+  container-type:inline-size;grid-template-columns:100%;
+  background:linear-gradient(#0a1025,#0b122a 42%,#0a1127 72%,#090b19);
+}
+#sdk {
+  padding-top:clamp(55px,5.5vw,90px);
+  border-top:1px solid #a1c6ff21;
+}
+/* Crop the lava scene from the top. Neither the SDK panel nor the
+   download menu belongs inside the artwork's clipping area. */
+#core.furnace {
+  position:relative;isolation:isolate;
+  padding-top:clamp(94px,11cqw,185px);
+  background:linear-gradient(transparent 27%,#251332 64%,#090b19);
+}
+#core .deep-copy {text-shadow:0 1px 8px #080a2f}
+#core .deep-art {
+  mask-image:linear-gradient(transparent,#0003 11%,#000 36%,#000 94%,transparent);
+}
+#core .core-wall {bottom:0}
+#core .core-wall picture {top:auto;height:auto}
+@media(max-width:740px) {
+  #fx-title {max-width:none;font-size:clamp(31px,7.2vw,42px)}
+  #features .ft-deck:not([data-live]) .ft-body {grid-template-columns:100%}
+}
+@media(max-width:590px) {
+  .sdk-guide ul {grid-template-columns:1fr}
+  #core .rd-actions .rd-link {background:#101c39}
+}
+@media(max-width:360px) {
+  #core .getit-main {padding-inline:12px}
+  #core .getit-face>.u-i {display:none}
+}

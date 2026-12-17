@@ -6,6 +6,7 @@
  * the same server ghost kbd uses").
  *
  *   node tool/deploy-site.mjs            the site's files into /opt/ghost-sms-site
+ *   node tool/deploy-site.mjs --pages-only   update Orbit pages and /design, retaining the rest of the live site
  *   Add --full to disable reuse of live files, or --app-only with --app to leave the site and admin alone.
  *   node tool/deploy-site.mjs --caddy    that, and the site's block written to /etc/caddy/Caddyfile: added, or put in
  *                                        place of the one there. Needed once, and again when the block below changes.
@@ -34,8 +35,8 @@
  * checked.
  *
  * WHAT SHIPS IS A COPY of site/ made for readers that don't run its scripts, search engines and AI crawlers
- * (tool/lib/site_ship.mjs): its pages without their HTML comments, and the home page with the versions out now (read
- * from the live feeds) written in. The live pages differ from site/'s by those alone: compare the live site with
+ * (tool/lib/site_ship.mjs): its Orbit pages and assets, HTML comments stripped and current release labels
+ * from the live feeds written in. Compare the live site with
  * `node tool/lib/site_ship.mjs site <folder>`'s copy, not with site/.
  *
  * The download and its version are the release's own files (/ghost-messaging.apk and /apk.json, served from
@@ -145,6 +146,8 @@ const adminAt = args.indexOf('--admin');
 if (adminAt >= 0 && (adminAt + 1 >= args.length || args[adminAt + 1].startsWith('--'))) fail('--admin takes the built folder: node tool/build-web.mjs --admin, then --admin build/web-admin.');
 const ADMIN_BUILD = adminAt >= 0 ? resolve(args[adminAt + 1]) : null;
 const appOnly = args.includes('--app-only');
+const pagesOnly = args.includes('--pages-only');
+if (pagesOnly && (appOnly || APP_BUILD || ADMIN_BUILD || withCaddy || args.includes('--full'))) fail('--pages-only ships only the marketing pages and design assets.');
 if (appOnly && (!APP_BUILD || ADMIN_BUILD || withCaddy)) fail('--app-only requires --app without --admin or --caddy.');
 if (APP_BUILD && existsSync(join(APP_BUILD, 'admin'))) fail('The app folder must not include admin. Use --admin for a separate build.');
 
@@ -587,9 +590,12 @@ swap() {
 SRC="$STAGE/site"
 if [ -d "$SRC" ]; then
   [ -f "$SRC/index.html" ] || { echo "x the site arrived without its index.html"; exit 1; }
-  [ -f "$SRC/.well-known/assetlinks.json" ] || { echo "x the site arrived without .well-known/assetlinks.json"; exit 1; }
+  [ -f "${pagesOnly ? SITE : '$SRC'}/.well-known/assetlinks.json" ] || { echo "x missing .well-known/assetlinks.json"; exit 1; }
   $SUDO rm -rf ${SITE}.next
   $SUDO mkdir -p ${SITE}.next
+${pagesOnly ? `  # Start from the live tree under the swap lock. Only the verified pages and design files change.
+  [ -f "$SRC/design/core.js" ] && [ -f "$SRC/calls/index.html" ] || exit 1
+  $SUDO cp -a ${SITE}/. ${SITE}.next/` : ''}
   $SUDO cp -a "$SRC"/. ${SITE}.next/
   $SUDO chmod -R a+rX ${SITE}.next
   # The newsletter's count (tool/deploy-newsletter.mjs), kept outside the site by a timer and linked into each copy of it.
@@ -777,8 +783,9 @@ const trees = [];
 let shipped;
 try {
   if (!appOnly) {
-    shipped = shipCopy(SITE_DIR, await readFeeds());
-    if (existsSync(SITE_PRIVATE)) cpSync(SITE_PRIVATE, shipped.dir, { recursive: true });
+    shipped = shipCopy(SITE_DIR, await readFeeds(), undefined, { pagesOnly });
+    if (pagesOnly) console.log('+ Orbit pages and design assets only, keeping other live files');
+    else if (existsSync(SITE_PRIVATE)) cpSync(SITE_PRIVATE, shipped.dir, { recursive: true });
     else console.log('! no private overlay, the site will draw its own phone');
     console.log('+ shipped as a copy: ' + shipped.words);
     trees.push({ name: 'site', dir: shipped.dir, live: SITE });

@@ -12,6 +12,7 @@ import 'package:glacier/glacier.dart';
 
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
+import '../../art/plugin_icon.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/plugin.dart';
 import '../dialup/bevel.dart';
@@ -132,7 +133,7 @@ class PluginsBand extends StatelessWidget {
         children: [
           // Plugins' window, Settings' mark for it on its title bar (it was "Built-in extras" while every plugin was the
           // app's own, then the Marketplace's with its ring's store).
-          TitleBar(title: 'Plugins'.t, subtitle: compact ? count : null, leading: AppIcon(Lucide.puzzle, size: 16, strokeWidth: 2.2, color: c.titlebarInk, wash: false)),
+          TitleBar(title: 'Plugins'.t, subtitle: compact ? count : null, leading: AppIcon(pluginIcon, size: 16, strokeWidth: 2.2, color: c.titlebarInk, wash: false)),
           Padding(
             padding: const EdgeInsets.all(10),
             child: Column(

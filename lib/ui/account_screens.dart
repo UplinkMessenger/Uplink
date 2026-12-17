@@ -741,7 +741,10 @@ String noAccountWords(String hubUrl) => sharedHubFor(hubUrl) == Net.defaultHub
 String noBackupHereWords(String hubUrl) => sharedHubFor(hubUrl) == Net.defaultHub ? '' : ' (${_relayHost(hubUrl)}; if your account was made on another relay, go back and change the relay in Settings › Routes first, or it is made anew here without its friends and circles)';
 
 class SignInScreen extends StatefulWidget implements UsagePage {
-  const SignInScreen({super.key, this.fromWelcome = false, this.words = false, this.phone = false, this.needsCode = false, this.needsPassword = false, this.username = '', this.waiting});
+  const SignInScreen({super.key, this.fromWelcome = false, this.onSignUp, this.words = false, this.phone = false, this.needsCode = false, this.needsPassword = false, this.username = '', this.waiting});
+
+  /// Return to the sign-up form in the same window, preserving the Orbit scene.
+  final VoidCallback? onSignUp;
 
   /// The same route also opens from Settings or a paired phone, where returning isn't signing up.
   final bool fromWelcome;
@@ -808,7 +811,12 @@ class _SignInScreenState extends State<SignInScreen> {
   void _back() {
     if (_busy) return;
     if (!_verifying) {
-      Navigator.of(context).maybePop();
+      final signUp = widget.onSignUp;
+      if (signUp != null) {
+        signUp();
+      } else {
+        Navigator.of(context).maybePop();
+      }
       return;
     }
     setState(() {
@@ -955,18 +963,21 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => OrbitEntryTheme(builder: _form);
+
+  Widget _form(BuildContext context) {
     final busy = _busy;
     final t = context.tokens;
     final back = _verifying || !widget.fromWelcome;
-    Widget page(List<Widget> children, {String? title}) => PopScope(
-      canPop: !_verifying && !busy,
+    Widget page(List<Widget> children, {String? title, Widget? primary}) => PopScope(
+      canPop: widget.onSignUp == null && !_verifying && !busy,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _verifying) _back();
+        if (!didPop && (_verifying || widget.onSignUp != null)) _back();
       },
       child: SignalEntry(
         title: title ?? 'Sign in'.t,
         compact: true,
+        primary: primary,
         action: SignalLink(
           key: const ValueKey('sign-in-return'),
           label: back ? 'Back'.t : 'Sign up'.t,
@@ -1112,8 +1123,7 @@ class _SignInScreenState extends State<SignInScreen> {
           children: [_field(_newPassword, 'New password', 'New password', secret: true, autofill: 'new-password', onSubmitted: (_) => _withNewPassword())],
         ),
         _gap(context, 5),
-        PairButton(label: busy ? 'Signing in…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy ? null : _withNewPassword),
-      ]);
+      ], primary: PairButton(label: busy ? 'Signing in…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy ? null : _withNewPassword));
     }
     if (_phone) {
       // Leaving this tab, or the screen, takes the panel down, and its code with it. While the account is opened the
@@ -1142,8 +1152,7 @@ class _SignInScreenState extends State<SignInScreen> {
         ...relay,
         warning,
         _gap(context, 5),
-        PairButton(label: busy ? 'Opening your account…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy ? null : _withWords),
-      ]);
+      ], primary: PairButton(label: busy ? 'Opening your account…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy ? null : _withWords));
     }
     return page([
       tabs,
@@ -1170,8 +1179,7 @@ class _SignInScreenState extends State<SignInScreen> {
       ...relay,
       warning,
       _gap(context, 5),
-      PairButton(label: busy ? 'Signing in…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy ? null : _withPassword),
-    ]);
+    ], primary: PairButton(label: busy ? 'Signing in…' : 'Sign in', icon: Lucide.arrowRight, onPressed: busy ? null : _withPassword));
   }
 }
 

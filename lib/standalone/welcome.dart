@@ -15,8 +15,9 @@ import '../me/me.dart';
 import '../sms.dart' show Sms;
 import '../store_build.dart';
 import '../ui/account_screens.dart';
-import '../ui/common.dart' show openDocs, push, toast;
+import '../ui/common.dart' show openDocs, toast;
 import '../ui/computers.dart' show PairButton;
+import '../ui/orbit_scene.dart';
 import '../ui/referral_page.dart' show referralErrorWords;
 import '../ui/signal_entry.dart';
 import '../ui/secure_reminder.dart' show startSecureReminder;
@@ -96,6 +97,7 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
   /// A friend's invite code, where one sent them here: optional.
   final _referral = TextEditingController();
   bool _showReferral = false;
+  bool _signingIn = false;
 
   /// What is wrong with what was typed, or why the username could not be had; and what is being done now, in
   /// words, while something is.
@@ -181,7 +183,15 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
   }
 
   @override
-  Widget build(BuildContext context) => UsageScreen('welcome', child: _page(context));
+  Widget build(BuildContext context) {
+    final login = _signingIn ? SignInScreen(fromWelcome: true, onSignUp: () => setState(() => _signingIn = false)) : null;
+    return OrbitEntryTheme(
+      builder: (context) => OrbitScene(
+        welcome: true,
+        child: UsageScreen(login?.usagePage ?? 'welcome', child: login ?? _page(context)),
+      ),
+    );
+  }
 
   Widget _page(BuildContext context) {
     final t = context.tokens;
@@ -194,8 +204,30 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
         key: const ValueKey('welcome-sign-in'),
         label: 'Sign in'.t,
         overSky: true,
-        onPressed: busy != null ? null : () => push(context, (_) => const SignInScreen(fromWelcome: true)),
+        onPressed: busy != null ? null : () => setState(() => _signingIn = true),
       ),
+      primary: ListenableBuilder(
+        listenable: me,
+        builder: (context, _) => PairButton(
+          key: const ValueKey('welcome-continue'),
+          label: busy ?? (me.ready ? 'Create account'.t : 'Connecting…'.t),
+          icon: Lucide.arrowRight,
+          onPressed: busy != null || !me.ready ? null : _go,
+        ),
+      ),
+      footer: [
+        // What is agreed to by making an account, in the App Store build (App Review 1.2: an app where people
+        // write to each other has terms that allow nothing objectionable and no abuse, agreed to before joining).
+        if (StoreBuild.on) ...[
+          SizedBox(height: t.space(4)),
+          Text('By continuing you agree to Uplink\'s terms of use, which allow no objectionable content and no abuse of anyone, and to its privacy policy.'.t, key: const ValueKey('welcome-terms'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45)),
+          SizedBox(height: t.space(2)),
+          Wrap(spacing: t.space(4), children: [
+            _DocLink('Terms of use', () => openDocs('terms')),
+            _DocLink('Privacy policy', () => openDocs('privacy')),
+          ]),
+        ],
+      ],
       children: [
         SizedBox(height: t.space(2)),
         Text(askPassword ? 'Set a password to sign in again.'.t : 'Friends can reach you by this name.'.t,
@@ -259,26 +291,6 @@ class _StandaloneWelcomeState extends State<StandaloneWelcome> {
           Text('Optional. If a friend invited you, their code thanks them with Stardust.'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
         ],
         SizedBox(height: t.space(3)),
-        ListenableBuilder(
-          listenable: me,
-          builder: (context, _) => PairButton(
-            key: const ValueKey('welcome-continue'),
-            label: busy ?? (me.ready ? 'Create account'.t : 'Connecting…'.t),
-            icon: Lucide.arrowRight,
-            onPressed: busy != null || !me.ready ? null : _go,
-          ),
-        ),
-        // What is agreed to by making an account, in the App Store build (App Review 1.2: an app where people
-        // write to each other has terms that allow nothing objectionable and no abuse, agreed to before joining).
-        if (StoreBuild.on) ...[
-          SizedBox(height: t.space(4)),
-          Text('By continuing you agree to Uplink\'s terms of use, which allow no objectionable content and no abuse of anyone, and to its privacy policy.'.t, key: const ValueKey('welcome-terms'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.45)),
-          SizedBox(height: t.space(2)),
-          Wrap(spacing: t.space(4), children: [
-            _DocLink('Terms of use', () => openDocs('terms')),
-            _DocLink('Privacy policy', () => openDocs('privacy')),
-          ]),
-        ],
       ],
     );
   }

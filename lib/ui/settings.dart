@@ -13,6 +13,7 @@ import 'settings_hover.dart';
 import 'interaction_motion.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
+import '../art/plugin_icon.dart';
 import '../dev/test_status.dart' show TestStatusStore;
 import '../wallet/wallet.dart' show Wallet;
 import '../analytics/analytics.dart';
@@ -685,7 +686,7 @@ class SettingsCatalogAction extends StatelessWidget {
             borderRadius: BorderRadius.circular(7),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            AppIcon(settingsDesktop(t) ? settingsOutline(Lucide.puzzle) : Lucide.puzzle, size: 16, color: settingsAccent(t, 'plugins') ?? t.color('app-ink-2'), wash: false),
+            AppIcon(pluginIcon, size: 16, color: settingsAccent(t, 'plugins') ?? t.color('app-ink-2'), wash: false),
             const SizedBox(width: 6),
             Flexible(child: Text('Plugins'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('.8125rem'), weight: 'medium'))),
             if (updates > 0) Text(' $updates', semanticsLabel: status, style: pageText(t, 12, weight: 'semibold')),

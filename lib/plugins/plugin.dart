@@ -26,7 +26,7 @@ import 'package:flutter/widgets.dart';
 import 'package:uplink_plugin_kit/manifest.dart' show SettingOption;
 
 import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
+import '../art/plugin_icon.dart';
 import '../sms.dart';
 import '../voice/plugin_note.dart';
 
@@ -1086,7 +1086,7 @@ abstract class GhostPlugin {
   /// One line saying what it does.
   String get description;
 
-  LucideIcon get icon => Lucide.puzzle;
+  LucideIcon get icon => pluginIcon;
 
   /// Whether it is on until the person says otherwise. One that hides messages should be chosen: off.
   bool get onByDefault => true;

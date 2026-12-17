@@ -41,3 +41,5 @@ section{border-top:1px solid #ffffff24;margin:60px auto;padding-top:48px}
 .art img{width:100%}
 @media(max-width:720px){.grid{grid-template-columns:1fr}.lead{padding:34px 0 24px}header div{font-size:14px}header img{width:42px}header a{font-size:12px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+header a+a{margin-left:8px}
+@media(max-width:640px){header span{display:none}header div{gap:8px}.grid .info{gap:10px}}

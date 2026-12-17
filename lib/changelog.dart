@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.3', '2026-12-17', [
+    'Orbit is now the default dark theme, with charcoal panels, soft blue replies and a hint of blue in the white buttons. Your saved theme and bubble colors stay in place.',
+    'Sign in or create an account in a wider desktop window. The form stays in view as the floating islands move around it.',
+  ]),
   ReleaseNotes('0.14.2', '2026-12-17', [
     'Sign in with your username and password, then enter the code from your phone. If you verified your number before this update, you may need to enter it once more.',
     'The floating islands from the Uplink website now greet you on the sign-up and sign-in screens. You can pause the animation.',

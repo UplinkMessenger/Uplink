@@ -1,0 +1,228 @@
+/* Each scene shares the width of the sky and tour. Keep the illustrations on
+   independent layers so neither cropping nor the fades affect controls. */
+.orbit-world #sky-chat:not(.open) {scroll-margin-top:clamp(40px,58svh - 120px,540px)}
+.orbit-world .deep-scene {
+  --ac:159,237,255;--highlight:rgb(var(--ac));--u-ink:white;--u-ink-2:#e3ebff;--u-ink-3:#c7d3f7;
+  --u-paper:#111739;--u-bg:#080e28;--u-rule:#ccd9ff40;
+  position:relative;isolation:isolate;display:grid;justify-items:center;align-content:center;
+  color:white;text-align:center;scroll-margin-top:0;font:450 16px/1.5 var(--u-body);
+}
+.deep-scene [hidden]{display:none!important}
+.deep-scene :is(a,button):focus-visible {outline:3px solid var(--highlight);outline-offset:4px}
+.deep-scene button {cursor:pointer;-webkit-tap-highlight-color:transparent}
+.deep-scene button:disabled {cursor:progress}
+.deep-art {
+  position:absolute;inset:0;overflow:clip;pointer-events:none;z-index:-1;
+  mask-image:linear-gradient(transparent,#000 11%,#000 91%,transparent);
+}
+.deep-scene .deep-copy {width:min(90%,920px);text-shadow:0 2px 8px #020629,0 3px 30px #06082f}
+.deep-copy h2 {
+  font:800 clamp(40px,4vw,72px)/1.04 var(--u-body);letter-spacing:-.05em;word-spacing:.04em;
+  color:white;margin:0;text-wrap:balance;
+}
+.deep-copy h2 em {font:italic 900 1.04em/1 Saira,system-ui,sans-serif;letter-spacing:-.028em;color:var(--highlight)}
+.deep-scene .deep-copy>p:first-of-type {
+  margin:15px auto 0;color:var(--u-ink-2);font:450 clamp(16px,1.2vw,20px)/1.55 var(--u-body);
+  letter-spacing:-.014em;text-wrap:balance;
+}
+/* The dishes are part of the painted wall. The beam follows both transmitters. */
+.deep-beam {fill:none;stroke:#76eaff9e;stroke-width:1.5;filter:drop-shadow(0 0 5px #52dfff)}
+.deep-beam path+path {stroke:white;stroke-linecap:round;stroke-width:3;stroke-dasharray:3 97;animation:deep-transmit 6s ease-in-out infinite alternate}
+.deep-radio {
+  position:absolute;inset:0 0 auto;height:clamp(560px,50cqw,950px);
+  pointer-events:none;z-index:-1;
+  mask-image:linear-gradient(transparent,#000 10%,#000 42%,transparent 65%);
+}
+.deep-radio>img,.deep-beam {position:absolute;inset:0;width:100%;height:100%;display:block}
+/* The SDK guide sits directly between the observatories. */
+.sdk-details {
+  width:min(89%,clamp(780px,64cqw,1000px));min-width:0;
+  padding-top:clamp(106px,9.5cqw,168px);margin:0 auto;
+}
+#sdk .deep-copy {width:100%;margin:0 auto clamp(22px,2cqw,32px);--highlight:#a6eeff}
+#sdk h2 {font-size:clamp(38px,3.4cqw,58px)}
+#sdk .deep-copy p {max-width:55ch;font-size:clamp(16px,1.1cqw,18px);margin:12px auto 0;line-height:1.5}
+.sdk-guide {
+  text-align:left;padding:clamp(22px,2cqw,34px) clamp(22px,2.5cqw,39px) 14px;
+  background:linear-gradient(145deg,#182e5bed,#0e122ff7 50%,#2a1539f5);border-radius:30px;
+  border:1px solid #ffd7eb62;box-shadow:0 22px 50px -22px #100321bb,inset 0 1px 7px #ffbad32b;
+}
+.sdk-guide ul {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 30px;list-style:none;padding:0;margin:0}
+.sdk-guide li {margin:0;padding:0}
+.sdk-guide a {color:inherit;text-decoration:none}
+.sdk-guide li a {display:grid;grid-template-columns:24px 1fr;gap:7px 8px;align-items:center;border-radius:7px}
+.sdk-guide li svg {width:22px;height:22px;color:#a0eaff}
+.sdk-guide li strong {font-size:17px;line-height:1.25;letter-spacing:-.025em}
+.sdk-guide li span {grid-column:1/-1;font-size:14px;line-height:1.54;color:#d8d8ec}
+.sdk-guide a:hover,.sdk-guide li a:hover strong {color:#ffc7b4;text-decoration:underline;text-underline-offset:3px}
+.sdk-install {background:#08091fba;border:1px solid #c7bfea40;border-radius:18px;overflow:hidden;margin-top:24px}
+.sdk-kits {display:flex;align-items:stretch;background:#938ad211;border-bottom:1px solid #c7bfea33;padding-inline:9px}
+.sdk-kits button {
+  position:relative;font:600 14px var(--u-body);color:#d8d5ea;min-height:45px;
+  padding:0 clamp(13px,1.25cqw,22px);background:none;border:0;
+}
+.sdk-kits button[aria-pressed=true] {color:#ffbfbb}
+.sdk-kits button:hover {background:#ffffff0b;color:white}
+.sdk-kits button[aria-pressed=true]::after {
+  content:"";position:absolute;bottom:-1px;inset-inline:12%;height:2px;
+  background:#ffbfbb;box-shadow:0 -2px 12px #ffa5b457;
+}
+.sdk-install .sdk-kits button:focus-visible {outline-offset:-4px}
+.sdk-command {padding:15px 20px 18px}
+.sdk-command>div,.sdk-command button,.sdk-more,.sdk-more a {display:flex;align-items:center;gap:9px}
+.sdk-command>div {gap:12px}
+.sdk-command svg {color:#a0ebff;width:18px}
+.sdk-command code {
+  flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;
+  color:#b8f1ff;background:none;padding:0;font:500 14px/1.5 var(--u-mono);user-select:all;
+}
+.sdk-command .sdk-embed {
+  white-space:pre;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#8174ac transparent;padding-block:4px;
+}
+.sdk-command button {
+  min-height:40px;padding:0 14px;color:white;background:#b99cff16;border:1px solid #dbc1ff54;
+  border-radius:20px;font:600 14px var(--u-body);
+}
+.sdk-command button svg {color:inherit;width:17px}
+.sdk-command button:hover {background:#b99cff35}
+.sdk-command p,.sdk-confirm {color:#ccc7e1;margin:8px 0 0 30px;font:450 14px/1.52 var(--u-body)}
+.sdk-command p a {white-space:nowrap;color:#ffc5c5;text-underline-offset:3px;text-decoration:underline;margin-left:4px}
+.sdk-confirm {margin:0}
+.sdk-confirm:not(:empty){margin:-7px 20px 14px 50px;color:#a9efff}
+.sdk-more {justify-content:center;flex-wrap:wrap;gap:4px 28px;margin-top:9px;font:600 14px var(--u-body)}
+.sdk-more a {min-height:44px}
+.sdk-more svg {color:#ffc7bf;width:18px}
+/* One painting behind both blocks. The bottom slice scales uniformly with
+   width, so wrapping text and expanding controls can never ovalize the core. */
+.orbit-world .deep-scene.furnace {
+  --ac:255,178,192;--highlight:rgb(var(--ac));
+  container-type:inline-size;grid-template-columns:100%;padding:0;
+  background:linear-gradient(#060b28,#181337 42%,#210f29 80%,#090b19);
+}
+.furnace .deep-art {
+  --base:20.482cqw;--sun:12.95cqw;--crop:129.825%;
+  --underpainting:url(fallback/chasm-preview.webp);
+  mask-image:linear-gradient(transparent,#000 min(10%,130px),#000 97%,transparent);
+}
+.core-wall,.core-base {position:absolute;left:0;right:0;overflow:hidden}
+.core-wall {top:0;bottom:calc(var(--base) - 1px)}
+.core-base {bottom:0;height:var(--base)}
+.deep-art picture {
+  display:block;position:absolute;width:100%;background:var(--underpainting) center / 100% 100% no-repeat;
+}
+.core-wall picture {top:0;height:var(--crop)}
+.core-base picture,#core .core-wall picture {bottom:0;aspect-ratio:1328 / 1184}
+.deep-art picture img {display:block;width:100%;height:100%;max-width:none}
+.furnace .deep-art::after {
+  content:"";position:absolute;left:50%;top:calc(100% - var(--sun));
+  width:32%;aspect-ratio:1;margin:-16%;
+  background:radial-gradient(closest-side,#fff8ad90,#ff79034a 42%,transparent);
+  mix-blend-mode:screen;animation:deep-glow 5s ease-in-out infinite alternate;
+}
+#core {
+  --highlight:#ffd28d;--u-solid-bg:#fff0dc;--u-solid-fg:#240e24;
+  display:grid;justify-items:center;width:100%;min-height:0;
+  background:transparent;padding:clamp(50px,5cqw,84px) 0 calc(20.482cqw + 30px);
+}
+#core h2 {font-size:clamp(54px,5vw,82px)}
+#core .deep-copy>p:first-of-type {margin:14px auto 24px}
+#core .rd-actions {gap:10px;text-shadow:none}
+#core .getit-main,#core .getit-more,#core .rd-link {min-height:54px}
+#core .rd-link {border-radius:28px}
+#core .getit-main {border-radius:28px 0 0 28px;padding-left:21px}
+#core .getit-more {border-radius:0 28px 28px 0}
+#core .getit-menu {text-shadow:none;text-align:left;left:50%;transform:translateX(-50%)}
+#core .note {justify-content:center;margin:17px auto 0;font-size:13px}
+#core .note svg {color:#ffd28d}
+:root:not([data-theme=light]) .pv-foot {border-top:0;background:linear-gradient(#090b19,#070819);color:#cbd2ee}
+@media(min-width:1500px){
+  .orbit-world .deep-scene::before {
+    content:"";position:absolute;inset:0 calc(-1 * var(--wing));z-index:-2;pointer-events:none;
+    background:linear-gradient(transparent,rgba(var(--ac),.11) 60%,transparent);
+  }
+}
+
+.deep-art i {position:absolute;display:block;pointer-events:none}
+.deep-glint {
+  width:clamp(9px,1vw,18px);aspect-ratio:1;background:radial-gradient(white 10%,#fffaffbb 34%,transparent 72%);
+  clip-path:polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%);
+  animation:deep-twinkle ease-in-out infinite;
+}
+.deep-ember {
+  width:3px;height:4px;background:#ffeeb4;box-shadow:0 0 6px 1px #ff671f,0 0 14px 3px #ff4e2f7d;
+  border-radius:100%;animation:deep-rise linear infinite;
+}
+@keyframes deep-transmit {from {stroke-dashoffset:3} to {stroke-dashoffset:-100}}
+@keyframes deep-twinkle {
+  0%,75%,100% {opacity:0;transform:translate(-50%,-50%) scale(.34)}
+  89% {opacity:1;transform:translate(-50%,-50%) scale(1.3)}
+}
+@keyframes deep-glow {from {opacity:.22;transform:scale(.82)} to {opacity:.86;transform:scale(1.12)}}
+@keyframes deep-rise {
+  0% {transform:translate(0,12px);opacity:0}
+  20% {opacity:.95}
+  48% {transform:translate(-10px,-50px)}
+  100% {transform:translate(14px,-138px) scale(.35);opacity:0}
+}
+:is(.scene-paused~.deep-scene,.furnace:not(.deep-active)) :is(.deep-art i,.deep-beam path),
+:is(.scene-paused~.deep-scene,.furnace:not(.deep-active)) .deep-art::after,
+:is(.scene-paused~.deep-scene,.furnace:not(.deep-active)) .deep-art::before {animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce) {
+  .furnace .deep-art::after {animation:none}
+  .deep-art i,.deep-beam path+path {display:none}
+}
+
+@media(min-width:821px) and (max-width:1060px) {
+  .deep-radio {opacity:.76}
+  .deep-beam {display:none}
+  .sdk-guide ul {gap:20px}
+}
+@media(max-width:820px) {
+  .deep-radio {height:50cqw;mask-image:linear-gradient(transparent,#000 12%,#000 40%,transparent 73%)}
+  .deep-beam {display:none}
+  .furnace .deep-art {
+    --base:38.95cqw;--sun:22.4cqw;--crop:114.921%;
+    --underpainting:url(fallback/vault-preview.webp);
+  }
+  .core-base picture,#core .core-wall picture {aspect-ratio:724 / 2172}
+  .furnace .deep-art::after {width:56%;margin:-28%}
+  #sdk {width:min(91%,675px);padding-top:clamp(70px,16cqw,125px)}
+  #sdk .deep-copy {width:95%}
+  #sdk h2 {font-size:clamp(34px,7.2vw,43px)}
+  #sdk h2 em {display:block}
+  #sdk .deep-copy p {font-size:15px}
+  .sdk-guide {padding:22px 17px 12px}
+  .sdk-guide ul {grid-template-columns:1fr 1fr;gap:19px}
+  .sdk-guide li strong {font-size:15px}
+  .sdk-kits {flex-wrap:wrap;justify-content:center;padding:0}
+  .sdk-kits button {flex:1 1 auto;min-width:23%;padding:0 3px;font-size:13px}
+  .sdk-command {padding:15px 13px}
+  .sdk-command>div {gap:7px}
+  .sdk-command code {font-size:13px}
+  .sdk-command button {width:40px;justify-content:center;padding:0;flex:none}
+  .sdk-command button span,.sdk-command>div>.rd-icon {display:none}
+  .sdk-command p {margin-left:0}
+  .sdk-confirm:not(:empty) {margin-left:13px}
+  .sdk-more {gap:0 14px;font-size:13px}
+  .sdk-more a {gap:5px}
+  .sdk-more svg {width:16px}
+  #core {padding-bottom:calc(38.95cqw + 40px)}
+  #core .deep-copy {width:min(92%,550px)}
+}
+@media(max-width:610px) {
+  #core {padding-top:42px}
+  #core h2 {font-size:clamp(37px,9.9vw,52px)}
+  #core .note {gap:7px 14px;max-width:325px;font-size:12px}
+  #core .deep-copy>p:first-of-type {max-width:29ch}
+  #core .rd-actions {flex-direction:column;align-items:center}
+  #core .rd-actions .rd-link {min-height:44px;background:#120f2bd1}
+}
+@media(max-width:480px) {
+  .sdk-guide ul {grid-template-columns:1fr;gap:15px}
+  .sdk-guide li a {gap:4px 7px}
+  .sdk-guide li span {grid-column:2}
+  .sdk-guide li strong {font-size:16px}
+  .sdk-install {margin-top:20px}
+  .sdk-more {justify-content:space-around;gap:2px 8px}
+  .sdk-more svg {display:none}
+}

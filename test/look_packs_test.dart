@@ -56,7 +56,7 @@ void main() {
           for (final e in find.descendant(of: picker, matching: find.byType(GlacierPressable)).evaluate())
             if ((e.widget as GlacierPressable).semanticLabel case final String label when label.endsWith(', chosen')) label.substring(0, label.length - ', chosen'.length),
         ].join(' + ');
-    const builtIns = ['Uplink', 'Porcelain', 'Surroundings', 'Pool Tile', 'Black Cherry', 'Rose', 'Sharp'];
+    const builtIns = ['Uplink', 'Porcelain', 'Surroundings', 'Pool Tile', 'Black Cherry', 'Rose', 'Orbit', 'Sharp'];
     expect(names(), builtIns, reason: 'no Mist, Lamplight or Phosphor among the looks');
     expect(ringed(), 'Uplink');
     // The look the tile named [label] is drawn in.

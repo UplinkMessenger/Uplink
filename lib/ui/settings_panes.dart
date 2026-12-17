@@ -693,7 +693,7 @@ String sealedWords(String hubUrl) {
 /// The version this build is, where Android has not said (the screens drawn in tests). What's New is shown once this
 /// differs from the last version seen (lib/ui/whats_new.dart), so it goes with pubspec.yaml's version: a release
 /// refuses one where they differ (tool/lib/notes.mjs; 0.12.55 and 0.12.56 went out still saying 0.12.54).
-const appVersion = '0.14.2';
+const appVersion = '0.14.3';
 
 // --- Language ---------------------------------------------------------------------------------------------------------
 
@@ -788,7 +788,7 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
           label: 'Mode',
           hint: Text('${own.name} is always ${own.dark ? 'dark' : 'light'}, whatever the phone is set to.'),
         )
-      else if (look.forced == null)
+      else if (look.forced == null || app.choice(Look.pref, '').isEmpty)
         SettingRow(
           label: 'Mode',
           layout: SettingRowLayout.adaptive,
@@ -812,6 +812,7 @@ List<Widget> _appearance(BuildContext context, SettingsModel m) {
             onPress: () {
               CustomTheme.chooseLook(app, Look.ghost);
               app.setTheme('system');
+              app.set(Look.pref, '');
             },
             child: const Tr('Use system'),
           ),

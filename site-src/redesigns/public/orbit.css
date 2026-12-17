@@ -1,0 +1,410 @@
+/* The Website room stays connected in every study. Dark Uplink uses its own
+   phone tokens. The surrounding rim picks up the beam and cloud colors. */
+[data-design=orbit][data-frame] .rd-content {
+  padding:clamp(44px,7svh,100px) 0 0;min-height:max(744px,calc(100svh - var(--bar)));
+  align-items:center;
+}
+[data-frame] .rd-hero .rd-copy {z-index:5}
+[data-frame] .rd-hero .rd-copy:has(.getit-menu:not([hidden])) {z-index:11}
+[data-frame] .rd-hero .rd-content .rd-summary p {margin-block:15px 22px}
+[data-frame] .rd-hero .rd-eyebrow {margin-bottom:17px}
+[data-frame] .rd-hero .rd-content h1 {text-shadow:0 4px 30px #10184570}
+.sky-chat {
+  --rim:26px;--log:88px;--width:506px;
+  position:absolute;z-index:6;bottom:clamp(40px,6.4svh,82px);
+  display:flex;flex-direction:column;isolation:isolate;min-width:0;width:min(100%,var(--width));
+  border:1px solid #edfaffbc;border-radius:var(--rim);padding:4px;
+  background:color-mix(in srgb,var(--paper) 92%,transparent);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:inset 0 0 0 1px #fff2,0 0 0 4px #b8c4ff66,0 0 0 5px #ffffff75,0 22px 48px -12px #170937a8;
+  scroll-margin-block:30px;
+}
+.sky-chat [hidden],.sky-projection [hidden] {display:none!important}
+.sky-chat .gm-head {height:52px;gap:10px;padding:0 6px 0 12px;background:transparent}
+.sky-chat .gm-head__text {flex:1}
+.sky-chat .gm-head__name {display:flex;gap:10px;align-items:center;font-size:16px}
+.sky-chat .gm-head__sub {font-size:12px}
+.sky-chat .gm-iconbtn {width:42px;height:42px;display:grid;place-items:center}
+.sky-chat .gm-head .gm-i {width:20px;height:20px}
+.sky-live {font-size:11px;font-weight:600;display:flex;gap:6px;color:var(--ink-2);align-items:center;white-space:nowrap}
+.sky-live:before {content:"";width:7px;height:7px;background:#e6be78;border-radius:50%}
+.connected .sky-live:before {background:#66edb1;box-shadow:0 0 9px #40ffb499}
+.sky-chat .sky-thread {height:var(--log);padding:6px 12px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--border) transparent;outline-offset:-2px}
+.sky-chat .sky-thread:empty {display:grid;place-items:center}
+.sky-chat .sky-thread:empty:after {content:"Connecting to Uplink…";font-size:14px;color:var(--ink-2)}
+.sky-chat.connected .sky-thread:empty:after {content:"Say hello to the room."}
+.sky-chat .sky-thread>* {flex:none;max-width:min(90%,385px)}
+.sky-chat .sky-thread>:first-child {margin-top:auto}
+.sky-thread .gm-bubble {white-space:pre-wrap}
+.sky-chat:not(.open) .gm-bubble {font-size:15px;padding:7px 14px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.sky-chat:not(.open) .hc-who {margin-top:0}
+.sky-chat .gm-composer {margin:7px 8px 8px;box-shadow:inset 0 0 0 1px var(--border);background:var(--paper-3)}
+.sky-chat .gm-composer:focus-within {box-shadow:0 0 0 1px #95dfff,0 0 12px #80bbff3b}
+.sky-chat .gm-composer__input:focus-visible,.sky-chat .sky-name textarea:focus-visible {outline:2px solid transparent;box-shadow:inset 0 -2px #83d6ff}
+.sky-chat .gm-composer__input::placeholder {color:var(--ink-2)}
+.sky-chat .gm-composer__input {font-size:16px}
+.sky-chat .sky-note {font-size:13px;text-align:center;color:var(--ink-2);padding:8px 12px 0}
+.sky-chat .sky-tools {display:flex;overflow:auto;scrollbar-width:thin;gap:6px;padding:6px 12px}
+.sky-chat .sky-tools button {flex:none}
+.sky-chat .sky-tools[data-kind=emoji] button {padding-inline:9px}
+.sky-expand[aria-expanded="false"] svg+svg,.sky-expand[aria-expanded="true"] svg:first-child {display:none}
+.sky-chat.open {--log:clamp(196px,40svh,430px);z-index:10;background:var(--paper)}
+
+/* Native bubbles and live drafts are composed over the artwork, in a
+   separate layer from the real thread. No interactive text intercepts taps. */
+.sky-projection {position:absolute;inset:0;pointer-events:none;z-index:4;color:white;overflow:hidden}
+.sky-airmail {position:absolute;left:50%;top:54%;width:max-content;translate:-50% -50%;display:flex;align-items:center;gap:12px;z-index:2}
+.sky-words,.sky-last {
+  font:550 17px/1.35 Inter,sans-serif;letter-spacing:-.017em;
+  padding:11px 18px;color:white;background:linear-gradient(117deg,#182465e8,#403181db);
+  border:1px solid #efeaff8c;border-radius:22px;box-shadow:inset 0 1px 6px #b7f5ff2b,0 4px 26px #687dff55;
+  text-align:left;backdrop-filter:blur(12px)
+}
+.sky-words {max-width:min(460px,44vw);border-bottom-right-radius:5px}
+.sky-words span,.sky-last span {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.sky-last {position:absolute;max-width:min(250px,20vw);font-size:14px;display:none}
+.sky-last b {display:block;font-size:11px;color:#a6e8ff;margin-bottom:3px}
+.sky-left {left:6%;bottom:54%;border-bottom-left-radius:5px}
+.sky-right {right:5%;bottom:42%;border-bottom-right-radius:5px}
+.sky-plane {display:none;color:#d5ffff;filter:drop-shadow(0 0 6px #85ecff)}
+.sky-plane svg {width:34px;height:34px}
+.sky-airmail img {width:clamp(102px,12vw,198px);filter:drop-shadow(0 6px 18px #11135755)}
+.sky-pulse {position:absolute;top:50%;left:12.7%;width:160px;height:160px;translate:-50% -50%;border-radius:50%;display:none;border:1px solid #b2f4ff;box-shadow:0 0 15px #aadeff80}
+[data-frame=beam] .sky-plane {display:flex}
+[data-frame=beam] .sky-airmail {top:56%;left:calc(28% + 23% * var(--letters));transition:left .5s ease-out}
+[data-frame=beam] .sky-plane {rotate:10deg}
+[data-frame=beam] .sky-plane:before {content:"";width:76px;height:2px;position:absolute;top:28px;right:26px;rotate:-14deg;background:linear-gradient(90deg,transparent,#8fffff)}
+[data-frame=beam]:has(.has-draft) .sky-plane:before {display:none}
+[data-frame=beam] .sky-chat:not(.open) {--width:520px;--log:74px}
+[data-frame=beam] .sky-chat:not(.open) .sky-thread>*:not(:last-child) {display:none}
+[data-frame=beam] .sky-chat:not(.open) .gm-bubble {-webkit-line-clamp:1}
+[data-frame=beam] .sky-chat:not(.open) .sky-thread {height:auto;min-height:63px;justify-content:center}
+[data-frame=beam] .sky-chat:not(.open) .gm-msg {margin-top:0}
+
+/* The draft follows the bat or, in Skywriting, takes the headline's place. */
+[data-frame=courier] .sky-airmail {flex-direction:row-reverse;left:31%;top:57%;gap:4px}
+[data-frame=courier] .sky-airmail img,[data-frame=launch] .sky-airmail img {animation:sky-float 7s ease-in-out infinite}
+@keyframes sky-float {0%,100%{translate:0 -4px}50%{translate:0 5px}}
+[data-frame=courier] .sky-words {max-width:min(21vw,286px);border-radius:22px 22px 22px 5px;translate:0 -23px}
+[data-frame=courier] .sky-chat:not(.open) {--log:184px;--width:390px;left:52%;bottom:9%}
+[data-frame=skylight] .has-draft .rd-copy h1 {visibility:hidden}
+[data-frame=skylight] .sky-words,[data-frame=aurora] .sky-words {
+  border:0;background:none;box-shadow:none;backdrop-filter:none;text-align:center;padding:0;
+  font:italic 900 clamp(30px,5.3vw,84px)/1 Saira,Inter;letter-spacing:-.035em;color:#d6ffff;text-shadow:0 0 20px #5d93ff,0 2px 35px #7e51ff96
+}
+[data-frame=skylight] .sky-airmail {width:75%;justify-content:center}
+[data-frame=skylight] .sky-words {max-width:100%;width:100%}
+[data-frame=skylight] .sky-words span {-webkit-line-clamp:1;white-space:nowrap;text-overflow:ellipsis;display:block}
+[data-frame=skylight] .sky-chat:not(.open) {--log:150px;--width:470px;bottom:9%}
+
+.sky-stars {position:absolute;width:min(680px,57%);left:50%;top:55%;translate:-50% -50%;overflow:visible;filter:drop-shadow(0 0 7px #aabbff)}
+.sky-stars path {fill:none;stroke:#dfeaff99;stroke-width:1}
+.sky-stars circle {fill:white}
+[data-frame=stars] .sky-airmail {top:55%}
+[data-frame=stars] .sky-words {border-radius:30px;border-color:#beefff}
+[data-frame=stars] .sky-chat:not(.open) {--width:550px;--log:72px;--rim:34px}
+
+:is([data-frame=echo],[data-frame=comet]) .sky-last {display:block}
+[data-frame=echo] .has-draft .sky-left {display:none}
+[data-frame=echo] .sky-airmail {top:42%;left:13%}
+[data-frame=echo] .sky-words {max-width:min(22vw,306px);border-radius:22px 22px 22px 5px}
+[data-frame=echo] .has-draft .sky-pulse {display:block;animation:sky-ripple 2.4s ease-out infinite}
+@keyframes sky-ripple {from{scale:.2;opacity:.9}to{scale:1.4;opacity:0}}
+[data-frame=echo] .sky-chat:not(.open) {--log:0px;--width:492px;bottom:16%}
+:is([data-frame=echo],[data-frame=comet]) .sky-chat:not(.open) .sky-thread {display:none}
+
+[data-frame=moon] .sky-airmail {top:13%;left:27%}
+[data-frame=moon] .sky-words {max-width:min(23vw,296px);border-radius:5px 22px 22px}
+@media(min-width:961px){
+  [data-design=orbit][data-frame=moon] .rd-content {justify-content:center;align-items:flex-start;padding:0 0 9svh 9%}
+  [data-frame=moon] .rd-hero .rd-copy {width:54%;text-align:left}
+  [data-frame=moon] .rd-copy :is(.rd-eyebrow,.rd-actions) {justify-content:flex-start}
+  [data-frame=moon] .rd-hero .rd-content h1 {font-size:clamp(54px,5.2vw,78px)}
+  [data-frame=moon] .rd-hero .rd-copy em {white-space:nowrap}
+  [data-frame=moon] .rd-hero .rd-content .rd-summary p {margin-inline:0;text-wrap:pretty;max-width:42ch}
+  [data-frame=moon] .sky-chat {left:auto;right:9%;bottom:17%;--rim:38px;--width:clamp(334px,26vw,398px);--log:clamp(308px,43svh,500px);padding:20px 5px 12px;background:var(--paper);box-shadow:0 0 0 5px #16152c,0 0 0 7px #a8aadd,0 18px 50px #1d145e88}
+  [data-frame=moon] .sky-chat:before {content:"";position:absolute;top:10px;left:50%;translate:-50%;width:56px;height:6px;border-radius:10px;background:#454356}
+  [data-frame=moon] .sky-chat.open {--log:clamp(355px,53svh,590px)}
+}
+
+[data-frame=aurora] .sky-chat:not(.open) {--log:154px;--width:450px;bottom:6%}
+[data-frame=aurora] .sky-chat:not(.open,.picking) {box-shadow:none;background:none;backdrop-filter:none;border-color:transparent}
+[data-frame=aurora] .sky-chat:not(.open) .gm-head {order:2;background:var(--paper);border-radius:20px 20px 0 0}
+[data-frame=aurora] .sky-chat:not(.open) .gm-composer {order:4;border-radius:0 0 20px 20px;margin:0;padding:7px}
+[data-frame=aurora] .sky-chat:not(.open) .sky-thread {mask-image:linear-gradient(transparent,black 30%);padding-inline:0}
+[data-frame=aurora] .sky-chat:not(.open) .hc-who {color:white;text-shadow:0 1px 5px #070918}
+[data-frame=aurora] .sky-words {font-size:clamp(22px,2.8vw,46px);max-width:60vw}
+[data-frame=aurora] .sky-airmail {top:49%}
+[data-frame=aurora] .has-draft .sky-airmail:before {content:"";position:absolute;inset:-45% -12%;z-index:-1;filter:blur(21px);background:linear-gradient(117deg,#72ffd78c,transparent 45%,#ba68ed75);border-radius:50%;rotate:-6deg}
+[data-frame=aurora] .has-draft .sky-chat:not(.open) .sky-thread {visibility:hidden}
+
+[data-frame=comet] .sky-airmail {top:8%;left:auto;right:10%;translate:0 -50%;rotate:-7deg}
+[data-frame=comet] .has-draft .sky-airmail {animation:sky-sweep 12s ease-in-out infinite alternate}
+@keyframes sky-sweep {to {translate:-5vw -42%}}
+[data-frame=comet] .sky-plane {display:block;width:22px;height:22px;background:#fff;box-shadow:0 0 9px #fff,0 0 18px #aef,0 0 28px #fa9fff;clip-path:polygon(50% 0,65% 36%,100% 50%,65% 64%,50% 100%,35% 64%,0 50%,35% 36%)}
+[data-frame=comet] .sky-plane svg {display:none}
+[data-frame=comet] .sky-airmail:after {content:"";position:absolute;left:100%;width:15vw;height:4px;background:linear-gradient(90deg,#fffdff,#ec95fc70,transparent);filter:blur(1px)}
+[data-frame=comet] .sky-words {border-radius:20px;max-width:31vw}
+[data-frame=comet] .sky-chat:not(.open) {--width:460px;bottom:21%}
+[data-frame=comet] .sky-left {bottom:40%;left:16%}
+[data-frame=comet] .sky-right {bottom:36%;right:14%}
+[data-frame=launch] .sky-chat:not(.open) {--width:412px;--log:176px;left:21%;bottom:8%}
+[data-frame=launch] .sky-airmail {left:72%;top:calc(64% - var(--letters)*4%);flex-direction:column;gap:0;transition:top .5s ease-out}
+[data-frame=launch] .sky-airmail img {width:clamp(134px,16vw,244px);order:2}
+[data-frame=launch] .sky-words {max-width:23vw;border-radius:22px 22px 22px 6px}
+
+
+@media(min-width:961px) and (max-width:1220px){
+  [data-frame=moon] .sky-chat {right:2%}
+  [data-design=orbit][data-frame=moon] .rd-content {padding-left:6%}
+  [data-frame=moon] .sky-airmail {left:29%;top:8%}
+  [data-frame=moon] .rd-actions {gap:6px}
+  [data-frame=moon] .rd-actions .rd-link {padding-inline:11px}
+  [data-frame=moon] .rd-actions .getit-main {padding-inline:10px}
+  [data-frame=launch] .sky-chat:not(.open) {left:12%}
+  [data-frame=launch] .sky-airmail {left:77%}
+}
+@media(max-width:960px){
+  [data-design=orbit][data-frame] .rd-content {padding-top:80px;min-height:max(830px,calc(100svh - var(--bar)))}
+  [data-frame] .sky-chat {bottom:86px}
+  [data-frame] .sky-chat:not(.open) {max-width:90%;left:auto;right:auto;bottom:82px;--log:98px}
+  [data-frame] .sky-chat.open {bottom:84px}
+  [data-frame] .sky-left {bottom:38%;left:5%}
+  [data-frame] .sky-right {bottom:36%;right:5%}
+  [data-frame] .sky-last {max-width:34vw}
+  :is([data-frame=courier],[data-frame=launch]) .sky-airmail {top:55%;left:50%;flex-direction:row-reverse}
+  :is([data-frame=courier],[data-frame=launch]) .sky-words {max-width:39vw}
+  [data-frame=launch] .sky-airmail img {width:96px}
+  [data-frame=moon] .sky-airmail {left:40%;top:52%}
+  [data-frame=moon] .sky-words {max-width:56vw}
+  [data-frame=echo] .sky-airmail {left:30%;top:52%}
+  [data-frame=echo] .sky-words {max-width:43vw}
+  [data-frame=comet] .sky-airmail {top:52%;left:25%;right:auto}
+  [data-frame=comet] .sky-words {max-width:54vw}
+  [data-frame=comet] .has-draft .sky-last {visibility:hidden}
+}
+@media(max-width:700px){
+  [data-design=orbit][data-frame] .rd-content {padding-top:76px;min-height:max(772px,calc(100svh - var(--bar)))}
+  [data-frame] .sky-chat:not(.open) {max-width:96%;--log:75px;bottom:74px;--rim:22px}
+  [data-frame] .sky-chat .gm-head {gap:6px;height:50px;padding-inline:8px 0}
+  [data-frame] .sky-chat .gm-head__name {font-size:14px;gap:6px}
+  [data-frame] .sky-chat .gm-head__sub {font-size:11px}
+  [data-frame] .sky-chat .gm-composer {margin:4px}
+  [data-frame] .sky-chat .gm-composer__input::placeholder {font-size:13px}
+  [data-frame] .sky-chat:not(.open) .gm-bubble {font-size:14px;-webkit-line-clamp:1}
+  [data-frame] .sky-chat:not(.open) .sky-thread>*:not(:last-child) {display:none}
+  [data-frame] .sky-chat .sky-live {font-size:10px;gap:4px}
+  [data-frame] .sky-words {font-size:15px;max-width:55vw;padding:8px 12px}
+  [data-frame] .sky-last {font-size:12px;max-width:40vw;padding:7px 12px}
+  [data-frame] .sky-last b {font-size:10px}
+  [data-frame] .sky-airmail {top:54%}
+  [data-frame=launch] .sky-airmail {top:54%}
+  [data-frame=skylight] .sky-airmail {width:90%}
+  [data-frame=skylight] .sky-words {max-width:100%;padding:0}
+  [data-frame=beam] .sky-airmail {left:49%}
+  [data-frame=echo] .sky-airmail {top:55%}
+  [data-frame=echo] .sky-last,[data-frame=comet] .sky-last {bottom:40%}
+  [data-frame=aurora] .sky-airmail {top:53%}
+  [data-frame] .sky-thread .gm-msg {max-width:95%}
+  [data-frame] .sky-stars {width:84vw}
+  [data-frame] .rd-scene .rd-crescent {left:-4%;width:142%}
+  [data-frame] .sky-chat.open {max-width:98%}
+  [data-frame] .sky-chat.open .sky-thread {height:min(260px,37svh)}
+  [data-frame]:has(.sky-chat:focus-within) .rd-switch {visibility:hidden}
+}
+@media(max-width:370px){
+  [data-frame] .sky-chat .gm-head__name {font-size:13px}
+  [data-frame] .sky-chat .gm-head .gm-av {display:none}
+}
+[data-frame] .scene-paused .sky-projection * {animation-play-state:paused!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){
+  .sky-projection *,.sky-chat * {animation:none!important;transition:none!important}
+}
+
+/* Shared inline identity. The same form stays mounted while the log opens. */
+[data-frame] .rd-hero .rd-switch {position:absolute;bottom:24px}
+[data-frame] .rd-hero .rd-freeze {bottom:26px;left:max(20px,2vw)}
+.sky-chat .sky-name {display:flex;align-items:center;gap:6px;padding:0 6px 0 9px;flex:none;width:min(30%,128px);position:relative}
+.sky-name:after {content:"";position:absolute;right:0;height:21px;border-right:1px solid currentColor;opacity:.24}
+.sky-chat .sky-name .gm-i {width:17px;height:17px;flex:none;color:var(--ink-2)}
+.sky-chat .sky-name textarea {width:100%;min-width:0;height:38px;box-sizing:border-box;resize:none;overflow:hidden;white-space:pre;background:none;border:none;padding:9px 0;font:inherit;font-size:14px;line-height:20px;font-weight:600;color:inherit;text-overflow:ellipsis}
+.sky-chat .sky-name textarea::placeholder {color:var(--ink-2);font-weight:450}
+.sky-chat .gm-composer__btn,.sky-chat .gm-composer__send {width:38px;height:38px}
+.sky-chat .gm-composer__input {padding-inline:6px}
+.sky-chat .gm-composer__input::placeholder {text-overflow:ellipsis;font-size:14px}
+.sky-chat .gm-composer {gap:1px}
+.sky-chat:not(.open) [data-picker=replies],.sky-chat.open .sky-room {display:none}
+.sky-chat:not(.open) .sky-name .gm-i {display:none}
+.sky-chat .gm-composer:has(input:read-only) {opacity:.75}
+.sky-chat .sky-note {color:var(--ink)}
+@media(max-width:540px){
+  .sky-chat .sky-name .gm-i {display:none}
+  .sky-chat .sky-name textarea {font-size:16px}
+  .sky-chat .sky-name textarea::placeholder {font-size:13px}
+  .sky-chat .sky-name {width:30%;padding-left:6px}
+  .sky-chat .gm-composer__input {font-size:16px}
+  .sky-chat .gm-composer__btn,.sky-chat .gm-composer__send {width:36px;height:36px}
+}
+@media(max-width:370px){
+  .sky-chat .gm-composer.has-text [data-picker=emoji] {display:none}
+  .sky-chat .sky-name {width:34%}
+}
+
+/* Island chat. A single bar opens into the app's existing live log. */
+[data-frame=ribbon] .sky-chat:not(.open){
+  --width:624px;--rim:40px;padding:6px;bottom:6%;color:#f6f8ff;
+  background:linear-gradient(116deg,#101839f5,#141530f0);border-color:#f9faffc9;
+  box-shadow:0 0 0 4px #c6ddff63,0 14px 35px -8px #1a0a5385,inset 0 1px 4px #d7baff30;
+}
+[data-frame=ribbon] .sky-chat:not(.open) :is(.gm-head,.sky-thread,.sky-tools) {display:none}
+[data-frame=ribbon] .sky-chat:not(.open) .gm-composer {background:none;box-shadow:none;padding:0;margin:0;min-height:48px;gap:6px}
+[data-frame=ribbon] .sky-chat:not(.open) .sky-name {width:22%;padding:0 10px 0 4px}
+[data-frame=ribbon] .sky-chat:not(.open) .sky-name .gm-i {display:block;color:#c2c6e6}
+[data-frame=ribbon] .sky-chat:not(.open) :is(input,textarea) {color:#fff}
+[data-frame=ribbon] .sky-chat:not(.open) :is(input,textarea)::placeholder {color:#ced3f0;opacity:1}
+[data-frame=ribbon] .sky-chat:not(.open) .gm-composer__send {display:grid;flex:none;width:44px;height:44px;margin-right:2px;background:#a5eaff;color:#11183f}
+[data-frame=ribbon] .sky-chat:not(.open) .gm-composer__send:hover {background:white}
+[data-frame=ribbon] .sky-chat:not(.open) [data-picker] {display:none}
+.sky-chat .sky-room {height:48px;text-align:left;display:flex;flex-direction:column;justify-content:center;align-items:start;gap:2px;flex:none;padding:0 12px;border-radius:26px}
+.sky-chat .sky-room:hover {background:#ffffff15}
+.sky-chat .sky-room .sky-live {color:#fff;font:600 13px/1.3 Inter}
+.sky-chat .sky-room .gm-i {width:13px;height:13px;opacity:.8}
+.sky-chat .sky-count {display:block;font:500 11px/1.3 Inter;color:#b8c6ea;margin-left:13px;max-width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+[data-frame=ribbon] .sky-chat:not(.open) .sky-note {position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);width:max-content;max-width:95%;padding:8px 14px;color:white;background:#161532;border-radius:16px}
+[data-frame=ribbon] .sky-chat.open {--width:570px}
+[data-frame=ribbon]:has(.sky-chat.open) .sky-history {opacity:.15}
+
+/* Let only the message buttons receive pointers above the wide copy column. */
+[data-frame=ribbon] .sky-projection {z-index:5}
+/* The empty anchor follows the moving beacon. Its child rises above it,
+   so different message lengths never change where it points. */
+.sky-history {
+  position:absolute;top:0;left:0;width:0;height:0;will-change:transform;
+  --gap:16px;--cap:min(18vw,275px);--size:16px;--tint:#a0f4ff;
+  --weight:1;--scale:1;--shift:-50%;opacity:var(--weight);transition:opacity .35s;
+}
+.sky-history>button {
+  pointer-events:auto;cursor:pointer;text-align:left;color:white;appearance:none;
+  width:max-content;max-width:var(--cap);min-width:68px;position:absolute;left:0;bottom:var(--gap);
+  translate:var(--shift) 0;transform:scale(var(--scale));transform-origin:center bottom;
+  font:500 var(--size)/1.3 Inter,sans-serif;letter-spacing:-.015em;
+  background:linear-gradient(113deg,#141b52e8,#292364e0);
+  border-radius:1.22em;padding:.62em .98em .73em;border:1px solid #cedbff85;
+  box-shadow:inset 0 1px 5px #c6ecff26,0 6px 22px -5px #080b49a3;
+  text-shadow:0 1px 3px #15103b;
+}
+.sky-history:focus-within {opacity:1;z-index:2}
+.sky-history>button:focus-visible {outline:2px solid #e5f8ff;outline-offset:3px}
+@media(hover:hover){
+  .sky-history:has(button:hover) {opacity:1;z-index:2}
+  .sky-history>button:hover {background:#202561;border-color:#ceecff}
+}
+.sky-chat .sky-selected .gm-bubble {box-shadow:0 0 0 2px #71cefa}
+.sky-history:after {content:"";position:absolute;bottom:0;left:-.5px;width:1px;height:var(--gap);background:linear-gradient(#dffaff9c,#fff);box-shadow:0 0 4px #bef}
+.sky-history b,.sky-history span {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.sky-history b {font-size:.82em;line-height:1.36;font-weight:700;color:var(--tint);margin-bottom:.13em}
+.sky-history:nth-child(-n+2) span {display:-webkit-box;white-space:normal;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.sky-history.is-draft b:after {content:" · Draft";font-weight:500;color:#e1dbff}
+.sky-history.is-draft>div {border-color:#97f5e9;box-shadow:0 0 18px #71e0ff40}
+.sky-history:nth-child(2) {--weight:.94;--size:15px;--cap:min(17vw,240px);--tint:#ffcdff}
+.sky-history:nth-child(3) {--weight:.85;--size:14px;--cap:min(14vw,205px);--gap:12px;--tint:#fee5a6}
+.sky-history:nth-child(4) {--weight:.78;--size:14px;--cap:min(13vw,190px);--gap:12px;--tint:#bfffe3}
+.sky-history:nth-child(5) {--weight:.69;--size:13px;--cap:min(13vw,178px);--gap:10px;--tint:#f8cfff}
+.sky-history:nth-child(6) {--weight:.61;--size:13px;--cap:min(12vw,165px);--gap:10px}
+.sky-history:nth-child(7) {--weight:.53;--size:12px;--cap:min(11vw,150px);--gap:9px;--tint:#f6ddff}
+.sky-history:nth-child(8) {--weight:.46;--size:12px;--cap:min(10.5vw,142px);--gap:9px;--tint:#ffe8ba}
+.sky-history:nth-child(9) {--weight:.41;--size:12px;--cap:min(10vw,138px);--gap:8px}
+
+/* Leave room for the history above the smaller landforms. */
+[data-frame=ribbon] .rd-scene .rd-mesa.west {left:calc(12.5% - var(--island)*.616);top:calc(52% - var(--island)*.068);width:var(--island)}
+[data-frame=ribbon] .rd-scene .rd-mesa.east {left:calc(87.5% - var(--island)*.24);top:calc(54% - var(--island)*.041);width:calc(var(--island)*.78)}
+[data-frame=ribbon] .rd-rock.middle {left:16.1%;top:65%;width:9%}
+[data-frame=ribbon] .rd-rock.distant {left:75%;top:65%;width:8%}
+[data-frame=ribbon] .rd-rock.far {left:31%;top:74%;width:7.2%}
+[data-frame=ribbon] .rd-rock.ridge {left:59.5%;top:75%;width:6.8%}
+[data-frame=ribbon] .rd-rock.small {left:46.5%;top:77%;width:5.6%}
+[data-frame=ribbon] .rd-rock.arch {left:1.6%;top:31%;width:6%}
+[data-frame=ribbon] .rd-rock.tiny {left:90%;top:32%;width:4.5%}
+[data-frame=ribbon] .sky-history:nth-child(8) {--shift:-39%}
+[data-frame=ribbon] .sky-history:nth-child(9) {--shift:-51%}
+
+
+@media(max-width:960px){
+  [data-design=orbit][data-frame=ribbon] .rd-content {padding-top:48px}
+  [data-frame=ribbon] .sky-history {--size:14px;--cap:22vw}
+  [data-frame=ribbon] .sky-history:nth-child(n+3) {--size:13px;--cap:17vw}
+  [data-frame=ribbon] .sky-history:nth-child(n+5) {--size:11px;--cap:14vw}
+  [data-frame=ribbon] .sky-history:nth-child(n+8) {--cap:12vw}
+  [data-frame=ribbon] .rd-rock.arch {top:34%;left:3%}
+  [data-frame=ribbon] .rd-rock.tiny {top:34%;left:89%}
+  [data-frame=ribbon] .sky-chat:not(.open) {bottom:76px}
+  [data-frame] .rd-hero .rd-switch {bottom:12px}
+  [data-frame] .rd-hero .rd-freeze {bottom:16px}
+}
+@media(max-width:700px){
+  [data-design=orbit][data-frame=ribbon] .rd-content {padding-top:32px;min-height:max(796px,calc(100svh - var(--bar)))}
+  [data-design=orbit][data-frame=ribbon] .rd-content h1 {font-size:clamp(35px,11.4vw,46px)}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-summary p {margin-block:11px 16px}
+  [data-frame=ribbon] .rd-hero .rd-eyebrow {margin-bottom:12px}
+  [data-frame=ribbon] .sky-chat:not(.open) {bottom:72px;padding:5px 5px 5px 9px;--rim:24px;max-width:98%}
+  [data-frame=ribbon] .sky-chat:not(.open) .gm-composer {gap:4px;min-height:44px}
+  [data-frame=ribbon] .sky-chat:not(.open) .sky-room {height:44px;padding:0 5px;gap:2px}
+  [data-frame=ribbon] .sky-chat:not(.open) .sky-room .sky-live {font-size:11px}
+  [data-frame=ribbon] .sky-chat:not(.open) .sky-room .gm-i,
+  [data-frame=ribbon] .sky-chat:not(.open) .sky-name .gm-i {display:none}
+  [data-frame=ribbon] .sky-chat:not(.open) .sky-count {font-size:10px;max-width:58px;margin-left:10px}
+  [data-frame=ribbon] .sky-chat:not(.open) .sky-name {width:25%;padding-inline:2px 5px}
+  [data-frame=ribbon] .sky-chat:not(.open) .gm-composer__send {margin-right:0;width:39px;height:39px}
+  [data-frame=ribbon] .sky-chat:not(.open) .gm-composer__input {padding-inline:2px}
+  [data-frame=ribbon] .rd-scene .rd-mesa.west {left:-4%;top:48%;width:40%}
+  [data-frame=ribbon] .rd-scene .rd-mesa.east {left:68%;top:50%;width:35%}
+  [data-frame=ribbon] .rd-rock.middle {left:14%;top:62%;width:16%}
+  [data-frame=ribbon] .rd-rock.distant {left:69%;top:62.5%;width:15%}
+  [data-frame=ribbon] .rd-rock.far {left:25%;top:70%;width:12%}
+  [data-frame=ribbon] .rd-rock.ridge {left:60%;top:70.5%;width:12%}
+  [data-frame=ribbon] .rd-rock.small {left:44%;top:79%;width:10%}
+  [data-frame=ribbon] .rd-rock.arch {left:7%;top:77%;width:10%}
+  [data-frame=ribbon] .rd-rock.tiny {left:80%;top:77%;width:9%}
+  [data-frame=ribbon] .sky-history {--cap:37vw;--gap:10px;--size:14px}
+  [data-frame=ribbon] .sky-history:nth-child(2) {--size:13px}
+  [data-frame=ribbon] .sky-history:nth-child(n+3) {--cap:34vw;--size:12px;--gap:8px}
+  [data-frame=ribbon] .sky-history:nth-child(n+5) {--cap:28vw;--size:11px}
+  [data-frame=ribbon] .sky-history:nth-child(n+7) {--cap:24vw;--size:10px;--gap:6px;--shift:-50%}
+  [data-frame=ribbon] .sky-history>button {padding:.43em .72em;min-width:58px}
+  [data-frame=ribbon] .sky-history b {font-size:.9em}
+}
+
+
+@media (min-width:961px) and (max-height:830px){
+  [data-design=orbit][data-frame=ribbon] .rd-content {min-height:max(640px,calc(100svh - var(--bar)));padding-top:4svh}
+  [data-design=orbit][data-frame=ribbon] .rd-content h1 {font-size:clamp(50px,min(5.6vw,9svh),72px)}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-summary p {margin-block:10px 16px}
+  [data-frame=ribbon] .rd-hero .rd-eyebrow {margin-bottom:12px}
+  [data-frame=ribbon] .rd-rock.arch,[data-frame=ribbon] .rd-rock.tiny {top:28%}
+  [data-frame=ribbon] .sky-history {--gap:11px}
+  [data-frame=ribbon] .sky-history:nth-child(n+3) {--gap:8px}
+  [data-frame=ribbon] .sky-history>button {padding:.5em .76em}
+  [data-frame=ribbon] .sky-chat:not(.open) {bottom:4.75%}
+}
+@media (min-width:701px) and (max-width:960px){
+  [data-frame=ribbon] .rd-rock.far {left:30%}
+  [data-frame=ribbon] .rd-rock.ridge {left:61%}
+  [data-frame=ribbon] .sky-history:nth-child(n+5) {--cap:12vw}
+  [data-frame=ribbon] .sky-history:nth-child(n+8) {--cap:12vw}
+}
+@media (max-width:700px) and (max-height:835px){
+  [data-design=orbit][data-frame=ribbon] .rd-content {min-height:max(702px,calc(100svh - var(--bar)));padding-top:22px}
+  [data-frame=ribbon] .sky-history {--gap:7px}
+  [data-frame=ribbon] .sky-history:nth-child(-n+2) span {-webkit-line-clamp:1}
+  [data-frame=ribbon] .sky-history>button {padding:.36em .65em}
+  [data-frame=ribbon] .rd-rock.small {top:78%}
+}
+@media (max-width:700px) and (max-height:770px){
+  [data-frame=ribbon] .rd-hero .rd-eyebrow {display:none}
+  [data-design=orbit][data-frame=ribbon] .rd-content {min-height:max(625px,calc(100svh - var(--bar)));padding-top:24px}
+  [data-design=orbit][data-frame=ribbon] .rd-content h1 {font-size:clamp(32px,9vw,43px)}
+  [data-frame=ribbon] .sky-chat:not(.open) {bottom:59px}
+  [data-frame=ribbon] .sky-history:nth-child(n+3) {--size:10px}
+  [data-frame=ribbon] .rd-hero .rd-switch {bottom:0;right:2px}
+  [data-frame=ribbon] .rd-hero .rd-freeze {bottom:3px}
+}

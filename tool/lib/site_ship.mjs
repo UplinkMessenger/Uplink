@@ -10,8 +10,9 @@
  *     and the app's softwareVersion in its JSON-LD (Android's), each download's "Version … · … MB", and each
  *     computer's download shown. A feed that does not answer leaves its part as the page has it, for the script to fill.
  *
- * So the live site's pages differ from site/'s by these alone. To compare the live site with a commit, compare it with
- * that commit's site/ as it would ship:
+ *   - The Orbit renderer builds the marketing pages and their artwork in the copy. A pages-only release
+ *     writes just those files, allowing the server to keep its other files unchanged.
+ * To compare the live site with a commit, compare it with that commit's site/ as it would ship:
  *
  *   node tool/lib/site_ship.mjs <site folder> <folder to write the shipped copy to>
  */
@@ -19,6 +20,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildOrbit } from '../../site-src/redesigns/production.mjs';
 
 /** Where the feeds are read: the site's first address (tool/deploy-site.mjs's DOMAIN). */
 export const FEEDS_FROM = 'https://satellite.im';
@@ -90,10 +92,13 @@ const pages = (dir) => readdirSync(dir, { recursive: true }).map(String).filter(
  * versions in [feeds] (readFeeds()'s). Returns the copy, the temp folder made for it (for the caller to remove), and
  * what was done, in words.
  */
-export function shipCopy(siteDir, feeds, into) {
+export function shipCopy(siteDir, feeds, into, { pagesOnly = false } = {}) {
+  const uplink = resolve(siteDir) === fileURLToPath(new URL('../../site', import.meta.url));
+  if (pagesOnly && !uplink) throw new Error('Pages-only builds require the Uplink site templates.');
   const temp = into ? null : mkdtempSync(join(tmpdir(), 'uplink-ship-'));
   const dir = into ?? join(temp, 'site');
-  cpSync(siteDir, dir, { recursive: true, preserveTimestamps: true });
+  if (!pagesOnly) cpSync(siteDir, dir, { recursive: true, preserveTimestamps: true });
+  if (uplink) buildOrbit(siteDir, dir);
   let stripped = 0;
   for (const page of pages(dir)) {
     const html = readFileSync(page, 'utf8');

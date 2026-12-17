@@ -22,6 +22,7 @@ import '../../platform_info.dart';
 import '../../ui/window_chrome.dart';
 import '../../ui/window_title.dart';
 import 'windows_caption.dart';
+import '../window_size.dart';
 
 /// The Mac window's title strip (Matt, 2026-11-19: "I want the top bar where we drag like the window titlebar to house
 /// these buttons we can roll a custom titlebar if we need to that's a bit thicker to fit the content"): across the
@@ -63,14 +64,13 @@ class DeskTitleBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([MacChrome.covered, setup, MacChrome.onboarding]),
+        listenable: Listenable.merge([MacChrome.covered, setup, MacChrome.onboarding, DeskWindow.orbitWelcome]),
         // Nothing of it under a video at full screen, which is drawn over the pages below this strip alone. Bare over
         // a page of signing up that is open over the app too (the recovery words, MacChrome.onboarding).
-        builder: (context, _) => MacChrome.covered.value
+        builder: (context, _) => MacChrome.covered.value || DeskWindow.orbitWelcome.value
             ? const SizedBox.shrink()
             // In the rail's tone (Matt, 2026-12-12: "make the top titlebar on mac the same color as the navigation
             // rail"): the rail and the strip are one frame round the app's body (UnderStrip, lib/ui/window_chrome.dart).
-            // Only Uplink's own look gives the rail a tone of its own; under the others both are the page's.
             : GlacierScope(classes: const {'app-side', 'app-rail'}, child: Builder(builder: (context) => _strip(context, bare: setup.value || MacChrome.onboarding.value > 0))),
       );
 

@@ -76,7 +76,7 @@ void main() {
     // A phone linked before the app opens, as lib/desktop/main.dart has it from the pairing kept.
     if (phone != null) link.linked(phone);
     var restarts = 0;
-    final state = AppState();
+    final state = AppState.desktop();
     if (review != null) state.set('acct_address', 'account');
     await tester.pumpWidget(DesktopApp(review: review, sheet: sheet, state: state, link: link, calls: LinkCalls(link, store), store: store, relaunch: () async => restarts++));
     await settle(tester);
@@ -104,10 +104,8 @@ void main() {
     expect(find.byType(AppShell), findsOneWidget);
   });
 
-  // The window is small for signing up or in (lib/desktop/window_size.dart; Matt, 2026-11-20: "make the sign up / sign
-  // in window smaller"): the welcome fits it, 544 by 780, with nothing cut off.
-  testWidgets('the welcome fits the small window it is shown in', (tester) async {
-    await open(tester, size: const Size(544, 780));
+  testWidgets('the welcome fits the 9:10 desktop sign-in window', (tester) async {
+    await open(tester, size: const Size(684, 760));
     expect(find.byType(StandaloneWelcome), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'nothing overflows');
   });
@@ -145,7 +143,9 @@ void main() {
     final o = await open(tester, username: 'matt');
     expect(find.byType(LinkOffer), findsNothing);
     expect(find.byType(DeskShell), findsOneWidget);
-    expect(find.byType(AppShell), findsOneWidget);
+    final shell = tester.element(find.byType(AppShell).hitTestable());
+    expect(shell.tokens.attrs['theme-preset'], 'orbit');
+    expect(shell.tokens.color('glacier-bg').toARGB32(), 0xff121418);
     expect(find.textContaining('phone isn'), findsNothing, reason: 'nothing says a phone is missing');
     expect(DeskTitleBar.setup.value, isFalse, reason: 'the app\'s buttons are on the title strip over the app');
     tester.state<AppShellState>(find.byType(AppShell)).settings('phone');

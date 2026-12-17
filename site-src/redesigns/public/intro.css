@@ -1,0 +1,195 @@
+/* Scoped to the copy and download studies. The room and the sky are shared. */
+[data-design=orbit] .rd-hero .rd-copy[data-intro] {max-width:none}
+[data-intro] .rd-actions {align-items:center;gap:12px;position:relative;width:fit-content;max-width:100%;margin:auto}
+[data-intro] .rd-eyebrow {font-size:11px;letter-spacing:.15em}
+[data-intro] :is(.getit .u-btn,.intro-chat) {min-height:54px}
+[data-intro] .getit .getit-main {padding:0 18px}
+[data-intro] .getit .getit-more {padding:0;width:46px;border-left:1px solid #15294e30}
+[data-intro] .getit-name {font-size:15px;letter-spacing:-.025em}
+[data-intro] .getit .getit-ver {display:none}
+[data-intro] .rd-actions .getit-menu {white-space:normal;background:#141938;border:1px solid #9bade588;color:#fff;border-radius:18px;--u-ink:#fff;--u-ink-2:#d6dffb;--u-ink-3:#b4c0df;--u-rule:#ffffff21}
+[data-intro] .getit-item {min-height:45px}
+[data-intro] :is(.intro-web,.intro-more) {
+  display:inline-flex;gap:7px;align-items:center;justify-content:center;min-height:44px;
+  color:#e2e9ff;font:560 14px/1.2 var(--u-body);text-decoration:none;letter-spacing:-.012em;
+}
+[data-intro] :is(.intro-web,.intro-more) svg {width:16px;height:16px}
+[data-intro] :is(.intro-web,.intro-more):hover {color:#fff;text-decoration:underline;text-underline-offset:4px}
+[data-intro] .intro-more,[data-intro]:has([data-os=web].picked) .intro-web {display:none}
+[data-intro]:has([data-os=web].picked) .intro-more {display:inline-flex}
+[data-intro] .intro-sub {text-align:center;display:flex;align-items:center;justify-content:center;position:absolute;top:calc(100% + 4px);left:50%;translate:-50% 0;width:max-content}
+[data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] p {margin:15px auto 23px;max-width:54ch;font-size:clamp(16px,1.34vw,20px);line-height:1.45}
+[data-frame=ribbon] .rd-hero .rd-copy[data-intro] h1 {width:fit-content;margin-inline:auto;font-size:clamp(54px,5.8vw,98px);line-height:1.02}
+[data-intro] .rd-actions a:focus-visible,[data-intro] .rd-actions summary:focus-visible {outline:3px solid #a2f4ff;outline-offset:4px}
+
+/* Together. A mint split button echoes the lit edge of the islands. */
+[data-intro=together] .rd-eyebrow {color:#cdf9ee}
+[data-intro=together] .rd-eyebrow span {border-radius:99px;border-color:#9ffadb4d;background:#91efd919;padding:6px 10px}
+[data-intro=together] h1 em {
+  position:relative;background:linear-gradient(130deg,#b5ffea,#92e8ff);
+  background-clip:text;-webkit-background-clip:text;color:transparent;text-shadow:none;
+}
+[data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro=together] p {margin-top:24px}
+[data-intro=together] h1 em:after {
+  content:'';position:absolute;left:4%;right:4%;height:.23em;bottom:-.035em;
+  border-top:.046em solid #97f7e5;border-radius:55% 58% 0 0;transform:rotate(-2.4deg) skewX(-30deg);
+  mask-image:linear-gradient(90deg,transparent,#000 12%,#000 74%,transparent);
+}
+[data-intro=together] .getit {gap:0;filter:drop-shadow(0 6px 18px #55ffe825)}
+[data-intro=together] .getit .u-btn {background:#a2f2e4;color:#08193b}
+[data-intro=together] .getit .getit-main {border-radius:30px 0 0 30px;padding-inline:24px 18px}
+[data-intro=together] .getit .getit-more {border-radius:0 30px 30px 0}
+[data-intro=together] .getit .u-btn:hover {background:#cefff4}
+[data-intro=together] .rd-actions .intro-chat {border-radius:30px;padding-inline:23px;background:#0d15428a;border-color:#effdff87}
+[data-intro=together] .intro-chat:hover {background:#243770}
+
+/* Hello. A lighter italic answer to the compact sans headline. */
+[data-design=orbit][data-frame=ribbon] .rd-content:has([data-intro=hello]) {padding-top:clamp(26px,4.5svh,66px)}
+[data-intro=hello] .rd-eyebrow {color:#ffd4ff;gap:14px}
+[data-intro=hello] .rd-eyebrow span {border-radius:0;border:0;border-right:1px solid #efd6ff55;background:none;padding:1px 13px 1px 0}
+[data-frame=ribbon] .rd-hero .rd-content [data-intro=hello] h1 {font-size:clamp(55px,5.4vw,90px);line-height:.97;letter-spacing:-.06em}
+[data-intro=hello] h1 em {display:block;font:italic 500 1.11em/.99 Georgia,"Times New Roman",serif;letter-spacing:-.047em;color:#ffdcff}
+[data-intro=hello] .rd-actions .intro-chat {order:0;background:linear-gradient(120deg,#fbddff,#c5baff);color:#1b1743;border-radius:17px;border:1px solid #fff8;box-shadow:0 0 25px #e1abff33;padding-inline:24px}
+[data-intro=hello] .getit {gap:0}
+[data-intro=hello] .getit .u-btn {background:transparent;box-shadow:none;color:#f0eaff}
+[data-intro=hello] .getit .getit-more {border-left-color:#eadcff45}
+[data-intro=hello] .getit .u-btn:hover {background:#ffffff15}
+[data-intro=hello] .getit .getit-menu {right:0;left:auto}
+
+/* Every screen. Expose all installers with a small, legible platform menu. */
+[data-intro=devices] .rd-eyebrow {flex-direction:row-reverse;color:#e0eaff}
+[data-intro=devices] .rd-eyebrow>span {border-radius:100px;color:#c2d9ff}
+[data-frame=ribbon] .rd-hero .rd-content [data-intro=devices] h1 {font-size:clamp(55px,5.44vw,95px);font-weight:770}
+[data-intro=devices] h1 em {font:inherit;color:#bddcff;letter-spacing:-.057em;background:linear-gradient(110deg,#97e7ff,#ccb9ff 65%,#ffc5ea);color:transparent;background-clip:text;-webkit-background-clip:text;text-shadow:none}
+.device-links {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;width:min(640px,54vw)}
+.device-links>a,.device-links summary {
+  display:flex;flex-direction:column;justify-content:center;align-items:center;gap:7px;
+  height:80px;padding:8px 2px;list-style:none;cursor:pointer;font:600 14px/1.15 Inter,sans-serif;
+  color:white;border:1px solid #e0efff4f;border-radius:16px;text-decoration:none;
+  background:linear-gradient(165deg,#97b5ff30,#4752a02e);backdrop-filter:blur(9px);
+}
+.device-links summary::-webkit-details-marker {display:none}
+.device-links :is(a,summary)>svg:first-child {width:24px;height:24px;color:#caedff}
+.device-links>a:hover,.device-links summary:hover,.device-links details[open] summary {background:#5d75c675;border-color:#9adcfb}
+.device-links>a:last-child {background:#ecf5ff;color:#111939}
+.device-links>a:last-child svg {color:inherit}
+.device-links>a:last-child:hover {background:#b8ebff}
+.device-links summary>svg:last-child {position:absolute;top:8px;right:9px;width:14px;height:14px;color:#d2dafa}
+.linux-choice {position:relative}
+.linux-choice div {position:absolute;top:calc(100% + 9px);left:50%;translate:-50% 0;min-width:224px;text-align:left;display:grid;gap:3px;padding:6px;background:#12162e;border:1px solid #9bade588;box-shadow:0 16px 44px #04082199;border-radius:16px;z-index:5}
+.linux-choice a {display:flex;align-items:center;justify-content:space-between;gap:15px;padding:0 12px;min-height:46px;font:540 14px Inter,sans-serif;color:white;text-decoration:none;border-radius:10px}
+.linux-choice a:hover {background:#343b6d}
+.linux-choice small {color:#accaff}
+[data-frame=ribbon] .rd-hero .rd-copy:has(.linux-choice[open]) {z-index:11}
+[data-intro=devices] .intro-sub .intro-chat {min-height:44px;border:none;background:none;backdrop-filter:none;font-size:14px}
+[data-intro=devices] .intro-sub .intro-chat:hover {text-decoration:underline;text-underline-offset:4px}
+
+/* Orbit headline and compact download bar. */
+[data-frame=ribbon] .rd-hero .rd-content [data-intro=signal] h1 {
+  font-size:clamp(44px,4.85vw,86px);
+}
+[data-intro=signal] .rd-actions {
+  gap:0;flex-wrap:nowrap;white-space:nowrap;padding:6px;background:#0d122fcf;
+  border:1px solid #cbcbff77;border-radius:18px;box-shadow:inset 0 1px 6px #ffffff1c,0 6px 26px #05072235;backdrop-filter:blur(16px);
+}
+[data-intro=signal] .rd-actions :is(.u-btn,.intro-chat,.intro-web,.intro-more) {min-height:46px;font-size:14px}
+[data-intro=signal] .rd-actions .u-btn {background:#fff;color:#0d122f}
+[data-intro=signal] .getit .getit-main {border-radius:12px 0 0 12px}
+[data-intro=signal] .getit .getit-more {border-radius:0 12px 12px 0}
+[data-intro=signal] .rd-actions :is(.intro-web,.intro-more) {padding-inline:20px}
+[data-intro=signal] .rd-actions .intro-chat {position:relative;background:none;backdrop-filter:none;border:0;padding-inline:20px}
+[data-intro=signal] .intro-chat:before {content:'';height:21px;position:absolute;left:0;top:50%;translate:0 -50%;width:1px;background:#fff4}
+[data-intro=signal] .rd-actions .intro-chat:hover {color:var(--highlight)}
+
+
+@media (max-height:830px) and (min-width:961px){
+  [data-design=orbit][data-frame=ribbon] .rd-content:has([data-intro]) {padding-top:4svh}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] p {margin-block:11px 16px;font-size:17px}
+  [data-frame=ribbon] .rd-hero .rd-content [data-intro=hello] h1 {font-size:min(8svh,5.5vw)}
+  [data-frame=ribbon] .rd-hero .rd-content [data-intro=signal] h1 {font-size:min(9svh,4.85vw)}
+  .device-links>a,.device-links summary {height:68px}
+}
+@media(max-width:960px){
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] p {font-size:16px;max-width:min(50ch,65vw)}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] h1 {font-size:6.7vw}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro=signal] h1 {font-size:4.85vw}
+  .device-links {width:65vw}
+  [data-intro=signal] .rd-actions :is(.intro-web,.intro-more,.intro-chat) {padding-inline:11px;font-size:13px}
+  [data-intro=signal] .rd-actions .getit-main {padding-inline:10px}
+  [data-intro=signal] .getit-name {font-size:13px}
+}
+@media(max-width:700px){
+  [data-design=orbit][data-frame=ribbon] .rd-content:has([data-intro]) {padding-top:clamp(16px,2.8svh,28px)}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] p {margin:10px auto 15px;max-width:min(39ch,90vw);font-size:clamp(14px,3.8vw,16px);line-height:1.4}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] h1 {font-size:clamp(36px,10vw,46px);line-height:1.01}
+  [data-frame=ribbon] .rd-hero [data-intro] .rd-eyebrow {font-size:10px;letter-spacing:.08em;margin-bottom:12px}
+  [data-frame=ribbon] .rd-hero [data-intro] .rd-actions :is(.getit-main,.intro-chat) {padding-inline:12px;font-size:13px}
+  [data-frame=ribbon] .rd-hero [data-intro] .getit-more {width:41px}
+  [data-frame=ribbon] .rd-hero [data-intro] .getit-name {font-size:13px;text-align:center}
+  [data-intro] .intro-sub {top:100%}
+  [data-intro] :is(.intro-sub .intro-chat,.intro-web,.intro-more) {font-size:13px;min-height:40px}
+  [data-intro=together] h1 em,[data-intro=devices] h1 em {display:block}
+  [data-intro=together] h1 em {width:fit-content;margin:auto}
+  [data-intro=together] h1 em:after {display:none}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro=together] p {margin-top:10px}
+  [data-frame=ribbon] .rd-hero [data-intro] .rd-actions {flex-wrap:nowrap}
+  [data-frame=ribbon] .rd-hero [data-intro] .rd-actions .intro-chat {white-space:nowrap}
+  [data-frame=ribbon] .rd-hero [data-intro] .rd-actions .getit {min-width:0}
+  [data-intro=devices] .device-links {width:min(90vw,435px);gap:5px}
+  [data-intro=devices] .device-links>a,.device-links summary {font-size:clamp(10px,2.86vw,13px);height:60px;gap:5px;border-radius:11px}
+  .device-links :is(a,summary)>svg:first-child {width:20px;height:20px}
+  .device-links summary>svg:last-child {width:11px;right:3px;top:3px}
+  [data-frame=ribbon] .rd-hero .rd-content [data-intro=devices] h1 {font-size:min(9.5vw,40px)}
+  [data-frame=ribbon] .rd-hero [data-intro=devices] .intro-sub .rd-link {min-height:38px}
+  [data-frame=ribbon] .rd-hero .rd-content [data-intro=signal] h1 {font-size:clamp(32px,9.7vw,51px)}
+  [data-intro=signal] h1 em {display:block}
+  [data-design=orbit] .rd-hero [data-intro=signal] .rd-actions {display:grid;grid-template-columns:1fr auto;gap:0;max-width:88vw;min-width:min(258px,85vw);padding:5px 5px 0}
+  [data-design=orbit] .rd-hero [data-intro=signal] .rd-actions .getit {grid-column:1/-1}
+  [data-design=orbit] .rd-hero [data-intro=signal] .getit .getit-main {max-width:none;flex:1}
+  [data-intro=signal] .getit .getit-face .u-i {display:block}
+  [data-frame=ribbon] .rd-hero [data-intro=signal] .rd-actions :is(.u-btn,.intro-chat,.intro-web,.intro-more) {font-size:12px;min-height:44px;padding-inline:9px}
+  [data-intro=signal] .rd-actions :is(.intro-chat,.intro-web,.intro-more) svg {display:none}
+  [data-intro=signal] .getit .getit-menu {left:50%;translate:-50% 0}
+}
+@media(max-width:700px) and (max-height:810px){
+  [data-frame=ribbon] .rd-hero [data-intro] .rd-eyebrow {display:none}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] h1 {font-size:35px}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] p {font-size:14px;margin-block:8px 12px}
+  [data-frame=ribbon] .rd-hero .rd-content [data-intro=signal] h1 {font-size:clamp(30px,8.4vw,42px)}
+}
+@media (max-width:700px) and (max-height:740px){
+  [data-design=orbit][data-frame=ribbon] .rd-content:has([data-intro]) {padding-top:15px}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] p {margin-block:7px 9px}
+  [data-intro=devices] .device-links>a,.device-links summary {height:51px}
+}
+@media(max-width:370px){
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] h1 {font-size:31px}
+  [data-frame=ribbon] .rd-hero .rd-content [data-intro=signal] h1 {font-size:27px}
+  [data-frame=ribbon] .rd-hero [data-intro] .rd-actions :is(.getit-main,.intro-chat) {padding-inline:8px}
+  [data-frame=ribbon] .rd-hero [data-intro] .rd-actions .getit-name {font-size:12px}
+}
+
+/* Allow room for the restored marquee above the sky and chat. */
+@media(min-width:701px){
+  [data-design=orbit][data-frame=ribbon] .rd-hero:has([data-intro]) .rd-content {
+    min-height:max(602px,calc(100svh - var(--bar)));
+  }
+}
+@media(min-width:701px) and (max-width:960px) and (max-height:850px){
+  [data-frame=ribbon] .rd-hero:has([data-intro]) .rd-content {padding-top:3svh}
+}
+@media(max-width:700px) and (max-height:910px){
+  [data-frame=ribbon] .rd-scene .rd-mesa.west {top:51%}
+  [data-frame=ribbon] .rd-scene .rd-mesa.east {top:52%}
+  [data-design=orbit][data-frame=ribbon] .rd-content:has([data-intro]) {padding-top:16px}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] p {margin-block:8px 11px}
+}
+@media(max-width:700px) and (max-height:810px){
+  [data-design=orbit][data-frame=ribbon] .rd-hero:has(#sky-chat[data-bar="3"]) .rd-content {
+    min-height:max(580px,calc(100svh - var(--bar)));
+  }
+}
+@media(max-width:700px) and (max-height:705px){
+  [data-design=orbit][data-frame=ribbon] .rd-content:has([data-intro]) {padding-top:12px}
+  [data-frame=ribbon] .rd-hero .rd-content .rd-copy[data-intro] p {margin-block:5px 7px}
+}

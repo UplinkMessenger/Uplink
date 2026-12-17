@@ -25,20 +25,27 @@ constexpr int kFullWidth = 1463;
 constexpr int kFullHeight = 984;
 constexpr int kSplashWidth = 300;
 constexpr int kSplashHeight = 340;
-constexpr int kCompactWidth = 544;
-constexpr int kCompactHeight = 780;
+constexpr int kCompactWidth = 684;
+constexpr int kCompactHeight = 760;
 
 // Sizes the window to [width] by [height] (96-DPI pixels, scaled to its screen) in the middle of that screen's
 // work area, and no larger than it.
-void Centre(HWND window, int width, int height) {
+void Centre(HWND window, int width, int height, bool keep_aspect = false) {
   const UINT dpi = GetDpiForWindow(window);
   const int w = MulDiv(width, dpi, 96), h = MulDiv(height, dpi, 96);
   MONITORINFO info{};
   info.cbSize = sizeof(info);
   GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info);
   const RECT& work = info.rcWork;
-  const int cw = (w < work.right - work.left) ? w : work.right - work.left;
-  const int ch = (h < work.bottom - work.top) ? h : work.bottom - work.top;
+  int cw = (w < work.right - work.left) ? w : work.right - work.left;
+  int ch = (h < work.bottom - work.top) ? h : work.bottom - work.top;
+  if (keep_aspect) {
+    if (cw * height > ch * width) {
+      cw = MulDiv(ch, width, height);
+    } else {
+      ch = MulDiv(cw, height, width);
+    }
+  }
   const int x = work.left + ((work.right - work.left) - cw) / 2;
   const int y = work.top + ((work.bottom - work.top) - ch) / 2;
   SetWindowPos(window, nullptr, x, y, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -62,7 +69,7 @@ void Compact() {
   const LONG_PTR now = GetWindowLongPtr(g_window, GWL_STYLE);
   SetWindowLongPtr(g_window, GWL_STYLE, now & ~(WS_THICKFRAME | WS_MAXIMIZEBOX));
   g_splash = true;
-  Centre(g_window, kCompactWidth, kCompactHeight);
+  Centre(g_window, kCompactWidth, kCompactHeight, true);
 }
 
 // The window as it was before it was made the call's mini window (lib/desktop/mini_window.dart, GMFB-41: "An

@@ -11,6 +11,7 @@ import 'package:glacier/glacier.dart';
 import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
+import '../../art/plugin_icon.dart';
 import '../../circles/circles.dart';
 import '../../circles/invite_word.dart';
 import '../../invites/invite_relay.dart' show InviteRelayError;
@@ -56,7 +57,7 @@ import '../automod_screens.dart' show CircleAutomodSection;
 enum CircleSettingsSection {
   overview(Lucide.layoutGrid),
   roles(Lucide.shieldCheck),
-  plugins(Lucide.puzzle),
+  plugins(pluginIcon),
   members(Lucide.users),
   invite(Lucide.doorOpen),
   welcome(Lucide.doorOpen),

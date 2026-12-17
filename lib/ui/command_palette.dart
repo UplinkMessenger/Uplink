@@ -38,6 +38,7 @@ import '../art/app_icon.dart';
 import '../art/ghost_icons.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
+import '../art/plugin_icon.dart';
 import '../circles/circles.dart';
 import '../files/drive.dart';
 import '../files/files_store.dart';
@@ -478,7 +479,7 @@ class CommandPaletteState extends State<CommandPalette> {
       if (!StoreBuild.on) place('wallet', 'Wallet'.t, LucideMore.wallet, shell.openWallet),
       place('settings', 'Settings'.t, Lucide.settings, shell.settings, KeyCommand.settings),
       // Only the places this device has (Keys.offered): no Plugins in a browser.
-      if (Keys.offered(KeyCommand.plugins)) place('plugins', 'Plugins'.t, Lucide.puzzle, shell.plugins, KeyCommand.plugins),
+      if (Keys.offered(KeyCommand.plugins)) place('plugins', 'Plugins'.t, pluginIcon, shell.plugins, KeyCommand.plugins),
       place('shortcuts', 'Keyboard shortcuts'.t, LucideMore.keyboard, () => shell.settings('shortcuts'), KeyCommand.shortcuts),
     ];
   }

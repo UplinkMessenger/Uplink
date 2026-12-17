@@ -1,12 +1,13 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:glacier/glacier.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/standalone/welcome.dart';
 import 'package:ghost_messaging/ui/account_screens.dart';
-import 'package:ghost_messaging/ui/orbit_header.dart';
+import 'package:ghost_messaging/ui/orbit_scene.dart';
 import 'package:ghost_messaging/ui/computers.dart' show PairButton;
 import 'package:ghost_messaging/ui/verification_code.dart';
 
@@ -14,7 +15,7 @@ import 'support/list_harness.dart';
 import 'support/space_call_harness.dart' show SpaceHarness;
 
 void main() {
-  final sky = find.byType(OrbitHeader);
+  final sky = find.byType(OrbitScene);
   final play = find.byKey(const ValueKey('orbit-play'));
   const shots = '../build/test-shots';
 
@@ -35,6 +36,9 @@ void main() {
       expect(sky, findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('welcome-sign-in')));
       await h.again(tester, 'signal-sign-in', dark: dark, dir: shots);
+      final form = tester.element(find.byType(PairButton).last).tokens;
+      expect(form.attrs['theme-preset'], 'orbit');
+      expect(form.color('app-paper').toARGB32(), 0xff121418);
       expect(find.text('Sign up').hitTestable(), findsOneWidget);
       expect(find.text('Sign in').last.hitTestable(), findsOneWidget);
       expect(find.textContaining('restarts Uplink'), findsOneWidget);
@@ -42,6 +46,35 @@ void main() {
       await tester.tap(find.text('Sign up'));
       await settle(tester);
     }
+  });
+
+  testWidgets('sign-in and system back keep the same Orbit clock, pause state and sign-up draft', (tester) async {
+    final ready = Me.instance.ready;
+    addTearDown(() => Me.instance.ready = ready);
+    Me.instance.ready = true;
+    await pumpScreen(tester, await loadSheet(tester), StandaloneWelcome(onDone: () {}), AppState(), size: const Size(684, 760));
+    final scene = tester.state(sky);
+    final island = find.image(const AssetImage('assets/art/orbit/island.webp'));
+    final signupName = find.descendant(of: find.byKey(const ValueKey('welcome-username')), matching: find.byType(EditableText));
+    await tester.enterText(signupName, 'maya');
+    await tester.pump(const Duration(seconds: 4));
+    await tester.tap(play);
+    await settle(tester);
+    final paused = tester.getTopLeft(island);
+    await tester.tap(find.byKey(const ValueKey('welcome-sign-in')));
+    await settle(tester);
+    expect(find.byType(SignInScreen), findsOneWidget);
+    expect(tester.state(sky), same(scene));
+    expect(tester.getTopLeft(island), paused);
+
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(tester.widget<EditableText>(signupName).controller.text, 'maya');
+    expect(tester.state(sky), same(scene));
+    expect(tester.getTopLeft(island), paused);
+    await tester.tap(play);
+    await settle(tester);
+    expect(tester.getTopLeft(island), isNot(paused));
   });
 
   testWidgets('the islands move automatically, pause and respect reduced motion', (tester) async {
@@ -66,11 +99,18 @@ void main() {
     addTearDown(() => Me.instance.ready = ready);
     Me.instance.ready = true;
     for (final dark in [true, false]) {
-      await h.shoot(tester, StandaloneWelcome(onDone: () {}), 'orbit-desktop', size: const Size(544, 780), dir: shots, dark: dark);
+      const size = Size(684, 760);
+      await h.shoot(tester, StandaloneWelcome(onDone: () {}), 'orbit-desktop', size: size, dir: shots, dark: dark);
+      expect(tester.getRect(sky), Offset.zero & size);
+      if (autoUpdateGoldenFiles && dark) {
+        await tester.pump(const Duration(milliseconds: 1850));
+        await h.again(tester, 'orbit-desktop-motion', dir: shots, dark: dark);
+      }
       expect(find.byKey(const ValueKey('welcome-continue')).hitTestable(), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('welcome-sign-in')));
       await h.again(tester, 'orbit-desktop-login', dir: shots, dark: dark);
-      expect(tester.getBottomLeft(find.byType(PairButton).last).dy, lessThanOrEqualTo(764));
+      expect(tester.getRect(sky), Offset.zero & size);
+      expect(tester.getBottomLeft(find.byType(PairButton).last).dy, lessThanOrEqualTo(size.height - 16));
       await tester.tap(find.text('Sign up'));
       await settle(tester);
     }
@@ -153,10 +193,15 @@ void main() {
 
   testWidgets('the form handles a compact phone, a wide window and a verification step', (tester) async {
     final h = await SpaceHarness.load(tester);
-    for (final size in [const Size(344, 690), const Size(1280, 800)]) {
+    for (final size in const [Size(344, 690), Size(544, 780), Size(960, 680), Size(1280, 800)]) {
       await h.shoot(tester, const SignInScreen(fromWelcome: true), 'signal-width-${size.width.toInt()}', size: size, dark: true, dir: shots);
       expect(find.text('Sign up').hitTestable(), findsOneWidget);
-      expect(tester.getSize(sky).width, lessThanOrEqualTo(560));
+      expect(tester.getRect(sky), Offset.zero & size);
+      expect(tester.getSize(find.byType(PairButton).last).width, lessThanOrEqualTo(462));
+      final lake = find.image(const AssetImage('assets/art/orbit/crystal-lake.webp'));
+      expect(tester.getTopLeft(lake.first).distance, lessThan(.01));
+      expect(tester.getBottomRight(lake.last).dx, closeTo(size.width, .01));
+      expect(tester.getBottomRight(lake.last).dy, closeTo(size.height, .01));
       expect(tester.getBottomLeft(find.byType(PairButton).last).dy, lessThan(size.height - 16));
       await tester.tap(find.text('Recovery words'));
       await settle(tester);
@@ -165,6 +210,7 @@ void main() {
     }
     await h.shoot(tester, const SignInScreen(needsCode: true), 'signal-verify', size: const Size(320, 600), dir: shots);
     final send = find.text('Text me a code');
+    expect(tester.element(send).tokens.attrs['theme-preset'], 'orbit');
     await tester.ensureVisible(send);
     await tester.pump();
     expect(send.hitTestable(), findsOneWidget);

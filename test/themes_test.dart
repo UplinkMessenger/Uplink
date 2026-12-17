@@ -163,6 +163,8 @@ void main() {
     final app = AppState();
     expect(ghostAttrs(app, 'mobile'), {'platform': 'mobile'}, reason: 'Uplink on System: exactly what the app stamped before looks');
     app.setTheme('dark');
+    expect(ghostAttrs(app, 'desktop'), Look.orbit.attrs(platform: 'desktop'));
+    app.setLook(Look.ghost);
     expect(ghostAttrs(app, 'desktop'), {'platform': 'desktop', 'theme': 'dark'});
     app.setLook(Look.mist);
     expect(ghostAttrs(app, 'mobile'), {'platform': 'mobile', 'theme': 'light', 'theme-preset': 'mist'}, reason: 'Mist is always light');

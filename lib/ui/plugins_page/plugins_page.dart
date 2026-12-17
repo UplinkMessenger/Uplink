@@ -27,6 +27,7 @@ import 'package:glacier/glacier.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart' show AppIcon, LucideIcon;
 import '../../art/lucide.g.dart';
+import '../../art/plugin_icon.dart';
 import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_icons.dart' show settingsOutline;
@@ -838,7 +839,7 @@ class _CatalogFilter extends StatelessWidget {
           key: const ValueKey('market-categories'),
           onPressed: () => showChoices(context, title: 'Categories'.t, choices: [
             for (final item in categories.entries)
-              Choice(item.value, value == item.key ? Lucide.check : Lucide.puzzle, () => onChange(item.key)),
+              Choice(item.value, value == item.key ? Lucide.check : pluginIcon, () => onChange(item.key)),
           ]),
           builder: (context, state) => GlacierFocusRing(
             visible: state.focused, radius: 7,

@@ -36,6 +36,7 @@ import '../plugins/spam.dart' show SpamPlugin;
 import '../plugins/list.dart';
 import '../plugins/plugin.dart' show MessageFacts, PluginAction, PluginHost, PluginSource, RowLook;
 import '../art/lucide_more.dart';
+import '../art/plugin_icon.dart';
 import '../plugins/registry.dart' show AppStore, PluginSection;
 import '../plugins/ui.dart' show FilterButton, InboxBarTheme, MarkAllRead, PluginRow;
 import '../reactions.dart';
@@ -1293,7 +1294,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               ..addAll(all.map((c) => c.id));
           });
         }),
-      if (from != null && _shell != null) Choice('About ${from.name}', Lucide.puzzle, () => _shell?.plugins(plugin: from.id)),
+      if (from != null && _shell != null) Choice('About ${from.name}', pluginIcon, () => _shell?.plugins(plugin: from.id)),
     ]);
   }
 

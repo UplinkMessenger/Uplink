@@ -83,6 +83,13 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         // smaller"): a small window of its own, as Discord's sign-in is; false gives the window its own size back.
         if (call.arguments as? Bool) == true { self.enterCompact() } else { self.leaveSplash() }
         result(nil)
+      case "orbitCompact":
+        let settings = call.arguments as? [String: Any]
+        let inset = CGFloat((settings?["margin"] as? NSNumber)?.doubleValue ?? 0)
+        self.orbitWidth = CGFloat((settings?["width"] as? NSNumber)?.doubleValue ?? 684)
+        self.orbitInset = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? 0 : inset
+        self.enterCompact()
+        result(self.orbitInset > 0)
       case "mini":
         // The call's mini window (lib/desktop/mini_window.dart): `on` with its size, or the window as it was.
         let a = call.arguments as? [String: Any] ?? [:]
@@ -264,6 +271,29 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     setFrame(NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2, width: size.width, height: size.height), display: true)
   }
 
+  // The clear margin is part of the same Flutter view. The lake, the islands
+  // and their moving landmarks therefore have just one pixel grid and clock.
+  private var orbitWidth: CGFloat = 684
+  private var orbitInset: CGFloat = 0
+  private var normalBackground: NSColor?
+
+  private func transparentScene(_ on: Bool) {
+    guard let vc = contentViewController as? FlutterViewController else { return }
+    if on {
+      if normalBackground == nil { normalBackground = backgroundColor }
+      hasShadow = false
+      isOpaque = false
+      backgroundColor = .clear
+      vc.backgroundColor = .clear
+    } else if let original = normalBackground {
+      backgroundColor = original
+      vc.backgroundColor = original
+      normalBackground = nil
+      isOpaque = true
+      hasShadow = true
+    }
+  }
+
   /// Signing up or in: smaller than the app, not resizable, the close and minimise buttons kept.
   private func enterCompact() {
     if fullFrame == nil {
@@ -271,7 +301,11 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
       fullMin = minSize
     }
     let screen = (self.screen ?? NSScreen.main)?.visibleFrame ?? frame
-    let size = NSSize(width: min(544, screen.width), height: min(780, screen.height))
+    // Keep the Orbit scene in proportion on smaller displays.
+    transparentScene(orbitInset > 0)
+    let compact = NSSize(width: 684 + 2 * orbitInset, height: 760)
+    let scale = min(orbitWidth / 684, screen.height / compact.height, screen.width / compact.width)
+    let size = NSSize(width: compact.width * scale, height: compact.height * scale)
     minSize = size
     styleMask.remove(.resizable)
     standardWindowButton(.closeButton)?.isHidden = false
@@ -284,6 +318,9 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
 
   /// The app is ready: the window as it was meant to be, centred where the splash was.
   private func leaveSplash() {
+    orbitInset = 0
+    orbitWidth = 684
+    transparentScene(false)
     guard let full = fullFrame else { return }
     fullFrame = nil
     styleMask.insert(.resizable)
@@ -312,8 +349,9 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     strip.frame = f
     let gap = mini.frame.minX - close.frame.minX
     let step = gap > 0 ? gap : 20
+    let inset = orbitInset * frame.width / (684 + 2 * orbitInset)
     for (i, b) in [close, mini, zoom].enumerated() {
-      b.setFrameOrigin(NSPoint(x: lightsX + CGFloat(i) * step, y: (barHeight - size) / 2))
+      b.setFrameOrigin(NSPoint(x: lightsX + inset + CGFloat(i) * step, y: (barHeight - size) / 2))
     }
   }
 }

@@ -1,7 +1,7 @@
 name: ghost_messaging
 description: "Uplink: an SMS and MMS app for Android, drawn with Glacier (Ghost.md's UI kit)."
 publish_to: 'none'
-version: 0.14.2+304
+version: 0.14.3+305
 
 environment:
   sdk: ^3.11.0
@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   # Flutter's built-in widgets can reference both system icon families.
   cupertino_icons: ^1.0.9
+  vector_math: ^2.2.0
   # The Glacier UI kit in Flutter: github.com/Satellite-im/glacier-flutter, a git submodule here (its home since
   # 2026-12-05; before, vendored from Ghost.md, packages/glacier/VENDORED.md).
   glacier:
