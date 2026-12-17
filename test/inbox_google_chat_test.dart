@@ -89,6 +89,17 @@ void main() {
         no(429, 'Resource has been exhausted');
       } else {
         switch ('${req.method} $path') {
+          case 'GET /people/people:searchDirectoryPeople':
+            expect(q['query'], 'Nia');
+            expect(q['sources'], 'DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE');
+            answer = {'people': [
+              {'resourceName': 'people/1'},
+              {'resourceName': 'people/42', 'names': [{'displayName': 'Nia Rose'}], 'emailAddresses': [{'value': 'nia@example.org'}]},
+            ]};
+          case 'POST /v1/spaces:setup':
+            expect(body['space']['spaceType'], 'DIRECT_MESSAGE');
+            expect((body['memberships'] as List).single['member']['name'], 'users/42');
+            answer = {'name': 'spaces/nia'};
           case 'GET /v1/spaces':
             answer = {
               'spaces': [
@@ -190,6 +201,12 @@ void main() {
 
     await g.refresh();
     expect(g.chats.map((c) => (c.id, c.title, c.group)), [('spaces/D', 'Jo Park', false), ('spaces/G', 'Jo Park, Sam Lee', true), ('spaces/S', 'Launch team', true)], reason: 'newest first');
+    final colleague = (await g.lookupPeople('Nia')).single;
+    expect(colleague.handle, 'nia@example.org');
+    expect(seen, isNot(contains('POST /v1/spaces:setup')));
+    expect(await g.chatWith(colleague), 'spaces/nia');
+    expect(await g.chatWith(colleague), 'spaces/nia');
+    expect(seen.where((p) => p == 'POST /v1/spaces:setup'), hasLength(1));
     final dm = g.chats.first;
     expect((dm.snippet, dm.unread, dm.avatar), ('lunch?', 1, 'https://photos.example/jo.png'));
     expect(g.chats[1].unread, 0, reason: 'read after it was last active');

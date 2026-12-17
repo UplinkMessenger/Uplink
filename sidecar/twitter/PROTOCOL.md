@@ -59,6 +59,8 @@ All are X's own, as strings, passed back unchanged:
   audio). `mime` comes from the file's name where X gives one, else the kind X's website makes. A link card's and a
   shared post's addresses are written into `text`.
 - `edited`, `deleted`, `reaction`: as they happen. `receipt`: `kind` is always `read`, with `ts` where X says when.
+- `lookup` searches users by name or handle. `open` checks X's permission to DM the selected user
+  before returning the conversation ID.
 - `who`: asks X for anyone by id.
 - `avatar`: files under `avatars/`, named by a hash of the person and the picture's address; X's picture addresses
   need no cookies.

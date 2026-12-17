@@ -53,7 +53,7 @@ void main() {
         final form = Uri.splitQueryString(raw);
         expect(form['client_id'], 'app-1');
         if (path == '/login/oauth2/v2.0/devicecode') {
-          expect(form['scope'], 'offline_access User.Read Chat.ReadWrite ChatMessage.Send');
+          expect(form['scope'], 'offline_access User.Read Chat.ReadWrite ChatMessage.Send User.ReadBasic.All');
           answer = {'device_code': 'dev-1', 'user_code': 'GHOST123', 'verification_uri': 'https://microsoft.com/devicelogin', 'expires_in': 900, 'interval': 0};
         } else if (form['grant_type'] == 'urn:ietf:params:oauth:grant-type:device_code') {
           grants.add('device');
@@ -91,6 +91,17 @@ void main() {
       } else {
         final body = raw.isEmpty ? const {} : jsonDecode(raw) as Map;
         switch ('${req.method} $path') {
+          case 'GET /graph/users':
+            expect(req.uri.queryParameters[r'$filter'], contains("startsWith(displayName,'O''Neil')"));
+            answer = {'value': [
+              {'id': 'me-1', 'displayName': 'Matt'},
+              {'id': 'u-5', 'displayName': "O'Neil", 'mail': 'oneil@example.com'},
+            ]};
+          case 'POST /graph/chats':
+            final body = jsonDecode(raw) as Map;
+            expect(body['chatType'], 'oneOnOne');
+            expect((body['members'] as List).map((m) => m['user@odata.bind']), ["$base/graph/users('me-1')", "$base/graph/users('u-5')"]);
+            answer = {'id': '19:new'};
           case 'GET /graph/me':
             answer = {'id': 'me-1', 'displayName': 'Matt', 'userPrincipalName': 'matt@contoso.example'};
           case 'GET /graph/me/chats':
@@ -207,6 +218,13 @@ void main() {
 
     await t.refresh();
     expect(t.chats.map((c) => c.title), ['Jo Park', 'Launch crew'], reason: 'both pages, newest first, a one-on-one named for the other');
+    expect((await t.findPeople('Sam Lee')).single.id, 'users/u-3', reason: 'someone from a shared chat');
+    final colleague = (await t.lookupPeople("O'Neil")).single;
+    expect(colleague.handle, 'oneil@example.com');
+    expect(seen, isNot(contains('POST /graph/chats')));
+    expect(await t.chatWith(colleague), '19:new');
+    expect(await t.chatWith(colleague), '19:new');
+    expect(seen.where((path) => path == 'POST /graph/chats'), hasLength(1));
     final jo = t.chats.first, crew = t.chats.last;
     expect((jo.group, jo.unread, jo.snippet), (false, 1, 'See you at 7 & bring snacks'));
     expect((crew.group, crew.unread, crew.snippet), (true, 0, 'Sam: shipped'), reason: 'read after its last message');

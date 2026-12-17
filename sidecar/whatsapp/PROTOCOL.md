@@ -26,6 +26,7 @@ Every request has `id` (a number the app picks) and `op`. Each is answered by on
 | `link` | | `null` at once; then `qr` events and `linked` / `link_failed` |
 | `pair_phone` | `phone` (any form, digits taken) | `{"code": "ABCD-EFGH"}` (also a `pair_code` event): typed on the phone in Linked devices › Link a device › Link with phone number instead. Starts linking if none is under way |
 | `unlink` | | `null`; logs out of WhatsApp and forgets everything |
+| `lookup` | `query` | Accepts one international phone number beginning with `+`. Returns the registered JID as `id` where discoverable. The result is a list of at most one person. Does not add the person to the address book |
 | `contacts` | | `[{"jid", "name", "number", "avatar": null}]`: the phone's address book as WhatsApp synced it |
 | `groups` | | `[{"id", "title", "members": ["<jid>"], "avatar": null}]`: every group the account is in |
 | `send` | `to` (a JID or a phone number), `text`, optional `quote` (`{"id", "author": "<jid>", "text"}`) | `{"id": "<message id>", "ts": <ms>}` |

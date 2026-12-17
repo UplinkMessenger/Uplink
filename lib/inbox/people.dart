@@ -85,9 +85,21 @@ List<Someone> gather(List<PhoneContact> phone, List<InboxContact> contacts) {
     if (k.isNotEmpty) byNumber.putIfAbsent(k, () => b);
   }
 
-  // A name is matched only where it names one person on each side: two "Sam Rivera"s are not guessed between.
-  int count(Iterable<String> names, String key) => names.where((n) => n == key).length;
-  final phoneNames = [for (final p in phone) _nameKey(p.name)];
+  // Index once. A directory can have thousands of members, and every
+  // incremental search response used to scan this entire list for each one.
+  final byName = <String, _Building?>{};
+  void index(_Building b) {
+    final name = _nameKey(b.name);
+    if (name.contains(' ')) byName[name] = byName.containsKey(name) ? null : b;
+  }
+  for (final b in people) {
+    index(b);
+  }
+  final counts = <(String, String), int>{};
+  for (final c in contacts) {
+    final key = (c.network, _nameKey(c.name));
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
 
   for (final c in contacts) {
     final k = numberKey(c.number);
@@ -96,15 +108,11 @@ List<Someone> gather(List<PhoneContact> phone, List<InboxContact> contacts) {
       final n = _nameKey(c.name);
       // Unique on its own network: the same full name on Telegram and on Signal is one person seen twice, two of it on
       // one network are two people (Matt, 2026-11-18: someone on both was never put together, nor offered a new chat).
-      if (n.split(' ').length >= 2 && contacts.where((x) => x.network == c.network && _nameKey(x.name) == n).length == 1) {
-        // Someone with the same full name, on the phone or met already on another network.
-        final candidates = [for (final b in people) if (_nameKey(b.name) == n) b];
-        if (candidates.length == 1 && (count(phoneNames, n) <= 1)) {
-          final b = candidates.first;
-          final theirs = numberKey(b.number);
-          // Two numbers that differ are two people, whatever their names.
-          if (k.isEmpty || theirs.isEmpty || theirs == k) into = b;
-        }
+      final b = byName[n];
+      if (b != null && counts[(c.network, n)] == 1) {
+        final theirs = numberKey(b.number);
+        // Two numbers that differ are two people, whatever their names.
+        if (k.isEmpty || theirs.isEmpty || theirs == k) into = b;
       }
     }
     // No one to join, or the person found already has a contact on this network: a row of their own.
@@ -112,7 +120,9 @@ List<Someone> gather(List<PhoneContact> phone, List<InboxContact> contacts) {
       into = _Building();
       people.add(into);
     }
+    final firstName = into.contacts.isEmpty && (into.phone?.name ?? '').trim().isEmpty;
     into.contacts.add(c);
+    if (firstName) index(into);
     if (k.isNotEmpty) byNumber.putIfAbsent(k, () => into!);
   }
 
@@ -177,7 +187,7 @@ class _Building {
 /// Friends are a filter of their own (Matt, 2026-11-17: "add the ability to sort contacts by friends in ghost").
 List<Someone> narrowed(List<Someone> people, String filter) => switch (filter) {
       'all' => people,
-      'phone' => [for (final s in people) if (s.inPhone || s.friend) s],
+      'phone' => [for (final s in people) if (s.inPhone && s.number?.startsWith('@') != true) s],
       'friends' => [for (final s in people) if (s.friend) s],
       _ => [for (final s in people) if (s.kinds.contains(filter)) s],
     };
@@ -191,20 +201,13 @@ List<Someone> friendsFirst(List<Someone> people) => [
     ];
 
 /// Whether [s] answers [query]: by name, number or handle.
-bool answers(Someone s, String query) {
+bool answers(Someone s, String query, {bool includeNetworks = true}) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return true;
   if (s.name.toLowerCase().contains(q)) return true;
   final digits = q.replaceAll(RegExp(r'\D'), '');
-  if (digits.length >= 3) {
-    for (final r in s.reaches) {
-      final n = r.address ?? r.contact?.number;
-      if (n != null && n.replaceAll(RegExp(r'\D'), '').contains(digits)) return true;
-    }
-  }
-  for (final r in s.reaches) {
-    final h = r.contact?.handle?.toLowerCase();
-    if (h != null && (h.contains(q) || h.substring(1).contains(q))) return true;
-  }
-  return false;
+  if (digits.length >= 3 && (s.number ?? '').replaceAll(RegExp(r'\D'), '').contains(digits)) return true;
+  if (s.number?.startsWith('@') == true && s.number!.toLowerCase().contains(q)) return true;
+  // A phone name can hide the very alias or username that matched.
+  return includeNetworks && s.reaches.any((r) => r.contact != null && contactAnswers(r.contact!, q));
 }

@@ -64,6 +64,7 @@ class GoogleChat extends InboxNetwork {
     'openid',
     'email',
     ...needed,
+    '$_g/chat.spaces.create',
     '$_g/chat.messages.reactions',
     '$_g/chat.memberships.readonly',
     '$_g/chat.users.readstate',
@@ -109,6 +110,7 @@ class GoogleChat extends InboxNetwork {
   final Map<String, InboxMessage> _last = {};
 
   /// People's names (`users/{id}` → name) and pictures, as learnt.
+  final _direct = <String, String>{};
   final Map<String, String> _names = {};
   final Map<String, String> _photos = {};
 
@@ -373,6 +375,9 @@ class GoogleChat extends InboxNetwork {
     _threadOf.clear();
     _seenActive.clear();
     _readAt.clear();
+    _direct.clear();
+    _names.clear();
+    _photos.clear();
     _titles.clear();
     _older.clear();
     _last.clear();
@@ -509,6 +514,7 @@ class GoogleChat extends InboxNetwork {
         if (n.isNotEmpty) _names[user] = n;
         others.add(user);
       }
+      if ((type == 'DIRECT_MESSAGE' || type == 'DM') && others.length == 1) _direct[others.single] = chatId;
       await _people(others);
       if (type == 'DIRECT_MESSAGE' && others.length == 1) _avatars[chatId] = _photos[others.first];
       final names = [for (final u in others) _names[u] ?? 'Someone'];
@@ -518,6 +524,54 @@ class GoogleChat extends InboxNetwork {
       if (e.code == 429) rethrow;
       return type == 'DIRECT_MESSAGE' ? 'Direct message' : 'Group chat';
     }
+  }
+
+  @override
+  String get lookupHint => 'Google Workspace directory · name or email';
+
+  @override
+  Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
+    final me = _me;
+    if (me == null || state != InboxState.ready || !acceptsLookup(query)) return const [];
+    if (!_granted.contains('$_g/directory.readonly') || !_granted.contains('$_g/chat.spaces.create')) {
+      throw const LookupPermission('Reconnect Google Chat to allow directory search and starting chats.');
+    }
+    final response = await _get('$peopleBase/people:searchDirectoryPeople', {
+      'query': query.trim(), 'readMask': 'names,emailAddresses', 'pageSize': '30', 'sources': 'DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE',
+    });
+    if (me != _me || state != InboxState.ready) return const [];
+    final hidden = hiddenFromDirectory;
+    final found = <InboxContact>[];
+    for (final p in (response['people'] as List? ?? const []).whereType<Map>()) {
+      final resource = p['resourceName'] as String?;
+      if (resource == null || !resource.startsWith('people/')) continue;
+      final user = 'users/${resource.substring(7)}';
+      if (user == 'users/$me' || hidden.contains(user) || hidden.contains(_direct[user])) continue;
+      final email = (p['emailAddresses'] as List?)?.firstOrNull?['value'] as String?;
+      final name = (p['names'] as List?)?.firstOrNull?['displayName'] as String?;
+      found.add(InboxContact(network: id, id: _direct[user] ?? user, name: name ?? email ?? user, handle: email));
+    }
+    return found;
+  }
+
+  @override
+  Future<String?> chatWith(InboxContact contact) async {
+    if (!contact.id.startsWith('users/')) return super.chatWith(contact);
+    final me = _me;
+    if (me == null || state != InboxState.ready || contact.network != id || contact.id == 'users/$me') return null;
+    if (hiddenFromDirectory.contains(contact.id) || hiddenFromDirectory.contains(_direct[contact.id])) return null;
+    if (_direct[contact.id] != null) return _direct[contact.id];
+    final r = await _call('POST', '$chatBase/spaces:setup', body: {
+      'space': {'spaceType': 'DIRECT_MESSAGE'},
+      'memberships': [
+        {'member': {'name': contact.id, 'type': 'HUMAN'}},
+      ],
+    });
+    final chat = r['name'] as String?;
+    if (state != InboxState.ready || _me != me || chat == null || !chat.startsWith('spaces/') || hiddenFromDirectory.contains(chat)) return null;
+    _direct[contact.id] = chat;
+    _titles[chat] = contact.name;
+    return chat;
   }
 
   /// Senders' names the messages give, then the People API for the rest.

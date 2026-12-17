@@ -191,6 +191,39 @@ func (a *account) channelMembers(r request) (any, error) {
 	return map[string]any{"members": page, "next": next}, nil
 }
 
+// contacts searches only members already known in the selected, synced servers.
+// A global address book query must never become a gateway search on every server.
+func (a *account) contacts(r request) []personOut {
+	q := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(r.Query), "@"))
+	list := []personOut{}
+	if q == "" {
+		return list
+	}
+	teams := make(map[string]bool, len(r.Teams))
+	for _, id := range r.Teams {
+		teams[id] = true
+	}
+	matched := map[string]bool{}
+	for _, g := range a.cli.Guilds() {
+		if g == nil || !teams[g.ID] || a.leftOut(g.ID) {
+			continue
+		}
+		for _, m := range a.cli.Members(g.ID) {
+			if m == nil || m.User == nil || m.User.Bot || m.User.ID == "" || m.User.ID == a.me || matched[m.User.ID] {
+				continue
+			}
+			p := personOf(m.User, m)
+			if !strings.Contains(strings.ToLower(p.Name), q) && !strings.Contains(strings.ToLower(p.Handle), q) {
+				continue
+			}
+			matched[p.ID] = true
+			list = append(list, personOut{ID: p.ID, Name: p.Name, Handle: p.Handle})
+		}
+	}
+	slices.SortFunc(list, byName)
+	return list[:min(len(list), 50)]
+}
+
 // people answers `people`: a server's people whose name or username has [query] in it, 50 at most. A query is also
 // asked of Discord's member search, as the website's @-mention box does, and its answer waited for a moment.
 func (a *account) people(r request) (any, error) {

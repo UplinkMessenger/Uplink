@@ -591,6 +591,63 @@ class Matrix extends InboxNetwork with HelperWatch {
   }
 
   @override
+  String get lookupHint => 'Display name or full @user:server ID';
+
+  Map<String, String?> get _knownDirect {
+    final hidden = hiddenFromDirectory;
+    final result = <String, String?>{};
+    for (final e in _rooms.entries) {
+      final room = e.value;
+      if (room['is_direct'] != true) continue;
+      final members = room['members'] as List? ?? const [];
+      final who = room['with'] ?? members.firstOrNull;
+      if (who is! String) continue;
+      if (hidden.contains(e.key) || room['invite'] == true || members.length > 1) {
+        result[who] = null;
+      } else {
+        result.putIfAbsent(who, () => e.key);
+      }
+    }
+    return result;
+  }
+
+  @override
+  Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
+    final me = _me;
+    if (state != InboxState.ready || !acceptsLookup(query)) return const [];
+    final rows = await _ask('lookup', {'query': query.trim()});
+    if (me != _me || state != InboxState.ready) return const [];
+    final known = _knownDirect;
+    return [
+      for (final c in lookupResults(rows, self: me))
+        if (c.id.startsWith('@') && !known.containsKey(c.id)) c,
+    ];
+  }
+
+  @override
+  Future<String?> chatWith(InboxContact contact) async {
+    if (!contact.id.startsWith('@')) return super.chatWith(contact);
+    if (contact.network != id || state != InboxState.ready || contact.id == _me || hiddenFromDirectory.contains(contact.id)) return null;
+    final known = _knownDirect;
+    if (known.containsKey(contact.id)) return known[contact.id];
+    final me = _me;
+    final opened = await _ask('direct', {'user': contact.id}) as Map?;
+    final room = opened?['id'] as String?;
+    if (state != InboxState.ready || me != _me || room == null || !room.startsWith('!') || hiddenFromDirectory.contains(room)) return null;
+    _rooms.putIfAbsent(room, () => {'id': room, 'title': contact.name, 'with': contact.id, 'is_direct': true, 'encrypted': true});
+    notifyListeners();
+    return room;
+  }
+
+  @override
+  InboxContact? directContact(InboxChat chat) {
+    final members = _rooms[chat.id]?['members'] as List?;
+    if (members != null && members.length > 1) return null;
+    final who = _rooms[chat.id]?['with'] ?? members?.firstOrNull;
+    return InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar, handle: who is String ? who : null);
+  }
+
+  @override
   InboxChat? chatById(String chatId) {
     final r = _rooms[chatId];
     if (r == null) return null;

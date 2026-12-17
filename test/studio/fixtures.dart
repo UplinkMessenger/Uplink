@@ -188,6 +188,46 @@ class SampleChat extends InboxNetwork {
   @override
   late final List<InboxChat> chats;
   late final List<InboxMessage> messages;
+  final _drafts = <String, List<InboxMessage>>{};
+
+  // Overlapping address books for the People scene, including contacts
+  // without a conversation in Messages.
+  @override
+  List<InboxContact> get contacts {
+    final members = switch (id) {
+      'whatsapp' => [0, 1, 4, 5, 6],
+      'telegram' => [0, 2, 6, 7],
+      'signal' => [1, 2, 4],
+      _ => <int>[],
+    };
+    return [
+      for (final i in members)
+        InboxContact(
+          network: id, id: names[i] == chats.first.title ? chats.first.id : 'contact-$i',
+          name: names[i], avatar: photo(i), number: number(i),
+          handle: id == 'telegram' ? '@${names[i].replaceAll(' ', '').toLowerCase()}' : null,
+        ),
+    ];
+  }
+
+  @override
+  String? get lookupHint => id == 'telegram' ? 'Public name or @username' : null;
+
+  @override
+  Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
+    final nia = InboxContact(network: id, id: 'new-nia', name: 'Nia Rose', handle: '@niarose', fromLookup: true);
+    return [if (contactAnswers(nia, query)) nia];
+  }
+
+  @override
+  Future<String?> chatWith(InboxContact contact) async {
+    if (!contact.fromLookup && !contacts.any((c) => c.key == contact.key)) return null;
+    if (chatById(contact.id) == null) {
+      chats.add(InboxChat(network: id, id: contact.id, title: contact.name, avatar: contact.avatar, date: DateTime.now()));
+    }
+    return contact.id;
+  }
+
   @override
   InboxState get state => InboxState.ready;
   @override
@@ -206,9 +246,10 @@ class SampleChat extends InboxNetwork {
   @override
   Future<void> load(String chatId, {bool older = false}) async {}
   @override
-  List<InboxMessage> messagesOf(String chatId) => messages;
+  List<InboxMessage> messagesOf(String chatId) => chatId == chats.first.id ? messages : _drafts.putIfAbsent(chatId, () => []);
   @override
   Future<void> send(String chatId, String text) async {
+    final messages = messagesOf(chatId);
     messages.add(InboxMessage(id: '${messages.length}', text: text, date: DateTime.now(), mine: true));
     notifyChat(chatId);
   }
@@ -317,11 +358,16 @@ class WorkspaceFixture implements HelperLink {
       'voice_channels' => [
         {'id': '300', 'name': 'Lounge', 'category': 'Voice', 'category_id': '30', 'category_position': 2, 'people': people.take(2).toList()},
       ],
+      'history' when '${line['chat']}'.startsWith('$team-D') => {'messages': []},
       'history' || 'search' => {'messages': conversation},
       'pins' => {
         'messages': [for (final i in pins) conversation[i]],
       },
-      'people' => people,
+      'people' || 'contacts' || 'lookup' => [
+        for (final p in people)
+          if ('${p['name']} ${p['handle']}'.toLowerCase().contains('${line['query'] ?? ''}'.replaceFirst('@', '').toLowerCase())) p,
+      ],
+      'open' => {'id': '$team-D${line['who']}'},
       'channel_members' => {'members': people, 'next': ''},
       'presence' => {for (final p in people) '${p['id']}': p['presence']},
       _ => null,

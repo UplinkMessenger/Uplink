@@ -909,6 +909,8 @@ func (a *account) do(ctx context.Context, r request) (any, error) {
 		return nil, a.download(ctx, r.Pointer, r.Path)
 	case "who":
 		return a.who(ctx, r.Who.one())
+	case "lookup":
+		return a.lookupMember(ctx, r.Query)
 	case "people":
 		return a.people(ctx, r.Query)
 	case "open":
@@ -1301,6 +1303,27 @@ func (a *account) members(ctx context.Context) ([]person, error) {
 	sort.SliceStable(list, func(i, j int) bool { return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name) })
 	roster.of[a.s.Team] = rosterList{at: time.Now(), list: list}
 	return list, nil
+}
+
+// An explicit email lookup can find a member beyond the cached first pages.
+// Only the selected workspace receives the address.
+func (a *account) lookupMember(ctx context.Context, query string) (any, error) {
+	q := strings.TrimSpace(query)
+	if !strings.Contains(strings.TrimPrefix(q, "@"), "@") {
+		return a.people(ctx, q)
+	}
+	user, err := a.cli.GetUserByEmailContext(ctx, q)
+	if err != nil {
+		if err.Error() == "users_not_found" {
+			return []any{}, nil
+		}
+		return nil, err
+	}
+	if user == nil || user.Deleted || user.IsBot || user.IsAppUser || user.ID == a.s.Me || user.ID == "USLACKBOT" {
+		return []any{}, nil
+	}
+	p := personOfUser(*user)
+	return []map[string]string{{"id": p.ID, "name": p.Name, "handle": p.Handle}}, nil
 }
 
 // people answers `people`: the members whose name or handle has [query] in it (all of them for none), by name, fifty

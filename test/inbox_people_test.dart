@@ -76,6 +76,16 @@ void main() {
     expect(answers(s, 'maya'), isFalse);
   });
 
+  test('aliases remain searchable after merging, including an empty handle', () {
+    final s = gather(
+      [const PhoneContact(address: '+15551234567', name: 'Home')],
+      [tg('1', 'Jordan Lee', number: '+15551234567', handle: ''), sg('2', 'Jay', number: '+15551234567')],
+    ).single;
+    expect(answers(s, 'jordan'), isTrue);
+    expect(answers(s, 'JAY'), isTrue);
+    expect(answers(s, 'other'), isFalse);
+  });
+
   test('a friend by username is written to on Uplink by it (Matt, 2026-11-19: "the message with isn\'t working")', () {
     final phil = gather([const PhoneContact(address: '@phil_test', name: 'philtestaccount', friend: true)], const []).single;
     expect([for (final r in phil.reaches) r.address], ['@phil_test'], reason: 'one way, so a press opens the chat');

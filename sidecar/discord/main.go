@@ -606,6 +606,8 @@ func (a *account) do(ctx context.Context, r request) (any, error) {
 		return a.channelMembers(r)
 	case "people":
 		return a.people(r)
+	case "contacts":
+		return a.contacts(r), nil
 	case "profile":
 		return a.profile(ctx, r)
 	case "presence":

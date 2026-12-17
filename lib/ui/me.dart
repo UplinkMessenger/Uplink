@@ -76,7 +76,7 @@ class NetworkMark extends StatelessWidget {
                 ])
               : DecoratedBox(
                   decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-                  child: Padding(padding: EdgeInsets.all(size * 0.2), child: CustomPaint(painter: _LogoPainter(logo, white))),
+                  child: Padding(padding: EdgeInsets.all(size * 0.2), child: CustomPaint(painter: _LogoPainter(logo, brand == null && tint == null ? t.color('app-paper') : white))),
                 ),
         ),
       );
@@ -94,6 +94,7 @@ class NetworkMark extends StatelessWidget {
     'instagram': Color(0xFFE4405F),
     'linkedin': Color(0xFF0A66C2),
     'signal': Color(0xFF3A76F0),
+    'whatsapp': Color(0xFF25D366),
     'discord': Color(0xFF5865F2),
     'slack': Color(0xFF4A154B),
     'telegram': Color(0xFF26A5E4),

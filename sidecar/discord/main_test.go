@@ -1210,6 +1210,33 @@ func TestInOrder(t *testing.T) {
 	}
 }
 
+func TestContactsOnlySearchSyncedServersLocally(t *testing.T) {
+	h := setup(t)
+	h.signIn()
+	a := current()
+	search := func(q string, teams ...string) []personOut {
+		t.Helper()
+		res, err := do(request{Op: "contacts", Teams: teams, Query: q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.([]personOut)
+	}
+	if got := search("ANN", serverID, server2ID); len(got) != 1 || got[0].ID != annID {
+		t.Fatalf("name: %+v", got)
+	}
+	if got := search("@ben", serverID); len(got) != 1 || got[0].ID != benID {
+		t.Fatalf("handle: %+v", got)
+	}
+	if len(search("carla", serverID)) != 0 || len(search("ann")) != 0 || len(search("", serverID)) != 0 {
+		t.Fatal("a remote result, unselected server or blank query returned contacts")
+	}
+	a.leaveOut([]string{serverID})
+	if len(search("ann", serverID)) != 0 {
+		t.Fatal("a disabled server returned contacts")
+	}
+}
+
 func TestServerPeopleAndChannelOps(t *testing.T) {
 	h := setup(t)
 	h.signIn()

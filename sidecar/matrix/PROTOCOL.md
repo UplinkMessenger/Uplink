@@ -24,6 +24,8 @@ Every request has `id` (a number the app picks) and `op`. Each is answered by on
 | `login_token` | `token` (the `loginToken` the redirect brought), optional `homeserver` (else the one `sso_url` was asked for) | the status, signed in |
 | `logout` | | `null`; this device signed out on the server, and everything here forgotten |
 | `verify_recovery_key` | `key` (the recovery key, Element's Security Key: "EsT… …") | `{"verified": true, "backup_version": "<version>" or null, "backup_error": "<words>" (where the backup could not be had)}`. Unlocks secret storage, signs this device with the account's cross-signing keys, and restores the server-side key backup |
+| `lookup` | `query` | Search the homeserver directory or resolve one full `@user:server` profile. Returns people with `id`, `name` and `handle` |
+| `direct` | `user` | Returns the existing direct room ID or creates a private encrypted room and **invites** the user. Only issue after explicit confirmation |
 | `rooms` | | `[room, …]`, the newest first (a room is below) |
 | `messages` | `room`, optional `from` (the `end` an earlier answer gave, for older ones), `limit` (default 30, at most 100) | `{"messages": [message, …] (newest first), "reactions": [reaction, …], "end": "<token for older>"}`; each encrypted one decrypted where this device has its key |
 | `send` | `room`, `text`, optional `reply_to` (an event id), optional `thread` (the event a thread hangs from: the message goes in that thread, and `reply_to` then names the thread's newest message, for a client that shows no threads; the thread's first where it is left out) | `{"id": "$event"}` |

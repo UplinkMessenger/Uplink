@@ -388,14 +388,35 @@ class WhatsApp extends InboxNetwork with HelperWatch {
   }
 
   @override
+  String get lookupHint => 'Full phone number with +country code';
+
+  @override
+  bool acceptsLookup(String query) => lookupNumber(query) != null;
+
+  @override
+  Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
+    if (state != InboxState.ready || !acceptsLookup(query)) return const [];
+    final me = _jid;
+    final rows = await _ask('lookup', {'query': lookupNumber(query) ?? query.trim()});
+    return state == InboxState.ready && me == _jid ? lookupResults(rows, self: me) : const [];
+  }
+
+  @override
+  InboxContact? directContact(InboxChat chat) => chat.id == _jid
+      ? null
+      : InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar, number: _numbers[chat.id] ?? _numberOf(chat.id));
+
+  @override
   List<InboxContact> get contacts => [
         for (final e in _contacts.entries)
-          if (e.key != _jid) InboxContact(network: id, id: e.key, name: _names[e.key] ?? e.value ?? 'Someone', number: e.value, avatar: _avatars[e.key]),
+          if (e.key != _jid)
+            InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value ?? _numberOf(e.key), avatar: _avatars[e.key]),
       ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   /// A chat with someone on WhatsApp is named by their JID: it is in the list from the first message sent.
   @override
-  Future<String?> chatWith(InboxContact contact) async => _state == InboxState.ready ? contact.id : null;
+  Future<String?> chatWith(InboxContact contact) async =>
+      _state == InboxState.ready && contact.network == id && contact.id != _jid && !hiddenFromDirectory.contains(contact.id) ? contact.id : null;
 
   /// A WhatsApp group as its drawer shows it (sidecar/whatsapp group_info). Read only: changes are made in WhatsApp.
   @override

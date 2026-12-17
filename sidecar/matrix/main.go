@@ -39,6 +39,7 @@ import (
 
 // request is one line the app sends. Fields not used by an op are left empty.
 type request struct {
+	Query      string          `json:"query"`
 	ID         int64           `json:"id"`
 	Op         string          `json:"op"`
 	Homeserver string          `json:"homeserver"`

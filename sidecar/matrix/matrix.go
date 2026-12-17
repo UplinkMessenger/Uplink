@@ -1074,6 +1074,15 @@ func do(r request) (any, error) {
 		return nil, nil
 	case "verify_recovery_key":
 		return verifyRecoveryKey(ctx, r.Key)
+	case "lookup", "direct":
+		c, _, err := client()
+		if err != nil {
+			return nil, err
+		}
+		if r.Op == "lookup" {
+			return directory(ctx, c, r.Query)
+		}
+		return beginDirect(ctx, c, id.UserID(r.User))
 	case "rooms":
 		if _, _, err := client(); err != nil {
 			return nil, err
@@ -1165,7 +1174,11 @@ func markDirect(c *mautrix.Client, room id.RoomID, with id.UserID) {
 	ctx, cancel := context.WithTimeout(bg(), 30*time.Second)
 	defer cancel()
 	var dc event.DirectChatsEventContent
-	if err := c.GetAccountData(ctx, event.AccountDataDirectChats.Type, &dc); err != nil {
+	if err := c.GetAccountData(ctx, event.AccountDataDirectChats.Type, &dc); err != nil && !errors.Is(err, mautrix.MNotFound) {
+		log.Warn().Err(err).Msg("read m.direct")
+		return
+	}
+	if dc == nil {
 		dc = event.DirectChatsEventContent{}
 	}
 	for _, r := range dc[with] {

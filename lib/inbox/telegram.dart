@@ -375,7 +375,7 @@ class Telegram extends InboxNetwork {
     final out = <InboxContact>[];
     for (final id in _contactIds) {
       final u = _people[id];
-      if (u == null || id == 777000 || _bots.contains(id)) continue;
+      if (u == null || id == _meId || id == 777000 || _bots.contains(id)) continue;
       final name = [u['first_name'], u['last_name']].whereType<String>().where((s) => s.trim().isNotEmpty).join(' ').trim();
       final phone = '${u['phone_number'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
       final usernames = (u['usernames'] as Map?)?['active_usernames'] as List?;
@@ -390,6 +390,21 @@ class Telegram extends InboxNetwork {
     }
     out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return out;
+  }
+
+  @override
+  InboxContact? directContact(InboxChat chat) {
+    final type = _chatsById[int.tryParse(chat.id)]?['type'] as Map?;
+    final user = (type?['user_id'] as num?)?.toInt();
+    if (type?['@type'] != 'chatTypePrivate' || user == null || user == _meId) return null;
+    final profile = _people[user];
+    final handles = (profile?['usernames'] as Map?)?['active_usernames'] as List?;
+    final phone = '${profile?['phone_number'] ?? ''}'.replaceAll(RegExp(r'\D'), '');
+    return InboxContact(
+      network: id, id: '$user', name: chat.title, avatar: chat.avatar,
+      number: phone.isEmpty ? null : '+$phone',
+      handle: handles == null || handles.isEmpty ? null : '@${handles.first}',
+    );
   }
 
   /// A user's picture as a file on this device, asked for the first time it is wanted.
@@ -416,9 +431,52 @@ class Telegram extends InboxNetwork {
   bool get hasProfiles => true;
 
   @override
+  String get lookupHint => 'Public name, @username or international phone number';
+
+  @override
+  bool acceptsLookup(String query) => query.trim().startsWith('+')
+      ? lookupNumber(query) != null
+      : super.acceptsLookup(query.trim().replaceFirst(RegExp('^@'), ''));
+
+  @override
+  Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
+    if (state != InboxState.ready || !acceptsLookup(query)) return const [];
+    final session = _td;
+    bool current() => state == InboxState.ready && session == _td;
+    final phone = lookupNumber(query);
+    final q = query.trim().replaceFirst(RegExp('^@'), '');
+    final rows = <Map>[];
+    if (phone != null) {
+      final user = await _ask({'@type': 'searchUserByPhoneNumber', 'phone_number': phone, 'only_local': false});
+      if (user['@type'] == 'error' && user['code'] != 404) throw StateError('Telegram search unavailable');
+      rows.add(user);
+    } else {
+      final result = await _ask({'@type': 'searchPublicChats', 'query': q});
+      if (!current()) return const [];
+      if (result['@type'] == 'error') throw StateError('Telegram search unavailable');
+      // Positive public chat IDs are private users. Channels and groups are negative.
+      final ids = (result['chat_ids'] as List? ?? const []).whereType<int>().where((i) => i > 0 && i != _meId && i != 777000).toSet();
+      rows.addAll(await Future.wait([
+        for (final i in ids.take(30)) _people[i] == null ? _ask({'@type': 'getUser', 'user_id': i}) : Future.value(_people[i]!),
+      ]));
+    }
+    if (!current()) return const [];
+    return lookupResults([
+      for (final u in rows)
+        if (u['@type'] == 'user' && u['id'] != 777000 && (u['type'] as Map?)?['@type'] == 'userTypeRegular' && !_bots.contains(u['id']))
+          {
+            'id': u['id'],
+            'name': [u['first_name'], u['last_name']].whereType<String>().join(' ').trim(),
+            'handle': ((u['usernames'] as Map?)?['active_usernames'] as List?)?.firstOrNull,
+            'number': ?phone,
+          },
+    ], self: _meId?.toString());
+  }
+
+  @override
   Future<String?> chatWith(InboxContact contact) async {
     final user = int.tryParse(contact.id);
-    if (user == null || _state != InboxState.ready) return null;
+    if (user == null || contact.network != id || hiddenFromDirectory.contains(contact.id) || _state != InboxState.ready) return null;
     final r = await _ask({'@type': 'createPrivateChat', 'user_id': user, 'force': false});
     return r['@type'] == 'chat' ? '${r['id']}' : null;
   }

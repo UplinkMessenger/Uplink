@@ -61,7 +61,7 @@ files (`send_media`), unencrypted X Chat chats, message requests, and read marks
   so a long unread run shows as a small number.
 - `chat` events for a chat removed on the website (logged; the protocol has no event for it), group pictures, and
   muted or pinned chats.
-- Edits made from here, typing marks, starting a new chat, renaming, adding to or leaving a group, accepting or
+- Edits made from here, typing marks, renaming, adding to or leaving a group, accepting or
   declining a message request on its own (answering one accepts it), marking unread.
 - Link cards, mentions and other rich text in what is sent: the words go plain. In what arrives, a link card's
   address and a shared post's address are written into the words.

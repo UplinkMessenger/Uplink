@@ -46,8 +46,10 @@ Every request has `id` (a number the app picks) and `op`. No other field of a re
 | `delete` | `to`, `target` | `null`: your own message unsent; an error where not supported |
 | `download` | `pointer` (as a message's `media` gave it), `path` | `null` once written to `path` |
 | `who` | `who` (a person's id) | `{"id", "name", "handle", "avatar"}` (`avatar`: a file in `avatars/`, or null) |
-| `people` | optional `query` (part of a name or handle) | `[{"id", "name", "handle", "avatar"}]`: the service's people it finds, to start a chat with (GMFB-61). Only where the service lists them cheaply: Slack's workspace members. An error elsewhere, and the app then offers only people there is a chat with |
-| `open` | `who` (a person's id) | `{"id": "<chat id>"}`: the chat between the account and them, made where there is none; nothing is sent. Only where `people` is |
+| `people` | `team`, optional `query` (part of a name or handle) | `[{"id", "name", "handle", "avatar"}]` for a Slack workspace or a single Discord server |
+| `lookup` | `query`, `team` for Slack | People matching an explicit search on Instagram, Messenger, X or Slack. Each has an `id`, a `name` and optionally a `handle`. No message is sent |
+| `contacts` | `teams`, `query` | Discord's local member search across synced servers. See [Discord](discord/PROTOCOL.md) |
+| `open` | `who` (a person's id), `team` for Slack | `{"id": "<chat id>"}` for Slack, Instagram, Messenger or X. Discord returns the chat object including its `id`. Opens a DM without sending a message |
 
 ### Optional ops: Slack only for now
 

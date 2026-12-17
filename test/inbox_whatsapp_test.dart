@@ -61,6 +61,7 @@ void main() {
     final helper = FakeHelper();
     var sent = 0;
     helper.answer = (r) => switch (r['op']) {
+          'lookup' => [{'id': '15550101234@s.whatsapp.net', 'number': r['query']}],
           'contacts' => [{'jid': jo, 'name': 'Jo Park', 'number': '+15550100'}],
           'groups' => [{'id': crew, 'title': 'Weekend crew', 'members': [jo, sam, me]}],
           'send' => {'id': 'OUT${++sent}', 'ts': 1763200500000 + sent},
@@ -84,6 +85,13 @@ void main() {
     expect(w.account, '+15550100199');
     expect(w.qr, isNull);
     expect(w.contacts.single.name, 'Jo Park');
+
+    expect(await w.lookupPeople('555'), isEmpty);
+    expect(await w.lookupPeople('+15550123, +15550456'), isEmpty);
+    final fresh = (await w.lookupPeople('+1 (555) 010-1234')).single;
+    expect(helper.asked.singleWhere((r) => r['op'] == 'lookup')['query'], '+15550101234');
+    expect(await w.chatWith(fresh), '15550101234@s.whatsapp.net');
+    expect(w.contacts.single.id, jo);
 
     // History: a person and a group, as WhatsApp gives a newly linked device.
     helper.event({
@@ -169,6 +177,13 @@ void main() {
     helper.event({'ev': 'deleted', 'chat': crew, 'target_id': 'G2'});
     await drain();
     expect(w.messagesOf(crew).map((m) => m.id), isNot(contains('G2')));
+
+    // A named DM can be found by number even outside the address book.
+    helper.event({'ev': 'history', 'chat': sam, 'group': false, 'name': 'Sam', 'last': 1763200100000, 'messages': []});
+    await drain();
+    expect((await w.findPeople('555-0111')).single.id, sam);
+    expect(w.contacts.single.id, jo);
+    expect(w.directory.map((c) => c.id), unorderedEquals([jo, sam]));
 
     // Blocking a person, never a group.
     await w.block(jo, name: 'Jo Park');

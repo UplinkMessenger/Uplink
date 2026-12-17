@@ -80,6 +80,7 @@ type quote struct {
 
 // request is one line the app sends. Fields not used by an op are left empty.
 type request struct {
+	Query   string          `json:"query"`
 	ID      int64           `json:"id"`
 	Op      string          `json:"op"`
 	Name    string          `json:"name"`
@@ -399,6 +400,8 @@ func do(r request) (any, error) {
 		return nil, err
 	}
 	switch r.Op {
+	case "lookup":
+		return lookupPerson(ctx, c, r.Query)
 	case "contacts":
 		return contacts(ctx, c)
 	case "who":

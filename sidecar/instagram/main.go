@@ -46,6 +46,7 @@ type quote struct {
 // request is one line from the app. "id" is always the request's own number; no other field at the top is called
 // that, so `read` names the newest message read as "upto".
 type request struct {
+	Query   string            `json:"query"`
 	ID      int64             `json:"id"`
 	Op      string            `json:"op"`
 	Cookies map[string]string `json:"cookies"`
@@ -208,6 +209,10 @@ func do(r request) (any, error) {
 		return nil, unsend(ctx, r.To, r.Target)
 	case "download":
 		return nil, download(ctx, r.Pointer, r.Path)
+	case "lookup":
+		return lookupUsers(ctx, r.Query)
+	case "open":
+		return openDirect(ctx, r.Who)
 	case "who":
 		return who(ctx, r.Who)
 	}

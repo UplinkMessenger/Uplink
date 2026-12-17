@@ -102,6 +102,7 @@ type thread struct {
 	id    string
 	long  string
 	key   int64
+	first bool
 	group bool
 	seen  []seen
 }
@@ -715,6 +716,7 @@ func absorbThread(c *instameow.Client, t *slidetypes.ThreadInfo, emit bool) map[
 		th = &thread{id: t.ID}
 		memo.threads[t.ID] = th
 	}
+	th.first = false
 	th.long = cmp.Or(t.ThreadID, th.long)
 	th.key = cmp.Or(t.ThreadKey, th.key)
 	th.group = isGroup(t)
@@ -783,6 +785,9 @@ func chats(ctx context.Context) (any, error) {
 // history is a page of a thread: its newest twenty, or the twenty older than [before]. Instagram pages by message id
 // itself, so nothing is kept between calls.
 func history(ctx context.Context, chat, before string) (any, error) {
+	if t, ok := known(chat); ok && t.first {
+		return map[string]any{"messages": []any{}, "more": false}, nil
+	}
 	c, err := client()
 	if err != nil {
 		return nil, err
@@ -894,6 +899,10 @@ func send(ctx context.Context, to, text, quoted string) (any, error) {
 		Text:               slidetypes.SensitiveString{Value: text},
 		SendAttribution:    &attribution,
 	}
+	if t, ok := known(to); ok && t.first {
+		req.IGThreadIGID = nil
+		req.RecipientIGIDs = []string{to}
+	}
 	if quoted != "" {
 		req.ReplyToMessageID = &quoted
 	}
@@ -910,6 +919,9 @@ const maxUpload = 100 << 20
 // sendMedia uploads a file as the website does and sends it (the bridge's ReuploadFileToMeta and SendMedia). A file
 // on Instagram carries no words of its own, so [text] follows as a message after it.
 func sendMedia(ctx context.Context, to, path, mime, name, text string) (any, error) {
+	if t, ok := known(to); ok && t.first {
+		return nil, errors.New("start this Instagram chat with a text first")
+	}
 	c, err := client()
 	if err != nil {
 		return nil, err
@@ -983,6 +995,9 @@ func sendMedia(ctx context.Context, to, path, mime, name, text string) (any, err
 // markRead marks a thread seen up to [id] (the newest message the helper has met in it where none is named), with the
 // two requests the website makes.
 func markRead(ctx context.Context, to, id string) error {
+	if t, ok := known(to); ok && t.first {
+		return nil
+	}
 	c, err := client()
 	if err != nil {
 		return err

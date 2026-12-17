@@ -89,6 +89,8 @@ void main() {
     helper.answer = (r) => switch (r['op']) {
           'login_password' => signedIn,
           'rooms' => [group(), dm()],
+          'lookup' => [{'id': '@jo:matrix.org'}, {'id': '@nia:elsewhere.net', 'name': 'Nia Rose', 'handle': '@nia:elsewhere.net'}],
+          'direct' => {'id': '!new:matrix.org'},
           'send' => {'id': r['reply_to'] == null ? r'$out1' : r'$out2'},
           'react' => {'id': r'$react1'},
           _ => null,
@@ -113,6 +115,16 @@ void main() {
       ('!crew:matrix.org', 'Weekend crew', true, 0, 'Attachment'),
     ]);
     expect(m.chats.last.avatar, '/tmp/crew.img');
+    final person = (await m.findPeople('@jo:matrix.org')).single;
+    expect(person.name, 'Jo Park');
+    expect(await m.chatWith(person), '!dm:matrix.org');
+    final nia = (await m.lookupPeople('nia')).single;
+    expect(nia.id, '@nia:elsewhere.net');
+    expect(helper.asked.where((r) => r['op'] == 'direct'), isEmpty);
+    expect(await m.chatWith(nia), '!new:matrix.org');
+    expect(await m.chatWith(nia), '!new:matrix.org');
+    expect(helper.asked.singleWhere((r) => r['op'] == 'direct')['user'], nia.id);
+    expect(await m.findPeople('crew'), isEmpty);
 
     // A message in.
     helper.event(msg('!dm:matrix.org', r'$m1', text: 'are you coming tonight?'));

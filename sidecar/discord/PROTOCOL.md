@@ -70,6 +70,9 @@ both out alike. One token is every server: there is no signing in to one.
 - `people` with `team` and `query` → `[person]`, 50 at most: those met whose name or username has the query in it. A
   query is first asked of Discord's member search (gateway op 8, as the website's @-box does), waiting two seconds at
   most for its answer.
+- `contacts` with `teams` and a nonempty `query` → up to 50 people with matching names or handles, sorted by name.
+  This searches the local member cache across the specified synced servers. It skips bots and the account itself,
+  returns each user once and makes no gateway requests.
 - `profile` with `team` and `who` → person, with their custom status.
 - `presence` with `who` (a list of ids) → `{id: presence}`; `presence` (event) `{"id", "presence"}` when Discord says
   someone's changed.

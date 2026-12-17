@@ -58,6 +58,7 @@ type quote struct {
 
 // request is one line read from standard input. Each op reads the fields it needs and leaves the rest.
 type request struct {
+	Query   string            `json:"query"`
 	ID      int64             `json:"id"`
 	Op      string            `json:"op"`
 	Cookies map[string]string `json:"cookies"`
@@ -830,6 +831,10 @@ func do(r request) (any, error) {
 		return nil, unsend(ctx, c, b, r.To, r.Target)
 	case "download":
 		return nil, download(ctx, c, r.Pointer, r.Path)
+	case "lookup":
+		return lookupUsers(ctx, c, b, r.Query)
+	case "open":
+		return openDirect(ctx, c, b, r.Who)
 	case "who":
 		return who(ctx, c, b, r.Who)
 	}

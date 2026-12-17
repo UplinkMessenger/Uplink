@@ -69,9 +69,8 @@ class HelperService {
   /// it is in ([InboxMessage.thread]), and a reply that quotes a message goes into that message's thread.
   final bool threads;
 
-  /// Its helper lists the service's people (`people`) and opens a chat with one where there is none (`open`;
-  /// sidecar/ACCOUNT_HELPERS.md): Slack's, a workspace's members (GMFB-61). Elsewhere the people to start a chat with
-  /// are those there is a chat with already.
+  /// Slack and Discord can search local rosters as the user types. Other
+  /// directories are searched only in response to an explicit request.
   final bool people;
 
   /// Its sign-in asks for a passcode beside the cookies: X's, which opens the keys of its encrypted chats (X Chat;
@@ -176,6 +175,7 @@ const discordService = HelperService(
   // 2026-12-09). Its direct messages are the account's, so they stay among the conversations. The rest of what a Slack
   // workspace offers is there (sidecar/discord/PROTOCOL.md, Servers), but browsing channels to join (Discord has none)
   // and signing in to each server on its own (one token is every server).
+  people: true,
   workspaces: true,
   // Which servers are in Uplink is chosen on its settings page (Matt, 2026-12-10).
   workspaceFeatures: [WorkspaceFeature.search, WorkspaceFeature.people, WorkspaceFeature.newChannel, WorkspaceFeature.topic, WorkspaceFeature.pins, WorkspaceFeature.emoji, WorkspaceFeature.chooseSynced],
@@ -275,8 +275,8 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   final Map<String, String> _names = {};
   final Map<String, String> _avatars = {};
 
-  /// The service's people the helper has listed ([findPeople]), by their id: name and handle. For this run only.
-  final Map<String, ({String name, String handle})> _listed = {};
+  /// Usernames supplied with chats and name updates, including Instagram and X.
+  final Map<String, String> _handles = {};
 
   /// Chats whose older messages have all come, and those being asked for now.
   final Set<String> _exhausted = {};
@@ -645,7 +645,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     _files.clear();
     _pointers.clear();
     _exhausted.clear();
-    _listed.clear();
+    _handles.clear();
     _workspaces.clear();
     _channelList.clear();
     _voiceList.clear();
@@ -887,7 +887,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       if (who.isEmpty) continue;
       final name = (p['name'] as String?)?.trim() ?? '';
       if (name.isNotEmpty) _names[who] = name;
-      members.add({'id': who});
+      final handle = _handle(p['handle']);
+      if (handle != null) _handles[who] = handle;
+      members.add({'id': who, if (name.isNotEmpty) 'name': name, 'handle': ?handle});
     }
     if (members.isNotEmpty) c['members'] = members;
     if (service.workspaces && c['group'] != true && members.length == 1 && m['avatar'] is String && (m['avatar'] as String).isNotEmpty) {
@@ -900,11 +902,12 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
     final who = '${m['id'] ?? ''}';
     if (who.isEmpty) return;
     final name = (m['name'] as String?)?.trim() ?? '';
-    final handle = (m['handle'] as String?)?.trim() ?? '';
+    final handle = _handle(m['handle']);
+    if (handle != null) _handles[who] = handle;
     if (name.isNotEmpty) {
       _names[who] = name;
-    } else if (handle.isNotEmpty) {
-      _names.putIfAbsent(who, () => '@$handle');
+    } else if (handle != null) {
+      _names.putIfAbsent(who, () => handle);
     }
     if (m['avatar'] is String && (m['avatar'] as String).isNotEmpty) _avatars[who] = m['avatar'] as String;
   }
@@ -1010,76 +1013,156 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   // --- people to start a chat with (GMFB-61) ----------------------------------------------------------------------
 
-  /// The chat between this account and one other person, by that person's id: the chats that are not groups and
-  /// name one member. Not those deleted or blocked here, nor those held back (the Human check plugin).
-  Map<String, String> get _direct {
-    final gone = {...localList('deleted'), ...localList('blocked'), ...heldIds};
-    final out = <String, String>{};
+  static String? _handle(Object? value) {
+    if (value is! String || value.trim().isEmpty) return null;
+    final handle = value.trim();
+    return handle.startsWith('@') ? handle : '@$handle';
+  }
+
+  // Slack user IDs can occur in different workspaces. Discord DMs, on the
+  // other hand, belong to the account even if several servers know a member.
+  // Keep unavailable routes as null so a roster cannot reintroduce them.
+  Map<(String?, String), String?> get _direct {
+    final hidden = hiddenFromDirectory;
+    final out = <(String?, String), String?>{};
     for (final e in _chats.entries) {
-      if (e.value['group'] == true || gone.contains(e.key)) continue;
-      final members = (e.value['members'] as List? ?? const []);
+      if (e.value['group'] == true) continue;
+      final members = e.value['members'] as List? ?? const [];
       if (members.length != 1 || members.first is! Map) continue;
       final who = '${(members.first as Map)['id'] ?? ''}';
-      if (who.isNotEmpty && who != _me) out.putIfAbsent(who, () => e.key);
+      final team = service.id == 'slack' && _workspaces.isNotEmpty ? _teamOf(e.key, e.value) : null;
+      if (team != null && !_workspaces.containsKey(team)) continue;
+      if (who.isEmpty || who == (_workspaces[team]?.me ?? _me) || who == _me) continue;
+      final key = (team, who);
+      if (hidden.contains(e.key) || hidden.contains(who)) {
+        out[key] = null;
+      } else {
+        out.putIfAbsent(key, () => e.key);
+      }
     }
     return out;
   }
 
-  /// Everyone there is a chat with, and whoever the helper has listed besides (Slack's members, once looked for).
-  /// Not [contacts]: none of these services has contacts as a phone does, and who is a contact is what says who is a
-  /// stranger (lib/inbox/human_check.dart), which someone is not for having written.
-  List<InboxContact> get _people {
+  @override
+  List<InboxContact> get directory {
     if (_state != InboxState.ready) return const [];
     final out = <InboxContact>[];
-    final direct = _direct;
-    for (final who in direct.keys) {
-      final name = (_names[who] ?? '').isNotEmpty ? _names[who]! : _titleOf(direct[who]!, _chats[direct[who]!]!);
-      final handle = _listed[who]?.handle ?? '';
-      out.add(InboxContact(network: id, id: who, name: name, avatar: _avatars[who] ?? _chats[direct[who]!]!['avatar'] as String?, handle: handle.isEmpty ? null : '@$handle'));
+    for (final entry in _direct.entries) {
+      final chat = entry.value;
+      if (chat == null) continue;
+      final (team, who) = entry.key;
+      final c = _chats[chat]!;
+      final member = (c['members'] as List).single as Map;
+      out.add(InboxContact(
+        network: id, id: who,
+        name: (team == null ? null : member['name'] as String?) ?? _names[who] ?? _titleOf(chat, c),
+        avatar: _avatars[who] ?? c['avatar'] as String?,
+        handle: _handles[who] ?? _handle(member['handle']),
+        workspace: team, workspaceName: _workspaces[team]?.name,
+      ));
     }
-    for (final e in _listed.entries) {
-      if (direct.containsKey(e.key) || e.key == _me) continue;
-      out.add(InboxContact(network: id, id: e.key, name: e.value.name, avatar: _avatars[e.key], handle: e.value.handle.isEmpty ? null : '@${e.value.handle}'));
-    }
-    out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return out;
   }
 
-  /// Those of [_people] that [query] finds, after the service itself is asked where its helper can ([HelperService.people]):
-  /// what it finds is kept in [_listed] for the run. A helper that cannot say (an older one, the service away) leaves
-  /// what is known here.
+  @override
+  String? get lookupHint => switch (id) {
+    'twitter' || 'instagram' => 'Name or @username',
+    'messenger' => 'Search for a person by name',
+    'slack' when workspaces.isNotEmpty => 'Workspace member or full email address',
+    'discord' when workspaces.isNotEmpty => 'Choose a synced server to search',
+    _ => null,
+  };
+
+  @override
+  Map<String, String> get lookupScopes => service.workspaces ? {for (final w in workspaces) w.id: w.name} : const {};
+
+  @override
+  Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
+    final q = query.trim().replaceFirst(RegExp('^@'), '');
+    if (_state != InboxState.ready || lookupHint == null || !acceptsLookup(q)) return const [];
+    final discord = id == 'discord';
+    final slack = id == 'slack';
+    if (service.workspaces && !lookupScopes.containsKey(scope)) return const [];
+    final generation = _faceGeneration;
+    final result = await _ask(discord ? 'people' : 'lookup', {'query': q, if (service.workspaces) 'team': scope});
+    if (_disposed || _state != InboxState.ready || generation != _faceGeneration) return const [];
+    if (service.workspaces && !lookupScopes.containsKey(scope)) return const [];
+    final team = slack ? scope : null;
+    final routes = _direct;
+    return [
+      for (final c in lookupResults(result, self: _me))
+        if (c.id != _workspaces[team]?.me && (!routes.containsKey((team, c.id)) || routes[(team, c.id)] != null))
+          if (team == null) c else InboxContact(network: id, id: c.id, name: c.name, handle: c.handle,
+              workspace: team, workspaceName: _workspaces[team]?.name, fromLookup: true),
+    ];
+  }
+
+  /// Search each Slack roster separately. Discord's contacts op searches
+  /// members already known to the helper without sending the query to servers.
+  /// Results are scoped to this request, never added to the trusted contacts.
   @override
   Future<List<InboxContact>> findPeople(String query) async {
     final q = query.trim();
     if (q.isEmpty || _state != InboxState.ready) return const [];
-    if (service.people) {
+    if (!service.people || q == '@') return super.findPeople(q);
+    final generation = _faceGeneration;
+    final teams = workspaces;
+    final discord = service.id == 'discord';
+    Future<List<InboxContact>> lookup(String? team) async {
       try {
-        for (final p in (await _ask('people', {'query': q})) as List? ?? const []) {
-          if (p is! Map) continue;
+        final result = discord
+            ? await _ask('contacts', {'query': q, 'teams': [for (final w in teams) w.id]})
+            : await _ask('people', {'query': q, 'team': ?team});
+        final found = <InboxContact>[];
+        for (final p in result as List? ?? const []) {
+          if (p is! Map || p['bot'] == true) continue;
           final who = '${p['id'] ?? ''}';
-          final name = (p['name'] as String?)?.trim() ?? '';
-          if (who.isEmpty || name.isEmpty) continue;
-          if (p['avatar'] is String && (p['avatar'] as String).isNotEmpty) _avatars[who] = p['avatar'] as String;
-          _listed[who] = (name: name, handle: (p['handle'] as String?)?.trim() ?? '');
-          _names.putIfAbsent(who, () => name);
+          final name = '${p['name'] ?? ''}'.trim();
+          if (who.isEmpty || name.isEmpty || who == _me || who == _workspaces[team]?.me) continue;
+          final c = InboxContact(
+            network: id, id: who, name: name, handle: _handle(p['handle']),
+            avatar: p['avatar'] is String && p['avatar'] != '' ? p['avatar'] as String : _avatars[who],
+            workspace: team, workspaceName: _workspaces[team]?.name,
+          );
+          if (contactAnswers(c, q)) found.add(c);
         }
-      } catch (_) {}
+        return found;
+      } catch (_) {
+        // Older helper, or a single workspace offline. Direct chats still work.
+        return const [];
+      }
     }
-    return [for (final c in _people) if (contactAnswers(c, q)) c];
+
+    final lists = await Future.wait([
+      if (discord || teams.isEmpty) lookup(null)
+      else for (final w in teams) lookup(w.id).timeout(const Duration(seconds: 6), onTimeout: () => const []),
+    ]);
+    if (_disposed || _state != InboxState.ready || generation != _faceGeneration) return const [];
+    final routes = _direct;
+    final hidden = hiddenFromDirectory;
+    final matches = {for (final c in directory) if (contactAnswers(c, q)) c.key: c};
+    for (final c in lists.expand((list) => list)) {
+      final route = (c.workspace, c.id);
+      if (hidden.contains(c.id) || (routes.containsKey(route) && routes[route] == null)) continue;
+      if (c.workspace != null && !_workspaces.containsKey(c.workspace)) continue;
+      matches[c.key] = c;
+    }
+    return matches.values.toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
 
-  /// The chat with [contact]: the one there is, else one the helper opens on the service where it can (`open`: nothing
-  /// is sent, and nobody is told). Null where neither.
   @override
   Future<String?> chatWith(InboxContact contact) async {
-    if (_state != InboxState.ready) return null;
-    final had = _direct[contact.id];
-    if (had != null) return had;
-    if (!service.people) return null;
-    final r = await _ask('open', {'who': contact.id});
+    if (_state != InboxState.ready || contact.network != id || hiddenFromDirectory.contains(contact.id)) return null;
+    final team = contact.workspace;
+    if (team != null && !_workspaces.containsKey(team)) return null;
+    final routes = _direct;
+    final key = (team, contact.id);
+    if (routes.containsKey(key)) return routes[key];
+    if (!service.people && (!contact.fromLookup || lookupHint == null)) return null;
+    final generation = _faceGeneration;
+    final r = await _ask('open', {'who': contact.id, 'team': ?team});
     final chat = r is Map ? '${r['id'] ?? ''}' : '';
-    if (chat.isEmpty) return null;
-    // Named by who it is with until the service lists it (a chat's own title comes with its first `chat` event).
+    if (chat.isEmpty || _disposed || generation != _faceGeneration || _state != InboxState.ready || hiddenFromDirectory.contains(chat)) return null;
     if (contact.name.isNotEmpty) _names.putIfAbsent(chat, () => contact.name);
     return chat;
   }
@@ -2171,6 +2254,9 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       (all['names'] as Map? ?? const {}).forEach((k, v) {
         if (v is String && v.trim().isNotEmpty) _names['$k'] = v;
       });
+      (all['handles'] as Map? ?? const {}).forEach((k, v) {
+        if (v is String) _handles['$k'] = v;
+      });
       (all['avatars'] as Map? ?? const {}).forEach((k, v) => _avatars['$k'] = '$v');
       for (final w in all['workspaces'] as List? ?? const []) {
         if (w is Map) _takeWorkspace(w);
@@ -2186,6 +2272,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
         'messages': {for (final e in _messages.entries) e.key: e.value.length > _mostKept ? e.value.sublist(e.value.length - _mostKept) : e.value},
         'names': _names,
         'avatars': _avatars,
+        if (_handles.isNotEmpty) 'handles': _handles,
       });
 
   Timer? _saving;

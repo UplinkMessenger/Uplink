@@ -32,6 +32,8 @@ page is what is Messenger's own.
 
 ## What differs from the shared page
 
+- `lookup` returns matching individual accounts from Messenger search. `open` requests the person's
+  direct thread and resolves its transport before exposing the conversation to the app.
 - `read`: `{"id": 8, "op": "read", "to": "<chat>", "upto": "<message id>"}`. `upto` is optional; without it the chat
   is marked read up to now.
 - `chat` events and `chats` carry two more fields: `encrypted` (bool) and `folder` (Messenger's own: `inbox`,

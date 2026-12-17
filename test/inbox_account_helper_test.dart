@@ -591,6 +591,112 @@ void main() {
       n.dispose();
     });
 
+    for (final service in [messengerService, instagramService, xService]) {
+      test('${service.name} searches remotely only on request and opens a first DM separately', () async {
+        final h = FakeHelper()..linked = true;
+        h.answer = (r) => switch (r['op']) {
+          'lookup' => [
+            {'id': 'me-1', 'name': 'Matt'},
+            {'id': '6', 'name': 'Alex', 'handle': 'alex'},
+            {'id': '6', 'name': 'Alex', 'handle': 'alex'},
+          ],
+          'open' => {'id': 'direct-6'},
+          _ => null,
+        };
+        final n = AccountHelper(service, link: () async => h, folder: dir.path);
+        n.listStore = AppState();
+        addTearDown(n.dispose);
+        await n.start(AppState());
+        await settle();
+        expect(await n.findPeople('Alex'), isEmpty);
+        expect(h.ops, isNot(contains('lookup')));
+        final alex = (await n.lookupPeople('@alex')).single;
+        expect(alex.handle, '@alex');
+        expect(h.ops, isNot(contains('open')));
+        expect(n.contacts, isEmpty);
+        expect(await n.chatWith(alex), 'direct-6');
+        expect(h.asked.singleWhere((r) => r['op'] == 'open')['who'], '6');
+        expect(h.ops, isNot(contains('send')));
+        h.event({'ev': 'chat', 'id': 'direct-6', 'group': false, 'members': [{'id': '6', 'name': 'Alex'}]});
+        await settle();
+        await n.block('direct-6', name: 'Alex');
+        expect(await n.lookupPeople('alex'), isEmpty);
+      });
+    }
+
+    test('direct chat handles are searchable without making strangers trusted contacts', () async {
+      final (n, helper) = await started(linked: true);
+      n.listStore = AppState();
+      addTearDown(n.dispose);
+      helper.event({'ev': 'chat', 'id': 'c', 'group': false, 'members': [{'id': 'abc', 'name': 'Ari Ray'}]});
+      helper.event({'ev': 'name', 'id': 'abc', 'name': 'Ari Ray', 'handle': 'ari.photo'});
+      await settle();
+      expect(n.contacts, isEmpty);
+      expect(n.directory.single.handle, '@ari.photo');
+      expect((await n.findPeople('@PHOTO')).single.id, 'abc');
+      await n.block('c', name: 'Ari Ray');
+      expect(n.directory, isEmpty);
+      expect(await n.findPeople('ari'), isEmpty);
+    });
+
+    test('same Slack member in two workspaces opens the selected workspace only', () async {
+      final helper = FakeHelper()..linked = true;
+      helper.answer = (r) => switch (r['op']) {
+        'workspaces' => [for (final id in ['T1', 'T2', 'T3']) {'id': id, 'name': 'Office $id'}],
+        'lookup' => [{'id': 'U1', 'name': 'Jo Park', 'handle': 'jo'}],
+        'people' when r['team'] == 'T3' => throw StateError('offline'),
+        'people' => [{'id': 'U1', 'name': 'Jo Park', 'handle': 'jo'}],
+        'open' => {'id': "${r['team']}-D"},
+        _ => null,
+      };
+      final n = AccountHelper(slackService, link: () async => helper, folder: dir.path);
+      addTearDown(n.dispose);
+      final app = AppState();
+      n.listStore = app;
+      await n.start(app);
+      helper.event({'ev': 'chat', 'id': 'T1-DM', 'team': 'T1', 'group': false, 'members': [{'id': 'U1', 'name': 'Jo Park'}]});
+      await settle();
+      final found = await n.findPeople('jo');
+      final member = (await n.lookupPeople('jo@office.example', scope: 'T2')).single;
+      expect(member.workspace, 'T2');
+      expect(helper.asked.singleWhere((r) => r['op'] == 'lookup')['team'], 'T2');
+      expect(found.map((c) => c.workspaceName), unorderedEquals(['Office T1', 'Office T2']));
+      expect(await n.chatWith(found.singleWhere((c) => c.workspace == 'T1')), 'T1-DM');
+      expect(await n.chatWith(found.singleWhere((c) => c.workspace == 'T2')), 'T2-D');
+      expect(helper.asked.singleWhere((r) => r['op'] == 'open')['team'], 'T2');
+      await n.block('T1-DM', name: 'Jo Park');
+      expect((await n.findPeople('jo')).single.workspace, 'T2');
+    });
+
+    test('Discord contacts ask the local cache for synced servers only and can start a DM', () async {
+      final helper = FakeHelper()..linked = true;
+      helper.answer = (r) => switch (r['op']) {
+        'people' => [{'id': '12', 'name': 'Alex Kim'}],
+        'workspaces' => [{'id': '1'}, {'id': '2'}],
+        'contacts' => [
+          {'id': 'me-1', 'name': 'Jo Me'},
+          {'id': '3', 'name': 'Jo Bot', 'bot': true},
+          {'id': '4', 'name': 'Jo Park', 'handle': 'jo'},
+          {'id': '4', 'name': 'Jo Park', 'handle': 'jo'},
+        ],
+        'open' => {'id': 'dm-4'},
+        _ => null,
+      };
+      final n = AccountHelper(discordService, link: () async => helper, folder: dir.path);
+      addTearDown(n.dispose);
+      await n.start(AppState()..set('discord_workspaces_off', '2'));
+      await settle();
+      final found = await n.findPeople('jo');
+      expect(helper.asked.singleWhere((r) => r['op'] == 'contacts')['teams'], ['1']);
+      expect(found.single.handle, '@jo');
+      expect(n.directory, isEmpty, reason: 'typing does not save directory results');
+      expect(await n.lookupPeople('Alex'), isEmpty);
+      expect(await n.lookupPeople('Alex', scope: '2'), isEmpty);
+      expect((await n.lookupPeople('Alex', scope: '1')).single.id, '12');
+      expect(helper.asked.singleWhere((r) => r['op'] == 'people')['team'], '1');
+      expect(await n.chatWith(found.single), 'dm-4');
+    });
+
     test('Slack: the workspace is asked for people, and a chat is opened with one there is none with (GMFB-61)', () async {
       final helper = FakeHelper()..linked = true;
       final n = AccountHelper(slackService, link: () async => helper, folder: dir.path);

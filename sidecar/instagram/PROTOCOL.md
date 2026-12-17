@@ -35,6 +35,8 @@ All are Instagram's own, as strings.
 
 ## Requests
 
+- `lookup` searches Instagram's messaging picker. `open` resolves the person's direct thread. For a new
+  conversation, the first text addresses the recipient directly. Send photos after the thread arrives.
 - `chats`: the inbox's **first page** only, as the website lists it first (about twenty threads), asked of Instagram
   each time. The same threads are said as `chat` events after `sign_in` and at each start.
 - `history`: `chat`, optional `before` (a message id). Without `before`, the newest twenty; with it, the twenty older
@@ -76,5 +78,5 @@ Instagram gives them. Avatars are fetched by the helper into `avatars/`; an `ava
 ## Not supported
 
 See README.md, "Not yet". Each is an error in words from its op, or simply not said: the inbox beyond its first
-page, message requests, starting a chat, editing, typing notices, group changes, `delivered` receipts, seen-once
+page, message requests, editing, typing notices, group changes, `delivered` receipts, seen-once
 media.

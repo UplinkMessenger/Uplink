@@ -41,7 +41,7 @@ Test: `go test ./...` (the pure parts; nothing in the tests reaches Instagram).
   the least certain part. Videos that some accounts cannot upload from the website are refused in words: the bridge
   falls back to Instagram's phone-app upload there, which this helper does not do.
 - The inbox beyond its first page (about twenty threads). An older thread appears when a message arrives in it.
-- Message requests and the hidden folder; starting a chat with someone new; searching for people.
+- Message requests, the hidden folder and starting a new conversation with media.
 - Editing a sent message; typing notices; marking a thread unread; muting, pinning, deleting or leaving a thread;
   naming a group, its picture and its people.
 - Seen-once pictures and videos: said in words, never fetched (seeing one is an act Instagram counts).

@@ -50,7 +50,11 @@ class Teams extends InboxNetwork {
   final bool soon;
 
   // What Uplink asks leave to do, the page the code is typed on, and how often the chats and the open one are asked for.
-  static const scopes = 'offline_access User.Read Chat.ReadWrite ChatMessage.Send';
+  static const _chatScopes = 'offline_access User.Read Chat.ReadWrite ChatMessage.Send';
+  static const scopes = '$_chatScopes User.ReadBasic.All';
+  bool _directoryGranted = false;
+  final _colleagues = <String, InboxContact>{};
+  final _direct = <String, String>{};
   static const devicePage = 'https://microsoft.com/devicelogin';
   static const _idle = Duration(seconds: 30);
   static const _open = Duration(seconds: 6);
@@ -129,6 +133,7 @@ class Teams extends InboxNetwork {
       _refresh = s['refresh'] as String?;
       _me = s['me'] as String?;
       _tenant = s['tenant'] as String?;
+      _directoryGranted = s['directory'] == true;
       _account = s['account'] as String?;
       if (_refresh == null || _me == null) return;
       _ready();
@@ -201,6 +206,7 @@ class Teams extends InboxNetwork {
     final err = r['error'] as String?;
     if (err == null && r['access_token'] != null) {
       try {
+        _directoryGranted = r['scope'] == null || r['scope'].toString().split(' ').contains('User.ReadBasic.All');
         _took(r);
         final me = await _call('GET', '$graph/me?\$select=id,displayName,userPrincipalName,mail');
         _me = me['id'] as String?;
@@ -257,7 +263,7 @@ class Teams extends InboxNetwork {
   }
 
   /// Saves what signs in again next time: the refresh token and who signed in, never the access token.
-  void _save() => _app?.set('teams_session', jsonEncode({'refresh': _refresh, 'me': _me, 'tenant': _tenant, 'account': _account}));
+  void _save() => _app?.set('teams_session', jsonEncode({'refresh': _refresh, 'me': _me, 'tenant': _tenant, 'account': _account, 'directory': _directoryGranted}));
 
   /// An access token that has not run out, from the refresh token where it has.
   Future<String> _token() async {
@@ -265,7 +271,7 @@ class Teams extends InboxNetwork {
     if (a != null && DateTime.now().isBefore(_accessUntil)) return a;
     final refresh = _refresh;
     if (refresh == null) throw const _Said('Sign in to Microsoft Teams again.');
-    final r = await _form('$login/oauth2/v2.0/token', {'grant_type': 'refresh_token', 'client_id': clientId, 'refresh_token': refresh, 'scope': scopes}, throwOnError: false);
+    final r = await _form('$login/oauth2/v2.0/token', {'grant_type': 'refresh_token', 'client_id': clientId, 'refresh_token': refresh, 'scope': _directoryGranted ? scopes : _chatScopes}, throwOnError: false);
     if (r['access_token'] == null) {
       _access = null;
       throw _Said(_tokenError(r));
@@ -293,6 +299,9 @@ class Teams extends InboxNetwork {
     _tick?.cancel();
     _openTick?.cancel();
     _codePoll?.cancel();
+    _directoryGranted = false;
+    _colleagues.clear();
+    _direct.clear();
     _refresh = _access = _me = _tenant = _account = null;
     _code = null;
     _chats = const [];
@@ -331,6 +340,10 @@ class Teams extends InboxNetwork {
   Future<void> refresh() async {
     if (_state != InboxState.ready || DateTime.now().isBefore(_wait)) return;
     try {
+      final me = _me;
+      final colleagues = <String, InboxContact>{};
+      final direct = <String, String>{};
+      final hidden = hiddenFromDirectory;
       final next = <InboxChat>[];
       String? url = '$graph/me/chats?\$expand=members,lastMessagePreview&\$orderby=lastMessagePreview/createdDateTime%20desc&\$top=50';
       // Four pages at most: the 200 latest chats.
@@ -338,10 +351,23 @@ class Teams extends InboxNetwork {
         final r = await _call('GET', url);
         for (final c in (r['value'] as List? ?? const [])) {
           final chat = _chat(c as Map);
-          if (chat != null) next.add(chat);
+          if (chat == null) continue;
+          next.add(chat);
+          for (final m in (c['members'] as List? ?? const []).whereType<Map>()) {
+            final uid = m['userId'] as String?;
+            if (uid == null || uid == me || uid.isEmpty) continue;
+            if (!chat.group) {
+              direct[uid] = chat.id;
+            } else if (m['displayName'] is String && !hidden.contains(chat.id)) {
+              colleagues[uid] = InboxContact(network: id, id: 'users/$uid', name: m['displayName'], handle: m['email'] as String?);
+            }
+          }
         }
         url = r['@odata.nextLink'] as String?;
       }
+      if (_me != me || state != InboxState.ready) return;
+      _colleagues..clear()..addAll(colleagues);
+      _direct..clear()..addAll(direct);
       next.sort((a, b) => b.date.compareTo(a.date));
       // Asked every so often: the listeners are told only when something is different (InboxNetwork.sameChats).
       final same = _error == null && InboxNetwork.sameChats(_chats, next);
@@ -352,6 +378,65 @@ class Teams extends InboxNetwork {
       _error = _plain(e);
       notifyListeners();
     }
+  }
+
+  @override
+  String get lookupHint => 'Work name or email address';
+
+  @override
+  Future<List<InboxContact>> findPeople(String query) async {
+    final hidden = hiddenFromDirectory;
+    return [
+      ...await super.findPeople(query),
+      if (state == InboxState.ready)
+        for (final e in _colleagues.entries)
+          if (!_direct.containsKey(e.key) && !hidden.contains(e.value.id) && contactAnswers(e.value, query)) e.value,
+    ];
+  }
+
+  @override
+  Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
+    final me = _me;
+    if (me == null || state != InboxState.ready || !acceptsLookup(query)) return const [];
+    if (!_directoryGranted) throw const LookupPermission('Reconnect Teams to allow organization directory search.');
+    final q = query.trim().replaceAll("'", "''");
+    final uri = Uri.parse('$graph/users').replace(queryParameters: {
+      r'$select': 'id,displayName,userPrincipalName,mail',
+      r'$filter': [for (final key in ['displayName', 'mail', 'userPrincipalName']) "startsWith($key,'$q')"].join(' or '),
+      r'$top': '30',
+    });
+    final r = await _call('GET', uri.toString());
+    if (_me != me || state != InboxState.ready) return const [];
+    final hidden = hiddenFromDirectory;
+    final found = <InboxContact>[];
+    for (final user in (r['value'] as List? ?? const []).whereType<Map>()) {
+      final uid = user['id'] as String?;
+      if (uid == null || uid == me || uid.isEmpty || hidden.contains(_direct[uid]) || hidden.contains('users/$uid')) continue;
+      final email = user['mail'] as String? ?? user['userPrincipalName'] as String?;
+      found.add(InboxContact(network: id, id: _direct[uid] ?? 'users/$uid', name: user['displayName'] ?? email ?? uid, handle: email));
+    }
+    return found;
+  }
+
+  @override
+  Future<String?> chatWith(InboxContact contact) async {
+    if (!contact.id.startsWith('users/')) return super.chatWith(contact);
+    final me = _me;
+    final who = contact.id.substring(6);
+    if (me == null || state != InboxState.ready || contact.network != id || who == me || !RegExp(r'^[a-zA-Z0-9-]+$').hasMatch(who)) return null;
+    if (hiddenFromDirectory.contains(contact.id) || hiddenFromDirectory.contains(_direct[who])) return null;
+    if (_direct[who] != null) return _direct[who];
+    final r = await _call('POST', '$graph/chats', body: {
+      'chatType': 'oneOnOne',
+      'members': [
+        for (final user in [me, who])
+          {'@odata.type': '#microsoft.graph.aadUserConversationMember', 'roles': ['owner'], 'user@odata.bind': "$graph/users('$user')"},
+      ],
+    });
+    final chat = r['id'] as String?;
+    if (_me != me || state != InboxState.ready || chat == null || chat.isEmpty || hiddenFromDirectory.contains(chat)) return null;
+    _direct[who] = chat;
+    return chat;
   }
 
   /// A chat as Graph lists it, with its members. Learns this account's tenant from its own membership on the way.

@@ -16,6 +16,7 @@ import 'common.dart';
 import 'dialup/dialup.dart';
 import 'inbox_ui.dart' show inboxMark;
 import 'person_reach.dart' show openReach;
+import 'people_lookup.dart';
 import 'shell.dart';
 import 'thread.dart';
 
@@ -222,6 +223,7 @@ class _ComposeScreenState extends State<ComposeScreen> {
             onSubmitted: (_) => _typedNumber ? _add(Person(address: _field.text.trim())) : _next(),
           )),
         ),
+        if (_to.isEmpty) PeopleLookup(query: _field.text, open: _openOn),
         Expanded(
           child: _results(dialup, _typedNumber || _matches.isNotEmpty || (_to.isEmpty && _onNetworks.isNotEmpty), gutter, ListView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -244,10 +246,10 @@ class _ComposeScreenState extends State<ComposeScreen> {
                 for (final c in _onNetworks)
                   if (Inbox.instance.named(c.network) case final n?)
                     _ContactRow(
-                      key: ValueKey('on-${c.network}-${c.id}'),
+                      key: ValueKey(c.key),
                       // Named by their id there, so their presence is found (Avatar), as Contacts does.
                       person: Person(address: '${c.network}:${c.id}', name: c.name, photo: c.avatar),
-                      line: [n.name, c.handle ?? c.number].where((s) => s != null && s.isNotEmpty).join(' · '),
+                      line: [n.name, c.workspaceName, c.handle ?? c.number].where((s) => s != null && s.isNotEmpty).join(' · '),
                       mark: inboxMark(n, size: 18),
                       onPress: () => _openOn(c),
                     ),

@@ -378,9 +378,29 @@ class Signal extends InboxNetwork with HelperWatch {
   final Map<String, String?> _contacts = {};
 
   @override
+  String get lookupHint => 'Full username (name.12) or +country code and number';
+
+  @override
+  bool acceptsLookup(String query) => lookupNumber(query) != null || RegExp(r'^@?[a-zA-Z0-9_]{3,32}\.\d{2,9}$').hasMatch(query.trim());
+
+  @override
+  Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async {
+    if (state != InboxState.ready || !acceptsLookup(query)) return const [];
+    final me = _aci;
+    final rows = await _ask('lookup', {'query': lookupNumber(query) ?? query.trim()});
+    return state == InboxState.ready && me == _aci ? lookupResults(rows, self: me) : const [];
+  }
+
+  @override
+  InboxContact? directContact(InboxChat chat) => chat.id == _aci
+      ? null
+      : InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar, number: _numbers[chat.id]);
+
+  @override
   List<InboxContact> get contacts => [
         for (final e in _contacts.entries)
-          if (e.key != _aci) InboxContact(network: id, id: e.key, name: _names[e.key] ?? e.value ?? 'Someone', number: e.value, avatar: _avatars[e.key]),
+          if (e.key != _aci)
+            InboxContact(network: id, id: e.key, name: _titleOf(e.key, false), number: _numbers[e.key] ?? e.value, avatar: _avatars[e.key]),
       ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   /// A Signal group in full (sidecar/signal group_info), for its drawer.
@@ -429,7 +449,8 @@ class Signal extends InboxNetwork with HelperWatch {
 
   /// A chat with someone on Signal is named by their ACI: it is in the list from the first message sent.
   @override
-  Future<String?> chatWith(InboxContact contact) async => _state == InboxState.ready ? contact.id : null;
+  Future<String?> chatWith(InboxContact contact) async =>
+      _state == InboxState.ready && contact.network == id && contact.id != _aci && !hiddenFromDirectory.contains(contact.id) ? contact.id : null;
 
   // --- what the helper says ---------------------------------------------------------------------------------------
 

@@ -217,6 +217,7 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     final helper = FakeHelper();
     helper.answer = (r) => switch (r['op']) {
+          'lookup' => [{'id': 'aci-new', 'handle': 'nia.12'}],
           'contacts' => [
               {'aci': 'aci-me', 'name': 'Matt', 'number': '+15550100199'},
               {'aci': 'aci-riley', 'name': 'Riley Fox', 'number': '+447700900123', 'avatar': '/tmp/riley.jpg'},
@@ -231,6 +232,12 @@ void main() {
     helper.event({'ev': 'linked', 'aci': 'aci-me', 'number': '+15550100199'});
     await settle();
     expect([for (final c in s.contacts) (c.id, c.name, c.number, c.avatar)], [('aci-jo', 'Jo Park', null, null), ('aci-riley', 'Riley Fox', '+447700900123', '/tmp/riley.jpg')]);
+    expect(await s.lookupPeople('nia'), isEmpty);
+    expect(await s.lookupPeople('555-123'), isEmpty);
+    final first = (await s.lookupPeople('@nia.12')).single;
+    expect(helper.asked.singleWhere((r) => r['op'] == 'lookup')['query'], '@nia.12');
+    expect(await s.chatWith(first), 'aci-new');
+    expect(s.contacts.any((c) => c.id == 'aci-new'), isFalse);
     expect(await s.chatWith(s.contacts.last), 'aci-riley');
     // Their face by their lines in a group (lib/ui/flat_line.dart).
     expect((s.faceOf('aci-riley'), s.faceOf('aci-jo')), ('/tmp/riley.jpg', null));
@@ -360,9 +367,12 @@ void main() {
       helper.event({'ev': 'group', 'id': 'grp-1', 'title': 'Weekend crew', 'members': ['aci-riley'], 'avatar': null});
       await settle();
       expect({for (final c in s.chats) c.id: c.title}, {'aci-riley': 'Signal contact', 'grp-1': 'Weekend crew'});
-      helper.event({'ev': 'name', 'aci': 'aci-riley', 'name': 'Riley Fox', 'number': '', 'avatar': null});
+      helper.event({'ev': 'name', 'aci': 'aci-riley', 'name': 'Riley Fox', 'number': '+15550123', 'avatar': null});
       await settle();
       expect({for (final c in s.chats) c.id: c.title}, {'aci-riley': 'Riley Fox', 'grp-1': 'Weekend crew'});
+      expect((await s.findPeople('555-0123')).single.id, 'aci-riley');
+      expect(s.directory.single.name, 'Riley Fox');
+      expect(s.contacts, isEmpty);
       // And the group's messages say who wrote them.
       await s.load('grp-1');
       expect(s.messagesOf('grp-1').single.sender, 'Riley Fox');

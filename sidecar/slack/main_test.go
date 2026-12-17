@@ -667,6 +667,12 @@ func (s *standIn) serve(w http.ResponseWriter, r *http.Request) {
 		} else {
 			reply(w, map[string]any{"ok": false, "error": "user_not_found"})
 		}
+	case "users.lookupByEmail":
+		if r.Form.Get("email") == "ann@acme.example" {
+			reply(w, map[string]any{"user": testUsers["UANN"]})
+		} else {
+			reply(w, map[string]any{"ok": false, "error": "users_not_found"})
+		}
 	case "users.list":
 		list := []map[string]any{}
 		for _, id := range []string{"UME", "UANN", "UBEN"} {
@@ -1060,6 +1066,12 @@ func TestProtocolAgainstStandIn(t *testing.T) {
 	}
 	if found := h.ask("people", map[string]any{"query": "@BEN"}).([]any); len(found) != 1 || found[0].(map[string]any)["name"] != "Ben Okoro" {
 		t.Fatalf("people, searched: %v", found)
+	}
+	if found := h.ask("lookup", map[string]any{"query": "ann@acme.example", "team": "T1"}).([]any); len(found) != 1 || found[0].(map[string]any)["id"] != "UANN" {
+		t.Fatalf("email lookup: %v", found)
+	}
+	if found := h.ask("lookup", map[string]any{"query": "nobody@acme.example", "team": "T1"}).([]any); len(found) != 0 {
+		t.Fatalf("unknown email: %v", found)
 	}
 	if n := len(s.called("users.list")); n != 1 {
 		t.Fatalf("the members were listed %d times for two askings", n)

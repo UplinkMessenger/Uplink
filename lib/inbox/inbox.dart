@@ -399,7 +399,7 @@ class InboxCardField {
 /// stating a conversation"). lib/inbox/people.dart puts them together with the phone's contacts, by number or name.
 @immutable
 class InboxContact {
-  const InboxContact({required this.network, required this.id, required this.name, this.number, this.avatar, this.handle});
+  const InboxContact({required this.network, required this.id, required this.name, this.number, this.avatar, this.handle, this.workspace, this.workspaceName, this.fromLookup = false});
 
   /// [InboxNetwork.id] of the network they are on.
   final String network;
@@ -416,6 +416,15 @@ class InboxContact {
 
   /// A username, where they have one (Telegram's @name).
   final String? handle;
+
+  /// Slack DMs belong to a specific workspace. The same member can be in several.
+  final String? workspace;
+  final String? workspaceName;
+
+  /// A person returned by an explicit service lookup, outside local chats.
+  final bool fromLookup;
+
+  (String, String?, String) get key => (network, workspace, id);
 }
 
 // --- a group's details, and changing them (Matt, 2026-11-16: "Add them to a drawer when pressing and holding on the
@@ -790,13 +799,68 @@ abstract class InboxNetwork extends ChangeNotifier {
   /// This account's own contacts on the network, once signed in; none where it keeps none.
   List<InboxContact> get contacts => const [];
 
+  /// People we can message. Keep this separate from [contacts], which also
+  /// determines whether an incoming message is from a stranger.
+  List<InboxContact> get directory {
+    if (state != InboxState.ready) return const [];
+    final hidden = hiddenFromDirectory;
+    final people = {for (final c in contacts) if (!hidden.contains(c.id)) c.id: c};
+    for (final chat in chats) {
+      if (chat.group || chat.service || chat.stranger || chat.cold || hidden.contains(chat.id) || people.containsKey(chat.id)) continue;
+      final c = directContact(chat);
+      if (c != null && !hidden.contains(c.id)) people.putIfAbsent(c.id, () => c);
+    }
+    return people.values.toList();
+  }
+
+  Set<String> get hiddenFromDirectory => {...localList('deleted'), ...localList('blocked'), ...heldIds};
+
+  /// For networks without an address book, a direct chat is itself the route.
+  InboxContact? directContact(InboxChat chat) => InboxContact(network: id, id: chat.id, name: chat.title, avatar: chat.avatar);
+
   /// The chat with [contact], made where there is none yet; its id, or null where it can't be.
-  Future<String?> chatWith(InboxContact contact) async => null;
+  Future<String?> chatWith(InboxContact contact) async {
+    if (state != InboxState.ready || contact.network != id || hiddenFromDirectory.contains(contact.id)) return null;
+    final chat = chatById(contact.id);
+    if (chat == null || chat.group || chat.service || chat.stranger || chat.cold) return null;
+    return directContact(chat)?.key == contact.key ? chat.id : null;
+  }
 
   /// The people here that [query] finds, to start a chat with (GMFB-61, Matt, Android 0.12.25: "I'd like to be able to
   /// lookup contacts from connected platforms to start new chats for example slack or telegram"): those of
-  /// [contacts] whose name, handle or number has it. A network whose service can be asked for more asks it too.
-  Future<List<InboxContact>> findPeople(String query) async => [for (final c in contacts) if (contactAnswers(c, query)) c];
+  /// [directory] whose name, handle or number has it. A network whose service can be asked for more asks it too.
+  Future<List<InboxContact>> findPeople(String query) async => [for (final c in directory) if (contactAnswers(c, query)) c];
+
+  /// A separate, explicit action. Unlike [findPeople], this can disclose the
+  /// search string to the service. Never call this while typing.
+  String? get lookupHint => null;
+
+  /// A non-empty list asks the user to choose a particular server.
+  Map<String, String> get lookupScopes => const {};
+  bool acceptsLookup(String query) => query.trim().length >= 2 && query.trim().length <= 100;
+  Future<List<InboxContact>> lookupPeople(String query, {String? scope}) async => const [];
+
+  /// The external directory must not override a local block or a held chat.
+  /// Helpers return transient identities, never trusted contacts.
+  List<InboxContact> lookupResults(Object? rows, {String? self}) {
+    final hidden = hiddenFromDirectory;
+    final found = <String, InboxContact>{};
+    for (final p in (rows as List? ?? const [])) {
+      if (p is! Map || p['bot'] == true) continue;
+      final who = (p['id'] ?? '').toString().trim();
+      if (who.isEmpty || who == self || hidden.contains(who)) continue;
+      final name = (p['name'] ?? '').toString().trim();
+      final handle = (p['handle'] ?? '').toString().trim().replaceFirst(RegExp(r'^@'), '');
+      final number = (p['number'] ?? '').toString().trim();
+      found[who] = InboxContact(
+        network: id, id: who, fromLookup: true,
+        name: name.isNotEmpty ? name : handle.isNotEmpty ? '@$handle' : number.isNotEmpty ? number : who,
+        handle: handle.isEmpty ? null : '@$handle', number: number.isEmpty ? null : number,
+      );
+      if (found.length >= 50) break;
+    }
+    return found.values.toList();
+  }
 
   /// Whether files can be sent here: pictures, videos, voice messages and other files.
   bool get canSendFiles => false;
@@ -1032,6 +1096,17 @@ abstract class InboxNetwork extends ChangeNotifier {
     final held = heldIds;
     return chats.where((c) => c.unread > 0 && !held.contains(c.id)).length;
   }
+}
+
+class LookupPermission implements Exception {
+  const LookupPermission(this.message);
+  final String message;
+}
+
+/// One complete international number, never a prefix or a list.
+String? lookupNumber(String query) {
+  final phone = query.trim().replaceAll(RegExp(r'[\s().-]'), '');
+  return RegExp(r'^\+[1-9][0-9]{6,14}$').hasMatch(phone) ? phone : null;
 }
 
 /// Whether [c] answers [query]: by name, by handle (with its '@' or without), or by three or more digits of a number.

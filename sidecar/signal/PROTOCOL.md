@@ -17,6 +17,7 @@ Every request has `id` (a number the app picks) and `op`. Each is answered by on
 | `status` | | `{"linked": bool, "connected": bool, "aci": "<uuid>", "number": "+1…", "name": "…"}` |
 | `link` | `name` (the device name Signal shows, "Uplink") | `null` at once; then `qr` and `linked` / `link_failed` events |
 | `unlink` | | `null`; forgets everything |
+| `lookup` | `query` | Accepts one complete username including its numeric suffix or one international phone number. Returns the matching ACI as `id` where discoverable. The result is a list of at most one person. Does not add the person to the address book |
 | `contacts` | | `[{"aci": "<uuid>", "name": "…", "number": "+1…", "avatar": "<path or null>"}]` (from Signal's contact sync, and their Signal profile where the sync names them not) |
 | `groups` | | `[{"id": "<group id, base64>", "title": "…", "members": ["<aci>", …], "avatar": "<path or null>"}]` |
 | `send` | `to` (an ACI uuid, or a group id), `text`, optional `quote` (`{"ts": <ms>, "author": "<aci>"}`) | `{"ts": <ms the message was sent at>}` |

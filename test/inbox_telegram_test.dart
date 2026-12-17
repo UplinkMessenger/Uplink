@@ -525,6 +525,36 @@ void main() {
     b.close();
   }, skip: Platform.isMacOS && lib.existsSync() ? false : 'TDLib is not built on this computer (sh tool/build-tdlib.sh mac)');
 
+  test('explicit public search returns people outside Telegram contacts and excludes bots, self and groups', () async {
+    final td = FakeTd();
+    td.answer = (r) => switch (r['@type']) {
+      'getMe' => {'@type': 'user', 'id': 1, 'first_name': 'Matt'},
+      'loadChats' => {'@type': 'error', 'code': 404},
+      'searchUserByPhoneNumber' => {'@type': 'user', 'id': 42, 'type': {'@type': 'userTypeRegular'}, 'first_name': 'Nia'},
+      'searchPublicChats' => {'@type': 'chats', 'chat_ids': [1, -2, 42, 42, 48, 777000]},
+      'getUser' => {
+        '@type': 'user', 'id': r['user_id'], 'type': {'@type': r['user_id'] == 42 ? 'userTypeRegular' : 'userTypeBot'},
+        'first_name': 'Nia', 'usernames': {'active_usernames': ['niarose']},
+      },
+      'createPrivateChat' => {'@type': 'chat', 'id': 42},
+      _ => {'@type': 'ok'},
+    };
+    final tg = Telegram(apiId: 1, apiHash: 'h', folder: '/tmp/tg-lookup', transport: () async => td);
+    addTearDown(tg.dispose);
+    await tg.start(AppState());
+    await tg.begin();
+    td.auth('authorizationStateReady');
+    await settle();
+    expect(await tg.findPeople('nia'), isEmpty);
+    expect(td.types, isNot(contains('searchPublicChats')));
+    final hit = (await tg.lookupPeople('@niarose')).single;
+    expect((await tg.lookupPeople('+1 (555) 010-1234')).single.number, '+15550101234');
+    expect((hit.id, hit.handle), ('42', '@niarose'));
+    expect(td.types, isNot(contains('createPrivateChat')));
+    expect(await tg.chatWith(hit), '42');
+    expect(tg.contacts, isEmpty);
+  });
+
   // Matt, 2026-11-16: "Show telegram and signal contacts when linked".
   test('Telegram\'s contacts once signed in, kept in step, and a private chat made with one', () async {
     final td = FakeTd();

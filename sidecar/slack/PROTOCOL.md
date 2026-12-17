@@ -36,7 +36,7 @@ signed in to.
 - An op that names a chat (`history`, `send`, `send_media`, `read`, `react`, `delete`, `channel_members`, `join`,
   `leave`, `topic`, `purpose`, `edit`, `thread`, `pins`, `pin`, `typing`) is done in the workspace its chat id begins
   with (`T…-C…`); a bare channel id is the first workspace's. A chat of a workspace not signed in to is an error.
-- An op that names no chat (`chats`, `who`, `people`, `open`, `channels`, `create_channel`, `search`, `profile`,
+- An op that names no chat (`chats`, `who`, `people`, `lookup`, `open`, `channels`, `create_channel`, `search`, `profile`,
   `emoji`, `presence`) takes an optional `team`, the first workspace without one; a `team` not signed in to is an
   error. `chats` without `team` gives every workspace's chats, the first workspace's first. `download` goes by the
   workspace its file's address names, else `team`, else the first.
@@ -92,6 +92,8 @@ All strings:
 - `receipt`: only the person's own (`from` is `me`), read in Slack's own app; `id` is the message read up to.
 - `name`: said for people met in messages and when someone changes their profile.
 - `who`: answers for anyone in the workspace by id, asked of Slack.
+- `lookup` takes `team` and `query`. A full email address uses `users.lookupByEmail` in that workspace.
+  A name or username uses the same roster as `people`.
 - `people`: the workspace's members whose name or username has `query` in it (all for none), by name, 50 at most; no
   apps, nobody removed, not the person. Listed by users.list once every ten minutes (the first 1000 members), not at
   every asking. `avatar` is null: `who` gives one person's. `open`: the DM with `who` (conversations.open), made where
