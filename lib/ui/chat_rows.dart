@@ -25,12 +25,14 @@ library;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/foundation.dart' show ChangeNotifier, Listenable, precisionErrorTolerance;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart' show GlacierTheme;
 
+import 'common.dart' show MenuTarget, RightClick;
 import 'interaction_motion.dart';
 import '../kit/semantic_colors.dart';
 import '../sms.dart' show Sms;
@@ -306,10 +308,12 @@ class ChatListView extends ListView {
     this.chat,
     this.idOf,
     this.sentAt,
+    this.onMenu,
   }) : super.builder();
 
   /// Time of the first row, only if it is an outgoing message.
   final DateTime? sentAt;
+  final VoidCallback? onMenu;
 
   /// The chat, as ScrollMemory keys it: its rows' heights are kept under it between one opening and the next
   /// ([RowHeights.named]). None, and they are kept only while the list is on the page.
@@ -326,14 +330,14 @@ class ChatListView extends ListView {
   @override
   Widget build(BuildContext context) {
     final count = semanticChildCount ?? 0;
-    return ChatSelection(child: _SendTransition(
+    return ChatSelection(child: MenuTarget(open: onMenu, child: _SendTransition(
       chat: chat,
       newest: count > 0 ? idOf?.call(0) : null,
       previous: count > 1 ? idOf?.call(1) : null,
       sentAt: sentAt,
       scroll: controller,
       child: super.build(context),
-    ));
+    )));
   }
 
   @override
@@ -1175,18 +1179,54 @@ class _Told extends ChangeNotifier {
 /// highlight. Round the whole list, so a drag runs on from one message to the next as in other apps, and so a click, a
 /// right click and a long press on a message are still its own (they are nearer the press than the list). Not on a
 /// phone, where a long press is the message's menu. [selectable] for a test; on a computer (Sms.computer) otherwise.
-class ChatSelection extends StatelessWidget {
+class ChatSelection extends StatefulWidget {
   const ChatSelection({super.key, required this.child});
   final Widget child;
 
   static bool? selectable;
 
   @override
+  State<ChatSelection> createState() => _ChatSelectionState();
+}
+
+class _ChatGeometry extends StaticSelectionContainerDelegate {
+  // More than one selectable may mean different messages or speakers.
+  bool get spansItems => selectables.where((item) => item.value.hasSelection).take(2).length > 1;
+}
+
+class _ChatSelectionState extends State<ChatSelection> {
+  String? _text;
+
+  // Capture before SelectableRegion changes focus. A highlighted paragraph
+  // elsewhere in the list must not change the menu on this message.
+  void _down(PointerDownEvent event) {
+    final text = _text;
+    if (event.buttons & kSecondaryMouseButton == 0 || text == null || text.isEmpty) return;
+    final box = context.findRenderObject() as RenderBox;
+    final local = box.globalToLocal(event.position);
+    if (_geometry.value.selectionRects.any((rect) => rect.contains(local))) {
+      RightClick.selecting(event.pointer, text, multiple: _geometry.spansItems);
+    }
+  }
+
+  final _geometry = _ChatGeometry();
+
+  @override
+  void dispose() {
+    _geometry.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!(selectable ?? Sms.computer)) return child;
+    if (!(ChatSelection.selectable ?? Sms.computer)) return widget.child;
     return DefaultSelectionStyle(
       selectionColor: GlacierTheme.maybeOf(context)?.textSelection ?? const Color(0x664F5BD5),
-      child: SelectableRegion(selectionControls: emptyTextSelectionControls, child: child),
+      child: Listener(onPointerDown: _down, child: SelectableRegion(
+        selectionControls: emptyTextSelectionControls,
+        onSelectionChanged: (value) => _text = value?.plainText,
+        child: SelectionContainer(delegate: _geometry, child: widget.child),
+      )),
     );
   }
 }

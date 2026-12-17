@@ -715,6 +715,9 @@ List<CirclePerson> circlePeople(Circle c, {bool includeVoice = false}) {
     for (final e in room.worn.entries) {
       if (e.value.nameplate.isNotEmpty && !room.present.containsKey(e.key)) plates.putIfAbsent(e.key, () => e.value.nameplate);
     }
+    // The live roster is also drawn when an older roster is already
+    // cached. Add historical authors together when the room settles.
+    if (includeVoice && room.receivingHistory) continue;
     for (final msg in room.messages) {
       if (another(msg.circle ?? (ch.blend ? room.blendTags[msg.from] : null), own)) {
         (ch.blend ? guests : strangers).add(msg.from);

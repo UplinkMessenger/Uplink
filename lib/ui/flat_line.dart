@@ -19,6 +19,7 @@ import '../kit/graphite.dart';
 import '../kit/picture_decode.dart';
 import '../kit/settings_type.dart';
 import 'common.dart' show messageWhen;
+import 'skeleton.dart' show SkeletonPicture;
 import 'cosmetics_ui.dart' show NameEffectText;
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'dialup/parts.dart' show DialupFace;
@@ -121,7 +122,7 @@ class FlatLine extends StatelessWidget {
     if (on == null) return child;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: on, child: Semantics(button: true, child: child)),
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: on, onSecondaryTap: on, child: Semantics(button: true, child: child)),
     );
   }
 
@@ -343,7 +344,7 @@ Widget? faceOfPicture(BuildContext context, String? picture, double size) {
   // The same bytes each build, unpacked at the face's size (lib/kit/picture_decode.dart): one a message row.
   final bytes = pictureBytes(picture);
   if (bytes == null) return null;
-  final image = Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size));
+  final image = Image.memory(bytes, width: size, height: size, frameBuilder: SkeletonPicture.sized(size, size), fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size));
   // Dial-Up's faces are square in a sunken ring, as Avatar draws them there.
   if (isBevelChrome(context.tokens)) return DialupFace(size: size, child: image);
   return ClipOval(child: SizedBox(width: size, height: size, child: image));
@@ -355,5 +356,5 @@ Widget? pictureOfSpace(BuildContext context, String? picture, double size) {
   if (picture == null || picture.isEmpty) return null;
   final bytes = pictureBytes(picture);
   if (bytes == null) return null;
-  return Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size));
+  return Image.memory(bytes, width: size, height: size, frameBuilder: SkeletonPicture.sized(size, size), fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size));
 }

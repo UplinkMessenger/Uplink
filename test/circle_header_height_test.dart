@@ -68,7 +68,7 @@ void main() {
   /// Where the header's parts are: its ground, the circle's face, its name and the back arrow.
   Map<String, Rect> parts(WidgetTester tester) => {
         'ground': tester.getRect(find.byKey(const ValueKey('circle-banner-strip'))),
-        if (tester.element(find.byType(CirclePage)).tokens.graphite)
+        if (tester.element(find.byType(CirclePage)).tokens.spaceTree)
           'title': tester.getRect(find.byType(TreeTitle))
         else
           'face': tester.getRect(find.descendant(of: find.byType(CirclePage), matching: find.byType(CircleFace)).last),

@@ -22,7 +22,7 @@ import '../headset_line.dart';
 import '../hangout_screen.dart' show roleInk;
 import '../ripple_avatar.dart';
 import '../tile_grid.dart';
-import '../voice_screen.dart' show TileTool, TileTools, ownVideoTools;
+import '../voice_screen.dart' show showDeviceChoices, TileTool, TileTools, ownVideoTools;
 import 'space_design.dart';
 
 /// A space's call, laid out as Telegram's group voice chat (the one way a space's call is drawn: space_design.dart):
@@ -957,8 +957,8 @@ class _Controls extends StatelessWidget {
         padding: EdgeInsetsDirectional.fromSTEB(8, 8, 8, bottom + 14),
         // In a pane too narrow for the group, it shrinks rather than spill.
         child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          slot('video', _RoundButton(icon: SpaceWords.videoIcon(call), label: SpaceWords.video(call), on: call.video, onPressed: call.videoLocked ? null : call.onVideo)),
-          slot('deafen', _RoundButton(icon: SpaceWords.deafenIcon(call), label: SpaceWords.deafen(call), on: call.deafened, onPressed: call.onDeafen)),
+          slot('video', _RoundButton(icon: SpaceWords.videoIcon(call), label: SpaceWords.video(call), on: call.video, device: 'videoinput', onPressed: call.videoLocked ? null : call.onVideo)),
+          slot('deafen', _RoundButton(icon: SpaceWords.deafenIcon(call), label: SpaceWords.deafen(call), on: call.deafened, device: 'audiooutput', onPressed: call.onDeafen)),
           slot('mic', _MicButton(call: call)),
           // Share screen beside Leave, where this device can share one (Matt, 2026-11-25: "replace the who hide chat
           // button with a share screen button"); it was Chat, which put the chat under the call away.
@@ -976,9 +976,9 @@ class _Controls extends StatelessWidget {
           icon: SpaceWords.videoIcon(call),
           label: SpaceWords.video(call),
           on: call.video,
-          onPressed: call.videoLocked ? null : call.onVideo,
+          device: 'videoinput', onPressed: call.videoLocked ? null : call.onVideo,
         )),
-        side(_RoundButton(icon: SpaceWords.deafenIcon(call), label: SpaceWords.deafen(call), on: call.deafened, onPressed: call.onDeafen)),
+        side(_RoundButton(icon: SpaceWords.deafenIcon(call), label: SpaceWords.deafen(call), on: call.deafened, device: 'audiooutput', onPressed: call.onDeafen)),
         SizedBox(width: 104, child: _MicButton(call: call)),
         side(_RoundButton(icon: LucideMore.messageCircle, label: SpaceWords.chat, on: chatOpen, onPressed: onChat)),
         side(leave),
@@ -993,7 +993,8 @@ const double _slot = 112;
 /// One of the four round buttons round the microphone: a flat circle, its words under it. On, it is filled with the
 /// ink; Leave is the app's red.
 class _RoundButton extends StatelessWidget {
-  const _RoundButton({required this.icon, required this.label, required this.onPressed, this.on = false, this.danger = false});
+  const _RoundButton({required this.icon, required this.label, required this.onPressed, this.on = false, this.danger = false, this.device});
+  final String? device;
   final LucideIcon icon;
   final String label;
   final VoidCallback? onPressed;
@@ -1006,6 +1007,7 @@ class _RoundButton extends StatelessWidget {
       opacity: onPressed == null ? 0.4 : 1,
       child: GlacierPressable(
         onPressed: onPressed,
+        onLongPress: device == null ? null : () => showDeviceChoices(context, device!),
         semanticLabel: label,
         builder: (context, state) {
           final ground = danger ? _red(t) : (on ? t.color('app-accent') : t.color(state.hovered || state.pressed ? 'app-paper-3' : 'app-paper-2'));
@@ -1066,6 +1068,7 @@ class _MicButton extends StatelessWidget {
     final hint = locked ? 'You can listen' : (deaf ? (call.muted ? 'Tap to listen' : 'Tap to listen and speak') : (live ? 'Tap to mute' : 'Tap to unmute'));
     final icon = locked ? Lucide.lock : (deaf ? LucideMore.headphoneOff : (live ? Lucide.mic : LucideMore.micOff));
     return GlacierPressable(
+      onLongPress: () => showDeviceChoices(context, 'audioinput'),
       // Locked, a press says why and who can change it, where that is known.
       onPressed: locked ? (call.micLockedWhy == null ? null : () => GlacierToast.of(context).toast(message: Text(call.micLockedWhy!))) : (deaf ? call.onDeafen : call.onMute),
       semanticLabel: locked || deaf ? title : SpaceWords.mute(call),

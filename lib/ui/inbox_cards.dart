@@ -8,7 +8,9 @@ import '../plugins/registry.dart';
 import '../claude/claude_network.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
-import 'common.dart' show messageWhen;
+import 'boned.dart';
+import 'common.dart' show MenuTarget, linkMenu, messageWhen;
+import 'skeleton.dart' show SkeletonPicture;
 import 'thread.dart' show LinkedText;
 
 /// An app's cards under its message ([InboxMessage.cards]; Matt, 2026-12-09: "get bot messages to show the detail cards
@@ -67,12 +69,15 @@ class InboxCardView extends StatelessWidget {
       if (c.title.isNotEmpty) ...[
         c.link == null
             ? Text(c.title, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink, height: 1.3))
-            : GlacierPressable(
-                onPressed: () => Sms.instance.openLink(c.link!),
-                // Underlined as a link in a message's words is (LinkedText).
-                builder: (context, state) => Text(c.title,
-                    style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink, height: 1.3)
-                        .copyWith(decoration: TextDecoration.underline, decorationColor: ink.withValues(alpha: state.hovered ? 1 : 0.5))),
+            : MenuTarget(
+                open: () => linkMenu(context, c.link!),
+                child: GlacierPressable(
+                  onPressed: () => Sms.instance.openLink(c.link!),
+                  // Underlined as a link in a message's words is (LinkedText).
+                  builder: (context, state) => Text(c.title,
+                      style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink, height: 1.3)
+                          .copyWith(decoration: TextDecoration.underline, decorationColor: ink.withValues(alpha: state.hovered ? 1 : 0.5))),
+                ),
               ),
         if (c.text.isNotEmpty || rows.isNotEmpty) gap,
       ],
@@ -152,19 +157,24 @@ class _CardImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    if (Boned.within(context)) return const BoneWhole(child: SizedBox(width: 240, height: 160));
     final preview = _preview(context);
     final label = alt.isEmpty ? 'Open image' : alt;
     Widget fallback() => Text(label, maxLines: 2, overflow: TextOverflow.ellipsis,
       style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')).copyWith(decoration: TextDecoration.underline));
-    return GlacierPressable(
-      onPressed: () => Sms.instance.openLink(link ?? url),
-      semanticLabel: label,
-      builder: (context, _) => preview == null ? fallback() : ClipRRect(
-        borderRadius: BorderRadius.circular(t.radius('sm')),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 260),
-          child: Image.network(preview, fit: BoxFit.contain, cacheWidth: 880, excludeFromSemantics: true,
-            errorBuilder: (_, _, _) => fallback()),
+    return MenuTarget(
+      open: () => linkMenu(context, link ?? url),
+      child: GlacierPressable(
+        onPressed: () => Sms.instance.openLink(link ?? url),
+        semanticLabel: label,
+        builder: (context, _) => preview == null ? fallback() : ClipRRect(
+          borderRadius: BorderRadius.circular(t.radius('sm')),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 260),
+            child: Image.network(preview, fit: BoxFit.contain, cacheWidth: 880, excludeFromSemantics: true,
+              frameBuilder: SkeletonPicture.sized(240, 160),
+              errorBuilder: (_, _, _) => fallback()),
+          ),
         ),
       ),
     );

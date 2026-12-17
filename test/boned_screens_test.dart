@@ -11,6 +11,7 @@ import 'package:ghost_messaging/plugins/embeds.dart';
 import 'package:ghost_messaging/stickers.dart';
 import 'package:ghost_messaging/ui/boned.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
+import 'package:ghost_messaging/ui/profile_card.dart' show FaceToProfile;
 import 'package:ghost_messaging/ui/settings.dart';
 import 'package:ghost_messaging/ui/sticker_picker.dart';
 import 'package:ghost_messaging/ui/tldr_dashboard.dart';
@@ -145,11 +146,61 @@ void main() {
     Size cell() => tester.getSize(find.descendant(of: find.byType(GridView), matching: find.byType(AnimatedScale)).first);
     await shot('stickers-bones');
     final (g, c) = (grid(), cell());
-    final some = [for (final n in ['Ghost', 'Love', 'Party', 'Sweet', 'Mischief']) StickerPack(n, n, List.filled(24, 'assets/nothing.png'))];
+    final some = await tester.runAsync(stickerPacks);
+    expect(some, isNotEmpty);
     await pumpScreen(tester, sheet, StickerSheet(key: const ValueKey('b'), packs: some), AppState());
-    while (tester.takeException() != null) {}
+    if (autoUpdateGoldenFiles) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await settle(tester);
+      await shot('stickers-real');
+    }
     expect(grid(), g);
     expect(cell(), c);
+  });
+
+  for (final view in ['directory', 'cards', 'networks']) {
+    testWidgets('the first two rows of contacts stay in place in $view', (tester) async {
+      final sheet = await loadSheet(tester);
+      for (final (platform, size) in [('mobile', const Size(412, 892)), ('desktop', const Size(1100, 800))]) {
+        for (final way in TextDirection.values) {
+          final phone = ListPhone(const [])
+            ..contacts.addAll([for (var i = 0; i < 16; i++) {'name': 'Person $i', 'address': '+155501012${i.toString().padLeft(2, '0')}'}])
+            ..held.addAll(['searchContacts', 'conversationsPage'])
+            ..install();
+          final state = AppState()..set('contacts_view', view);
+          await pumpScreen(tester, sheet, const ContactsScreen(), state, size: size, platform: platform, direction: way);
+          final faces = find.byType(FaceToProfile);
+          final first = tester.getRect(faces.first);
+          final columns = faces.evaluate().takeWhile((e) => tester.getRect(find.byWidget(e.widget)).top == first.top).length;
+          final name = 'contacts-$view-$platform-${way.name}';
+          final before = [for (var i = 0; i < columns * 2; i++) tester.getRect(faces.at(i))];
+          await shot('$name-bones');
+          phone.release();
+          await settle(tester);
+          await shot('$name-real');
+          expect(find.bySemanticsLabel('Reading your contacts…'), findsNothing);
+          for (var i = 0; i < before.length; i++) {
+            expect(tester.getRect(faces.at(i)), rectMoreOrLessEquals(before[i], epsilon: .01), reason: '$name, contact $i');
+          }
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(minutes: 1));
+        }
+      }
+    });
+  }
+
+  testWidgets('settings sections in a skeleton are visible at their final position', (tester) async {
+    final sheet = await loadSheet(tester);
+    ListPhone(const []).install();
+    const section = SettingsRise(index: 3, child: Text('Section heading'));
+    await pumpScreen(tester, sheet, const Boned(child: section), AppState());
+    final heading = find.text('Section heading');
+    final before = tester.getRect(heading);
+    for (final fade in tester.widgetList<Opacity>(find.descendant(of: find.byType(SettingsRise), matching: find.byType(Opacity)))) {
+      expect(fade.opacity, 1);
+    }
+    await pumpScreen(tester, sheet, section, AppState());
+    expect(tester.getRect(heading), before);
   });
 
   testWidgets('a settings row in bones is a settings row: as tall with and without its line under it, in both directions', (tester) async {

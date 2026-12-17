@@ -28,6 +28,7 @@ class CircleSpaceView {
     this.mentions = 0,
     this.lastMessage,
     this.lastAt,
+    this.loadingPreview = false,
     this.inVoice = const [],
     this.people = const [],
     this.here = false,
@@ -51,6 +52,7 @@ class CircleSpaceView {
   /// Its newest message as a line ("Maya: see you at eight"), and when; null where it has none.
   final String? lastMessage;
   final DateTime? lastAt;
+  final bool loadingPreview;
 
   /// The names of who is in its call now (a voice space's), this device among them as "You" while it is in it.
   final List<String> inVoice;
@@ -98,7 +100,7 @@ class CircleSpaceView {
   List<SpaceThreadEntry> get listedThreads => (threads.toList()..sort((a, b) => b.lastAt.compareTo(a.lastAt))).take(circleThreadsListed).toList();
 
   /// All of it that comes of what is written in it and of its being read.
-  List<Object?> get said => [unread, mentions, lastMessage, lastAt, for (final th in threads) ...[th.root, th.count, th.lastAt]];
+  List<Object?> get said => [loadingPreview, unread, mentions, lastMessage, lastAt, for (final th in threads) ...[th.root, th.count, th.lastAt]];
 
   /// Its kind's mark (headphones, a speech bubble, a folder).
   LucideIcon get icon => spaceKindIcon(kind);
@@ -146,9 +148,11 @@ class CircleView {
     this.wide = false,
     this.canEdit = false,
     this.online = 0,
+    this.replaying = false,
     this.drawnFor,
     this.onSpaceMenu,
     this.onThread,
+    this.onThreadMenu,
     this.onPlaceSpace,
     this.onMoveGrouping,
     this.onGroupingMenu,
@@ -156,6 +160,8 @@ class CircleView {
   });
 
   final Circle circle;
+  final bool replaying;
+  bool get loadingSpaces => circle.awaitingManifest || replaying;
 
   /// Its spaces in their order.
   final List<CircleSpaceView> spaces;
@@ -184,7 +190,7 @@ class CircleView {
   final void Function(CircleSpaceView space)? onSpaceMenu;
 
   /// One of a space's threads pressed (GMFB-102): the space opened with that thread beside it, or as its page.
-  final void Function(CircleSpaceView space, SpaceThreadEntry thread)? onThread;
+  final void Function(CircleSpaceView space, SpaceThreadEntry thread)? onThread, onThreadMenu;
 
   /// A space dragged into a grouping (null: none), before the space [before] or at the grouping's end (GMFB-139);
   /// null where this device may not arrange the circle.

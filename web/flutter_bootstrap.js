@@ -13,6 +13,14 @@
 {{flutter_js}}
 {{flutter_build_config}}
 
+// Keep the browser's editing menu on native inputs and Flutter's web editor.
+// The rest of the Flutter view supplies its own secondary actions.
+document.addEventListener('contextmenu', (event) => {
+  const path = event.composedPath();
+  if (path.some(el => el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+  if (path.some(el => el.tagName === 'FLUTTER-VIEW')) event.preventDefault();
+});
+
 _flutter.loader.load({
   config: {
     fontFallbackBaseUrl: 'fallback-fonts/',

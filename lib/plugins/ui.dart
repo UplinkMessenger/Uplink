@@ -314,7 +314,7 @@ class _FilterButtonState extends State<FilterButton> with WidgetsBindingObserver
 /// name as the main list has them, then a value drawn large over the words (a code), or the words with a quiet line under them
 /// saying why it is here; a button at its end and a word to press, where the look has them.
 class PluginRow extends StatelessWidget {
-  const PluginRow({super.key, required this.conversation, required this.look, required this.host, required this.onPress, required this.onLongPress, this.selecting = false, this.selected = false});
+  const PluginRow({super.key, required this.conversation, required this.look, required this.host, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false});
 
   final Conversation conversation;
   final RowLook look;
@@ -325,6 +325,7 @@ class PluginRow extends StatelessWidget {
   /// A tap, where the look has none of its own.
   final VoidCallback onPress;
   final VoidCallback onLongPress;
+  final VoidCallback? onSecondary;
   final bool selecting;
   final bool selected;
 
@@ -338,9 +339,8 @@ class PluginRow extends StatelessWidget {
     final value = look.value;
     final tap = look.tap;
     final quiet = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.35);
-    return GestureDetector(
+    return MenuTarget(open: onSecondary ?? onLongPress, child: GestureDetector(
       onLongPress: onLongPress,
-      onSecondaryTap: onLongPress,
       child: GlacierPressable(
         // While several are being chosen a tap chooses, as in the main list.
         onPressed: selecting || tap == null ? onPress : () => tap.run(host),
@@ -424,7 +424,7 @@ class PluginRow extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 

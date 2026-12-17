@@ -19,6 +19,7 @@ import '../friends/groups.dart';
 import '../sms.dart';
 import 'background_picker.dart';
 import 'blocking.dart' show askBlockGhost, askUnblockGhost;
+import 'boned.dart';
 import 'common.dart';
 import 'conversations.dart' show ConversationsScreen;
 import 'encryption.dart';
@@ -46,7 +47,9 @@ class ChatSettingsScreen extends StatefulWidget implements UsagePage {
 
 class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
   /// Whether this is an RCS group Google Messages knows, whose name is everyone's.
-  bool _rcsGroup = false;
+  bool? _rcsGroup;
+  bool _readConversation = false, _readPrivacy = false;
+  int _request = 0;
 
   Conversation? _conversation;
   E2eState _e2e = const E2eState();
@@ -148,27 +151,39 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
   /// Reads the conversation again, whether it is an RCS group, and (one person only) where encryption and friendship
   /// stand with them. Run at the start and whenever the phone says something changed.
   Future<void> _load() async {
+    // Refreshes keep the last answer on screen. A slow earlier read must
+    // never overwrite the result of a switch the user has just changed.
+    final request = ++_request;
+    bool current() => mounted && request == _request;
     // All asked at once, each shown as it comes.
     await Future.wait([
       () async {
         try {
           // This one alone: the whole list is a long read on a phone with thousands.
           final c = await Sms.instance.conversation(widget.thread);
-          if (mounted) setState(() => _conversation = c);
-        } catch (_) {}
+          if (current()) _conversation = c;
+        } catch (_) {
+          // Keep the last successful value or the ordinary empty state.
+        } finally {
+          if (current()) setState(() => _readConversation = true);
+        }
       }(),
       // An RCS group's name is everyone's (Matt, 2026-11-18: "there is no rcs group chat name that is set for other users").
       if (_group)
         () async {
           final rcs = await Sms.instance.isRcsGroup(widget.thread);
-          if (mounted && rcs != _rcsGroup) setState(() => _rcsGroup = rcs);
+          if (current() && rcs != _rcsGroup) setState(() => _rcsGroup = rcs);
         }(),
       if (!_group && widget.people.isNotEmpty)
         () async {
           try {
             final e = await Sms.instance.e2e(widget.people.first.address);
-            if (mounted) setState(() => _e2e = e);
-          } catch (_) {}
+            if (current()) _e2e = e;
+          } catch (_) {
+            // The device may not support reading this state.
+          } finally {
+            if (current()) setState(() => _readPrivacy = true);
+          }
         }(),
     ]);
   }
@@ -209,7 +224,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
 
   Widget _switch(String name, bool? saved, String label) {
     final checked = _pending[name] ?? saved ?? false;
-    return MotionCue(
+    final control = MotionCue(
       cue: Cue.settle,
       value: _presses[name] ?? 0,
       child: GlacierSwitch(
@@ -218,6 +233,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
         ariaLabel: label,
       ),
     );
+    return _readConversation ? control : BoneWhole(child: control);
   }
 
   @override
@@ -226,6 +242,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
     final thread = widget.thread;
     final people = widget.people;
     final c = _conversation;
+    final waiting = !_readConversation;
     final own = ChatBackground.own(app, thread);
     final ghost = _ghost;
     final title = ghost != null ? ghost.title : (people.isEmpty ? (c?.name ?? 'Conversation') : (c?.name ?? Conversation.peopleTitle(people)));
@@ -253,7 +270,8 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                 Column(mainAxisSize: MainAxisSize.min, children: [
                   if (people.length == 1) FaceToProfile(address: people.first.address, child: Avatar(people: people, size: t.lenOf('4.5rem'))) else Avatar(people: people, size: t.lenOf('4.5rem')),
                   SizedBox(height: t.space(3)),
-                  Text(title, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink'))),
+                  bonedWhile(waiting && people.isEmpty && ghost == null, label: 'Loading…',
+                    Text(title, textAlign: TextAlign.center, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink')))),
                   if (_e2e.on) ...[
                     SizedBox(height: t.space(1)),
                     Row(mainAxisSize: MainAxisSize.min, children: [
@@ -308,17 +326,19 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                   SizedBox(height: t.space(5)),
                 ],
                 if (ghost == null && _group && Sms.can('threadName')) ...[
-                  PaneSection(
+                  bonedWhile(waiting || _rcsGroup == null, label: 'Loading the group', PaneSection(
                       title: 'Group name',
                       // An RCS group's name goes to everyone through Google Messages; a picture-message (MMS) group has no
                       // name of its own to share, so it is this phone's alone.
-                      footer: Text(_rcsGroup ? 'Everyone in the group sees this name: it is renamed through Google Messages.' : 'Only you see this name. Picture-message (MMS) groups have no shared name, so the others see the group as they always have.'),
+                      footer: Text(_rcsGroup == true ? 'Everyone in the group sees this name: it is renamed through Google Messages.' : 'Only you see this name. Picture-message (MMS) groups have no shared name, so the others see the group as they always have.'),
                       children: [
                     Padding(
                       padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                      child: _GroupName(key: ValueKey('name-${c?.name}'), thread: thread, name: c?.name, people: people, onSaved: _load),
+                      child: BoneWhole(
+                        child: _GroupName(key: ValueKey('name-${c?.name}'), thread: thread, name: c?.name, people: people, onSaved: _load),
+                      ),
                     ),
-                  ]),
+                  ])),
                   SizedBox(height: t.space(5)),
                 ],
                 if (ghost == null) PaneSection(title: _group ? '${people.length} people' : 'Person', children: [
@@ -361,7 +381,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                 if (privacy) ...[
                   SizedBox(height: t.space(5)),
                   PaneSection(title: 'Privacy', children: [
-                    if (!Sms.standalone) SettingRow(
+                    if (!Sms.standalone) bonedWhile(!_readPrivacy, label: 'Loading…', SettingRow(
                       icon: AppIcon(_e2e.on ? (_e2e.verified ? Lucide.shieldCheck : Lucide.lock) : Lucide.keyRound, size: 18),
                       label: 'Encryption',
                       hint: Text(switch (_e2e.state) {
@@ -376,7 +396,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                       // Keys are made, sent and agreed to by the phone that holds them: a computer asks it to (Sms.can), or shows
                       // where it stands where its phone's app is from before it could.
                       onPress: Sms.can('e2eOffer') ? () => showEncryptionChoices(context, people.first, _e2e, _load) : null,
-                    ),
+                    )),
                     if (offersFriend)
                       SettingRow(
                         icon: AppIcon(_e2e.isFriend ? Lucide.userCheck : Lucide.userPlus, size: 18),
@@ -423,18 +443,18 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                 ],
                 SizedBox(height: t.space(5)),
                 PaneSection(title: 'This conversation', children: [
-                  SettingRow(
+                  bonedWhile(waiting, label: 'Loading…', SettingRow(
                     icon: const AppIcon(GhostIcons.bellOff, size: 18),
                     label: 'Mute notifications',
                     hint: Text(Sms.paired ? 'On the phone: messages still arrive, quietly.' : 'Messages still arrive, quietly.'),
                     control: _switch('muted', c?.muted, 'Mute notifications'),
-                  ),
-                  SettingRow(
+                  )),
+                  bonedWhile(waiting, SettingRow(
                     icon: const AppIcon(Lucide.pin, size: 18),
                     label: 'Pin to top',
                     control: _switch('pinned', c?.pinned, 'Pin to top'),
-                  ),
-                  SettingRow(
+                  )),
+                  bonedWhile(waiting, SettingRow(
                     icon: AppIcon((c?.archived ?? false) ? Lucide.archiveRestore : Lucide.archive, size: 18),
                     label: (c?.archived ?? false) ? 'Move back to Messages' : 'Archive',
                     onPress: () async {
@@ -443,7 +463,7 @@ class _ChatSettingsScreenState extends State<ChatSettingsScreen> {
                       await _load();
                       if (context.mounted) toast(context, to ? 'Archived' : 'Moved back to Messages');
                     },
-                  ),
+                  )),
                   // Export (GMFB-36): the whole conversation as a Markdown or JSON file, with its files if asked.
                   SettingRow(
                     icon: const AppIcon(Lucide.download, size: 18),

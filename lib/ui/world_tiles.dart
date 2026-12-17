@@ -393,8 +393,12 @@ class _OverviewPainter extends CustomPainter {
     final fill = Paint()..color = land;
     final water = sea == null ? null : (Paint()..color = sea!);
     if (water != null) canvas.drawRect(viewport, water);
-    if (failed) canvas.drawPath(worldPath(at), fill);
-    if (tiles == null) return;
+    if (tiles == null) {
+      // Keep the land under the live pins while the bundled geometry decodes.
+      if (!failed) fill.color = land.withValues(alpha: land.a * .5);
+      canvas.drawPath(worldPath(at), fill);
+      return;
+    }
     // Four square Web Mercator tiles span the world at z2. (0°, 0°) is
     // exactly the corner shared by the four central tiles.
     final origin = at(0, 0);

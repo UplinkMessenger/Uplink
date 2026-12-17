@@ -41,6 +41,7 @@ import '../../plugins/plugin.dart';
 import '../../plugins/registry.dart' show AppStore;
 import '../../sms.dart';
 import '../common.dart';
+import '../skeleton.dart' show SkeletonPicture;
 import '../plugins_page/market_parts.dart' show MarketChip;
 import '../plugins_page/plugin_art.dart';
 import '../settings_panes.dart' show appVersion;
@@ -1045,7 +1046,7 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
               decoration: BoxDecoration(color: t.color('app-paper-3')),
               child: s.bytes == null
                   ? Center(child: AppIcon(Lucide.image, size: 20, color: t.color('app-ink-3')))
-                  : Image.memory(s.bytes!, fit: BoxFit.cover, cacheWidth: 240, gaplessPlayback: true, semanticLabel: 'Screenshot ${i + 1}', errorBuilder: (context, _, _) => Center(child: AppIcon(Lucide.image, size: 20, color: t.color('app-ink-3')))),
+                  : Image.memory(s.bytes!, frameBuilder: SkeletonPicture.localFrame, fit: BoxFit.cover, cacheWidth: 240, gaplessPlayback: true, semanticLabel: 'Screenshot ${i + 1}', errorBuilder: (context, _, _) => Center(child: AppIcon(Lucide.image, size: 20, color: t.color('app-ink-3')))),
             ),
           ),
         ),

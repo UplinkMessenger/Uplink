@@ -312,6 +312,8 @@ class NavRail extends StatelessWidget {
     // What stands at the foot: the rest of the places, unless the profile panel over the foot holds them ([foot]).
     final footed = [for (final item in items) if (foot && !scrolled.contains(item.id)) item];
     final rule = Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: gap), color: t.color('app-rule'));
+    // Keep the gap above Home inside the viewport so the badge can paint above the logo.
+    final listPadding = EdgeInsets.only(top: t.space(3), bottom: footRoom);
     // Home and the rule under it scroll with the circles, at the list's head (Matt, 2026-12-10: "Scroll the uplink home
     // button in the navigation rail with the rest of the items in the navigation rail"), where they had stood still
     // above it.
@@ -330,13 +332,15 @@ class NavRail extends StatelessWidget {
         color: isBevelChrome(t) ? DialupColors.of(t).chrome : t.color('glacier-bg'),
         child: Padding(
           // With nothing at its foot, the circles run down under the panel laid there, and keep clear of it ([footRoom]).
-          padding: EdgeInsetsDirectional.only(start: pad.left, top: pad.top + t.space(3), bottom: footed.isEmpty && footRoom > 0 ? 0 : pad.bottom + t.space(3)),
+          padding: EdgeInsetsDirectional.only(start: pad.left, top: pad.top, bottom: footed.isEmpty && footRoom > 0 ? 0 : pad.bottom + t.space(3)),
           child: Column(children: [
             Expanded(
-              child: order == null
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+                child: order == null
                   ? ListView(
                       key: const PageStorageKey('rail-circles'),
-                      padding: EdgeInsets.only(bottom: footRoom),
+                      padding: listPadding,
                       children: [
                         ...head,
                         for (final c in circles)
@@ -363,8 +367,9 @@ class NavRail extends StatelessWidget {
                   : ListenableBuilder(
                       listenable: order!,
                       builder: (context, _) =>
-                          ListView(key: const PageStorageKey('rail-circles'), padding: EdgeInsets.only(bottom: footRoom), children: [...head, ..._arranged(context, order!)]),
+                          ListView(key: const PageStorageKey('rail-circles'), padding: listPadding, children: [...head, ..._arranged(context, order!)]),
                     ),
+              ),
             ),
             if (footed.isNotEmpty) ...[
               rule,

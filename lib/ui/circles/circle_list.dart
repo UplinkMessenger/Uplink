@@ -14,6 +14,10 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import '../thread_aside.dart' show threadMenu;
+import '../profile_card.dart' show showProfile, ProfileSubject;
+import '../boned.dart';
+import '../skeleton.dart' show Bone, Skeleton, SkeletonPicture;
 
 import '../interaction_motion.dart';
 import '../../kit/graphite.dart';
@@ -78,9 +82,10 @@ class _CirclePageState extends State<CirclePage> {
 
   void _openMenu() {
     final view = widget.view;
+    if (RightClick.pending) return view.onMenu();
     final box = _title.currentContext?.findRenderObject();
     final openAt = view.onMenuAt;
-    if (openAt == null || box is! RenderBox || !box.hasSize || context.tokens.attrs['platform'] != 'desktop') {
+    if (openAt == null || box is! RenderBox || !box.hasSize) {
       return view.onMenu();
     }
     // A desktop window can have chrome above the root navigator. Measure in
@@ -102,7 +107,7 @@ class _CirclePageState extends State<CirclePage> {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    if (t.attrs['platform'] == 'desktop' && !isBevelChrome(t)) {
+    if ((t.spaceTree || t.attrs['platform'] == 'desktop') && !isBevelChrome(t)) {
       // Resizing the viewport from a scroll notification changes its scroll
       // limit. Near the end of a short list this repeatedly corrects the
       // position in alternating directions. Lay out both in one viewport.
@@ -149,7 +154,7 @@ class _CirclePageState extends State<CirclePage> {
     final ink = pictured ? const Color(0xFFFFFFFF) : t.color('app-ink');
     final ink2 = pictured ? const Color(0xE6FFFFFF) : t.color('app-ink-3');
     const shade = [Shadow(color: Color(0x99000000), blurRadius: 6)];
-    final line = [
+    final line = view.loadingSpaces ? 'Loading spaces…'.t : [
       '${view.spaces.length} ${view.spaces.length == 1 ? 'space' : 'spaces'}',
       if (view.online > 0) '${view.online} on now',
       if (live > 0) '$live talking',
@@ -162,8 +167,9 @@ class _CirclePageState extends State<CirclePage> {
       titleLeading: TitleBarMark(icon: circleIconOf(c.icon), child: CircleFace.of(c, size: 18)),
       titleWidget: GlacierPressable(
         onPressed: _openMenu,
+        onLongPress: view.onMenu,
         semanticLabel: '${c.name}, $line, options',
-        builder: (context, _) => t.graphite ? TreeTitle(c.name, line, key: _title, pictured: pictured) : Row(children: [
+        builder: (context, _) => t.spaceTree ? TreeTitle(c.name, line, key: _title, pictured: pictured) : Row(children: [
           // Larger beside its name (Matt, 2026-11-19: "make the circle profile picture larger").
           // As the bar is tall less a margin, so it sits inside the banner wherever the bar is shorter (the Mac's).
           CircleFace.of(c, size: t.lenOf('2.75rem')),
@@ -243,7 +249,7 @@ class CircleBanner extends StatefulWidget {
 class _CircleBannerState extends State<CircleBanner> {
   /// The full picture on this device, once it is here (Circle.bannerFile).
   String? _full;
-  String? _asked;
+  String? _asked, _failed;
 
   @override
   void initState() {
@@ -265,34 +271,42 @@ class _CircleBannerState extends State<CircleBanner> {
     final j = c.manifest.bannerFile;
     final f = j == null || Sms.browser ? null : SpaceFile.fromJson(j, by: c.manifest.by ?? '');
     if (f == null) {
+      _asked = null;
       _full = null;
       return;
     }
     final have = FilesStore.instance.cached(f);
     if (have != null) {
+      _asked = null;
       _full = have;
       return;
     }
     if (_asked == f.id) return;
     _asked = f.id;
+    _failed = null;
+    _full = null;
     FilesStore.instance.fetch(c.bannerChannel, f).then((path) {
       if (mounted && _asked == f.id) setState(() => _full = path);
-    }, onError: (_) {});
+    }, onError: (_) {
+      if (mounted && _asked == f.id) setState(() => _failed = f.id);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final circle = widget.circle;
-    Widget? image;
     final b = circle.banner;
     final full = _full;
-    if (full != null) {
-      image = Image.file(File(full), fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, cacheWidth: fillDecodeWidth(context), errorBuilder: (_, _, _) => const SizedBox.shrink());
-    } else if (b != null) {
-      final bytes = pictureBytes(b);
-      if (bytes != null) image = Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, cacheWidth: fillDecodeWidth(context));
-    }
+    final bytes = b == null ? null : pictureBytes(b);
+    final small = bytes == null ? null : Image.memory(bytes, fit: BoxFit.cover, filterQuality: FilterQuality.medium,
+      cacheWidth: fillDecodeWidth(context), frameBuilder: SkeletonPicture.localFrame, errorBuilder: (_, _, _) => const SizedBox.shrink());
+    final placeholder = small ?? const SkeletonPicture();
+    final image = full != null
+        ? Image.file(File(full), fit: BoxFit.cover, filterQuality: FilterQuality.medium, cacheWidth: fillDecodeWidth(context),
+            frameBuilder: (_, child, frame, _) => frame == null ? placeholder : child,
+            errorBuilder: (_, _, _) => small ?? const SizedBox.shrink())
+        : _asked != null && _asked != _failed ? placeholder : small;
     // Set in from the edges with rounded corners, not edge to edge (Matt, 2026-11-19: "add just a bit of margin around
     // the sidebar banner header and add some border radius to them so it's not edge to edge").
     return Padding(
@@ -303,6 +317,7 @@ class _CircleBannerState extends State<CircleBanner> {
         child: GestureDetector(
           key: const ValueKey('circle-banner-strip'),
           onTap: widget.onPress,
+          onSecondaryTap: widget.onPress,
           // With no picture a quiet panel of the page's tinted surface with a hairline, as a card is: set apart by tone,
           // not by the circle's colour (Uplink's Graphite look; the accents are the ink).
           child: image == null
@@ -314,7 +329,7 @@ class _CircleBannerState extends State<CircleBanner> {
                     borderRadius: BorderRadius.circular(t.radius('lg')),
                   ),
                 )
-              : Stack(fit: StackFit.expand, clipBehavior: Clip.hardEdge, children: [
+              : image is SkeletonPicture ? image : Stack(fit: StackFit.expand, clipBehavior: Clip.hardEdge, children: [
                   image,
                   // Behind the header's words a blur that fades out downward (Matt, 2026-11-19: "add a blur gradient with a
                   // subtle black gradient behind the text on the banner header image on circles"): the picture again,
@@ -433,12 +448,14 @@ class CircleSpaceList extends StatelessWidget {
               ]),
             ),
         ],
-        if (view.spaces.isEmpty)
+        if (view.loadingSpaces)
+          _LoadingSpaces(circle: view.circle)
+        else if (view.spaces.isEmpty)
           Padding(
             padding: EdgeInsets.all(t.space(6)),
             child: Text(view.canEdit ? 'No spaces yet. Add one for chat and voice, texting or files.' : 'No spaces yet.', textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           ),
-        if (view.canEdit) _NewSpaceRow(onPress: () => view.onNewSpace()),
+        if (!view.loadingSpaces && view.canEdit) _NewSpaceRow(onPress: () => view.onNewSpace()),
     ];
     final list = header == null
         ? ListView(padding: padding, children: rows)
@@ -464,6 +481,27 @@ class CircleSpaceList extends StatelessWidget {
   }
 }
 
+/// Inside the same scroll view as the real rows so the pinned banner,
+/// circle menu and Back stay in place and usable.
+class _LoadingSpaces extends StatelessWidget {
+  const _LoadingSpaces({required this.circle});
+  final Circle circle;
+
+  @override
+  Widget build(BuildContext context) => BonedList(
+        label: 'Loading spaces…',
+        count: 9,
+        row: (context, i) {
+          if (i == 3 || i == 7) return CircleSectionHeading(name: boneWords(8, i));
+          final space = CircleSpace(seed: '$i'.padLeft(64, '0'), name: boneWords(13, i), kind: SpaceKind.text);
+          return CircleSpaceTile(
+            space: CircleSpaceView(space: space, channel: circle.channelOf(space), lastMessage: boneWords(23, i + 1)),
+            onPress: () {},
+          );
+        },
+      );
+}
+
 /// New space, muted, at the foot of the list: lined up with the spaces' marks above it.
 class _NewSpaceRow extends StatelessWidget {
   const _NewSpaceRow({required this.onPress});
@@ -478,6 +516,7 @@ class _NewSpaceRow extends StatelessWidget {
       onPressed: onPress,
       semanticLabel: 'New space',
       builder: (context, state) => Container(
+        constraints: t.spaceTree ? BoxConstraints(minHeight: t.treeRowHeight) : null,
         margin: bevel ? EdgeInsets.only(top: t.space(1)) : EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(1), t.space(2), 0),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
@@ -485,7 +524,7 @@ class _NewSpaceRow extends StatelessWidget {
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [
-          if (t.graphite) NewSpaceMark(size: 18, color: t.color('app-ink-2')) else Container(
+          if (t.spaceTree) NewSpaceMark(size: 18, color: t.color('app-ink-2')) else Container(
             width: bevel ? 28 : t.lenOf('1.875rem'),
             height: bevel ? 28 : t.lenOf('1.875rem'),
             alignment: Alignment.center,
@@ -496,7 +535,7 @@ class _NewSpaceRow extends StatelessWidget {
             child: AppIcon(Lucide.plus, size: bevel ? 16 : t.lenOf('1.875rem') * 0.5, color: t.color('app-ink-3')),
           ),
           SizedBox(width: t.space(3) + 2),
-          Text('New space', style: t.graphite ? t.treeLabel : pageText(t, t.fontSize('md'), color: t.color('app-ink-3'))),
+          Text('New space', style: t.spaceTree ? t.treeLabel : pageText(t, t.fontSize('md'), color: t.color('app-ink-3'))),
         ]),
       ),
     );
@@ -521,10 +560,10 @@ class CircleSectionHeading extends StatelessWidget {
 
   Widget _heading(Tokens t) {
     return Padding(
-      padding: t.graphite ? const EdgeInsetsDirectional.fromSTEB(21, 14, 12, 7) : EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(4), t.space(2), t.space(1)),
+      padding: t.spaceTree ? const EdgeInsetsDirectional.fromSTEB(21, 14, 12, 7) : EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(4), t.space(2), t.space(1)),
       child: Row(children: [
-        Expanded(child: Text(name.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.graphite ? t.sectionLabel : pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-3'), tracking: 0.6))),
-        if (onAdd != null) IconTap(icon: Lucide.plus, label: 'New space in $name', size: 16, box: t.graphite ? 24 : null, onPressed: onAdd!),
+        Expanded(child: Text(name.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.spaceTree ? t.sectionLabel : pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-3'), tracking: 0.6))),
+        if (onAdd != null) IconTap(icon: Lucide.plus, label: 'New space in $name', size: 16, box: t.spaceTree && !t.touchLayout ? 24 : null, onPressed: onAdd!),
       ]),
     );
   }
@@ -573,12 +612,14 @@ class CircleVoicePeople extends StatelessWidget {
     final music = space.music;
     final people = SidebarVoicePeople(
       prefix: 'circle-voice-${space.seed}',
+      nameInset: t.spaceTree ? CircleSpaceTile.treeNameInset(t) : null,
       total: space.people.length,
       session: session,
       listening: space.listening,
       people: [
         for (final p in space.people.take(SidebarVoicePeople.most))
           SidebarVoicePerson(
+            onProfile: p.me || room == null ? null : () => showProfile(context, ProfileSubject.ghost(id: p.id, name: p.name, room: room)),
             id: p.id, levelId: p.id, name: p.name, camera: p.camera, screen: p.screen,
             muted: p.me ? session?.muted ?? false : session?.members[p.id]?.muted ?? false,
             deafened: p.me && session?.deafened == true,
@@ -614,6 +655,9 @@ class CircleVoicePeople extends StatelessWidget {
 /// A space's row: its kind's mark in the kind's colour, its name (bold while unread), what is going on in it, then
 /// its unread count or how many are talking.
 class CircleSpaceTile extends StatelessWidget {
+  // Outer margin, inset, space icon and gap to the name.
+  static double treeNameInset(Tokens t) => 11 + 10 + t.lenOf('1.0625rem') + 10;
+
   const CircleSpaceTile({super.key, required this.space, required this.onPress, this.onLongPress, this.selected = false});
   final CircleSpaceView space;
   final VoidCallback onPress;
@@ -629,11 +673,13 @@ class CircleSpaceTile extends StatelessWidget {
     final bold = space.unread > 0 || selected;
     final ink = highlit ? d.onHighlight : t.color(bold ? 'app-ink' : 'app-ink-2');
     final sub = circleSpaceLine(space);
+    final loading = space.loadingPreview && sub == null;
+    final compact = t.spaceTree && !space.blendOut && space.kind != SpaceKind.files;
     // The kind's mark as large as the one by a space's name in its header (hangout_screen.dart), 2.1rem (Matt,
     // 2026-11-19: "make the circles spaces in the sidebar a tad bit smaller to match the icon size of the header icon
     // for a space"); Dial-Up's as small as its rows.
     // A step smaller again (Matt, 2026-11-19: "make the spaces slightly smaller still in the sidebar on circles").
-    final mark = bevel ? 28.0 : t.lenOf(t.graphite ? '1.0625rem' : '1.875rem');
+    final mark = bevel ? 28.0 : t.lenOf(t.spaceTree ? '1.0625rem' : '1.875rem');
     return GlacierPressable(
       key: ValueKey('circle-space-${space.seed}'),
       onPressed: onPress,
@@ -642,24 +688,24 @@ class CircleSpaceTile extends StatelessWidget {
       builder: (context, state) => Container(
         // A size nearer the conversations' rows (Matt, 2026-11-18: "The spaces should be a bit larger in the sidebar they
         // feel small compared to the rest of the app"): a larger mark, name and line, and more room round them.
-        constraints: t.graphite ? const BoxConstraints(minHeight: 32) : null,
-        foregroundDecoration: t.graphite ? t.rowMark(selected, t.radius('md')) : null,
-        margin: t.graphite ? const EdgeInsets.symmetric(horizontal: 11) : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
-        padding: t.graphite ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6) : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
+        constraints: t.spaceTree ? BoxConstraints(minHeight: t.treeRowHeight) : null,
+        foregroundDecoration: t.spaceTree ? t.rowMark(selected, t.radius('md')) : null,
+        margin: t.spaceTree ? const EdgeInsets.symmetric(horizontal: 11) : bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
+        padding: t.spaceTree ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6) : EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: d != null ? (selected ? d.highlight : null) : (selected ? (t.graphite ? t.selection : t.color('app-paper-3')) : (state.pressed || state.hovered ? t.color('app-paper-2') : null)),
+          color: d != null ? (selected ? d.highlight : null) : (selected ? (t.spaceTree ? t.selection : t.color('app-paper-3')) : (state.pressed || state.hovered ? t.color('app-paper-2') : null)),
           borderRadius: bevel ? null : BorderRadius.circular(t.radius('md')),
         ),
         child: Row(children: [
           // Dial-Up's chosen row is its navy highlight: the mark in the highlight's own ink, where its hue would sink.
-          if (highlit) SizedBox.square(dimension: mark, child: Center(child: AppIcon(space.icon, size: mark * 0.56, color: d.onHighlight, wash: false))) else if (space.blend) Opacity(opacity: space.blendOut ? 0.45 : 1, child: BlendBadge(live: space.live && !space.blendOut, size: mark)) else if (t.graphite)
+          if (highlit) SizedBox.square(dimension: mark, child: Center(child: AppIcon(space.icon, size: mark * 0.56, color: d.onHighlight, wash: false))) else if (space.blend) Opacity(opacity: space.blendOut ? 0.45 : 1, child: BlendBadge(live: space.live && !space.blendOut, size: mark)) else if (t.spaceTree)
             AppIcon(space.kind == SpaceKind.text ? Lucide.hash : space.icon, size: mark, color: space.live ? t.online : t.spaceIconInk(space.kind, selected: selected), wash: false).onActivation(context, ControlEffect.circle, selected, onInsert: true)
           else SpaceKindBadge(kind: space.kind, live: space.live, size: mark),
-          SizedBox(width: t.graphite ? 10 : t.space(3) + 2),
+          SizedBox(width: t.spaceTree ? 10 : t.space(3) + 2),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
-                Flexible(child: Text(space.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.graphite ? t.treeLabel.fontSize! : t.fontSize('md'), weight: bold ? 'semibold' : 'medium', color: ink))),
+                Flexible(child: Text(space.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.spaceTree ? t.treeLabel.fontSize! : t.fontSize('md'), weight: bold ? 'semibold' : 'medium', color: ink))),
                 // Its call is the admins' alone (CircleSpace.adminsOnly): shown to everyone, locked.
                 if (space.space.adminsOnly && !space.blend) ...[
                   SizedBox(width: t.space(1) + 2),
@@ -671,21 +717,31 @@ class CircleSpaceTile extends StatelessWidget {
                   AppIcon(Lucide.globe, key: ValueKey('circle-space-web-${space.seed}'), size: 13, color: highlit ? d.onHighlight : t.color('app-ink-3'), wash: false),
                 ],
               ]),
-              if (sub != null && sub.isNotEmpty && (!t.graphite || space.blendOut || space.kind == SpaceKind.files))
+              if (loading && !compact)
+                BonedText(boneWords(22, space.seed.hashCode), label: null, style: pageText(t, t.fontSize('xs')))
+              else if (sub != null && sub.isNotEmpty && !compact)
                 Row(children: [
                   if (space.live) ...[
                     Container(width: 6, height: 6, decoration: BoxDecoration(color: highlit ? d.onHighlight : t.online, shape: bevel ? BoxShape.rectangle : BoxShape.circle)),
                     SizedBox(width: t.space(1) + 2),
                   ],
                   Flexible(child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: space.unread > 0 && !space.live ? 'medium' : 'regular', color: highlit ? d.onHighlight : (space.live ? t.online : t.color(space.unread > 0 ? 'app-ink-2' : 'app-ink-3'))))),
-                ]),
+                ])
+              else if (!compact)
+                // Retain the preview line even when a space turns out to
+                // be empty. Its first message won't move the next row.
+                Text('', style: pageText(t, t.fontSize('xs'))),
             ]),
           ),
-          if (space.unread > 0) ...[
+          // The compact tree has one line. Keep its name and hit target
+          // in place while the unread badge and thread summaries load.
+          if (loading && compact)
+            const Skeleton(label: null, child: Bone(width: 24, height: 8))
+          else if (space.unread > 0) ...[
             SizedBox(width: t.space(2)),
-            if (t.graphite) UnreadBadge(count: space.unread, mentioned: space.mentions > 0, color: t.color('app-graphite-count'), compact: true)
+            if (t.spaceTree) UnreadBadge(count: space.unread, mentioned: space.mentions > 0, color: t.color('app-graphite-count'), compact: true)
             else UnreadBadge(count: space.unread, mentioned: space.mentions > 0, color: highlit ? d.onHighlight : t.color('app-accent'), ink: highlit ? d.highlight : t.color('app-on-accent'), square: bevel),
-          ] else if (space.live && t.graphite) AppIcon(Lucide.audioLines, size: 15, color: t.online) else if (space.live) ...[
+          ] else if (space.live && t.spaceTree) AppIcon(Lucide.audioLines, size: 15, color: t.online) else if (space.live) ...[
             SizedBox(width: t.space(2)),
             AppIcon(spaceKindIcon(SpaceKind.voice), size: 14, color: highlit ? d.onHighlight : t.online, wash: false),
             SizedBox(width: t.space(1)),
@@ -705,6 +761,7 @@ Iterable<Widget> _threadRows(CircleView view, CircleSpaceView space) sync* {
       thread: thread,
       first: i == 0 && space.people.isEmpty && space.music == null,
       last: i == threads.length - 1,
+      onMenu: view.onThreadMenu == null ? null : () => view.onThreadMenu!(space, thread),
       onPress: () => view.onThread == null ? view.onOpen(space) : view.onThread!(space, thread),
     );
   }
@@ -714,9 +771,10 @@ Iterable<Widget> _threadRows(CircleView view, CircleSpaceView space) sync* {
 /// displaying the new message inside thread (mby smth like discord?)"): a line from the space down to it, as Discord
 /// draws a channel's threads, the start of the message it hangs from, and how many replies it has.
 class CircleThreadRow extends StatelessWidget {
-  const CircleThreadRow({super.key, required this.space, required this.thread, required this.onPress, this.first = false, this.last = false});
+  const CircleThreadRow({super.key, required this.space, required this.thread, required this.onPress, this.onMenu, this.first = false, this.last = false});
   final CircleSpaceView space;
   final SpaceThreadEntry thread;
+  final VoidCallback? onMenu;
   final VoidCallback onPress;
 
   /// The space's first thread, whose line reaches up to the space, and its last, where the line ends.
@@ -734,6 +792,7 @@ class CircleThreadRow extends StatelessWidget {
       first: first,
       last: last,
       onPress: onPress,
+      onMenu: onMenu ?? () => threadMenu(context, open: onPress),
       title: title,
       label: '$title, $count ${count == 1 ? 'reply' : 'replies'}',
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [

@@ -17,6 +17,7 @@ import 'package:ghost_messaging/plugins/settings.dart';
 import 'package:ghost_messaging/plugins/spam.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/plugins/record_call.dart';
+import 'package:ghost_messaging/ui/boned.dart';
 import 'package:ghost_messaging/ui/market/dev_plugins.dart';
 import 'package:ghost_messaging/ui/market/market_flows.dart';
 import 'package:ghost_messaging/ui/market/marketplace_screen.dart' show marketSummary;
@@ -81,6 +82,28 @@ void main() {
   }
 
   bool running(String id) => PluginRegistry.instance.plugins.any((p) => p.id == id);
+
+  testWidgets('Updates waits for the first catalog before reporting no updates', (tester) async {
+    await ready();
+    await relay.list(billsPack());
+    late Completer<void> gate;
+    late Future<void> refreshing;
+    await tester.runAsync(() async {
+      gate = Completer<void>();
+      relay.hold = gate.future;
+      refreshing = market.refresh(force: true);
+    });
+    await page(tester, const MarketUpdatesPage());
+    expect(_key('market-updates-none'), findsNothing);
+    expect(find.byType(BonedRow), findsWidgets);
+    await tester.runAsync(() async {
+      gate.complete();
+      await refreshing;
+    });
+    await settle(tester);
+    expect(find.byType(BonedRow), findsNothing);
+    expect(_key('market-updates-none'), findsOneWidget);
+  });
 
   testWidgets('a checked listing\'s card: drawn from its package, Reviewed, its tags; an unchecked entry isn\'t shown', (tester) async {
     await ready();

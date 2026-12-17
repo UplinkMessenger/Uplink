@@ -60,9 +60,7 @@ class SpaceGroupRow extends StatelessWidget {
       builder: (context, state) => Padding(
         padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(4), t.space(2), t.space(1)),
         child: Row(children: [
-          AnimatedRotation(turns: folded ? -0.25 : 0, duration: const Duration(milliseconds: 160), child: AppIcon(Lucide.chevronDown, size: 16, color: t.color('app-ink-3'))),
-          SizedBox(width: t.space(2)),
-          Flexible(
+          Expanded(
             child: Text(
               heading.name.toUpperCase(),
               maxLines: 1,
@@ -75,7 +73,8 @@ class SpaceGroupRow extends StatelessWidget {
             '${heading.count}',
             style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3')),
           ),
-          const Spacer(),
+          SizedBox(width: t.space(2)),
+          AppIcon(folded ? (Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight) : Lucide.chevronDown, size: 16, color: t.color('app-ink-3')),
           IconTap(icon: Lucide.ellipsis, label: '${heading.name} options', size: 18, onPressed: menu),
         ]),
       ),

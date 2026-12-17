@@ -10,7 +10,7 @@ import '../art/app_icon.dart' show LucideIcon;
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../kit/settings_type.dart' show pageText;
-import 'common.dart' show IconTap;
+import 'common.dart' show MessageMenuScope, MenuTarget, IconTap;
 
 /// A small bar at a message's top corner while the mouse is over it (GMFB-127, tintin, Windows 0.13.7: "mby add
 /// actions on the right top corner of the message instead of only being at right click (same actions as when you right
@@ -264,7 +264,8 @@ class _MessageHoverBarState extends State<MessageHoverBar> {
             _overMessage = false;
             _update();
           },
-          child: _HoverScope(state: this, child: widget.child),
+          child: _HoverScope(state: this, child: MessageMenuScope(open: widget.onMore,
+            child: MenuTarget(open: widget.onMore, focusable: true, child: widget.child))),
         ),
       ),
     );

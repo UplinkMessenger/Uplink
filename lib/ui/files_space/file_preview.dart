@@ -8,13 +8,13 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import '../boned.dart';
-import '../../analytics/analytics.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../media_menu.dart';
+import '../../analytics/analytics.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
@@ -29,6 +29,7 @@ import '../../l10n/words.dart';
 import '../../voice/recorder.dart' show Recording;
 import '../../voice/recording_playback.dart' show RecordingPlayback, namedAsRecording, recordingIn;
 import '../../voice/voice.dart';
+import '../boned.dart';
 import '../circles/circle_face.dart' show TitleBarMark;
 import '../common.dart';
 import '../dialup/bevel.dart';
@@ -38,7 +39,7 @@ import '../video_engine.dart';
 import '../video_screen.dart';
 import 'file_badge.dart';
 import 'files_screen.dart' show fileAction, fileWho, showFileMenu;
-import '../../kit/picture_decode.dart';
+import '../skeleton.dart' show SkeletonPicture;
 
 /// Whether this device plays video in the app's own player (lib/ui/video_engine.dart): every one, Windows too since
 /// libmpv came in (Matt, 2026-11-18: "add support for playing mkv video files and mp4's within the app").
@@ -93,7 +94,8 @@ class _InspectorPictureState extends State<InspectorPicture> {
       future: _picture,
       builder: (context, snapshot) {
         final provider = snapshot.data;
-        if (provider == null) return placeholder;
+        final preview = widget.file.thumb == null ? const SkeletonPicture() : placeholder;
+        if (provider == null) return snapshot.connectionState == ConnectionState.done ? placeholder : preview;
         return LayoutBuilder(builder: (context, box) {
           final ratio = MediaQuery.devicePixelRatioOf(context);
           return Image(
@@ -103,7 +105,7 @@ class _InspectorPictureState extends State<InspectorPicture> {
               height: (box.maxHeight * ratio).ceil().clamp(1, 4096)),
             filterQuality: FilterQuality.high,
             fit: BoxFit.contain,
-            frameBuilder: (context, child, frame, sync) => frame == null ? placeholder : child,
+            frameBuilder: (context, child, frame, sync) => frame == null ? preview : child,
             errorBuilder: (_, _, _) => placeholder,
           );
         });
@@ -296,7 +298,14 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
             if ((wide || widget.chat) && shownHere(f) && FilePlatform.canShare) IconTap(icon: Lucide.share2, label: 'Share', onPressed: () => fileAction(context, widget.channel, f, _store, (p) => FilePlatform.share(p, f.name, f.mime))),
             if (!widget.chat) IconTap(icon: Lucide.ellipsisVertical, label: 'More', onPressed: () => showFileMenu(context, widget.channel, f, store: _store)),
           ],
-          body: gone ? _note(t, Lucide.trash2, 'This file was removed from the space.') : _body(context, t, f),
+          body: gone ? _note(t, Lucide.trash2, 'This file was removed from the space.') : MenuTarget(
+            open: () {
+              if (!widget.chat) return showFileMenu(context, widget.channel, f, store: _store);
+              mediaMenu(context, name: f.name, mime: f.mime, picture: f.kind == FileKind.image,
+                local: _path, resolve: () => _store.fetch(widget.channel, f));
+            },
+            child: _body(context, t, f),
+          ),
         );
       },
     );
@@ -346,14 +355,17 @@ class _FilePreviewScreenState extends State<FilePreviewScreen> {
             minScale: 1,
             maxScale: 8,
             child: Center(
-              // A picture of a few megabytes is read at once, so it shows on the first frame; a bigger one is streamed.
-              child: _bytes != null
-                  ? Image.memory(_bytes!, fit: BoxFit.contain, gaplessPlayback: true, cacheWidth: _decodeWidth(context), errorBuilder: (_, _, _) => _other(t, f, path))
-                  : f.size <= 8 << 20
-              // Decoded no wider than the screen's pixels (twice, for zooming in): a picture that claims to be tens of
-              // thousands across is not unpacked whole.
-                  ? Image.memory(fileBytes(path) ?? Uint8List(0), fit: BoxFit.contain, gaplessPlayback: true, cacheWidth: _decodeWidth(context), errorBuilder: (_, _, _) => _other(t, f, path))
-                  : Image.file(File(path), fit: BoxFit.contain, cacheWidth: _decodeWidth(context), errorBuilder: (_, _, _) => _other(t, f, path)),
+              // Reading even a small file synchronously stalls the UI and used
+              // to stat the file again on every transfer notification.
+              child: Image(
+                image: ResizeImage.resizeIfNeeded(_decodeWidth(context), null,
+                  _bytes != null ? MemoryImage(_bytes!) : FileImage(File(path))),
+                fit: BoxFit.contain,
+                frameBuilder: (_, child, frame, _) => frame == null
+                    ? AspectRatio(aspectRatio: 4 / 3, child: f.thumb == null ? const SkeletonPicture() : FileTilePicture(file: f, fit: BoxFit.contain))
+                    : child,
+                errorBuilder: (_, _, _) => _other(t, f, path),
+              ),
             ),
           ),
         );
@@ -501,7 +513,9 @@ class _WordsState extends State<_Words> {
       } finally {
         await raf.close();
       }
-    }());
+    }().catchError((Object _) {
+      if (mounted) setState(() => _text = "Couldn't open the file".t);
+    }));
   }
 
   @override
@@ -628,7 +642,7 @@ class _AudioPlayerState extends State<_AudioPlayer> {
             SizedBox(height: t.space(5)),
             if (_problem != null)
               Text(_problem!, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))
-            else ...[
+            else bonedWhile(v?.ready != true, label: 'Opening the file', Column(mainAxisSize: MainAxisSize.min, children: [
               LayoutBuilder(builder: (context, box) {
                 final share = length.inMilliseconds == 0 ? 0.0 : at.inMilliseconds / length.inMilliseconds;
                 return GestureDetector(
@@ -663,7 +677,7 @@ class _AudioPlayerState extends State<_AudioPlayer> {
                         }
                       },
               ),
-            ],
+            ])),
           ]),
         ),
       ),

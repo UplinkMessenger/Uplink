@@ -166,7 +166,7 @@ void main() {
       expect(rows(), ['b.png', 'notes.md']);
       expect(find.byKey(const ValueKey('crumb-Work')), findsNothing);
       // All files puts folders in the tab strip and includes previews from those folders.
-      await tester.tap(find.bySemanticsLabel('Cover grid'));
+      await tester.tap(find.bySemanticsLabel('Grid'));
       await settle(tester);
       expect(find.byKey(const ValueKey('folder-tile-Work')), findsOneWidget);
       expect(find.byType(FileTile), findsNWidgets(3), reason: 'All files includes the nested PDF');
@@ -282,7 +282,7 @@ void main() {
       expect(store.transfers, isEmpty);
       await tester.enterText(find.byType(EditableText), 'notes');
       await settle(tester);
-      for (final mode in ['Cover grid', 'Activity', 'Column browser']) {
+      for (final mode in ['Grid', 'Activity', 'Column']) {
         await tester.tap(find.bySemanticsLabel(mode));
         await settle(tester);
         expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, 'notes');
@@ -317,7 +317,7 @@ void main() {
       expect(find.text('Maya added 2 files to Work', findRichText: true), findsOneWidget);
       expect(rows(), ['two.pdf', 'one.pdf', 'three.pdf']);
       expect(find.byKey(const ValueKey('files-sort')), findsNothing);
-      await tester.tap(find.bySemanticsLabel('Column browser'));
+      await tester.tap(find.bySemanticsLabel('Column'));
       await settle(tester);
       expect(rows(), ['one.pdf', 'two.pdf']);
       expect(find.byKey(const ValueKey('crumb-Work')), findsOneWidget);
@@ -330,7 +330,7 @@ void main() {
       await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), state, size: const Size(1024, 768));
       await tester.tap(find.byKey(const ValueKey('folder-Work')));
       await settle(tester);
-      Focus.of(tester.element(find.text('Column browser'))).requestFocus();
+      Focus.of(tester.element(find.text('Column'))).requestFocus();
       await settle(tester);
       for (final view in ['grid', 'activity', 'columns']) {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -353,7 +353,7 @@ void main() {
       await settle(tester);
       await tester.enterText(find.byType(EditableText), 'zzz');
       await settle(tester);
-      for (final mode in ['Cover grid', 'Activity', 'Column browser']) {
+      for (final mode in ['Grid', 'Activity', 'Column']) {
         await tester.tap(find.bySemanticsLabel(mode));
         await settle(tester);
         expect(find.textContaining('Nothing here matches'), findsOneWidget);

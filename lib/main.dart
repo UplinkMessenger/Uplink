@@ -729,6 +729,24 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
   }
 }
 
+/// Keep Flutter's scroll controller and gestures, with a small inset from pane dividers.
+class _DesktopScrollBehavior extends ScrollBehavior {
+  const _DesktopScrollBehavior();
+
+  @override
+  Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) {
+    return RawScrollbar(
+      controller: details.controller,
+      thickness: 5,
+      radius: const Radius.circular(5),
+      crossAxisMargin: 3,
+      mainAxisMargin: 4,
+      thumbColor: context.tokens.color('app-ink-3').withValues(alpha: 0.52),
+      child: child,
+    );
+  }
+}
+
 /// Ghost.md's ink.css on the kit's parts no token reaches (as Ghost Keyboard's main.dart does).
 class InkOverrides extends StatelessWidget {
   const InkOverrides({super.key, required this.child});
@@ -747,7 +765,9 @@ class InkOverrides extends StatelessWidget {
         // Under Dial-Up every segmented toggle is a row of push buttons, the chosen one held in (RetroSegment); every
         // other look keeps the kit's track and sliding thumb.
         segmentedSegment: isBevelChrome(context.tokens) ? _retroSegment : null,
-        child: child,
+        child: context.tokens.attrs['platform'] == 'desktop'
+            ? ScrollConfiguration(behavior: const _DesktopScrollBehavior(), child: child)
+            : child,
       );
 
   static Widget _retroSegment(BuildContext context, GlacierSegmentLook look) => RetroSegment(look: look);

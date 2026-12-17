@@ -8,6 +8,7 @@ import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../app_state.dart';
 import '../sms.dart';
+import 'boned.dart';
 import 'rcs_setup.dart';
 import '../kit/semantic_colors.dart';
 
@@ -40,6 +41,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
 
   /// Beside Google Messages (android GmBridge.kt): what has been allowed so far.
   SmsStatus? _status;
+  bool _checking = true;
 
   @override
   void initState() {
@@ -69,10 +71,15 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
     try {
       final s = await Sms.instance.status();
       if (!mounted) return;
-      setState(() => _status = s);
+      setState(() {
+        _status = s;
+        _checking = false;
+      });
       // Both allowed (back from Android's notification access page): the app opens beside Google Messages.
       if (s.beside) widget.onDone();
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   /// Beside Google Messages, step by step: texts first, then notification access, which Android's own page grants.
@@ -126,7 +133,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
         RcsSteps(onDone: widget.onDone),
       ]);
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+    return bonedWhile(_checking, label: 'Loading…', Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       if (a.rcsLikely) ...[
         _Card(
           icon: Lucide.triangleAlert,
@@ -217,7 +224,7 @@ class _TextsStepState extends State<TextsStep> with WidgetsBindingObserver {
           ],
         ),
       ],
-    ]);
+    ]));
   }
 }
 

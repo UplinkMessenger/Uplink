@@ -1,5 +1,8 @@
 import 'blocking.dart';
 import 'dart:async';
+import 'command_palette.dart' show ChatSearch;
+import 'media_menu.dart';
+import 'conversations.dart' show ConversationsScreen;
 import '../composer_handoff.dart';
 import '../app_seen.dart';
 import 'dart:convert' show utf8;
@@ -24,7 +27,7 @@ import '../art/lucide_more.dart';
 import '../dm_reply.dart';
 import '../notes_to_self.dart';
 import 'flat_line.dart' show FlatQuote;
-import 'picture_overlay.dart' show showPictureOverlay;
+import 'picture_overlay.dart' show pictureEnding, pictureFile, showPictureOverlay;
 import '../backgrounds.dart';
 import '../effects.dart';
 import '../friends/friend_devices.dart';
@@ -187,6 +190,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   StreamSubscription<int>? _changes;
   // Its formatting markers dimmed as they are typed to a friend or a group of them; a text shows them as written
   // (GMFB-35, lib/ui/markdown_field.dart).
+  final _undo = UndoHistoryController();
   late final MarkdownController _text = MarkdownController(text: widget.draft ?? '')..dims = () => _isGhost || _byName;
 
   /// The emoji a ":jo" being written finds, over the box, and a whole ":joy:" put in as 😂 (lib/ui/emoji_suggestions.dart;
@@ -248,7 +252,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// The message being edited in the composer, and what the composer held before.
   Message? _editing;
-  String _draftBeforeEdit = '';
+  TextEditingValue _draftBeforeEdit = TextEditingValue.empty;
 
   /// The message the next one answers (GMFB-93), shown over the box, or null: what is sent quotes its start
   /// (lib/dm_reply.dart).
@@ -343,10 +347,6 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Send pressed and held, or right-clicked: the menu that schedules what is written (words alone).
   void _sendMenu() {
-    if (_attachments.isNotEmpty) {
-      toast(context, 'Pictures can\'t be scheduled yet. Send them now, or schedule the words alone.');
-      return;
-    }
     openSendMenu(context, to: _scheduleTarget, text: _text.text, onScheduled: () {
       _text.clear();
       _draftSave?.cancel();
@@ -448,6 +448,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     ScrollMemory.hold(_spot, _limit);
     _scroll.dispose();
     _shortcodes.dispose();
+    _undo.dispose();
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -1058,7 +1059,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Puts [m]'s words in the composer to be changed, keeping what was being written to put back after.
   void _startEdit(Message m) {
     setState(() {
-      if (_editing == null) _draftBeforeEdit = _text.text;
+      if (_editing == null) _draftBeforeEdit = _text.value;
       _replying = null;
       _editing = m;
       _text.text = m.body;
@@ -1070,8 +1071,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   void _cancelEdit() {
     setState(() {
       _editing = null;
-      _text.text = _draftBeforeEdit;
-      _draftBeforeEdit = '';
+      _text.value = _draftBeforeEdit;
+      _draftBeforeEdit = TextEditingValue.empty;
     });
   }
 
@@ -1207,19 +1208,27 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// A long press on [m]. [at] is where its bubble is on the screen: the reactions, the screen effects and what else
   /// can be done come up beside it (lib/ui/message_popover.dart). With no [at], a line that is no bubble (a key, a
   /// background), it is the sheet from the foot of the screen.
+  bool _canInteract(Message m) => m.kind != 'pending' && m.notice == null &&
+      !const {'sending', 'waiting', 'failed', 'pending_download', 'downloading'}.contains(m.state);
+
   void _messageMenu(Message m, [Rect? at]) {
-    // One drawn before the phone has it (_pending) has nothing on the phone to act on yet.
-    if (m.kind == 'pending') return;
-    final canReact = m.state != 'sending' && m.state != 'waiting' && m.state != 'failed' && m.state != 'pending_download' && m.state != 'downloading' && m.notice == null;
+    final canReact = _canInteract(m);
+    final text = sentWith(m.body).text;
+    final visible = m.notice == 'undecryptable' ? '' : FileCard.preview(dmReplyOf(text)?.text ?? text);
+    // Local echo has no stable id for commands on the phone.
+    if (m.kind == 'pending') {
+      if (visible.isNotEmpty) showChoices(context, choices: [copyChoice('Copy text', visible)]);
+      return;
+    }
     final mine = {for (final r in _folded.reactions[m.key] ?? const <Reaction>[]) if (r.by.isEmpty) r.emoji};
     final choices = [
       // Answer it, as in circles (GMFB-93): its start quoted over what is written next.
       if (canReact && _people.isNotEmpty) Choice('Reply', LucideMore.reply, () => _startReply(m)),
       // Beside the reactions, a Stardust tip (GMFB-161).
       if (canReact && _canTip(m)) Choice('Tip stardust', Lucide.sparkles, () => _tip(m), hint: 'A tip for this message'),
-      if (m.body.isNotEmpty)
+      if (visible.isNotEmpty)
         Choice('Copy text', Lucide.copy, () {
-          Clipboard.setData(ClipboardData(text: m.body));
+          Clipboard.setData(ClipboardData(text: visible));
           toast(context, 'Copied');
         }),
       if (_canEdit(m) && Sms.can('editMessage')) Choice(m.state == 'failed' ? 'Edit and send again' : 'Edit', Lucide.pencil, () => _startEdit(m)),
@@ -1240,10 +1249,21 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           setState(() => _poofing.add(m.key));
         }, danger: true),
     ];
-    if (at == null) {
+    if (at == null || RightClick.pending) {
+      final origin = RightClick.point;
+      if (canReact && AppState.of(context).effects) {
+        final before = choices.indexWhere((c) => c.danger);
+        choices.insert(before < 0 ? choices.length : before, Choice('Effects', Lucide.sparkles, () {
+          showChoices(context, anchor: origin, title: 'Effects', choices: [
+            for (final effect in ScreenEffect.values)
+              Choice(effectLabel(effect), Lucide.sparkles, () => _reactWith(m, effect),
+                mark: Text(effectReactionEmoji[effect]!)),
+          ]);
+        }));
+      }
       showChoices(
         context,
-        title: m.body.isEmpty ? null : (m.body.length > 80 ? '${m.body.substring(0, 80)}…' : m.body),
+        title: origin != null || visible.isEmpty ? null : (visible.length > 80 ? '${visible.substring(0, 80)}…' : visible),
         header: canReact
             ? ReactionPickRow(
                 emojis: ReactionUsage.ordered(AppState.of(context), reactionChoices),
@@ -1281,13 +1301,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// [child], [m]'s bubble, with the bar a computer's mouse brings up at its top corner (GMFB-127;
   /// lib/ui/message_hover_bar.dart): three quick reactions, Reply, and … for the menu a right click opens.
   Widget _hover(Message m, Widget child) {
-    final canReact = m.kind != 'pending' && m.state != 'sending' && m.state != 'waiting' && m.state != 'failed' && m.state != 'pending_download' && m.state != 'downloading' && m.notice == null;
+    final canReact = _canInteract(m);
     return MessageHoverBar(
       enabled: m.kind != 'pending',
       onMore: () => _messageMenu(m),
       quick: canReact ? ReactionUsage.quick(AppState.of(context), reactionChoices) : const [],
       onReact: canReact ? (emoji) => _react(m, emoji) : null,
-      onMoreReactions: () => _moreReactions(m),
+      onMoreReactions: canReact ? () => _moreReactions(m) : null,
       onReply: canReact && _people.isNotEmpty ? () => _startReply(m) : null,
       onEdit: _canEdit(m) && Sms.can('editMessage') ? () => _startEdit(m) : null,
       child: child,
@@ -1600,6 +1620,23 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
   /// Opens the conversation's own settings (lib/ui/chat_settings.dart): its people, its background and bubbles, its
   /// encryption, whether it is muted or pinned. From the cog at the top, and from a tap on the name. Reads the
   /// conversation again once they close.
+  List<Choice> _chatChoices() {
+    final latest = _messages?.firstOrNull;
+    final list = ConversationsScreen.live;
+    final existing = list?.every.where((c) => c.id == widget.thread).firstOrNull;
+    final profile = !_group && _people.length == 1 ? subjectOfAddress(_people.first.address, name: _titleNow) : null;
+    final c = existing ?? Conversation(name: _titleNow, id: widget.thread, date: latest?.date ?? DateTime.now(),
+        people: _people, snippet: latest?.body ?? '', unread: false, error: false, archived: false);
+    return [
+      ?ChatSearch.text(context, c, () {}, jump: _showMessage),
+      ?jumpToLatest(_scroll),
+      if (profile != null) Choice('View profile', Lucide.userRound, () => showProfile(context, profile)),
+      if (list != null && existing != null)
+        Choice(existing.muted ? 'Unmute' : 'Mute notifications', Lucide.bell, () => list.mute(existing)),
+      Choice('Chat settings', Lucide.settings, _openSettings),
+    ];
+  }
+
   Future<void> _openSettings() async {
     await push<void>(context, (_) => ChatSettingsScreen(thread: widget.thread, people: _people));
     _e2eChanged();
@@ -1651,6 +1688,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         face,
         Flexible(child: ChatTitleMenu(
           onOpen: (anchor) => showChoices(context, anchor: anchor, title: title, choices: [
+            ..._chatChoices(),
             // The group's membership and invitations live in Chat settings.
             Choice('Members', Lucide.users, _openSettings),
             if (ghost != null && !ghost.gone && Sms.callsHere) ...[
@@ -1663,9 +1701,17 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       ]) : GlacierPressable(
         onPressed: _openSettings,
         // One to one, a long press offers Block, as a Telegram or Signal chat's name does (lib/ui/blocking.dart).
-        onLongPress: !_group && _people.length == 1 && Sms.can('setBlocked')
-            ? () => showPersonBlock(context, BlockTarget.number(_people.first.address, title, thread: widget.thread))
-            : null,
+        onLongPress: () {
+          final block = !_group && _people.length == 1 && Sms.can('setBlocked');
+          if (!RightClick.pending && block) {
+            showPersonBlock(context, BlockTarget.number(_people.first.address, title, thread: widget.thread));
+            return;
+          }
+          showChoices(context, title: title, choices: [
+            ..._chatChoices(),
+            if (block) Choice('Contact actions', Lucide.userRound, () => showPersonBlock(context, BlockTarget.number(_people.first.address, title, thread: widget.thread))),
+          ]);
+        },
         builder: (context, state) => Row(children: [
           // The face opens who it is (GMFB-170); the name beside it, the conversation's settings.
           face,
@@ -1738,8 +1784,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               builder: (context, _) {
                 // Over the composer, what the plugins put there: replies to choose from, a word about who wrote.
                 final newest = _folded.messages.where((m) => !_isLine(m)).firstOrNull;
-                final above = _messages == null || _editing != null
-                    ? const <Widget>[]
+                final above = _messages == null
+                    ? <Widget>[
+                        if (_editing == null && _text.text.isEmpty)
+                          if (_plugins.pendingReplies(context) case final replies?) Boned(label: null, child: replies),
+                      ]
+                    : _editing != null ? const <Widget>[]
                     : _plugins.aboveComposer(
                         context,
                         text: _text.text,
@@ -1832,6 +1882,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           // The list that can go straight to a row (lib/ui/chat_rows.dart): the map sends it to a message in one frame,
           // and it keeps someone reading far back where they are when a message comes.
           child: ChatListView.builder(
+          onMenu: () => showChoices(context, choices: _chatChoices()),
           controller: _scroll,
           sentAt: msgs.isNotEmpty && msgs.first.outgoing ? msgs.first.date : null,
           reverse: true,
@@ -2075,7 +2126,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           else if (a.isVideo)
             VideoBubble(video: a, radius: BorderRadius.zero, maxWidth: mediaWidth, ground: c.chrome, ink: c.onChrome, received: !m.outgoing, title: nameOf(m))
           else if (a.isAudio)
-            VoiceBubble(part: a.id, ground: c.chrome, ink: c.onChrome, radius: BorderRadius.zero, rim: Border.all(color: c.shadow), playable: true)
+            VoiceBubble(part: a.id, attachment: a, ground: c.chrome, ink: c.onChrome, radius: BorderRadius.zero, rim: Border.all(color: c.shadow), playable: true)
           else
             TextAttachmentPill(attachment: a, ground: c.chrome, ink: c.onChrome),
         if (m.state == 'downloading' || m.state == 'pending_download')
@@ -2193,7 +2244,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final editing = _editing != null;
     // The field's own tokens for what is typed in it (lib/ui/composer_box.dart): a look may write on another ground there.
     final typed = composerTokens(t);
-    final composerText = pageText(typed, typed.fontSize('md'), color: typed.color('app-ink'), height: 1.3);
+    final composerText = composerTextStyle(t);
     final composerStrut = StrutStyle.fromTextStyle(composerText, forceStrutHeight: true, leadingDistribution: TextLeadingDistribution.even);
     final canSend = editing ? _text.text.trim().isNotEmpty : (_text.text.trim().isNotEmpty || _attachments.isNotEmpty) && !_sending;
     final isMms = !_isGhost && (_group || _attachments.isNotEmpty);
@@ -2289,14 +2340,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               padding: EdgeInsetsDirectional.only(start: t.space(3), end: t.space(3), bottom: t.space(2)),
               child: Text('Pictures aren\'t encrypted. This goes as an ordinary picture message.', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
             ),
-          if (_attachments.isNotEmpty)
+          if (!editing && _attachments.isNotEmpty)
             Padding(
               padding: EdgeInsetsDirectional.only(start: t.space(2), bottom: t.space(2)),
               child: SizedBox(
                 height: 72,
                 child: ListView(scrollDirection: Axis.horizontal, children: [
                   for (final (i, a) in _attachments.indexed)
-                    MotionCue(delay: 24 * i, ms: 160, child: Padding(
+                    MotionCue(delay: 24 * i, ms: 160, child: draftAttachment(context, a, () => setState(() => _attachments.remove(a)), Padding(
                         padding: EdgeInsetsDirectional.only(end: t.space(2)),
                         child: Stack(children: [
                           ClipRRect(
@@ -2317,7 +2368,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                                           ? null
                                           : Text(a.split(PlatformInfo.pathSeparator).last.split('/').last, maxLines: 3, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'))),
                                     )
-                                  : Image.memory(s.data!, width: 72, height: 72, fit: BoxFit.cover, cacheWidth: 216),
+                                  : Image.memory(s.data!, frameBuilder: SkeletonPicture.sized(72, 72), width: 72, height: 72, fit: BoxFit.cover, cacheWidth: 216),
                             ),
                           ),
                           PositionedDirectional(
@@ -2336,12 +2387,12 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                             ),
                           ),
                         ]),
-                      )),
+                      ))),
                 ]),
               ),
             ),
           if (_replying != null && !editing)
-            MotionCue(key: ValueKey(_replying!.key), cue: Cue.reply, ms: 220, child: Padding(
+            MotionCue(key: ValueKey(_replying!.key), cue: Cue.reply, ms: 220, child: draftBar(context, cancel: _stopReplying, jump: () => _showMessage(_replying!.key), child: Padding(
                 key: const ValueKey('thread-replying'),
                 padding: EdgeInsetsDirectional.only(start: t.space(3), bottom: t.space(1)),
                 child: Row(children: [
@@ -2355,9 +2406,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                   ),
                   IconTap(key: const ValueKey('thread-replying-stop'), icon: Lucide.x, label: 'Stop replying', size: 16, onPressed: _stopReplying),
                 ]),
-              )),
+              ))),
           if (editing)
-            Padding(
+            draftBar(context, editing: true, cancel: _cancelEdit, jump: () => _showMessage(_editing!.key), child: Padding(
               padding: EdgeInsetsDirectional.only(start: t.space(3), bottom: t.space(1)),
               child: Row(children: [
                 AppIcon(Lucide.pencil, size: 14, color: t.color('app-ink-2')),
@@ -2370,7 +2421,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                 ),
                 IconTap(icon: Lucide.x, label: 'Stop editing', size: 16, onPressed: _cancelEdit),
               ]),
-            ),
+            )),
           if (_recordingLimit != null)
             VoiceRecorder(
               limit: _recordingLimit!,
@@ -2389,6 +2440,13 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
             // An iPhone or a computer of its own sends no texts (unless a phone is linked for them, Sms.texts): a conversation not (or no longer) sealed there is a
             // plain "Message", never "Text message".
             final hint = _isGhost || (!Sms.texts && !sealed) ? 'Message' : isMms ? 'Picture message' : (sealed ? 'Encrypted message' : 'Text message');
+            final picker = Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5;
+            final more = !editing && (_soulsFriend != null || (_notes && Sms.ownNetwork)) && _friendChoices().isNotEmpty;
+            final attach = picker ? _attach : more ? _plusForFriend : null;
+            Future<void> emoji() async {
+              await showEmojiPicker(context, onPick: (e) => insertEmoji(_text, e));
+              if (mounted) _focus.requestFocus();
+            }
             final field = Listener(
                       behavior: HitTestBehavior.translucent,
                       onPointerDown: (e) => _fieldDown = e.position,
@@ -2418,7 +2476,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                           },
                           child: PasteImages(
                           focusNode: _focus,
-                          enabled: Sms.remote && _attachments.length < 5,
+                          enabled: Sms.remote && !editing && _attachments.length < 5 && (picker || more && FilePlatform.canPick),
                           onImage: (path) => setState(() => _attachments.add(path)),
                           child: ComposerNewLine(
                             controller: _text,
@@ -2443,8 +2501,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                           // Sending leaves the keyboard up for the next one.
                           onEditingComplete: enterSends ? () {} : null,
                           textCapitalization: TextCapitalization.sentences,
-                          selectionControls: emptyTextSelectionControls,
-                          contextMenuBuilder: (context, state) => _contextMenu(context, state),
+                          undoController: _undo,
+                          selectionControls: GlacierTextSelectionControls(color: t.color('app-accent')),
+                          contextMenuBuilder: (_, state) => composerMenu(state, _undo, emoji: emoji, attach: attach),
                         )),
                           ),
                         ),
@@ -2460,18 +2519,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               t,
               hasSomething: _text.text.isNotEmpty || _attachments.isNotEmpty || editing,
               // To a friend by username, where pictures can't go yet, the + offers what can: Send souls (GMFB-39).
-              onAttach: Sms.can('sendPictures') && !_isGhost && !_byName && !editing && _attachments.length < 5 ? _attach : (!editing && (_soulsFriend != null || (_notes && Sms.ownNetwork)) && _friendChoices().isNotEmpty ? _plusForFriend : null),
+              onAttach: attach,
+              attachmentMenu: !picker && more,
               onSticker: Sms.can('sendSticker') && reach && !_sending && _attachments.isEmpty ? _sticker : null,
               onRecord: Sms.can('sendVoice') && Sms.canRecordVoice && reach && !_sending && _attachments.isEmpty ? _record : null,
               onSend: canSend ? _send : null,
               emoji: Sms.remote,
               // The app's own picker (lib/ui/emoji_picker.dart), into the box where the cursor is.
-              onEmoji: () async {
-                await showEmojiPicker(context, onPick: (e) => insertEmoji(_text, e));
-                if (mounted) _focus.requestFocus();
-              },
+              onEmoji: emoji,
               send: editing ? IconTap(key: const ValueKey('composer-send'), icon: Lucide.check, label: 'Save edit', filled: true, size: 16, box: t.lenOf('2.25rem'), onPressed: canSend ? _saveEdit : null) : null,
-              onSendMenu: editing ? null : _sendMenu,
+              onSendMenu: editing || _replying != null || _attachments.isNotEmpty || _scheduleTarget == null || _text.text.trim().isEmpty ? null : _sendMenu,
               // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
               extra: [
                 if (!editing && _walletFriend != null && walletOn(context))
@@ -2496,69 +2553,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     );
   }
 
-  Widget _contextMenu(BuildContext context, EditableTextState state) {
-    final t = context.tokens;
-    // Words chosen to a friend: made bold, italic, code and the rest from here too (GMFB-35), the markers put round
-    // them, or "> " before their lines for a quote.
-    final chosen = _text.selection;
-    final format = chosen.isValid && !chosen.isCollapsed && (_text.dims?.call() ?? true);
-    ContextMenuButtonItem wrap(String label, String marker) => ContextMenuButtonItem(
-          label: label,
-          onPressed: () {
-            _text.wrapSelection(marker);
-            state.hideToolbar();
-          },
-        );
-    final items = [
-      ...state.contextMenuButtonItems,
-      if (format) ...[
-        wrap('Bold', '**'),
-        wrap('Italic', '*'),
-        wrap('Code', '`'),
-        wrap('Strikethrough', '~~'),
-        wrap('Spoiler', '||'),
-        ContextMenuButtonItem(
-          label: 'Quote',
-          onPressed: () {
-            _text.quoteSelection();
-            state.hideToolbar();
-          },
-        ),
-      ],
-    ];
-    final width = MediaQuery.sizeOf(context).width;
-    final left = (state.contextMenuAnchors.primaryAnchor.dx - 120).clamp(8.0, math.max(8.0, width - 248)).toDouble();
-    return Stack(children: [
-      PositionedDirectional(
-        start: left,
-        top: (state.contextMenuAnchors.primaryAnchor.dy - 56).clamp(8.0, double.infinity),
-        child: Container(
-          constraints: BoxConstraints(maxWidth: math.max(0.0, width - left - 8)),
-          padding: EdgeInsets.all(t.space(1)),
-          decoration: BoxDecoration(color: t.color('app-ink'), borderRadius: BorderRadius.circular(t.radius('md'))),
-          // More than fit across (with Bold, Italic, Code and the rest on a phone) scroll sideways.
-          child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(mainAxisSize: MainAxisSize.min, children: [
-            for (final item in items)
-              GlacierPressable(
-                onPressed: item.onPressed,
-                builder: (context, s) => Padding(
-                  padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-                  child: Text(_label(item.type, item.label), style: pageText(t, t.fontSize('sm'), weight: 'medium', color: t.color('app-paper'))),
-                ),
-              ),
-          ])),
-        ),
-      ),
-    ]);
-  }
 
-  static String _label(ContextMenuButtonType type, String? label) => label ?? switch (type) {
-        ContextMenuButtonType.cut => 'Cut',
-        ContextMenuButtonType.copy => 'Copy',
-        ContextMenuButtonType.paste => 'Paste',
-        ContextMenuButtonType.selectAll => 'Select all',
-        _ => '…',
-      };
 }
 
 /// Over the composer while encryption waits on someone: their key is here and wants a yes, or yours went and theirs
@@ -2778,7 +2773,7 @@ class _Bubble extends StatelessWidget {
     final rim = (failed ? null : t.messageStroke(out)) ??
         (out ? failedRim : theirRim(t)) ??
         (!onBackground && bubbleNeedsRim(ground, t.color('glacier-bg')) ? Border.all(color: t.color('app-rule')) : null);
-    final maxWidth = MediaQuery.sizeOf(context).width * (desk ? 0.62 : 0.76);
+    final maxWidth = t.chatBubbleWidth(MediaQuery.sizeOf(context).width, desk ? 0.62 : 0.76);
     final faceSize = t.lenOf('1.75rem');
     final emojis = m.attachments.isEmpty && !unopened && app.bigEmoji ? emojiOnly(body) : 0;
     final jumbo = emojis >= 1 && emojis <= 3;
@@ -2809,7 +2804,7 @@ class _Bubble extends StatelessWidget {
           Padding(
             padding: EdgeInsets.only(bottom: body.isEmpty ? 0 : t.space(1)),
             child: VoiceBubble(
-              part: a.id,
+              part: a.id, attachment: a,
               ground: ground,
               ink: ink,
               radius: radius,
@@ -2841,7 +2836,11 @@ class _Bubble extends StatelessWidget {
       else if (body.isNotEmpty)
         BoneWhole(child: Container(
           constraints: BoxConstraints(maxWidth: maxWidth),
-          padding: desk ? EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2) - 2) : EdgeInsets.symmetric(horizontal: t.space(3) + 2, vertical: t.space(2)),
+          padding: t.graphite
+              ? t.chatBubblePadding
+              : desk
+                  ? EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2) - 2)
+                  : EdgeInsets.symmetric(horizontal: t.space(3) + 2, vertical: t.space(2)),
           // A bubble the page would swallow (white on the light page) wears a line round it.
           decoration: BoxDecoration(color: ground, borderRadius: radius, border: rim),
           child: unopened
@@ -2854,7 +2853,7 @@ class _Bubble extends StatelessWidget {
                   body,
                   ink: ink,
                   // Settings › Appearance › Text size.
-                  style: pageText(t, t.fontSize('md') * app.textScale * size, color: ink, height: 1.35),
+                  style: pageText(t, t.chatTextSize * app.textScale * (t.graphite ? 1.0 : size), color: ink, height: 1.35),
                   // An "@username" pressed opens who it is on Uplink (Matt, 2026-11-19: "when clicking on a @mention
                   // anywhere ... show this profile popup").
                   mentions: handleMentions(body),
@@ -3163,12 +3162,18 @@ class _Picture extends StatelessWidget {
     // One that could not be read keeps its place, with nothing moving over it.
     Widget gone() => Container(key: const ValueKey('picture-gone'), width: _room.width, height: _room.height, decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: radius));
     return FutureBuilder<Uint8List?>(
+      key: ValueKey(id),
       future: Sms.instance.part(id),
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes == null) return snap.connectionState == ConnectionState.done ? gone() : waiting();
         return GestureDetector(
           onTap: onTap ?? () => unawaited(showPictureOverlay(context, bytes: bytes, title: title, name: name)),
+          onSecondaryTap: () => mediaMenu(context,
+            name: name ?? 'Picture.${pictureEnding(bytes)}', picture: true,
+            resolve: () => pictureFile(bytes),
+            open: () => showPictureOverlay(context, bytes: bytes, title: title, name: name),
+          ),
           child: ClipRRect(
             borderRadius: radius,
             child: ConstrainedBox(
@@ -3235,6 +3240,7 @@ class _Sticker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<Uint8List?>(
+      key: ValueKey(id),
       future: Sms.instance.part(id),
       builder: (context, snap) {
         final bytes = snap.data;
@@ -3243,7 +3249,11 @@ class _Sticker extends StatelessWidget {
           height: side,
           child: bytes == null
               ? (snap.connectionState == ConnectionState.done ? null : SkeletonPicture(radius: context.tokens.radius('lg')))
-              : Image.memory(bytes, fit: BoxFit.contain, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, filterQuality: FilterQuality.medium),
+              : stickerTarget(context,
+                  name: 'Sticker.${pictureEnding(bytes)}',
+                  bytes: () async => bytes,
+                  child: Image.memory(bytes, frameBuilder: SkeletonPicture.frame, fit: BoxFit.contain, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, filterQuality: FilterQuality.medium),
+                ),
         );
       },
     );
@@ -3318,10 +3328,14 @@ class _LinkedTextState extends State<LinkedText> {
     _links = [for (final l in MessageLink.find(widget.text)) if (!inMention(l)) l];
     _format = MessageFormat.parse(widget.text, keep: [for (final m in _mentions) (m.start, m.end)], links: [for (final l in _links) (l.start, l.end)]);
     for (final link in _links) {
-      _taps.add(TapGestureRecognizer()..onTap = () => _open(link.address));
+      _taps.add(TapGestureRecognizer()
+        ..onTap = (() => _open(link.address))
+        ..onSecondaryTap = () => linkMenu(context, link.address, open: () => _open(link.address), message: widget.text));
     }
     for (final m in _mentions) {
-      _mentionTaps.add(TapGestureRecognizer()..onTap = () => widget.onMention?.call(m));
+      _mentionTaps.add(TapGestureRecognizer()
+        ..onTap = (() => widget.onMention?.call(m))
+        ..onSecondaryTap = widget.onMention == null ? null : () => widget.onMention!(m));
     }
     for (var i = 0; i < _format.spoilers; i++) {
       _spoilerTaps.add(TapGestureRecognizer()..onTap = () => setState(() => _revealed.add(i)));

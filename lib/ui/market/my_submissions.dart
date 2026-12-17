@@ -17,6 +17,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../boned.dart';
+import '../skeleton.dart' show SkeletonPicture;
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../kit/semantic_colors.dart';
@@ -300,7 +301,7 @@ class _MySubmissionScreenState extends State<MySubmissionScreen> {
   Uint8List? _package;
   PluginPack? _pack;
   bool _packageFailed = false;
-  final Map<int, Uint8List> _shots = {};
+  final Map<int, Uint8List?> _shots = {};
   bool _withdrawing = false;
 
   @override
@@ -333,11 +334,14 @@ class _MySubmissionScreenState extends State<MySubmissionScreen> {
     }
 
     Future<void> shot(int n, String sha) async {
+      Uint8List? verified;
       try {
         final bytes = await _api.submissionShot(_s.sid, n);
-        if (!mounted) return;
-        if (sha256Hex(bytes) == sha) setState(() => _shots[n] = bytes);
-      } catch (_) {}
+        if (mounted && sha256Hex(bytes) == sha) verified = bytes;
+      } catch (_) {
+        // A failed or unverified screenshot has finished loading too.
+      }
+      if (mounted) setState(() => _shots[n] = verified);
     }
 
     await Future.wait([package(), for (final (n, sha) in _s.shots.indexed) shot(n, sha)]);
@@ -450,7 +454,13 @@ class _MySubmissionScreenState extends State<MySubmissionScreen> {
                           width: width,
                           height: height,
                           color: t.color('app-paper-3'),
-                          child: bytes == null ? null : Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true, cacheHeight: (height * MediaQuery.devicePixelRatioOf(context)).round(), errorBuilder: (context, _, _) => const SizedBox.shrink()),
+                          child: !_shots.containsKey(n)
+                              ? const SkeletonPicture()
+                              : bytes == null
+                                  ? const Center(child: AppIcon(Lucide.image))
+                                  : Image.memory(bytes, fit: BoxFit.contain, frameBuilder: SkeletonPicture.frame,
+                                      cacheHeight: (height * MediaQuery.devicePixelRatioOf(context)).round(),
+                                      errorBuilder: (context, _, _) => const Center(child: AppIcon(Lucide.image))),
                         ),
                       );
                     },

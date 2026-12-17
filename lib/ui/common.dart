@@ -3,11 +3,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show GestureBinding, PointerDeviceKind, kSecondaryMouseButton;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, KeyDownEvent, KeyUpEvent, HardwareKeyboard, KeyRepeatEvent, Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
 
 import 'boned.dart';
+import 'skeleton.dart' show SkeletonPicture;
 import '../kit/graphite.dart';
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
@@ -32,7 +34,7 @@ import 'claude_ui.dart' show ClaudeFace;
 
 /// The page under every screen: the ground, a bar with the way back (or a big title), its actions, and the body.
 class GhostPage extends StatelessWidget implements UsagePage {
-  const GhostPage({super.key, required this.title, required this.body, this.back = true, this.actions = const [], this.titleWidget, this.footer, this.top, this.subtitle, this.onTitle, this.titleLeading, this.onBack, this.bigTitle, this.headerBackground, this.headerExtra = 0, this.headerInk, this.headerStart, this.noBar = false, this.noBarStep = true, this.rule = false});
+  const GhostPage({super.key, required this.title, required this.body, this.loadingLabel, this.back = true, this.actions = const [], this.titleWidget, this.footer, this.top, this.subtitle, this.onTitle, this.titleLeading, this.onBack, this.bigTitle, this.headerBackground, this.headerExtra = 0, this.headerInk, this.headerStart, this.noBar = false, this.noBarStep = true, this.rule = false});
 
   final String title;
   final Widget? titleWidget;
@@ -45,6 +47,13 @@ class GhostPage extends StatelessWidget implements UsagePage {
   final VoidCallback? onTitle;
   final Widget? titleLeading;
   final Widget body;
+
+  /// While set, paint the body's layout as one non-interactive skeleton.
+  /// Use data-free stand-ins for missing content. Keep navigation available
+  /// in both title bar layouts. For partial loads, wrap only the missing part.
+  final String? loadingLabel;
+  Widget get _content => loadingLabel == null ? body : Boned(label: loadingLabel, child: body);
+
   final bool back;
 
   /// Where the back arrow goes, where that is not the page under this one: a page that took another's place in the
@@ -171,7 +180,7 @@ class GhostPage extends StatelessWidget implements UsagePage {
           ],
           if (rule) Container(key: const ValueKey('page-rule'), height: t.len('glacier-hairline'), color: t.color('app-rule')),
           const HeaderEnd(),
-          Expanded(child: body),
+          Expanded(child: _content),
           if (footer != null) Padding(padding: EdgeInsets.only(bottom: inset > 0 ? inset : pad.bottom), child: footer!),
         ],
       ),
@@ -208,7 +217,7 @@ class GhostPage extends StatelessWidget implements UsagePage {
           ),
           ),
           const HeaderEnd(),
-          Expanded(child: body),
+          Expanded(child: _content),
           if (footer != null)
             DialupPanel(
               child: DecoratedBox(
@@ -919,30 +928,31 @@ class _Face extends StatelessWidget {
               ? AppIcon(Lucide.userRound, size: size * 0.5, color: settingsHue(t))
               : Text(letters, style: pageText(t, size * 0.38, weight: 'semibold', color: settingsHue(t))),
         );
-        if (person.photo == null) return fallback;
+        if (person.photo == null || Boned.within(context)) return fallback;
         // A picture of a chat on another network (lib/inbox): a file Telegram brought down, or Bluesky's address.
         final photo = person.photo!;
         Widget clip(Widget child) => square ? ClipRect(child: child) : ClipOval(child: child);
         if (photo.startsWith('/') || (PlatformInfo.isWindows && File(photo).isAbsolute)) {
-          return clip(Image.file(File(photo), width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size), errorBuilder: (_, _, _) => fallback));
+          return clip(Image.file(File(photo), width: size, height: size, fit: BoxFit.cover, frameBuilder: SkeletonPicture.sized(size, size), cacheWidth: faceDecodeWidth(context, size), errorBuilder: (_, _, _) => fallback));
         }
         if (photo.startsWith('https://')) {
-          return clip(Image.network(photo, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, loadingBuilder: (_, child, progress) => progress == null ? child : Boned(child: fallback), cacheWidth: faceDecodeWidth(context, size), errorBuilder: (_, _, _) => fallback));
+          return clip(Image.network(photo, width: size, height: size, fit: BoxFit.cover, frameBuilder: SkeletonPicture.sized(size, size), cacheWidth: faceDecodeWidth(context, size), errorBuilder: (_, _, _) => fallback));
         }
         // A friend's own picture, from their profile (UsernameChats.photos): as they have it now.
         if (photo.startsWith(UsernameChats.photoPrefix)) {
           final picture = Buddies.instance.byId(photo.substring(UsernameChats.photoPrefix.length))?.picture ?? '';
           final bytes = picture.isEmpty ? null : pictureBytes(picture);
           if (bytes == null) return fallback;
-          return clip(Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size)));
+          return clip(Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, frameBuilder: SkeletonPicture.sized(size, size), cacheWidth: faceDecodeWidth(context, size), errorBuilder: (_, _, _) => fallback));
         }
         return FutureBuilder<Uint8List?>(
-          future: Sms.instance.photo(person.photo!),
+          key: ValueKey(photo),
+          future: Sms.instance.photo(photo),
           builder: (context, snap) {
             final bytes = snap.data;
             // Their picture is being read: the face's circle in bones, and their letters only where there is none.
-            if (bytes == null) return snap.connectionState == ConnectionState.done ? fallback : Boned(child: fallback);
-            return clip(Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size)));
+            if (bytes == null) return snap.connectionState == ConnectionState.done ? fallback : clip(SizedBox.square(dimension: size, child: const SkeletonPicture()));
+            return clip(Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, frameBuilder: SkeletonPicture.sized(size, size), cacheWidth: faceDecodeWidth(context, size), errorBuilder: (_, _, _) => fallback));
           },
         );
       }),
@@ -1042,7 +1052,8 @@ class _PageSlideState extends State<_PageSlide> {
 /// Only the name and subtitle open the header menu. Measure the title at
 /// activation so resizing or toggling either sidebar keeps the menu aligned.
 class ChatTitleMenu extends StatelessWidget {
-  const ChatTitleMenu({super.key, required this.onOpen, required this.child});
+  const ChatTitleMenu({super.key, required this.onOpen, this.onMenu, required this.child});
+  final VoidCallback? onMenu;
   final ValueChanged<Offset> onOpen;
   final Widget child;
 
@@ -1052,9 +1063,9 @@ class ChatTitleMenu extends StatelessWidget {
     void open() {
       final box = context.findRenderObject() as RenderBox;
       final overlay = Navigator.of(context, rootNavigator: true).overlay!.context.findRenderObject() as RenderBox;
-      onOpen(overlay.globalToLocal(box.localToGlobal(Offset(0, box.size.height + 4))));
+      onOpen(RightClick.point ?? overlay.globalToLocal(box.localToGlobal(Offset(0, box.size.height + 4))));
     }
-    return GlacierPressable(
+    return MenuTarget(open: onMenu ?? open, child: GlacierPressable(
       onPressed: open,
       builder: (context, state) => GlacierFocusRing(
         visible: state.focused,
@@ -1068,7 +1079,7 @@ class ChatTitleMenu extends StatelessWidget {
           child: child,
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -1080,13 +1091,24 @@ void toast(BuildContext context, String message, {GlacierToastTone tone = Glacie
 /// A sheet rising from the foot of the screen with a list of choices: a long press's menu. [frame] is drawn round the
 /// whole sheet, its header and its choices both (a profile card's frame: Matt, 2026-12-03, "the alpha frame doesn't cover
 /// the whole user profile frame").
-Future<void> showChoices(BuildContext context, {Offset? anchor, bool anchorRight = false, bool profile = false, bool stagger = false, String? title, Widget? header, required List<Choice> choices, Widget Function(Widget sheet)? frame}) {
+Future<void> showChoices(BuildContext context, {List<Choice> selectionExtras = const [], Offset? anchor, bool anchorRight = false, bool profile = false, bool stagger = false, String? title, Widget? header, required List<Choice> choices, Widget Function(Widget sheet)? frame}) {
   // Asked for by a right click: a menu beside the pointer, as a computer's are (GMFB-140, Matt: "Move the right click
   // context menus from the drawer to a actual context menu near the mouse when on desktop"; right clicks only, his
   // answer). A profile card, drawn in its frame, stays the sheet it is.
+  final selection = RightClick.selected;
+  final multiple = RightClick._multiple;
   final clicked = RightClick.take();
-  final at = anchor ?? clicked;
-  if (profile && context.tokens.graphite) {
+  if (selection != null && clicked != null && !profile) {
+    choices = [
+      copyChoice('Copy selection', selection),
+      if (!multiple) ...choices else ...selectionExtras,
+    ];
+    title = null;
+    header = null;
+  }
+  final overlay = Navigator.of(context, rootNavigator: true).overlay?.context.findRenderObject();
+  final at = anchor ?? (clicked != null && overlay is RenderBox ? overlay.globalToLocal(clicked) : clicked);
+  if (profile && context.tokens.graphite && !context.tokens.touchLayout) {
     return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
       opaque: false,
       barrierDismissible: true,
@@ -1137,6 +1159,30 @@ Future<void> showChoices(BuildContext context, {Offset? anchor, bool anchorRight
 /// other press forgets it, so a menu asked for by a click, a key or a finger is the sheet as before.
 abstract final class RightClick {
   static Offset? _at;
+  static String? _selectedText;
+  static int? _selectedPointer;
+
+  static bool _multiple = false;
+
+  static void selecting(int pointer, String text, {required bool multiple}) {
+    _multiple = multiple;
+    _selectedPointer = pointer;
+    _selectedText = text;
+  }
+
+  static Offset? get point => pending ? _at : null;
+  static String? get selected => pending ? _selectedText : null;
+  static bool get pending => _at != null && _when != null &&
+      DateTime.now().difference(_when!) <= const Duration(seconds: 2);
+
+  /// Menu key and explicit secondary activations work even in isolated views.
+  static void openAt(Offset point, VoidCallback open, {bool keyboard = false}) {
+    if (keyboard) _selectedText = null;
+    _at = point;
+    _when = DateTime.now();
+    open();
+  }
+
   static Offset? _primary;
   static DateTime? _primaryWhen;
 
@@ -1162,6 +1208,8 @@ abstract final class RightClick {
 
   static void _pressed(PointerEvent e) {
     if (e is! PointerDownEvent) return;
+    if (e.pointer != _selectedPointer || e.buttons & kSecondaryMouseButton == 0) _selectedText = null;
+    _selectedPointer = null;
     _primary = e.kind == PointerDeviceKind.mouse ? e.position : null;
     _primaryWhen = DateTime.now();
     if (e.kind == PointerDeviceKind.mouse && e.buttons & kSecondaryMouseButton != 0) {
@@ -1177,15 +1225,173 @@ abstract final class RightClick {
   static Offset? take() {
     final at = _at, when = _when;
     _at = null;
+    _selectedText = null;
+    _multiple = false;
     if (at == null || when == null || DateTime.now().difference(when) > const Duration(seconds: 2)) return null;
     return at;
   }
 }
 
+Choice? jumpToLatest(ScrollController scroll) {
+  if (!scroll.hasClients || scroll.offset <= 1) return null;
+  return Choice('Jump to latest', Lucide.arrowDown, () {
+    if (scroll.hasClients) scroll.jumpTo(0);
+  });
+}
+
+Choice copyChoice(String label, String text) => Choice(label, Lucide.copy, () {
+  Clipboard.setData(ClipboardData(text: text));
+});
+
+/// Embedded targets keep a path back to all the enclosing message's actions.
+class MessageMenuScope extends InheritedWidget {
+  const MessageMenuScope({super.key, required this.open, required super.child});
+  final VoidCallback open;
+
+  static Choice? more(BuildContext context) {
+    final menu = context.getInheritedWidgetOfExactType<MessageMenuScope>();
+    if (menu == null) return null;
+    final anchor = RightClick.point;
+    return Choice('Message actions', Lucide.ellipsis, () {
+      if (!context.mounted) return;
+      if (anchor == null) return menu.open();
+      RightClick.openAt(anchor, menu.open);
+    });
+  }
+
+  @override
+  bool updateShouldNotify(MessageMenuScope old) => old.open != open;
+}
+
+void linkMenu(BuildContext context, String url, {VoidCallback? open, String? message}) {
+  final copy = copyChoice('Copy link address', url);
+  showChoices(context, selectionExtras: [copy], choices: [
+    Choice('Open link', Lucide.externalLink, open ?? () => Sms.instance.openLink(url)),
+    copy,
+    if (message != null && message != url) copyChoice('Copy message', message),
+    ?MessageMenuScope.more(context),
+  ]);
+}
+
+bool menuKey(KeyEvent event) => event is KeyDownEvent &&
+    (event.logicalKey == LogicalKeyboardKey.contextMenu ||
+     (event.logicalKey == LogicalKeyboardKey.f10 && HardwareKeyboard.instance.isShiftPressed));
+
+/// A secondary action independent of the primary click and touch recognizers.
+/// A focusable child can use the context key without an extra tab stop.
+class MenuTarget extends StatelessWidget {
+  const MenuTarget({super.key, required this.child, required this.open, this.focusable = false, this.mouse = true});
+  final Widget child;
+  final VoidCallback? open;
+  final bool focusable, mouse;
+
+  @override
+  Widget build(BuildContext context) {
+    final action = open;
+    if (action == null) return child;
+    return Focus(
+      skipTraversal: !focusable,
+      onKeyEvent: (node, e) {
+        if (!menuKey(e)) return KeyEventResult.ignored;
+        RightClick.openAt(node.rect.bottomLeft, action, keyboard: true);
+        return KeyEventResult.handled;
+      },
+      child: !mouse ? child : GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onSecondaryTapUp: (d) => RightClick.openAt(d.globalPosition, action),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Hosted by EditableText's overlay. Its own toolbar owns dismissal.
+Widget editingMenu(Offset at, List<Choice> choices, VoidCallback close, List<Choice> formats) =>
+    _EditorMenu(at: at, choices: choices, close: close, formats: formats);
+
+/// The editor keeps focus and its selected range while the toolbar is open.
+/// Consume navigation before the field can interpret Enter as Send.
+class _EditorMenu extends StatefulWidget {
+  const _EditorMenu({required this.at, required this.choices, required this.close, required this.formats});
+  final List<Choice> formats;
+  final Offset at;
+  final List<Choice> choices;
+  final VoidCallback close;
+
+  @override
+  State<_EditorMenu> createState() => _EditorMenuState();
+}
+
+class _EditorMenuState extends State<_EditorMenu> {
+  int _index = -1;
+  bool _formatting = false;
+
+  void _toggleFormat() => setState(() {
+    _formatting = !_formatting;
+    _index = -1;
+  });
+
+  late final _format = Choice('Format', Lucide.chevronRight, _toggleFormat);
+  late final _back = Choice('Back', Lucide.chevronLeft, _toggleFormat);
+  List<Choice> get _items => _formatting
+      ? [...widget.formats, _back]
+      : [...widget.choices, if (widget.formats.isNotEmpty) _format];
+
+  void _choose(Choice item) {
+    if (item != _format && item != _back) widget.close();
+    item.onPress();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addEarlyKeyEventHandler(_key);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_key);
+    super.dispose();
+  }
+
+  KeyEventResult _key(KeyEvent event) {
+    if (event is KeyUpEvent || !mounted) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final items = _items;
+    final count = items.length;
+    if (key == LogicalKeyboardKey.arrowLeft && _formatting ||
+        key == LogicalKeyboardKey.arrowRight && !_formatting && _index == count - 1 && widget.formats.isNotEmpty) {
+      _toggleFormat();
+    } else if (key == LogicalKeyboardKey.escape) {
+      widget.close();
+    } else if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp) {
+      final down = key == LogicalKeyboardKey.arrowDown;
+      setState(() => _index = _index < 0 ? (down ? 0 : count - 1) : (_index + (down ? 1 : -1)) % count);
+    } else if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
+      if (_index >= 0 && _index < count) {
+        _choose(items[_index]);
+      } else {
+        widget.close();
+      }
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => _ChoiceMenu(
+    at: widget.at, anchorRight: false, choices: _items, close: widget.close, active: _index, choose: _choose,
+  );
+}
+
 /// [showChoices] beside the pointer: a small menu with the same choices, standing at [at] and turned back from an edge
 /// it would run past, scrolling where it is taller than the window.
 class _ChoiceMenu extends StatelessWidget implements UsagePage {
-  const _ChoiceMenu({required this.at, required this.anchorRight, this.title, this.header, required this.choices});
+  const _ChoiceMenu({required this.at, required this.anchorRight, this.title, this.header, required this.choices, this.close, this.active = -1, this.choose});
+  final ValueChanged<Choice>? choose;
+  final int active;
+  final VoidCallback? close;
   final Offset at;
   final bool anchorRight;
   final String? title;
@@ -1199,6 +1405,7 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final edge = t.space(2);
+    void dismiss() => close != null ? close!() : Navigator.of(context).pop();
     final menu = ConstrainedBox(
       constraints: BoxConstraints(minWidth: t.lenOf('12rem'), maxWidth: t.lenOf('18rem'), maxHeight: MediaQuery.sizeOf(context).height - edge * 2),
       child: Container(
@@ -1220,12 +1427,16 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(1), t.space(3), t.space(1)),
                     child: Text(title!.t, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.35)),
                   ),
-                ?header,
+                // Reaction rows may contain a horizontal viewport. Give it
+                // a width before IntrinsicWidth measures the other choices.
+                if (header != null) SizedBox(width: t.lenOf('18rem'), child: header),
                 for (final c in choices)
                   UsageName(c.label, child: GlacierPressable(
                     key: ValueKey('choice-${c.label}'),
+                    autofocus: close == null && identical(c, choices.first),
                     onPressed: () {
-                      Navigator.of(context).pop();
+                      if (choose != null) return choose!(c);
+                      dismiss();
                       c.onPress();
                     },
                     semanticLabel: c.label.t,
@@ -1234,7 +1445,7 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
                       return Container(
                         margin: EdgeInsets.symmetric(horizontal: t.space(1)),
                         padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 2),
-                        decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+                        decoration: BoxDecoration(color: state.focused || state.hovered || state.pressed || (active >= 0 && active < choices.length && identical(c, choices[active])) ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
                         child: Row(children: [
                           c.mark ?? AppIcon(c.icon, size: 16, color: ink),
                           SizedBox(width: t.space(2)),
@@ -1254,7 +1465,27 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
         ),
       ),
     );
-    return CustomSingleChildLayout(delegate: _MenuAt(at, edge, anchorRight: anchorRight), child: menu);
+    return CustomSingleChildLayout(
+      delegate: _MenuAt(at, edge, anchorRight: anchorRight),
+      child: FocusTraversalGroup(child: Focus(
+        skipTraversal: true,
+        onKeyEvent: (node, e) {
+          if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+          final key = e.logicalKey;
+          if (key == LogicalKeyboardKey.escape) {
+            dismiss();
+          } else if (key == LogicalKeyboardKey.arrowDown) {
+            FocusManager.instance.primaryFocus?.nextFocus();
+          } else if (key == LogicalKeyboardKey.arrowUp) {
+            FocusManager.instance.primaryFocus?.previousFocus();
+          } else {
+            return KeyEventResult.ignored;
+          }
+          return KeyEventResult.handled;
+        },
+        child: menu,
+      )),
+    );
   }
 }
 

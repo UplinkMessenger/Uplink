@@ -23,7 +23,7 @@ import '../tldr.dart';
 import '../voice/voice.dart' show VoiceChannel;
 import 'circles/circle_face.dart' show spaceKindIcon;
 import 'circles/circle_screen.dart' show CircleRowFace;
-import 'common.dart' show Avatar, IconTap, UnreadBadge, listWhen, toast;
+import 'common.dart' show MenuTarget, showChoices, Choice, Avatar, IconTap, UnreadBadge, listWhen, toast;
 import 'inbox_ui.dart' show inboxMark, openInboxChat;
 import 'shell.dart' show AppShell;
 
@@ -249,6 +249,10 @@ class _TldrDashboardState extends State<TldrDashboard> {
             summary: day.summaryOf(c),
             draft: _drafts[c.replyKey],
             onPick: () => _pick(c, reveal: true),
+            onContinue: () {
+              openTldrCard(context, c, write: _drafts[c.replyKey]?.trim());
+              setState(() => _drafts.remove(c.replyKey));
+            },
             onMark: _marking ? null : () => mark([c]),
           );
       Widget group(String label, Iterable<TldrCard> cards) => Semantics(
@@ -662,6 +666,14 @@ class _Backdrop extends StatelessWidget {
 
 String _line(TldrLine line) => line.who.isEmpty ? line.text : '${line.who}: ${line.text}';
 
+void _cardMenu(BuildContext context, TldrCard card, VoidCallback? mark, VoidCallback? resume) {
+  showChoices(context, choices: [
+    Choice('Open thread', Lucide.messageSquare, () => openTldrCard(context, card)),
+    if (resume != null) Choice('Continue draft', Lucide.penLine, resume),
+    if (card.missed && mark != null) Choice('Mark as read', Lucide.checkCheck, mark),
+  ]);
+}
+
 class _Feature extends StatelessWidget {
   const _Feature({super.key, required this.card, required this.summary, required this.replies, required this.onMark, required this.draft, required this.onDraft});
   final TldrCard card;
@@ -693,7 +705,7 @@ class _Feature extends StatelessWidget {
       if (draft != null) onDraft(null);
     }
 
-    return _Backdrop(
+    return MenuTarget(open: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? open : null), child: _Backdrop(
       kind: c.kind,
       child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -757,7 +769,7 @@ class _Feature extends StatelessWidget {
           ]),
         ),
       ]),
-    );
+    ));
   }
 }
 
@@ -822,7 +834,8 @@ class _Filters extends StatelessWidget {
 
 /// A compact thread preview. Selecting the row changes the spotlight without opening the thread.
 class TldrCardView extends StatelessWidget {
-  const TldrCardView({super.key, required this.card, required this.selected, required this.onPick, required this.onMark, this.summary, this.draft, this.index = 0});
+  const TldrCardView({super.key, required this.card, required this.selected, required this.onPick, required this.onMark, this.summary, this.draft, this.onContinue, this.index = 0});
+  final VoidCallback? onContinue;
   final int index;
   final TldrCard card;
   final String? summary, draft;
@@ -858,6 +871,7 @@ class TldrCardView extends StatelessWidget {
         Expanded(child: GlacierPressable(
           key: ValueKey('tldr-card-${c.key}'),
           onPressed: onPick, selected: selected, semanticLabel: label,
+          onLongPress: () => _cardMenu(context, c, onMark, draft?.trim().isNotEmpty == true ? onContinue : null),
           builder: (context, state) => Container(
             foregroundDecoration: state.focused ? BoxDecoration(border: Border.all(color: accent), borderRadius: radius) : null,
             decoration: BoxDecoration(color: state.hovered || state.pressed ? t.color('app-ink').withValues(alpha: .05) : null, borderRadius: radius),

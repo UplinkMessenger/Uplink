@@ -13,13 +13,15 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../art/lucide.g.dart';
+import 'profile_card.dart' show showProfile, ProfileSubject;
 import 'boned.dart';
 import '../inbox/inbox.dart';
 import '../kit/settings_type.dart' show pageText;
 import '../l10n/words.dart';
 import '../sms.dart';
 import 'circles/members_drawer.dart' show showMembersDrawer;
-import 'common.dart' show Avatar;
+import 'common.dart' show Choice, copyChoice, showChoices, Avatar;
 import 'drawer_head.dart';
 import 'group_drawer.dart' show showGroupDrawer;
 
@@ -161,6 +163,12 @@ class GroupMemberRow extends StatelessWidget {
     final p = person;
     return GlacierPressable(
       onPressed: onPress,
+      onLongPress: () => showChoices(context, title: person.name, choices: [
+        if (network.hasProfiles && person.id.isNotEmpty)
+          Choice('View profile', Lucide.userRound, () => showProfile(context, ProfileSubject.on(network, id: person.id, name: person.name))),
+        copyChoice('Copy name', person.name),
+        Choice('Group details', Lucide.users, onPress),
+      ]),
       semanticLabel: [p.name, if (p.me) 'You'.t, if (p.owner) 'Owner'.t else if (p.admin) 'Admin'.t, if (p.number != null) p.number!].join(', '),
       builder: (context, state) => Container(
         decoration: BoxDecoration(

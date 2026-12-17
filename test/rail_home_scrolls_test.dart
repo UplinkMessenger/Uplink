@@ -2,10 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glacier/glacier.dart' show GlacierContext;
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/ui/nav_bar.dart' show NavItem;
 import 'package:ghost_messaging/ui/nav_rail.dart';
+import 'package:ghost_messaging/ui/special_badges.dart' show uplinkLogoIcon;
 import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 
 import 'support/list_harness.dart';
@@ -39,6 +39,19 @@ void main() {
   final home = find.byKey(const ValueKey('rail-home'), skipOffstage: false);
   Finder face(Circle c) => find.byKey(ValueKey('rail-circle-${c.seed}'), skipOffstage: false);
 
+  testWidgets('desktop scrollbars use rounded, inset thumbs in the current theme', (tester) async {
+    final sheet = await loadSheet(tester);
+    for (final theme in ['light', 'dark']) {
+      await pumpScreen(tester, sheet, ListView(children: const [SizedBox(height: 2000)]), state,
+          platform: 'desktop', theme: theme);
+      final thumb = find.byType(RawScrollbar);
+      final bar = tester.widget<RawScrollbar>(thumb);
+      expect(bar.radius!.x, greaterThanOrEqualTo(bar.thickness! / 2));
+      expect(bar.crossAxisMargin, greaterThan(0));
+      expect(bar.thumbColor, tester.element(thumb).tokens.color('app-ink-3').withValues(alpha: 0.52));
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   for (final direction in TextDirection.values) {
     for (final ordered in [false, true]) {
       testWidgets('Home scrolls away with the circles (${ordered ? 'in their own order' : 'as they came'}, ${direction.name})', (tester) async {
@@ -55,7 +68,7 @@ void main() {
                   child: NavRail(
                     circles: circles,
                     openCircle: null,
-                    home: const NavItem(id: 'messages', icon: Lucide.plus, label: 'Home'),
+                    home: const NavItem(id: 'messages', icon: uplinkLogoIcon, logo: true, label: 'Home', count: 1),
                     items: const [],
                     active: 'messages',
                     onSelect: (_) {},
@@ -75,11 +88,17 @@ void main() {
         );
         expect(home, findsOneWidget);
         final rail = find.byType(NavRail);
+        expect(find.descendant(of: rail, matching: find.byType(RawScrollbar)), findsNothing);
+        // Check the whole badge, including its border, against the scrolling clip.
+        final count = find.descendant(of: home, matching: find.text('1'));
+        final badge = find.ancestor(of: count, matching: find.byType(Container)).first;
+        final viewport = find.byKey(const PageStorageKey('rail-circles'));
+        expect(tester.getRect(badge).top, greaterThanOrEqualTo(tester.getRect(viewport).top));
         // Home at the rail's head and in its middle, the first circle under it.
         expect(tester.getCenter(home).dx, moreOrLessEquals(tester.getCenter(rail).dx, epsilon: 0.5));
         expect(tester.getCenter(home).dy, lessThan(tester.getCenter(face(circles.first)).dy));
         final homeAt = tester.getCenter(home).dy, firstAt = tester.getCenter(face(circles.first)).dy;
-        final list = tester.state<ScrollableState>(find.descendant(of: find.byKey(const PageStorageKey('rail-circles')), matching: find.byType(Scrollable)).first);
+        final list = tester.state<ScrollableState>(find.descendant(of: viewport, matching: find.byType(Scrollable)).first);
         list.position.jumpTo(16);
         await tester.pump();
         // Both up by the same: Home is in the list, not over it.
@@ -91,7 +110,7 @@ void main() {
         expect(list.position.maxScrollExtent, greaterThan(200));
         expect(home.hitTestable(), findsNothing);
         expect(tester.takeException(), isNull);
-      });
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
     }
   }
 }

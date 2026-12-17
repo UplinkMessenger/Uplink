@@ -43,7 +43,7 @@ void main() {
         final original = Tokens.root(source, attrs: study.attributes(platform));
         final page = Tokens.root(base, attrs: look.attrs(platform: platform));
         expect(page.isDark, original.isDark);
-        expect(page.graphite, platform == 'desktop');
+        expect(page.graphite, isTrue);
         void compare(Tokens app, Tokens reference, List<String> names) {
           for (final name in names) {
             expect(
@@ -166,7 +166,7 @@ void main() {
         expect(app.look, look);
         final t = tester.element(find.byType(ThemePicker)).tokens;
         expect(t.isDark, look.dark);
-        expect(t.graphite, platform == 'desktop');
+        expect(t.graphite, isTrue);
         expect(tester.widget<GlacierPressable>(option(look)).selected, isTrue);
         expect(app.bubble, look == Look.ghost ? 'green' : 'theme');
         final loaded = AppState();

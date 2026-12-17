@@ -12,6 +12,7 @@ import '../api/server.dart';
 import 'setup.dart' show TextsStep;
 import 'api_pane.dart';
 import 'test_status_pane.dart' show testStatusHue, testStatusPane, testStatusSummary;
+import 'sync_watch.dart' show chooseSync;
 import 'app_lock_ui.dart' show AppLockPane, appLockSummary;
 import '../inbox/inbox.dart';
 import 'blocking.dart';
@@ -1941,6 +1942,13 @@ List<Widget> _developer(BuildContext context, SettingsModel m) {
           label: 'Developer mode',
           hint: const Tr('Shows Settings › API, Plugins in development below, and Settings › Plugins › In development.'),
           control: GlacierSwitch(checked: app.flag('dev_mode', fallback: false), onCheckedChange: (on) => app.setFlag('dev_mode', on), ariaLabel: 'Developer mode'),
+        ),
+        SettingRow(
+          key: const ValueKey('clear-sync-cache'),
+          icon: _icon(Lucide.refreshCw),
+          label: 'Clear cache and resync',
+          hint: const Tr('Choose a circle or all spaces. Watch incoming packets and slow frames while the app reloads.'),
+          onPress: () => chooseSync(context),
         ),
       ],
     ),

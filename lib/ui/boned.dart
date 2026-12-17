@@ -29,6 +29,9 @@ class Boned extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // An outer Boned already walks this subtree and owns its semantics.
+    // Don't create an idle clock and a second renderer for every nested row.
+    if (within(context)) return child;
     final drawn = IgnorePointer(
       child: ExcludeFocus(
         child: ExcludeSemantics(
@@ -152,7 +155,19 @@ class BonedList extends StatelessWidget {
   Widget build(BuildContext context) => Boned(
         label: label,
         child: fill
-            ? ListView.builder(physics: const NeverScrollableScrollPhysics(), primary: false, padding: padding, reverse: reverse, itemCount: count, itemBuilder: row)
+            ? ListView.builder(
+                // A skeleton never scrolls. There is no next screen to prebuild.
+                scrollCacheExtent: const ScrollCacheExtent.pixels(0),
+                addAutomaticKeepAlives: false,
+                addRepaintBoundaries: false,
+                addSemanticIndexes: false,
+                physics: const NeverScrollableScrollPhysics(),
+                primary: false,
+                padding: padding,
+                reverse: reverse,
+                itemCount: count,
+                itemBuilder: row,
+              )
             : Padding(
                 padding: padding,
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (var i = 0; i < count; i++) Builder(builder: (context) => row(context, i))]),
@@ -191,16 +206,21 @@ class _Bones extends SingleChildRenderObjectWidget {
 
 /// One thing to draw: a shape of bone, or a surface as the widget has it (a card's ground and edge).
 class _Shape {
-  _Shape(this.box, this.to, {this.decoration, this.clips = const []});
+  _Shape(this.box, this.to, {this.decoration, this.direction = TextDirection.ltr, this.clips = const []});
   final RRect box;
   final Matrix4 to;
   final Decoration? decoration;
+  final TextDirection direction;
 
   /// What its surroundings cut it to, in [RenderBoned]'s own measure.
   final List<Path> clips;
 
-  /// Its outline as those cut it, where they do: null where it lies whole inside them all.
-  late final Path? cut = () {
+  // Nearly every shape is just translated. Draw those directly and compute
+  // paths for clipped or transformed shapes once per layout, never per tick.
+  late final Offset? translation = MatrixUtils.getAsTranslation(to);
+  late final RRect? translated = translation == null ? null : box.shift(translation!);
+  late final Path? path = () {
+    if (clips.isEmpty && (decoration != null || translated != null)) return null;
     final d = decoration;
     var path = (Path()
           ..addRRect(d is BoxDecoration && d.shape == BoxShape.circle ? RRect.fromRectXY(box.outerRect, box.width / 2, box.height / 2) : box))
@@ -212,7 +232,7 @@ class _Shape {
       whole = false;
       path = Path.combine(PathOperation.intersect, path, c);
     }
-    return whole ? null : path;
+    return whole && (d != null || translated != null) ? null : path;
   }();
 }
 
@@ -229,6 +249,7 @@ class RenderBoned extends RenderProxyBox {
   double _last = 0;
 
   void take({required Color rest, required Color light, required bool square, required Animation<double>? clock, required Size window}) {
+    if (identical(clock, _clock) && rest == _rest && light == _light && square == _square && window == _window) return;
     if (!identical(clock, _clock)) {
       if (attached) _clock?.removeListener(_lit);
       _clock = clock;
@@ -286,24 +307,24 @@ class RenderBoned extends RenderProxyBox {
     final bone = boneLight(at: _clock?.value ?? 0, window: _window, rest: _rest, light: _light, shift: -localToGlobal(Offset.zero));
     for (final s in shapes) {
       final d = s.decoration;
-      final cut = s.cut;
+      final cut = s.path;
       // Cut to what is round it as a path: a clip here flashes the window white on Impeller (d51092c5).
       if (cut != null) {
         final fill = d == null ? bone : (d is BoxDecoration && d.color != null ? (Paint()..color = d.color!) : null);
         if (fill != null) canvas.drawPath(cut, fill);
         continue;
       }
-      canvas.save();
       if (d != null) {
+        canvas.save();
         canvas.transform(s.to.storage);
-        final painter = d.createBoxPainter();
-        painter.paint(canvas, Offset(s.box.left, s.box.top), ImageConfiguration(size: s.box.outerRect.size, textDirection: TextDirection.ltr));
+        // ShapeDecoration requires a callback even for a static surface.
+        final painter = d.createBoxPainter(markNeedsPaint);
+        painter.paint(canvas, Offset(s.box.left, s.box.top), ImageConfiguration(size: s.box.outerRect.size, textDirection: s.direction));
         painter.dispose();
+        canvas.restore();
       } else {
-        // Moved as a path, not by the canvas: the light is measured across the window.
-        canvas.drawPath((Path()..addRRect(s.box)).transform(s.to.storage), bone);
+        canvas.drawRRect(s.translated!, bone);
       }
-      canvas.restore();
     }
     canvas.restore();
   }
@@ -314,6 +335,12 @@ class RenderBoned extends RenderProxyBox {
     final out = <_Shape>[];
     final top = child;
     if (top != null) _look(top, out, const []);
+    // A component that reserves space before it has content (for example
+    // an empty image slot) has no paintable leaves yet. Use its actual
+    // bounds, without turning the gaps between other components into bars.
+    if (!size.isEmpty && !out.any((shape) => shape.decoration == null)) {
+      out.add(_Shape(_rounded(Offset.zero & size, 8), Matrix4.identity()));
+    }
     return out;
   }
 
@@ -330,12 +357,23 @@ class RenderBoned extends RenderProxyBox {
   RRect _rounded(Rect r, double corner) => RRect.fromRectAndRadius(r, Radius.circular(_square ? 0 : corner));
 
   void _look(RenderObject o, List<_Shape> out, List<Path> clips) {
-    if (o is RenderOffstage && o.offstage) return;
-    if (o is RenderOpacity && o.opacity == 0) return;
-    if (o is RenderAnimatedOpacityMixin && o.opacity.value == 0) return;
+    // IndexedStack lays out every tab, including the ones hidden behind
+    // the current tab. Only the visible tab contributes to the placeholder.
+    if (o is RenderIndexedStack) {
+      final index = o.index;
+      if (index == null) return;
+      var tab = o.firstChild;
+      for (var i = 0; i < index && tab != null; i++) {
+        tab = o.childAfter(tab);
+      }
+      if (tab != null) _look(tab, out, clips);
+      return;
+    }
     if (o is RenderBox && (!o.hasSize || o.size.isEmpty)) {
       // Of no size itself, yet what is in it may be drawn past it.
-      o.visitChildren((c) => _look(c, out, clips));
+      o.visitChildren((c) {
+        if (o.paintsChild(c)) _look(c, out, clips);
+      });
       return;
     }
     var inside = clips;
@@ -345,6 +383,10 @@ class RenderBoned extends RenderProxyBox {
     }
     if (o is RenderParagraph) {
       _words(o, out, clips);
+    } else if (o is RenderEditable) {
+      // Opaque even when empty. Never measure a password or its length.
+      _bone(o, _rounded(Offset.zero & o.size, 6), out, clips);
+      return;
     } else if (o is RenderImage) {
       _bone(o, _rounded(Offset.zero & o.size, 4), out, clips);
       return;
@@ -363,7 +405,15 @@ class RenderBoned extends RenderProxyBox {
       _bone(o, _rounded(Offset.zero & o.size, o.size.shortestSide <= 28 ? o.size.shortestSide / 3.5 : 8), out, clips);
       return;
     }
-    o.visitChildren((c) => _look(c, out, inside));
+    final before = out.length;
+    o.visitChildren((c) {
+      if (o.paintsChild(c)) _look(c, out, inside);
+    });
+    // CustomPaint often sizes itself with an empty child (icons, waveforms,
+    // QR codes). It still paints even though no leaf supplied a shape.
+    if (o is RenderCustomPaint && out.length == before && (o.painter != null || o.foregroundPainter != null)) {
+      _bone(o, _rounded(Offset.zero & o.size, 6), out, clips);
+    }
   }
 
   /// [o] as one shape, with the corners of the first ground found in it.
@@ -392,7 +442,7 @@ class RenderBoned extends RenderProxyBox {
   RRect _cornersOf(RenderDecoratedBox o, BoxDecoration d) {
     final box = Offset.zero & o.size;
     if (d.shape == BoxShape.circle) return RRect.fromRectAndRadius(Rect.fromCircle(center: box.center, radius: box.shortestSide / 2), Radius.circular(box.shortestSide / 2));
-    return d.borderRadius?.resolve(TextDirection.ltr).toRRect(box) ?? RRect.fromRectAndRadius(box, Radius.zero);
+    return d.borderRadius?.resolve(o.configuration.textDirection).toRRect(box) ?? RRect.fromRectAndRadius(box, Radius.zero);
   }
 
   /// Whether [o] has nothing in it and draws something of its own. Room kept empty (a SizedBox) draws nothing.
@@ -406,6 +456,18 @@ class RenderBoned extends RenderProxyBox {
   /// one in a colour of its own (a button, a count), is a bone, and what is on it isn't looked at (true).
   bool _ground(RenderDecoratedBox o, List<_Shape> out, List<Path> clips) {
     final d = o.decoration;
+    // Never ask an image provider for the contents of a placeholder.
+    if (d is ShapeDecoration && (d.image != null || d.shape is CircleBorder)) {
+      final bounds = Offset.zero & o.size;
+      final border = d.shape;
+      final radius = switch (border) {
+        CircleBorder() || StadiumBorder() => BorderRadius.circular(bounds.shortestSide / 2),
+        RoundedRectangleBorder() => border.borderRadius.resolve(o.configuration.textDirection),
+        _ => BorderRadius.circular(8),
+      };
+      _bone(o, radius.toRRect(bounds), out, clips);
+      return true;
+    }
     if (d is! BoxDecoration) {
       _surface(o, d, out, clips);
       return false;
@@ -432,7 +494,8 @@ class RenderBoned extends RenderProxyBox {
   void _surface(RenderBox o, Decoration d, List<_Shape> out, List<Path> clips) {
     final to = _to(o);
     if (!MatrixUtils.transformRect(to, Offset.zero & o.size).overlaps(Offset.zero & size)) return;
-    out.add(_Shape(RRect.fromRectAndRadius(Offset.zero & o.size, Radius.zero), to, decoration: d, clips: clips));
+    final direction = o is RenderDecoratedBox ? o.configuration.textDirection : null;
+    out.add(_Shape(RRect.fromRectAndRadius(Offset.zero & o.size, Radius.zero), to, decoration: d, direction: direction ?? TextDirection.ltr, clips: clips));
   }
 
   /// One bar for each line of words, as long as the line, where its letters stand.

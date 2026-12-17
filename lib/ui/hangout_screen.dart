@@ -3,6 +3,7 @@ import '../circles/circles.dart' show Circles, CirclePerm, CircleSystemNote, Cir
 import 'package:flutter/foundation.dart' show listEquals;
 import 'dart:async';
 import 'dart:math' as math;
+import 'command_palette.dart' show ChatSearch;
 import '../app_seen.dart';
 
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -35,6 +36,7 @@ import '../voice/voice.dart';
 import '../voice/voice_changer.dart';
 import 'call_float.dart' show CallPageMark;
 import 'boned.dart';
+import 'held_space.dart';
 import 'common.dart';
 import 'automod_screens.dart';
 import 'connecting_banner.dart';
@@ -184,7 +186,7 @@ class _NoRoomYet extends StatelessWidget {
                   ],
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: _SpaceRun.maxWidth(context)),
-                    child: _SpaceGround(mine: m.mine, first: m.first, last: m.last, mineBg: t.color('app-paper-3'), child: Text(m.text, style: pageText(t, t.fontSize('md'), height: 1.3))),
+                    child: _SpaceGround(mine: m.mine, first: m.first, last: m.last, mineBg: t.color('app-paper-3'), child: Text(m.text, style: pageText(t, t.chatTextSize, height: 1.3))),
                   ),
                 ),
               ),
@@ -199,23 +201,11 @@ class _NoRoomYet extends StatelessWidget {
   }
 }
 
-class _HangoutScreenState extends State<HangoutScreen> {
-  HangoutRoom? _room;
+class _HangoutScreenState extends State<HangoutScreen> with HoldsSpace<HangoutScreen> {
   String _tab = 'people';
 
   @override
-  void initState() {
-    super.initState();
-    unawaited(Voice.instance.hold(widget.channel).then((r) {
-      if (mounted) setState(() => _room = r);
-    }));
-  }
-
-  @override
-  void dispose() {
-    unawaited(Voice.instance.release(widget.channel));
-    super.dispose();
-  }
+  VoiceChannel get spaceToHold => widget.channel;
 
   /// Joins the space's call (with the camera on for [video]), then shows it where this window shows a call.
   Future<void> _join({bool video = false}) async {
@@ -265,7 +255,7 @@ class _HangoutScreenState extends State<HangoutScreen> {
     final t = context.tokens;
     final c = widget.channel;
     final shell = AppShell.maybeOf(context);
-    final graphite = t.graphite && c.circle != null;
+    final graphite = t.spaceTree && c.circle != null;
     final detail = spaceHeaderLine(c, room);
     final line = graphite && c.kind == SpaceKind.text && detail == c.kind.label ? 'Text space'.t : detail;
     final edit = room != null && room.canManage ? () => editSpaceAbout(context, room) : null;
@@ -282,7 +272,7 @@ class _HangoutScreenState extends State<HangoutScreen> {
       Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold')),
       Text(line, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
     ]);
-    final hasMenu = t.graphite && room != null && !room.outOfBlend;
+    final hasMenu = t.spaceTree && room != null && !room.outOfBlend;
     final heading = Row(children: [
       if (showToggle) ...[
         IconTap(icon: Lucide.panelLeft, label: 'Toggle sidebar', box: 36, size: 17, color: t.color('app-ink-2'), onPressed: shell.toggleSide),
@@ -295,6 +285,8 @@ class _HangoutScreenState extends State<HangoutScreen> {
         Flexible(child: ChatTitleMenu(
           key: const ValueKey('space-title-menu'),
           onOpen: (anchor) => showChoices(context, anchor: anchor, title: c.name, choices: [
+            ?ChatSearch.space(context, c, (key) => Snoozed.instance.showOnOpen(Snoozed.space(c.room), key)),
+            if (menu != null) Choice('Space settings', Lucide.settings, menu),
             if (edit != null) Choice('Edit description', Lucide.penLine, edit),
             if (room.can(Perm.invite) && _circleInvites(c)) Choice('Invite people', Lucide.userPlus, () => showSpaceInvite(context, c)),
             Choice('Members', Lucide.users, () => showSpaceMembers(context, room)),
@@ -329,7 +321,7 @@ class _HangoutScreenState extends State<HangoutScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final v = Voice.instance;
-    final room = _room ?? v.hangoutFor(widget.channel);
+    final room = heldSpace;
     // The window is named for the space while it is open, where no circle of its names it first
     // (lib/ui/window_title.dart).
     // In this space's call the page is the call's: nothing floats over it while it is on the screen (GMFB-64).
@@ -353,9 +345,9 @@ class _HangoutScreenState extends State<HangoutScreen> {
         // Under the pill in the list's place: what stands at the foot (the composer, the dock) stands above it.
         final pill = widget.inSidebar ? AppShell.pillRoom(context) : 0.0;
         final dockAt = pad + (widget.inSidebar ? pill : NavPill.inset(t));
-        // A circle's space beside the circle's list (a wide window): the list's own Invite stands just beside it, so the
-        // space's page leaves its own out rather than show two of the same button side by side.
-        final besideCircle = wide && widget.channel.circle != null;
+        // The title menu already offers Invite when the space is ready.
+        final inviteInMenu = t.spaceTree && room != null && !room.outOfBlend;
+        final besideCircle = (wide || inviteInMenu) && widget.channel.circle != null;
         final actions = [
           // Members: in a circle's space where the shield for its settings was (Matt, 2026-11-20: "remove the shield icon for
           // the quick space settings, instead show a members icon there and list the memebers in a given space within the
@@ -436,7 +428,9 @@ class _HangoutScreenState extends State<HangoutScreen> {
                 Padding(padding: EdgeInsetsDirectional.only(end: t.space(1)), child: RippleAvatar(name: v.nameOf(id), level: 0, size: 30)),
               if (inVoice.isNotEmpty) SizedBox(width: t.space(1)),
               Expanded(
-                child: Text(
+                child: inVoice.isEmpty && (room == null || room.loadingHistory)
+                    ? BonedText('3 here · nobody in voice', label: null, style: pageText(t, t.fontSize('sm')))
+                    : Text(
                   inVoice.isEmpty ? (here.isEmpty || dialup ? 'Nobody in voice' : '${here.length} here · nobody in voice') : '${inVoice.length} connected · ${inVoice.map(v.nameOf).join(', ')}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -529,34 +523,21 @@ class HangoutStage extends StatefulWidget {
   State<HangoutStage> createState() => _HangoutStageState();
 }
 
-class _HangoutStageState extends State<HangoutStage> {
-  HangoutRoom? _room;
-
+class _HangoutStageState extends State<HangoutStage> with HoldsSpace<HangoutStage> {
   @override
-  void initState() {
-    super.initState();
-    unawaited(Voice.instance.hold(widget.channel).then((r) {
-      if (mounted) setState(() => _room = r);
-    }));
-  }
-
-  @override
-  void dispose() {
-    unawaited(Voice.instance.release(widget.channel));
-    super.dispose();
-  }
+  VoiceChannel get spaceToHold => widget.channel;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     final v = Voice.instance;
-    final room = _room ?? v.hangoutFor(widget.channel);
+    final room = heldSpace;
     final media = v.media;
     return ListenableBuilder(
       listenable: Listenable.merge([v.shape, ?room?.shape, ?media?.remote, ?media?.localVideo, ?media?.localScreen, ?v.session, OpenSpaces.instance]),
       builder: (context, _) {
         final s = v.session?.channel.room == widget.channel.room ? v.session : null;
-        final chat = room == null ? const SizedBox.shrink() : HangoutChat(room: room);
+        final chat = room == null ? _NoRoomYet(channel: widget.channel) : HangoutChat(room: room);
         final videos = s != null && CallVideos.any(s);
         // In an open space's call: its floor over the chat, as the videos are (lib/ui/open_space_view.dart).
         final open = OpenSpaces.isCall(s);
@@ -797,7 +778,7 @@ class HangoutChat extends StatefulWidget {
   /// A thread asked to open from outside its chat, by its space's seed and the message it hangs from: one of a space's
   /// threads pressed in its circle's list (GMFB-102). The space's chat opens it as it is drawn, or at once where it is
   /// already open.
-  static final threadAsked = ValueNotifier<({String seed, String root})?>(null);
+  static final threadAsked = ValueNotifier<({String seed, String root, bool write})?>(null);
 
   @override
   State<HangoutChat> createState() => _HangoutChatState();
@@ -925,7 +906,7 @@ class _HangoutChatState extends State<HangoutChat> {
     void read() {
       // Only in front of the person (lib/app_seen.dart): left open behind another window, what comes is unread until
       // they are back ([_frontChanged]).
-      if (mounted && AppSeen.inFront) Voice.instance.markRead(widget.room.channel);
+      if (mounted && AppSeen.inFront && !widget.room.loadingHistory) Voice.instance.markRead(widget.room.channel);
     }
 
     now && SchedulerBinding.instance.schedulerPhase != SchedulerPhase.persistentCallbacks ? read() : WidgetsBinding.instance.addPostFrameCallback((_) => read());
@@ -936,7 +917,7 @@ class _HangoutChatState extends State<HangoutChat> {
   void _frontChanged() {
     if (!mounted || !AppSeen.front.value) return;
     MentionAlerts.showing = widget.room.channel.seed;
-    Voice.instance.markRead(widget.room.channel);
+    if (!widget.room.loadingHistory) Voice.instance.markRead(widget.room.channel);
   }
 
   /// The room changed: what shows is read, the names people gave are kept, and who came and who left since the last
@@ -1065,7 +1046,7 @@ class _HangoutChatState extends State<HangoutChat> {
         toast(context, 'That thread isn\'t here any more');
         return;
       }
-      _openThread(root);
+      _openThread(root, write: asked.write && widget.room.mayWriteIn(root.id));
     });
   }
 
@@ -1129,7 +1110,7 @@ class _HangoutChatState extends State<HangoutChat> {
     HapticFeedback.mediumImpact();
     showChoices(context, choices: [
       if (widget.room.mayWrite) Choice('Reply', LucideMore.reply, () => _startReply(m)),
-      if (m.thread == null) Choice('Reply in thread', Lucide.messageSquare, () => _openThread(m, write: true)),
+      if (m.thread == null && widget.room.mayWriteIn(m.id)) Choice('Reply in thread', Lucide.messageSquare, () => _openThread(m, write: true)),
       if (widget.room.canEdit(m)) Choice('Edit', Lucide.penLine, () => _startEdit(m)),
       if (m.text.isNotEmpty) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
       ...pinChoice(widget.room, m),
@@ -1189,7 +1170,9 @@ class _HangoutChatState extends State<HangoutChat> {
       return x.year == y.year && x.month == y.month && x.day == y.day;
     }
 
-    final transcript = JumpToLatest(
+    final transcript = room.loadingHistory && going.isEmpty
+        ? const Transcript(child: SkeletonChat.lines(label: 'Loading messages…', padding: EdgeInsets.all(6)))
+        : JumpToLatest(
       controller: _scroll,
       chat: _spot,
       incoming: _incoming(room),
@@ -1319,7 +1302,16 @@ class _HangoutChatState extends State<HangoutChat> {
         // Its greeting space has a line for each newcomer, asking whoever reads it to say hello (Matt, 2026-11-29).
         final greet = circle != null && circle.manifest.greetSpace == room.channel.seed;
         // A thread's replies are in its page, not here (GMFB-36).
-        final threads = room.threads;
+        final going = room.outgoing.reversed.where((o) => o.thread == null).toList();
+        void backgroundMenu() => showChoices(context, title: room.channel.name, choices: [
+          ?ChatSearch.space(context, room.channel, _showMessage),
+          ?jumpToLatest(_scroll),
+          Choice('Members', Lucide.users, () => showSpaceMembers(context, room)),
+          if (room.channel.circle == null) Choice('Space settings', Lucide.settings, () => showHangoutMenu(context, room.channel)),
+        ]);
+        final loading = room.loadingHistory && going.isEmpty;
+        // Don't index and lay out a partial transcript on every packet.
+        final threads = loading ? null : room.threads;
         // The thread open beside the chat, by the message it hangs from: in the shell's aside, or in this chat's own
         // panel where there is no shell.
         final inAside = AppShell.asideOf(this.context);
@@ -1327,14 +1319,12 @@ class _HangoutChatState extends State<HangoutChat> {
         // A blend's chat is told of its circles coming and going the same way (lib/circles/blends.dart notesIn).
         final blendNotes = room.channel.blend ? circles.blends.notesIn(room.channel.seed) : const <CircleSystemNote>[];
         final list = <Object>[
-          ...room.timeline,
+          if (!loading) ...room.timeline,
           if (system) ...circles.systemNotesIn(circle) else if (greet) ...circles.greetingsIn(circle),
           ...blendNotes,
         ];
         if (system || greet || blendNotes.isNotEmpty) list.sort((a, b) => _atOf(a).compareTo(_atOf(b)));
         final rows = [...list.reversed, if (welcome) _welcomeRow];
-        // Messages with files on their way, newest at the foot, under everything sent.
-        final going = room.outgoing.reversed.where((o) => o.thread == null).toList();
         // The space's own roles, and in a circle its roles too (lib/circles: CirclePerm.write; spaceMayWrite).
         final mayWrite = spaceMayWrite(room, circles: widget.circles);
         final (mineBg, mineInk) = myBubble(t, AppState.of(context));
@@ -1351,12 +1341,12 @@ class _HangoutChatState extends State<HangoutChat> {
           SnoozedReminders(chat: _snoozeKey, onShow: _showMessage),
           Expanded(
             // Dial-Up writes the space as a chat room: its transcript, and who is here beside it or over it.
-            child: isDialup(context)
+            child: room.historyUnavailable && rows.isEmpty && going.isEmpty
+                ? Center(child: Tr('Waiting for the relay server…', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))))
+                : isDialup(context)
                 ? _chatRoom(room)
-                : rows.isEmpty && going.isEmpty && !room.reached
-                // Not in its room on the relay server yet: its messages in bones, not "No messages yet", which is
-                // not known until the room has answered (lib/ui/skeleton.dart).
-                ? SkeletonChat(
+                : loading || (rows.isEmpty && going.isEmpty && !room.opened)
+                ? DrawnFor(of: [room, t, mineBg, mineInk], builder: (context) => SkeletonChat(
                     label: 'Loading messages…',
                     row: (context, b) => _Message(
                       room: room,
@@ -1367,9 +1357,9 @@ class _HangoutChatState extends State<HangoutChat> {
                       mineInk: mineInk,
                       flat: room.channel.circle != null,
                     ),
-                  )
+                  ))
                 : rows.isEmpty && going.isEmpty
-                ? Center(child: Text('No messages yet', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))))
+                ? MenuTarget(open: backgroundMenu, child: Center(child: Text('No messages yet', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))))
                 // The down arrow over the list's foot, back to the newest message (Matt, 2026-11-17: "add a down arrow
                 // that pops up when we enter a chat and we're not scrolled to the bottom or after we scroll up a certain
                 // amount").
@@ -1403,6 +1393,7 @@ class _HangoutChatState extends State<HangoutChat> {
                     lead: going.length,
                     // The list that can go straight to a row (lib/ui/chat_rows.dart).
                     child: ChatListView.builder(
+                    onMenu: backgroundMenu,
                     controller: _scroll,
                     sentAt: switch (rows.firstOrNull) {
                       HangoutMessage m when going.isEmpty && m.from == room.me => DateTime.fromMillisecondsSinceEpoch(m.at),
@@ -1464,7 +1455,7 @@ class _HangoutChatState extends State<HangoutChat> {
                       final first = newDay || before == null || before.from != m.from || apart(m, before);
                       final last = after == null || !sameDay(after) || after.from != m.from || apart(after, m);
                       // Its thread's line under it, where it has one (GMFB-36): on the left under the words.
-                      final thread = threads[m.id];
+                      final thread = threads?[m.id];
                       final open = openThreadId == m.id, sought = m.id == _shownId, puffing = _poofing.contains(m.id);
                       final day = newDay ? dayHeading(at) : null;
                       // Drawn again only where something of its own changed: the message, its place in its run, its
@@ -1496,6 +1487,8 @@ class _HangoutChatState extends State<HangoutChat> {
                                     // The thread open beside the chat: its line held down.
                                     open: open,
                                     onOpen: () => _openThread(m),
+                                    onJump: () => _showMessage(m.id),
+                                    onWrite: room.mayWriteIn(m.id) ? () => _openThread(m, write: true) : null,
                                   ),
                                 ]);
                           // A snooze's reminder asked for it: its row is found under this key (scrollToShown).
@@ -1525,7 +1518,7 @@ class _HangoutChatState extends State<HangoutChat> {
               // The box is its own to draw (it follows the room's shape): a message that comes is nothing of it.
               child: DrawnFor(
                 of: [room, widget.uploads, widget.circles, t, _around],
-                builder: (context) => SpaceComposer(key: _composer, room: room, uploads: widget.uploads, circles: widget.circles, nameOf: _nameOf),
+                builder: (context) => SpaceComposer(key: _composer, jump: _showMessage, room: room, uploads: widget.uploads, circles: widget.circles, nameOf: _nameOf),
               ),
             ),
           ),
@@ -1889,7 +1882,7 @@ class _SpaceRun extends StatelessWidget {
   /// Where a bubble starts, past the face beside it: none beside your own.
   static double faceGap(Tokens t, {required bool mine}) => mine ? 0.0 : faceSize(t) + t.space(2);
 
-  static double maxWidth(BuildContext context) => MediaQuery.sizeOf(context).width * 0.72;
+  static double maxWidth(BuildContext context) => context.tokens.chatBubbleWidth(MediaQuery.sizeOf(context).width, 0.72);
 
   @override
   Widget build(BuildContext context) {
@@ -1928,7 +1921,7 @@ class _SpaceGround extends StatelessWidget {
     final tight = Radius.circular(lookCorner(t, '0.375rem', most: 1));
     return BoneWhole(
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
+        padding: t.chatBubblePadding,
         decoration: BoxDecoration(
           color: mentionsMe ? Color.alphaBlend(t.color('app-accent').withValues(alpha: 0.12), theirBubble(t, onBackground: false)) : (mine ? mineBg : theirBubble(t, onBackground: false)),
           border: mentionsMe ? Border.all(color: t.color('app-accent'), width: 1.5) : chatBubbleRim(t, mine, mineBg),
@@ -1944,9 +1937,6 @@ class _SpaceGround extends StatelessWidget {
     );
   }
 }
-
-// Channel drafts, replies and posted messages share the same type size.
-double _channelTextSize(Tokens t) => t.graphite ? t.lenOf('0.875rem') : t.fontSize('md');
 
 /// One message of a space's chat: a bubble, as in a conversation, or a channel's line ([flat]) in a circle.
 class _Message extends StatelessWidget {
@@ -1993,7 +1983,7 @@ class _Message extends StatelessWidget {
     if (on == null || _claude) return child;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => on(message.from), child: Semantics(button: true, child: child)),
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => on(message.from), onSecondaryTap: () => on(message.from), child: Semantics(button: true, child: child)),
     );
   }
 
@@ -2039,7 +2029,7 @@ class _Message extends StatelessWidget {
       }) : null, choices: [
         if (room.mayWrite && onReply != null) Choice('Reply', LucideMore.reply, () => onReply!.call()),
         // Not in the thread's own view, where the message it hangs from is at the top and the box below is the reply.
-        if (m.thread == null && !inThread) Choice('Reply in thread', Lucide.messageSquare, () => onThread != null ? onThread!() : openThread(context, room, m)),
+        if (m.thread == null && !inThread && room.mayWriteIn(m.id)) Choice('Reply in thread', Lucide.messageSquare, () => onThread != null ? onThread!() : openThread(context, room, m)),
         if (room.canEdit(m) && onEdit != null) Choice('Edit', Lucide.penLine, () => onEdit!.call()),
         if (m.text.isNotEmpty) Choice('Copy', Lucide.copy, () => Clipboard.setData(ClipboardData(text: m.text))),
         // Beside the reactions, a Stardust tip (GMFB-161).
@@ -2066,11 +2056,11 @@ class _Message extends StatelessWidget {
         mineBg: mineBg,
         mentionsMe: mentionsMe,
         child: m.reply == null
-            ? _words(t, shown, pageText(t, t.fontSize('md'), color: mine ? mineInk : t.color('app-ink'), height: 1.3), mine ? mineInk : t.color('app-ink'))
+            ? _words(t, shown, pageText(t, t.chatTextSize, color: mine ? mineInk : t.color('app-ink'), height: 1.3), mine ? mineInk : t.color('app-ink'))
             : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 SpaceQuote(reply: m.reply!, me: room.me, ink: mine ? mineInk : t.color('app-ink')),
                 SizedBox(height: t.space(1)),
-                _words(t, shown, pageText(t, t.fontSize('md'), color: mine ? mineInk : t.color('app-ink'), height: 1.3), mine ? mineInk : t.color('app-ink')),
+                _words(t, shown, pageText(t, t.chatTextSize, color: mine ? mineInk : t.color('app-ink'), height: 1.3), mine ? mineInk : t.color('app-ink')),
               ]),
       ),
     );
@@ -2181,7 +2171,7 @@ extension on _Message {
       onMoreReactions: room.mayReact ? () => pickReaction(context, onPick: react) : null,
       onReply: room.mayWrite ? onReply : null,
       onEdit: room.canEdit(m) && onEdit != null ? onEdit : null,
-      onThread: m.thread == null && !inThread ? () => onThread != null ? onThread!() : openThread(context, room, m) : null,
+      onThread: m.thread == null && !inThread && room.mayWriteIn(m.id) ? () => onThread != null ? onThread!() : openThread(context, room, m) : null,
       child: child,
     );
   }
@@ -2314,7 +2304,7 @@ extension on _Message {
         if (m.text.isNotEmpty) SizedBox(height: t.space(1)),
       ],
       if (shown != null) OriginalCard(view: shown, maxWidth: maxWidth),
-      if (m.text.isNotEmpty) _words(t, shown, pageText(t, _channelTextSize(t), color: ink, height: 1.4), ink),
+      if (m.text.isNotEmpty) _words(t, shown, pageText(t, t.chatTextSize, color: ink, height: 1.4), ink),
       // Notion links, opened out where the circle has Notion (lib/ui/notion_card.dart).
       ...notionCardsUnder(context, room.channel, m.text, maxWidth: math.min(maxWidth, t.lenOf('30rem'))),
       // Every other link's card, and a GIF's or a picture's link as the picture (lib/ui/link_cards.dart).
@@ -2345,9 +2335,11 @@ Widget? _paidCard(VoiceChannel channel, HangoutRoom? room) {
 
 Widget _membersButton(BuildContext context, HangoutRoom room) {
   final t = context.tokens;
-  final compact = t.graphite && room.channel.circle != null;
-  final button = IconTap(key: const ValueKey('space-members'), icon: Lucide.users, label: 'Members', box: compact ? 36 : null, onPressed: () => showSpaceMembers(context, room));
-  if (!compact || MediaQuery.sizeOf(context).width < 500) return button;
+  final compact = t.spaceTree && room.channel.circle != null;
+  final button = IconTap(key: const ValueKey('space-members'), icon: Lucide.users, label: 'Members', box: compact && !t.touchLayout ? 36 : null, onPressed: () => showSpaceMembers(context, room));
+  if (!compact) return button;
+  final narrow = MediaQuery.sizeOf(context).width < 500;
+  final stride = narrow ? 13.0 : 16.0;
   return ListenableBuilder(
     listenable: Listenable.merge([Circles.instance, Voice.instance.people]),
     builder: (context, _) {
@@ -2367,16 +2359,16 @@ Widget _membersButton(BuildContext context, HangoutRoom room) {
             visible: state.focused,
             radius: 8,
             child: Container(
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 11),
+              height: t.touchLayout ? 44 : 36,
+              padding: EdgeInsets.symmetric(horizontal: narrow ? 6 : 11),
               decoration: BoxDecoration(
                 color: state.hovered || state.pressed ? t.color('app-paper-3') : null,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: ExcludeSemantics(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                SizedBox(width: 24 + (faces.length - 1) * 16.0, height: 24, child: Stack(children: [
+                SizedBox(width: 24 + (faces.length - 1) * stride, height: 24, child: Stack(children: [
                   for (final (i, p) in faces.indexed)
-                    PositionedDirectional(start: i * 16.0, child: Container(
+                    PositionedDirectional(start: i * stride, child: Container(
                       padding: const EdgeInsets.all(1),
                       decoration: BoxDecoration(shape: BoxShape.circle, color: t.color('app-paper')),
                       child: CircleMemberFace(person: p, size: 22),
@@ -3144,14 +3136,24 @@ class HangoutSettingsScreen extends StatefulWidget {
 
 class _HangoutSettingsScreenState extends State<HangoutSettingsScreen> {
   HangoutRoom? _room;
+  bool _opening = true;
 
   @override
   void initState() {
     super.initState();
     _room = Voice.instance.hangoutFor(widget.channel);
-    unawaited(Voice.instance.hold(widget.channel).then((r) {
-      if (mounted) setState(() => _room = r);
-    }));
+    unawaited(_open());
+  }
+
+  Future<void> _open() async {
+    try {
+      final room = await Voice.instance.hold(widget.channel);
+      if (mounted) _room = room;
+    } catch (_) {
+      // A room already in memory can still be displayed offline.
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
   }
 
   @override
@@ -3163,6 +3165,18 @@ class _HangoutSettingsScreenState extends State<HangoutSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final room = _room;
+    if (room == null && _opening) {
+      final t = context.tokens;
+      return GhostPage(
+        title: widget.channel.name,
+        loadingLabel: 'Loading…',
+        body: ListView(padding: EdgeInsets.all(t.space(4)), children: [
+          PaneSection(title: 'Space', children: BonedRow.many(5, icon: const AppIcon(Lucide.users, size: 18), hint: 40, press: true)),
+          SizedBox(height: t.space(6)),
+          PaneSection(title: 'Roles and permissions', children: BonedRow.many(3, face: 18, value: 8, press: true)),
+        ]),
+      );
+    }
     if (room == null) {
       return GhostPage(title: widget.channel.name, body: Padding(padding: EdgeInsets.all(context.tokens.space(4)), child: SettingsCallout(child: const Tr('The relay server isn\'t connected, so this space\'s settings can\'t be reached right now.'))));
     }
@@ -3345,7 +3359,8 @@ class _SlowModeLine extends StatelessWidget {
 ///
 /// In the box's place where this person may not write: why not (a read-only space, a role, a circle out of its blend).
 class SpaceComposer extends StatefulWidget {
-  const SpaceComposer({super.key, required this.room, this.thread, this.uploads, this.circles, this.nameOf, this.write = false});
+  const SpaceComposer({super.key, required this.room, this.thread, this.uploads, this.circles, this.nameOf, this.jump, this.write = false});
+  final ValueChanged<String>? jump;
   final HangoutRoom room;
 
   /// The message whose thread this writes in, by its id; null for the space's own chat.
@@ -3461,6 +3476,8 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// The message whose words are in the box to be changed, or null (Matt, 2026-11-20: "I'd like to be able to edit
   /// messages sent in circles from any computer or phone connected to the account that sent it").
   HangoutMessage? _editing;
+  TextEditingValue? _draft;
+  List<Mention> _draftMentions = const [];
 
   /// The message the next one answers, shown over the box (GMFB-13), or null.
   SpaceReply? _replying;
@@ -3468,6 +3485,7 @@ class SpaceComposerState extends State<SpaceComposer> {
   /// Makes the next message an answer to [m], in place of any edit under way, and puts the cursor in the box.
   void _startReply(HangoutMessage m) {
     if (!widget.room.mayWriteIn(widget.thread)) return;
+    if (_editing != null) _stopEditing();
     setState(() {
       _replying = SpaceReply.of(m);
       _editing = null;
@@ -3479,10 +3497,13 @@ class SpaceComposerState extends State<SpaceComposer> {
 
   void _startEdit(HangoutMessage m) {
     if (!widget.room.canEdit(m)) return;
+    if (_editing == null) {
+      _draft = _text.value;
+      _draftMentions = _text.mentions;
+    }
     setState(() {
       _editing = m;
       _replying = null;
-      _picked.clear();
     });
     _text.load(m.text, m.mentions);
     _focus.requestFocus();
@@ -3490,7 +3511,11 @@ class SpaceComposerState extends State<SpaceComposer> {
 
   void _stopEditing() {
     setState(() => _editing = null);
-    _text.clear();
+    final draft = _draft;
+    _draft = null;
+    _text.load(draft?.text ?? '', _draftMentions);
+    if (draft != null && draft.selection.isValid) _text.selection = draft.selection;
+    _draftMentions = const [];
   }
 
   /// Send: saves the message being edited, else sends the files picked with the words, else the words alone. Nothing
@@ -3787,10 +3812,14 @@ class SpaceComposerState extends State<SpaceComposer> {
         final waiting = left > Duration.zero;
         if (waiting) _tickSlowMode();
         final ScheduleTarget schedule = (kind: 'space', target: room.channel.seed, who: room.channel.name);
+        final canPick = attach && FilePlatform.canPickPictures && _picked.length < HangoutMessage.mostFiles;
+        final polls = !waiting && widget.thread == null && room.mayWrite && _picked.isEmpty;
+        final add = _editing == null ? _plusAction(canPick, polls: polls) : null;
         final buttons = composerButtons(
           t,
           hasSomething: _text.text.isNotEmpty || _picked.isNotEmpty,
-          onAttach: _editing != null ? null : _plusAction(attach && FilePlatform.canPickPictures && _picked.length < HangoutMessage.mostFiles, polls: !waiting && widget.thread == null),
+          onAttach: add,
+          attachmentMenu: polls,
           onSticker: _picked.isEmpty && !waiting && _editing == null ? _sticker : null,
           onRecord: attach && Sms.canRecordVoice && _picked.isEmpty && !waiting && _editing == null ? _record : null,
           // An edit is saved whenever, slow mode or not: it is no new message.
@@ -3803,14 +3832,10 @@ class SpaceComposerState extends State<SpaceComposer> {
           onEmoji: _emoji,
           // Send later (lib/ui/schedule_ui.dart): words alone; mentions go as plain words then. To the space's own
           // chat only: a message kept for later is sent as one of the space's, in no thread.
-          onSendMenu: _editing != null || widget.thread != null
+          onSendMenu: _editing != null || widget.thread != null || _replying != null || _picked.isNotEmpty || !room.mayWrite || _text.text.trim().isEmpty
               ? null
               : () {
-                  if (_picked.isNotEmpty) {
-                    toast(context, 'Files can\'t be scheduled yet. Send them now, or schedule the words alone.');
-                    return;
-                  }
-                  openSendMenu(context, to: room.mayWrite ? schedule : null, text: _text.text, onScheduled: _text.clear);
+                  openSendMenu(context, to: schedule, text: _text.text, onScheduled: _text.clear);
                 },
           // Saving an edit: a tick, as a text being edited has (lib/ui/thread.dart).
           send: _editing == null
@@ -3832,14 +3857,18 @@ class SpaceComposerState extends State<SpaceComposer> {
           if (_query != null && _found.isNotEmpty)
             MentionSuggestions(people: _found, chosen: _chosen, onPick: _pickMention, inkOf: (p) => spaceNameInk(t, widget.room, p.id)),
           EmojiSuggestions(suggester: _shortcodes),
-          if (_editing != null) _EditingBar(words: _editing!.text, onClose: _stopEditing),
-          if (_replying != null && _editing == null) MotionCue(key: ValueKey(_replying!.id), cue: Cue.reply, ms: 220, child: _ReplyBar(reply: _replying!, me: widget.room.me, onClose: _stopReplying)),
+          if (_editing != null) draftBar(context, editing: true, cancel: _stopEditing,
+            jump: widget.jump == null ? null : () => widget.jump!(_editing!.id),
+            child: _EditingBar(words: _editing!.text, onClose: _stopEditing)),
+          if (_replying != null && _editing == null) MotionCue(key: ValueKey(_replying!.id), cue: Cue.reply, ms: 220, child: draftBar(context,
+            cancel: _stopReplying, jump: widget.jump == null ? null : () => widget.jump!(_replying!.id),
+            child: _ReplyBar(reply: _replying!, me: widget.room.me, onClose: _stopReplying))),
           // Who is typing (lib/typing.dart); and in more than one of a blend's circles, which is written as
           // and a press to change it, slid to the line's end while someone types and back after.
           if (_editing == null) TypingLine(chat: room.typingChat, nameOf: _nameOf, me: room.me, trailing: room.channel.blend ? BlendWritingAs(room: room, circles: widget.circles) : null),
           if (slow > 0 && _editing == null) _SlowModeLine(seconds: slow, left: left),
           if (readOnly && _editing == null) const ReadOnlyAdminLine(),
-          if (_picked.isNotEmpty) SpacePickedStrip(files: _picked, onRemove: (p) => setState(() => _picked.remove(p))),
+          if (_editing == null && _picked.isNotEmpty) SpacePickedStrip(files: _picked, onRemove: (p) => setState(() => _picked.remove(p))),
           if (_editing == null && widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(
             // A newer Uplink is told over the chat's own box, once (UpdateTab), not over its thread's beside it.
@@ -3854,10 +3883,11 @@ class SpaceComposerState extends State<SpaceComposer> {
               enabled: attach && _editing == null && _picked.length < HangoutMessage.mostFiles,
               onImage: (path) => setState(() => _picked.add((path: path, owned: false))),
               child: ComposerField(
+                onAttach: add,
+                onEmoji: _emoji,
                 controller: _text,
                 focusNode: _focus,
                 hint: widget.thread != null ? 'Reply in thread' : 'Message ${room.channel.name}',
-                fontSize: room.channel.circle != null || widget.thread != null ? _channelTextSize(t) : null,
                 onSubmitted: _send,
                 enterSends: AppState.of(context).enterSends,
               ),

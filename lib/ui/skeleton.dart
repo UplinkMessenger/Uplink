@@ -49,34 +49,44 @@ class Skeleton extends StatefulWidget {
 }
 
 class _SkeletonState extends State<Skeleton> with SingleTickerProviderStateMixin {
-  late final AnimationController _sweep = AnimationController(vsync: this, duration: Skeleton.every);
+  AnimationController? _sweep;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (Skeleton.clockOf(context) != null) {
+      _sweep?.stop();
+      return;
+    }
+    final sweep = _sweep ??= AnimationController(vsync: this, duration: Skeleton.every);
     if (MediaQuery.disableAnimationsOf(context) || context.tokens.reducedMotion) {
-      _sweep
+      sweep
         ..stop()
         ..value = 0;
-    } else if (!_sweep.isAnimating) {
-      _sweep.repeat();
+    } else if (!sweep.isAnimating) {
+      sweep.repeat();
     }
   }
 
   @override
   void dispose() {
-    _sweep.dispose();
+    _sweep?.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Semantics(
+  Widget build(BuildContext context) {
+    // A page can contain components that also have a loading state. One
+    // announcement, clock and repaint boundary cover the entire group.
+    if (Skeleton.clockOf(context) != null) return widget.child;
+    return Semantics(
         label: widget.label?.t,
         liveRegion: true,
         container: true,
         // Painted by itself: the light moving does not have the page round it painted again at every frame.
-        child: ExcludeSemantics(child: RepaintBoundary(child: _SkeletonClock(clock: _sweep, child: widget.child))),
+        child: ExcludeSemantics(child: RepaintBoundary(child: _SkeletonClock(clock: _sweep!, child: widget.child))),
       );
+  }
 }
 
 class _SkeletonClock extends InheritedWidget {
@@ -224,7 +234,10 @@ class _RenderBone extends RenderBox {
   @override
   bool get sizedByParent => false;
 
-  Size _sizeFor(BoxConstraints c) => c.constrain(Size(_width ?? (c.hasBoundedWidth ? c.maxWidth : 120), _height));
+  Size _sizeFor(BoxConstraints c) {
+    final width = _width ?? (c.hasBoundedWidth ? c.maxWidth : 120.0);
+    return c.constrain(Size(width, _height.isInfinite && !c.hasBoundedHeight ? width * .75 : _height));
+  }
 
   @override
   Size computeDryLayout(BoxConstraints constraints) => _sizeFor(constraints);
@@ -393,6 +406,23 @@ class SkeletonPicture extends StatelessWidget {
   const SkeletonPicture({super.key, this.label = 'Loading the picture', this.radius = 0});
   final String label;
   final double radius;
+
+  /// For an image in a bounded slot. Covers the wait before the first byte
+  /// and while decoding, without listening to each download progress event.
+  static Widget frame(BuildContext context, Widget child, int? frame, bool sync) =>
+      frame == null ? const SkeletonPicture() : child;
+
+  /// A local thumbnail already has all its bytes. Hold its place during
+  /// decode without adding a ticker per tile (or animating under a blur).
+  static Widget localFrame(BuildContext context, Widget child, int? frame, bool sync) =>
+      frame == null ? const Bone(height: double.infinity, radius: 0) : child;
+
+  /// For an image whose own dimensions would otherwise disappear while
+  /// its first frame is decoded (e.g. an avatar in a Row).
+  static ImageFrameBuilder sized(double width, double height, {double radius = 0}) =>
+      (context, child, frame, sync) => frame == null
+          ? SizedBox(width: width, height: height, child: SkeletonPicture(radius: radius))
+          : child;
 
   @override
   Widget build(BuildContext context) => Skeleton(label: label, child: Bone(height: double.infinity, radius: radius));

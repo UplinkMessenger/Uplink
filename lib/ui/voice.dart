@@ -11,7 +11,10 @@ import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
+import 'boned.dart';
 import 'common.dart';
+import 'media_menu.dart';
+import 'text_attachment.dart' show textAttachmentFile, textFileName;
 import '../kit/semantic_colors.dart';
 
 /// Voice messages on the screen (Matt, 2026-11-13: "I also want to have the ability to send audio messages"): the
@@ -222,8 +225,9 @@ class _LevelsPainter extends CustomPainter {
 /// A voice message in the conversation: play and pause, how far through it is, how long it runs. On a computer
 /// ([playable] false) it is named and no more: the sound stays on the phone.
 class VoiceBubble extends StatefulWidget {
-  const VoiceBubble({super.key, required this.part, required this.ground, required this.ink, required this.radius, this.rim, this.playable = true});
+  const VoiceBubble({super.key, required this.part, this.attachment, required this.ground, required this.ink, required this.radius, this.rim, this.playable = true});
   final int part;
+  final Attachment? attachment;
   final Color ground;
   final Color ink;
   final BorderRadius radius;
@@ -237,6 +241,7 @@ class VoiceBubble extends StatefulWidget {
 class _VoiceBubbleState extends State<VoiceBubble> {
   StreamSubscription<VoicePlayback>? _sub;
   Duration _length = Duration.zero;
+  bool _readingLength = false;
   Duration _at = Duration.zero;
   bool _playing = false;
 
@@ -253,7 +258,11 @@ class _VoiceBubbleState extends State<VoiceBubble> {
   @override
   void didUpdateWidget(VoiceBubble old) {
     super.didUpdateWidget(old);
-    if (old.part == widget.part) return;
+    if (old.part == widget.part && old.playable == widget.playable) return;
+    if (old.playable != widget.playable) {
+      _sub?.cancel();
+      _sub = widget.playable ? Sms.instance.voice.stream.listen(_heard) : null;
+    }
     _length = Duration.zero;
     _at = Duration.zero;
     _playing = false;
@@ -262,8 +271,13 @@ class _VoiceBubbleState extends State<VoiceBubble> {
 
   void _askLength() {
     final part = widget.part;
+    _readingLength = true;
     Sms.instance.voiceLength(part).then((d) {
-      if (mounted && widget.part == part && d > Duration.zero && _length == Duration.zero) setState(() => _length = d);
+      if (!mounted || widget.part != part || !widget.playable) return;
+      setState(() {
+        _readingLength = false;
+        if (_length == Duration.zero) _length = d;
+      });
     });
   }
 
@@ -307,7 +321,14 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     final said = !widget.playable || (_length == Duration.zero && !under) ? 'Voice message' : voiceClock(under ? _at : _length);
     final through = _length > Duration.zero ? (_at.inMilliseconds / _length.inMilliseconds).clamp(0.0, 1.0) : 0.0;
     final disc = t.lenOf('2.25rem');
-    return Container(
+    final audio = widget.attachment;
+    return MenuTarget(open: !widget.playable ? null : audio != null
+        ? () => mediaMenu(context, name: textFileName(audio), mime: audio.type, playable: true,
+            playing: _playing, open: _toggle, resolve: () => textAttachmentFile(audio))
+        : () => showChoices(context, choices: [
+      Choice(_playing ? 'Pause' : 'Play', _playing ? Lucide.pause : Lucide.play, _toggle),
+      ?MessageMenuScope.more(context),
+    ]), child: Container(
       width: widget.playable ? t.lenOf('14rem') : null,
       padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(2)),
       decoration: BoxDecoration(color: widget.ground, borderRadius: widget.radius, border: widget.rim),
@@ -333,10 +354,12 @@ class _VoiceBubbleState extends State<VoiceBubble> {
         ],
         Padding(
           padding: EdgeInsetsDirectional.only(end: t.space(2)),
-          child: Text(said, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
+          child: widget.playable && _readingLength && !under && _length == Duration.zero
+              ? BonedText('0:00', label: 'Loading…', style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink))
+              : Text(said, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
         ),
       ]),
-    );
+    ));
   }
 }
 

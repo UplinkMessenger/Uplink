@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'media_menu.dart';
+import 'text_attachment.dart' show textAttachmentFile, textFileName;
 import 'skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -92,56 +94,60 @@ class _VideoBubbleState extends State<VideoBubble> {
         // can give back what was taken out). The size always; why, where it came small from someone else.
         final facts = preview?.facts;
         final quiet = pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.3);
-        final player = GlacierPressable(
-          onPressed: _play,
-          semanticLabel: 'Play video',
-          builder: (context, state) => ClipRRect(
-            borderRadius: widget.radius,
-            child: SizedBox(
-              width: width,
-              height: height,
-              child: Stack(fit: StackFit.expand, children: [
-                if (picture != null)
-                  Image.memory(picture, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round())
-                else
-                  ColoredBox(
-                    color: widget.ground,
-                    child: waiting
-                        ? const SkeletonPicture()
-                        : Padding(
-                            padding: EdgeInsets.all(t.space(3)),
-                            child: Align(
-                              alignment: AlignmentDirectional.topStart,
-                              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                AppIcon(Lucide.film, size: 15, color: widget.ink, wash: false),
-                                SizedBox(width: t.space(2)),
-                                Flexible(child: Text(widget.video.name ?? 'Video', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: widget.ink))),
-                              ]),
+        final player = MenuTarget(
+          open: () => mediaMenu(context, name: textFileName(widget.video), mime: widget.video.type,
+            playable: true, open: _play, resolve: () => textAttachmentFile(widget.video)),
+          child: GlacierPressable(
+            onPressed: _play,
+            semanticLabel: 'Play video',
+            builder: (context, state) => ClipRRect(
+              borderRadius: widget.radius,
+              child: SizedBox(
+                width: width,
+                height: height,
+                child: Stack(fit: StackFit.expand, children: [
+                  if (picture != null)
+                    Image.memory(picture, frameBuilder: SkeletonPicture.frame, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round())
+                  else
+                    ColoredBox(
+                      color: widget.ground,
+                      child: waiting
+                          ? const SkeletonPicture()
+                          : Padding(
+                              padding: EdgeInsets.all(t.space(3)),
+                              child: Align(
+                                alignment: AlignmentDirectional.topStart,
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  AppIcon(Lucide.film, size: 15, color: widget.ink, wash: false),
+                                  SizedBox(width: t.space(2)),
+                                  Flexible(child: Text(widget.video.name ?? 'Video', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: widget.ink))),
+                                ]),
+                              ),
                             ),
-                          ),
-                  ),
-                // A little dark over the picture, so the button and the length read on a bright one.
-                if (picture != null) ColoredBox(color: Color.fromRGBO(0, 0, 0, state.pressed ? 0.3 : 0.14)),
-                Center(
-                  child: Container(
-                    width: disc,
-                    height: disc,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: picture != null ? const Color(0xB3000000) : widget.ink.withValues(alpha: state.pressed ? 0.26 : 0.14)),
-                    child: _starting ? const GhostSpinner(size: 18) : AppIcon(Lucide.play, size: 20, color: picture != null ? const Color(0xFFFFFFFF) : widget.ink),
-                  ),
-                ),
-                if (length > Duration.zero)
-                  PositionedDirectional(
-                    end: t.space(2),
-                    bottom: t.space(2),
+                    ),
+                  // A little dark over the picture, so the button and the length read on a bright one.
+                  if (picture != null) ColoredBox(color: Color.fromRGBO(0, 0, 0, state.pressed ? 0.3 : 0.14)),
+                  Center(
                     child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
-                      decoration: BoxDecoration(color: picture != null ? const Color(0xB3000000) : widget.ink.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(t.lenOf('0.6rem'))),
-                      child: Text(voiceClock(length), style: pageText(t, t.fontSize('xs'), weight: 'medium', color: picture != null ? const Color(0xFFFFFFFF) : widget.ink)),
+                      width: disc,
+                      height: disc,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: picture != null ? const Color(0xB3000000) : widget.ink.withValues(alpha: state.pressed ? 0.26 : 0.14)),
+                      child: _starting ? const GhostSpinner(size: 18) : AppIcon(Lucide.play, size: 20, color: picture != null ? const Color(0xFFFFFFFF) : widget.ink),
                     ),
                   ),
-              ]),
+                  if (length > Duration.zero)
+                    PositionedDirectional(
+                      end: t.space(2),
+                      bottom: t.space(2),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
+                        decoration: BoxDecoration(color: picture != null ? const Color(0xB3000000) : widget.ink.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(t.lenOf('0.6rem'))),
+                        child: Text(voiceClock(length), style: pageText(t, t.fontSize('xs'), weight: 'medium', color: picture != null ? const Color(0xFFFFFFFF) : widget.ink)),
+                      ),
+                    ),
+                ]),
+              ),
             ),
           ),
         );

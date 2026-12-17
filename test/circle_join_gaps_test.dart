@@ -100,6 +100,42 @@ void main() {
     return room;
   }
 
+  test('developer resync requests retained history again without duplicating messages or losing local history', () async {
+    final ana = await person('Ana'), lee = await person('Lee');
+    final c = (await ana.circles.make(name: 'Book club'))!;
+    await inRoom(ana, c);
+    lee.circles.joinLink(c.link);
+    await inRoom(lee, c);
+    await _until(() => !lee.circles.loadingSpaces(lee.held(c)), () => 'the first manifest did not settle');
+    final writer = await chat(ana, c), reader = await chat(lee, c);
+    expect(writer.send('retained'), isTrue);
+    await _until(() => reader.messages.isNotEmpty && !reader.loadingHistory, () => 'the initial history did not settle');
+    await ana.hub.stop();
+
+    final joins = <String, int>{};
+    box.pairs.last.dropToHub = (packet) {
+      if (packet is String) {
+        final json = jsonDecode(packet);
+        if (json is Map && json['join'] is String) joins[json['join']] = json['after'];
+      }
+      return false;
+    };
+    var delivered = 0;
+    reader.onFresh = (messages) => delivered += messages.length;
+    final replay = reader.resyncHistory();
+    final manifest = lee.circles.resyncManifest(lee.held(c));
+    expect(reader.loadingHistory, isTrue);
+    expect(lee.circles.loadingSpaces(lee.held(c)), isTrue);
+    expect(await replay, isTrue);
+    expect(await manifest, isTrue);
+    expect(joins[reader.hubRoom], 0);
+    expect(joins[c.room], 0);
+    expect(reader.loadingHistory, isFalse);
+    expect(lee.circles.loadingSpaces(lee.held(c)), isFalse);
+    expect(reader.messages.single.text, 'retained');
+    expect(delivered, 0);
+  });
+
   test('someone invited after the circle\'s key changed is handed it as they come in, not half a minute on', () async {
     final ana = await person('Ana'), maya = await person('Maya'), sam = await person('Sam');
     final c = (await ana.circles.make(name: 'Book club'))!;

@@ -8,6 +8,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/bluesky.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
+import 'package:ghost_messaging/kit/graphite.dart' show GraphiteTokens;
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
 import 'package:ghost_messaging/plugins/embeds.dart' show EmbedCard;
 import 'package:ghost_messaging/ui/thread.dart' show LinkedText;
@@ -152,13 +153,34 @@ void main() {
 
   tearDown(() => Inbox.instance = null);
 
+  testWidgets('Graphite DMs use compact bubbles and match the draft to the posted text', (tester) async {
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, InboxChatScreen(network: telegram, chatId: '10'), AppState(),
+        size: const Size(1200, 820), platform: 'desktop', theme: 'dark');
+    final draft = tester.widget<EditableText>(find.byType(EditableText).last);
+    for (final words in ['hey! long time', 'I know, how have you been?']) {
+      final body = find.byWidgetPredicate((w) => w is LinkedText && w.text == words);
+      final size = tester.element(body).tokens.lenOf('0.875rem');
+      expect(tester.widget<LinkedText>(body).style.fontSize, size);
+      expect(draft.style.fontSize, size);
+      final bubble = find.ancestor(of: body, matching: find.byType(Container)).first;
+      expect(tester.widget<Container>(bubble).padding, const EdgeInsets.symmetric(horizontal: 12, vertical: 6));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a signed-in network\'s chats are among the texts, newest first, marked with its logo; one opens, is read, and is answered', (tester) async {
     final sheet = await loadSheet(tester);
     for (final dark in [false, true]) {
-      // Mixed into Messages (Matt, 2026-11-15: "Id like the telegram chats to be mixed into the normal text messages
-      // (same with bluesky) just add a telegram icon in thr corner of the bubble"): no tab of their own.
+      // Telegram stays mixed into Messages even when Graphite offers a network filter.
       await _shoot(tester, sheet, const ConversationsScreen(), '16-inbox-list', dark: dark);
-      expect(find.bySemanticsLabel(RegExp('^Telegram')), findsNothing);
+      if (tester.element(find.byType(ConversationsScreen)).tokens.graphite) {
+        final filter = find.byKey(const ValueKey('selector-split-Telegram'));
+        expect(tester.widget<GlacierPressable>(filter).selected, isFalse);
+        expect(tester.widget<GlacierPressable>(find.byKey(const ValueKey('selector-split-Messages'))).selected, isTrue);
+      } else {
+        expect(find.bySemanticsLabel(RegExp('^Telegram')), findsNothing);
+      }
       expect(find.text('Jo Park'), findsOneWidget);
       expect(find.text('Maya Chen'), findsWidgets);
       final rows = find.byType(InboxChatRow);

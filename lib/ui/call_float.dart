@@ -28,7 +28,7 @@ import 'nav_bar.dart' show NavPill;
 import 'ripple_avatar.dart' show RippleAvatar;
 import 'shell.dart' show AppShell;
 import 'tile_grid.dart' show VideoShapes;
-import 'voice_screen.dart' show StreamView, mutedMark, sayMicLocked;
+import 'voice_screen.dart' show deviceMenu, StreamView, mutedMark, sayMicLocked;
 
 /// A call's picture over the app while you are elsewhere in it (GMFB-64, Kevin, Android 0.12.29: "Streaming or video
 /// calling would be nice if there were a pop out option"; Matt, 2026-11-25: "Please go ahead take care of the pop out
@@ -632,7 +632,7 @@ class _FloatState extends State<_Float> {
                       child: ListenableBuilder(
                         listenable: s,
                         builder: (context, _) => Row(mainAxisSize: MainAxisSize.min, spacing: 10, children: [
-                          _Round(icon: s.muted ? LucideMore.micOff : Lucide.mic, label: FloatWords.mute(s), onPressed: _mute, on: s.muted, size: 36),
+                          deviceMenu(context, 'audioinput', _Round(icon: s.muted ? LucideMore.micOff : Lucide.mic, label: FloatWords.mute(s), onPressed: _mute, on: s.muted, size: 36)),
                           _Round(icon: LucideMore.phoneOff, label: FloatWords.leave, onPressed: () => unawaited(Voice.instance.leave()), danger: true, size: 36),
                         ]),
                       ),
@@ -664,7 +664,7 @@ class _FloatState extends State<_Float> {
             listenable: s,
             builder: (context, _) => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               DialupTool(icon: Lucide.maximize, label: FloatWords.back, onPressed: widget.onOpen, box: box, size: 16),
-              DialupTool(icon: s.muted ? LucideMore.micOff : Lucide.mic, label: FloatWords.mute(s), onPressed: _mute, box: box, size: 16, color: s.muted ? t.danger : null),
+              deviceMenu(context, 'audioinput', DialupTool(icon: s.muted ? LucideMore.micOff : Lucide.mic, label: FloatWords.mute(s), onPressed: _mute, box: box, size: 16, color: s.muted ? t.danger : null)),
               DialupTool(icon: LucideMore.phoneOff, label: FloatWords.leave, onPressed: () => unawaited(Voice.instance.leave()), box: box, size: 16, color: t.danger),
               if (computer) DialupTool(icon: large ? LucideMore.shrink : LucideMore.expand, label: large ? FloatWords.smaller : FloatWords.larger, onPressed: () => _toggleSize(app, large), box: box, size: 16),
             ]),

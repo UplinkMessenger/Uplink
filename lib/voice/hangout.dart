@@ -31,6 +31,7 @@ import 'space_seals.dart';
 import 'polls.dart';
 import 'space_votes.dart';
 import 'hangout_outbox.dart';
+import 'initial_replay.dart';
 import 'space_moderation.dart';
 import '../analytics/analytics.dart';
 import '../typing.dart';
@@ -789,6 +790,68 @@ class HangoutRoom extends ChangeNotifier {
   String? putOut;
   bool opened = false;
 
+  // A join can finish after this room has moved to a different route.
+  int _opening = 0;
+  bool _historyReady = false;
+  InitialReplay? _firstHistory;
+
+  /// Only the first uncached history. Reconnecting, deleting the last
+  /// message and reopening an empty chat must not cover it up again.
+  bool get receivingHistory => opened && !_dropped && putOut == null && !outOfBlend && !_historyReady;
+  bool get loadingHistory => receivingHistory ||
+      (opened && !_dropped && putOut == null && messages.isEmpty && waitingForKey);
+
+  bool get historyUnavailable => opened && _dropped && messages.isEmpty;
+
+  InitialReplay _beginHistory() {
+    _historyReady = false;
+    return _firstHistory = InitialReplay(() {
+      _historyReady = true;
+      _firstHistory = null;
+      // The member list also depends on who wrote in the first batch.
+      notifyListeners();
+    });
+  }
+
+  void _joinedForHistory() {
+    if (!_historyReady && _firstHistory == null) _beginHistory().start();
+  }
+
+  void _duringReplay(Future<void> task) {
+    unawaited(_firstHistory?.track(task) ?? task);
+  }
+
+  void _showHistory() {
+    _firstHistory?.cancel();
+    _firstHistory = null;
+    _historyReady = true;
+  }
+
+  Future<List<String>> _joinChat(String at) {
+    final ro = _readOnly;
+    final r = route;
+    if (ro != null && r is ReadOnlyRoute) return (r as ReadOnlyRoute).joinReadOnly(at, channel.chatToken, ro.join);
+    return r.join(at, channel.chatToken);
+  }
+
+  /// Developer refresh. Clear derived caches and the relay cursor, keeping
+  /// the durable record for deduplication, local sends and older history.
+  /// Repeating a join doesn't leave the room or interrupt a call.
+  Future<bool> resyncHistory() async {
+    if (!reached || !opened || loadingHistory || putOut != null || outOfBlend) return false;
+    _timeline = null;
+    _threads = null;
+    _indexed = false;
+    final at = hubRoom;
+    final replay = _beginHistory();
+    notifyListeners();
+    return replay.refresh(() async {
+      if (route is HubVoiceRoute) (route as HubVoiceRoute).askAllKept(at);
+      await _joinChat(at);
+      if (_firstHistory == replay) _askSync();
+    });
+  }
+
   /// Told when the roster changes, to do what it says in the call (who is heard, who is seen).
   void Function(Roster roster)? onRoster;
 
@@ -822,6 +885,9 @@ class HangoutRoom extends ChangeNotifier {
   Future<void> open() async {
     if (opened) return;
     opened = true;
+    final opening = ++_opening;
+    _dropped = false;
+    if (messages.isNotEmpty) _historyReady = true;
     putOut = roster.banned.contains(me) ? 'You were banned from this space.' : null;
     final at = _inRoom = hubRoom;
     final circle = channel.circle, keys = circleKeys;
@@ -837,15 +903,18 @@ class HangoutRoom extends ChangeNotifier {
     if (messages.isEmpty && route is HubVoiceRoute) (route as HubVoiceRoute).askAllKept(at);
     final List<String> there;
     try {
-      final ro = _readOnly;
-      final r = route is ReadOnlyRoute ? route as ReadOnlyRoute : null;
-      there = ro != null && r != null ? await r.joinReadOnly(at, channel.chatToken, ro.join) : await route.join(at, channel.chatToken);
+      there = await _joinChat(at);
     } catch (_) {
       // Not in yet (the relay server slow to answer): in as soon as it is, when [_event] hears who is here.
+      if (!opened || opening != _opening) return;
       _dropped = true;
+      notifyListeners();
       return;
     }
+    if (!opened || opening != _opening) return;
+    _dropped = false;
     _in = true;
+    _joinedForHistory();
     for (final id in there) {
       present[id] = present[id] ?? HangoutPerson(id);
     }
@@ -894,6 +963,8 @@ class HangoutRoom extends ChangeNotifier {
   Future<void> close() async {
     if (!opened) return;
     opened = false;
+    _firstHistory?.cancel();
+    _firstHistory = null;
     _in = false;
     route.leave(_inRoom ?? hubRoom);
     _inRoom = null;
@@ -1079,6 +1150,7 @@ class HangoutRoom extends ChangeNotifier {
       m = stamped;
     }
     if (verdict != null) _heldMine(m.id);
+    _showHistory();
     _add([m]);
     _sayMessage(m);
     _noteSaid();
@@ -1236,6 +1308,7 @@ class HangoutRoom extends ChangeNotifier {
       if (stamped == null) return false;
       m = stamped;
     }
+    _showHistory();
     _add([m]);
     _sayMessage(m);
     _noteSaid();
@@ -1943,6 +2016,7 @@ class HangoutRoom extends ChangeNotifier {
     }
     _indexed = true;
     store.keepMessages(channel.chatRoom, messages);
+    _firstHistory?.received();
     changedPeople ? notifyListeners() : _said(came: true);
     onFresh?.call(more);
   }
@@ -2037,11 +2111,13 @@ class HangoutRoom extends ChangeNotifier {
   /// Messages heard or handed on: each shown, or held for review. Looked at as it stands once the edit heard before it
   /// is on it, and again where what is here already comes edited later (its writer's history).
   void _admit(Iterable<HangoutMessage> fresh) {
-    final have = {for (final m in messages) m.id};
+    // A relay can deliver thousands of single-message packets. Reuse the
+    // same index as _add instead of copying the whole history per packet.
+    _indexMessages();
     final shown = <HangoutMessage>[];
     for (final m in fresh) {
       if (_refused.contains('${m.id}|${m.from}') || _gone[m.id] == m.from) continue;
-      if (have.contains(m.id) || _moderation.isHeld(m.id)) {
+      if (_messageIds.contains(m.id) || _moderation.isHeld(m.id)) {
         if (m.edited case final at?) _heardEdit(m.from, m.id, m.text, m.mentions, at, m.editSeal, sealedWords: m.sealedWords);
         continue;
       }
@@ -2584,12 +2660,16 @@ class HangoutRoom extends ChangeNotifier {
   void _event(RoomEvent e) {
     if (e.closed) {
       _dropped = true;
+      _firstHistory?.cancel();
+      _firstHistory = null;
+      if (messages.isNotEmpty) _historyReady = true;
       present.clear();
     } else if (e.members != null && _dropped) {
       // Back in after the relay dropped and came back, or in at last after an answer that came late: who is here now,
       // and what was said meanwhile.
       _dropped = false;
       _in = true;
+      _joinedForHistory();
       present.clear();
       for (final id in e.members!) {
         present[id] = HangoutPerson(id);
@@ -2650,6 +2730,7 @@ class HangoutRoom extends ChangeNotifier {
   /// its owner and admins wrote. Where its writer's own seal doesn't hold, it is not taken, nor kept where it was.
   void _heardHistory(String from, Object? entries) {
     if (entries is! List) return;
+    _firstHistory?.received();
     final now = <HangoutMessage>[], vouched = <(HangoutMessage, List<SealJob>)>[];
     final checks = <(HangoutMessage, List<SealJob>)>[];
     for (final j in entries.take(answerMost)) {
@@ -2682,7 +2763,7 @@ class HangoutRoom extends ChangeNotifier {
       final check = pays;
       if (check == null) return _admit(got);
       // In a paid circle, each as its receipt checks out, whoever passed it on.
-      unawaited(Future.wait([for (final x in got) check(x).then((ok) => ok ? x : null, onError: (_) => null)]).then((ok) {
+      _duringReplay(Future.wait([for (final x in got) check(x).then((ok) => ok ? x : null, onError: (_) => null)]).then((ok) {
         if (!_closedForPay) _admit([for (final x in ok) ?x]);
       }));
     }
@@ -2692,7 +2773,7 @@ class HangoutRoom extends ChangeNotifier {
       _vouch(x, jobs);
     }
     if (checks.isEmpty) return;
-    unawaited(SpaceSeals.check([for (final (_, jobs) in checks) ...jobs]).then((ok) {
+    _duringReplay(SpaceSeals.check([for (final (_, jobs) in checks) ...jobs]).then((ok) {
       if (_closedForPay) return;
       final got = <HangoutMessage>[];
       var i = 0;
@@ -2940,6 +3021,7 @@ class HangoutRoom extends ChangeNotifier {
         onSignal?.call(from, m);
       case 'msg':
         // Their words are here: they are not typing them any more.
+        _firstHistory?.received();
         if (from != me) Typing.instance.heard(typingChat, from, on: false);
         final msg = HangoutMessage.fromJson(m, from);
         if (msg != null && channel.web != null) {
@@ -2959,7 +3041,8 @@ class HangoutRoom extends ChangeNotifier {
           if (m['sl'] != null && jobs == null) return;
           if (msg.circle != null) blendTags[from] = msg.circle!;
           void take() {
-            final fresh = !_moderation.isHeld(msg.id) && !messages.any((x) => x.id == msg.id);
+            _indexMessages();
+            final fresh = !_moderation.isHeld(msg.id) && !_messageIds.contains(msg.id);
             _admit([msg]);
             _noteSaid();
             if (jobs != null && fresh) _vouch(msg, jobs);
@@ -2970,7 +3053,7 @@ class HangoutRoom extends ChangeNotifier {
             take();
           } else {
             // In a paid circle: shown once its receipt checks out (lib/circles/paid_circle.dart).
-            unawaited(check(msg).then((ok) {
+            _duringReplay(check(msg).then((ok) {
               if (!ok || _closedForPay) return;
               take();
             }, onError: (_) {}));

@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
 import 'package:uplink_notes/uplink_notes.dart';
 
 import 'interaction_motion.dart';
@@ -16,6 +17,7 @@ import '../l10n/words.dart';
 import '../notes/notes_doc.dart';
 import '../notes_to_self.dart';
 import '../sms.dart';
+import 'boned.dart';
 import 'common.dart';
 import 'thread.dart';
 import 'window_title.dart';
@@ -115,6 +117,7 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     const title = 'Notes';
+    final waiting = _folding && _doc.text.isEmpty;
     return WindowTitle(
       name: title.t,
       child: GhostPage(
@@ -126,16 +129,43 @@ class _NotesScreenState extends State<NotesScreen> with WidgetsBindingObserver {
             IconTap(key: const ValueKey('notes-earlier'), icon: Lucide.history, label: 'Earlier notes', onPressed: _openEarlier)
                 .controlMotion(context, ControlEffect.note, value: _historyOpens, onInsert: true),
         ],
-        body: NotePage(
-          key: _page,
-          text: _doc.text,
-          readOnly: _folding,
-          onChange: _doc.edited,
-          onOpenLink: (url) => unawaited(Sms.instance.openLink(url)),
-          placeholder: 'Write anything. It is kept on all your devices.'.t,
-          words: editorWords,
-        ),
+        loadingLabel: waiting ? 'Loading earlier messages…' : null,
+        body: waiting
+            ? const _NoteLines()
+            : NotePage(
+                key: _page,
+                text: _doc.text,
+                readOnly: _folding,
+                onChange: _doc.edited,
+                onOpenLink: (url) => unawaited(Sms.instance.openLink(url)),
+                placeholder: 'Write anything. It is kept on all your devices.'.t,
+                words: editorWords,
+              ),
       ),
+    );
+  }
+}
+
+/// The editor paints its own lines. Keep its controller, keyboard and
+/// synchronization out of the placeholder entirely.
+class _NoteLines extends StatelessWidget {
+  const _NoteLines();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final env = noteLookEnv(context);
+    return ListView(
+      primary: false,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsetsDirectional.fromSTEB(env.gutter, t.space(3) + env.contentTop, env.gutter, 0),
+      children: [
+        for (final n in [14, 82, 52, 110, 30])
+          Padding(
+            padding: EdgeInsets.only(bottom: t.space(4)),
+            child: Text(boneWords(n), style: TextStyle(fontSize: env.body, height: 1.6), maxLines: 4),
+          ),
+      ],
     );
   }
 }

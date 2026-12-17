@@ -650,7 +650,7 @@ class _ShotsState extends State<_Shots> {
           return ClipRRect(
             key: ValueKey('plugins-detail-shot-${shown[i].$1}'),
             borderRadius: BorderRadius.circular(pluginCorner(t, t.radius('md'))),
-            child: Image.memory(shown[i].$2, width: width, height: height, fit: BoxFit.contain, filterQuality: FilterQuality.medium, gaplessPlayback: true, cacheHeight: (height * MediaQuery.devicePixelRatioOf(context)).round(), errorBuilder: (context, _, _) => SizedBox(width: width, height: height)),
+            child: Image.memory(shown[i].$2, frameBuilder: SkeletonPicture.sized(width, height), width: width, height: height, fit: BoxFit.contain, filterQuality: FilterQuality.medium, gaplessPlayback: true, cacheHeight: (height * MediaQuery.devicePixelRatioOf(context)).round(), errorBuilder: (context, _, _) => SizedBox(width: width, height: height)),
           );
         },
       ),

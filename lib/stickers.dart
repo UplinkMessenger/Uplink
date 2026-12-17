@@ -41,13 +41,11 @@ String stickerName(String asset) {
   return '${parts[parts.length - 2]}-${parts.last.replaceAll('.webp', '').replaceAll('.png', '')}';
 }
 
-/// The asset of the sticker named [name] ([stickerName]), where this app carries it: a space's chat sends a sticker by
-/// its name alone (lib/voice/hangout.dart), and each app draws its own copy.
-Future<String?> stickerAsset(String name) async {
-  for (final p in await stickerPacks()) {
-    for (final a in p.stickers) {
-      if (stickerName(a) == name) return a;
-    }
-  }
-  return null;
-}
+/// Shared by every sticker in a chat, including across rebuilds. Only bundled
+/// names are indexed, so unknown names never grow the cache.
+final stickerAssets = stickerPacks().then((packs) => Map<String, String>.unmodifiable({
+  for (final pack in packs)
+    for (final asset in pack.stickers) stickerName(asset): asset,
+}));
+
+Future<String?> stickerAsset(String name) async => (await stickerAssets)[name];

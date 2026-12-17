@@ -28,6 +28,9 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
 import '../../voice/channels.dart' show Voice;
+import '../boned.dart';
+import '../command_palette.dart' show ChatSearch;
+import '../shell.dart' show AppShell;
 import '../common.dart' show Avatar, GhostPage;
 import '../dialup/bevel.dart';
 import '../verified_badge.dart';
@@ -225,6 +228,19 @@ String _memberStatus(CirclePerson p) {
   return p.status.isEmpty ? 'Online'.t : p.status;
 }
 
+/// Local roster filtering and the desktop palette search the same names, roles and presence.
+List<String> memberSearchTerms(CirclePerson p) => [
+  p.name,
+  if (p.me) 'You'.t,
+  if (p.here) 'Online'.t,
+  if (p.owner) 'Owner'.t,
+  if (p.admin || p.owner) ...['Admin'.t, 'Admins'.t],
+  if (!p.admin && !p.owner && p.roleName == null) 'Members'.t,
+  if (p.roleName != null) p.roleName!,
+  p.status,
+  _memberStatus(p),
+];
+
 /// A circle's people, shared by the compact drawer and the full-height aside.
 /// Only the aside supplies a close action and needs its own toolbar.
 class CircleMembersList extends StatelessWidget {
@@ -240,10 +256,16 @@ class CircleMembersList extends StatelessWidget {
       listenable: Listenable.merge([circles, Voice.instance.people, Me.instance]),
       builder: (context, _) {
         final c = circles.bySeed(seed);
+        // On a new device the roster is inferred from greetings and
+        // message authors. Don't sort it anew for each historical author.
+        final loading = c != null && (circles.loadingSpaces(c) ||
+            (!circles.hasSeenPeople(c) && c.channels.any((ch) =>
+                Voice.instance.heldHangout(ch)?.receivingHistory ?? Voice.instance.loadingHistory(ch))));
         return _Roster(
           key: ValueKey(seed),
           circle: c,
-          people: c == null ? const [] : circlePeople(c, includeVoice: true),
+          loading: loading,
+          people: c == null || loading ? const [] : circlePeople(c, includeVoice: true),
           onClose: onClose,
           onAddPeople: onAddPeople,
         );
@@ -253,8 +275,9 @@ class CircleMembersList extends StatelessWidget {
 }
 
 class _Roster extends StatefulWidget {
-  const _Roster({super.key, required this.circle, required this.people, this.onClose, this.onAddPeople});
+  const _Roster({super.key, required this.circle, required this.people, required this.loading, this.onClose, this.onAddPeople});
   final Circle? circle;
+  final bool loading;
   final List<CirclePerson> people;
   final VoidCallback? onClose, onAddPeople;
 
@@ -268,17 +291,7 @@ class _RosterState extends State<_Roster> {
   String get _term => _query?.trim().toLowerCase() ?? '';
   Set<String> get _folded => _term.isEmpty ? _closed : _closedResults;
 
-  bool _matches(CirclePerson p, String term) => [
-    p.name,
-    if (p.me) 'You'.t,
-    if (p.here) 'Online'.t,
-    if (p.owner) 'Owner'.t,
-    if (p.admin || p.owner) ...['Admin'.t, 'Admins'.t],
-    if (!p.admin && !p.owner && p.roleName == null) 'Members'.t,
-    if (p.roleName != null) p.roleName!,
-    p.status,
-    _memberStatus(p),
-  ].any((s) => s.toLowerCase().contains(term));
+  bool _matches(CirclePerson p, String term) => memberSearchTerms(p).any((s) => s.toLowerCase().contains(term));
 
   void _search(String? value) => setState(() {
     _query = value;
@@ -302,7 +315,9 @@ class _RosterState extends State<_Roster> {
     // A member may inherit a name colour from another role. Headings use the role's own colour.
     final hues = {for (final role in c.manifest.roles) if (role.hue != circleRoleNoHue) 'role-${role.id}': role.hue};
     final children = <Widget>[];
-    if (term.isEmpty) {
+    if (widget.loading) {
+      children.add(const _LoadingMembers());
+    } else if (term.isEmpty) {
       for (final ask in Circles.instance.adminAsksIn(c)) {
         children.add(_AdminAsk(key: ValueKey('circle-admin-ask-${ask.now}'), ask: ask));
       }
@@ -346,9 +361,9 @@ class _RosterState extends State<_Roster> {
         }
       }
     }
-    if (term.isEmpty) {
+    if (!widget.loading && term.isEmpty) {
       children.addAll(circleRelayRows(context, c));
-    } else if (first) {
+    } else if (!widget.loading && first) {
       children.add(Padding(padding: EdgeInsets.all(t.space(5)), child: Text('Nothing found'.t, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))));
     }
     final list = ListView(
@@ -359,11 +374,15 @@ class _RosterState extends State<_Roster> {
     if (close == null) return list;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _MembersBar(
-        count: widget.people.length,
+        count: widget.loading ? null : widget.people.length,
         onClose: close,
         onAddPeople: widget.onAddPeople,
         searching: _query != null,
-        onSearch: () => _search(_query == null ? '' : null),
+        onSearch: () {
+          final shell = t.attrs['platform'] == 'desktop' ? AppShell.maybeOf(context) : null;
+          if (shell == null) return _search(_query == null ? '' : null);
+          shell.quickSwitch(search: ChatSearch.members(context, c));
+        },
       ),
       if (_query != null)
         Padding(
@@ -385,6 +404,25 @@ class _RosterState extends State<_Roster> {
       Expanded(child: list),
     ]);
   }
+}
+
+class _LoadingMembers extends StatelessWidget {
+  const _LoadingMembers();
+
+  @override
+  Widget build(BuildContext context) => BonedList(
+        label: 'Loading members…',
+        count: 9,
+        row: (context, i) {
+          if (i == 0 || i == 4) {
+            return _MemberHeading(
+              group: (id: 'members', title: boneWords(9, i), people: const []),
+              count: 4, closed: false, onToggle: () {},
+            );
+          }
+          return CircleMemberRow(person: CirclePerson(id: 'bone-$i', name: boneWords(12, i), here: i < 4), onPress: () {});
+        },
+      );
 }
 
 class _MemberHeading extends StatelessWidget {
@@ -537,7 +575,9 @@ class CircleMemberRow extends StatelessWidget {
               dimension: face,
               child: Stack(clipBehavior: Clip.none, children: [
                 ExcludeSemantics(
-                  child: Opacity(opacity: p.here ? 1 : 0.77, child: CircleMemberFace(person: p, size: face)),
+                  child: Boned.within(context)
+                      ? BoneWhole.round(child: SizedBox.square(dimension: face))
+                      : Opacity(opacity: p.here ? 1 : 0.77, child: CircleMemberFace(person: p, size: face)),
                 ),
                 PositionedDirectional(
                   end: dotAt,
@@ -591,7 +631,7 @@ class CircleMemberRow extends StatelessWidget {
                         padding: const EdgeInsetsDirectional.only(start: 5),
                         child: AppIcon(Lucide.crown, key: const ValueKey('circle-member-owner'), size: 15, color: t.pinned, wash: false),
                       ),
-                    VerifiedBadge(id: p.id, me: p.me, size: 15),
+                    if (!Boned.within(context)) VerifiedBadge(id: p.id, me: p.me, size: 15),
                   ]),
                   if (p.here) ...[
                     const SizedBox(height: 1),
@@ -646,7 +686,7 @@ class CircleMembersAside extends StatelessWidget {
 
 class _MembersBar extends StatelessWidget {
   const _MembersBar({required this.count, required this.onClose, this.onAddPeople, this.onSearch, this.searching = false});
-  final int count;
+  final int? count;
   final VoidCallback onClose;
   final VoidCallback? onAddPeople, onSearch;
   final bool searching;
@@ -677,12 +717,12 @@ class _MembersBar extends StatelessWidget {
           Expanded(child: Row(children: [
             Flexible(child: Text('Members'.t, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.lenOf('1.0625rem'), weight: 'bold', tracking: -0.5))),
             const SizedBox(width: 7),
-            Container(
+            bonedWhile(count == null, Container(
               key: const ValueKey('members-count'),
               decoration: BoxDecoration(color: t.graphite ? t.selection : t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('sm'))),
               padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 6),
-              child: Text('$count', style: pageText(t, t.lenOf('0.75rem'), weight: 'semibold', color: quiet)),
-            ),
+              child: Text('${count ?? 12}', style: pageText(t, t.lenOf('0.75rem'), weight: 'semibold', color: quiet)),
+            )),
           ])),
           if (onSearch != null) tap('members-search', searching ? Lucide.arrowLeft : Lucide.search, searching ? 'Back'.t : 'Search'.t, onSearch!),
           if (onAddPeople != null) tap('members-add-people', Lucide.userPlus, 'Add people'.t, onAddPeople!),

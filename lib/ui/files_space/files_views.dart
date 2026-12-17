@@ -1,8 +1,8 @@
 part of 'files_screen.dart';
 
 enum _FilesView {
-  columns('Column browser', Lucide.panelLeft),
-  grid('Cover grid', Lucide.layoutGrid),
+  columns('Column', Lucide.panelLeft),
+  grid('Grid', Lucide.layoutGrid),
   activity('Activity', Lucide.clock);
 
   const _FilesView(this.label, this.icon);

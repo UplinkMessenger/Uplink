@@ -22,13 +22,19 @@ class _CommandPreviewState extends State<_CommandPreview> {
   final _opener = FocusManager.instance.primaryFocus;
   _Kind _filter = _Kind.all;
   _Hit? _scope;
+  _Hit? _filesScope;
   List<_Hit> _hits = const [];
   int _cursor = -1;
-  bool _waiting = false, _driveAsked = false;
+  bool _waiting = false, _driveAsked = false, _driveLoading = false;
   String? _problem;
   _Hit? get _selected => _cursor < 0 ? null : _hits[_cursor];
-  String get _query => _text.text.trim().replaceFirst(RegExp(r'^[@#>]\s*'), '');
-  _Kind? get _prefix => switch (_text.text.trimLeft().characters.firstOrNull) {
+  String get _query {
+    final text = _text.text.trim();
+    if (_scope?.results == null) return text.replaceFirst(RegExp(r'^[@#>]\s*'), '');
+    return _kind == _Kind.people ? text.replaceFirst(RegExp(r'^@\s*'), '') : text;
+  }
+  String get _kindLabel => _scope?.results != null && _kind == _Kind.people ? 'Members'.t : _kind.label.t;
+  _Kind? get _prefix => _scope?.results != null ? null : switch (_text.text.trimLeft().characters.firstOrNull) {
     '@' => _Kind.people,
     '#' => _Kind.spaces,
     '>' => _Kind.actions,
@@ -41,11 +47,18 @@ class _CommandPreviewState extends State<_CommandPreview> {
   void initState() {
     super.initState();
     _index.load(_searchIn);
+    final source = widget.owner.widget.search?._source;
+    if (source != null && source.results != null) {
+      _scope = source;
+      _filter = source.kind;
+    }
     _refresh();
     _portal.show();
     FocusManager.instance.addEarlyKeyEventHandler(_key);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _field.requestFocus();
+      if (!mounted) return;
+      _field.requestFocus();
+      if (source != null && source.results == null) unawaited(_searchIn(source));
     });
   }
 
@@ -89,7 +102,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
     if (_cursor < 0) _cursor = _hits.indexWhere((h) => h.enabled);
     if (!keep && _scroll.hasClients) _scroll.jumpTo(0);
     if (!_driveAsked && _scope == null && (_kind == _Kind.files || (_kind == _Kind.all && _query.length >= 2)) && myFilesHere()) {
-      _driveAsked = true;
+      _driveAsked = _driveLoading = true;
       unawaited(_loadDrive());
     }
   }
@@ -99,10 +112,12 @@ class _CommandPreviewState extends State<_CommandPreview> {
       final drive = await Drive.mine();
       if (mounted && drive != null) {
         _index.addDrive(drive);
-        setState(() => _refresh(keep: true));
+        _refresh(keep: true);
       }
     } catch (_) {
       // The personal drive may be unavailable while disconnected.
+    } finally {
+      if (mounted) setState(() => _driveLoading = false);
     }
   }
 
@@ -125,20 +140,27 @@ class _CommandPreviewState extends State<_CommandPreview> {
   }
 
   void _reset({bool clear = true}) {
+    final query = _query;
     _scope = null;
+    _filesScope = null;
     _problem = null;
     _waiting = false;
-    if (clear) _text.clear();
+    final text = clear ? '' : query;
+    _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
     _filterBy(_Kind.all);
   }
 
   Future<void> _searchIn(_Hit hit) async {
+    final circle = hit.row.circle;
+    if (circle != null && hit.row.channel == null) {
+      hit = ChatSearch.members(widget.owner.context, circle)._source;
+    }
     final c = hit.row.conversation;
     _text.clear();
     _scope = hit;
     _problem = null;
     _waiting = c != null;
-    _filterBy(hit.row.channel?.kind == SpaceKind.files ? _Kind.files : _Kind.messages);
+    _filterBy(hit.results != null ? hit.kind : hit.row.channel?.kind == SpaceKind.files ? _Kind.files : _Kind.messages);
     if (c == null) return;
     try {
       final messages = await _history.putIfAbsent(c.id, () => Sms.instance.messages(c.id));
@@ -178,10 +200,15 @@ class _CommandPreviewState extends State<_CommandPreview> {
   KeyEventResult _key(KeyEvent e) {
     if (!mounted || !_focus.hasFocus || e is KeyUpEvent || !_text.value.composing.isCollapsed) return KeyEventResult.ignored;
     final k = e.logicalKey;
-    if (k == LogicalKeyboardKey.escape || Keys.instance.commandFor(e, typing: true) == KeyCommand.quickSwitch) {
+    if (menuKey(e) && _selected != null && _selected!.kind != _Kind.actions && _selected!.enabled) {
+      final row = _keys[_selected!.id]?.currentContext?.findRenderObject();
+      if (row is RenderBox) RightClick.openAt(row.localToGlobal(row.size.bottomLeft(Offset.zero)), () => _menu(_selected!), keyboard: true);
+    } else if (k == LogicalKeyboardKey.escape || Keys.instance.commandFor(e, typing: true) == KeyCommand.quickSwitch) {
       _close();
     } else if (!_field.hasFocus) {
       return KeyEventResult.ignored;
+    } else if (k == LogicalKeyboardKey.backspace && _text.text.isEmpty && _scope != null) {
+      _reset();
     } else if (k == LogicalKeyboardKey.arrowDown || k == LogicalKeyboardKey.arrowUp) {
       _move(k == LogicalKeyboardKey.arrowDown ? 1 : -1);
     } else if (k == LogicalKeyboardKey.home || k == LogicalKeyboardKey.end) {
@@ -298,7 +325,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
       child: Row(children: [
         const AppIcon(Lucide.search, size: 21, color: Color(0xffc3c4cb)),
         const SizedBox(width: 12),
-        if (scope != null) ...[
+        if (scope != null && scope.results == null) ...[
           Flexible(flex: 2, child: _press('Search everywhere'.t, () => _reset(clear: false), Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -311,7 +338,9 @@ class _CommandPreviewState extends State<_CommandPreview> {
         Expanded(flex: 5, child: CupertinoTextField(
           key: const ValueKey('command-query'), controller: _text, focusNode: _field, autofocus: true,
           padding: EdgeInsets.zero, decoration: null, style: _style(t, narrow ? 16 : 18),
-          placeholder: scope == null ? 'Search Uplink or run a command…'.t : 'Search here…'.t,
+          placeholder: scope == null ? 'Search Uplink or run a command…'.t
+              : scope.results == null ? 'Search here…'.t
+              : _kind == _Kind.people ? 'Search members or roles'.t : 'Search files'.t,
           placeholderStyle: _style(t, narrow ? 16 : 18, color: _quiet),
           cursorColor: _blue, autocorrect: false, enableSuggestions: false,
           onChanged: (_) => _change(), onSubmitted: (_) => _run(_selected), onEditingComplete: () {},
@@ -326,29 +355,93 @@ class _CommandPreviewState extends State<_CommandPreview> {
     ));
   }
 
-  Widget _filters(Tokens t) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    padding: const EdgeInsetsDirectional.fromSTEB(15, 0, 15, 12),
-    child: Row(children: [
-      for (final k in _Kind.values)
-        if (_scope == null || k == _Kind.messages || k == _Kind.files || k == _Kind.all)
-          Padding(padding: const EdgeInsetsDirectional.only(end: 4), child: _press(
-            k.label.t, () => _filterBy(k),
-            Padding(padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 11),
-              child: _line(t, k.label.t, 12.5, _kind == k ? _ink : _quiet)),
-            selected: _kind == k, key: ValueKey('command-filter-${k.name}'),
-          )),
-    ]),
-  );
+  Widget _filters(Tokens t) {
+    final scope = _scope;
+    if (scope != null && scope.results != null) return _scopeTags(t, scope);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsetsDirectional.fromSTEB(15, 0, 15, 12),
+      child: Row(children: [
+        for (final k in _Kind.values)
+          if (scope == null || k == _Kind.messages || k == _Kind.files || k == _Kind.all)
+            Padding(padding: const EdgeInsetsDirectional.only(end: 4), child: _press(
+              k.label.t, () => _filterBy(k),
+              Padding(padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 11),
+                child: _line(t, k.label.t, 12.5, _kind == k ? _ink : _quiet)),
+              selected: _kind == k, key: ValueKey('command-filter-${k.name}'),
+            )),
+      ]),
+    );
+  }
+
+  Widget _scopeTags(Tokens t, _Hit scope) {
+    final circle = scope.row.circle;
+    final label = scope.path.join('  ›  ');
+    final members = _kind == _Kind.people;
+    final canSwitch = circle != null && (_filesScope != null || !members ||
+        circle.channels.any((channel) => channel.kind == SpaceKind.files));
+    void switchKind() {
+      if (circle == null) return;
+      if (members) {
+        _scope = _filesScope ?? ChatSearch._circleFiles(widget.owner.context, circle)._source;
+      } else {
+        _filesScope = scope;
+        _scope = ChatSearch.members(widget.owner.context, circle)._source;
+      }
+      _filterBy(_scope!.kind);
+    }
+
+    Widget tag(bool people, {required bool selected}) {
+      final name = people ? 'Members'.t : 'Files'.t;
+      final ink = selected ? _blue : _quiet;
+      return _press(name, selected ? _field.requestFocus : switchKind,
+        Padding(padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 9), child: Row(mainAxisSize: MainAxisSize.min, children: [
+          AppIcon(people ? Lucide.users : Lucide.folder, size: 14, color: ink),
+          const SizedBox(width: 6), _line(t, name, 12.5, ink),
+        ])),
+        selected: selected, key: ValueKey(people ? 'command-filter-members' : 'command-filter-files'));
+    }
+
+    return Padding(padding: const EdgeInsetsDirectional.fromSTEB(18, 0, 15, 12), child: LayoutBuilder(
+      builder: (context, box) => Row(children: [
+        Flexible(child: _press('Search everywhere'.t, () => _reset(clear: false), Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 9),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: _style(t, 12.5, color: _blue))),
+            const SizedBox(width: 7), const AppIcon(Lucide.x, size: 13, color: _blue),
+          ]),
+        ), active: true, key: const ValueKey('command-scope'))),
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: AppIcon(Lucide.chevronRight, size: 14, color: _quiet)),
+        if (canSwitch && box.maxWidth > 400) ...[
+          tag(true, selected: members),
+          const SizedBox(width: 4),
+          tag(false, selected: !members),
+        ] else tag(members, selected: true),
+      ]),
+    ));
+  }
 
   Widget _list(Tokens t) {
     if (_hits.isEmpty) {
-      final waiting = _waiting || (_query.length >= CommandPalette.messagesFrom && widget.owner._lookingForPeople && widget.owner._contactsFor != _query);
+      final waiting = _waiting || (_driveLoading && _scope == null && (_kind == _Kind.files || _kind == _Kind.all)) || (_query.length >= CommandPalette.messagesFrom && widget.owner._lookingForPeople && widget.owner._contactsFor != _query);
+      if (waiting) {
+        return BonedList(
+          label: 'Searching…',
+          fill: true,
+          count: 9,
+          padding: const EdgeInsets.fromLTRB(9, 10, 9, 10),
+          row: (context, i) => _result(t, i, _Hit(
+            PaletteRow(CommandDescriptor(id: 'loading-$i', label: boneWords(18, i), group: ''), () {}, icon: Lucide.search),
+            _kind == _Kind.all ? _Kind.people : _kind,
+            boneWords(28, i + 2),
+          )),
+        );
+      }
       return Center(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         const AppIcon(Lucide.search, size: 23, color: _quiet),
         const SizedBox(height: 12),
-        _line(t, waiting ? 'Searching…'.t : _problem ?? 'Nothing found'.t, 14),
-        if (!waiting) Padding(padding: const EdgeInsets.only(top: 10), child: _press('Clear search'.t, _reset,
+        _line(t, _problem ?? 'Nothing found'.t, 14),
+        Padding(padding: const EdgeInsets.only(top: 10), child: _press('Clear search'.t, _reset,
           Padding(padding: const EdgeInsets.all(9), child: _line(t, 'Clear search'.t, 13, _blue)))),
       ])));
     }
@@ -361,7 +454,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
             Padding(padding: const EdgeInsetsDirectional.fromSTEB(12, 14, 8, 5),
               child: _line(t, (_home
                 ? (i < _index.recent.length ? 'Recent'.t : 'Quick actions'.t)
-                : (_kind == _Kind.all ? 'Top matches'.t : _kind.label.t)).toUpperCase(), 11)),
+                : (_kind == _Kind.all ? 'Top matches'.t : _kindLabel)).toUpperCase(), 11)),
           _result(t, i, hit),
         ],
       ]),
@@ -369,7 +462,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
   }
 
   Widget _face(Tokens t, _Hit hit, double size) {
-    final row = (hit.parent ?? hit).row;
+    if (hit.member case final member?) return CircleMemberFace(person: member, size: size);
+    final row = (hit.parent?.results != null ? hit : hit.parent ?? hit).row;
     final people = row.conversation?.people ?? [if (row.person != null) row.person!];
     final file = hit.file;
     final focused = row.channel != null;
@@ -383,9 +477,24 @@ class _CommandPreviewState extends State<_CommandPreview> {
       ),
       alignment: Alignment.center,
       child: file?.thumb != null
-          ? Image.memory(file!.thumb!, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, _, _) => const AppIcon(Lucide.file, size: 18))
+          ? Image.memory(file!.thumb!, frameBuilder: SkeletonPicture.localFrame, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, _, _) => const AppIcon(Lucide.file, size: 18))
           : AppIcon(file != null ? Lucide.file : row.icon ?? Lucide.search, size: size * .54, color: focused ? _blue : const Color(0xffd6d6de)),
     );
+  }
+
+  void _menu(_Hit hit) {
+    final source = hit.parent ?? hit;
+    showChoices(context, choices: [
+      Choice(hit.verb, hit.row.icon ?? Lucide.arrowRight, () => _run(hit)),
+      if (hit.kind == _Kind.messages) copyChoice('Copy text', hit.title),
+      if (hit.file != null) copyChoice('Copy file name', hit.file!.name),
+      if (hit.id.startsWith('folder:')) copyChoice('Copy folder name', hit.title),
+      if (hit.kind == _Kind.people) copyChoice('Copy name', hit.title),
+      if (hit.kind == _Kind.people && hit.chat == null && hit.row.person != null && hit.row.person!.address.isNotEmpty)
+        copyChoice(hit.row.person!.address.startsWith('@') ? 'Copy username' : 'Copy address', hit.row.person!.address),
+      if (source.searchable && source != _scope)
+        Choice('Search here', Lucide.search, () => _searchIn(source)),
+    ]);
   }
 
   Widget _result(Tokens t, int i, _Hit hit) {
@@ -395,7 +504,8 @@ class _CommandPreviewState extends State<_CommandPreview> {
     final label = hit.kind == _Kind.messages ? CommandPaletteState.around(hit.title, _query) : hit.title;
     final start = _query.isEmpty ? -1 : label.toLowerCase().indexOf(_query.toLowerCase());
     final stop = start + _query.length;
-    return MouseRegion(
+    return MenuTarget(open: hit.enabled && hit.kind != _Kind.actions ? () => _menu(hit) : null,
+      child: MouseRegion(
       key: _keys.putIfAbsent(hit.id, GlobalKey.new),
       onHover: (_) { if (i != _cursor && hit.enabled) setState(() => _cursor = i); },
       child: GlacierPressable(
@@ -432,7 +542,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
           )),
         ),
       ),
-    );
+    ));
   }
 
   Widget _preview(Tokens t, _Hit hit, bool narrow) {
@@ -440,15 +550,16 @@ class _CommandPreviewState extends State<_CommandPreview> {
     final circle = source.row.circle;
     final space = source.row.channel;
     final isMessage = hit.kind == _Kind.messages;
-    final last = space == null || isMessage || hit.file != null ? null : Voice.instance.lastMessage(space);
+    final last = space == null || isMessage || hit.kind == _Kind.files ? null : Voice.instance.lastMessage(space);
     final note = isMessage ? hit.title : last?.summary ?? hit.note;
     final title = isMessage ? source.title : hit.title;
     final author = last?.name ?? hit.by;
     final date = last != null ? DateTime.fromMillisecondsSinceEpoch(last.at) : hit.date;
     final stamp = [if (author.isNotEmpty) author, if (date != null && date.millisecondsSinceEpoch > 0) messageWhen(date)].join(' · ');
     final thumb = hit.file?.thumb;
-    final banner = circle != null && (circle.banner != null || circle.manifest.bannerFile != null);
-    final action = _scope != null ? 'Search everywhere'.t : space != null ? 'Search this space'.t : 'Search this chat'.t;
+    final banner = source.results == null && circle != null && (circle.banner != null || circle.manifest.bannerFile != null);
+    final action = _scope != null ? 'Search everywhere'.t : space != null ? 'Search this space'.t
+        : circle != null ? 'Search members'.t : 'Search this chat'.t;
     final related = _scope != null || source.searchable;
     void search() => _scope != null ? _reset(clear: false) : unawaited(_searchIn(source));
     final heading = Row(children: [
@@ -459,13 +570,13 @@ class _CommandPreviewState extends State<_CommandPreview> {
       ])),
       if (narrow && related) _press(action, search, const Padding(padding: EdgeInsets.all(9), child: AppIcon(Lucide.search, size: 17)), key: const ValueKey('command-related')),
     ]);
-    return ColoredBox(key: const ValueKey('command-detail'), color: const Color(0xff18181b),
+    return MenuTarget(open: hit.enabled && hit.kind != _Kind.actions ? () => _menu(hit) : null, child: ColoredBox(key: const ValueKey('command-detail'), color: const Color(0xff18181b),
       child: SingleChildScrollView(key: ValueKey(hit.id), primary: false, padding: EdgeInsets.all(narrow ? 12 : 20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (!narrow && (thumb != null || banner)) ...[
             ClipRRect(borderRadius: BorderRadius.circular(10),
               child: SizedBox(height: 118, child: thumb != null
-                ? Image.memory(thumb, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.file)))
+                ? Image.memory(thumb, frameBuilder: SkeletonPicture.localFrame, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.file)))
                 : CircleBanner(circle: circle!))),
             const SizedBox(height: 16),
           ],
@@ -486,7 +597,7 @@ class _CommandPreviewState extends State<_CommandPreview> {
           ), active: true, key: const ValueKey('command-related'))),
         ]),
       ),
-    );
+    ));
   }
 
   Widget _footer(Tokens t, double width) {

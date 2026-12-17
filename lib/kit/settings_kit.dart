@@ -346,7 +346,9 @@ class _SettingsRiseState extends State<SettingsRise> with SingleTickerProviderSt
     final controller = AnimationController(vsync: this, duration: Duration(milliseconds: delay + _rise));
     _controller = controller;
     _eased = controller.drive(CurveTween(curve: Interval(delay / (delay + _rise), 1, curve: t.curve('glacier-ease-out'))));
-    if (t.reducedMotion) {
+    // A skeleton suppresses child tickers. Lay out the section in its
+    // final position instead of leaving it transparent and eight pixels low.
+    if (t.reducedMotion || !TickerMode.valuesOf(context).enabled) {
       controller.value = 1;
     } else {
       controller.forward();

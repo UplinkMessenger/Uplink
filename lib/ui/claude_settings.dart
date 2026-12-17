@@ -244,12 +244,20 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
   bool _busy = false;
   String? _problem;
   String? _kept;
+  bool _readingKey = true;
 
   @override
   void initState() {
     super.initState();
     unawaited(ClaudeNetwork.readKey().then((k) {
-      if (mounted) setState(() => _kept = k == null ? null : ClaudeHost.endOf(k));
+      if (mounted) {
+        setState(() {
+          _kept = k == null ? null : ClaudeHost.endOf(k);
+          _readingKey = false;
+        });
+      }
+    }, onError: (_) {
+      if (mounted) setState(() => _readingKey = false);
     }));
   }
 
@@ -335,7 +343,9 @@ class _ClaudeDeskKeyScreenState extends State<ClaudeDeskKeyScreen> {
               ),
             ],
           ),
-          if (_kept != null)
+          if (_readingKey)
+            PaneSection(children: [BonedRow(icon: _icon(Lucide.trash2), label: 28, press: true, said: 'Loading…')])
+          else if (_kept != null)
             PaneSection(children: [
               SettingRow(
                 key: const ValueKey('claude-desk-key-forget'),

@@ -104,7 +104,7 @@ void main() {
       await tester.tap(_key('files-search-open'));
       await settle(tester);
       await tester.enterText(find.byType(EditableText), 'pass');
-      for (final mode in ['Cover grid', 'Activity', 'Column browser']) {
+      for (final mode in ['Grid', 'Activity', 'Column']) {
         await tester.tap(find.bySemanticsLabel(mode));
         await settle(tester);
         expect(tester.getTopLeft(_key('files-view')), at);
@@ -147,7 +147,7 @@ void main() {
       expect(find.text('travel.zip'), findsNothing);
       await tester.tap(_key('drive-type-archive'));
       await settle(tester);
-      for (final mode in ['Cover grid', 'Activity', 'Column browser']) {
+      for (final mode in ['Grid', 'Activity', 'Column']) {
         await tester.tap(find.bySemanticsLabel(mode));
         await settle(tester);
         expect(find.text('travel.zip'), findsWidgets);

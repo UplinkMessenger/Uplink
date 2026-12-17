@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -43,6 +44,16 @@ class _Route implements VoiceRoute {
   Stream<({String room, String from, Uint8List bytes})> get packets => const Stream.empty();
   @override
   Stream<({String room, List<String> members})> get looks => const Stream.empty();
+}
+
+class _DelayedSettings extends MemoryFsStore {
+  final ready = Completer<void>();
+
+  @override
+  Future<String?> read(String name) async {
+    await ready.future;
+    return super.read(name);
+  }
 }
 
 void main() {
@@ -118,6 +129,26 @@ void main() {
       expect(find.text('Ends in 0123'), findsOneWidget);
       expect(find.byKey(const ValueKey('circle-claude-everyone')), findsOneWidget);
       expect(find.text('Claude Opus 5.5'), findsOneWidget);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the fixes form keeps its callout, controls and folder in place while reading', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final settings = _DelayedSettings();
+    ClaudeHost.instance = ClaudeHost.forTest(secrets: settings, send: (_, _, _, _) async => (status: 200, body: '{}'));
+    ClaudeFixer.instance.reset();
+    addTearDown(ClaudeFixer.instance.reset);
+    final circle = await join(tester, owner);
+    await h.shoot(tester, ClaudeFixScreen(seed: circle.seed), 'fixes-bones', dir: '../build/bones');
+    expect(find.bySemanticsLabel('Loading settings…'), findsOneWidget);
+    Rect control(String key) => tester.getRect(find.byKey(ValueKey('claude-fix-$key')));
+    final before = {for (final key in ['on', 'space', 'budget', 'repo', 'repo-save']) key: control(key)};
+    settings.ready.complete();
+    await h.again(tester, 'fixes-real', dir: '../build/bones');
+    expect(find.bySemanticsLabel('Loading settings…'), findsNothing);
+    for (final key in before.keys) {
+      expect(control(key), rectMoreOrLessEquals(before[key]!, epsilon: .01), reason: key);
     }
     await tester.pumpWidget(const SizedBox());
   });

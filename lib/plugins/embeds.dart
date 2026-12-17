@@ -20,6 +20,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../ui/common.dart' show MenuTarget, linkMenu;
 import '../ui/boned.dart';
 import '../ui/skeleton.dart' show SkeletonPicture;
 import '../art/app_icon.dart';
@@ -414,18 +415,20 @@ class EmbedCard extends StatefulWidget {
 }
 
 class _EmbedCardState extends State<EmbedCard> {
-  late Future<Embed?> _embed = Embeds.of(widget.url, others: widget.others);
+  Future<Embed?>? _embed;
 
   @override
   void didUpdateWidget(EmbedCard old) {
     super.didUpdateWidget(old);
-    if (old.url != widget.url || old.others != widget.others) _embed = Embeds.of(widget.url, others: widget.others);
+    if (old.url != widget.url || old.others != widget.others) _embed = null;
   }
 
   @override
   Widget build(BuildContext context) {
+    if (Boned.within(context)) return EmbedView(waiting: true, embed: Embeds.standIn(widget.url));
     return FutureBuilder<Embed?>(
-      future: _embed,
+      key: ValueKey((widget.url, widget.others)),
+      future: _embed ??= Embeds.of(widget.url, others: widget.others),
       builder: (context, snap) {
         final now = Embeds.now(widget.url, others: widget.others);
         final e = now.embed ?? snap.data;
@@ -477,35 +480,38 @@ class EmbedView extends StatelessWidget {
         link: true,
         image: true,
         label: '${s?.name ?? 'Picture'}: ${e.url}',
-        child: GlacierPressable(
-          onPressed: () => Sms.instance.openLink(e.url),
-          builder: (context, state) => AnimatedOpacity(
-            duration: const Duration(milliseconds: 90),
-            opacity: state.pressed ? 0.8 : 1,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-             ConstrainedBox(
-              key: const ValueKey('embed-picture'),
-              constraints: BoxConstraints(maxWidth: width, maxHeight: width),
-              child: ClipRRect(
-                borderRadius: radius,
-                child: Image.network(
-                  Embeds.pictureAt(e.image!) ?? '',
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                  cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round(),
-                  // Its place while it comes, and nothing at all where it does not.
-                  loadingBuilder: (context, child, progress) => progress == null ? child : SizedBox(width: width * 0.6, height: width * 0.45, child: const SkeletonPicture()),
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        child: MenuTarget(
+          open: () => linkMenu(context, e.url),
+          child: GlacierPressable(
+            onPressed: () => Sms.instance.openLink(e.url),
+            builder: (context, state) => AnimatedOpacity(
+              duration: const Duration(milliseconds: 90),
+              opacity: state.pressed ? 0.8 : 1,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+               ConstrainedBox(
+                key: const ValueKey('embed-picture'),
+                constraints: BoxConstraints(maxWidth: width, maxHeight: width),
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: Image.network(
+                    Embeds.pictureAt(e.image!) ?? '',
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                    cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round(),
+                    // Its place while it comes, and nothing at all where it does not.
+                    frameBuilder: SkeletonPicture.sized(width * 0.6, width * 0.45),
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
                 ),
-              ),
-             ),
-             // Whose it is, where a GIF service's own page was the link (KLIPY asks that its name be shown).
-             if (s != null && !linksAPicture(e.url))
-               Padding(
-                 padding: EdgeInsetsDirectional.only(top: 3, start: 2),
-                 child: Text(s.id == 'klipy' ? 'Powered by KLIPY' : s.name, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                ),
-            ]),
+               // Whose it is, where a GIF service's own page was the link (KLIPY asks that its name be shown).
+               if (s != null && !linksAPicture(e.url))
+                 Padding(
+                   padding: EdgeInsetsDirectional.only(top: 3, start: 2),
+                   child: Text(s.id == 'klipy' ? 'Powered by KLIPY' : s.name, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
+                 ),
+              ]),
+            ),
           ),
         ),
       );
@@ -519,7 +525,7 @@ class EmbedView extends StatelessWidget {
               aspectRatio: s?.square == true ? 1.6 : 16 / 9,
               child: waiting
                   ? const _PicturePlace()
-                  : Image.network(Embeds.pictureAt(e.image!) ?? '', fit: BoxFit.cover, width: width, loadingBuilder: (_, child, progress) => progress == null ? child : const SkeletonPicture(), errorBuilder: (_, _, _) => ColoredBox(color: t.color('app-paper-3'))),
+                  : Image.network(Embeds.pictureAt(e.image!) ?? '', fit: BoxFit.cover, width: width, cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).ceil(), frameBuilder: SkeletonPicture.frame, errorBuilder: (_, _, _) => ColoredBox(color: t.color('app-paper-3'))),
             ),
             if (s?.video == true)
               Container(
@@ -533,38 +539,41 @@ class EmbedView extends StatelessWidget {
     return Semantics(
       link: true,
       label: '${e.source}: ${e.title ?? e.url}',
-      child: GlacierPressable(
-        onPressed: () => Sms.instance.openLink(e.url),
-        builder: (context, state) => AnimatedOpacity(
-          duration: const Duration(milliseconds: 90),
-          opacity: state.pressed ? 0.8 : 1,
-          child: ClipRRect(
-            borderRadius: radius,
-            child: Container(
-              width: width,
-              decoration: BoxDecoration(color: t.color('app-paper-2'), border: Border.all(color: t.color('app-rule')), borderRadius: radius),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-                ?image,
-                Padding(
-                  padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2) + 2, t.space(3), t.space(3)),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Row(children: [
-                      if (mark != null) ...[CustomPaint(size: const Size.square(13), painter: _MarkPainter(mark, brand)), SizedBox(width: t.space(1) + 2)],
-                      Flexible(
-                        child: Text(e.source, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: mark != null ? brand : t.color('app-ink-3'))),
-                      ),
+      child: MenuTarget(
+        open: () => linkMenu(context, e.url),
+        child: GlacierPressable(
+          onPressed: () => Sms.instance.openLink(e.url),
+          builder: (context, state) => AnimatedOpacity(
+            duration: const Duration(milliseconds: 90),
+            opacity: state.pressed ? 0.8 : 1,
+            child: ClipRRect(
+              borderRadius: radius,
+              child: Container(
+                width: width,
+                decoration: BoxDecoration(color: t.color('app-paper-2'), border: Border.all(color: t.color('app-rule')), borderRadius: radius),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                  ?image,
+                  Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(2) + 2, t.space(3), t.space(3)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                      Row(children: [
+                        if (mark != null) ...[CustomPaint(size: const Size.square(13), painter: _MarkPainter(mark, brand)), SizedBox(width: t.space(1) + 2)],
+                        Flexible(
+                          child: Text(e.source, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: mark != null ? brand : t.color('app-ink-3'))),
+                        ),
+                      ]),
+                      if (e.title != null) ...[
+                        SizedBox(height: t.space(1)),
+                        Text(e.title!, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'), height: 1.3)),
+                      ],
+                      if (e.author != null) ...[
+                        SizedBox(height: 2),
+                        Text(e.author!, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.3)),
+                      ],
                     ]),
-                    if (e.title != null) ...[
-                      SizedBox(height: t.space(1)),
-                      Text(e.title!, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink'), height: 1.3)),
-                    ],
-                    if (e.author != null) ...[
-                      SizedBox(height: 2),
-                      Text(e.author!, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'), height: 1.3)),
-                    ],
-                  ]),
-                ),
-              ]),
+                  ),
+                ]),
+              ),
             ),
           ),
         ),

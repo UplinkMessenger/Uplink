@@ -677,9 +677,13 @@ class _PluginsPageState extends State<PluginsPage> {
     // The Marketplace's list is being read, or its plugins checked: their cards are told of by the line above, and no
     // shelf is called empty before it is known.
     final market = widget.market;
-    if (found.isEmpty && !searching && shelf != _added && market != null && !marketOnIphone && market.problem == null && (market.catalog == null || market.checking > 0)) {
+    if (found.isEmpty && shelf != _added && !marketOnIphone && market?.loadingListings == true) {
       // The app's own plugins' cards stand in for them.
-      if (every.isNotEmpty) parts.add(Boned(label: 'Loading…'.t, child: shelfOf('From developers', every.take(6).toList())));
+      if (every.isNotEmpty) {
+        parts.add(Boned(label: 'Loading…'.t, child: shelfOf('From developers', every.take(6).toList())));
+      } else {
+        parts.add(PaneSection(children: BonedRow.many(4, face: t.lenOf('2.5rem'), label: 16, hint: 30, press: true)));
+      }
       return parts;
     }
 

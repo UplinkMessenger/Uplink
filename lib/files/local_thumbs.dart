@@ -5,45 +5,44 @@
 /// minute) and kept beside that copy, so it is made once. Never sent anywhere: the others make their own.
 library;
 
+import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import 'file_kinds.dart';
-import 'files_model.dart';
 import 'files_store.dart';
 
-/// The previews made on this device, and the queue of those still to make; listeners are told as each is made.
-class LocalThumbs extends ChangeNotifier {
+/// A file's list row and grid tile share one job. Only those views are
+/// notified when its picture arrives.
+class LocalThumbs {
   LocalThumbs._();
   static final instance = LocalThumbs._();
 
-  /// Each file's made preview by its id; null where one was tried and none could be made.
   final Map<String, Uint8List?> _made = {};
-
-  // The files waiting their turn, the ids already asked for, and how many are being made now.
-  final List<SpaceFile> _waiting = [];
-  final Set<String> _asked = {};
+  final _waiting = Queue<({SpaceFile file, File kept, String? source})>();
+  final _pending = <String, Completer<Uint8List?>>{};
   int _running = 0;
 
-  /// [f]'s preview made here, where there is one; asks for it to be made (once) where its copy is here and it is a
-  /// picture or a video. Told (notifyListeners) when one is made.
-  Uint8List? of(SpaceFile f) {
+  /// Embedded and previously generated pictures are available synchronously.
+  /// A file still on the server keeps its ordinary file badge.
+  FutureOr<Uint8List?> of(SpaceFile f) {
     if (f.thumb != null) return f.thumb;
     if (_made.containsKey(f.id)) return _made[f.id];
     if (f.kind != FileKind.image && f.kind != FileKind.video) return null;
     if (f.kind == FileKind.image && f.size > 40 << 20) return null;
-    if (_asked.add(f.id)) {
-      final kept = _keptFile(f);
-      if (kept != null && kept.existsSync()) {
-        try {
-          return _made[f.id] = kept.readAsBytesSync();
-        } catch (_) {}
-      }
-      _waiting.add(f);
-      _next();
-    }
-    return null;
+    final pending = _pending[f.id];
+    if (pending != null) return pending.future;
+    if (FilesStore.instance.browser) return null;
+    final kept = _keptFile(f);
+    if (kept == null) return null;
+    final onDisk = kept.existsSync();
+    final source = onDisk ? null : FilesStore.instance.cached(f);
+    if (!onDisk && source == null) return null;
+    final job = _pending[f.id] = Completer<Uint8List?>();
+    _waiting.add((file: f, kept: kept, source: source));
+    _next();
+    return job.future;
   }
 
   /// Where [f]'s made preview is kept: beside its copy's folder, as its part file is.
@@ -59,36 +58,51 @@ class LocalThumbs extends ChangeNotifier {
   /// Two at a time, so a folder of videos does not start a player each at once.
   void _next() {
     while (_running < 2 && _waiting.isNotEmpty) {
-      final f = _waiting.removeAt(0);
-      final path = FilesStore.instance.cached(f);
-      if (path == null) {
-        // Not here yet: asked again the next time it is drawn.
-        _asked.remove(f.id);
-        continue;
-      }
+      final next = _waiting.removeFirst();
       _running++;
-      FilesStore.thumbnailOfFile(path, f.kind).then((made) {
-        _made[f.id] = made?.png;
-        final kept = _keptFile(f);
-        if (made != null && kept != null) {
-          try {
-            kept.writeAsBytesSync(made.png);
-          } catch (_) {}
-        }
-        notifyListeners();
-      }).whenComplete(() {
-        _running--;
-        _next();
-      });
+      unawaited(_make(next.file, next.kept, next.source, _pending[next.file.id]!));
     }
   }
 
-  /// For a test: everything forgotten.
+  Future<void> _make(SpaceFile f, File kept, String? source, Completer<Uint8List?> job) async {
+    Uint8List? bytes;
+    bool tried = false;
+    try {
+      if (source == null) {
+        try {
+          bytes = await kept.readAsBytes();
+          if (bytes.isEmpty) bytes = null;
+        } on FileSystemException {
+          // A missing preview can be made again from the downloaded file.
+        }
+      }
+      if (bytes == null && !job.isCompleted) {
+        final path = source ?? FilesStore.instance.cached(f);
+        if (path == null) return;
+        tried = true;
+        bytes = (await FilesStore.thumbnailOfFile(path, f.kind))?.png;
+        if (bytes != null && !job.isCompleted) await kept.writeAsBytes(bytes);
+      }
+    } catch (_) {
+      // A preview is optional. A failed cache write still leaves usable bytes.
+    } finally {
+      if (!job.isCompleted) {
+        if (tried || bytes != null) _made[f.id] = bytes;
+        _pending.remove(f.id);
+        job.complete(bytes);
+      }
+      _running--;
+      _next();
+    }
+  }
+
   @visibleForTesting
   void reset() {
     _made.clear();
     _waiting.clear();
-    _asked.clear();
-    _running = 0;
+    for (final job in _pending.values) {
+      job.complete(null);
+    }
+    _pending.clear();
   }
 }

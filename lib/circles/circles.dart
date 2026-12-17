@@ -37,6 +37,7 @@ import '../relay_host/address.dart' show GhostRelayAddress;
 import '../sms.dart';
 import '../voice/channels.dart';
 import '../voice/hangout.dart' show HangoutRoom;
+import '../voice/initial_replay.dart';
 import '../voice/voice.dart';
 import '../wallet/wallet.dart' show Wallet;
 import 'blend.dart';
@@ -332,6 +333,21 @@ class Circles extends ChangeNotifier {
 
   bool removed(String seed) => _gone.contains(seed);
 
+  // The phone and account can both supply a first list. Periodic refreshes
+  // must never turn a known empty list back into a loading page.
+  int _initialReads = 0;
+  bool get loadingList => _initialReads > 0 && all.isEmpty;
+
+  Future<void> readInitialList(Future<void> Function() read) async {
+    if (all.isNotEmpty) return read();
+    if (++_initialReads == 1) notifyListeners();
+    try {
+      await read();
+    } finally {
+      if (--_initialReads == 0) notifyListeners();
+    }
+  }
+
   /// Reads what was kept, listens for friends' invites and follows Voice's relay. Once: later calls do nothing.
   Future<void> start(AppState app) async {
     if (_app != null) return;
@@ -500,6 +516,8 @@ class Circles extends ChangeNotifier {
 
   /// Who has been seen in [c], by id, with their name ('' where none was given).
   Map<String, String> seenIn(Circle c) => {for (final e in (_seen[c.seed] ?? const <String, String>{}).entries) e.key: bareName(e.value)};
+
+  bool hasSeenPeople(Circle c) => _seen[c.seed]?.isNotEmpty ?? false;
 
   /// Keeps [people] (id to name) as seen in [c]; a name is kept over none, a newer over an older. Saved only where
   /// something is new, and told no one: it is asked while the members list is drawn.
@@ -2046,6 +2064,11 @@ class Circles extends ChangeNotifier {
 
   /// Kept, handed to Voice, the rooms followed, and told.
   void _changed({bool keep = true}) {
+    _firstManifests.removeWhere((seed, replay) {
+      if (bySeed(seed) != null) return false;
+      replay.cancel();
+      return true;
+    });
     if (keep) _app?.set('circles', jsonEncode([for (final c in all) c.toJson()]));
     // The install's own hub dialled while there are circles, even one with no spaces yet: its room is how its list comes
     // (a paired computer's key of its own dials its own: Voice.separateKey).
@@ -2368,11 +2391,44 @@ class Circles extends ChangeNotifier {
   @visibleForTesting
   void heardJoined(Circle c, String from, String name, int at) => _heardJoined(c.seed, from, name, at);
 
+  /// The first signed version received after following a link may be one
+  /// of many old versions. Keep the list and the welcome destination in
+  /// step while these arrive. Updates to an existing list stay live.
+  final _firstManifests = <String, InitialReplay>{};
+
+  bool loadingSpaces(Circle c) => c.awaitingManifest || _firstManifests.containsKey(c.seed);
+
+  InitialReplay _beginManifest(String seed) => _firstManifests[seed] = InitialReplay(() {
+    _firstManifests.remove(seed);
+    notifyListeners();
+  });
+
+  /// Re-read the relay's retained versions through the normal signature
+  /// and ordering checks. The trusted version stays in force throughout.
+  Future<bool> resyncManifest(Circle c) async {
+    final room = _rooms[c.seed];
+    if (room == null || !room.opened || room._dropped || loadingSpaces(c)) return false;
+    final replay = _beginManifest(c.seed);
+    notifyListeners();
+    return replay.refresh(() async {
+      final route = room.route;
+      if (route is HubVoiceRoute) route.askAllKept(c.room);
+      await route.join(c.room, c.token);
+      if (room.opened && _firstManifests[c.seed] == replay) room._ask();
+    });
+  }
+
   /// A newer manifest heard in a circle's room.
   void _heard(Circle c, CircleManifest m) {
     final have = bySeed(c.seed);
-    final next = have == null ? null : _merge(have, m);
+    if (have == null) return;
+    final next = _merge(have, m);
     if (next == null) return;
+    if (have.awaitingManifest) {
+      _beginManifest(c.seed).start(wait: InitialReplay.quiet);
+    } else {
+      _firstManifests[c.seed]?.received();
+    }
     _put(next);
     _toPhone(next);
   }
@@ -2389,6 +2445,10 @@ class Circles extends ChangeNotifier {
     final rooms = [..._rooms.values];
     _rooms.clear();
     all = [];
+    for (final replay in _firstManifests.values) {
+      replay.cancel();
+    }
+    _firstManifests.clear();
     _gone.clear();
     invites = [];
     _joinedAt.clear();

@@ -70,7 +70,9 @@ class _MotionCueState extends State<MotionCue> with SingleTickerProviderStateMix
   void didChangeDependencies() {
     super.didChangeDependencies();
     final first = _style == null;
-    _style = UiMotion.of(context);
+    // An entrance paused on its first frame hides the shape of the control
+    // from the skeleton painter. Show its resting state while tickers are off.
+    _style = TickerMode.valuesOf(context).enabled ? UiMotion.of(context) : UiMotion.off;
     if (_style == UiMotion.off) _clock?.value = 1;
     if (first && (widget.value == null || widget.onInsert)) _play();
   }

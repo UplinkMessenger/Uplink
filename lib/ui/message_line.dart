@@ -211,6 +211,7 @@ class _MessageLineState extends State<MessageLine> {
     final small = pageText(t, lineSize(context, 12), color: c.inkSoft, height: 1.35);
     _editedTap.onTap = w.onEditedTap;
     _nameTap.onTap = w.onNameTap;
+    _nameTap.onSecondaryTap = w.onNameTap;
     final after = <InlineSpan>[
       if (w.edited != null) TextSpan(text: ' (${w.edited!.toLowerCase()})', style: small, recognizer: w.onEditedTap == null ? null : _editedTap),
       // Held together, so a time never breaks between "5:43" and "PM".

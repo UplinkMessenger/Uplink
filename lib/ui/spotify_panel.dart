@@ -9,7 +9,9 @@ import 'package:flutter/services.dart' show TextCapitalization;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'boned.dart';
 import 'skeleton.dart' show SkeletonPicture;
+import '../kit/picture_decode.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
@@ -44,7 +46,11 @@ class SongCover extends StatelessWidget {
     return ExcludeSemantics(
       child: ClipRRect(
         borderRadius: BorderRadius.circular(corner),
-        child: SizedBox.square(dimension: size, child: u == null ? none : Image(image: image(u), width: size, height: size, fit: BoxFit.cover, loadingBuilder: (_, child, progress) => progress == null ? child : const SkeletonPicture(), gaplessPlayback: true, errorBuilder: (_, _, _) => none)),
+        child: SizedBox.square(dimension: size, child: u == null || Boned.within(context) ? none : Image(
+          image: ResizeImage.resizeIfNeeded(fillDecodeWidth(context, size), null, image(u)),
+          width: size, height: size, fit: BoxFit.cover,
+          frameBuilder: SkeletonPicture.frame, errorBuilder: (_, _, _) => none,
+        )),
       ),
     );
   }

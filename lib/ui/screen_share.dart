@@ -31,6 +31,7 @@ import '../voice/channels.dart';
 import '../voice/screen_sound.dart';
 import '../voice/voice.dart';
 import 'common.dart';
+import 'skeleton.dart' show SkeletonPicture;
 import 'tile_grid.dart' show VideoShapes;
 import 'voice_screen.dart' show StreamView;
 import 'whole_window.dart';
@@ -375,7 +376,7 @@ class _SourceTile extends StatelessWidget {
               child: ColoredBox(
                 color: const Color(0xFF1C1C1F),
                 // A picture that can't be read (the Mac's are TIFF) is the icon, not a hole.
-                child: pic != null && pic.isNotEmpty ? Image.memory(pic, fit: BoxFit.contain, gaplessPlayback: true, errorBuilder: (_, _, _) => icon) : icon,
+                child: pic != null && pic.isNotEmpty ? Image.memory(pic, frameBuilder: SkeletonPicture.localFrame, fit: BoxFit.contain, gaplessPlayback: true, errorBuilder: (_, _, _) => icon) : icon,
               ),
             ),
           ),

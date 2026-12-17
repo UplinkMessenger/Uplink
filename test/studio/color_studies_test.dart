@@ -33,7 +33,7 @@ void main() {
       final side = page.child(classes: {'app-side'});
       final rail = page.child(classes: {'app-side', 'app-rail'});
       expect(page.graphite, isTrue);
-      expect(Tokens.root(sheet, attrs: study.attributes('mobile')).graphite, isFalse);
+      expect(Tokens.root(sheet, attrs: study.attributes('mobile')).graphite, isTrue);
       expect(page.color('glacier-bg').toARGB32(), 0xff000000 | study.page);
       expect(side.color('glacier-bg').toARGB32(), 0xff000000 | study.inbox);
       expect(rail.color('glacier-bg').toARGB32(), 0xff000000 | study.rail);

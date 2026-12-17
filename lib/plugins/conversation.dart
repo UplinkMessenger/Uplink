@@ -15,6 +15,7 @@ import '../ui/common.dart';
 import 'list.dart' show PluginEffects, SmsEffects;
 import 'plugin.dart';
 import 'registry.dart';
+import 'replies.dart' show RepliesPlugin, ReplyChips;
 
 /// What a plugin's widget in a conversation can do there: write into the composer, and open another conversation.
 class PluginThread extends InheritedWidget {
@@ -121,6 +122,15 @@ class ConversationPlugins {
   MessageFacts? words(Message m, String text) {
     if (m.outgoing || m.notice != null || m.kind == 'pending' || m.state == 'sending' || m.state == 'waiting' || text.trim().isEmpty) return null;
     return MessageFacts.message(m, thread: thread, people: people()).withText(text);
+  }
+
+  /// Reserve the built-in suggestions' real height while reading. No plugin
+  /// receives placeholder messages and no inference is started for them.
+  Widget? pendingReplies(BuildContext context) {
+    final store = AppStore(AppState.of(context));
+    final plugin = registry.plugins.whereType<RepliesPlugin>().firstOrNull;
+    if (plugin == null || !registry.isOn(plugin, store) || !registry.prefsOf(plugin, store).flag('suggest')) return null;
+    return const ReplyChips(replies: ['Yes', 'Sounds good', 'Okay']);
   }
 
   /// What the plugins put over the composer. [lastIn] is the newest message where it is from them (no reply yet).

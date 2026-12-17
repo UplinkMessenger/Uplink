@@ -2,6 +2,7 @@ import '../../ui/souls.dart' show SoulsChip, showSouls;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../../ui/common.dart' show Choice, MenuTarget, showChoices;
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
@@ -75,17 +76,31 @@ class DeskTitleBar extends StatelessWidget {
             final nav = navigator.currentState;
             // Something on the app's navigator over the frame: Back closes it, and Forward waits.
             final over = history != null && (nav?.canPop() ?? false);
+            VoidCallback? recent(bool forward) {
+              final root = nav?.overlay?.context;
+              if (over || root == null || history == null || history.goTo == null || history.over) return null;
+              return () {
+                final places = history.nearby(forward: forward).toList();
+                if (places.isEmpty || !root.mounted) return;
+                showChoices(root, title: forward ? 'Forward' : 'Back', choices: [
+                  for (final place in places)
+                    Choice(place.title ?? place.side, forward ? Lucide.arrowRight : Lucide.arrowLeft, () => history.goTo!(place)),
+                ]);
+              };
+            }
             return Row(mainAxisSize: MainAxisSize.min, children: [
               _Arrow(
                 key: const ValueKey('desk-back'),
                 icon: Lucide.chevronLeft,
                 label: 'Back',
+                onMenu: recent(false),
                 onPressed: over ? () => nav?.maybePop() : (history?.canBack ?? false) ? () => history?.goBack?.call() : null,
               ),
               _Arrow(
                 key: const ValueKey('desk-forward'),
                 icon: Lucide.chevronRight,
                 label: 'Forward',
+                onMenu: recent(true),
                 onPressed: !over && (history?.canForward ?? false) ? () => history?.goForward?.call() : null,
               ),
               // Show or hide the list, to the arrows' right (Matt, 2026-12-03: "add a sidebar toggle in the titlebar
@@ -196,7 +211,8 @@ class DeskTitleBar extends StatelessWidget {
 /// One of the strip's arrows (or the list's toggle): its sign alone, a disc under it while pressed or pointed at, or
 /// while [on], faint with nowhere to go.
 class _Arrow extends StatelessWidget {
-  const _Arrow({super.key, required this.icon, required this.label, required this.onPressed, this.on = false});
+  const _Arrow({super.key, required this.icon, required this.label, required this.onPressed, this.onMenu, this.on = false});
+  final VoidCallback? onMenu;
   final LucideIcon icon;
   final String label;
   final VoidCallback? onPressed;
@@ -209,7 +225,7 @@ class _Arrow extends StatelessWidget {
     final t = context.tokens;
     final dialup = isBevelChrome(t);
     final off = onPressed == null;
-    return GlacierPressable(
+    return MenuTarget(open: off ? null : onMenu, child: GlacierPressable(
       onPressed: onPressed,
       semanticLabel: label.t,
       builder: (context, state) {
@@ -227,6 +243,6 @@ class _Arrow extends StatelessWidget {
           ),
         );
       },
-    );
+    ));
   }
 }

@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'common.dart' show menuKey, RightClick;
+
 /// Choosing words with the mouse in a bare [EditableText] (GMFB-99, tintin, Windows 0.13.7: "if you are typing the
 /// message you can't select it (only with ctrl and arrows)"): a drag across them, a double click for a word, a triple
 /// for the line, a shift click to stretch the choice, as [TextField] gives its own and Glacier's fields theirs
@@ -29,5 +31,18 @@ class _TextSelectGesturesState extends State<TextSelectGestures> implements Text
   bool get selectionEnabled => widget.enabled;
 
   @override
-  Widget build(BuildContext context) => _gestures.buildGestureDetector(behavior: HitTestBehavior.translucent, child: widget.child);
+  Widget build(BuildContext context) => Focus(
+    skipTraversal: true,
+    onKeyEvent: (node, e) {
+      final editor = editableTextKey.currentState;
+      if (!widget.enabled || !menuKey(e) || editor == null || editor.widget.contextMenuBuilder == null) return KeyEventResult.ignored;
+      editor.hideToolbar();
+      final anchor = editor.renderEditable;
+      final selection = editor.widget.controller.selection;
+      final point = selection.isValid ? anchor.getLocalRectForCaret(selection.extent).bottomLeft : Offset.zero;
+      RightClick.openAt(anchor.localToGlobal(point), editor.showToolbar, keyboard: true);
+      return KeyEventResult.handled;
+    },
+    child: _gestures.buildGestureDetector(behavior: HitTestBehavior.translucent, child: widget.child),
+  );
 }

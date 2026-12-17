@@ -78,7 +78,11 @@ class Account extends ChangeNotifier {
     _hearAsks();
     unawaited(() async {
       if (!keepsWords) await _dropKeptWords();
-      await (signedIn ? check() : resume());
+      if (signedIn) {
+        await Circles.instance.readInitialList(check);
+      } else {
+        await resume();
+      }
     }());
   }
 

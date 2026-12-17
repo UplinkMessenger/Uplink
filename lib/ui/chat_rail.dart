@@ -57,7 +57,7 @@ import '../chat_topics.dart';
 import '../kit/settings_type.dart' show pageText;
 import '../summaries.dart';
 import 'chat_rows.dart';
-import 'common.dart' show IconTap, messageWhen;
+import 'common.dart' show Choice, showChoices, IconTap, messageWhen;
 import 'dialup/bevel.dart' show isBevelChrome;
 
 /// One message, as the map needs it.
@@ -1096,10 +1096,32 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   /// mouse's drag too, the two would be told apart by the usual slop). A finger's press goes to the message, held
   /// still for [ChatRail.holdFor] it takes hold, and drawn at once it scrolls the chat; a trackpad's two fingers
   /// scroll. Each gets the device's own slop, as the chat's list does.
+  void _sectionMenu(TapUpDetails tap) {
+    if (_sectionAt.isEmpty) return;
+    final index = _markAt(tap.localPosition.dy);
+    if (index < 0 || index >= _sectionAt.length) return;
+    final section = _sectionAt[index];
+    if (section == null) return;
+    final id = widget.marks[section.oldest].id;
+    final app = AppState.maybeOf(context);
+    _showPreview(false);
+    showChoices(context, choices: [
+      Choice('Jump to section', Lucide.arrowUp, () {
+        if (!mounted) return;
+        final at = id.isEmpty ? section.oldest : widget.marks.indexWhere((m) => m.id == id);
+        if (at >= 0 && at < widget.marks.length) _goTo(at.toDouble());
+      }),
+      if (app != null && widget.chat.isNotEmpty && id.isNotEmpty)
+        Choice(_bookmarks.contains(id) ? 'Remove bookmark' : 'Bookmark', Lucide.bookmark, () {
+          if (mounted) _bookmark(app, id);
+        }),
+    ]);
+  }
+
   Widget _gestures(BuildContext context, Widget child) {
     final settings = MediaQuery.maybeGestureSettingsOf(context);
     final behaviour = ScrollConfiguration.of(context);
-    return Listener(
+    return GestureDetector(onSecondaryTapUp: _sectionMenu, child: Listener(
       onPointerSignal: (e) {
         if (e is PointerScrollEvent) {
           _wheel(e);
@@ -1186,7 +1208,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
         },
         child: child,
       ),
-    );
+    ));
   }
 
   /// The finger now on the map came down while the chat was gliding, and stopped it.
@@ -1352,6 +1374,10 @@ class _SectionPreview extends StatelessWidget {
       GlacierPressable(
         key: const ValueKey('chat-rail-preview'),
         onPressed: onJump,
+        onLongPress: () => showChoices(context, choices: [
+          Choice('Jump to section', Lucide.arrowUp, onJump),
+          if (onSave != null) Choice(saved ? 'Remove bookmark' : 'Bookmark', Lucide.bookmark, onSave!),
+        ]),
         semanticLabel: 'Go to start of section',
         builder: (context, state) => Container(
           width: double.infinity,

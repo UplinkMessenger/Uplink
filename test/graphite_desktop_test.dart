@@ -121,49 +121,51 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('workspace networks, enabled sign-ins and reconnects keep their tabs', (tester) async {
-    ListPhone([ListPhone.conversation(1, '+15550202', 'Hi', name: 'Aria')]).install();
-    final state = AppState()
-      ..setTheme('dark')
-      ..set('inbox_on_signal', 'on')
-      ..set(NavStyle.pref, NavStyle.rail.name);
-    final orbit = WorkspaceFixture(true);
-    final discord = AccountHelper(discordService, link: () async => orbit, folder: 'studio-discord');
-    final signal = _ConnectingChat();
-    final networks = [discord, signal, SampleChat('messenger', 'Messenger', 1, 'Hi!', 3)];
-    Inbox.instance = Inbox.of(networks);
-    addTearDown(() {
-      discord.dispose();
-      Inbox.instance = null;
+  for (final (platform, width) in [('desktop', 1000.0), ('mobile', 360.0)]) {
+    testWidgets('workspace networks, enabled sign-ins and reconnects keep their tabs on $platform', (tester) async {
+      ListPhone([ListPhone.conversation(1, '+15550202', 'Hi', name: 'Aria')]).install();
+      final state = AppState()
+        ..setTheme('dark')
+        ..set('inbox_on_signal', 'on')
+        ..set(NavStyle.pref, NavStyle.rail.name);
+      final orbit = WorkspaceFixture(true);
+      final discord = AccountHelper(discordService, link: () async => orbit, folder: 'studio-discord');
+      final signal = _ConnectingChat();
+      final networks = [discord, signal, SampleChat('messenger', 'Messenger', 1, 'Hi!', 3)];
+      Inbox.instance = Inbox.of(networks);
+      addTearDown(() {
+        discord.dispose();
+        Inbox.instance = null;
+      });
+      for (final n in networks) {
+        n.listStore = state;
+        await n.start(state);
+      }
+      await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, platform: platform, theme: 'dark', size: Size(width, 800));
+      Finder tab(String name) => find.byKey(ValueKey('selector-split-$name'));
+      expect(discord.workspaces, isNotEmpty);
+      expect(tab('Discord'), findsOneWidget);
+      expect(tab('Messenger'), findsOneWidget);
+      await tester.tap(tab('Signal'));
+      await settle(tester);
+      expect(find.text('Aria'), findsNothing);
+      signal.transition(InboxState.signedOut);
+      await settle(tester);
+      expect(tester.widget<GlacierPressable>(tab('Signal')).selected, isTrue);
+      expect(find.text('Not signed in to Signal'), findsOneWidget);
+      signal.transition(InboxState.ready);
+      await settle(tester);
+      expect(find.descendant(of: find.byType(ConversationsScreen), matching: find.text('Signal message')), findsOneWidget);
+      await tester.tap(tab('Discord'));
+      await settle(tester);
+      expect(tester.widget<GlacierPressable>(tab('Discord')).selected, isTrue);
+      final messages = tester.getRect(find.byType(ConversationsScreen));
+      await tester.tap(find.byKey(const ValueKey('rail-settings')));
+      await settle(tester);
+      expect(tester.getRect(find.byType(SettingsScreen)).right, closeTo(messages.right, .1));
+      expect(tester.takeException(), isNull);
     });
-    for (final n in networks) {
-      n.listStore = state;
-      await n.start(state);
-    }
-    await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, platform: 'desktop', theme: 'dark', size: const Size(1000, 800));
-    Finder tab(String name) => find.byKey(ValueKey('selector-split-$name'));
-    expect(discord.workspaces, isNotEmpty);
-    expect(tab('Discord'), findsOneWidget);
-    expect(tab('Messenger'), findsOneWidget);
-    await tester.tap(tab('Signal'));
-    await settle(tester);
-    expect(find.text('Aria'), findsNothing);
-    signal.transition(InboxState.signedOut);
-    await settle(tester);
-    expect(tester.widget<GlacierPressable>(tab('Signal')).selected, isTrue);
-    expect(find.text('Not signed in to Signal'), findsOneWidget);
-    signal.transition(InboxState.ready);
-    await settle(tester);
-    expect(find.descendant(of: find.byType(ConversationsScreen), matching: find.text('Signal message')), findsOneWidget);
-    await tester.tap(tab('Discord'));
-    await settle(tester);
-    expect(tester.widget<GlacierPressable>(tab('Discord')).selected, isTrue);
-    final messages = tester.getRect(find.byType(ConversationsScreen));
-    await tester.tap(find.byKey(const ValueKey('rail-settings')));
-    await settle(tester);
-    expect(tester.getRect(find.byType(SettingsScreen)).right, closeTo(messages.right, .1));
-    expect(tester.takeException(), isNull);
-  });
+  }
 
   testWidgets('desktop circle scroll has one fixed viewport even with a partly collapsed banner', (tester) async {
     ListPhone([]).install();
@@ -214,7 +216,11 @@ void main() {
     expect(page.color('glacier-focus-ring').a, 1);
     expect(page.color('app-graphite-unread').a, 1);
     expect(page.len('glacier-hairline'), 1);
-    expect(Tokens.root(sheet, attrs: {'platform': 'mobile', 'theme': 'dark'}).color('app-rule').a, 1);
+    final phone = Tokens.root(sheet, attrs: {'platform': 'mobile', 'theme': 'dark'});
+    expect(phone.graphite, isTrue);
+    for (final token in ['app-rule', 'app-paper', 'app-graphite-selection', 'app-graphite-unread']) {
+      expect(phone.color(token), page.color(token), reason: token);
+    }
   });
 
   testWidgets('a mouse hover is drawn only by the control, including on Playful', (tester) async {

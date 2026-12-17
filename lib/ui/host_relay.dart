@@ -354,7 +354,7 @@ class _HostRelayWizardState extends State<HostRelayWizard> {
               ),
           ],
         ),
-      HostDiskBox(limits: _limits, drive: at, onChanged: (l) => setState(() => _limits = l), phone: widget.host.phone),
+      bonedWhile(drives == null, label: 'Loading…', HostDiskBox(limits: _limits, drive: at, onChanged: (l) => setState(() => _limits = l), phone: widget.host.phone)),
     ];
   }
 
@@ -743,7 +743,7 @@ class HostRelayDashboard extends StatefulWidget {
 class _HostRelayDashboardState extends State<HostRelayDashboard> {
   TrafficView _span = TrafficView.minute;
   HostLimits? _draft;
-  List<DriveChoice> _drives = const [];
+  List<DriveChoice>? _drives;
   bool _editLimits = false, _allActivity = false, _reach = false, _moving = false;
 
   DateTime get _now => widget.now?.call() ?? DateTime.now();
@@ -755,7 +755,9 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
     super.initState();
     unawaited(widget.host.drives().then((d) {
       if (mounted) setState(() => _drives = d);
-    }, onError: (Object _) {}));
+    }, onError: (Object _) {
+      if (mounted) setState(() => _drives = const []);
+    }));
   }
 
   /// The circles it serves or is offered to: chosen, and not declined.
@@ -763,7 +765,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
 
   /// The drive its files are on, with what it keeps there: the most it may be given is all of that.
   DriveChoice? _driveOf(HostLimits l) {
-    final d = _drives.where((x) => l.drive.isEmpty ? x.own : x.path == l.drive).firstOrNull;
+    final d = _drives?.where((x) => l.drive.isEmpty ? x.own : x.path == l.drive).firstOrNull;
     if (d == null) return null;
     return DriveChoice(mount: d.mount, path: d.path, total: d.total, free: d.free, own: d.own, kept: widget.host.stats.value.used);
   }
@@ -1066,7 +1068,7 @@ class _HostRelayDashboardState extends State<HostRelayDashboard> {
     if (!_editLimits) return [summary];
     return [
       summary,
-      HostDiskBox(limits: draft, drive: _driveOf(draft), phone: widget.host.phone, onChanged: (l) => setState(() => _draft = l)),
+      bonedWhile(_drives == null, label: 'Loading…', HostDiskBox(limits: draft, drive: _driveOf(draft), phone: widget.host.phone, onChanged: (l) => setState(() => _draft = l))),
       HostSharesBox(limits: draft, circles: _served, used: widget.host.stats.value.diskByRoom, onChanged: (l) => setState(() => _draft = l)),
       HostTrafficBox(limits: draft, phone: widget.host.phone || PlatformInfo.isAndroid, onChanged: (l) => setState(() => _draft = l)),
       if (changed)

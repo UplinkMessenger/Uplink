@@ -1,14 +1,15 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
-import 'package:ghost_messaging/files/file_kinds.dart';
-import 'package:ghost_messaging/files/files_model.dart';
 import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/files/local_thumbs.dart';
 import 'package:ghost_messaging/files/video_frame.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/ui/files_space/file_badge.dart';
 
 import 'support/list_harness.dart';
@@ -41,6 +42,34 @@ void main() {
     final codec = await ui.instantiateImageCodec(made.png);
     final f = await codec.getNextFrame();
     expect(f.image.width, lessThanOrEqualTo(160));
+  });
+
+  test('list and grid share a thumbnail job, then reuse its bytes and disk copy', () async {
+    final dir = await Directory.systemTemp.createTemp('uplink-thumbs-');
+    final original = FilesStore.instance;
+    final store = FilesStore.instance = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: dir);
+    final thumbs = LocalThumbs.instance..reset();
+    addTearDown(() async {
+      thumbs.reset();
+      FilesStore.instance = original;
+      store.dispose();
+      await dir.delete(recursive: true);
+    });
+    final photo = file('beach.png');
+    expect(thumbs.of(photo), isNull, reason: 'an undownloaded file keeps its badge');
+    final copy = File(store.cachedPath(photo));
+    await copy.create(recursive: true);
+    await copy.writeAsBytes(await png(360, 200));
+    final first = thumbs.of(photo);
+    expect(first, isA<Future<Uint8List?>>());
+    expect(thumbs.of(photo), same(first));
+    final bytes = await first;
+    expect(bytes, isNotEmpty);
+    expect(thumbs.of(photo), same(bytes));
+    thumbs.reset();
+    await copy.delete();
+    expect(await thumbs.of(photo), orderedEquals(bytes!));
+    expect(thumbs.of(file('beach.png', thumb: bytes)), same(bytes));
   });
 
   testWidgets('a picture shows its picture; a video its frame with a play mark; a file without one its kind\'s mark', (tester) async {

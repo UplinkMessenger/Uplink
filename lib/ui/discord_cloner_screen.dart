@@ -18,6 +18,7 @@ import '../discord_clone/mapping.dart';
 import '../kit/settings_kit.dart';
 import '../l10n/words.dart';
 import 'circles/new_circle.dart' show askCircleWords;
+import 'boned.dart';
 import 'common.dart';
 
 /// The row in the plugin's settings that opens the cloner.
@@ -55,6 +56,7 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
   String? _server;
   DiscordLayout? _layout;
   bool _reading = false;
+  int _request = 0;
   String? _error;
   CloneSpan _span = CloneSpan.month;
   DateTime? _first, _last;
@@ -76,6 +78,7 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
   Future<void> _choose(String server) async {
     final h = _helper;
     if (h == null) return;
+    final request = ++_request;
     setState(() {
       _server = server;
       _layout = null;
@@ -84,15 +87,15 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
     });
     try {
       final l = DiscordLayout.fromJson(await h.layout(server));
-      if (!mounted || _server != server) return;
+      if (!mounted || request != _request) return;
       setState(() {
         _layout = l;
         _picked = {for (final c in l.spaceChannels) if (DiscordLayout.pickedByDefault(c)) c.id};
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e is StateError ? e.message : '$e');
+      if (mounted && request == _request) setState(() => _error = e is StateError ? e.message : '$e');
     } finally {
-      if (mounted) setState(() => _reading = false);
+      if (mounted && request == _request) setState(() => _reading = false);
     }
   }
 
@@ -175,10 +178,9 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
         ],
       ),
       if (_error != null) ...[gap, SettingsCallout(child: Text(_error!))],
-      if (_reading) ...[gap, const SettingRow(label: 'Reading the server…')],
-      if (l != null) ...[
+      if (_reading || l != null) ...[
         gap,
-        PaneSection(
+        bonedWhile(_reading, label: 'Reading the server…', PaneSection(
           title: 'Messages from',
           description: const Tr('Messages in this time come over into an archive at the top of each space\'s chat. Older ones stay in Discord.'),
           children: [
@@ -200,13 +202,16 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
               SettingRow(icon: AppIcon(Lucide.calendarDays, size: 18), label: 'Last day', value: Text(_dayWords(_last) ?? 'Choose'.t), onPress: () => _askDay(false)),
             ],
           ],
-        ),
+        )),
         gap,
         PaneSection(
           title: 'Channels',
           description: const Tr('Each becomes a space. Channels closed to @everyone aren\'t picked: everyone in the circle could read them.'),
           children: [
-            for (final c in l.spaceChannels)
+            if (l == null)
+              ...BonedRow.many(6, icon: const AppIcon(Lucide.hash, size: 18), label: 14,
+                control: GlacierSwitch(checked: false, onCheckedChange: (_) {}, ariaLabel: 'Channel'))
+            else for (final c in l.spaceChannels)
               SettingRow(
                 key: ValueKey('discord-cloner-channel-${c.id}'),
                 icon: AppIcon(c.isVoice ? Lucide.volume2 : (c.private ? Lucide.lock : Lucide.hash), size: 18),
@@ -220,6 +225,8 @@ class _DiscordClonerScreenState extends State<DiscordClonerScreen> {
               ),
           ],
         ),
+      ],
+      if (l != null) ...[
         gap,
         PaneSection(
           title: 'Pictures and files',

@@ -974,6 +974,10 @@ class Circle {
   String? get banner => manifest.banner;
   String? get inviteWord => manifest.inviteWord;
 
+  /// An invite link has a name but no list yet. A signed circle with zero
+  /// spaces is a real empty list.
+  bool get awaitingManifest => !manifest.isSigned && manifest.version == 0 && manifest.spaces.isEmpty;
+
   /// Its spaces, in their order.
   List<CircleSpace> get spaces => manifest.ordered;
 

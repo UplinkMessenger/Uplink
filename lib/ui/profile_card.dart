@@ -32,7 +32,9 @@ import '../sms.dart';
 import '../standalone/chats.dart' show UsernameChats;
 import '../voice/hangout.dart';
 import 'activity_card.dart';
+import 'boned.dart';
 import 'common.dart';
+import 'skeleton.dart' show SkeletonPicture;
 import 'dialup/bevel.dart' show isBevelChrome;
 import 'dialup/parts.dart' show PackOrb;
 import 'report_sheet.dart' show ReportTarget, showReportSheet;
@@ -46,7 +48,7 @@ import 'username_friends.dart' show acceptRequest;
 import 'identity_ui.dart' show theirDidWords, didWords;
 import 'name_on_monad.dart' show NameOnMonadPill;
 import 'own_links_ui.dart';
-import 'picture_overlay.dart' show pictureEnding, showPictureOverlay;
+import 'picture_overlay.dart' show pictureEnding, pictureFileEnding, showPictureOverlay;
 import 'vouches_ui.dart';
 import 'verified_badge.dart';
 import 'name_watch_words.dart';
@@ -141,6 +143,7 @@ class FaceToProfile extends StatelessWidget {
         key: ValueKey('face-$address'),
         behavior: HitTestBehavior.opaque,
         onTap: () => showProfile(context, who),
+        onSecondaryTap: () => showProfile(context, who),
         child: Semantics(button: true, label: who.name, child: child),
       ),
     );
@@ -151,8 +154,19 @@ class FaceToProfile extends StatelessWidget {
 /// for someone on Uplink a small field to write to them straight away.
 Future<void> showProfile(BuildContext context, ProfileSubject who, {List<Choice> more = const []}) {
   final ghost = who.network == null ? _ghostOf(who) : null;
-  final graphite = context.tokens.graphite;
+  // A sender row can disappear while the profile overlay is still open.
+  final t = context.tokens;
+  final graphite = t.graphite;
   final primary = _primaryAction(context, who, ghost);
+  if (RightClick.pending) {
+    return showChoices(context, title: _nameOf(who, ghost), choices: [
+      Choice('View profile', Lucide.userRound, () => showProfile(context, who, more: more)),
+      ?primary,
+      if (who.onMention != null) Choice('Mention', Lucide.atSign, who.onMention!),
+      ..._actions(context, who, ghost, includeCopy: true),
+      ...more,
+    ]);
+  }
   final choices = <Choice>[
     if (who.onMention != null) Choice('Mention ${_nameOf(who, ghost)}', Lucide.atSign, who.onMention!),
     if (!graphite) ?primary,
@@ -166,7 +180,6 @@ Future<void> showProfile(BuildContext context, ProfileSubject who, {List<Choice>
   final dress = ghost?.cosmetics ?? Cosmetics.none;
   Widget dressed(Widget sheet) {
     var s = sheet;
-    final t = context.tokens;
     final corners = BorderRadius.circular(t.radius('xl'));
     if (graphite) {
       s = Container(
@@ -454,13 +467,10 @@ class _ProfileCardState extends State<_ProfileCard> {
     final kept = own.isEmpty ? null : pictureBytes(own);
     if (!_mayEnlarge || (kept == null && (file == null || file.isEmpty || !File(file).existsSync()))) return face;
     void open() {
-      final Uint8List bytes;
-      try {
-        bytes = kept ?? File(file!).readAsBytesSync();
-      } catch (_) {
-        return;
-      }
-      unawaited(showPictureOverlay(context, bytes: bytes, title: name, name: '${username.isEmpty ? 'Picture' : username}.${pictureEnding(bytes)}', least: context.tokens.lenOf('22rem')));
+      // Let the overlay open on this tap and decode from the file directly.
+      final ending = kept != null ? pictureEnding(kept) : pictureFileEnding(file);
+      unawaited(showPictureOverlay(context, bytes: kept, path: kept == null ? file : null, title: name,
+        name: '${username.isEmpty ? 'Picture' : username}.$ending', least: context.tokens.lenOf('22rem')));
     }
 
     return MouseRegion(
@@ -583,6 +593,8 @@ class _ProfileCardState extends State<_ProfileCard> {
       // In the card's own ink: the usual reason is an ordinary one (they changed or gave up the name, and someone took it).
       if (renamed != null)
         section('Their username', Text(friendNameChangedWords(renamed.username, name.isEmpty ? '@${renamed.username}' : name), key: const ValueKey('profile-name-watch'), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4))),
+      if (_looking && who.network != null && bio.isEmpty)
+        Boned(label: 'Loading…', child: section('About me', Text(boneWords(52), style: pageText(t, t.fontSize('sm'), height: 1.4)))),
       if (!graphite && bio.isNotEmpty) section('About me', Text(bio, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4))),
       if (theirRelay.isNotEmpty) section('Relay', Text(friendRelayWords(theirRelay, talks: Buddies.instance.relayTalks), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4)), key: const ValueKey('profile-relay')),
       if (badges.isNotEmpty) _BadgeSection(badges: badges, section: section),
@@ -593,6 +605,8 @@ class _ProfileCardState extends State<_ProfileCard> {
           key: const ValueKey('profile-roles'),
           Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [for (final r in roles) RoleChip(key: ValueKey('profile-role-${r.id}'), name: r.name, hue: r.hue)]),
         ),
+      if (_looking && g?.me == true && did == null)
+        Boned(label: 'Loading…', child: section('Account key', Text(boneWords(28), style: pageText(t, t.fontSize('sm'))))),
       if (did != null)
         section(
           'Account key',
@@ -646,8 +660,11 @@ class _ProfileCardState extends State<_ProfileCard> {
         );
       },
     );
+    final waitingForFace = _looking && _picture == null && (who.network != null || (who.room != null && g?.me == false));
     final portrait = _toLarge(n?.avatar, name, username, DressedFace(
-      size: face, cosmetics: dress, face: ProfileFace(name: name, picture: _picture, file: n?.avatar, size: face),
+      size: face, cosmetics: dress, face: waitingForFace
+          ? SizedBox.square(dimension: face, child: const ClipOval(child: SkeletonPicture()))
+          : ProfileFace(name: name, picture: _picture, file: n?.avatar, size: face),
     ));
     final marks = <Widget>[
       if (known) VerifiedBadge(id: g.id, username: g.username, me: g.me, size: 20, special: false),
@@ -679,7 +696,7 @@ class _ProfileCardState extends State<_ProfileCard> {
               leading: widget.more!.isEmpty ? null : Builder(builder: (trigger) => PanoramaButton(
                 key: const ValueKey('profile-more'), icon: Lucide.ellipsis, label: 'More profile actions', onPressed: () => _more(trigger),
               )),
-              center: _looking ? const GhostSpinner(size: 16) : known ? FittedBox(fit: BoxFit.scaleDown, child: _BadgeTray(id: g.id, username: g.username, me: g.me)) : null,
+              center: known ? FittedBox(fit: BoxFit.scaleDown, child: _BadgeTray(id: g.id, username: g.username, me: g.me)) : null,
               onClose: () => Navigator.of(context).pop(),
               copy: username.isEmpty ? null : PanoramaButton(
                 key: const ValueKey('profile-copy'), icon: Lucide.copy, label: 'Copy $handle', square: true, onPressed: () => _copy(context, handle),
@@ -722,7 +739,6 @@ class _ProfileCardState extends State<_ProfileCard> {
               top: bannerH + t.space(2),
               child: _BadgeTray(id: g.id, username: g.username, me: g.me),
             ),
-          if (_looking) PositionedDirectional(end: t.space(3), top: t.space(3), child: const GhostSpinner(size: 16)),
         ]),
       ),
       Padding(
@@ -811,7 +827,7 @@ class _ProfileCardState extends State<_ProfileCard> {
       ),
     ]);
     // Their profile effect and their frame are over and round the whole sheet ([showProfile]).
-    return graphite ? ColoredBox(color: ProfilePanorama.paper, child: body) : body;
+    return graphite ? ColoredBox(key: const ValueKey('profile-content'), color: ProfilePanorama.paper, child: body) : body;
   }
 }
 
@@ -881,24 +897,29 @@ class ProfileFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    Widget? image;
-    final p = picture;
-    if (p != null && p.isNotEmpty) {
-      final bytes = pictureBytes(p);
-      if (bytes != null) image = Image.memory(bytes, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: faceDecodeWidth(context, size));
-    }
-    final f = file;
-    if (image == null && f != null && f.isNotEmpty && File(f).existsSync()) image = Image.file(File(f), width: size, height: size, fit: BoxFit.cover, cacheWidth: faceDecodeWidth(context, size));
-    // Inside a resource pack's orb where the look draws with one (lib/ui/dialup/parts.dart's PackOrb).
-    if (image != null) return PackOrb(size: size, child: ClipOval(child: SizedBox(width: size, height: size, child: image)));
     final letter = name.trim().isEmpty ? '?' : String.fromCharCodes(name.trim().runes.take(1)).toUpperCase();
-    return PackOrb(size: size, child: Container(
+    Widget letters() => Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(shape: BoxShape.circle, color: ground ?? t.color('app-paper-2'), border: outlined ? Border.all(color: t.color('app-rule')) : null),
       child: name.trim().isEmpty ? AppIcon(Lucide.circleUser, size: size * 0.45, color: t.color('app-ink-3')) : Text(letter, style: pageText(t, size * 0.4, weight: 'bold', color: t.color('app-ink-2'))),
-    ));
+    );
+    Widget face() {
+      if (Boned.within(context)) return letters();
+      final p = picture;
+      final bytes = p == null || p.isEmpty ? null : pictureBytes(p);
+      final f = file;
+      if (bytes == null && (f == null || f.isEmpty)) return letters();
+      final ImageProvider source = bytes != null ? MemoryImage(bytes) : FileImage(File(f!));
+      return ClipOval(child: SizedBox.square(dimension: size, child: Image(
+        image: ResizeImage.resizeIfNeeded(faceDecodeWidth(context, size), null, source),
+        fit: BoxFit.cover,
+        frameBuilder: SkeletonPicture.frame,
+        errorBuilder: (_, _, _) => letters(),
+      )));
+    }
+    return PackOrb(size: size, child: face());
   }
 }
 

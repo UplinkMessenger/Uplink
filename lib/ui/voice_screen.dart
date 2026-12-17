@@ -529,6 +529,7 @@ class _Tile extends StatelessWidget {
       child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onPressed,
+      onSecondaryTap: onPressed,
       child: ClipRRect(
       borderRadius: BorderRadius.circular(t.radius('lg')),
       child: ColoredBox(
@@ -568,21 +569,41 @@ List<TileTool> sessionVideoTools(BuildContext context, VoiceSession session) => 
       onCamera: session.video && !session.screen && RtcMedia.choosesCamera ? () => unawaited(showCameraChoices(context)) : null,
     );
 
+/// Smaller call controls share the device list without changing the
+/// microphone, camera or deafen state.
+Widget deviceMenu(BuildContext context, String kind, Widget child) => MenuTarget(
+  open: () => showDeviceChoices(context, kind), child: child,
+);
+
+Future<void> showDeviceChoices(BuildContext context, String kind) async {
+  final anchor = RightClick.take();
+  final v = Voice.instance;
+  final camera = kind == 'videoinput';
+  final input = kind == 'audioinput';
+  final list = await RtcMedia.devices(kind);
+  if (!context.mounted) return;
+  final current = camera ? v.settings.camera : input ? v.settings.input : v.settings.output;
+  Choice device(String id, String name) => Choice(name,
+      id == current ? Lucide.check : camera ? Lucide.video : input ? Lucide.mic : LucideMore.headphones, () {
+    if (camera) {
+      v.useCamera(id, name: name);
+    } else if (input) {
+      v.useInput(id, name: name);
+    } else {
+      v.useOutput(id, name: name);
+    }
+  });
+  await showChoices(context, anchor: anchor, title: camera ? 'Camera' : input ? 'Microphone' : 'Speaker', choices: [
+    device('', 'System default'),
+    for (final d in list)
+      if (d.deviceId != 'default') device(d.deviceId, d.label.isEmpty ? 'A device' : d.label),
+  ]);
+}
+
 /// The cameras there are, to change to in the call as it goes (GMFB-68, Matt: "There is no way to switch or select a
 /// video device in the app or actively during a call"): the system's own first, the one in use ticked, as Settings ›
 /// Voice and video lists them.
-Future<void> showCameraChoices(BuildContext context) async {
-  final v = Voice.instance;
-  final list = await RtcMedia.devices('videoinput');
-  if (!context.mounted) return;
-  final current = v.settings.camera;
-  await showChoices(context, title: 'Camera', choices: [
-    Choice(current.isEmpty ? '✓  The system\'s own' : 'The system\'s own', Lucide.laptop, () => unawaited(v.useCamera(''))),
-    for (final d in list)
-      if (d.deviceId != 'default')
-        Choice('${d.deviceId == current ? '✓  ' : ''}${d.label.isEmpty ? 'A device' : d.label}', Lucide.video, () => unawaited(v.useCamera(d.deviceId, name: d.label))),
-  ]);
-}
+Future<void> showCameraChoices(BuildContext context) => showDeviceChoices(context, 'videoinput');
 
 /// [child], a video tile, with small round buttons at its top right: shown while the pointer is over the tile, and
 /// always where there is no pointer to hover with (a phone), so they can be reached there too (GMFB-70).
@@ -1291,7 +1312,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
                 ),
                 // The picture closed for this call: brought back over the app from here (GMFB-64).
                 if (CallFloat.instance.canPopOut) IconTap(key: const ValueKey('call-banner-pop-out'), icon: LucideMore.pictureInPicture, label: FloatWords.popOut, size: 18, box: 34, onPressed: CallFloat.instance.reopen),
-                IconTap(key: const ValueKey('call-island-mute'), icon: s.muted ? LucideMore.micOff : Lucide.mic, label: s.muted ? 'Unmute' : 'Mute', size: 18, box: 34, color: s.muted ? red : null, onPressed: () => s.locked ? sayMicLocked(context, s) : s.setMuted(!s.muted)),
+                deviceMenu(context, 'audioinput', IconTap(key: const ValueKey('call-island-mute'), icon: s.muted ? LucideMore.micOff : Lucide.mic, label: s.muted ? 'Unmute' : 'Mute', size: 18, box: 34, color: s.muted ? red : null, onPressed: () => s.locked ? sayMicLocked(context, s) : s.setMuted(!s.muted))),
                 SizedBox(width: t.space(1)),
                 GlacierPressable(
                   key: const ValueKey('call-island-leave'),
@@ -1344,7 +1365,7 @@ class _CallBannerState extends State<CallBanner> with SingleTickerProviderStateM
                         IconTap(key: const ValueKey('call-banner-pop-out'), icon: LucideMore.pictureInPicture, label: FloatWords.popOut, size: 18, onPressed: CallFloat.instance.reopen),
                         SizedBox(width: t.space(1)),
                       ],
-                      IconTap(icon: s.muted ? LucideMore.micOff : Lucide.mic, label: s.muted ? 'Unmute' : 'Mute', size: 18, color: s.muted ? red : null, onPressed: () => s.locked ? sayMicLocked(context, s) : s.setMuted(!s.muted)),
+                      deviceMenu(context, 'audioinput', IconTap(icon: s.muted ? LucideMore.micOff : Lucide.mic, label: s.muted ? 'Unmute' : 'Mute', size: 18, color: s.muted ? red : null, onPressed: () => s.locked ? sayMicLocked(context, s) : s.setMuted(!s.muted))),
                       SizedBox(width: t.space(1)),
                       GlacierPressable(
                         onPressed: () => v.leave(),
@@ -1699,6 +1720,11 @@ class _DevicePillState extends State<DevicePill> {
   bool _open = false;
   List<MediaDeviceInfo> _devices = const [];
 
+  void _setOpen(bool open) {
+    setState(() => _open = open);
+    if (open) _load();
+  }
+
   Future<void> _load() async {
     final found = await RtcMedia.devices(widget.kind);
     if (mounted) setState(() => _devices = found);
@@ -1721,7 +1747,7 @@ class _DevicePillState extends State<DevicePill> {
           child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         );
     final ring = t.len('app-ring');
-    return AnimatedContainer(
+    return MenuTarget(open: () => _setOpen(true), child: AnimatedContainer(
       duration: UiMotion.of(context).time(150),
       height: ring,
       decoration: BoxDecoration(
@@ -1743,10 +1769,7 @@ class _DevicePillState extends State<DevicePill> {
         ),
         GlacierMenu(
           open: _open,
-          onOpenChange: (open) {
-            setState(() => _open = open);
-            if (open) _load();
-          },
+          onOpenChange: _setOpen,
           placement: Placement.top,
           ariaLabel: camera ? 'Camera' : (input ? 'Microphone' : 'Speaker'),
           style: GlacierMenuStyle(minWidth: t.lenOf('15rem'), maxWidth: t.lenOf('20rem')),
@@ -1779,7 +1802,7 @@ class _DevicePillState extends State<DevicePill> {
           ],
         ),
       ]),
-    );
+    ));
   }
 }
 

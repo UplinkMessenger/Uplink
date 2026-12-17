@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import 'voice_screen.dart' show showPerson;
+import 'common.dart' show MenuTarget, showChoices, Choice, copyChoice;
 import '../kit/graphite.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -15,14 +17,16 @@ import 'space_designs/space_design.dart' show callLevels;
 /// The same participant row under a Circle space and a Discord voice channel.
 /// The caller supplies a picture from the appropriate account or room.
 class SidebarVoicePerson {
-  const SidebarVoicePerson({required this.id, required this.levelId, required this.name, required this.picture, this.muted = false, this.deafened = false, this.screen = false, this.camera = false, this.speaking = false});
+  const SidebarVoicePerson({required this.id, required this.levelId, required this.name, required this.picture, this.onProfile, this.muted = false, this.deafened = false, this.screen = false, this.camera = false, this.speaking = false});
   final String id, levelId, name;
   final Widget picture;
+  final VoidCallback? onProfile;
   final bool muted, deafened, screen, camera, speaking;
 }
 
 class SidebarVoicePeople extends StatelessWidget {
-  const SidebarVoicePeople({super.key, required this.prefix, required this.people, required this.total, this.session, this.listening, this.extra});
+  const SidebarVoicePeople({super.key, required this.prefix, required this.people, required this.total, this.session, this.listening, this.extra, this.nameInset});
+  final double? nameInset;
 
   static const most = 12;
   static const face = 32.0;
@@ -40,7 +44,7 @@ class SidebarVoicePeople extends StatelessWidget {
     final bevel = isBevelChrome(t);
     final mark = bevel ? 28.0 : t.lenOf('1.875rem');
     final indent = (bevel ? 0 : t.space(2)) + t.space(3) + mark + t.space(3) + 2;
-    final padding = t.graphite ? const EdgeInsetsDirectional.fromSTEB(42, 5, 21, 5) : EdgeInsetsDirectional.fromSTEB(indent, 6, t.space(4), 6);
+    final padding = t.graphite ? EdgeInsetsDirectional.fromSTEB(nameInset ?? 42, 5, 21, 5) : EdgeInsetsDirectional.fromSTEB(nameInset ?? indent, 6, t.space(4), 6);
     final quiet = t.color('app-ink-3');
     final rest = total - people.length;
     Widget icon(String key, String label, LucideIcon symbol) => Padding(
@@ -52,8 +56,17 @@ class SidebarVoicePeople extends StatelessWidget {
       final key = '$prefix-${p.id}';
       final level = p.muted || p.deafened ? 0.0 : levels[p.levelId] ?? (p.speaking ? 1.0 : 0.0);
       final talking = level > RippleAvatar.talking;
-      return Padding(
+      final call = session;
+      return MenuTarget(
         key: ValueKey(key),
+        focusable: true,
+        open: () => showChoices(context, title: p.name, choices: [
+          if (call != null && (p.levelId == 'me' || call.members.containsKey(p.levelId)))
+            Choice('Participant controls', Lucide.mic, () => showPerson(context, call, p.levelId, p.name)),
+          if (p.onProfile != null) Choice('View profile', Lucide.userRound, p.onProfile!),
+          copyChoice('Copy name', p.name),
+        ]),
+        child: Padding(
         padding: padding,
         child: Row(children: [
           RippleAvatar(name: p.name, size: faceOf(t), level: level, child: p.picture),
@@ -66,7 +79,7 @@ class SidebarVoicePeople extends StatelessWidget {
           if (p.screen) icon('$key-screen', 'Sharing a screen'.t, LucideMore.screenShare)
           else if (p.camera) icon('$key-camera', 'Camera on'.t, Lucide.video),
         ]),
-      );
+      ));
     }
 
     Widget rows(Map<String, double> levels) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [

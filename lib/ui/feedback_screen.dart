@@ -25,6 +25,7 @@ import '../sms.dart';
 import '../voice/channels.dart';
 import 'circles/members_drawer.dart' show showMembersDrawer;
 import 'common.dart';
+import 'skeleton.dart' show SkeletonPicture;
 import 'composer_box.dart' show composerSemantics;
 import 'drawer_head.dart' show DrawerHead;
 import 'dialup/bevel.dart' show isBevelChrome;
@@ -511,7 +512,7 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
             borderRadius: BorderRadius.circular(t.radius('md')),
             child: DecoratedBox(
               decoration: BoxDecoration(color: _well(t)),
-              child: Image.memory(s.bytes, fit: BoxFit.cover, cacheWidth: 240, gaplessPlayback: true, semanticLabel: 'Screenshot ${i + 1}'),
+              child: Image.memory(s.bytes, frameBuilder: SkeletonPicture.localFrame, errorBuilder: (_, _, _) => const Center(child: AppIcon(Lucide.image)), fit: BoxFit.cover, cacheWidth: 240, gaplessPlayback: true, semanticLabel: 'Screenshot ${i + 1}'),
             ),
           ),
         ),

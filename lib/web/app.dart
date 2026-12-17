@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../ui/common.dart' show RightClick;
 import '../accent.dart';
 import '../account/account.dart';
 import '../app_seen.dart';
@@ -54,6 +55,7 @@ import '../ui/settings_panes.dart' show appVersion;
 /// that makes sure of it is told so, and nothing is started ([Browser.unfit]).
 Future<void> webMain({Browser? browser}) async {
   WidgetsFlutterBinding.ensureInitialized();
+  RightClick.watch();
   // A call's media (packages/uplink_voice) reads only while the page can be seen: told how to know that.
   AppSeen.lendToCalls();
   final b = browser ?? Browser.instance;
@@ -322,7 +324,7 @@ class WebApp extends StatelessWidget {
                 child: AppTextScale(child: InkOverrides(child: GlacierToastProvider(child: child!))),
               ));
             },
-            home: const WebHome(),
+            routes: {Navigator.defaultRouteName: (_) => const WebHome()},
             // Whatever the address says after its # (a link, a bookmark), the app opens on its first page: no page of
             // the app is reached from the address, so nothing hidden here is (the Marketplace, calls) and no address
             // leads anywhere unexpected.

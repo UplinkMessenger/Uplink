@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeed
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../art/lucide.g.dart';
 import '../app_state.dart';
 import '../art/app_icon.dart';
 import '../art/lucide_more.dart';
@@ -24,7 +25,7 @@ import '../plugins/registry.dart';
 import '../plugins/shown_store.dart';
 import '../plugins/translate.dart' show TranslatePlugin;
 import 'boned.dart';
-import 'common.dart' show Choice, GhostSpinner, toast;
+import 'common.dart' show MenuTarget, copyChoice, showChoices, MessageMenuScope, Choice, GhostSpinner, toast;
 import 'dialup/bevel.dart' show DialupColors, isBevelChrome;
 import 'plugins_page/plugin_art.dart' show PluginHues;
 import 'message_line.dart' show lineSize;
@@ -108,6 +109,15 @@ class _ShownWordsState extends State<ShownWords> {
     _last = shown == null ? null : ShownView(id, shown, flipped: store.flipped(id));
     return widget.builder(context, _last);
   }
+}
+
+void _translationMenu(BuildContext context, ShownView view) {
+  showChoices(context, choices: [
+    if (!view.shown.busy) copyChoice('Copy translation', view.shown.text),
+    if (view.shown.original case final original?) copyChoice('Copy original', original),
+    if (view.canFlip) Choice(view.word, Lucide.rotateCcw, view.flip),
+    ?MessageMenuScope.more(context),
+  ]);
 }
 
 void _copy(BuildContext context, String text) {
@@ -200,10 +210,15 @@ class OriginalCard extends StatelessWidget {
         button: v.canFlip,
         label: [v.heading, card].whereType<String>().join(': '),
         hint: v.canFlip ? v.word : null,
-        child: GlacierPressable(
-          onPressed: v.canFlip ? v.flip : null,
-          onLongPress: card == null ? null : () => _copy(context, card),
-          builder: (context, state) => AnimatedOpacity(duration: const Duration(milliseconds: 90), opacity: state.pressed ? 0.7 : 1, child: body),
+        child: MenuTarget(
+          open: card == null ? null : () => _translationMenu(context, v),
+          child: GestureDetector(
+            onLongPress: card == null ? null : () => _copy(context, card),
+            child: GlacierPressable(
+              onPressed: v.canFlip ? v.flip : null,
+              builder: (context, state) => AnimatedOpacity(duration: const Duration(milliseconds: 90), opacity: state.pressed ? 0.7 : 1, child: body),
+            ),
+          ),
         ),
       ),
     );
@@ -286,7 +301,7 @@ class OriginalLine extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: v.canFlip ? v.flip : null,
       onLongPress: card == null ? null : () => _copy(context, card),
-      onSecondaryTap: card == null ? null : () => _copy(context, card),
+      onSecondaryTap: card == null ? null : () => _translationMenu(context, v),
       child: Semantics(button: v.canFlip, hint: v.canFlip ? v.word : null, child: line),
     );
   }

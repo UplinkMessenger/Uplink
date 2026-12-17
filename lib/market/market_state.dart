@@ -92,6 +92,12 @@ class MarketState extends ChangeNotifier {
   /// The checked listings, newest change first: an approved plugin's package that checked out.
   List<ListingPlugin> get listings => List.unmodifiable(_listings);
   List<ListingPlugin> _listings = const [];
+  Map<String, ListingPlugin> _byId = const {};
+
+  /// Includes reading the catalog and unpacking verified packages, when the
+  /// number of outstanding downloads can already be zero.
+  bool _readingListings = false;
+  bool get loadingListings => _readingListings && _listings.isEmpty && problem == null;
 
   /// How many packages are still being fetched or checked.
   int checking = 0;
@@ -107,7 +113,7 @@ class MarketState extends ChangeNotifier {
   List<({InstalledPack installed, ListingPlugin listing})> get updates {
     final out = <({InstalledPack installed, ListingPlugin listing})>[];
     for (final p in installed.store) {
-      final l = _listings.where((l) => l.pack.id == p.id).firstOrNull;
+      final l = _byId[p.id];
       if (l == null || l.needsNewerApp || !_newer(l.pack.version, p.version)) continue;
       // By the same developer as the copy here, as its pack, listing.json or file says: one nothing here can tell
       // isn't the same (review, 2026-11-20: a stuck copy that no longer parsed was offered another developer's
@@ -122,7 +128,7 @@ class MarketState extends ChangeNotifier {
   /// nothing here can tell who made that copy: offered as a new plugin, never as an update (D.5).
   ListingPlugin? developerChanged(String packId) {
     final p = installed.storeOf(packId);
-    final l = _listings.where((l) => l.pack.id == packId).firstOrNull;
+    final l = _byId[packId];
     return p != null && l != null && (p.developer == null || l.pack.developer != p.developer) ? l : null;
   }
 
@@ -196,6 +202,19 @@ class MarketState extends ChangeNotifier {
   /// check, then the developer's own.
   Future<void> _refresh() async {
     _last = _now();
+    _readingListings = true;
+    // A screen can open the store during build.
+    if (loadingListings) scheduleMicrotask(_say);
+    try {
+      await _readListings();
+    } finally {
+      _readingListings = false;
+      if (_listings.isEmpty) _say();
+    }
+    if (await _mineWanted()) await readMine();
+  }
+
+  Future<void> _readListings() async {
     final api = this.api;
     var off = false;
     // What was read before this run started, with its ETag: a 304 then costs nothing.
@@ -212,14 +231,16 @@ class MarketState extends ChangeNotifier {
       problem = off ? (code: 'off', at: _now()) : (catalog == null ? (code: 'unreachable', at: _now()) : null);
       _log('catalog: ${e.code}');
     }
-    if (off) _listings = const [];
+    if (off) {
+      _listings = const [];
+      _byId = const {};
+    }
     _say();
     // The withdrawals: from where the catalog came, and from Uplink's own relay too where that is another
     // (a relay can withhold them; ours is read whatever net_hub says).
     await _takeRevoked(api);
     if (marketUrlFor(api.hubUrl).toString() != _defaultMarket) await _takeRevoked(api.at(Net.defaultHub));
     if (!off && catalog != null) await _check(api, catalog!);
-    if (await _mineWanted()) await readMine();
   }
 
   static final String _defaultMarket = marketUrlFor(Net.defaultHub).toString();
@@ -333,6 +354,8 @@ class MarketState extends ChangeNotifier {
       listings.add(ListingPlugin(e, pack, this, needsNewerApp: pack.minApp != null && _newer(pack.minApp!, _version)));
     }
     _listings = listings;
+    // Keep the newest listing for each id, as the previous first match did.
+    _byId = {for (final listing in listings.reversed) listing.pack.id: listing};
     checking = 0;
     // Entries, and not one of them verifies with what this build trusts: an older build, or one that pins no key yet.
     if (problem == null && todo.isNotEmpty && kept.isEmpty && verified.isEmpty && (tried > 0 || keys.isEmpty)) problem = (code: 'untrusted', at: _now());

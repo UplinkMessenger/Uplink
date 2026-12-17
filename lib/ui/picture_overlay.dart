@@ -12,8 +12,18 @@ import '../analytics/analytics.dart';
 import '../art/lucide.g.dart';
 import '../files/file_platform.dart';
 import '../kit/settings_type.dart';
+import '../l10n/words.dart';
 import '../platform_info.dart';
 import 'common.dart';
+
+/// Materialize the full picture only after a Copy or Save command.
+Future<String> pictureFile(Uint8List bytes) async {
+  // A browser has no files: the picture as an address of its own, which Save downloads (FilePlatform.save).
+  if (kIsWeb) return Uri.dataFromBytes(bytes, mimeType: 'application/octet-stream').toString();
+  final file = File('${Directory.systemTemp.path}${PlatformInfo.pathSeparator}uplink-picture-${bytes.length}-${bytes.hashCode}.${pictureEnding(bytes)}');
+  if (!file.existsSync()) await file.writeAsBytes(bytes, flush: true);
+  return file.path;
+}
 
 /// Browser file caches hold local blob or data URLs. A path supplied by the
 /// cache must never turn into a request to a remote server.
@@ -117,6 +127,7 @@ class PictureOverlay extends StatefulWidget implements UsagePage {
 
 class _PictureOverlayState extends State<PictureOverlay> {
   String? _path;
+  bool _failed = false;
   final _focus = FocusNode();
 
   @override
@@ -125,9 +136,14 @@ class _PictureOverlayState extends State<PictureOverlay> {
     _path = widget.path;
     final coming = widget.coming;
     if (_path == null && coming != null) {
-      unawaited(coming.then((p) {
-        if (mounted && p != null) setState(() => _path = p);
-      }, onError: (Object _) {}));
+      void finish(String? path) {
+        if (!mounted) return;
+        setState(() {
+          _path = path;
+          _failed = localPictureSource(path) == null;
+        });
+      }
+      unawaited(coming.then(finish, onError: (_) => finish(null)));
     }
   }
 
@@ -154,18 +170,14 @@ class _PictureOverlayState extends State<PictureOverlay> {
     if (_path != null) return _path;
     final bytes = widget.bytes;
     if (bytes == null) return null;
-    // A browser has no files: the picture as an address of its own, which Save downloads (FilePlatform.save).
-    if (kIsWeb) return Uri.dataFromBytes(bytes, mimeType: 'application/octet-stream').toString();
-    final file = File('${Directory.systemTemp.path}${PlatformInfo.pathSeparator}uplink-picture-${bytes.length}-${bytes.hashCode}.${pictureEnding(bytes)}');
-    if (!file.existsSync()) await file.writeAsBytes(bytes, flush: true);
-    return file.path;
+    return pictureFile(bytes);
   }
 
   /// What the picture is saved as.
   String get _name {
     final given = widget.name ?? widget.title;
     if (given != null && given.contains('.')) return given;
-    final ending = widget.bytes != null ? pictureEnding(widget.bytes!) : (_path?.split('.').last.toLowerCase() ?? 'jpg');
+    final ending = widget.bytes != null ? pictureEnding(widget.bytes!) : pictureFileEnding(_path);
     return 'Picture.$ending';
   }
 
@@ -186,16 +198,19 @@ class _PictureOverlayState extends State<PictureOverlay> {
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
     final thumb = widget.thumb;
-    final small = thumb == null ? null : Image.memory(thumb, fit: BoxFit.contain, gaplessPlayback: true, filterQuality: FilterQuality.medium);
-    Widget? picture;
-    if (widget.bytes != null) {
-      picture = Image.memory(widget.bytes!, fit: BoxFit.contain, gaplessPlayback: true);
-    } else if (localPictureSource(_path) case final source?) {
-      picture = Image(image: source, fit: BoxFit.contain, gaplessPlayback: true, errorBuilder: (_, _, _) => small ?? const SizedBox.shrink());
-    }
-    final shown = picture ?? small;
+    const loading = FractionallySizedBox(widthFactor: 0.9, child: AspectRatio(aspectRatio: 4 / 3, child: SkeletonPicture(radius: 12)));
+    const unavailable = Tr("Can't show this picture here", style: TextStyle(color: Color(0xE6FFFFFF)));
+    final small = thumb == null ? null : Image.memory(thumb, fit: BoxFit.contain, filterQuality: FilterQuality.medium,
+      frameBuilder: (_, child, frame, _) => frame == null ? loading : child,
+      errorBuilder: (_, _, _) => unavailable);
+    final ImageProvider? source = widget.bytes != null ? MemoryImage(widget.bytes!) : localPictureSource(_path);
+    final shown = source == null ? small ?? (_failed ? unavailable : loading) : Image(
+      image: source, fit: BoxFit.contain,
+      frameBuilder: (_, child, frame, _) => frame == null ? small ?? loading : child,
+      errorBuilder: (_, _, _) => small ?? unavailable,
+    );
     // Copy and Save once the picture itself is here, not its small stand-in.
-    final have = widget.bytes != null || _path != null;
+    final have = source != null;
     return Focus(
       focusNode: _focus,
       autofocus: true,
@@ -208,6 +223,12 @@ class _PictureOverlayState extends State<PictureOverlay> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _close,
+        onSecondaryTap: () => showChoices(context, choices: [
+          if (have && FilePlatform.canCopyPicture) Choice('Copy image', Lucide.copy, _copy),
+          if (have && FilePlatform.canSave) Choice('Save image', Lucide.download, _save),
+          if (widget.more != null) Choice('More', Lucide.ellipsis, _more),
+          Choice('Close', Lucide.x, _close),
+        ]),
         child: Stack(children: [
           Positioned.fill(
             child: InteractiveViewer(
@@ -216,10 +237,8 @@ class _PictureOverlayState extends State<PictureOverlay> {
               child: Flow(
                 delegate: _PictureFlight(widget.origin, ModalRoute.of(context)?.animation ?? kAlwaysCompleteAnimation),
                 children: [Stack(alignment: Alignment.center, children: [
-                  if (shown != null) ConstrainedBox(constraints: BoxConstraints(minWidth: widget.least, minHeight: widget.least), child: shown),
-                  // Nothing of it here yet, not its small stand-in either: a picture's shape, coming.
-                  if (shown == null) const FractionallySizedBox(widthFactor: 0.9, child: AspectRatio(aspectRatio: 4 / 3, child: SkeletonPicture(radius: 12)))
-                  else if (picture == null) const GhostSpinner(size: 24),
+                  ConstrainedBox(constraints: BoxConstraints(minWidth: widget.least, minHeight: widget.least), child: shown),
+                  if (small != null && !have && !_failed && widget.coming != null) const GhostSpinner(size: 24),
                 ])],
               ),
             ),
@@ -257,4 +276,13 @@ String pictureEnding(Uint8List bytes) {
   if (starts(const [0x52, 0x49, 0x46, 0x46]) && starts(const [0x57, 0x45, 0x42, 0x50], 8)) return 'webp';
   if (starts(const [0x66, 0x74, 0x79, 0x70], 4) && (starts(const [0x68, 0x65, 0x69], 8) || starts(const [0x6D, 0x69, 0x66, 0x31], 8))) return 'heic';
   return 'jpg';
+}
+
+/// A cache filename may have no extension at all.
+String pictureFileEnding(String? path) {
+  final suffix = path?.split('.').last.toLowerCase();
+  return switch (suffix) {
+    'png' || 'gif' || 'webp' || 'heic' || 'jpeg' || 'avif' => suffix!,
+    _ => 'jpg',
+  };
 }

@@ -14,12 +14,13 @@ library;
 
 import 'dart:async';
 import 'dart:io';
-import 'skeleton.dart' show SkeletonPicture;
-import '../platform_info.dart';
+import 'dart:typed_data' show Uint8List;
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'media_menu.dart';
 import 'interaction_motion.dart';
 
 import '../art/app_icon.dart';
@@ -28,12 +29,15 @@ import '../backgrounds.dart';
 import '../circles/circles.dart' show Circles, CirclePerm;
 import '../files/files_store.dart';
 import '../kit/settings_type.dart';
+import '../platform_info.dart';
 import '../stickers.dart';
 import '../voice/hangout.dart';
 import '../voice/voice.dart' show VoiceChannel;
 import '../kit/semantic_colors.dart';
 import '../sms.dart' show Sms;
 import 'common.dart';
+import 'boned.dart';
+import 'skeleton.dart' show SkeletonPicture;
 import 'picture_overlay.dart';
 import 'files_space/file_badge.dart';
 import 'files_space/file_preview.dart' show openSpaceFile;
@@ -77,8 +81,10 @@ class SpaceChatFiles extends StatelessWidget {
     if (Sms.browser) return SpaceFilesNotHere(message: message, mine: mine, maxWidth: maxWidth, ground: ground, ink: ink, rim: rim);
     final t = context.tokens;
     final s = store ?? FilesStore.instance;
-    final pictures = [for (final f in message.files) if (drawsPicture(f) || f.kind == FileKind.video) f];
-    final others = [for (final f in message.files) if (!pictures.contains(f)) f];
+    final pictures = <SpaceFile>[], others = <SpaceFile>[];
+    for (final f in message.files) {
+      (drawsPicture(f) || f.kind == FileKind.video ? pictures : others).add(f);
+    }
     final gap = t.space(1);
     final round = BorderRadius.circular(lookCorner(t, '1rem', most: 1));
     final width = math.min(maxWidth, t.lenOf('17rem'));
@@ -137,7 +143,7 @@ class SpaceFilesNotHere extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
                   if ((drawsPicture(f) || f.kind == FileKind.video) && f.thumb != null)
-                    Image.memory(f.thumb!, width: width, height: SpaceChatFiles._heightOf(f, width), fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                    Image.memory(f.thumb!, frameBuilder: SkeletonPicture.sized(width, SpaceChatFiles._heightOf(f, width)), width: width, height: SpaceChatFiles._heightOf(f, width), fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, errorBuilder: (_, _, _) => const SizedBox.shrink()),
                   Padding(
                     padding: EdgeInsets.all(t.space(2)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -199,7 +205,7 @@ class _PictureState extends State<_Picture> {
   /// The picture's file: from the store's cache if it is there, else brought down, unless it is over [autoFetchMost].
   void _bring() {
     final f = widget.file;
-    if (!drawsPicture(f)) return;
+    if (!drawsPicture(f) || Boned.within(context)) return;
     _path = widget.store.cached(f);
     if (_path != null || f.size > autoFetchMost) return;
     // Brought down once and kept (FilesStore's cache): every later drawing has it from the disk. Out of reach, the small
@@ -221,20 +227,34 @@ class _PictureState extends State<_Picture> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final f = widget.file;
+    if (Boned.within(context)) return BoneWhole(child: SizedBox(width: widget.width, height: widget.height));
     final px = (widget.width * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 2048);
     final thumb = f.thumb;
     final small = thumb == null && _coming
         ? const SkeletonPicture()
         : thumb == null
         ? Container(color: t.color('app-paper-2'), alignment: Alignment.center, child: FileBadge(kind: f.kind, size: math.min(48, widget.width * 0.4)))
-        : Image.memory(thumb, width: widget.width, height: widget.height, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium);
+        : Image.memory(thumb, frameBuilder: SkeletonPicture.frame, width: widget.width, height: widget.height, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium);
     final source = localPictureSource(_path);
     final picture = source == null ? small : Image(
       image: ResizeImage.resizeIfNeeded(px, null, source),
       width: widget.width, height: widget.height, fit: BoxFit.cover,
-      gaplessPlayback: true, errorBuilder: (_, _, _) => small,
+      frameBuilder: (context, child, frame, _) => frame != null ? child : thumb != null ? small : const SkeletonPicture(),
+      errorBuilder: (_, _, _) => small,
     );
     final video = f.kind == FileKind.video;
+    void open() {
+      if (video) return openSpaceFile(context, widget.channel, f, store: widget.store, chat: true);
+      final have = _path ?? widget.store.cached(f);
+      unawaited(showPictureOverlay(
+        context,
+        path: have,
+        coming: have == null ? widget.store.fetch(widget.channel, f) : null,
+        thumb: f.thumb,
+        title: f.name,
+        more: () => openSpaceFile(context, widget.channel, f, store: widget.store, chat: true),
+      ));
+    }
     return Semantics(
       button: true,
       label: '${video ? 'Video' : 'Picture'} ${f.name}, ${fileSize(f.size)}',
@@ -244,18 +264,9 @@ class _PictureState extends State<_Picture> {
         // A picture or GIF full screen over everything, the chat under it (Matt, 2026-11-19: "when clicking a picture in
         // a chat, like in a circle make it a full screen overlay"); a video in the player, as before. The … has the
         // file's own page (Save, Share).
-        onTap: () {
-          if (video) return openSpaceFile(context, widget.channel, f, store: widget.store, chat: true);
-          final have = _path ?? widget.store.cached(f);
-          unawaited(showPictureOverlay(
-            context,
-            path: have,
-            coming: have == null ? widget.store.fetch(widget.channel, f) : null,
-            thumb: f.thumb,
-            title: f.name,
-            more: () => openSpaceFile(context, widget.channel, f, store: widget.store, chat: true),
-          ));
-        },
+        onTap: open,
+        onSecondaryTap: () => mediaMenu(context, name: f.name, mime: f.mime, picture: !video, playable: video,
+          open: open, local: _path ?? widget.store.cached(f), resolve: () => widget.store.fetch(widget.channel, f)),
         child: ClipRRect(
           borderRadius: widget.radius,
           child: SizedBox(
@@ -297,32 +308,37 @@ class _FileChip extends StatelessWidget {
     final t = context.tokens;
     final f = file;
     final title = voice ? 'Voice message' : f.name;
-    return GlacierPressable(
-      onPressed: () => openSpaceFile(context, channel, f, store: store, chat: true),
-      semanticLabel: '$title, ${fileSize(f.size)}. Open',
-      builder: (context, state) => ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Container(
-          padding: EdgeInsets.all(t.space(2)),
-          decoration: BoxDecoration(color: ground, border: rim, borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (voice)
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: ink.withValues(alpha: 0.14)),
-                child: Center(child: AppIcon(Lucide.play, size: 16, color: ink)),
-              )
-            else
-              FileBadge(kind: f.kind, size: 36),
-            SizedBox(width: t.space(2)),
-            Flexible(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
-                Text(voice ? fileSize(f.size) : '${f.kind.label} · ${fileSize(f.size)}', maxLines: 1, style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7))),
-              ]),
-            ),
-          ]),
+    return MenuTarget(
+      open: () => mediaMenu(context, name: f.name, mime: f.mime, local: store.cached(f),
+        playable: voice || f.kind == FileKind.audio, resolve: () => store.fetch(channel, f),
+        open: () => openSpaceFile(context, channel, f, store: store, chat: true)),
+      child: GlacierPressable(
+        onPressed: () => openSpaceFile(context, channel, f, store: store, chat: true),
+        semanticLabel: '$title, ${fileSize(f.size)}. Open',
+        builder: (context, state) => ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Container(
+            padding: EdgeInsets.all(t.space(2)),
+            decoration: BoxDecoration(color: ground, border: rim, borderRadius: BorderRadius.circular(lookCorner(t, '1rem', most: 1))),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (voice)
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: ink.withValues(alpha: 0.14)),
+                  child: Center(child: AppIcon(Lucide.play, size: 16, color: ink)),
+                )
+              else
+                FileBadge(kind: f.kind, size: 36),
+              SizedBox(width: t.space(2)),
+              Flexible(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+                  Text(voice ? fileSize(f.size) : '${f.kind.label} · ${fileSize(f.size)}', maxLines: 1, style: pageText(t, t.fontSize('xs'), color: ink.withValues(alpha: 0.7))),
+                ]),
+              ),
+            ]),
+          ),
         ),
       ),
     );
@@ -339,15 +355,20 @@ class SpaceSticker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    return FutureBuilder<String?>(
-      future: stickerAsset(name),
+    if (Boned.within(context)) return BoneWhole(child: SizedBox.square(dimension: side));
+    return FutureBuilder<Map<String, String>>(
+      future: stickerAssets,
       builder: (context, snap) {
-        final asset = snap.data;
+        final asset = snap.data?[name];
         return SizedBox(
           width: side,
           height: side,
           child: asset != null
-              ? Image.asset(asset, fit: BoxFit.contain, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, filterQuality: FilterQuality.medium, semanticLabel: 'Sticker')
+              ? stickerTarget(context,
+                  name: '$name.${asset.split('.').last}',
+                  bytes: () async => Uint8List.sublistView(await rootBundle.load(asset)),
+                  child: Image.asset(asset, frameBuilder: SkeletonPicture.frame, fit: BoxFit.contain, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, filterQuality: FilterQuality.medium, semanticLabel: 'Sticker'),
+                )
               : snap.connectionState == ConnectionState.done
               ? Center(child: Text('Sticker', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))))
               : SkeletonPicture(radius: t.radius('lg')),
@@ -380,7 +401,11 @@ class SpaceOutgoing extends StatelessWidget {
     final waiting = o.files.map((f) => f.waiting).whereType<String>().firstOrNull;
     final why = o.error ?? o.files.map((f) => f.error).whereType<String>().firstOrNull;
     final pct = (o.progress * 100).round();
-    return Opacity(
+    return MenuTarget(open: !o.failed && o.text.isEmpty ? null : () => showChoices(context, choices: [
+      if (o.text.isNotEmpty) copyChoice('Copy', o.text),
+      if (o.failed && o.retryable) Choice('Try again', Lucide.rotateCw, onRetry),
+      if (o.failed) Choice('Don’t send', Lucide.x, onDiscard, danger: true),
+    ]), child: Opacity(
       opacity: o.failed ? 1 : 0.85,
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         if (pictures.isNotEmpty)
@@ -396,7 +421,7 @@ class SpaceOutgoing extends StatelessWidget {
                     color: t.color('app-paper-2'),
                     alignment: Alignment.center,
                     child: f.kind == FileKind.image
-                        ? Image.file(File(f.path), width: side, height: pictures.length == 1 ? width * 0.75 : side, fit: BoxFit.cover, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 1024), errorBuilder: (_, _, _) => FileBadge(kind: f.kind, size: 40))
+                        ? Image.file(File(f.path), frameBuilder: SkeletonPicture.sized(side, pictures.length == 1 ? width * 0.75 : side), width: side, height: pictures.length == 1 ? width * 0.75 : side, fit: BoxFit.cover, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round().clamp(64, 1024), errorBuilder: (_, _, _) => FileBadge(kind: f.kind, size: 40))
                         : FileBadge(kind: f.kind, size: 40),
                   ),
                 ),
@@ -444,7 +469,7 @@ class SpaceOutgoing extends StatelessWidget {
               : Text(waiting != null ? 'Waiting: $waiting' : (pct == 0 ? 'Sending…' : 'Sending · $pct%'), style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
         ),
       ]),
-    );
+    ));
   }
 }
 
@@ -482,7 +507,7 @@ class SpacePickedStrip extends StatelessWidget {
       height: side + t.space(2),
       child: ListView(scrollDirection: Axis.horizontal, padding: EdgeInsetsDirectional.only(bottom: t.space(2), start: t.space(1)), children: [
         for (final (i, p) in files.indexed)
-          MotionCue(delay: 24 * i, ms: 160, child: Padding(
+          MotionCue(delay: 24 * i, ms: 160, child: draftAttachment(context, p.path, () => onRemove(p), Padding(
               padding: EdgeInsetsDirectional.only(end: t.space(2)),
               child: Builder(builder: (context) {
                 final name = p.path.split(PlatformInfo.pathSeparator).last.split('/').last;
@@ -491,13 +516,13 @@ class SpacePickedStrip extends StatelessWidget {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(t.radius('md')),
                     child: kind == FileKind.image
-                        ? Image.file(File(p.path), width: side, height: side, fit: BoxFit.cover, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), errorBuilder: (_, _, _) => _named(t, side, kind, name))
+                        ? Image.file(File(p.path), frameBuilder: SkeletonPicture.sized(side, side), width: side, height: side, fit: BoxFit.cover, cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).round(), errorBuilder: (_, _, _) => _named(t, side, kind, name))
                         : _named(t, side, kind, name),
                   ),
                   PositionedDirectional(top: 0, end: 0, child: IconTap(icon: Lucide.x, label: 'Take off $name', size: 14, box: t.lenOf('1.5rem'), onPressed: () => onRemove(p))),
                 ]);
               }),
-            )),
+            ))),
       ]),
     );
   }

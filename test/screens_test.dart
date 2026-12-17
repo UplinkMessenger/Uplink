@@ -1347,13 +1347,13 @@ void main() {
       expect(find.text('On Uplink'), findsOneWidget);
       expect(find.text('Jamie Lee'), findsOneWidget);
       expect(find.text('@jamie'), findsOneWidget);
-      expect(tester.getTopLeft(find.text('Jamie Lee')).dy, lessThan(tester.getTopLeft(find.text('Contacts').last).dy));
+      expect(tester.getTopLeft(find.text('Jamie Lee')).dy, lessThan(tester.getTopLeft(find.text('Other contacts')).dy));
       Buddies.instance = null;
       await tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null));
       expect(find.text('New group'), findsNothing);
       // The people added on Uplink come first, under their own heading, and the phone's contacts after.
       expect(find.text('On Uplink'), findsOneWidget);
-      expect(tester.getTopLeft(find.text('Alex Kim')).dy, lessThan(tester.getTopLeft(find.text('Contacts').last).dy));
+      expect(tester.getTopLeft(find.text('Alex Kim')).dy, lessThan(tester.getTopLeft(find.text('Other contacts')).dy));
       expect(tester.getTopLeft(find.text('Sam Rivera')).dy, lessThan(tester.getTopLeft(find.text('Maya Chen')).dy));
       // Its name, and who is in it; Create waits for someone to be chosen.
       await _shoot(tester, sheet, NewGroupScreen(key: ValueKey('new-$dark')), '15-groups-new', dark: dark);

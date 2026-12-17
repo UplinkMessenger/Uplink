@@ -22,6 +22,7 @@ import '../stardust/stardust_here.dart';
 import '../store_build.dart';
 import '../stardust/stardust_v2.dart';
 import '../stardust/tips.dart';
+import 'boned.dart';
 import 'common.dart';
 import 'souls.dart' show SoulFlame, soulsCount;
 
@@ -252,7 +253,7 @@ class _TipScreenState extends State<TipScreen> {
             ]),
             gap,
             PaneSection(children: [
-              SettingRow(
+              bonedWhile(h == null && !_asked, label: 'Asking the relay…', SettingRow(
                 key: const ValueKey('tip-send'),
                 icon: AppIcon(Lucide.sparkles, size: 18),
                 label: _sending ? 'Tipping…'.t : (why == null && n != null ? 'Tip {n} to {name}'.tf({'n': soulsCount(n), 'name': widget.name}) : 'Tip'.t),
@@ -262,7 +263,7 @@ class _TipScreenState extends State<TipScreen> {
                 ),
                 disabled: why != null || _sending,
                 onPress: why == null && !_sending ? () => unawaited(_tip()) : null,
-              ),
+              )),
             ]),
           ]);
         }),
@@ -312,12 +313,17 @@ class PayToDmPane extends StatefulWidget {
 
 class _PayToDmPaneState extends State<PayToDmPane> {
   PayToDm get _pay => widget.pay ?? PayToDm.instance;
-  bool _saving = false;
+  bool _saving = false, _reading = false;
 
   @override
   void initState() {
     super.initState();
-    if (!_pay.priceRead) unawaited(_pay.readPrice());
+    if (!_pay.priceRead) {
+      _reading = true;
+      unawaited(_pay.readPrice().whenComplete(() {
+        if (mounted) setState(() => _reading = false);
+      }));
+    }
   }
 
   Future<void> _set(int n) async {
@@ -347,7 +353,7 @@ class _PayToDmPaneState extends State<PayToDmPane> {
                 hint: const Tr('What someone who isn\'t your friend pays for their request to reach Messages.'),
                 layout: SettingRowLayout.stacked,
                 disabled: _saving || !_pay.priceRead,
-                control: GlacierSegmentedControl(
+                control: bonedWhile(_reading && !_pay.priceRead, label: 'Loading…', GlacierSegmentedControl(
                   key: const ValueKey('pay-to-dm-price'),
                   fullWidth: true,
                   value: '$shown',
@@ -356,7 +362,7 @@ class _PayToDmPaneState extends State<PayToDmPane> {
                   options: [
                     for (final n in payToDmChoices) GlacierSegmentedOption(value: '$n', label: n == 0 ? const Tr('Off') : Text('$n')),
                   ],
-                ),
+                )),
               ),
             ],
           );

@@ -8,7 +8,9 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/circles/circles.dart';
-import 'package:ghost_messaging/files/files_model.dart' show SpaceFile;
+import 'package:ghost_messaging/files/files_store.dart' show FilesStore, SpaceFile;
+import 'package:ghost_messaging/net/crypto.dart' show NetKeys;
+import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/friends/file_card.dart' show FileCard;
 import 'package:ghost_messaging/keys.dart';
@@ -19,11 +21,13 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/sms.dart';
 import 'package:ghost_messaging/store_build.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart';
+import 'package:ghost_messaging/ui/circles/members_drawer.dart';
 import 'package:ghost_messaging/ui/command_palette.dart';
 import 'package:ghost_messaging/ui/compose.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
 import 'package:ghost_messaging/ui/feedback_screen.dart';
+import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/ui/shell.dart';
 import 'package:ghost_messaging/ui/thread.dart';
@@ -246,6 +250,68 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(tester);
     expect(key('command-scope'), findsOneWidget);
+  });
+
+  testWidgets('Members search keeps names and roles in the circle until the scope tag is removed', (tester) async {
+    final shell = await open(tester, graphite: true, size: const Size(700, 720));
+    Circles.instance.noteSeen(_circle, {'robin': 'Robin Lane', 'sam': 'Sam Park'});
+    shell.show(CircleMembersAside(seed: _circle.seed, onClose: () {}, onAddPeople: () {}), showing: 'members');
+    await settle(tester);
+    await tester.tap(key('members-search'));
+    await settle(tester);
+    expect(key('command-filter-members'), findsOneWidget);
+    expect(find.descendant(of: key('command-scope'), matching: find.text(_circle.name)), findsOneWidget);
+    await type(tester, 'offline robin');
+    expect(_palette.rows.single.command.label, 'Robin Lane');
+    await type(tester, '@maya');
+    expect(_palette.rows, isEmpty);
+    await type(tester, 'Maya');
+    await tester.tap(key('command-scope'));
+    await settle(tester);
+    expect(key('command-scope'), findsNothing);
+    expect(tester.widget<EditableText>(_inPalette(find.byType(EditableText))).controller.text, 'Maya');
+    expect(_palette.rows.map((r) => r.command.label), contains('Maya Chen'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+  });
+
+  testWidgets('Files search opens the palette with just this space and keeps folder navigation', (tester) async {
+    final shell = await open(tester, graphite: true);
+    final dir = Directory.systemTemp.createTempSync('uplink-search');
+    final store = FilesStore.forTest(base: null, signer: KeysSigner(NetKeys.generate()), data: dir);
+    addTearDown(() async {
+      await store.clear();
+      dir.deleteSync(recursive: true);
+    });
+    final channel = VoiceChannel(seed: '83' * 32, name: 'Design', kind: SpaceKind.files, circle: _circle.seed);
+    SpaceFile file(int n, String name, {String? folder}) => SpaceFile(id: '$n' * 32, name: name, size: 100,
+        mime: 'image/png', sha: '', key: Uint8List(32), prefix: Uint8List(8), by: 'a', byName: 'Maya', at: n, folder: folder);
+    store.put(channel, [file(1, 'Cover.png', folder: 'Drafts'), file(2, 'Photo.png')], folders: {'Drafts'});
+    shell.show(FilesSpaceScreen(channel: channel, store: store), showing: 'files:design');
+    await settle(tester);
+    await tester.tap(key('files-search-open'));
+    await settle(tester);
+    expect(key('command-filter-files'), findsOneWidget);
+    expect(key('command-scope'), findsOneWidget);
+    expect(_palette.rows.map((r) => r.command.label), unorderedEquals(['Photo.png', 'Cover.png', 'Drafts']));
+    await type(tester, 'drafts');
+    await tester.tap(_inPalette(find.text('Drafts', findRichText: true)).first);
+    await settle(tester);
+    expect(shell.paletteOpen, isFalse);
+    await tester.tap(key('files-search-open'));
+    await settle(tester);
+    expect(_palette.rows.single.command.label, 'Cover.png');
+    await tester.tap(key('command-filter-members'));
+    await settle(tester);
+    expect(_palette.rows.where((r) => r.id.startsWith('file:')), isEmpty);
+    await tester.tap(key('command-filter-files'));
+    await settle(tester);
+    expect(_palette.rows.single.command.label, 'Cover.png', reason: 'switching tags preserves the folder');
+    await type(tester, 'photo');
+    expect(_palette.rows, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(shell.paletteOpen, isFalse);
   });
 
   testWidgets('Graphite Preview opens from Find and toggles with the palette shortcut while typing', (tester) async {

@@ -33,6 +33,16 @@ class PasteImages extends StatefulWidget {
   final bool enabled;
   final Widget child;
 
+  /// The editing menu uses the same attachment pipeline as the keyboard.
+  static Future<void> paste(EditableTextState editor) async {
+    final target = editor.context.findAncestorStateOfType<_PasteImagesState>();
+    if (target != null && (_mac || _otherDesktop)) {
+      await target._paste(editor);
+    } else {
+      await editor.pasteText(SelectionChangedCause.toolbar);
+    }
+  }
+
   static const _channel = MethodChannel('ghost_desktop/paste');
   static final _fields = <_PasteImagesState>[];
   static bool _listening = false;
@@ -104,13 +114,16 @@ class _PasteImagesState extends State<PasteImages> {
   }
 
   /// The paste keys: a picture on the clipboard goes to [PasteImages.onImage]; anything else is pasted as words.
-  Future<void> _paste() async {
+  Future<void> _paste([EditableTextState? editor]) async {
     final picture = widget.enabled ? await MacPlatform.pasteImage() : null;
     if (!mounted) return;
+    if (editor != null && (!editor.mounted || !widget.focusNode.hasFocus)) return;
     if (picture != null) {
+      if (!widget.enabled) return;
       widget.onImage(picture);
       return;
     }
+    if (editor != null) return editor.pasteText(SelectionChangedCause.toolbar);
     final at = widget.focusNode.context;
     if (at != null && at.mounted) Actions.maybeInvoke(at, const PasteTextIntent(SelectionChangedCause.keyboard));
   }

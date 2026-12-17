@@ -43,12 +43,20 @@ ThreadPlace threadPlaceOf(BuildContext context) {
   return shell != null && context.getInheritedWidgetOfExactType<PaneRoot>() != null ? ThreadPlace.aside : ThreadPlace.beside;
 }
 
+void threadMenu(BuildContext context, {required VoidCallback open, VoidCallback? jump, VoidCallback? write}) {
+  showChoices(context, choices: [
+    Choice('Open thread', Lucide.messageSquare, open),
+    if (jump != null) Choice('Jump to parent', Lucide.arrowUp, jump),
+    if (write != null) Choice('Reply in thread', Lucide.penLine, write),
+  ]);
+}
+
 /// Under a message whose thread has any, pressed to open it: a card with the thread's mark and how many replies, and
 /// the newest reply itself, its writer's face, name and first line and when (GMFB-135, Matt: "Inside the message list
 /// itself threads show as a small reply button, show the last reply to the thread and better iconography showing its a
 /// thread"; then: a card with the last reply). A bar of the accent at its start ties it to the message over it.
 class ThreadLine extends StatelessWidget {
-  const ThreadLine({super.key, required this.count, required this.who, required this.at, required this.onOpen, this.words = '', this.face, this.indent = 0, this.open = false, this.end = false});
+  const ThreadLine({super.key, required this.count, required this.who, required this.at, required this.onOpen, this.onJump, this.onWrite, this.words = '', this.face, this.indent = 0, this.open = false, this.end = false});
   final int count;
 
   /// Who wrote its newest reply, its words ('' where it has none to show: a picture alone), and when.
@@ -59,6 +67,7 @@ class ThreadLine extends StatelessWidget {
   /// The newest reply's writer's face, at [faceSize]; their initial where none is given.
   final Widget Function(double size)? face;
   final VoidCallback onOpen;
+  final VoidCallback? onJump, onWrite;
 
   /// Where it starts, to line up with the message's words.
   final double indent;
@@ -86,6 +95,7 @@ class ThreadLine extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: most),
           child: GlacierPressable(
             onPressed: onOpen,
+            onLongPress: () => threadMenu(context, open: onOpen, jump: onJump, write: onWrite),
             semanticLabel: 'Open the thread, $replies, the newest from $who',
             builder: (context, state) => Container(
               key: const ValueKey('thread-card'),

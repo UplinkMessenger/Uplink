@@ -2,7 +2,7 @@
 /// Files Space ... use iconography and color where possible"): its files, sealed end to end and kept on the relay
 /// (lib/files/files_store.dart), with the space's chat a press away.
 ///
-/// Column browser, Cover grid and Activity share navigation, search, transfers and file and folder actions.
+/// Column, Grid and Activity share navigation, search, transfers and file and folder actions.
 /// Files picked or dropped here go into the current folder, even when the view includes files from deeper folders.
 ///
 /// Folders nest (Matt, 2026-11-18: "allow root level folders in the file sharing tab and nested folders"): up to
@@ -38,9 +38,11 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../voice/channels.dart';
-import '../../voice/hangout.dart';
+import '../held_space.dart';
 import '../../voice/roles.dart';
 import '../../voice/voice.dart';
+import '../command_palette.dart' show ChatSearch;
+import '../shell.dart' show AppShell;
 import '../circles/blend_ui.dart' show withBlendStrip;
 import '../circles/circle_face.dart' show TitleBarMark;
 import '../common.dart';
@@ -86,7 +88,7 @@ class FilesSpaceScreen extends StatefulWidget implements UsagePage {
   State<FilesSpaceScreen> createState() => _FilesSpaceScreenState();
 }
 
-class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
+class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<FilesSpaceScreen> {
   FilesStore get _store => widget.store ?? FilesStore.instance;
   VoiceChannel get _c => widget.channel;
 
@@ -102,7 +104,8 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     return canUpload || sync.root != null ? FolderSyncEntry(sync: sync) : null;
   }
 
-  HangoutRoom? _room;
+  @override
+  VoiceChannel? get spaceToHold => _mine ? null : _c;
   bool _chat = false;
   String _query = '';
 
@@ -134,11 +137,6 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
   void initState() {
     super.initState();
     unawaited(_store.open(_c));
-    if (!_mine) {
-      unawaited(Voice.instance.hold(_c).then((r) {
-        if (mounted) setState(() => _room = r);
-      }));
-    }
     if (_inBrowser && FilePlatform.canDrop) {
       BrowserFiles.dropTarget(true);
       _pageDrops = BrowserFiles.dropped.listen(_addSources);
@@ -151,7 +149,6 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
   @override
   void dispose() {
     _store.close(_c);
-    if (!_mine) unawaited(Voice.instance.release(_c));
     if (_inBrowser && FilePlatform.canDrop) {
       BrowserFiles.dropTarget(false);
     } else if (FilePlatform.canDrop) {
@@ -370,18 +367,29 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     final t = context.tokens;
     final app = AppState.maybeOf(context);
     return LayoutBuilder(builder: (context, box) => ListenableBuilder(
-      listenable: Listenable.merge([_store, Voice.instance, ?_room, if (FilePlatform.canDrop) _over]),
+      listenable: Listenable.merge([_store, Voice.instance, ?heldSpace, if (FilePlatform.canDrop) _over]),
       builder: (context, _) {
-        final room = _mine ? null : (_room ?? Voice.instance.hangoutFor(_c));
+        final room = heldSpace;
         final space = _store.of(_c);
         final count = space.files.length;
         final line = count == 0 && _unread(space) ? null : count == 0 ? 'No files yet' : '$count ${count == 1 ? 'file' : 'files'} · ${fileSize(space.bytes)}';
         final view = _view(app);
         final cover = !_chat && view == _FilesView.grid && !isBevelChrome(t);
         final headerInk = cover ? const Color(0xFFFFFFFF) : null;
-        final headerSearch = box.maxWidth >= 700 && !isBevelChrome(t) && (count > 0 || space.hasFolders || _query.isNotEmpty);
+        final shell = t.attrs['platform'] == 'desktop' && !isBevelChrome(t) ? AppShell.maybeOf(context) : null;
+        final headerSearch = (shell != null || box.maxWidth >= 700) && !isBevelChrome(t) && (count > 0 || space.hasFolders || _query.isNotEmpty);
         final actions = [
-          if (!_chat && headerSearch)
+          if (!_chat && headerSearch && shell != null)
+            IconTap(
+              key: const ValueKey('files-search-open'),
+              icon: Lucide.search,
+              label: 'Search files',
+              color: headerInk,
+              onPressed: () => shell.quickSwitch(search: ChatSearch.files(
+                context, _c, _store, folder: _folder, kind: _kind, openFolder: _go,
+              )),
+            )
+          else if (!_chat && headerSearch)
             Padding(
               padding: EdgeInsetsDirectional.only(end: t.space(2)),
               child: SizedBox(width: (box.maxWidth * .26).clamp(190, 340), child: _searchField(t)),
@@ -524,6 +532,22 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
         Expanded(child: browser),
       ]));
     }
+    if (!_unread(space)) {
+      content = MenuTarget(
+        open: () => showChoices(context, title: here ?? _c.name, choices: [
+          if (canFolder && SpaceFile.folderNames(here).length < SpaceFile.maxDepth)
+            Choice('New folder', Lucide.folderPlus, _newFolder),
+          if (canUpload && FilePlatform.canPick) Choice('Upload files', Lucide.hardDriveUpload, _pick),
+          if (!empty && view != _FilesView.activity && app != null)
+            Choice('Sort by', Lucide.listFilter, () => _chooseSort(app, sort)),
+          Choice('View', Lucide.layoutGrid, () => showChoices(context, title: 'View', choices: [
+            for (final v in _FilesView.values)
+              Choice(v.label, v == view ? Lucide.check : v.icon, () => _setView(app, v)),
+          ])),
+        ]),
+        child: content,
+      );
+    }
     if (d != null) content = ColoredBox(color: d.paper, child: content);
 
     final quota = space.info;
@@ -544,15 +568,22 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     ]);
   }
 
-  /// The sort control, which opens the orders to choose from: a button with the order's name, or [compact], an icon.
-  Widget _sortButton(Tokens t, AppState? app, FilesSort sort, {bool compact = false}) {
-    void pick() => showChoices(context, title: 'Sort files by', choices: [
+  void _chooseSort(AppState? app, FilesSort sort) => showChoices(context, title: 'Sort files by', choices: [
           for (final s in FilesSort.values)
             Choice(s.label, s == sort ? Lucide.check : _sortIcon(s), () {
               app?.set('files_sort', s.name);
               setState(() {});
             }),
         ]);
+
+  void _setView(AppState? app, _FilesView next) {
+    setState(() => _localView = next);
+    app?.set('files_view', next.name);
+  }
+
+  /// The sort control, which opens the orders to choose from: a button with the order's name, or [compact], an icon.
+  Widget _sortButton(Tokens t, AppState? app, FilesSort sort, {bool compact = false}) {
+    void pick() => _chooseSort(app, sort);
     if (compact) return IconTap(key: const ValueKey('files-sort'), icon: Lucide.listFilter, label: 'Sort by ${sort.label.toLowerCase()}', size: 18, onPressed: pick);
     return _ToolButton(key: const ValueKey('files-sort'), icon: Lucide.listFilter, label: sort.label, semanticLabel: 'Sort by ${sort.label.toLowerCase()}', onPressed: pick);
   }
@@ -582,10 +613,7 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> {
     final searchOpen = _searching || _query.isNotEmpty;
     final switcher = _ViewSwitcher(
       view: view,
-      onChanged: (next) {
-        setState(() => _localView = next);
-        app?.set('files_view', next.name);
-      },
+      onChanged: (next) => _setView(app, next),
     );
     final actions = [
       if (canFolder)
@@ -957,7 +985,10 @@ class _TransferRow extends StatelessWidget {
     // it in every look: none under Dial-Up, whose rows run flat across the well.
     final bevel = isBevelChrome(t);
     final glyph = done ? Lucide.check : (failed ? Lucide.circleAlert : Lucide.arrowUpToLine);
-    return Container(
+    return MenuTarget(open: done ? null : () => showChoices(context, title: x.name, choices: [
+      if (failed && x.retryable) Choice('Retry', Lucide.rotateCw, onRetry),
+      if (!done) Choice('Cancel upload', Lucide.x, onCancel),
+    ]), child: Container(
       margin: bevel ? EdgeInsets.zero : EdgeInsets.symmetric(horizontal: t.space(2), vertical: 1),
       padding: EdgeInsetsDirectional.fromSTEB(t.space(2), t.space(2), t.space(1), t.space(2)),
       child: Row(children: [
@@ -1002,7 +1033,7 @@ class _TransferRow extends StatelessWidget {
         if (failed && x.retryable) IconTap(icon: Lucide.rotateCw, label: 'Try again', size: 18, onPressed: onRetry),
         if (!done) IconTap(key: ValueKey('cancel-${x.id}'), icon: Lucide.x, label: 'Stop adding ${x.name}', size: 18, onPressed: onCancel),
       ]),
-    );
+    ));
   }
 }
 
@@ -1296,6 +1327,7 @@ void showFileMenu(BuildContext context, VoiceChannel c, SpaceFile f, {required F
       }),
     // A link anyone can open in a browser, which runs out or is turned off (lib/ui/files_space/deal_room.dart).
     Choice('Share as a link', Lucide.link, () => shareAsLink(context, c, [f], store: store, title: f.name)),
+    if (FilePlatform.canReveal) if (store.cached(f) case final String path) Choice('Reveal in folder', Lucide.folder, () => FilePlatform.reveal(path)),
     if (FilePlatform.canSave) Choice(_saveWord, LucideMore.download, () => fileAction(context, c, f, store, (path) => FilePlatform.save(path, f.name, f.mime), doneWords: true)),
     if (FilePlatform.canShare) Choice('Share', Lucide.share2, () => fileAction(context, c, f, store, (path) => FilePlatform.share(path, f.name, f.mime))),
     if (may) Choice('Rename', Lucide.pencil, () => askFileWords(context, title: 'Rename', initial: f.name, then: (n) => store.rename(c, f, n))),

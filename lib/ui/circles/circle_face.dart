@@ -21,6 +21,7 @@ import '../../kit/settings_kit.dart';
 import '../../sms.dart' show Sms;
 import '../../voice/voice.dart';
 import '../dialup/bevel.dart';
+import '../skeleton.dart' show SkeletonPicture;
 
 /// The icons offered when a circle is made or changed, by Lucide's name, as a grid of 24: people, making, places,
 /// moods. Names are kept in the manifest, so a name once offered keeps drawing ([circleIconOf]).
@@ -238,9 +239,9 @@ class CircleFace extends StatelessWidget {
             // The picture: the full one where it is here, decoded at the size it is drawn, with the stand-in under any
             // trouble reading it; else the stand-in.
             Widget pictured(Uint8List standIn, {FilterQuality quality = FilterQuality.low, required Widget Function() none}) {
-              final small = Image.memory(standIn, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: quality, errorBuilder: (_, _, _) => none());
+              final small = Image.memory(standIn, frameBuilder: SkeletonPicture.sized(size, size), width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: quality, errorBuilder: (_, _, _) => none());
               if (full == null) return small;
-              return Image.file(File(full), width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, cacheWidth: pixels.ceil(), errorBuilder: (_, _, _) => small);
+              return Image.file(File(full), frameBuilder: (_, child, frame, _) => frame == null ? small : child, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, cacheWidth: pixels.ceil(), errorBuilder: (_, _, _) => small);
             }
 
             // A picture fills the round itself: clipped to it, a little zoomed so no edge of a square picture shows, with

@@ -17,6 +17,7 @@ import '../l10n/words.dart';
 import '../me/cosmetics.dart';
 import '../me/me.dart';
 import 'common.dart';
+import 'skeleton.dart' show SkeletonPicture;
 import '../store_build.dart';
 
 /// The choice kept once a pack's gift was said, so it is said once on each device.
@@ -68,7 +69,7 @@ Future<void> showPackGift(BuildContext context, CosmeticPack pack, {required Voi
                 height: w * 4 / 3,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(t.radius('lg')),
-                  child: Image.asset(pack.picture, fit: BoxFit.cover, semanticLabel: pack.label, gaplessPlayback: true),
+                  child: Image.asset(pack.picture, frameBuilder: SkeletonPicture.localFrame, fit: BoxFit.cover, semanticLabel: pack.label, gaplessPlayback: true),
                 ),
               ),
             ),

@@ -1,13 +1,12 @@
 import 'dart:io';
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/ui/boned.dart';
-import 'package:ghost_messaging/ui/conversations.dart' show ConversationRow;
+import 'package:ghost_messaging/ui/conversations.dart' show ConversationRow, ConversationsScreen, HistoryPartNotice;
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/ui/skeleton.dart';
 import 'package:ghost_messaging/ui/thread.dart';
@@ -29,6 +28,26 @@ Future<void> shot(String name) async {
 
 void main() {
   setUpAll(_fonts);
+
+  testWidgets('a known history reminder stays above the first conversation throughout loading', (tester) async {
+    final sheet = await loadSheet(tester);
+    final phone = ListPhone([ListPhone.conversation(9, '+15551230009', 'hi', name: 'Maya')])
+      ..held.add('conversationsPage')
+      ..install();
+    await pumpScreen(tester, sheet, const ConversationsScreen(), AppState()..setFlag('history_partial', true));
+    final reminder = find.byType(HistoryPartNotice);
+    final first = find.byType(ConversationRow).first;
+    final notice = tester.getRect(reminder);
+    final top = tester.getTopLeft(first);
+    expect(find.byType(SkeletonCards), findsOneWidget);
+    await shot('reminder-bones');
+    phone.release();
+    await settle(tester);
+    expect(find.byType(SkeletonCards), findsNothing);
+    expect(tester.getRect(reminder), notice);
+    expect(tester.getTopLeft(first), top);
+    await shot('reminder-real');
+  });
 
   testWidgets('a conversation in bones is the row itself: the same size in every look, with a bar for each line', (tester) async {
     final sheet = await loadSheet(tester);
@@ -78,10 +97,10 @@ void main() {
     await shot('thread-real');
     final real = bubbles(tester);
     expect(real.length, greaterThan(6));
-    // The quick answers over the box lift them all by one row: what they are can't be known before the last message is.
-    final lift = bones.first.top - real.first.top;
+    // The reply row is reserved before the newest message arrives.
+    expect(bones.length, greaterThanOrEqualTo(real.length));
     for (var i = 0; i < real.length; i++) {
-      expect(real[i].translate(0, lift), rectMoreOrLessEquals(bones[i], epsilon: 0.01), reason: 'bubble $i');
+      expect(real[i], rectMoreOrLessEquals(bones[i], epsilon: 0.01), reason: 'bubble $i');
     }
   });
 

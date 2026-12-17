@@ -16,7 +16,9 @@ import '../../files/files_store.dart';
 import '../../files/local_thumbs.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
+import '../boned.dart';
 import '../dialup/bevel.dart';
+import '../skeleton.dart' show SkeletonPicture;
 
 /// Each kind's hue and icon.
 String fileHue(FileKind kind) => switch (kind) {
@@ -99,6 +101,19 @@ class FileBadge extends StatelessWidget {
       );
 }
 
+Widget _withThumb(BuildContext context, SpaceFile file, Widget Function(Uint8List?) draw, {double? side}) {
+  if (Boned.within(context)) return BoneWhole(child: SizedBox.square(dimension: side ?? double.infinity));
+  final result = LocalThumbs.instance.of(file);
+  if (result is! Future<Uint8List?>) return draw(result);
+  return FutureBuilder<Uint8List?>(
+    key: ValueKey(file.id),
+    future: result,
+    builder: (_, snap) => snap.connectionState == ConnectionState.done
+        ? draw(snap.data)
+        : SizedBox.square(dimension: side ?? double.infinity, child: SkeletonPicture(radius: (side ?? 0) * .28)),
+  );
+}
+
 /// A file's face: its small picture where it has one, else its [FileBadge].
 class FileFace extends StatelessWidget {
   const FileFace({super.key, required this.file, this.size = 40});
@@ -106,24 +121,19 @@ class FileFace extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        // Its own small picture, or one made here from its copy (lib/files/local_thumbs.dart).
-        listenable: LocalThumbs.instance,
-        builder: (context, _) {
-          final thumb = LocalThumbs.instance.of(file);
-          if (thumb == null) return FileBadge(kind: file.kind, size: size);
-          final t = context.tokens;
-          final bevel = isBevelChrome(t);
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(bevel ? 0 : size * 0.28),
-            child: _VideoMark(
-              on: file.kind == FileKind.video,
-              size: size * 0.42,
-              child: _Thumb(bytes: thumb, width: size, height: size, fallback: FileBadge(kind: file.kind, size: size)),
-            ),
-          );
-        },
-      );
+  Widget build(BuildContext context) => _withThumb(context, file, (thumb) {
+        if (thumb == null) return FileBadge(kind: file.kind, size: size);
+        final t = context.tokens;
+        final bevel = isBevelChrome(t);
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(bevel ? 0 : size * 0.28),
+          child: _VideoMark(
+            on: file.kind == FileKind.video,
+            size: size * 0.42,
+            child: _Thumb(bytes: thumb, width: size, height: size, fallback: FileBadge(kind: file.kind, size: size)),
+          ),
+        );
+      }, side: size);
 }
 
 /// A play mark over a video's picture, so it reads as a video and not a photo.
@@ -162,7 +172,7 @@ class _Thumb extends StatelessWidget {
   // that draws the space's list.
   Widget build(BuildContext context) {
     final px = (width.isFinite ? width : 400) * MediaQuery.devicePixelRatioOf(context);
-    return Image.memory(bytes, width: width, height: height, fit: fit, gaplessPlayback: true, cacheWidth: px.round().clamp(16, 1024), errorBuilder: (_, _, _) => fallback);
+    return Image.memory(bytes, width: width, height: height, fit: fit, frameBuilder: SkeletonPicture.sized(width, height), cacheWidth: px.round().clamp(16, 1024), errorBuilder: (_, _, _) => fallback);
   }
 }
 
@@ -174,7 +184,7 @@ class FileTilePicture extends StatelessWidget {
   final SpaceFile file;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(listenable: LocalThumbs.instance, builder: (context, _) => _build(context, LocalThumbs.instance.of(file)));
+  Widget build(BuildContext context) => _withThumb(context, file, (thumb) => _build(context, thumb));
 
   Widget _build(BuildContext context, Uint8List? thumb) {
     return LayoutBuilder(builder: (context, box) {
@@ -183,7 +193,7 @@ class FileTilePicture extends StatelessWidget {
         return _VideoMark(
           on: file.kind == FileKind.video,
           size: (side * 0.28).clamp(28.0, 56.0),
-          child: _Thumb(bytes: thumb, width: side, height: box.maxHeight, fit: fit, fallback: const SizedBox.shrink()),
+          child: _Thumb(bytes: thumb, width: side, height: box.maxHeight, fit: fit, fallback: _build(context, null)),
         );
       }
       return GlacierScope(

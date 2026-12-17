@@ -6,6 +6,8 @@ library;
 
 import 'dart:async';
 
+import '../../snooze.dart' show Snoozed;
+import '../thread_aside.dart' show threadMenu;
 import 'circle_settings.dart' show SpaceSettingsPage, openCircleSettingsFull;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
@@ -181,7 +183,7 @@ class CircleScreen extends StatelessWidget implements UsagePage {
           circle: true,
           child: CircleList(
             view: view(context),
-            list: Watched(listenable: voice, of: () => [for (final s in c.spaces) ...spokenIn(c.channelOf(s))], builder: (context) => CircleSpaceList(view: view(context))),
+            list: circles.loadingSpaces(c) ? null : Watched(listenable: voice, of: () => [for (final s in c.spaces) ...spokenIn(c.channelOf(s))], builder: (context) => CircleSpaceList(view: view(context))),
           ),
         );
       },
@@ -192,6 +194,7 @@ class CircleScreen extends StatelessWidget implements UsagePage {
 /// What is said in [channel] as its row shows it: its counts, its newest message and its threads (CircleSpaceView.said).
 List<Object?> spokenIn(VoiceChannel channel) {
   final voice = Voice.instance;
+  if (voice.loadingHistory(channel)) return const [true];
   return [voice.unreadIn(channel), voice.mentionsIn(channel), voice.lastMessage(channel), for (final th in voice.threadsIn(channel)) ...[th.root, th.count, th.lastAt]];
 }
 
@@ -228,22 +231,25 @@ CircleView circleView(BuildContext context, Circle c, {required VoidCallback onB
   final voice = Voice.instance;
   final wide = AppShell.wideOf(context);
   final showing = AppShell.maybeOf(context) == null || AppShell.showingOf(context) == 'circle';
+  final loadingSpaces = circles.loadingSpaces(c);
   final spaces = [
-    for (final s in c.spaces)
+    if (!loadingSpaces) for (final s in c.spaces)
       () {
         final channel = c.channelOf(s);
         final here = voice.session?.channel.room == channel.room;
         final ids = !channel.hasVoice ? const <String>[] : (here ? ['me', ...voice.session!.members.keys] : voice.inChannel(channel));
-        final last = voice.lastMessage(channel);
         final room = voice.hangoutFor(channel);
+        final loading = voice.loadingHistory(channel);
+        final last = loading ? null : voice.lastMessage(channel);
         final me = room?.me;
         String who(HangoutMessage m) => m.from == me ? 'You' : (m.name.isNotEmpty ? m.name : voice.nameOf(m.from));
         return CircleSpaceView(
           space: s,
           channel: channel,
+          loadingPreview: loading || (s.kind == SpaceKind.files && FilesStore.instance.loadingCount(channel)),
           blendOut: channel.blend && circles.blends.outOf(s.seed),
-          unread: voice.unreadIn(channel),
-          mentions: voice.mentionsIn(channel),
+          unread: loading ? 0 : voice.unreadIn(channel),
+          mentions: loading ? 0 : voice.mentionsIn(channel),
           lastMessage: last == null ? null : '${who(last)}: ${last.summary}',
           lastAt: last == null ? null : DateTime.fromMillisecondsSinceEpoch(last.at),
           inVoice: [for (final id in ids) id == 'me' ? 'You' : voice.nameOf(id)],
@@ -260,14 +266,15 @@ CircleView circleView(BuildContext context, Circle c, {required VoidCallback onB
           listening: room != null && room.stage && ids.isNotEmpty ? ids.where((id) => room.listens(id == 'me' ? room.me : id)).length : null,
           music: ids.isEmpty ? null : _musicIn(channel, here: here),
           files: s.kind == SpaceKind.files ? FilesStore.instance.heldCount(channel) : null,
-          threads: voice.threadsIn(channel),
+          threads: loading ? const [] : voice.threadsIn(channel),
         );
       }(),
   ];
   // As the circle's roles say (lib/circles: CirclePerm): its spaces, and inviting.
-  final canEdit = circles.can(c, CirclePerm.spaces);
+  final canEdit = !loadingSpaces && circles.can(c, CirclePerm.spaces);
   return CircleView(
     circle: c,
+    replaying: loadingSpaces,
     spaces: spaces,
     selected: wide && showing ? openCircleSpaceSeed.value : null,
     wide: wide,
@@ -278,8 +285,22 @@ CircleView circleView(BuildContext context, Circle c, {required VoidCallback onB
     onSpaceMenu: (s) => showCircleSpaceMenu(context, c, s),
     // A thread pressed (GMFB-102): asked of the space's chat, which opens it as it is drawn, then the space opened.
     onThread: (s, th) {
-      HangoutChat.threadAsked.value = (seed: s.channel.seed, root: th.id);
+      HangoutChat.threadAsked.value = (seed: s.channel.seed, root: th.id, write: false);
       pressCircleSpace(context, s, wide: wide);
+    },
+    onThreadMenu: (s, th) {
+      void open(bool write) {
+        HangoutChat.threadAsked.value = (seed: s.channel.seed, root: th.id, write: write);
+        pressCircleSpace(context, s, wide: wide);
+      }
+      final room = Voice.instance.hangoutFor(s.channel);
+      threadMenu(context, open: () => open(false),
+        write: room != null && room.mayWriteIn(th.id) ? () => open(true) : null,
+        jump: () {
+          Snoozed.instance.showOnOpen(Snoozed.space(s.channel.room), th.id);
+          pressCircleSpace(context, s, wide: wide);
+        },
+      );
     },
     // Arranged where it is drawn, with a mouse (GMFB-139): each change a new manifest, as the Arrange page's.
     onPlaceSpace: canEdit ? (seed, grouping, {before}) => unawaited(circles.placeSpace(circles.bySeed(c.seed) ?? c, seed, grouping, before: before)) : null,
@@ -425,13 +446,21 @@ class CircleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final circles = Circles.instance;
     final voice = Voice.instance;
-    final unread = circles.unread(circle);
+    var unread = 0;
+    var mentioned = false;
     final inVoice = circles.inVoice(circle);
     final count = '${circle.spaces.length} ${circle.spaces.length == 1 ? 'space' : 'spaces'}';
     // The newest message in any of its spaces, and which space it was in.
     HangoutMessage? newest;
     VoiceChannel? where;
+    var loading = circles.loadingSpaces(circle);
     for (final ch in circle.channels) {
+      if (voice.loadingHistory(ch)) {
+        loading = true;
+        continue;
+      }
+      unread += voice.unreadIn(ch);
+      mentioned |= voice.mentionsIn(ch) > 0;
       final m = voice.lastMessage(ch);
       if (m != null && (newest == null || m.at > newest.at)) (newest, where) = (m, ch);
     }
@@ -458,8 +487,9 @@ class CircleRow extends StatelessWidget {
     );
     return ConversationRow(
       conversation: c,
+      loadingPreview: loading && newest == null && inVoice.isEmpty,
       unreadCount: unread,
-      mentioned: circles.mentions(circle) > 0,
+      mentioned: mentioned,
       live: inVoice.isEmpty ? null : inVoice.length,
       timed: newest != null,
       selected: selected,

@@ -9,6 +9,9 @@ import 'dart:async';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'chat_settings.dart' show ChatSettingsScreen;
+import 'command_palette.dart' show ChatSearch;
+import 'new_group.dart' show NewGroupScreen;
 import 'interaction_motion.dart';
 import 'package:uplink_notes/uplink_notes.dart' show MarkdownView;
 
@@ -59,6 +62,7 @@ import 'dialup/dialup.dart';
 import 'settings.dart';
 import 'shell.dart';
 import 'skeleton.dart';
+import 'boned.dart' show BonedText, boneWords;
 import 'swipe_actions.dart';
 import 'inbox_ui.dart';
 import 'inbox_selector.dart';
@@ -175,7 +179,7 @@ abstract class ConversationList {
 bool isUnreadRow(Object row) => switch (row) {
       Conversation c => c.unread && !c.muted,
       InboxChat c => c.unread > 0 && !c.muted,
-      VoiceChannel v => Voice.instance.unreadIn(v) > 0,
+      VoiceChannel v => !Voice.instance.loadingHistory(v) && Voice.instance.unreadIn(v) > 0,
       _ => false,
     };
 
@@ -484,7 +488,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     final v = Voice.instance;
     return [
       for (final c in [...v.channels, if (_section == circlesTab) for (final c in Circles.instance.all) ...c.channels])
-        if (c.hangout && (c.circle == null || _section == circlesTab)) ...[c.seed, v.lastMessage(c), v.unreadIn(c), v.mentionsIn(c)],
+        if (c.hangout && (c.circle == null || _section == circlesTab)) ...[
+          c.seed,
+          if (v.loadingHistory(c)) true else ...[v.lastMessage(c), v.unreadIn(c), v.mentionsIn(c)],
+        ],
     ];
   }
 
@@ -692,7 +699,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   DateTime _spaceDate(VoiceChannel v) {
     final voice = Voice.instance;
     if (voice.live(v)) return DateTime.now();
-    final said = voice.lastMessage(v)?.at ?? 0;
+    final said = voice.loadingHistory(v) ? 0 : voice.lastMessage(v)?.at ?? 0;
     final active = voice.lastActive(v)?.millisecondsSinceEpoch ?? 0;
     return DateTime.fromMillisecondsSinceEpoch(said > active ? said : active);
   }
@@ -715,7 +722,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// how many are in its call in the time's place. Pressed, it opens as a conversation does (HangoutScreen).
   Widget _spaceRow(VoiceChannel v, {required bool selected}) {
     final voice = Voice.instance;
-    final last = voice.lastMessage(v);
+    final loading = voice.loadingHistory(v);
+    final last = loading ? null : voice.lastMessage(v);
     final inCall = _inCall(v);
     final me = voice.hangoutFor(v)?.me;
     final String snippet;
@@ -725,9 +733,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     } else if (inCall > 0) {
       snippet = '$inCall in voice · Join any time';
     } else {
-      snippet = 'No messages yet';
+      snippet = loading ? '' : voice.heldHangout(v)?.historyUnavailable == true ? 'Waiting for the relay server…'.t : 'No messages yet';
     }
-    final unread = voice.unreadIn(v);
+    final unread = loading ? 0 : voice.unreadIn(v);
     final c = Conversation(
       id: -(v.seed.hashCode & 0x3fffffff) - 1,
       date: _spaceDate(v),
@@ -741,8 +749,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     return ConversationRow(
       key: ValueKey('space-row-${v.room}'),
       conversation: c,
+      loadingPreview: loading && inCall == 0,
+      timed: last != null || voice.lastActive(v) != null,
       unreadCount: unread,
-      mentioned: voice.mentionsIn(v) > 0,
+      mentioned: !loading && voice.mentionsIn(v) > 0,
       selected: selected,
       live: inCall,
       // Its kind's mark: headphones, a speech bubble for texting, a folder for files (lib/ui/circles/circle_face.dart).
@@ -779,6 +789,14 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   PluginHost? get _spamHost => widget.archived ? null : _plugins.hostFor(context, SpamPlugin.section);
 
   /// A chat in Spam: why it is there, and Not spam to put it back for good.
+  void _pluginActions(InboxChat chat, InboxNetwork network, PluginHost host, PluginAction action) {
+    showChoices(context, title: chat.title, choices: [
+      Choice(action.label, action.icon, () => action.run(host)),
+      Choice('Open conversation', Lucide.messageSquare, () => openInboxChat(context, network, chat)),
+      if (chat.unread > 0) Choice('Mark as read', Lucide.checkCheck, () => network.markRead(chat.id)),
+    ]);
+  }
+
   Widget _inboxSpamRow(InboxChat chat, InboxNetwork network, String why, PluginHost host) {
     final c = Conversation(
       id: -(chat.id.hashCode & 0x3fffffff) - 1,
@@ -793,7 +811,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       network.setLocal('notspam', chat.id, true);
       host.say('Moved to Messages');
     });
-    return PluginRow(conversation: c, look: RowLook(caption: why, word: back), host: host, onPress: () => openInboxChat(context, network, chat), onLongPress: () => openInboxChat(context, network, chat));
+    return PluginRow(conversation: c, look: RowLook(caption: why, word: back), host: host, onPress: () => openInboxChat(context, network, chat), onLongPress: () => openInboxChat(context, network, chat), onSecondary: () => _pluginActions(chat, network, host, back));
   }
 
   /// The Codes plugin's host while it is on: Telegram's codes go to its tab, and are copied by it.
@@ -818,7 +836,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       error: false,
       archived: false,
     );
-    return PluginRow(conversation: c, look: RowLook(value: code, end: copy, tap: copy, title: network.name), host: host, onPress: () => openInboxChat(context, network, chat), onLongPress: () => openInboxChat(context, network, chat));
+    return PluginRow(conversation: c, look: RowLook(value: code, end: copy, tap: copy, title: network.name), host: host, onPress: () => openInboxChat(context, network, chat), onLongPress: () => openInboxChat(context, network, chat), onSecondary: () => _pluginActions(chat, network, host, copy));
   }
 
   /// The conversations the list shows now: this page's (archived or not), the chosen section's, pinned ones first,
@@ -931,7 +949,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   /// end of the title row.
   /// An empty list's words under [lead] (the rows and the toggle that scroll with the list), in [padding].
   Widget _withLead(Widget? lead, EdgeInsets padding, List<Widget> children) => ListView(
-        padding: EdgeInsets.zero,
+        padding: RefreshableList.gutter(context),
         children: [?lead, Padding(padding: padding, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children))],
       );
 
@@ -1303,12 +1321,51 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 
   void _toggle(Conversation c) => setState(() => _selected.contains(c.id) ? _selected.remove(c.id) : _selected.add(c.id));
 
+  void _selectionMenu(Conversation c) {
+    if (!_selecting) return _menu(c);
+    final n = _count(_selected.length);
+    showChoices(context, choices: [
+      if (!_selected.contains(c.id))
+        Choice('Add to selection', Lucide.circleCheck, () => setState(() => _selected.add(c.id)))
+      else ...[
+        Choice(widget.archived ? 'Unarchive $n' : 'Archive $n',
+            widget.archived ? Lucide.archiveRestore : Lucide.archive, _archiveSelected),
+        Choice('Clear selection', Lucide.x, () => setState(_selected.clear)),
+        if (Sms.can('deleteThreads')) Choice('Delete $n', Lucide.trash2, _confirmDeleteSelected, danger: true),
+      ],
+    ]);
+  }
+
+  void _backgroundMenu(List<Conversation> shown) {
+    final section = _section;
+    final name = inboxOfTab(section)?.name ?? _plugins.tabName(section);
+    showChoices(context, title: name, choices: [
+      Choice('New chat', Lucide.messageSquarePlus, _compose),
+      Choice('New group', Lucide.users, () {
+        const page = NewGroupScreen(key: ValueKey('new-group'));
+        if (_shell != null) return _shell!.show(page, showing: 'new');
+        push<void>(context, (_) => page);
+      }),
+      if (!widget.archived && unreadShown > 0 && _query.isEmpty)
+        Choice('Mark all as read in $name', Lucide.checkCheck, () => _markAllRead(section)),
+      if (shown.isNotEmpty) Choice('Select all', Lucide.listChecks, () => setState(() {
+        _selected..clear()..addAll(shown.map((c) => c.id));
+      })),
+      if (_selecting) Choice('Clear selection', Lucide.x, () => setState(_selected.clear)),
+    ]);
+  }
+
   /// A long press on a conversation: its menu.
   void _menu(Conversation c) {
     showChoices(context, title: c.title, choices: [
       // Plugins: where a tap on the row is a section's own (a code's tap copies it), opening it is offered here.
       if (_section != null && _plugins.look(context, c)?.$1.tap != null) Choice('Open conversation', Lucide.messageSquare, () => _open(c)),
       Choice('Select', Lucide.circleCheck, () => _toggle(c)),
+      ?ChatSearch.text(context, c, () => _open(c)),
+      Choice('Chat settings', Lucide.settings, () async {
+        await push<void>(context, (_) => ChatSettingsScreen(thread: c.id, people: c.people));
+        if (mounted) _feed.changed(c.id);
+      }),
       if (c.unread)
         Choice('Mark as read', Lucide.checkCheck, () async {
           _readHere(c);
@@ -1477,7 +1534,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
   }
 
   @override
-  Widget build(BuildContext context) => UsageScreen(_usagePage, child: _listPage(context));
+  Widget build(BuildContext context) => UsageScreen(
+        _usagePage,
+        // Keep a stable accessibility boundary when a menu closes at the
+        // same time as the list and the controls above it change.
+        child: Semantics(container: true, child: _listPage(context)),
+      );
 
   Widget _listPage(BuildContext context) {
     final t = context.tokens;
@@ -1543,7 +1605,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
             Inbox.instance.ready.fold<int>(0, (n, net) => n + net.archivedChats.length) +
             Voice.instance.channels.where((v) => v.hangout && v.circle == null && Voice.instance.archived(v)).length;
     // Older conversations still arriving: said at the foot of the list, and in place of "Nothing found".
-    final more = _more && !widget.archived;
+    final texts = _section != circlesTab && inbox == null;
+    final more = texts && _more && !widget.archived;
     // Another network still starting (signed in, its chats not listed yet: Telegram takes seconds as the app opens):
     // its chats are coming, and the list says so with a few rows in bones at its foot, as it does for older texts.
     // They used to arrive into a list that looked complete.
@@ -1659,11 +1722,43 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       );
     }
 
-    if (_all == null) {
+    // Keep the notices we already know about above the first row during the phone read.
+    void secure(WidgetBuilder page) {
+      secureReminderLater(app);
+      push(context, page).then((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    final headers = <Widget>[
+      ?lead,
+      if (notice) _RcsNotice(app: _arriving.app, onFix: () => _settings('android'), onDismiss: () => app.setFlag('rcs_notice', false)),
+      if (wordsDue)
+        _SecureNotice(
+          onWords: () => secure((_) => const ShowWordsScreen()),
+          onPassword: () => secure((_) => const ChangePasswordScreen()),
+          onLater: () => secureReminderLater(app),
+        ),
+      if (partDue) HistoryPartNotice(onDismiss: () => app.setFlag('history_partial', false)),
+    ];
+
+    // The Circles and network tabs don't depend on the phone's SMS read.
+    if (rows.isEmpty && _section == circlesTab && Circles.instance.loadingList) {
+      body = _withLead(lead, EdgeInsets.zero, [const SkeletonCards(label: 'Loading circles…', most: 8, shrink: true)]);
+    } else if (texts && _error == null && (_all == null || (rows.isEmpty && _section == null && netsComing))) {
       // The list in bones while it is read (lib/ui/skeleton.dart), where an arc turned in the middle of an empty page.
       const bones = SkeletonCards(label: 'Loading your conversations…');
-      body = lead == null ? bones : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [lead, const Expanded(child: bones)]);
-    } else if (_error != null && rows.isEmpty) {
+      body = Padding(
+        padding: RefreshableList.gutter(context),
+        child: headers.isEmpty
+            ? bones
+            : CustomScrollView(
+                slivers: [
+                  for (final header in headers) SliverToBoxAdapter(child: header),
+                  const SliverFillRemaining(child: bones),
+                ],
+              ),
+      );
+    } else if (texts && _error != null && rows.isEmpty) {
       body = _withLead(lead, EdgeInsets.fromLTRB(gutter, t.space(10), gutter, 0), [
         SettingsEmpty(
           icon: AppIcon(Lucide.circleAlert, size: 28, color: t.danger),
@@ -1729,7 +1824,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         if (archivedTail && !graphite) Padding(padding: EdgeInsets.only(top: t.space(4)), child: archivedRow()),
       ]);
     } else {
-      final extras = (lead != null ? 1 : 0) + (notice ? 1 : 0) + (wordsDue ? 1 : 0) + (partDue ? 1 : 0);
+      final extras = headers.length;
       final tail = archivedTail && !graphite;
       // What the filter hides, said at the list's foot with the way to see it: nothing is lost quietly.
       final hiddenNow = !widget.archived && _query.isEmpty && !_selecting && _section == null ? _plugins.hiddenCount : 0;
@@ -1744,27 +1839,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
         },
         itemCount: extras + rows.length + (foot ? 1 : 0) + (tail ? 1 : 0) + (coming ? 1 : 0) + 1,
         itemBuilder: (context, i) {
-          if (lead != null && i == 0) return lead;
-          if (notice && i == (lead != null ? 1 : 0)) {
-            return _RcsNotice(app: _arriving.app, onFix: () => _settings('android'), onDismiss: () => app.setFlag('rcs_notice', false));
-          }
-          if (wordsDue && i == (lead != null ? 1 : 0) + (notice ? 1 : 0)) {
-            // Either way out, or Later, asks again in 15 days at the soonest: one done, it never asks again.
-            void then(Widget Function(BuildContext) page) {
-              secureReminderLater(app);
-              push(context, page).then((_) {
-                if (mounted) setState(() {});
-              });
-            }
-            return _SecureNotice(
-              onWords: () => then((_) => const ShowWordsScreen()),
-              onPassword: () => then((_) => const ChangePasswordScreen()),
-              onLater: () => secureReminderLater(app),
-            );
-          }
-          if (partDue && i == (lead != null ? 1 : 0) + (notice ? 1 : 0) + (wordsDue ? 1 : 0)) {
-            return HistoryPartNotice(onDismiss: () => app.setFlag('history_partial', false));
-          }
+          if (i < extras) return headers[i];
           final at = i - extras;
           if (at < rows.length && rows[at] is InboxChat) {
             final chat = rows[at] as InboxChat;
@@ -1809,6 +1884,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                           _readHere(chat);
                           openInboxChat(context, network, chat);
                         }),
+                        ?ChatSearch.inbox(context, network, chat),
+                        if (network is MergedChats)
+                          for (final m in network.membersOf(chat.id))
+                            Choice('Open on ${MergedChats.placeName(m.address)}', Lucide.messageSquare, () => openMember(context, m.address)),
                         if (chat.unread > 0)
                           Choice('Mark as read', Lucide.checkCheck, () {
                             _readHere(chat);
@@ -1821,7 +1900,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                         if (network is MergedChats) Choice('Linked chats…', Lucide.link, () => showMergedMenu(context, chat.id, title: chat.title)),
                         if (linkable(chat)) combineChoice(context, chatAddressOf(network, chat), chat.title),
                         if (!chat.group && !chat.service && network.canBlock) Choice('Block', Lucide.ban, () => showPersonBlock(context, BlockTarget.network(network, chat.id, chat.title)), danger: true),
-                        Choice('Delete', Lucide.trash2, () => confirmInboxDelete(context, network, chat), danger: true),
+                        Choice('Delete', Lucide.trash2, () => confirmInboxDelete(context, network, chat),
+                            hint: network is MergedChats ? 'All linked chats on every network' : chat.group ? 'Leave and delete on ${network.name}' : 'On ${network.name}', danger: true),
                       ]),
                     ),
             );
@@ -1875,7 +1955,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               onPin: () => _pin(c),
               card: card,
               child: look != null
-                  ? PluginRow(conversation: c, look: look.$1, host: look.$2, selecting: _selecting, selected: selected, onPress: () => _selecting ? _toggle(c) : _open(c), onLongPress: () => _selecting ? _toggle(c) : _menu(c))
+                  ? PluginRow(conversation: c, look: look.$1, host: look.$2, selecting: _selecting, selected: selected, onPress: () => _selecting ? _toggle(c) : _open(c), onSecondary: () => _selectionMenu(c), onLongPress: () => _selecting ? _toggle(c) : _menu(c))
                   : ConversationRow(
                       conversation: c,
                       // A group of friends' call, while anyone is in it: its space is its conversation's.
@@ -1885,7 +1965,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                       selecting: _selecting,
                       selected: selected,
                       onPress: () => _selecting ? _toggle(c) : _open(c),
-                      onLongPress: () => _selecting ? _toggle(c) : _menu(c),
+                      onSecondary: () => _selectionMenu(c), onLongPress: () => _selecting ? _toggle(c) : _menu(c),
                     ),
             );
           }
@@ -1920,6 +2000,10 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
     // nothing else there, the page has no bar (Matt, 2026-11-19: "if there is no mark as read or cleaner icons rendered
     // at the top remove the extra space above the searchbar too").
     // A plugin's buttons (the cleaner's Clean up) are rows under the search now (_quickRows), but in Dial-Up's title bar.
+    Widget messages() => MenuTarget(
+      open: _section == circlesTab || _all == null ? null : () => _backgroundMenu(shown),
+      child: _watched(body),
+    );
     final headerButtons = widget.archived || _selecting || !dialup ? const <Widget>[] : _plugins.header(context, ListPlace(section: _section, shown: shown.length, groups: _plugins.groups(_all ?? const [])));
     final page = GhostPage(
       // Mark all read and Share feedback are rows under the search now (_quickRows): the bar holds a plugin's buttons alone.
@@ -1975,7 +2059,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                 padding: graphite ? const EdgeInsets.fromLTRB(12, 0, 12, 10) : EdgeInsetsDirectional.fromSTEB(t.space(2), dialup ? t.space(2) : 0, t.space(2), t.space(2)),
                 child: Builder(builder: (context) {
                   if (graphite && !widget.archived && _shell != null) {
-                    final shortcut = Keys.instance.of(KeyCommand.quickSwitch)?.label;
+                    final shortcut = t.touchLayout ? null : Keys.instance.of(KeyCommand.quickSwitch)?.label;
                     return GlacierPressable(
                       key: const ValueKey('messages-open-palette'),
                       semanticLabel: 'Search messages'.t,
@@ -2058,12 +2142,12 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
               if (!widget.archived && !_selecting) const PaidRequests(),
               Expanded(
                 child: !dialup
-                    ? _watched(body)
+                    ? messages()
                     // The rows in a white well sunk into the window, which ends above the taskbar (or the screen's
                     // foot where there is none).
                     : Padding(
                         padding: EdgeInsetsDirectional.fromSTEB(t.space(1), 0, t.space(1), t.space(1) + (framed ? AppShell.pillRoom(context) + MediaQuery.paddingOf(context).bottom : MediaQuery.paddingOf(context).bottom)),
-                        child: Sunken(child: _watched(body)),
+                        child: Sunken(child: messages()),
                       ),
               ),
               if (graphite && archivedTail)
@@ -2092,6 +2176,9 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
 /// thousands of conversations opens as fast as one with ten.
 class RefreshableList extends StatefulWidget {
   const RefreshableList({super.key, required this.itemCount, required this.itemBuilder, required this.onRefresh, this.filter, this.firstResult = 0});
+
+  /// Leave the same space for the scrollbar before and after the first read.
+  static EdgeInsetsGeometry gutter(BuildContext context) => context.tokens.graphite ? const EdgeInsetsDirectional.only(end: 7) : EdgeInsets.zero;
   final String? filter;
   final int firstResult;
   final int itemCount;
@@ -2120,8 +2207,7 @@ class _RefreshableListState extends State<RefreshableList> {
       child: ListView.builder(
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        // Leave the scrollbar its own strip beyond the rounded chat rows.
-        padding: context.tokens.graphite ? const EdgeInsetsDirectional.only(end: 7) : EdgeInsets.zero,
+        padding: RefreshableList.gutter(context),
         itemCount: widget.itemCount,
         itemBuilder: (context, i) {
           final row = widget.itemBuilder(context, i);
@@ -2261,8 +2347,9 @@ String notePreviewWords(String note, {int most = 200}) {
 }
 
 class ConversationRow extends StatelessWidget {
-  const ConversationRow({super.key, required this.conversation, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false, this.summary, this.badge, this.unreadCount, this.live, this.face, this.timed = true, this.mentioned = false, this.notes});
+  const ConversationRow({super.key, required this.conversation, required this.onPress, required this.onLongPress, this.onSecondary, this.selecting = false, this.selected = false, this.summary, this.badge, this.unreadCount, this.live, this.face, this.timed = true, this.mentioned = false, this.notes, this.loadingPreview = false});
   final Conversation conversation;
+  final bool loadingPreview;
 
   /// The note Notes to self opens on, for its row's preview: [NotesDoc.instance] where the note is kept here
   /// ([NotesDoc.ready]) and null is given; a test hands its own.
@@ -2322,10 +2409,9 @@ class ConversationRow extends StatelessWidget {
     final unread = c.unread;
     if (isBevelChrome(t)) return _dialup(context, t);
     final face = t.lenOf(t.graphite ? '2.1875rem' : '3rem');
-    return GestureDetector(
+    return MenuTarget(open: onSecondary ?? onLongPress, child: GestureDetector(
       onLongPress: onLongPress,
       // A press with the other button, as a computer's lists have it, where a phone has a long press.
-      onSecondaryTap: onSecondary ?? onLongPress,
       child: GlacierPressable(
         onPressed: onPress,
         semanticLabel: selecting ? '${c.title}, ${selected ? 'selected' : 'not selected'}' : null,
@@ -2445,14 +2531,16 @@ class ConversationRow extends StatelessWidget {
           );
         },
       ),
-    );
+    ));
   }
 
   /// The row's last words under its name: a draft, a summary, or what was said last, and the unread mark.
   Widget _words(BuildContext context, Tokens t, Conversation c, bool unread) => Row(children: [
       if (c.error) ...[AppIcon(Lucide.circleAlert, size: 14, color: t.danger), SizedBox(width: t.space(1))],
       Expanded(
-        child: Text.rich(
+        child: loadingPreview
+            ? BonedText(boneWords(22, c.id), label: null, style: pageText(t, t.graphite ? t.lenOf('0.78125rem') : t.fontSize('sm'), height: 1.35))
+            : Text.rich(
           c.draft != null && c.draft!.trim().isNotEmpty
               ? TextSpan(children: [
                   TextSpan(text: 'Draft: ', style: TextStyle(color: t.danger, fontWeight: t.weight('medium'))),
@@ -2513,9 +2601,8 @@ class ConversationRow extends StatelessWidget {
     final c = conversation;
     final unread = c.unread;
     final d = DialupColors.of(t);
-    return GestureDetector(
+    return MenuTarget(open: onSecondary ?? onLongPress, child: GestureDetector(
       onLongPress: onLongPress,
-      onSecondaryTap: onSecondary ?? onLongPress,
       child: GlacierPressable(
         onPressed: onPress,
         semanticLabel: selecting ? '${c.title}, ${selected ? 'selected' : 'not selected'}' : null,
@@ -2578,7 +2665,9 @@ class ConversationRow extends StatelessWidget {
                       ],
                     ]),
                     // Its emoji in square pixels where the look draws them so (lib/art/pixel_emoji.dart).
-                    Text.rich(
+                    if (loadingPreview)
+                      BonedText(boneWords(22, c.id), label: null, style: pageText(t, 15, height: 1.3))
+                    else Text.rich(
                       pixelEmojiOn(t) ? TextSpan(children: pixelEmojiSpans([words], pageText(t, 15, color: soft, height: 1.3))) : words,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -2591,7 +2680,7 @@ class ConversationRow extends StatelessWidget {
           );
         },
       ),
-    );
+    ));
   }
 }
 

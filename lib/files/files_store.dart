@@ -376,6 +376,12 @@ class FilesStore extends ChangeNotifier implements ChatUploads {
     return s == null || !s.ready ? null : s.files.length;
   }
 
+  /// A missing count alone can also mean this space hasn't been opened.
+  bool loadingCount(VoiceChannel c) {
+    final s = _spaces[c.seed];
+    return s != null && s.loading && !s.ready;
+  }
+
   /// For a picture or a test: [files] as [c]'s, with no relay.
   @visibleForTesting
   void put(VoiceChannel c, List<SpaceFile> files, {Set<String> folders = const {}, FilesInfo? info}) {

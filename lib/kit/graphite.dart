@@ -6,12 +6,19 @@ import 'package:glacier/glacier.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../voice/voice.dart' show SpaceKind;
+import 'semantic_colors.dart';
 
-/// The colour themes share Graphite's desktop geometry in both brightnesses.
+/// Uplink and its colour themes share the same widgets on phones and computers.
+/// Platform affects tap targets and navigation, independent of the palette.
 extension GraphiteTokens on Tokens {
   bool get graphite =>
-      attrs['platform'] == 'desktop' &&
-      (attrs['desktop-layout'] == 'graphite' || (isDark && !attrs.containsKey('theme-preset')));
+      attrs['desktop-layout'] == 'graphite' || (isDark && !attrs.containsKey('theme-preset'));
+
+  // The default, system-light palette also uses the new space hierarchy.
+  bool get spaceTree => graphite || !attrs.containsKey('theme-preset');
+
+  bool get touchLayout => attrs['platform'] == 'mobile';
+  double get treeRowHeight => touchLayout ? 44 : 32;
 
   TextStyle get sectionLabel => textAt(
     lenOf('0.6875rem'),
@@ -21,6 +28,15 @@ extension GraphiteTokens on Tokens {
   );
   TextStyle get treeLabel =>
       textAt(lenOf('0.875rem'), color: color('app-ink-2'), weight: 'medium');
+  // Keep drafts, DMs and channel messages on the same type scale.
+  double get chatTextSize => graphite ? lenOf('0.875rem') : fontSize('md');
+  EdgeInsets get chatBubblePadding => graphite
+      ? const EdgeInsets.symmetric(horizontal: 12, vertical: 6)
+      : EdgeInsets.symmetric(horizontal: space(3), vertical: space(2));
+
+  double chatBubbleWidth(double available, double fraction) =>
+      graphite ? math.min(available * fraction, lenOf('40rem')) : available * fraction;
+
   Color get selection => color('app-graphite-selection');
   Color get unreadBlue => color('app-graphite-unread');
 
@@ -48,7 +64,8 @@ extension GraphiteTokens on Tokens {
   Color spaceIconInk(SpaceKind kind, {bool selected = false}) => switch (kind) {
     SpaceKind.text => colorOf(selected ? 'var(--app-channel-mark, #bdd0ff)' : 'var(--app-channel-mark, #95aff0)'),
     SpaceKind.voice => colorOf(selected ? 'var(--app-voice-mark, #a0e8c7)' : 'var(--app-voice-mark, #7ecbab)'),
-    _ => color(selected ? 'app-ink' : 'app-ink-3'),
+    SpaceKind.open => hueSwatch('purple'),
+    SpaceKind.files => hueSwatch('amber'),
   };
 }
 

@@ -421,8 +421,15 @@
   --app-rail-rule: oklch(0.209 0 0);
 }
 
-/* Desktop Graphite. The default dark look uses a fill for the selected item. */
-:root:root:root[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) {
+/* Shared Graphite layout. Light mode keeps the neutral paper and ink scale. */
+:root:root:root[data-theme='light']:not([data-theme-preset]) {
+  --app-graphite-selection: var(--app-gray-4);
+  --app-graphite-unread: #355DAA;
+  --app-graphite-count: #284D96;
+  --app-channel-mark: #345EAB;
+  --app-voice-mark: #187859;
+}
+:root:root:root[data-platform][data-theme='dark']:not([data-theme-preset]) {
   --app-paper: #151515;
   --app-paper-2: #202022;
   --app-paper-3: #303031;
@@ -444,7 +451,7 @@
   --app-graphite-edge: color-mix(in oklch, #39393B var(--app-graphite-line-strength), transparent);
 }
 
-[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .app-side {
+[data-platform][data-theme='dark']:not([data-theme-preset]) .app-side {
   --app-paper: #101010;
   --app-paper-2: #1E1E20;
   --app-paper-3: #303031;
@@ -452,23 +459,23 @@
   --glacier-segment-track: #191919;
 }
 
-[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .app-side.app-rail {
+[data-platform][data-theme='dark']:not([data-theme-preset]) .app-side.app-rail {
   --app-paper: #090909;
   --app-rule: color-mix(in oklch, oklch(0.189 0 0) var(--app-graphite-line-strength), transparent);
   --app-rail-rule: color-mix(in oklch, #202022 var(--app-graphite-line-strength), transparent);
 }
 
 /* The Settings panes define their own rule colors over the shared sheet. */
-[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteList {
+[data-platform][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteList {
   --app-rule: color-mix(in oklch, #252525 var(--app-graphite-line-strength), transparent);
 }
 
-[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteDetail {
+[data-platform][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteDetail {
   --app-rule: color-mix(in oklch, #292929 var(--app-graphite-line-strength), transparent);
 }
 
-[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteDetail,
-[data-platform='desktop'][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteDetail .setk__card {
+[data-platform][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteDetail,
+[data-platform][data-theme='dark']:not([data-theme-preset]) .settingsGraphiteDetail .setk__card {
   --glacier-border: color-mix(in oklch, #484849 var(--app-graphite-line-strength), transparent);
 }
 

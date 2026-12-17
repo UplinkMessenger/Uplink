@@ -8,6 +8,7 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -63,32 +64,37 @@ class TextAttachmentPill extends StatefulWidget {
   State<TextAttachmentPill> createState() => _TextAttachmentPillState();
 }
 
+/// The file on this device, read from the phone the first time; null where it could not be had.
+Future<String?> textAttachmentFile(Attachment attachment, {Directory? folder, Future<Uint8List?> Function(int id)? read}) async {
+  try {
+    if (kIsWeb) {
+      final bytes = await (read ?? Sms.instance.part)(attachment.id);
+      if (bytes == null || bytes.isEmpty) return null;
+      return Uri.dataFromBytes(bytes, mimeType: 'application/octet-stream').toString();
+    }
+    final dir = Directory('${(folder ?? Directory.systemTemp).path}${PlatformInfo.pathSeparator}ghost-text-files${PlatformInfo.pathSeparator}${attachment.id}');
+    final file = File('${dir.path}${PlatformInfo.pathSeparator}${textFileName(attachment)}');
+    if (await file.exists() && await file.length() > 0) return file.path;
+    final bytes = await (read ?? Sms.instance.part)(attachment.id);
+    if (bytes == null || bytes.isEmpty) return null;
+    await dir.create(recursive: true);
+    await file.writeAsBytes(bytes, flush: true);
+    await markFromInternet(file.path);
+    return file.path;
+  } catch (_) {
+    return null;
+  }
+}
+
 class _TextAttachmentPillState extends State<TextAttachmentPill> {
   bool _busy = false;
 
   Attachment get _a => widget.attachment;
 
-  /// The file on this device, read from the phone the first time; null where it could not be had.
-  Future<String?> _file() async {
-    try {
-      final dir = Directory('${(widget.folder ?? Directory.systemTemp).path}${PlatformInfo.pathSeparator}ghost-text-files${PlatformInfo.pathSeparator}${_a.id}');
-      final file = File('${dir.path}${PlatformInfo.pathSeparator}${textFileName(_a)}');
-      if (await file.exists() && await file.length() > 0) return file.path;
-      final bytes = await (widget.read ?? Sms.instance.part)(_a.id);
-      if (bytes == null || bytes.isEmpty) return null;
-      await dir.create(recursive: true);
-      await file.writeAsBytes(bytes, flush: true);
-      await markFromInternet(file.path);
-      return file.path;
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<void> _with(Future<void> Function(String path, String name) then) async {
     if (_busy) return;
     setState(() => _busy = true);
-    final path = await _file();
+    final path = await textAttachmentFile(_a, folder: widget.folder, read: widget.read);
     if (!mounted) return;
     setState(() => _busy = false);
     if (path == null) return toast(context, 'That file could not be read from the phone.', tone: GlacierToastTone.danger);
@@ -106,6 +112,7 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
               if (said != null && mounted) toast(context, said);
             })),
       if (FilePlatform.canShare) Choice('Share', Lucide.share2, () => _with((path, name) => FilePlatform.share(path, name, _a.type))),
+      ?MessageMenuScope.more(context),
     ]);
   }
 
@@ -118,6 +125,7 @@ class _TextAttachmentPillState extends State<TextAttachmentPill> {
     return GlacierPressable(
       key: ValueKey('text-file-${_a.id}'),
       onPressed: _press,
+      onLongPress: _press,
       semanticLabel: '${named.isEmpty ? kind.label : named}. Open, save or share',
       builder: (context, state) => Container(
         margin: EdgeInsets.only(bottom: t.space(1)),

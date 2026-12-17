@@ -1,3 +1,4 @@
+import 'window_title.dart' show WindowTitle;
 import '../kit/semantic_colors.dart';
 import '../analytics/analytics.dart' show AnalyticsWatch, UsageLayer;
 import '../circles/circles.dart';
@@ -19,6 +20,7 @@ import 'circles/circle_screen.dart';
 import 'circles/members_drawer.dart' show CircleMembersAside;
 import 'circles/new_circle.dart';
 import 'split_handle.dart';
+import 'skeleton.dart' show SkeletonChat;
 import 'window_chrome.dart';
 import 'nav_history.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
@@ -344,7 +346,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   /// Where the window has been, for Back and Forward (lib/ui/nav_history.dart): the title strip's arrows, the keys
   /// (KeyCommand.back, KeyCommand.forward) and a mouse's side buttons.
-  late final history = NavHistory(goBack: back, goForward: forward, toggleSide: toggleSide);
+  late final NavHistory history = NavHistory(goBack: back, goForward: forward, toggleSide: toggleSide, goTo: (place) {
+    if (!mounted || _somethingOver) return;
+    if (!_stepping && _seen != null) history.visit(_place);
+    final index = history.places.indexOf(place);
+    if (index >= 0 && index != history.at) _step(index - history.at);
+  });
 
   /// The pane's page as [show] was given it, and the section it was said to be: what a step back to it opens again.
   Widget? _page;
@@ -362,7 +369,27 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   bool _placeDue = false;
 
   /// What is in the list's place and the pane now.
+  String get _historyTitle {
+    if (settingsOpen || _showing == 'settings') return _section == null ? 'Settings' : 'Settings · $_section';
+    final name = WindowTitle.now.value;
+    if (_open != null) {
+      if (_showing == 'circle' && _circleSeed != null) {
+        final circle = Circles.instance.bySeed(_circleSeed!);
+        final space = circle?.spaces.where((s) => s.seed == openCircleSpaceSeed.value).firstOrNull;
+        if (circle != null && space != null) return '${circle.name} · ${circle.channelOf(space).name}';
+      }
+      if (_showing == 'new') return 'New conversation';
+      if (_showing?.startsWith('files:') == true) return 'Files';
+      if (name != null) return name;
+      final kind = _showing?.split(':').first;
+      return kind == null || kind.isEmpty ? 'Conversation' : '${kind[0].toUpperCase()}${kind.substring(1)}';
+    }
+    if (circleOpen) return name ?? 'Circle';
+    return _archivedOpen ? 'Archive' : 'Messages';
+  }
+
   NavPlace get _place => NavPlace(
+        title: _historyTitle,
         side: settingsOpen ? 'settings' : circleOpen && _circleSeed != null ? '${NavPlace.circlePrefix}$_circleSeed' : _archivedOpen ? 'archive' : 'messages',
         page: _open == null ? null : _page,
         thread: _open == null ? null : _thread,
@@ -446,6 +473,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       final circle = seed == null ? null : Circles.instance.bySeed(seed);
       if (seed != null && circle == null) {
         history.drop(by: by);
+        by = by.sign;
         continue;
       }
       _goTo(to, circle);
@@ -909,7 +937,12 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// Opens the command palette (lib/ui/command_palette.dart): the conversations, circles and people by name, the
   /// app's places and Settings' pages, and what the app can do, each run from one field. It was the quick switcher
   /// (GMFB-41), and keeps its keys.
-  void quickSwitch() => setState(() => _switcher = true);
+  void quickSwitch({ChatSearch? search}) => setState(() {
+    _searchScope = search;
+    _switcher = true;
+  });
+
+  ChatSearch? _searchScope;
 
   /// Whether the command palette is up.
   bool get paletteOpen => _switcher;
@@ -1103,6 +1136,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     final route = _route(page);
     final had = _open != null;
     setState(() {
+      _landing = null;
       _open = route;
       _thread = thread;
       _showing = showing;
@@ -1232,7 +1266,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     final circle = Circles.instance.circleOf(c);
     if (circle != null) {
       openCircleSpaceSeed.value = c.seed;
-      if (_circleSeed != circle.seed) openCircle(circle);
+      if (_circleSeed != circle.seed) openCircle(circle, bare: true);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final ctx = _side.currentContext;
         if (mounted && ctx != null) openCircleSpace(ctx, c);
@@ -1258,7 +1292,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       });
       return;
     }
-    _landing = land ? (seed: circle.seed, until: DateTime.now().add(const Duration(minutes: 2))) : null;
+    _landing = land || (_wide && !bare) ? (seed: circle.seed, until: DateTime.now().add(const Duration(minutes: 2))) : null;
     if (_showing != null) close();
     // From one circle to another, and beside the pane on a computer, its list is there at once (Matt, 2026-11-25:
     // "show the sidebar immediately as it animates in from the right and briefly shows the main chat sidebar when
@@ -1289,6 +1323,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     route.popped.then((_) {
       if (!mounted || _circle != route) return;
       setState(() {
+        _landing = null;
         _circle = null;
         _circleSeed = null;
         // Its members go with it.
@@ -1297,17 +1332,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // Its spaces go with it, and its settings or a new space of it open in the pane.
       if (_circlePage) close();
     });
-    if (land && _landIfReady()) return;
-    if (_wide && !bare) {
-      // Its welcome space where it has one, else its first.
-      final first = Circles.instance.landingOf(Circles.instance.bySeed(circle.seed) ?? circle) ?? circle.channels.firstOrNull;
-      if (first != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final ctx = _side.currentContext;
-          if (mounted && _circle == route && ctx != null) openCircleSpace(ctx, first);
-        });
-      }
-    }
+    _landIfReady();
   }
 
   /// Opens a network's workspace in the list's place, laid out as a circle is (lib/ui/workspace/workspace_screen.dart;
@@ -1374,26 +1399,29 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
     openWorkspace(w.network, w.workspace);
   }
 
-  /// A circle just joined, to be opened on its welcome space once its manifest names one, for a little while.
+  /// A link has only a name. Wait for the first manifest replay before
+  /// choosing a space, including on a desktop with no welcome space.
   ({String seed, DateTime until})? _landing;
 
-  /// Opens the circle just joined on its welcome space, where its manifest names one now; true where it did.
-  bool _landIfReady() {
+  void _landIfReady() {
     final l = _landing;
-    if (l == null || !mounted) return false;
+    if (l == null || !mounted) return;
     final c = Circles.instance.bySeed(l.seed);
     if (c == null || _circleSeed != l.seed || DateTime.now().isAfter(l.until)) {
-      _landing = null;
-      return false;
+      setState(() => _landing = null);
+      return;
     }
-    final to = Circles.instance.landingOf(c);
-    if (to == null) return false;
-    _landing = null;
+    if (Circles.instance.loadingSpaces(c)) return;
+    final to = Circles.instance.landingOf(c) ?? (_wide ? c.channels.firstOrNull : null);
+    if (to == null) {
+      setState(() => _landing = null);
+      return;
+    }
+    final route = _circle;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _side.currentContext;
-      if (mounted && _circleSeed == c.seed && ctx != null) openCircleSpace(ctx, to);
+      if (mounted && _circle == route && _landing == l && ctx != null) openCircleSpace(ctx, to);
     });
-    return true;
   }
 
   /// What is open in the pane is the circle's own: one of its spaces, its settings, or a new space of it.
@@ -1973,6 +2001,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       final filesSidebar = wide && !hidden ? _filesSidebar : null;
       return _ShellScope(
         shell: this,
+        openingCircle: _landing != null,
         filesSidebar: filesSidebar,
         wide: wide,
         rail: rail,
@@ -2398,7 +2427,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                 top: 0,
                 width: 0,
                 height: 0,
-                child: CommandPalette(shell: this, open: _switcher, onOpenChange: (v) => setState(() => _switcher = v)),
+                child: CommandPalette(shell: this, open: _switcher, search: _searchScope, onOpenChange: (v) => setState(() {
+                  _switcher = v;
+                  if (!v) _searchScope = null;
+                })),
               ),
             ]),
           ),
@@ -2462,7 +2494,8 @@ class _WithFilesSidebar extends StatelessWidget {
 /// What the frame tells the pages under it, and tells again only when one of these changes: found by [AppShell]'s
 /// static lookups.
 class _ShellScope extends InheritedWidget {
-  const _ShellScope({this.filesSidebar, required this.shell, required this.wide, required this.rail, this.panel = false, required this.docked, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
+  const _ShellScope({this.filesSidebar, required this.shell, required this.wide, required this.openingCircle, required this.rail, this.panel = false, required this.docked, required this.thread, this.showing, this.aside, this.rings = 5, required super.child});
+  final bool openingCircle;
 
   /// What is in the aside at the window's end, by its [ShellAside.id]; null with nothing there (the members are not
   /// said here).
@@ -2485,7 +2518,7 @@ class _ShellScope extends InheritedWidget {
   final int? thread;
 
   @override
-  bool updateShouldNotify(_ShellScope old) => old.filesSidebar != filesSidebar || old.wide != wide || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
+  bool updateShouldNotify(_ShellScope old) => old.openingCircle != openingCircle || old.filesSidebar != filesSidebar || old.wide != wide || old.rail != rail || old.panel != panel || old.docked != docked || old.thread != thread || old.showing != showing || old.aside != aside || old.rings != rings;
 }
 
 /// A page open in the pane: it draws its way back only while the list is not beside it.
@@ -2505,6 +2538,9 @@ class _Base extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!AppShell.wideOf(context)) return const SizedBox.expand();
+    if (context.dependOnInheritedWidgetOfExactType<_ShellScope>()!.openingCircle) {
+      return const GhostPage(title: 'Loading space…', back: false, body: SkeletonChat.lines(bottom: 64));
+    }
     final own = AppShell.maybeOf(context)?.widget.nothing;
     // The dashboard is the default. Turning it off reveals the logo and the switch to bring it back.
     return TldrPane(nothing: own != null ? own(context) : const _Nothing());

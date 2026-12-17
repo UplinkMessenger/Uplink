@@ -29,6 +29,7 @@ import '../../plugins/plugin.dart';
 import '../../plugins/registry.dart';
 import '../../sms.dart';
 import '../../voice/channels.dart' show Voice;
+import '../boned.dart';
 import '../common.dart';
 import '../plugins_page/market_parts.dart' show MarketButton, MarketButtonLook;
 import '../plugins_page/plugin_art.dart';
@@ -393,7 +394,10 @@ class _MarketUpdatesPageState extends State<MarketUpdatesPage> {
             key: const ValueKey('market-updates-list'),
             padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom),
             children: [
-              if (ups.isEmpty)
+              if (ups.isEmpty && m.loadingListings)
+                PaneSection(children: BonedRow.many(3, face: t.lenOf('1.85rem'), label: 16, hint: 12,
+                    control: const MarketButton(label: 'Update', look: MarketButtonLook.ring, onPress: null)))
+              else if (ups.isEmpty)
                 Padding(
                   padding: EdgeInsets.all(t.space(4)),
                   child: Text(query.isEmpty ? "Everything's up to date." : 'Nothing called “$query”.', key: const ValueKey('market-updates-none'), textAlign: TextAlign.center, style: pageText(t, t.fontSize('md'), color: t.color('app-ink-2'))),

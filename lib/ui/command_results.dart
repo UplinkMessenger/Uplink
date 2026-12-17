@@ -6,10 +6,105 @@ enum _Kind {
   final String label;
 }
 
+/// Explicit search scopes also work for archived chats absent from the palette.
+class ChatSearch {
+  ChatSearch._(this._source);
+  final _Hit _source;
+
+  static Choice? _choice(BuildContext context, _Hit hit, ValueChanged<String>? jump) {
+    final shell = AppShell.maybeOf(context);
+    if (shell == null) return null;
+    hit.jump = jump;
+    return Choice(hit.row.channel == null ? 'Search in this chat' : 'Search this space',
+        Lucide.search, () => shell.quickSwitch(search: ChatSearch._(hit)));
+  }
+
+  static Choice? text(BuildContext context, Conversation c, VoidCallback open, {ValueChanged<String>? jump}) =>
+      _choice(context, _Hit.destination(PaletteRow(CommandDescriptor(id: 'c:${c.id}', label: c.title), open, conversation: c)), jump);
+
+  static Choice? inbox(BuildContext context, InboxNetwork n, InboxChat chat, {ValueChanged<String>? jump}) =>
+      _choice(context, _Hit.inbox(n, chat, context), jump);
+
+  static Choice? space(BuildContext context, VoiceChannel channel, ValueChanged<String> jump) =>
+      _choice(context, _Hit.destination(PaletteRow(CommandDescriptor(id: 'space:${channel.seed}', label: channel.name),
+          () {}, channel: channel)), jump);
+
+  static ChatSearch members(BuildContext context, Circle circle) {
+    final row = PaletteRow(CommandDescriptor(id: 'circle:${circle.seed}', label: circle.name), () {}, circle: circle);
+    return ChatSearch._(_Hit(row, _Kind.people, '', path: [circle.name], results: (parent) sync* {
+      for (final person in circlePeople(circle, includeVoice: true)) {
+        final roles = circle.manifest.rolesOf(person.id).map((role) => role.name);
+        final words = {...memberSearchTerms(person), ...roles};
+        final entry = PaletteRow(
+          CommandDescriptor(id: 'member:${circle.seed}:${person.id}', label: person.name, keywords: words.join(' ')),
+          () { if (context.mounted) circlePersonMenu(context, circle, person); },
+          icon: Lucide.userRound,
+        );
+        final role = person.owner || person.admin ? person.role.t : person.roleName ?? 'Member'.t;
+        final presence = person.here ? 'Online'.t : 'Offline'.t;
+        yield _Hit(entry, _Kind.people, '$role · $presence', note: person.status, parent: parent, member: person);
+      }
+    }));
+  }
+
+  /// A circle-wide file search uses only its locally available file listings.
+  static ChatSearch _circleFiles(BuildContext context, Circle circle) {
+    final row = PaletteRow(CommandDescriptor(id: 'circle:${circle.seed}', label: circle.name), () {}, circle: circle);
+    return ChatSearch._(_Hit(row, _Kind.files, '', path: [circle.name], results: (parent) sync* {
+      for (final channel in circle.channels.where((c) => c.kind == SpaceKind.files)) {
+        for (final f in FilesStore.instance.of(channel).files.values) {
+          yield _Hit.storedFile(context, channel, f, channel.name, parent: parent);
+        }
+      }
+    }));
+  }
+
+  /// Use the open browser's store and keep its current folder and type filter.
+  static ChatSearch files(BuildContext context, VoiceChannel channel, FilesStore store, {
+    String? folder,
+    FileKind? kind,
+    required ValueChanged<String> openFolder,
+  }) {
+    final circle = Circles.instance.circleOf(channel);
+    final row = PaletteRow(CommandDescriptor(id: 'space:${channel.seed}', label: channel.name),
+        () {}, channel: channel, circle: circle);
+    return ChatSearch._(_Hit(row, _Kind.files, '', path: [
+      if (circle != null) circle.name,
+      if (circle == null || channel.name != 'Files'.t || folder != null) channel.name,
+      ...SpaceFile.folderNames(folder),
+      if (kind != null) kind.plural.t,
+    ], results: (parent) sync* {
+      final space = store.of(channel);
+      final files = folder == null ? space.files.values : space.filesUnder(folder);
+      for (final f in files) {
+        if (kind != null && kind != f.kind) continue;
+        yield _Hit.storedFile(context, channel, f, channel.name, parent: parent, store: store);
+      }
+      if (kind != null) return;
+      for (final dir in folder == null ? space.folders : space.foldersUnder(folder)) {
+        final entry = PaletteRow(
+          CommandDescriptor(id: 'folder:${channel.seed}:$dir', label: SpaceFile.folderName(dir), keywords: dir),
+          () { if (context.mounted) openFolder(dir); },
+          icon: Lucide.folder,
+        );
+        yield _Hit(entry, _Kind.files, 'Folder'.t, note: dir, parent: parent);
+      }
+    }));
+  }
+}
+
 class _Hit {
-  _Hit(this.row, this.kind, this.detail, {this.note = '', this.by = '', this.date, this.parent, this.file, this.network, this.chat});
+  _Hit(this.row, this.kind, this.detail, {this.note = '', this.by = '', this.date, this.parent, this.file, this.network, this.chat,
+    this.path = const [], this.results, this.member});
+
+  final CirclePerson? member;
+  final List<String> path;
+  final Iterable<_Hit> Function(_Hit parent)? results;
+  // Scope-specific results never enter the global contact or file index.
+  late final List<_Hit>? local = results?.call(this).toList();
 
   final PaletteRow row;
+  ValueChanged<String>? jump;
   final _Kind kind;
   final String detail, note, by;
   final DateTime? date;
@@ -21,19 +116,19 @@ class _Hit {
   String get id => row.id;
   String get title => row.command.label;
   bool get enabled => !row.command.disabled;
-  bool get searchable => row.conversation != null || row.channel != null || chat != null;
+  bool get searchable => row.conversation != null || row.channel != null || row.circle != null || chat != null;
   String get label => switch (kind) {
-    _Kind.people => 'Person'.t,
+    _Kind.people => member == null ? 'Person'.t : 'Member'.t,
     _Kind.spaces => row.circle != null && row.channel == null ? 'Circle'.t : 'Space'.t,
     _Kind.messages => 'Message'.t,
-    _Kind.files => 'File'.t,
+    _Kind.files => id.startsWith('folder:') ? 'Folder'.t : 'File'.t,
     _ => '',
   };
   String get verb => switch (kind) {
-    _Kind.people => 'Open chat'.t,
+    _Kind.people => member == null ? 'Open chat'.t : 'View profile'.t,
     _Kind.spaces => row.circle != null && row.channel == null ? 'Open circle'.t : 'Open space'.t,
-    _Kind.messages => parent?.chat == null ? 'Jump to message'.t : 'Open chat'.t,
-    _Kind.files => 'Open file'.t,
+    _Kind.messages => parent?.chat == null || parent?.jump != null ? 'Jump to message'.t : 'Open chat'.t,
+    _Kind.files => id.startsWith('folder:') ? 'Open folder'.t : 'Open file'.t,
     _ => id.startsWith('go:') || id.startsWith('settings:') ? 'Open'.t : 'Run command'.t,
   };
 
@@ -45,6 +140,16 @@ class _Hit {
     if (_name.startsWith(query)) return 3;
     if (_name.contains(query)) return 2;
     return terms.every(_search.contains) ? 1 : -1;
+  }
+
+  factory _Hit.storedFile(BuildContext context, VoiceChannel channel, SpaceFile f, String source,
+      {bool fromChat = false, _Hit? parent, FilesStore? store}) {
+    final row = PaletteRow(
+      CommandDescriptor(id: 'file:${channel.seed}:${f.id}', label: f.name, keywords: '$source ${f.folder ?? ''} ${f.byName} ${f.mime}'),
+      () { if (context.mounted) openSpaceFile(context, channel, f, store: store, chat: fromChat); },
+      icon: Lucide.file,
+    );
+    return _Hit(row, _Kind.files, '$source · ${fileSize(f.size)}', note: f.folder ?? '', by: f.byName, file: f, parent: parent, date: f.when);
   }
 
   factory _Hit.destination(PaletteRow row) {
@@ -136,14 +241,7 @@ class _PaletteIndex {
 
   void _file(VoiceChannel channel, SpaceFile f, String source, {required bool fromChat, _Hit? parent}) {
     final id = 'file:${channel.seed}:${f.id}';
-    _files.putIfAbsent(id, () {
-      final row = PaletteRow(
-        CommandDescriptor(id: id, label: f.name, keywords: '$source ${f.folder ?? ''} ${f.byName} ${f.mime}'),
-        () => openSpaceFile(owner.context, channel, f, chat: fromChat),
-        icon: Lucide.file,
-      );
-      return _Hit(row, _Kind.files, '$source · ${fileSize(f.size)}', note: f.folder ?? '', by: f.byName, file: f, parent: parent, date: f.when);
-    });
+    _files.putIfAbsent(id, () => _Hit.storedFile(owner.context, channel, f, source, fromChat: fromChat, parent: parent));
   }
 
   void _message(_Hit source, String body, DateTime date, {String? key, String by = '', bool draft = false}) {
@@ -161,6 +259,7 @@ class _PaletteIndex {
     final command = PaletteRow(
       CommandDescriptor(id: id, label: text, keywords: source.title),
       () {
+        if (key != null && source.jump != null) return source.jump!(key);
         if (key != null && source.chat == null) {
           final chat = channel == null ? Snoozed.text(row.conversation!.id) : Snoozed.space(channel.room);
           Snoozed.instance.showOnOpen(chat, key);
@@ -200,7 +299,7 @@ class _PaletteIndex {
       final history = h.network!.shownMessages(chat.id);
       if (history.isEmpty) _message(h, chat.snippet, chat.date);
       for (final m in history.reversed.take(scoped ? 200 : 30)) {
-        _message(h, m.text, m.date, by: m.mine ? 'You'.t : m.sender, key: m.id);
+        _message(h, m.shownText, m.date, by: m.mine ? 'You'.t : m.sender, key: m.id);
       }
     } else if (space != null) {
       if (space.kind == SpaceKind.files) {
@@ -246,7 +345,9 @@ class _PaletteIndex {
         pool.addAll((owner._pages ??= owner._settingsPages()).map(_Hit.destination));
       }
     }
-    if (scope != null) {
+    if (scope?.local case final local?) {
+      pool.addAll(local);
+    } else if (scope != null) {
       _index(scope, scoped: true);
     } else if (!_scanned && (kind == _Kind.messages || kind == _Kind.files || (kind == _Kind.all && query.length >= CommandPalette.messagesFrom))) {
       for (final h in destinations) {
@@ -254,12 +355,14 @@ class _PaletteIndex {
       }
       _scanned = true;
     }
-    if (kind == _Kind.messages || kind == _Kind.all) pool.addAll(_messages.values);
-    if (kind == _Kind.files || kind == _Kind.all) pool.addAll(_files.values);
+    if (scope?.results == null) {
+      if (kind == _Kind.messages || kind == _Kind.all) pool.addAll(_messages.values);
+      if (kind == _Kind.files || kind == _Kind.all) pool.addAll(_files.values);
+    }
 
     final ranked = <_Hit, int>{};
     for (final hit in pool) {
-      if (kind != _Kind.all && kind != hit.kind || scope != null && hit.parent != scope) continue;
+      if (kind != _Kind.all && kind != hit.kind || scope != null && hit.parent?.id != scope.id) continue;
       final rank = hit.rank(query, terms);
       if (rank >= 0) ranked[hit] = rank;
     }

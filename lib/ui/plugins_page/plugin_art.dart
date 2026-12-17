@@ -19,6 +19,7 @@ import '../../plugins/networks.dart';
 import '../../plugins/plugin.dart';
 import '../me.dart' show NetworkMark;
 import '../dialup/bevel.dart';
+import '../skeleton.dart' show SkeletonPicture;
 
 /// A hue's colours as the page draws them, from tokens that carry it (`t.child(attrs: {'hue': …})`).
 @immutable
@@ -139,6 +140,7 @@ Widget pluginPicture(GhostPlugin plugin, double size, {required Widget symbol}) 
   return Builder(
     builder: (context) => Image.memory(
       png,
+      frameBuilder: SkeletonPicture.sized(size, size),
       width: size,
       height: size,
       fit: BoxFit.cover,

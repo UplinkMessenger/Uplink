@@ -9,6 +9,7 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/notes/notes_doc.dart';
 import 'package:ghost_messaging/notes_to_self.dart';
 import 'package:ghost_messaging/sms.dart';
+import 'package:ghost_messaging/ui/boned.dart';
 import 'package:ghost_messaging/ui/notes_screen.dart';
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/looks.dart';
@@ -55,6 +56,37 @@ Map<String, Object?> _message(int id, String body, int minutes) => {
 EditorView _view(WidgetTester tester) => tester.state<NotePageState>(find.byType(NotePage)).view!;
 
 void main() {
+  testWidgets('only an empty note waits in bones, without ever saving the stand-in', (tester) async {
+    if (autoUpdateGoldenFiles) await tester.runAsync(_fonts);
+    final phone = ListPhone(const [])..held.add('messages')..install();
+    phone.messages[7] = [_message(1, 'earlier', 1)];
+    final port = _Port();
+    final doc = NotesDoc(port);
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, NotesScreen(thread: 7, people: _notes, doc: doc), AppState());
+    expect(find.byType(Boned), findsOneWidget);
+    expect(find.byType(NotePage), findsNothing);
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/bones/notes-waiting.png'));
+    await tester.pump(NotesDoc.saveAfter + const Duration(seconds: 1));
+    expect(doc.text, isEmpty);
+    expect(port.sent, isEmpty);
+    phone.release();
+    await settle(tester);
+    expect(find.byType(Boned), findsNothing);
+    expect(_view(tester).state.doc.toString(), 'earlier');
+    if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/bones/notes-real.png'));
+    expect(port.sent, hasLength(1));
+
+    await tester.pumpWidget(const SizedBox());
+    phone.held.add('messages');
+    await pumpScreen(tester, sheet, NotesScreen(thread: 7, people: _notes, doc: doc), AppState());
+    expect(find.byType(Boned), findsNothing);
+    expect(_view(tester).state.doc.toString(), 'earlier');
+    phone.release();
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('Notes to self opens as one note, what was written there folded into it, and is written in', (tester) async {
     final phone = ListPhone(const [])..install();
     phone.messages[7] = [_message(2, 'buy a lamp', 2), _message(1, '# Ideas', 1)];

@@ -1,0 +1,63 @@
+# Loading states in the Flutter app
+
+Show known content immediately. During a refresh, keep the last successful result visible. When a request finishes, show the result, an empty state, or a way to recover. Reserve skeletons for content that is still missing. Buttons that perform an action and transfers with measurable progress keep their activity indicators.
+
+## Choosing a representation
+
+| What is missing | What to use |
+| --- | --- |
+| A page body | Set `GhostPage.loadingLabel` and supply the body layout with safe stand-ins. The title, navigation, actions and footer remain available in both header layouts. |
+| A custom page, card or component | Wrap its layout in `Boned`, or use `bonedWhile` to switch between the two states. The renderer uses actual text lines, pictures, controls and clipping. A reserved box with no drawable children still gets a shape. |
+| A value or row | Use `BonedText`, `BonedRow`, or wrap only the missing control. Settings rows keep their normal spacing and separators. |
+| A list | Use `BonedList(fill: true)` in a bounded viewport. For pagination use a short group at the end and leave the existing rows interactive. Chats also have `SkeletonChat` and `SkeletonCards`. |
+| A picture | Prefer a cached thumbnail. Use `SkeletonPicture.frame` in a bounded slot, `sized` for an explicit footprint, or `localFrame` for a local thumbnail in a bounded slot. Supply an error fallback. |
+| Custom drawing | Use `BoneWhole` for a single shape. For a drawing with internal structure, use a lightweight layout such as the Notes paragraphs or the world map outline. |
+
+[Boned](../lib/ui/boned.dart) still builds its child to obtain its layout. Use data-free stand-ins and check `Boned.within(context)` before requesting content for placeholder values. Keep editable documents and other side effects outside the placeholder. A [Skeleton](../lib/ui/skeleton.dart) groups related shapes under one animation and one accessible loading label. It honors reduced motion.
+
+## Watching a circle sync
+
+In a build with developer mode, open **Settings → Developer → Clear cache and resync**. To reveal Developer, tap **Version** twelve times in **Settings → About**. Choose one circle or **All circles and spaces**. A full replay can transfer a lot of data.
+
+The app clears its image and visual effects caches, invalidates the selected rooms’ message indexes and previews, and clears their last-join markers. It asks the relay for retained history and merges the replies with the saved records. Keys, drafts, saved messages, pending sends, downloads and unrelated chat services stay intact.
+
+The floating monitor counts rooms and incoming packets. Tap the readout to move it between the top and bottom of the window. Close it with ×. A slow frame means that either Flutter’s build or raster time exceeded one refresh interval. Peak shows the longest of those times. For a representative measurement, use a profile or release build on the target device.
+
+The relay acknowledges a join before sending history and has no final history packet. An uncached chat waits up to 800 ms for a first response, then looks for a 250 ms pause between batches. The loading view ends after at most four seconds of replay. A new invitation still needs its first signed list of spaces. Later packets continue to arrive normally. An incomplete run means at least one room could not refresh or was still busy.
+
+The checks in [circle_sync_loading_test.dart](../test/circle_sync_loading_test.dart) cover the loading transitions, placement and monitor. [circle_join_gaps_test.dart](../test/circle_join_gaps_test.dart) exercises replay against an in-memory relay.
+
+## Findings and checks
+
+| Area | Behavior checked |
+| --- | --- |
+| Chat settings and Notes | Pending preferences leave known details usable. Earlier messages can arrive late without overwriting the note with stand-in text. Reopening a cached note shows the text immediately. |
+| Workspaces and search | A changed query invalidates older responses during debounce. Cursor moves do not refetch people. Additional pages request presence for the new members. |
+| Discord history | A first page uses chat lines. Loading an older page keeps messages visible, and a failed request restores the retry action. The list reads newest-first data without copying the whole history per build. |
+| Files and media | List and grid share one pending thumbnail per file. Cached bytes bypass the queue. Only the waiting views update. Full-size pictures can open while decoding. |
+| Marketplace | The first catalog check has a pending state before an empty result. An index by plugin ID avoids scanning the listing for each installed plugin. |
+
+### List work
+
+A Flutter widget probe used 1,000 rows of 50 logical pixels, the default list cache for the baseline, and the current non-scrolling skeleton list. It counted distinct row indices after layout and additional builder calls over 120 frames at 16 ms per frame.
+
+| Viewport height | Previous rows built | Current rows built | Additional row builds in either run |
+| --- | ---: | ---: | ---: |
+| 149 | 8 | 3 | 0 |
+| 600 | 17 | 12 | 0 |
+
+The probe measures widget work. Device frame times, GPU cost and peak memory during long sessions still need profiling. Useful cases include scrolling an image-heavy archive, opening a folder with many uncached videos, and switching workspaces during a slow search.
+
+### Repeating the checks
+
+Run the focused loader tests from the Flutter app root.
+
+```sh
+flutter test --no-pub test/boned_test.dart test/boned_screens_test.dart test/loading_states_test.dart test/skeleton_coverage_test.dart test/notes_screen_test.dart test/file_previews_test.dart test/market_discover_test.dart
+```
+
+To inspect the waiting states for Notes and conversation preferences, the following filtered run writes screenshots under `build/bones/`.
+
+```sh
+flutter test --no-pub --update-goldens --name 'only an empty note|conversation settings show' test/skeleton_coverage_test.dart test/notes_screen_test.dart
+```

@@ -4,6 +4,9 @@ import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/services.dart' show HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey, TextCapitalization, TextInputAction, TextInputType;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'markdown_field.dart';
+import 'paste_images.dart';
+import 'emoji_picker.dart' show showEmojiPicker, insertEmoji;
 import 'interaction_motion.dart';
 
 import '../kit/graphite.dart';
@@ -14,7 +17,7 @@ import 'dialup/dialup.dart';
 import '../art/app_icon.dart' show LucideIcon;
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
-import 'common.dart' show IconTap;
+import 'common.dart' show Choice, editingMenu, RightClick, MenuTarget, showChoices, IconTap;
 import 'nav_bar.dart' show NavPill;
 import 'shell.dart' show AppShell, pillScrolledScale;
 import 'feedback_tab.dart' show FeedbackTab;
@@ -219,7 +222,7 @@ final _fieldTokens = Expando<Tokens>('a composer field\'s tokens');
 /// words sit centred on the buttons' middle.
 TextStyle composerTextStyle(Tokens page, {double? fontSize}) {
   final t = composerTokens(page);
-  return pageText(t, fontSize ?? t.fontSize('md'), color: t.color('app-ink'), height: 1.3);
+  return pageText(t, fontSize ?? t.chatTextSize, color: t.color('app-ink'), height: 1.3);
 }
 StrutStyle composerStrutStyle(TextStyle style) => StrutStyle.fromTextStyle(style, forceStrutHeight: true, leadingDistribution: TextLeadingDistribution.even);
 const composerLeading = TextHeightBehavior(leadingDistribution: TextLeadingDistribution.even);
@@ -240,7 +243,8 @@ Widget composerHint(Widget hint) => PlatformInfo.isWeb ? ExcludeSemantics(child:
 /// [hint] while there are none, and Enter as Settings › Messages › Enter sends says. A conversation of texts has its
 /// own, with more in it (lib/ui/thread.dart).
 class ComposerField extends StatefulWidget {
-  const ComposerField({super.key, required this.controller, required this.focusNode, required this.hint, required this.onSubmitted, this.enterSends = false, this.fontSize});
+  const ComposerField({super.key, required this.controller, required this.focusNode, required this.hint, required this.onSubmitted, this.enterSends = false, this.fontSize, this.onEmoji, this.onAttach});
+  final VoidCallback? onEmoji, onAttach;
   final TextEditingController controller;
   final FocusNode focusNode;
   final String hint;
@@ -257,6 +261,7 @@ class ComposerField extends StatefulWidget {
 /// out and into thr app doesnt clear the focus on the signal convo so the keyboard can't be toggled open").
 class _ComposerFieldState extends State<ComposerField> with WidgetsBindingObserver {
   final _field = GlobalKey<EditableTextState>();
+  final _undo = UndoHistoryController();
   // Where a finger went down on the field; lifted close by, it is a press that asks for the keyboard.
   Offset? _down;
 
@@ -268,6 +273,7 @@ class _ComposerFieldState extends State<ComposerField> with WidgetsBindingObserv
 
   @override
   void dispose() {
+    _undo.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -312,6 +318,11 @@ class _ComposerFieldState extends State<ComposerField> with WidgetsBindingObserv
                 },
                 child: ComposerNewLine(controller: controller, child: TextSelectGestures(editableKey: _field, child: EditableText(
                 key: _field,
+                undoController: _undo,
+                selectionControls: GlacierTextSelectionControls(color: t.color('app-accent')),
+                contextMenuBuilder: (_, state) => composerMenu(state, _undo,
+                    emoji: widget.onEmoji ?? () => showEmojiPicker(context, onPick: (e) => insertEmoji(controller, e)),
+                    attach: widget.onAttach),
                 // The words chosen by mouse as in any field (GMFB-99): the gestures round it take the pointer.
                 rendererIgnoresPointer: true,
                 controller: controller,
@@ -339,6 +350,43 @@ class _ComposerFieldState extends State<ComposerField> with WidgetsBindingObserv
     );
   }
 }
+
+/// Use EditableText's own selection and undo stack. ContextMenuController
+/// owns the overlay, so showing the menu never steals the draft's focus.
+Widget composerMenu(EditableTextState editor, UndoHistoryController undo, {VoidCallback? emoji, VoidCallback? attach}) {
+  final text = editor.widget.controller;
+  final selection = text.selection;
+  final range = selection.isValid && !selection.isCollapsed;
+  const source = SelectionChangedCause.toolbar;
+  final point = RightClick.take() ?? editor.contextMenuAnchors.primaryAnchor;
+  final items = [
+    if (undo.value.canUndo) Choice('Undo', Lucide.rotateCcw, undo.undo),
+    if (undo.value.canRedo) Choice('Redo', Lucide.rotateCw, undo.redo),
+    if (range) ...[
+      Choice('Cut', Lucide.scissors, () => editor.cutSelection(source)),
+      Choice('Copy', Lucide.copy, () => editor.copySelection(source)),
+    ],
+    Choice('Paste', Lucide.file, () => unawaited(PasteImages.paste(editor))),
+    if (text.text.isNotEmpty && (!range || selection.end - selection.start < text.text.length))
+      Choice('Select all', Lucide.listChecks, () => editor.selectAll(source)),
+    if (!range && emoji != null) Choice('Insert emoji', LucideMore.smile, emoji),
+    if (!range && attach != null) Choice('Add an attachment', Lucide.plus, attach),
+  ];
+  final formats = <Choice>[
+    if (range && text is MarkdownController && (text.dims?.call() ?? true)) ...[
+      for (final (label, marker) in const [('Bold', '**'), ('Italic', '*'), ('Code', '`'), ('Strikethrough', '~~'), ('Spoiler', '||')])
+        Choice(label, Lucide.type, () => text.wrapSelection(marker)),
+      Choice('Quote', LucideMore.reply, text.quoteSelection),
+    ],
+  ];
+  return editingMenu(point, items, editor.hideToolbar, formats);
+}
+
+Widget draftBar(BuildContext context, {required Widget child, required VoidCallback cancel, VoidCallback? jump, bool editing = false}) =>
+    MenuTarget(open: () => showChoices(context, choices: [
+      if (jump != null) Choice('Jump to original', Lucide.arrowUp, jump),
+      Choice(editing ? 'Cancel edit' : 'Cancel reply', Lucide.x, cancel),
+    ]), child: child);
 
 /// Whether Up in a message box with [text] in it puts the writer's last message there to change (GMFB-137): only
 /// with the box empty and no key held with it, so Up still moves through what is being written.
@@ -394,7 +442,7 @@ class ComposerNewLine extends StatelessWidget {
 /// dock's own. It was a small step, the same as its sides, and still is under Dial-Up, whose taskbar stands on the
 /// screen's foot with no room under it at all. A whole number of points, so the box lands on the same pixel in every
 /// conversation whatever sums the pages above it make.
-EdgeInsets composerFootPadding(Tokens t, {double bottom = 0}) => t.graphite ? EdgeInsets.fromLTRB(12, 8, 12, 12 + bottom) : EdgeInsets.fromLTRB(
+EdgeInsets composerFootPadding(Tokens t, {double bottom = 0}) => t.graphite && !t.touchLayout ? EdgeInsets.fromLTRB(12, 8, 12, 12 + bottom) : EdgeInsets.fromLTRB(
       t.space(2),
       t.space(2),
       t.space(2),
@@ -468,6 +516,7 @@ class _AttachmentButtonState extends State<_AttachmentButton> {
   bool emoji = false,
   Widget? send,
   VoidCallback? onSendMenu,
+  bool attachmentMenu = false,
   List<Widget> extra = const [],
   bool stickers = true,
   bool voice = true,
@@ -476,10 +525,10 @@ class _AttachmentButtonState extends State<_AttachmentButton> {
   final ink = t.color('app-ink-2');
   Widget tap(LucideIcon icon, String label, VoidCallback? on, {String? key}) => IconTap(key: key == null ? null : ValueKey(key), icon: icon, label: label, size: 19, box: box, color: ink, onPressed: on);
   final sendTap = send ?? IconTap(key: const ValueKey('composer-send'), icon: t.graphite ? Lucide.send : Lucide.arrowUp, label: 'Send', filled: true, size: 19, box: box, onPressed: onSend);
-  final sendButton = send != null || onSendMenu == null || onSend == null ? sendTap : GestureDetector(key: const ValueKey('composer-send-hold'), onLongPress: onSendMenu, onSecondaryTap: onSendMenu, child: sendTap);
+  final sendButton = send != null || onSendMenu == null || onSend == null ? sendTap : MenuTarget(open: onSendMenu, child: GestureDetector(key: const ValueKey('composer-send-hold'), onLongPress: onSendMenu, child: sendTap));
   Widget emojiButton() => tap(LucideMore.smile, 'Emoji', onEmoji, key: 'composer-emoji');
   return (
-    plus: _AttachmentButton(onAttach, box, ink),
+    plus: MenuTarget(open: attachmentMenu && onAttach != null ? () => onAttach() : null, child: _AttachmentButton(onAttach, box, ink)),
     ends: [
       // A plugin's own button where a conversation has one (the Wallet's), before the app's own.
       ...extra,

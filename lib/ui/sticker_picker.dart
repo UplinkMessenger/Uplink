@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import 'boned.dart';
+import 'skeleton.dart' show SkeletonPicture;
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../kit/settings_type.dart';
@@ -63,6 +64,8 @@ class _StickerSheetState extends State<StickerSheet> {
     if (_packs == null) {
       widget.read().then((p) {
         if (mounted) setState(() => _packs = p);
+      }, onError: (_) {
+        if (mounted) setState(() => _packs = const []);
       });
     }
   }
@@ -78,7 +81,7 @@ class _StickerSheetState extends State<StickerSheet> {
     final packs = _packs ?? [for (var i = 0; i < 5; i++) StickerPack('coming-$i', boneWords(5, i), List.filled(24, ''))];
     Widget art(String asset, {double? side, int? cacheWidth, FilterQuality quality = FilterQuality.medium}) => coming
         ? SizedBox(width: side, height: side, child: const BoneWhole(child: SizedBox.expand()))
-        : Image.asset(asset, width: side, height: side, cacheWidth: cacheWidth, filterQuality: quality);
+        : SizedBox(width: side, height: side, child: Image.asset(asset, frameBuilder: SkeletonPicture.localFrame, cacheWidth: cacheWidth, filterQuality: quality));
     // The pack last used is the one it opens on.
     final wanted = _pack ?? app.choice('sticker_pack', '');
     final pack = packs.isEmpty ? null : packs.firstWhere((p) => p.id == wanted, orElse: () => packs.first);

@@ -18,14 +18,17 @@ import '../circles/circles.dart';
 import '../discord_clone/app_side.dart';
 import '../discord_clone/archive.dart';
 import '../files/files_model.dart';
+import '../kit/picture_decode.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../me/me.dart' show networks;
 import '../sms.dart' show Person;
 import '../voice/voice.dart';
+import 'boned.dart';
 import 'common.dart';
 import 'flat_line.dart';
 import 'me.dart' show NetworkMark;
+import 'skeleton.dart';
 import 'thread.dart' show LinkedText;
 
 /// The row over a space's chat where its circle has an archive with messages of this space.
@@ -43,7 +46,7 @@ class DiscordArchiveBar extends StatefulWidget {
 
 class _DiscordArchiveBarState extends State<DiscordArchiveBar> {
   ArchiveReader? _reader;
-  int _count = 0;
+  int? _count;
 
   @override
   void initState() {
@@ -62,11 +65,12 @@ class _DiscordArchiveBarState extends State<DiscordArchiveBar> {
     final circle = widget.channel.circle == null ? null : (widget.circles ?? Circles.instance).circleOf(widget.channel);
     final r = widget.reader ?? (circle == null ? null : archiveReaderOf(circle));
     _reader = r;
-    _count = r?.loaded?.spaces[seed]?.count ?? 0;
+    _count = r?.loaded == null ? null : r!.loaded!.spaces[seed]?.count ?? 0;
     if (r == null || r.loaded != null) return;
-    unawaited(r.index().then((ix) {
-      if (mounted && widget.channel.seed == seed) setState(() => _count = ix?.spaces[seed]?.count ?? 0);
-    }, onError: (_) {}));
+    void finish(int count) {
+      if (mounted && _reader == r && widget.channel.seed == seed) setState(() => _count = count);
+    }
+    unawaited(r.index().then((ix) => finish(ix?.spaces[seed]?.count ?? 0), onError: (_) => finish(0)));
   }
 
   @override
@@ -74,7 +78,7 @@ class _DiscordArchiveBarState extends State<DiscordArchiveBar> {
     final r = _reader;
     if (r == null || _count == 0) return const SizedBox.shrink();
     final t = context.tokens;
-    return GlacierPressable(
+    return bonedWhile(_count == null, label: 'Loading messages…', GlacierPressable(
       key: const ValueKey('discord-archive-bar'),
       onPressed: () => push<void>(context, (_) => DiscordArchiveView(reader: r, seed: widget.channel.seed, name: widget.channel.name, rules: _rules())),
       builder: (context, state) => Container(
@@ -87,12 +91,12 @@ class _DiscordArchiveBarState extends State<DiscordArchiveBar> {
           NetworkMark(networks.first, size: 16),
           SizedBox(width: t.space(2)),
           Expanded(child: Text('Earlier, from Discord'.t, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink')))),
-          Text('{n} messages'.tf({'n': _count}), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+          Text('{n} messages'.tf({'n': _count ?? 100}), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
           SizedBox(width: t.space(1)),
           AppIcon(Lucide.chevronRight, size: 16),
         ]),
       ),
-    );
+    ));
   }
 
   AutomodRules _rules() {
@@ -117,7 +121,8 @@ class DiscordArchiveView extends StatefulWidget {
 }
 
 class _DiscordArchiveViewState extends State<DiscordArchiveView> {
-  /// What is shown, oldest first: the newest chunks read so far.
+  /// Newest first, matching the reverse list. Adding a page usually just
+  /// appends to this list and never copies all the messages during build.
   final List<ArchivedMessage> _shown = [];
   int _pages = 0, _hidden = 0;
   bool _loading = false;
@@ -135,24 +140,28 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
 
   Future<void> _more() async {
     if (_loading) return;
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       _index = await widget.reader.index();
+      if (!mounted) return;
       final got = await widget.reader.page(widget.seed, _pages);
       final kept = <ArchivedMessage>[];
-      for (final m in got) {
+      if (!mounted) return;
+      for (final m in got.reversed) {
         if (automodCheck(m.automodText, widget.rules).action == AutomodAction.allow) {
           kept.add(m);
         } else {
           _hidden++;
         }
       }
-      if (!mounted) return;
       setState(() {
         _pages++;
-        _shown
-          ..insertAll(0, kept)
-          ..sort((a, b) => a.at.compareTo(b.at));
+        final overlap = _shown.isNotEmpty && kept.isNotEmpty && _shown.last.at < kept.first.at;
+        _shown.addAll(kept);
+        if (overlap) _shown.sort((a, b) => b.at.compareTo(a.at));
       });
     } catch (e) {
       if (mounted) setState(() => _error = e is UnsupportedError ? (e.message ?? '$e') : '$e');
@@ -168,12 +177,13 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
     final t = context.tokens;
     final ix = _index;
     final space = ix?.spaces[widget.seed];
-    final rows = _shown.reversed.toList();
+    final firstLoad = _loading && _pages == 0;
+    final padding = EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2));
     return GhostPage(
       title: '#${widget.name}',
       subtitle: 'From Discord'.t,
       body: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Container(
+        bonedWhile(firstLoad && ix == null, Container(
           padding: EdgeInsets.all(t.space(3)),
           color: t.color('app-ink').withValues(alpha: 0.04),
           child: Row(children: [
@@ -191,17 +201,17 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
               ),
             ),
           ]),
-        ),
+        )),
         if (_error != null) Padding(padding: EdgeInsets.all(t.space(4)), child: Text(_error!, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2')))),
         Expanded(
-          child: ListView.builder(
+          child: firstLoad ? SkeletonChat.lines(label: 'Loading messages…', padding: padding) : ListView.builder(
             reverse: true,
-            padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-            itemCount: rows.length + 1,
+            padding: padding,
+            itemCount: _shown.length + 1,
             itemBuilder: (context, i) {
-              if (i == rows.length) return _top(context);
-              final m = rows[i];
-              final before = i + 1 < rows.length ? rows[i + 1] : null;
+              if (i == _shown.length) return _top(context);
+              final m = _shown[i];
+              final before = i + 1 < _shown.length ? _shown[i + 1] : null;
               final at = DateTime.fromMillisecondsSinceEpoch(m.at);
               final newDay = before == null || !_sameDay(before.at, m.at);
               final first = newDay || before.from != m.from || FlatLine.apart(at, DateTime.fromMillisecondsSinceEpoch(before.at));
@@ -216,7 +226,7 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
 
   Widget _top(BuildContext context) {
     final t = context.tokens;
-    if (_loading) return Padding(padding: EdgeInsets.all(t.space(4)), child: Center(child: Text('Loading messages…'.t, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))));
+    if (_loading) return const SkeletonChat.lines(label: 'Loading earlier messages…', shrink: true, most: 3);
     if (!_hasMore) {
       return Padding(
         padding: EdgeInsets.all(t.space(4)),
@@ -276,15 +286,24 @@ class _DiscordArchiveViewState extends State<DiscordArchiveView> {
     final t = context.tokens;
     final kept = f.file;
     if (kept != null && f.picture) {
+      final size = applyBoxFit(BoxFit.scaleDown,
+        f.width > 0 && f.height > 0 ? Size(f.width.toDouble(), f.height.toDouble()) : const Size(200, 120),
+        Size(maxWidth.clamp(0, 360), 320)).destination;
+      Widget unavailable() => Center(child: Text(f.name, maxLines: 2, overflow: TextOverflow.ellipsis));
       return Padding(
         padding: EdgeInsets.only(top: t.space(1)),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth.clamp(0, 360), maxHeight: 320),
-          child: FutureBuilder<Uint8List>(
-            future: _get(kept),
-            builder: (context, s) => s.hasData
-                ? ClipRRect(borderRadius: BorderRadius.circular(t.radius('md')), child: Image.memory(s.data!, fit: BoxFit.contain, semanticLabel: f.name))
-                : SizedBox(width: 200, height: 120, child: DecoratedBox(decoration: BoxDecoration(color: t.color('app-ink').withValues(alpha: 0.06), borderRadius: BorderRadius.circular(t.radius('md'))))),
+        child: SizedBox.fromSize(
+          size: size,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(t.radius('md')),
+            child: FutureBuilder<Uint8List>(
+              key: ValueKey(kept.id),
+              future: _get(kept),
+              builder: (context, s) => s.hasData
+                  ? Image.memory(s.data!, fit: BoxFit.contain, semanticLabel: f.name, cacheWidth: fillDecodeWidth(context, size.width),
+                      frameBuilder: SkeletonPicture.frame, errorBuilder: (_, _, _) => unavailable())
+                  : s.hasError ? unavailable() : const SkeletonPicture(),
+            ),
           ),
         ),
       );
@@ -315,10 +334,14 @@ class _Face extends StatelessWidget {
     final letters = Avatar(people: [Person(address: 'discord:${person?.id ?? name}', name: name)], size: size, presence: false);
     final f = person?.face;
     if (f == null) return letters;
-    return FutureBuilder<Uint8List>(
+    return SizedBox.square(dimension: size, child: ClipOval(child: FutureBuilder<Uint8List>(
+      key: ValueKey(f.id),
       future: get(f),
-      builder: (context, s) => s.hasData ? ClipOval(child: Image.memory(s.data!, width: size, height: size, fit: BoxFit.cover)) : letters,
-    );
+      builder: (context, s) => s.hasData
+          ? Image.memory(s.data!, fit: BoxFit.cover, cacheWidth: faceDecodeWidth(context, size),
+              frameBuilder: SkeletonPicture.frame, errorBuilder: (_, _, _) => letters)
+          : s.hasError ? letters : const SkeletonPicture(),
+    )));
   }
 }
 

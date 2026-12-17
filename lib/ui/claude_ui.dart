@@ -523,14 +523,15 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final c = Circles.instance.bySeed(widget.seed);
-    final s = _s;
+    final s = _s ?? const ClaudeFixSetup();
     final pad = EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8) + MediaQuery.paddingOf(context).bottom);
     final spaces = c == null ? const <CircleSpace>[] : [for (final x in c.spaces) if (x.kind == SpaceKind.text) x];
-    final space = spaces.where((x) => x.seed == s?.space).firstOrNull;
+    final space = spaces.where((x) => x.seed == s.space).firstOrNull;
     return GhostPage(
       title: 'Fixes from chat',
-      body: s == null || c == null
-          ? c == null ? const SizedBox.shrink() : PaneBody(children: [PaneSection(title: 'Fixes', children: BonedRow.many(3, icon: const AppIcon(Lucide.gitBranch, size: 18), label: 18, value: 8, press: true))])
+      loadingLabel: c != null && _s == null ? 'Loading settings…' : null,
+      body: c == null
+          ? const SizedBox.shrink()
           : SettingsPaneScope(
               finder: SettingsFinder(),
               child: ListView(padding: pad, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: [
@@ -598,16 +599,18 @@ class _ClaudeFixScreenState extends State<ClaudeFixScreen> {
                   description: const Tr('Empty, Claude finds your checkout of Uplink by itself, or gets Uplink\'s code from GitHub. Each fix is a new worktree under its .claude/worktrees folder.'),
                   children: [
                     SettingRowBox(
-                      child: GlacierInput(
-                        key: const ValueKey('claude-fix-repo'),
-                        controller: _repo,
-                        placeholder: '/Users/you/Development/Uplink'.t,
-                        ariaLabel: 'The folder of Uplink\'s code',
-                        autoCorrect: false,
-                        autoCapitalize: TextCapitalization.none,
-                        size: GlacierFieldSize.md,
-                        onChange: (_) => setState(() {}),
-                        onSubmitted: (_) => _saveRepo(),
+                      child: BoneWhole(
+                        child: GlacierInput(
+                          key: const ValueKey('claude-fix-repo'),
+                          controller: _repo,
+                          placeholder: '/Users/you/Development/Uplink'.t,
+                          ariaLabel: 'The folder of Uplink\'s code',
+                          autoCorrect: false,
+                          autoCapitalize: TextCapitalization.none,
+                          size: GlacierFieldSize.md,
+                          onChange: (_) => setState(() {}),
+                          onSubmitted: (_) => _saveRepo(),
+                        ),
                       ),
                     ),
                     SettingRow(

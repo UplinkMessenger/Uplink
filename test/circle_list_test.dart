@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/kit/graphite.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/looks.dart';
 import 'package:ghost_messaging/main.dart' show InkOverrides, ghostTypography;
@@ -107,11 +108,11 @@ void main() {
     final c = sampleCircle.copyWith(manifest: m.next(extra: {...m.extra, 'bn': png}));
     await draw(tester, CircleList(view: sampleCircleView(circle: c, onBack: () {})), size: const Size(412, 520));
     Rect banner() => tester.getRect(find.byKey(const ValueKey('circle-banner-strip')));
-    Rect face() => tester.getRect(find.descendant(of: find.byType(CirclePage), matching: find.byType(CircleFace)).last);
+    Rect title() => tester.getRect(find.byType(TreeTitle));
     final list = find.byType(Scrollable).last;
     double scrolled() => tester.state<ScrollableState>(list).position.pixels;
     final full = banner().height;
-    final faceAtRest = face();
+    final titleAtRest = title();
     // A finger on the list, moved a step at a time, the frame drawn after each.
     Future<void> scroll(double by, {int steps = 10}) async {
       final g = await tester.startGesture(Offset(200, banner().bottom + 40));
@@ -130,9 +131,9 @@ void main() {
     await scroll(300);
     final small = banner();
     expect(small.height, lessThan(full - 50));
-    expect(face().size, faceAtRest.size);
-    expect(face().top - small.top, greaterThanOrEqualTo(8));
-    expect(small.bottom - face().bottom, greaterThanOrEqualTo(8), reason: 'the face inside it with room, not cut off');
+    expect(title().size, titleAtRest.size);
+    expect(title().top - small.top, greaterThanOrEqualTo(8));
+    expect(small.bottom - title().bottom, greaterThanOrEqualTo(8), reason: 'the title stays inside the collapsed header');
     await keep(tester, 'banner-collapsed');
     // Steady, not shrinking and growing in turn.
     for (var i = 0; i < 5; i++) {
@@ -164,8 +165,8 @@ void main() {
     final m = sampleCircle.manifest;
     expect(png!.length, lessThan(26000), reason: 'small enough for a manifest');
     final c = sampleCircle.copyWith(manifest: m.next(extra: {...m.extra, 'bn': png}));
-    for (final theme in ['light', 'dark']) {
-      await draw(tester, CircleList(view: sampleCircleView(circle: c, onBack: () {})), size: const Size(412, 892), theme: theme);
+    for (final (look, theme) in [(Look.ghost, 'light'), (Look.ghost, 'dark'), (Look.mist, 'light')]) {
+      await draw(tester, CircleList(view: sampleCircleView(circle: c, onBack: () {})), size: const Size(412, 892), theme: theme, look: look);
       expect(tester.takeException(), isNull);
       final banner = tester.getRect(find.byKey(const ValueKey('circle-banner-strip')));
       final back = tester.getRect(find.bySemanticsLabel('Back'));
@@ -182,7 +183,9 @@ void main() {
       expect(banner.contains(back.center) && banner.contains(name.center), isTrue, reason: 'the header is inside it');
       // Lined up inside it, a margin from every edge (Matt, 2026-11-19: "the header doesn't line up with the header
       // background image correctly"): the circle's face touched, and on the Mac crossed, the picture's rounded top.
-      final face = tester.getRect(find.descendant(of: find.byType(CirclePage), matching: find.byType(CircleFace)).last);
+      final face = tester.getRect(look == Look.ghost
+          ? find.byType(TreeTitle)
+          : find.descendant(of: find.byType(CirclePage), matching: find.byType(CircleFace)).last);
       for (final (what, r) in [('face', face), ('name', name)]) {
         expect(r.top - banner.top, greaterThanOrEqualTo(8), reason: '$what clear of the banner\'s top');
         expect(r.left - banner.left, greaterThanOrEqualTo(8), reason: '$what clear of the banner\'s left');
@@ -200,13 +203,14 @@ void main() {
       // The picture drawn, for the eye.
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
       await tester.pump();
-      await keep(tester, 'banner-$theme');
+      await keep(tester, look == Look.ghost ? 'banner-$theme' : 'banner-${look.name}-$theme');
     }
   });
 
   testWidgets('each space says what is going on in it, under its heading, and New space ends the list', (tester) async {
     String? under = 'unset';
-    await draw(tester, CircleList(view: sampleCircleView(onNewSpace: ({String? section}) => under = section)), size: const Size(412, 1200));
+    // Exercise the two-line layout, including its message previews.
+    await draw(tester, CircleList(view: sampleCircleView(onNewSpace: ({String? section}) => under = section)), size: const Size(412, 1200), look: Look.mist);
     expect(find.text('ROOMS'), findsOneWidget);
     expect(find.text('SHARING'), findsOneWidget);
     expect(find.text('3 talking · Maya, Theo, Sam'), findsOneWidget, reason: 'who is in the voice space\'s call');
@@ -314,7 +318,7 @@ void main() {
     }
     // The space's own line counts them and leaves their names to the rows.
     expect(circleSpaceLine(lounge), '3 talking');
-    expect(find.text('3 talking'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Lounge.*3 talking')), findsOneWidget);
     expect(find.textContaining('3 talking ·'), findsNothing);
     // A press on someone opens the space they are in.
     await tester.tap(find.descendant(of: people, matching: find.text('Maya Chen')));

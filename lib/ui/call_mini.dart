@@ -13,7 +13,7 @@ import '../kit/settings_type.dart';
 import '../voice/channels.dart' show Voice;
 import 'common.dart' show toast;
 import 'ripple_avatar.dart' show RippleAvatar;
-import 'voice_screen.dart' show sayMicLocked;
+import 'voice_screen.dart' show deviceMenu, sayMicLocked;
 import 'window_chrome.dart' show WindowDragArea;
 
 /// What the mini window (lib/desktop/mini_window.dart, GMFB-41: "An always-on-top call overlay for games on desktop")
@@ -144,20 +144,20 @@ class CallMiniView extends StatelessWidget {
                 Padding(
                   padding: EdgeInsets.only(bottom: t.space(3)),
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, spacing: t.space(3), children: [
-                    _MiniButton(
+                    deviceMenu(context, 'audioinput', _MiniButton(
                       key: const ValueKey('call-mini-mute'),
                       icon: s.muted ? LucideMore.micOff : Lucide.mic,
                       label: s.muted ? 'Unmute' : 'Mute',
                       on: s.muted,
                       onPressed: () => s.locked ? sayMicLocked(context, s) : s.setMuted(!s.muted),
-                    ),
-                    _MiniButton(
+                    )),
+                    deviceMenu(context, 'audiooutput', _MiniButton(
                       key: const ValueKey('call-mini-deafen'),
                       icon: s.deafened ? LucideMore.headphoneOff : LucideMore.headphones,
                       label: s.deafened ? 'Hear again' : 'Deafen',
                       on: s.deafened,
                       onPressed: () => s.setDeafened(!s.deafened),
-                    ),
+                    )),
                     _MiniButton(key: const ValueKey('call-mini-leave'), icon: LucideMore.phoneOff, label: MiniWords.leave, danger: true, onPressed: () => unawaited(Voice.instance.leave())),
                   ]),
                 ),

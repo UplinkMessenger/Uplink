@@ -312,6 +312,7 @@ class _Sidebar extends StatelessWidget {
       groups.putIfAbsent(section.home, () => section);
     }
     return ListView(
+      primary: false,
       padding: EdgeInsetsDirectional.fromSTEB(9, 6, 9, t.space(5) + MediaQuery.paddingOf(context).bottom),
       children: [
         Padding(padding: const EdgeInsets.symmetric(horizontal: 9), child: Row(children: [
@@ -436,6 +437,9 @@ class _Scroll extends StatelessWidget {
       child: SettingsPaneScope(
         finder: SettingsFinder(),
         child: ListView(
+          // Paired sections stay mounted. Each needs its own position
+          // for the desktop scrollbar, including the offstage section.
+          primary: false,
           padding: EdgeInsetsDirectional.fromSTEB(settingsInset(t), settingsDesktop(t) ? 16 : t.space(2), settingsInset(t), t.space(8) + MediaQuery.paddingOf(context).bottom),
           children: [Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 698), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)))],
         ),

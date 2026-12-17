@@ -15,6 +15,8 @@ import 'package:glacier/glacier.dart';
 import '../interaction_motion.dart';
 import '../../kit/graphite.dart';
 import '../boned.dart';
+import '../skeleton.dart' show SkeletonPicture;
+import '../../kit/picture_decode.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../analytics/analytics.dart' show UsagePage;
@@ -348,19 +350,37 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
     super.dispose();
   }
 
+  bool _loadingMore = false;
+  String _lastQuery = '';
+
   void _typed() {
-    setState(() {});
-    if (widget.channel != null) return;
+    final q = _query.text.trim();
+    if (q == _lastQuery) return;
+    _lastQuery = q;
+    if (widget.channel != null) {
+      setState(() {});
+      return;
+    }
+    // Invalidate the previous query immediately, including during debounce.
+    _asked++;
+    setState(() {
+      _error = null;
+      _people = null;
+    });
     _typing?.cancel();
     _typing = Timer(const Duration(milliseconds: 300), () => unawaited(_find()));
   }
 
   Future<void> _find({bool more = false}) async {
+    if (more && _loadingMore) return;
     final ask = ++_asked;
+    if (more) setState(() => _loadingMore = true);
+    final List<WorkspaceMember> added;
     try {
       if (widget.channel != null) {
         final page = await _w.channelMembers(widget.channel!, cursor: more ? _next : '');
         if (!mounted || ask != _asked) return;
+        added = page.members;
         setState(() {
           _people = [...(more ? _people ?? const <WorkspaceMember>[] : const <WorkspaceMember>[]), ...page.members];
           _next = page.next;
@@ -368,18 +388,31 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
       } else {
         final list = await _w.members(widget.workspace, query: _query.text.trim());
         if (!mounted || ask != _asked) return;
+        added = list;
         setState(() => _people = list);
       }
-      final ids = [for (final p in _people ?? const <WorkspaceMember>[]) if (p.presence.isEmpty && !p.bot) p.id];
+      final ids = [for (final p in added) if (p.presence.isEmpty && !p.bot) p.id];
       if (ids.isNotEmpty) {
         unawaited(_w.presence(widget.workspace, ids).then((_) {
-          if (mounted) setState(() {});
+          if (mounted && ask == _asked) setState(() {});
         }, onError: (_) {}));
       }
     } catch (e) {
       if (mounted && ask == _asked) setState(() => _error = _plain(e));
+    } finally {
+      if (mounted && more && ask == _asked) setState(() => _loadingMore = false);
     }
   }
+
+  Widget _memberBones({bool more = false}) => BonedList(
+    label: 'Loading members…',
+    count: more ? 3 : 16,
+    fill: !more,
+    row: (context, i) => WorkspacePersonRow(
+      member: WorkspaceMember(id: 'bone-$i', name: boneWords(13, i), handle: boneWords(9, i), title: boneWords(10, i + 2)),
+      onPress: () {},
+    ),
+  );
 
   Future<void> _press(WorkspaceMember p) async {
     if (!widget.toWrite) {
@@ -407,7 +440,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
         body: _error != null && _people == null
             ? _Said(_error!, danger: true)
             : _people == null
-                ? BonedList(label: 'Loading', count: 16, fill: true, row: (context, i) => WorkspacePersonRow(member: WorkspaceMember(id: 'bone-$i', name: boneWords(13, i), handle: boneWords(9, i), title: boneWords(10, i + 2)), onPress: () {}))
+                ? _memberBones()
                 : people.isEmpty
                     ? _Said('Nobody found'.t)
                     : ListView.builder(
@@ -415,6 +448,7 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
                         itemCount: people.length + (_next.isNotEmpty ? 1 : 0),
                         itemBuilder: (context, i) {
                           if (i == people.length) {
+                            if (_loadingMore) return _memberBones(more: true);
                             return Padding(
                               padding: EdgeInsets.all(t.space(3)),
                               child: Center(child: WorkspaceButton(key: const ValueKey('people-more'), small: true, onPressed: () => _find(more: true), child: Text('Show more'.t))),
@@ -423,7 +457,14 @@ class _WorkspaceMembersPageState extends State<WorkspaceMembersPage> {
                           final p = people[i];
                           final n = widget.network;
                           if (p.avatar == null && n is AccountHelper) n.requestFace(p.id, workspace: widget.workspace);
-                          return WorkspacePersonRow(network: n, key: ValueKey('people-row-${p.id}'), member: p, presence: _w.memberPresence(p.id), onPress: () => _press(p));
+                          return WorkspacePersonRow(network: n, key: ValueKey('people-row-${p.id}'), member: p, presence: _w.memberPresence(p.id), onPress: () => _press(p),
+                            onMenu: () => showChoices(context, title: p.name, choices: [
+                              Choice('View profile', Lucide.userRound, () => openWorkspacePage(context,
+                                  WorkspaceProfilePage(network: n, workspace: widget.workspace, member: p), 'profile:${p.id}')),
+                              if (!p.bot) Choice('Message', Lucide.messageSquare, () => writeTo(context, n, widget.workspace, p)),
+                              if (p.handle.isNotEmpty) copyChoice('Copy username', p.handle),
+                              copyChoice('Copy name', p.name),
+                            ]));
                         },
                       ),
       ),
@@ -448,7 +489,8 @@ Future<void> writeTo(BuildContext context, InboxNetwork n, String workspace, Wor
 
 /// Someone's row: their face with a dot while they are on, their name, username and what they say they are doing.
 class WorkspacePersonRow extends StatelessWidget {
-  const WorkspacePersonRow({super.key, this.network, required this.member, required this.onPress, this.presence = ''});
+  const WorkspacePersonRow({super.key, this.network, required this.member, required this.onPress, this.onMenu, this.presence = ''});
+  final VoidCallback? onMenu;
   final WorkspaceMember member;
   final InboxNetwork? network;
   final String presence;
@@ -463,6 +505,7 @@ class WorkspacePersonRow extends StatelessWidget {
     final under = [if (p.handle.isNotEmpty) '@${p.handle}', if (p.title.isNotEmpty) p.title, if (status.isNotEmpty) status].join(' · ');
     return GlacierPressable(
       onPressed: onPress,
+      onLongPress: onMenu,
       semanticLabel: [p.name, if (on) 'active', if (under.isNotEmpty) under].join(', '),
       builder: (context, state) => Container(
         color: state.hovered || state.pressed ? t.color('app-paper-2') : null,
@@ -556,13 +599,22 @@ class WorkspaceProfilePage extends StatefulWidget implements UsagePage {
 
 class _WorkspaceProfilePageState extends State<WorkspaceProfilePage> {
   late WorkspaceMember _p = widget.member;
+  bool _reading = false;
 
   @override
   void initState() {
     super.initState();
-    workspacesOf(widget.network)?.profile(widget.workspace, widget.member.id).then((p) {
-      if (mounted && p != null) setState(() => _p = p);
-    }, onError: (_) {});
+    final workspace = workspacesOf(widget.network);
+    if (workspace == null) return;
+    _reading = true;
+    void finish(WorkspaceMember? member) {
+      if (!mounted) return;
+      setState(() {
+        _p = member ?? widget.member;
+        _reading = false;
+      });
+    }
+    unawaited(workspace.profile(widget.workspace, widget.member.id).then(finish, onError: (_) => finish(null)));
   }
 
   @override
@@ -621,6 +673,8 @@ class _WorkspaceProfilePageState extends State<WorkspaceProfilePage> {
               ),
             ),
           SizedBox(height: t.space(4)),
+          if (_reading && status.isEmpty && local == null && p.email.isEmpty && p.phone.isEmpty)
+            BonedList(label: 'Loading…', count: 3, row: (context, i) => fact(Lucide.userRound, boneWords(8, i), boneWords(18, i))),
           if (status.isNotEmpty) fact(LucideMore.smile, 'Status'.t, status),
           if (local != null) fact(Lucide.clock, 'Local time'.t, local),
           if (p.email.isNotEmpty) fact(Lucide.mail, 'Email'.t, p.email, onPress: () => copyText(context, p.email, 'Email copied')),
@@ -665,7 +719,7 @@ class _FoundRow extends StatelessWidget {
     final m = message;
     final w = workspacesOf(network);
     final ch = w?.channelOf(chatId);
-    final where = ch != null ? '#${ch.name}' : (network.chats.where((c) => c.id == chatId).firstOrNull?.title ?? '');
+    final where = chatId.isEmpty ? '' : ch != null ? '#${ch.name}' : (network.chatById(chatId)?.title ?? '');
     final when = m.date.millisecondsSinceEpoch > 0 ? shortWhen(m.date) : '';
     final pin = t.graphite && onMenu != null;
     return GestureDetector(
@@ -695,13 +749,14 @@ class _FoundRow extends StatelessWidget {
 }
 
 /// Messages being looked for, or a channel's pins being read: [_FoundRow]s in bones.
-Widget _foundBones(InboxNetwork network) => BonedList(
+Widget _foundBones(InboxNetwork network, {bool pinned = false}) => BonedList(
       label: 'Loading',
       count: 10,
       fill: true,
       row: (context, i) => _FoundRow(
         network: network,
         chatId: '',
+        onMenu: pinned ? () {} : null,
         message: InboxMessage(id: 'bone-$i', mine: false, sender: boneWords(11, i), text: boneWords(90, i + 2), date: DateTime.now().subtract(Duration(days: i + 1))),
       ),
     );
@@ -732,6 +787,7 @@ class WorkspaceSearchPage extends StatefulWidget implements UsagePage {
 class _WorkspaceSearchPageState extends State<WorkspaceSearchPage> {
   late final _query = TextEditingController(text: widget.initial);
   List<WorkspaceFound>? _found;
+  String? _foundFor;
   String? _error;
   bool _busy = false;
   int _asked = 0;
@@ -753,12 +809,18 @@ class _WorkspaceSearchPageState extends State<WorkspaceSearchPage> {
     if (q.isEmpty) return;
     final ask = ++_asked;
     setState(() {
+      if (_foundFor != q) _found = null;
       _busy = true;
       _error = null;
     });
     try {
       final found = await workspacesOf(widget.network)!.search(widget.workspace, q);
-      if (mounted && ask == _asked) setState(() => _found = found);
+      if (mounted && ask == _asked) {
+        setState(() {
+          _foundFor = q;
+          _found = found;
+        });
+      }
     } catch (e) {
       if (mounted && ask == _asked) setState(() => _error = _plain(e));
     } finally {
@@ -845,7 +907,7 @@ class _WorkspacePinsPageState extends State<WorkspacePinsPage> {
       body: _error != null && pins == null
           ? _Said(_error!, danger: true)
           : pins == null
-              ? _foundBones(widget.network)
+              ? _foundBones(widget.network, pinned: true)
               : pins.isEmpty
                   ? _Said('Nothing is pinned here. Pin a message from its menu.'.t)
                   : ListView.builder(
@@ -900,6 +962,8 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
                       itemCount: of.length,
                       itemBuilder: (context, i) {
                         final e = of[i];
+                        Widget fallback() => AppIcon(LucideMore.smile, size: 24, color: t.color('app-ink-3'));
+                        final px = fillDecodeWidth(context, 36);
                         return GlacierPressable(
                           key: ValueKey('emoji-${e.name}'),
                           onPressed: () => copyText(context, ':${e.name}:', ':${e.name}: copied'),
@@ -911,8 +975,10 @@ class _WorkspaceEmojiPageState extends State<WorkspaceEmojiPage> {
                               SizedBox.square(
                                 dimension: 36,
                                 child: e.url.startsWith('http')
-                                    ? Image.network(e.url, fit: BoxFit.contain, errorBuilder: (_, _, _) => AppIcon(LucideMore.smile, size: 24, color: t.color('app-ink-3')))
-                                    : (e.url.isNotEmpty && !Sms.browser && File(e.url).existsSync() ? Image.file(File(e.url), fit: BoxFit.contain) : AppIcon(LucideMore.smile, size: 24, color: t.color('app-ink-3'))),
+                                    ? Image.network(e.url, fit: BoxFit.contain, cacheWidth: px, frameBuilder: SkeletonPicture.frame, errorBuilder: (_, _, _) => fallback())
+                                    : e.url.isNotEmpty && !Sms.browser
+                                        ? Image.file(File(e.url), fit: BoxFit.contain, cacheWidth: px, frameBuilder: SkeletonPicture.frame, errorBuilder: (_, _, _) => fallback())
+                                        : fallback(),
                               ),
                               SizedBox(height: t.space(1)),
                               Text(':${e.name}:', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),

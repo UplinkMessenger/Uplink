@@ -323,7 +323,7 @@ class Voice extends ChangeNotifier {
     Net.instance.addListener(_follow);
     // A computer paired with a phone asks it for its spaces now and every 8 seconds.
     if (Sms.paired) {
-      unawaited(syncNow());
+      unawaited(Circles.instance.readInitialList(syncNow));
       _sync?.cancel();
       _sync = Timer.periodic(const Duration(seconds: 8), (_) => syncNow());
     }
@@ -998,6 +998,10 @@ class Voice extends ChangeNotifier {
 
   /// [c]'s chat and roles where they are made already; null where not (nothing is made).
   HangoutRoom? heldHangout(VoiceChannel c) => _hangouts[c.seed];
+
+  /// A preview can be read from disk even before the route exists.
+  bool loadingHistory(VoiceChannel c) =>
+      _hangouts[c.seed]?.loadingHistory ?? (_route == null && _app != null && c.hangout && _messagesOf(c).isEmpty);
 
   /// [c]'s chat and roles: made on first need, kept for as long as the app runs (its messages and roster are kept
   /// with the device's choices between runs). Null for a group's channel, or before the relay is connected.

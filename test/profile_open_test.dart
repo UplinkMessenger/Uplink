@@ -215,11 +215,14 @@ void main() {
     expect(find.byKey(const ValueKey('profile-plate')), findsOneWidget);
     expect(find.byKey(const ValueKey('profile-name')), findsNothing, reason: 'the plate in the name effect\'s place');
     final frame = tester.getRect(find.byKey(const ValueKey('frame-space-station')));
-    final report = tester.getRect(find.textContaining('Report'));
+    final content = tester.getRect(find.byKey(const ValueKey('profile-content')));
     final banner = tester.getRect(find.byKey(const ValueKey('profile-banner')));
     expect(frame.top, lessThanOrEqualTo(banner.top));
-    expect(frame.bottom, greaterThan(report.bottom), reason: 'the frame reaches past the last thing to do');
+    expect(frame.bottom, greaterThanOrEqualTo(content.bottom), reason: 'the frame reaches the foot of the profile');
     await h.again(tester, 'profile-plate-card', dark: true, dir: '../build/profile-plate');
+    await tester.tap(find.byKey(const ValueKey('profile-more')));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.textContaining('Report'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
   });
 
@@ -227,7 +230,7 @@ void main() {
   // the wings should be behind the hexagon not the spine, also make the top and bottom of the spine angular instead of
   // rounded and make it stop short of the bottom by 33%".
   for (final (worn, effect) in [('star-spine-5-prismatic', 'aurora'), ('star-spine-2-moonfae', ''), ('star-spine-5-moonfae', '')]) {
-    testWidgets('their profile effect covers the whole sheet, the choices under the card too, inside the frame ($worn${effect.isEmpty ? '' : ', $effect'})', (tester) async {
+    testWidgets('their profile effect covers the entire card inside the frame ($worn${effect.isEmpty ? '' : ', $effect'})', (tester) async {
       final h = await SpaceHarness.load(tester);
       final (:room, route: _) = _room();
       room.present[_maya] = HangoutPerson(_maya, name: 'Maya Chen', cosmetics: Cosmetics(frame: worn, effect: effect));
@@ -238,15 +241,15 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
         await tester.pump(const Duration(milliseconds: 120));
       }
-      final report = tester.getRect(find.textContaining('Report'));
+      final content = tester.getRect(find.byKey(const ValueKey('profile-content')));
       final banner = tester.getRect(find.byKey(const ValueKey('profile-banner')));
       final frame = tester.getRect(find.byKey(ValueKey('frame-${CosmeticCatalog.find(CosmeticKind.frame, worn)!.id}')));
       expect(frame.top, lessThanOrEqualTo(banner.top));
-      expect(frame.bottom, greaterThan(report.bottom));
+      expect(frame.bottom, greaterThanOrEqualTo(content.bottom));
       if (effect.isNotEmpty) {
         final over = tester.getRect(find.byKey(const ValueKey('profile-effect')));
         expect(over.top, lessThanOrEqualTo(banner.top), reason: 'the effect from the sheet\'s top');
-        expect(over.bottom, greaterThan(report.bottom), reason: 'the effect down past the last thing to do');
+        expect(over.bottom, greaterThanOrEqualTo(content.bottom), reason: 'the effect covers the full profile');
         expect(over.left, lessThanOrEqualTo(banner.left));
         expect(over.right, greaterThanOrEqualTo(banner.right));
       } else {
@@ -258,7 +261,7 @@ void main() {
   }
 
   for (final dark in [false, true]) {
-  testWidgets('the card has a banner, the face over its edge, and the badges in a tray and by name (${dark ? 'dark' : 'light'})', (tester) async {
+  testWidgets('the card has a banner, a portrait and badges in a tray and by name (${dark ? 'dark' : 'light'})', (tester) async {
     SpecialBadges.instance.reset();
     addTearDown(SpecialBadges.instance.reset);
     final h = await SpaceHarness.load(tester);
@@ -270,8 +273,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     final banner = tester.getRect(find.byKey(const ValueKey('profile-banner')));
     final face = tester.getRect(find.byKey(const ValueKey('profile-face')));
-    expect(face.top, lessThan(banner.bottom), reason: 'the face over the banner\'s lower edge');
-    expect(face.bottom, greaterThan(banner.bottom));
+    if (dark) {
+      expect(banner.contains(face.topLeft) && banner.contains(face.bottomRight), isTrue,
+          reason: 'Graphite places the face within the panorama');
+    } else {
+      expect(face.top, lessThan(banner.bottom));
+      expect(face.bottom, greaterThan(banner.bottom));
+    }
     expect(find.byKey(const ValueKey('profile-badge-tray')), findsOneWidget);
     expect(find.byKey(const ValueKey('profile-badge-founder')), findsOneWidget);
     expect(find.byKey(const ValueKey('profile-badge-bughunter')), findsOneWidget);

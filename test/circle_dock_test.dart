@@ -10,6 +10,7 @@ import 'package:ghost_messaging/ui/circles/circle_screen.dart' show showCircleMe
 import 'package:ghost_messaging/ui/circles/circle_settings.dart';
 import 'package:ghost_messaging/ui/settings.dart' show SettingsScreen;
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/kit/graphite.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
@@ -450,6 +451,55 @@ void main() {
     expect(find.byKey(const ValueKey('choice-Members')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final (width, theme) in [(320.0, 'dark'), (390.0, 'dark'), (412.0, 'light')]) {
+    testWidgets('phone shares the circle tree, title menu and roster at $width in $theme', (tester) async {
+      Circles.instance.join(_circle);
+      Circles.instance.noteSeen(_circle, {
+        'c' * 32: 'Cara Diaz',
+        'd' * 32: 'Dina Park',
+        'e' * 32: 'Eli Lee',
+      });
+      final mine = NetKeys.generate();
+      final c = _circle.channelOf(_circle.manifest.spaces.first);
+      final store = MemoryHangoutStore()..keepRoster(c.chatRoom, Roster.first(c.owner, kind: SpaceKind.text));
+      Voice.instance.putHangout(HangoutRoom(
+        channel: c, route: _NoRoute(mine.id), name: 'Me', signer: KeysSigner(mine), store: store,
+      ));
+      addTearDown(Voice.instance.clearHangouts);
+      final state = AppState()..setTheme(theme)..set(NavStyle.pref, NavStyle.rail.name);
+      await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
+          platform: 'mobile', theme: theme, size: Size(width, 760));
+      AppShellState.live!.openCircle(_circle);
+      await settle(tester);
+      final tree = find.byType(TreeTitle);
+      expect(tree, findsOneWidget);
+      await tester.tapAt(tester.getRect(tree).centerRight - const Offset(12, 0));
+      await settle(tester);
+      final menu = find.byKey(const ValueKey('choice-menu'));
+      expect(tester.getRect(menu).top, closeTo(tester.getRect(tree).bottom + 4, .1));
+      expect(find.byKey(const ValueKey('choice-Circle settings')), findsOneWidget);
+      await tester.tapAt(const Offset(2, 2));
+      await settle(tester);
+      await tester.tap(find.text('General').first);
+      await settle(tester);
+      final title = find.byKey(const ValueKey('space-title-menu'));
+      await tester.tap(title);
+      await settle(tester);
+      expect(tester.getRect(menu).top, closeTo(tester.getRect(title).bottom + 4, .1));
+      expect(find.byKey(const ValueKey('choice-Members')), findsOneWidget);
+      await tester.tapAt(const Offset(2, 2));
+      await settle(tester);
+      final members = find.byKey(const ValueKey('space-members'));
+      expect(find.descendant(of: members, matching: find.byType(CircleMemberFace)), findsNWidgets(3));
+      expect(tester.getSize(members).height, greaterThanOrEqualTo(44));
+      await tester.tap(members);
+      await settle(tester);
+      expect(find.byType(CircleMembersAside), findsOneWidget);
+      expect(find.text('Cara Diaz'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('on Graphite the face stack is the single Members control', (tester) async {
     final mine = NetKeys.generate();

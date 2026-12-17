@@ -191,7 +191,7 @@ class CosmeticBanner extends StatelessWidget {
     final bytes = picture.isEmpty ? null : pictureBytes(picture);
     if (bytes == null) return made;
     // A picture that can't be drawn after all (not a picture): the banner chosen, as a build from before draws.
-    return Image.memory(bytes, key: const ValueKey('banner-own'), fit: BoxFit.cover, width: double.infinity, height: double.infinity, gaplessPlayback: true, cacheWidth: fillDecodeWidth(context, 480), errorBuilder: (context, _, _) => made);
+    return Image.memory(bytes, key: const ValueKey('banner-own'), frameBuilder: (_, child, frame, _) => frame == null ? made : child, fit: BoxFit.cover, width: double.infinity, height: double.infinity, gaplessPlayback: true, cacheWidth: fillDecodeWidth(context, 480), errorBuilder: (context, _, _) => made);
   }
 }
 

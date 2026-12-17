@@ -19,6 +19,7 @@ import '../files/file_stream.dart' show StreamedMedia;
 import '../files/media_inside.dart' show NotPlayable;
 import '../kit/settings_type.dart';
 import 'common.dart';
+import 'skeleton.dart' show SkeletonPicture;
 import 'dialup/bevel.dart';
 import 'dialup/parts.dart' show DialupTool;
 import 'dialup/retro_button.dart';
@@ -623,7 +624,10 @@ class _VideoScreenState extends State<VideoScreen> {
                       : !ready
                           // Its picture under the spinner until the video is ready: the screen is there at once.
                           ? Stack(alignment: Alignment.center, fit: StackFit.expand, children: [
-                              if (widget.poster != null) Image.memory(widget.poster!, fit: BoxFit.contain, gaplessPlayback: true),
+                              if (widget.poster != null)
+                                Image.memory(widget.poster!, fit: BoxFit.contain, frameBuilder: SkeletonPicture.frame)
+                              else
+                                const Center(child: AspectRatio(aspectRatio: 16 / 9, child: SkeletonPicture(label: 'Loading…'))),
                               const Center(child: GhostSpinner(size: 30)),
                             ])
                           // The engine's own picture, which fits the video to the screen itself.

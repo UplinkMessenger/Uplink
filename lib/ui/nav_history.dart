@@ -10,7 +10,9 @@ import 'package:flutter/widgets.dart';
 /// One place: what stands in the list's place and the page open in the pane.
 @immutable
 class NavPlace {
-  const NavPlace({required this.side, this.page, this.thread, this.showing, this.section, this.space});
+  const NavPlace({required this.side, this.page, this.thread, this.showing, this.section, this.space, this.title});
+
+  final String? title;
 
   /// The list's place: 'messages', 'archive', 'settings', or a circle as `circle:<seed>`.
   final String side;
@@ -52,7 +54,8 @@ class NavHistory extends ChangeNotifier {
   /// The most places kept: the oldest are forgotten past it.
   static const most = 100;
 
-  NavHistory({this.goBack, this.goForward, this.toggleSide});
+  NavHistory({this.goBack, this.goForward, this.toggleSide, this.goTo});
+  final void Function(NavPlace place)? goTo;
 
   /// The frame's own Back and Forward (AppShellState.back, forward), for what stands outside it: each false where
   /// there was nowhere to go.
@@ -115,6 +118,18 @@ class NavHistory extends ChangeNotifier {
   /// The place shown is [place] as the frame made it again after a step: kept in the old one's stead.
   void settle(NavPlace place) {
     if (_at >= 0) _places[_at] = place;
+  }
+
+  /// The closest destinations first. Picking one later rechecks that it
+  /// still belongs to this history.
+  Iterable<NavPlace> nearby({required bool forward}) sync* {
+    if (_over || _at < 0) return;
+    final by = forward ? 1 : -1;
+    for (var n = 1; n <= 8; n++) {
+      final i = _at + by * n;
+      if (i < 0 || i >= _places.length) break;
+      yield _places[i];
+    }
   }
 
   /// Steps [by] places (-1 back, 1 forward) and gives the place to go to; null at either end.

@@ -5,6 +5,7 @@
 /// files, reactions and edits; what is written in its box goes into the thread on the network itself.
 library;
 
+import 'workspace/workspace_pages.dart' show workspaceCanWrite;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -144,7 +145,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
         final chat = _n.chatById(widget.chatId);
         final unnamed = chat == null || chat.group ? null : chat.title;
         final inset = MediaQuery.viewInsetsOf(context).bottom;
-        Widget line(InboxMessage m, {required bool first}) => InboxLine(
+        Widget line(InboxMessage m, {required bool first}) => MessageMenuScope(open: () => _menu(m), child: MenuTarget(focusable: true, mouse: false, open: () => _menu(m), child: InboxLine(
               key: ValueKey(m.id),
               network: _n,
               chatId: widget.chatId,
@@ -156,7 +157,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
               onMenu: () => _menu(m),
               onReact: (emoji) => inboxReact(context, _n, widget.chatId, m, emoji),
               onEditedTap: () => showInboxOriginal(context, _n, m),
-            );
+            )));
         String who(InboxMessage m) => m.mine ? 'me' : (m.senderId.isNotEmpty ? m.senderId : m.sender);
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
@@ -172,7 +173,7 @@ class _InboxThreadViewState extends State<InboxThreadView> {
               ],
             ),
           ),
-          if (_n.state == InboxState.ready)
+          if (_n.state == InboxState.ready && workspaceCanWrite(_n, widget.chatId))
             Padding(
               // The chat's own foot (composerFootPadding), over the keyboard while it is up: on a phone the thread is
               // a page's body, which the page leaves under the keyboard.

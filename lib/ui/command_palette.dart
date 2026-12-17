@@ -58,9 +58,12 @@ import '../voice/channels.dart';
 import '../voice/voice.dart' show VoiceChannel, SpaceKind;
 import '../vpn/vpn.dart';
 import 'common.dart';
+import 'skeleton.dart' show SkeletonPicture;
 import 'circles/circle_face.dart' show CircleFace;
 import 'circles/circle_list.dart' show CircleBanner;
 import 'circles/circle_screen.dart' show openCircleSpaceSeed;
+import 'circles/members_drawer.dart' show CircleMemberFace, memberSearchTerms;
+import 'circles/new_circle.dart' show CirclePerson, circlePeople, circlePersonMenu;
 import 'conversations.dart';
 import 'files_space/file_preview.dart' show openSpaceFile;
 import 'files_space/my_files.dart' show myFilesHere, openMyFiles;
@@ -112,7 +115,8 @@ String keyCommandLabel(KeyCommand c) => switch (c) {
     };
 
 class CommandPalette extends StatefulWidget {
-  const CommandPalette({super.key, required this.shell, required this.open, required this.onOpenChange});
+  const CommandPalette({super.key, required this.shell, required this.open, required this.onOpenChange, this.search});
+  final ChatSearch? search;
 
   /// The app's frame: where everything chosen is opened, and what says which conversation is open.
   final AppShellState shell;
@@ -549,7 +553,7 @@ class CommandPaletteState extends State<CommandPalette> {
       _modelHeld?.dispose();
       _modelHeld = null;
     }
-    if (context.tokens.graphite) {
+    if (context.tokens.graphite || widget.search != null) {
       return widget.open ? _CommandPreview(key: const ValueKey('quick-switcher'), owner: this) : const SizedBox.shrink();
     }
     // Made only while it is up: closed, the kit is given nothing and nothing is read.

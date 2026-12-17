@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/accent.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/me/me.dart' show MemoryMeStore;
 import 'package:ghost_messaging/desktop/platform.dart' show computerWord, desktopName;
@@ -50,6 +51,21 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(c), (_) async => null);
     }
   });
+  testWidgets('the web client opens its home once when started from a bookmark', (tester) async {
+    final accents = (await tester.runAsync(() => AccentSheets.load()))!;
+    installSettingsStyles(accents.base);
+    tester.binding.platformDispatcher.defaultRouteNameTestValue = '/saved/link';
+    addTearDown(tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
+    final wasWide = Sms.browserWide;
+    addTearDown(() => Sms.browserWide = wasWide);
+    await tester.pumpWidget(WebApp(state: AppState(), accents: accents));
+    await tester.pump();
+    expect(find.byType(WebHome, skipOffstage: false), findsOneWidget);
+    expect(Navigator.of(tester.element(find.byType(WebHome))).canPop(), isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   // A friend's message is told of a moment after it comes (ChatNotice.soon), and nothing here is about that: at once
   // in these tests, so no wait for it outlives one ("A Timer is still pending even after the widget tree was disposed").
   setUp(() => ChatNotice.after = Duration.zero);

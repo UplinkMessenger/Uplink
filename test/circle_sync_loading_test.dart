@@ -1,0 +1,330 @@
+import 'dart:async';
+import 'dart:ui' show FrameTiming;
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
+import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/circles/circles.dart';
+import 'package:ghost_messaging/net/crypto.dart';
+import 'package:ghost_messaging/ui/boned.dart';
+import 'package:ghost_messaging/ui/circles/circle_screen.dart';
+import 'package:ghost_messaging/ui/composer_box.dart';
+import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/nav_style.dart';
+import 'package:ghost_messaging/ui/shell.dart';
+import 'package:ghost_messaging/ui/skeleton.dart';
+import 'package:ghost_messaging/voice/channels.dart';
+import 'package:ghost_messaging/voice/hangout.dart';
+import 'package:ghost_messaging/voice/initial_replay.dart';
+import 'package:ghost_messaging/voice/voice.dart';
+
+import 'support/list_harness.dart';
+import 'support/open_space_fakes.dart';
+
+final general = VoiceChannel(
+  seed: 'ab' * 32,
+  name: 'General',
+  kind: SpaceKind.text,
+);
+
+Future<Circle> signedCircle({bool empty = false}) async {
+  final keys = NetKeys.generate();
+  final owner = NetCrypto.hex(keys.public);
+  final manifest = CircleManifest(
+    owner: owner,
+    version: 1,
+    name: 'Reading group',
+    spaces: [
+      if (!empty)
+        CircleSpace(seed: general.seed, name: general.name, kind: general.kind),
+    ],
+  );
+  return Circle(
+    seed: 'be' * 32,
+    owner: owner,
+    manifest: await manifest.signedBy(
+      keys.id,
+      keys.public,
+      (b) async => NetCrypto.sign(keys, b),
+    ),
+  );
+}
+
+Finder bones(String label) =>
+    find.byWidgetPredicate((w) => w is BonedList && w.label == label);
+
+void main() {
+  final circles = Circles.instance;
+  final voice = Voice.instance;
+
+  setUp(() => ListPhone(const []).install());
+  tearDown(() async {
+    voice.testRoute = null;
+    voice.own = [];
+    await circles.clear();
+    voice.clearHangouts();
+    openCircleSpaceSeed.value = null;
+  });
+
+  testWidgets(
+    'an invite holds space for the list, chat and members until the manifest arrives',
+    (tester) async {
+      final circle = await signedCircle();
+      final link = circles.join(Circle.fromLink(circle.link)!);
+      final sheet = await loadSheet(tester);
+      await pumpScreen(
+        tester,
+        sheet,
+        const AppShell(),
+        AppState(),
+        size: const Size(1440, 820),
+        platform: 'desktop',
+      );
+      AppShellState.live!.openCircle(link, land: true);
+      await settle(tester);
+      expect(bones('Loading spaces…'), findsOneWidget);
+      expect(bones('Loading members…'), findsOneWidget);
+      expect(find.byType(SkeletonChat), findsOneWidget);
+      expect(find.textContaining('0 spaces'), findsNothing);
+      expect(find.textContaining('No spaces yet'), findsNothing);
+      final banner = find.byKey(const ValueKey('circle-banner-strip'));
+      final before = tester.getRect(banner);
+      if (autoUpdateGoldenFiles) {
+        await expectLater(
+          find.byType(WidgetsApp),
+          matchesGoldenFile('../build/loading/circle.png'),
+        );
+      }
+
+      circles.join(circle);
+      await settle(tester);
+      expect(tester.getRect(banner), before);
+      expect(bones('Loading spaces…'), findsNothing);
+      expect(bones('Loading members…'), findsNothing);
+      expect(openCircleSpaceSeed.value, general.seed);
+      expect(
+        find.byKey(ValueKey('circle-space-page-${general.seed}')),
+        findsOneWidget,
+      );
+      expect(find.text('No messages yet'), findsNothing);
+    },
+  );
+
+  testWidgets('a signed empty circle is really empty', (tester) async {
+    final circle = circles.join(await signedCircle(empty: true));
+    final sheet = await loadSheet(tester);
+    await pumpScreen(tester, sheet, const AppShell(), AppState());
+    AppShellState.live!.openCircle(circle, land: true);
+    await settle(tester);
+    expect(bones('Loading spaces…'), findsNothing);
+    expect(find.textContaining('No spaces yet'), findsOneWidget);
+  });
+
+  testWidgets(
+    'the Circles tab waits for both first reads, then shows its empty state',
+    (tester) async {
+      final phone = Completer<void>(), account = Completer<void>();
+      final reads = Future.wait([
+        circles.readInitialList(() => phone.future),
+        circles.readInitialList(() => account.future),
+      ]);
+      final sheet = await loadSheet(tester);
+      await pumpScreen(
+        tester,
+        sheet,
+        const AppShell(),
+        AppState()..set(NavStyle.pref, NavStyle.dock.name),
+      );
+      await tester.tap(
+        find
+            .byWidgetPredicate(
+              (w) => w is AppIcon && w.icon == Lucide.circleDot,
+            )
+            .first,
+      );
+      await settle(tester);
+      phone.complete();
+      await tester.pump();
+      expect(find.byType(SkeletonCards), findsOneWidget);
+      expect(find.text('No circles yet'), findsNothing);
+      account.complete();
+      await reads;
+      await settle(tester);
+      expect(find.text('No circles yet'), findsOneWidget);
+      expect(find.byType(SkeletonCards), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'late route and successive batches keep a single loading view and a steady composer',
+    (tester) async {
+      final hub = FakeHub();
+      final peer = HangoutRoom(
+        channel: general,
+        route: FakeRoute(hub, 'peer'),
+        name: 'Grace',
+      );
+      await peer.open();
+      final sheet = await loadSheet(tester);
+      await pumpScreen(
+        tester,
+        sheet,
+        HangoutScreen(channel: general),
+        AppState(),
+      );
+      expect(find.byType(SkeletonChat), findsOneWidget);
+      voice.testRoute = FakeRoute(hub, 'reader');
+      voice.view(null);
+      await tester.pump();
+      await tester.pump();
+      final room = voice.heldHangout(general)!;
+      expect(room.reached, isTrue);
+      expect(find.text('No messages yet'), findsNothing);
+      final composer = find.byType(ComposerBox);
+      final before = tester.getRect(composer);
+      for (final line in ['first batch', 'second batch']) {
+        expect(peer.send(line), isTrue);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 180));
+        expect(room.messages.last.text, line);
+        expect(find.byType(SkeletonChat), findsOneWidget);
+        expect(find.text(line, findRichText: true), findsNothing);
+      }
+      await tester.pump(InitialReplay.quiet);
+      expect(find.byType(SkeletonChat), findsNothing);
+      expect(tester.getRect(composer), before);
+      expect(find.text('second batch', findRichText: true), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(room.opened, isFalse);
+      unawaited(peer.close());
+    },
+  );
+
+  testWidgets(
+    'a local send, cached messages and a known empty room never wait for replay',
+    (tester) async {
+      final hub = FakeHub(), store = MemoryHangoutStore();
+      HangoutRoom make() => HangoutRoom(
+        channel: general,
+        route: FakeRoute(hub, 'me'),
+        name: 'Me',
+        store: store,
+      );
+      final empty = make();
+      await empty.open();
+      expect(empty.loadingHistory, isTrue);
+      await tester.pump(InitialReplay.firstReply);
+      expect(empty.loadingHistory, isFalse);
+      unawaited(empty.close());
+      await tester.pump();
+      await empty.open();
+      expect(empty.loadingHistory, isFalse);
+      unawaited(empty.close());
+
+      final writer = make();
+      await writer.open();
+      expect(writer.loadingHistory, isTrue);
+      expect(writer.send('hello'), isTrue);
+      expect(writer.loadingHistory, isFalse);
+      unawaited(writer.close());
+      final cached = make();
+      final join = cached.open();
+      expect(cached.messages.single.text, 'hello');
+      expect(cached.loadingHistory, isFalse);
+      await join;
+      unawaited(cached.close());
+    },
+  );
+
+  testWidgets('a busy room still appears at the deadline', (tester) async {
+    var ready = 0;
+    final replay = InitialReplay(() => ready++)..start();
+    const step = Duration(milliseconds: 200);
+    for (var t = Duration.zero; t < InitialReplay.maximum; t += step) {
+      expect(ready, 0);
+      replay.received();
+      await tester.pump(step);
+    }
+    expect(ready, 1);
+    await tester.pump(InitialReplay.maximum);
+    expect(ready, 1);
+  });
+
+  testWidgets(
+    'a stalled or failed refresh restores the saved view and reports failure',
+    (tester) async {
+      var ready = 0;
+      final delayed = Completer<void>();
+      final pending = InitialReplay(
+        () => ready++,
+      ).refresh(() => delayed.future);
+      await tester.pump(InitialReplay.maximum);
+      expect(await pending, isFalse);
+      delayed.complete();
+      final failed = InitialReplay(
+        () => ready++,
+      ).refresh(() async => throw StateError('offline'));
+      await tester.pump();
+      expect(await failed, isFalse);
+      expect(ready, 2);
+    },
+  );
+
+  testWidgets(
+    'the developer action replays a space and leaves a dismissible monitor',
+    (tester) async {
+      final hub = FakeHub();
+      voice.testRoute = FakeRoute(hub, 'reader');
+      voice.own = [general];
+      final room = (await voice.hold(general))!;
+      expect(room.send('kept'), isTrue);
+      final sheet = await loadSheet(tester);
+      final state = AppState()..setFlag('dev_mode', true);
+      await pumpScreen(
+        tester,
+        sheet,
+        const AppShell(),
+        state,
+        size: const Size(1280, 800),
+        platform: 'desktop',
+      );
+      AppShellState.live!.settings('developer');
+      await settle(tester);
+      final button = find.byKey(const ValueKey('clear-sync-cache'));
+      await tester.ensureVisible(button);
+      await settle(tester);
+      await tester.tap(button);
+      await settle(tester);
+      await tester.tap(find.text('All circles and spaces'));
+      await tester.pump();
+      await tester.pump();
+      final monitor = find.byKey(const ValueKey('sync-watch'));
+      expect(monitor, findsOneWidget);
+      expect(room.loadingHistory, isTrue);
+      tester.binding.platformDispatcher.onReportTimings!([
+        FrameTiming(
+          vsyncStart: 0,
+          buildStart: 0,
+          buildFinish: 51000,
+          rasterStart: 51000,
+          rasterFinish: 53000,
+          rasterFinishWallTime: 53000,
+        ),
+      ]);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.textContaining('51.0 ms peak'), findsOneWidget);
+      await tester.pump(InitialReplay.firstReply);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.textContaining('Replay finished'), findsOneWidget);
+      expect(room.messages.single.text, 'kept');
+      await tester.tap(find.bySemanticsLabel('Close sync monitor'));
+      await tester.pump();
+      expect(monitor, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      unawaited(voice.release(general));
+      voice.testRoute = null;
+    },
+  );
+}

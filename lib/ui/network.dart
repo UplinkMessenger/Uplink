@@ -27,6 +27,7 @@ import '../net/p2p/p2p_carrier.dart' show P2pCarrier;
 import '../net/switchboard.dart' show RouteUse, Switchboard;
 import '../net/relay_choice.dart';
 import 'added_relays_section.dart';
+import 'boned.dart';
 import 'common.dart';
 import 'community_relays.dart';
 import 'compose.dart';
@@ -1357,7 +1358,7 @@ class LoraBoardBox extends StatefulWidget {
 
 class _LoraBoardBoxState extends State<LoraBoardBox> {
   late final _where = TextEditingController(text: widget.net.loraBoard);
-  List<String> _found = const [];
+  List<String>? _found;
   bool _refused = false;
   static const _examples = '192.168.1.20 · /dev/cu.usbserial-0001 · usb';
 
@@ -1366,6 +1367,8 @@ class _LoraBoardBoxState extends State<LoraBoardBox> {
     super.initState();
     boardPlaces().then((found) {
       if (mounted) setState(() => _found = found);
+    }, onError: (_) {
+      if (mounted) setState(() => _found = const []);
     });
   }
 
@@ -1399,7 +1402,9 @@ class _LoraBoardBoxState extends State<LoraBoardBox> {
           label: p.name ?? p.id.substring(0, 6),
           hint: Text(LoraCarrier.nodeName(widget.net.lora?.nodeOf(p.id) ?? 0)),
         ),
-      for (final place in _found)
+      if (_found == null)
+        const BonedRow(icon: AppIcon(Lucide.usb, size: 18), label: 21, press: true, said: 'Loading…'),
+      for (final place in _found ?? const <String>[])
         if (place != now)
           SettingRow(key: ValueKey('lora-found-$place'), icon: const AppIcon(Lucide.usb, size: 18), label: place, onPress: () => setState(() => _where.text = place)),
       GlacierInput(key: const ValueKey('lora-board-field'), controller: _where, placeholder: _examples, ariaLabel: 'LoRa board', autoCorrect: false, size: GlacierFieldSize.md, onSubmitted: (_) => _use()),

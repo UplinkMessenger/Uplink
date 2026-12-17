@@ -101,6 +101,16 @@ class _CombinePickerState extends State<CombinePicker> {
     return found;
   }
 
+  void _preview(_Candidate c) {
+    showChoices(context, title: c.title, choices: [
+      Choice('Open chat', Lucide.messageSquare, () {
+        if (c.chat != null) return openInboxChat(context, c.network!, c.chat!);
+        final text = c.text!;
+        push<void>(context, (_) => conversationPage(thread: text.id, people: text.people));
+      }),
+    ]);
+  }
+
   void _pick(_Candidate c) {
     // Said as it is: nothing kept is no link (GMFB-176), where the toast had said the chats were one all the same.
     if (!ChatLinks.instance.keeps) {
@@ -136,13 +146,13 @@ class _CombinePickerState extends State<CombinePicker> {
                   itemCount: list.length,
                   itemBuilder: (context, i) {
                     final c = list[i];
-                    if (c.chat != null) return InboxChatRow(key: ValueKey('combine-${c.address}'), chat: c.chat!, onPress: () => _pick(c));
+                    if (c.chat != null) return InboxChatRow(key: ValueKey('combine-${c.address}'), chat: c.chat!, onPress: () => _pick(c), onLongPress: () => _preview(c));
                     return ConversationRow(
                       key: ValueKey('combine-${c.address}'),
                       conversation: c.text!,
                       badge: viaMark(context, MergedChats.viaOf(c.address), size: 20),
                       onPress: () => _pick(c),
-                      onLongPress: () => _pick(c),
+                      onLongPress: () => _preview(c),
                     );
                   },
                 ),
