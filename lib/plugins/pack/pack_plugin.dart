@@ -31,7 +31,7 @@ class PackPlugin extends GhostPlugin {
     _settingsByKey = {for (final s in pack.settings) if (s.key != null) s.key!: s};
     _actionsById = {for (final a in pack.rules.actions) a.id: a};
     _ownTabs = {for (final s in pack.rules.sections) if (s.kind == 'tab') sectionIdOf(pack.id, s.key)};
-    _tuned = List.unmodifiable(<TunedClassifier>[if (pack.form == null) _classify]);
+    _tuned = List.unmodifiable(<TunedClassifier>[if (pack.sortsTexts) _classify]);
     _sections = List.unmodifiable([for (final s in pack.rules.sections) _section(s)]);
     final named = {for (final a in pack.rules.actions) ...a.slots};
     _slots = List.unmodifiable(<SlotFill>[
@@ -83,6 +83,8 @@ class PackPlugin extends GhostPlugin {
 
   // --- pausing (A.10.9) -------------------------------------------------------------------------------------------
 
+  // Set only by the local installer after checking this copy's consent.
+  bool effectsGranted = false;
   bool _paused;
   var _compiled = false;
   final _strikes = <DateTime>[];

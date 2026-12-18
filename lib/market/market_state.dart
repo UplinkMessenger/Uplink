@@ -527,16 +527,16 @@ class MarketState extends ChangeNotifier {
   // --- adding and updating ------------------------------------------------------------------------------------------
 
   /// Adds [l]: the bytes that were checked, with its approval, switched on (the person agreed on its sheet).
-  Future<PackOutcome> install(ListingPlugin l) {
+  Future<PackOutcome> install(ListingPlugin l, {String? approvedEffects}) {
     Analytics.instance.capture(UsageEvent.pluginAdded, {'plugin': l.id});
-    return _put(l, on: true);
+    return _put(l, on: true, approvedEffects: approvedEffects);
   }
 
   /// Puts [l] in place of the version on this device, the switch left as the person left it.
-  Future<PackOutcome> update(ListingPlugin l) => _put(l, on: false);
+  Future<PackOutcome> update(ListingPlugin l, {String? approvedEffects}) => _put(l, on: false, approvedEffects: approvedEffects);
 
   /// Hands [l]'s checked bytes and its approval to the installer, one at a time for each plugin ([adding]).
-  Future<PackOutcome> _put(ListingPlugin l, {required bool on}) async {
+  Future<PackOutcome> _put(ListingPlugin l, {required bool on, String? approvedEffects}) async {
     final id = l.pack.id;
     if (_adding.contains(id)) return PackOutcome.failed('busy', '${l.name} is being added.');
     _adding.add(id);
@@ -544,7 +544,7 @@ class MarketState extends ChangeNotifier {
     try {
       final bytes = await _packageOf(api, l.entry);
       if (bytes == null || sha256Hex(bytes) != l.entry.sha256) return PackOutcome.failed('fetch_failed', 'Couldn\'t fetch ${l.name}. Try again in a moment.');
-      return await installed.installReviewed(bytes, l.entry.approval, listing: {'listedAt': l.entry.listedAt}, on: on);
+      return await installed.installReviewed(bytes, l.entry.approval, approvedEffects: approvedEffects, listing: {'listedAt': l.entry.listedAt}, on: on);
     } catch (e) {
       return PackOutcome.failed('failed', 'Couldn\'t add ${l.name}: $e');
     } finally {

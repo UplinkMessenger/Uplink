@@ -46,7 +46,7 @@ const String marketNoTextsWords = 'This plugin sorts texts, which this computer 
 
 /// Why the listing [l] can't be added on this device, or null where it can.
 String? listingWhyNot(ListingPlugin l) {
-  if (marketNoTexts && l.pack.form == null) return marketNoTextsWords;
+  if (marketNoTexts && l.pack.sortsTexts) return marketNoTextsWords;
   if (l.needsNewerApp) return 'Needs a newer Uplink';
   return null;
 }
@@ -133,7 +133,7 @@ Future<void> _add(BuildContext context, ListingPlugin l, MarketState m) async {
       return;
     }
   }
-  final out = await m.install(l);
+  final out = await m.install(l, approvedEffects: l.entry.sha256);
   if (!context.mounted) return;
   if (!out.ok) return toast(context, out.message, tone: GlacierToastTone.danger);
   final tab = l.pack.rules.sections.where((s) => s.kind == 'tab').firstOrNull;
@@ -151,7 +151,7 @@ Future<void> switchOnDev(BuildContext context, GhostPlugin plugin, PluginRegistr
   if (pack == null) return;
   await showChoices(context, title: 'Switch on ${plugin.name}?', header: MarketConsent(key: const ValueKey('market-consent'), pack: pack, plugin: plugin, dev: true), choices: [
     Choice('Switch it on', Lucide.check, () async {
-      final out = await here.agreeDev(id);
+      final out = await here.agreeDev(id, expected: pack);
       if (!out.ok && context.mounted) toast(context, out.message, tone: GlacierToastTone.danger);
     }),
     Choice('Not now', Lucide.x, () {}),
@@ -206,13 +206,13 @@ Future<void> updateStorePack(BuildContext context, ListingPlugin l, {MarketState
       for (final a in grew.adds) Padding(padding: EdgeInsets.only(top: t.space(2)), child: Text(a, style: ink)),
     ]),
   ), choices: [
-    Choice('Update ${l.name}', Lucide.download, () => unawaited(_update(context, l, m))),
+    Choice('Update ${l.name}', Lucide.download, () => unawaited(_update(context, l, m, approvedEffects: l.entry.sha256))),
     Choice('Not now', Lucide.x, () {}),
   ]);
 }
 
-Future<void> _update(BuildContext context, ListingPlugin l, MarketState m) async {
-  final out = await m.update(l);
+Future<void> _update(BuildContext context, ListingPlugin l, MarketState m, {String? approvedEffects}) async {
+  final out = await m.update(l, approvedEffects: approvedEffects);
   if (!context.mounted) return;
   toast(context, out.ok ? '${l.name} is up to date: ${l.version}' : out.message, tone: out.ok ? GlacierToastTone.success : GlacierToastTone.danger);
 }

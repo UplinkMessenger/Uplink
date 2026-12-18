@@ -52,6 +52,14 @@ bool packMayAct(MessageFacts f) => packSees(f) && !f.codeWaiting && signInCode(f
 /// rules do what it says; on a computer or an iPhone, where a pack's incoming rules never run, it says only what runs
 /// there.
 List<PluginReach> packReaches(PluginPack pack, {String? here}) {
+  if (pack.effects case final plan?) {
+    return [
+      const PluginReach(Lucide.sparkles, 'Detect typing in message fields', 'No access to keystrokes, drafts, messages or the network.'),
+      if (plan.has(EffectOperation.particles)) const PluginReach(Lucide.sparkles, 'Draw particles at the cursor', 'Decorative effects inside the window.'),
+      if (plan.has(EffectOperation.shake)) const PluginReach(Lucide.slidersHorizontal, 'Shake window content', 'Brief movement while you type.'),
+      if (plan.accent) const PluginReach(Lucide.palette, 'Read the theme accent color'),
+    ];
+  }
   if (pack.form != null) {
     return const [
       PluginReach(Lucide.pencil, 'Prepares a workspace draft', 'Only in a channel or thread you choose. Preview before inserting. You send it.'),
@@ -87,6 +95,7 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
 /// places its buttons go, then what it does as texts come (on a phone; elsewhere one line says it doesn't run there),
 /// then its settings.
 List<String> packAdds(PluginPack pack, {String? here}) {
+  if (pack.effects != null) return const ['Typing effects in chats'];
   if (pack.form case final form?) {
     return [
       'A Slack or Discord composer form',

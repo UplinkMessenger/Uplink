@@ -951,7 +951,7 @@ PackPage _packPage(BuildContext context, PluginRegistry registry, GhostPlugin pl
     pack: pack,
     onAdd: kind == PackKind.listing ? onAdd : null,
     // Under the buttons, why Add can't be pressed: not the nohere words again, which have their own box.
-    whyNot: plugin is ListingPlugin && (!marketNoTexts || pack?.form != null) ? listingWhyNot(plugin) : null,
+    whyNot: plugin is ListingPlugin && (!marketNoTexts || pack?.sortsTexts == false) ? listingWhyNot(plugin) : null,
     adding: plugin is ListingPlugin && m.adding(plugin.pack.id),
     updateTo: update?.listing.version,
     onUpdate: update == null ? null : () => unawaited(updateStorePack(context, update.listing, market: m)),
@@ -964,7 +964,7 @@ PackPage _packPage(BuildContext context, PluginRegistry registry, GhostPlugin pl
     // A plugin in development pauses as a store pack does, and its pause is kept across a reload of the same copy.
     paused: (kind == PackKind.store && installed?.problem == 'paused') || (kind == PackKind.dev && dev?.problem == 'paused'),
     onUnpause: id == null ? null : () => here.unpause(id),
-    nohere: marketNoTexts && pack?.form == null,
+    nohere: marketNoTexts && pack?.sortsTexts != false,
     takenFrom: plugin is ListingPlugin ? _takenFrom(here.storeOf(plugin.pack.id), plugin) : null,
     shotOf: kind == PackKind.listing || kind == PackKind.store ? m.shotOf : null,
     onLabel: onLabel,

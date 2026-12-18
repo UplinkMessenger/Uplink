@@ -668,6 +668,7 @@ class InstalledPlugins extends ChangeNotifier {
     final parse = c.parse = parsePack(bytes, appVersion: appVersion);
     final errors = parse.errors.toList();
     if (errors.isNotEmpty) return c..problem = errors.every((e) => e.code == 'needs_newer_app') ? 'needs_newer_app' : 'invalid';
+    if (parse.pack!.effects != null && c.listing['effectConsent'] != sha256) return c..problem = 'invalid';
     if (parse.pack!.icon == null || !_sameBytes(parse.canonical!, bytes)) return c..problem = 'invalid';
     return c;
   }
@@ -748,7 +749,7 @@ class InstalledPlugins extends ChangeNotifier {
   /// A store pack, and below it one in development, as a plugin: what it throws goes to the registry, its pause to
   /// [_trouble].
   PackPlugin _storePlugin(PluginPack pack, PackApproval? approval, {required bool paused}) =>
-      PackPlugin(pack, source: PluginSource.reviewed, approval: approval, onError: (p, e) => _reg.failed(p, e), onTrouble: _trouble, openLink: _openLink, now: _now, paused: paused);
+      PackPlugin(pack, source: PluginSource.reviewed, approval: approval, onError: (p, e) => _reg.failed(p, e), onTrouble: _trouble, openLink: _openLink, now: _now, paused: paused)..effectsGranted = pack.effects != null;
 
   PackPlugin _devPlugin(PluginPack pack, {required bool paused}) => PackPlugin(pack, source: PluginSource.dev, onError: (p, e) => _reg.failed(p, e), onTrouble: _trouble, openLink: _openLink, now: _now, paused: paused);
 
@@ -792,6 +793,7 @@ class InstalledPlugins extends ChangeNotifier {
     }
     d.running = true;
     final app = _app;
+    plugin.effectsGranted = plugin.pack.effects != null && !d.view(devOn: true).needsConsent;
     if (app != null && d.view(devOn: true).needsConsent) _reg.setOn(plugin, AppStore(app), false);
   }
 
@@ -857,9 +859,9 @@ class InstalledPlugins extends ChangeNotifier {
 
   /// Installs a pack from the Marketplace, or updates the one here: [bytes] must be the very copy [approval] signs, by
   /// a review key this build trusts. [listing] is what the catalog said of it; [on] switches it on.
-  Future<PackOutcome> installReviewed(Uint8List bytes, PackApproval approval, {Map<String, Object?> listing = const {}, bool on = true}) => _serial(() => _installReviewed(bytes, approval, listing: listing, on: on));
+  Future<PackOutcome> installReviewed(Uint8List bytes, PackApproval approval, {Map<String, Object?> listing = const {}, bool on = true, String? approvedEffects}) => _serial(() => _installReviewed(bytes, approval, listing: listing, on: on, approvedEffects: approvedEffects));
 
-  Future<PackOutcome> _installReviewed(Uint8List bytes, PackApproval approval, {required Map<String, Object?> listing, required bool on}) async {
+  Future<PackOutcome> _installReviewed(Uint8List bytes, PackApproval approval, {required Map<String, Object?> listing, required bool on, required String? approvedEffects}) async {
     final app = _app;
     if (app == null) return _notLoaded;
     final here = packHere();
@@ -894,6 +896,11 @@ class InstalledPlugins extends ChangeNotifier {
     // developer and the newcomer's version came in as an "Update", the old switch on (review, 2026-11-20). That goes
     // through Remove and Add instead, its choices forgotten.
     if (had != null && (had.developer == null || had.developer != pack.developer)) return PackOutcome.failed('developer_changed', '${pack.name} is now by someone else. Remove it first, then add theirs.');
+    final effects = pack.effects;
+    if (effects != null && approvedEffects != sha256 &&
+        !(had?.plugin?.effectsGranted == true && effects.coveredBy(had?.pack?.effects))) {
+      return const PackOutcome.failed('needs_consent', 'Review the requested effects on this device first.');
+    }
     final (packs, phrases) = _running(besides: pack.id);
     if (packs + 1 > PackLimits.packs) return PackOutcome.failed('too_many_packs', 'This $here has ${PackLimits.packs} plugins from other developers already: remove one first.');
     if (phrases + _phrasesOf(pack) > PackLimits.phrasesInAll) return const PackOutcome.failed('too_many_phrases', 'The plugins from other developers here look for as many words as they may already: remove one first.');
@@ -903,7 +910,7 @@ class InstalledPlugins extends ChangeNotifier {
     final listed = listing['listedAt'];
     // The developer too, so a copy that stops parsing here (a later app's stricter rules, a downgrade below its minApp)
     // still says whose it is.
-    final kept = <String, Object?>{'v': 1, 'installedAt': installedAt.millisecondsSinceEpoch, 'listedAt': listed is int ? listed : null, 'name': pack.name, 'tagline': pack.tagline, 'hue': pack.hue, 'symbol': pack.symbol, 'developer': pack.developer};
+    final kept = <String, Object?>{'v': 1, if (effects != null) 'effectConsent': sha256, 'installedAt': installedAt.millisecondsSinceEpoch, 'listedAt': listed is int ? listed : null, 'name': pack.name, 'tagline': pack.tagline, 'hue': pack.hue, 'symbol': pack.symbol, 'developer': pack.developer};
     try {
       _write('$dir/package.ghostplugin', bytes);
       _write('$dir/approval.json', canonicalBytes(approval.toJson()));
@@ -1118,6 +1125,7 @@ class InstalledPlugins extends ChangeNotifier {
     _saveDev(d, bytes);
     if (!keepPause) _setPaused(pack.registryId, null);
     final consent = d.view(devOn: true).needsConsent;
+    plugin.effectsGranted = pack.effects != null && !consent;
     if (consent) {
       _reg.setOn(plugin, AppStore(app), false);
     } else if (on) {
@@ -1267,7 +1275,7 @@ class InstalledPlugins extends ChangeNotifier {
       });
 
   /// The person agreed on D.5's sheet: keep its lines, switch it on.
-  Future<PackOutcome> agreeDev(String packId) => _serial(() async {
+  Future<PackOutcome> agreeDev(String packId, {PluginPack? expected}) => _serial(() async {
         final app = _app;
         if (app == null) return _notLoaded;
         final d = _dev[packId];
@@ -1275,7 +1283,11 @@ class InstalledPlugins extends ChangeNotifier {
         final pack = d.pack;
         final plugin = d.plugin;
         if (pack == null || plugin == null) return const PackOutcome.failed('invalid', 'Its newest copy has problems: fix them and load it again.');
+        if (expected != null && !identical(expected, pack)) {
+          return const PackOutcome.failed('changed', 'The plugin changed. Review it again.');
+        }
         d.agreed = DevPack.consentLines(pack);
+        plugin.effectsGranted = pack.effects != null;
         _saveDev(d, null);
         // Its switch is kept with the person's other choices, so it is on whenever developer mode is.
         _reg.setOn(plugin, AppStore(app), true);
