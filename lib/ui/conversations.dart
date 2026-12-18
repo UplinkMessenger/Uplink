@@ -2087,7 +2087,7 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
                           decoration: BoxDecoration(
                             color: t.color(state.hovered ? 'app-paper-3' : 'app-paper-2'),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: t.color('app-rule')),
+                            border: Border.all(color: t.controlRule),
                           ),
                           child: Row(children: [
                             AppIcon(Lucide.search, size: 16, color: t.color('app-ink-3')).onActivation(context, ControlEffect.search, state.hovered || state.focused || state.pressed),

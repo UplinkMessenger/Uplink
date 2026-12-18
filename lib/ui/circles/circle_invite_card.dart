@@ -19,6 +19,7 @@ import '../../net/net.dart' show Net;
 import '../../net/relay_choice.dart' show relayHostForLinks, relayInUseWords;
 import '../../circles/invite_word.dart';
 import '../../invites/invite_relay.dart' show InviteRelayError;
+import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart' show settingsHue;
 import '../../kit/settings_type.dart';
 import '../../voice/channels.dart';
@@ -580,7 +581,7 @@ class CircleInviteButton extends StatelessWidget {
             child: Text(label, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), weight: primary ? 'bold' : 'regular', color: d.onChrome)),
           );
         }
-        final fill = primary ? t.color(state.pressed ? 'app-ink-2' : 'app-ink') : t.color(state.pressed || state.hovered ? 'app-rule' : 'app-paper-3');
+        final fill = primary ? t.color(state.pressed ? 'app-ink-2' : 'app-ink') : (state.pressed || state.hovered ? t.controlRule : t.color('app-paper-3'));
         return Container(
           padding: pad,
           alignment: wide ? Alignment.center : null,

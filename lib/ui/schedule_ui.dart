@@ -11,6 +11,7 @@ import 'package:glacier/glacier.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
+import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../scheduled.dart';
@@ -216,7 +217,7 @@ class _ScheduledRow extends StatelessWidget {
         margin: EdgeInsets.only(bottom: t.space(1)),
         padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
         decoration: BoxDecoration(
-          color: state.hovered || state.pressed ? t.color('app-rule') : t.color('app-raised'),
+          color: state.hovered || state.pressed ? t.controlRule : t.color('app-raised'),
           borderRadius: BorderRadius.circular(t.lenOf('0.75rem')),
         ),
         child: Row(children: [

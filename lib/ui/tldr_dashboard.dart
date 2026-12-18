@@ -494,7 +494,7 @@ class _Deck extends StatelessWidget {
             if (queue.length <= 5)
               for (final c in queue)
                 Container(width: 14, height: 4, margin: const EdgeInsetsDirectional.only(end: 4),
-                    decoration: BoxDecoration(color: c == card ? blue : t.color('app-rule'), borderRadius: BorderRadius.circular(4))),
+                    decoration: BoxDecoration(color: c == card ? blue : t.controlRule, borderRadius: BorderRadius.circular(4))),
             SizedBox(width: t.space(2)),
             Text('{n} of {total}'.tf({'n': index + 1, 'total': queue.length}), style: pageText(t, t.fontSize('xs'), color: muted)),
           ],

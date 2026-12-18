@@ -12,6 +12,7 @@ import 'package:glacier/glacier.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../circles/circles.dart';
+import '../../kit/graphite.dart';
 import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
@@ -622,7 +623,7 @@ class BlendOutFoot extends StatelessWidget {
           semanticLabel: 'Remove it from the list'.t,
           builder: (context, state) => Container(
             padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-            decoration: BoxDecoration(color: t.color(state.pressed || state.hovered ? 'app-rule' : 'app-paper-3'), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full'))),
+            decoration: BoxDecoration(color: state.pressed || state.hovered ? t.controlRule : t.color('app-paper-3'), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('full'))),
             child: Tr('Remove it from the list', style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
           ),
         ),

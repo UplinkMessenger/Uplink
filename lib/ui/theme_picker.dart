@@ -179,7 +179,7 @@ class _WindowPreview extends CustomPainter {
     for (var i = 0; i < 4; i++) {
       box(5, 7.0 + i * 16, 9, 9, rail.color('app-ink').withValues(alpha: i == 0 ? .94 : .35), r: 5);
     }
-    box(23, 6, 40, 8, side.color('app-paper-2'), r: 4, edge: side.color('app-rule'));
+    box(23, 6, 40, 8, side.color('app-paper-2'), r: 4, edge: side.controlRule);
     for (var i = 0; i < 4; i++) {
       final y = 19.0 + i * 17;
       final active = i == 1;
@@ -222,7 +222,7 @@ class _WindowPreview extends CustomPainter {
     bubble(75, 23, 49);
     bubble(111, 40, 38, mine: true);
     bubble(75, 57, 32);
-    final edge = page.color('app-graphite-edge');
+    final edge = page.colorOf('var(--app-control-rule, var(--app-graphite-edge))');
     final line = page.raw('app-compose-shape') == 'line';
     box(
       75,

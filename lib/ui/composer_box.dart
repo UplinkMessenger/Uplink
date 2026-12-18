@@ -105,7 +105,7 @@ class _ComposerBoxState extends State<ComposerBox> {
     final words = t.space(3);
     final shape = t.raw('app-compose-shape');
     final styled = t.graphite || shape != null;
-    final edge = styled ? t.color('app-graphite-edge') : null;
+    final edge = styled ? t.colorOf('var(--app-control-rule, var(--app-graphite-edge))') : null;
     return _whole(Padding(
       padding: EdgeInsets.symmetric(horizontal: widget.flush ? 0 : t.space(1)),
       child: Container(

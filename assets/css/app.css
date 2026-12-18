@@ -1278,7 +1278,9 @@ body:has(.app-headerPane) .app-statusScrim {
   --app-on-pair-fill: #121418;
   --app-online: #7DD3B0;
   --app-voice-mark: var(--app-ink-2);
-  --app-orbit-hairline: color-mix(in srgb, var(--app-orbit-primary) 7%, transparent);
+  --app-orbit-hairline: color-mix(in srgb, var(--app-orbit-primary) 3.5%, transparent);
+  /* The composer, search outlines and hover fills stay stronger than the lines between panels. */
+  --app-control-rule: color-mix(in srgb, var(--app-orbit-primary) 7%, transparent);
   --app-rule: var(--app-orbit-hairline);
   --app-row-stroke: var(--app-orbit-hairline);
   --app-card-rule: var(--app-orbit-hairline);

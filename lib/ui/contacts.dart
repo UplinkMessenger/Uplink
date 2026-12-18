@@ -12,6 +12,7 @@ import '../friends/buddies.dart';
 import '../inbox/contact_search.dart';
 import '../inbox/inbox.dart';
 import '../inbox/people.dart';
+import '../kit/graphite.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';

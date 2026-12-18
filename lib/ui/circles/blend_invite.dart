@@ -22,6 +22,7 @@ import '../../art/lucide_more.dart';
 import '../../circles/circles.dart';
 import '../../desktop/ui/qr.dart';
 import '../../friends/buddies.dart';
+import '../../kit/graphite.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
@@ -537,7 +538,7 @@ class BlendOfferButton extends StatelessWidget {
             child: Text(label, style: pageText(t, t.fontSize('sm'), weight: primary ? 'bold' : 'regular', color: DialupColors.of(t).onChrome)),
           );
         }
-        final fill = primary ? t.color(state.pressed ? 'app-ink-2' : 'app-ink') : t.color(state.pressed || state.hovered ? 'app-rule' : 'app-paper-3');
+        final fill = primary ? t.color(state.pressed ? 'app-ink-2' : 'app-ink') : (state.pressed || state.hovered ? t.controlRule : t.color('app-paper-3'));
         return Container(
           padding: pad,
           decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(t.radius('full'))),

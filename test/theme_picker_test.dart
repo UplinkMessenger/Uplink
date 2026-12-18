@@ -94,7 +94,10 @@ void main() {
       expect(side.color('glacier-bg').toARGB32(), 0xff0d0f12);
       expect(rail.color('glacier-bg').toARGB32(), 0xff08090b);
       final line = page.color('app-rule');
-      expect(line.a, closeTo(.07, .005));
+      expect(line.a, closeTo(.035, .002));
+      for (final scope in [page, side]) {
+        expect(scope.controlRule.a, closeTo(.07, .002));
+      }
       expect(page.len('glacier-hairline'), 1);
       expect(page.color('app-graphite-edge'), line);
       expect(page.color('app-card-rule'), line);

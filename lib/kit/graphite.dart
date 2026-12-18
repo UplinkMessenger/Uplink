@@ -49,6 +49,9 @@ extension GraphiteTokens on Tokens {
   Color get selection => color('app-graphite-selection');
   Color get unreadBlue => color('app-graphite-unread');
 
+  /// Search outlines, hover fills and place marks, where a theme's hairline is too faint for them (Orbit's).
+  Color get controlRule => colorOf('var(--app-control-rule, var(--app-rule))');
+
   // Paint list marks above the row so selection never moves its contents.
   BoxDecoration? rowMark(bool selected, double radius) {
     final kind = raw(selected ? 'app-selection-mark' : 'app-row-mark');

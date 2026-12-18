@@ -503,7 +503,7 @@ class _RouteButtons extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: state.hovered || state.pressed || state.focused ? t.color('app-rule')
+              color: state.hovered || state.pressed || state.focused ? t.controlRule
                   : card ? t.color('app-paper') : null,
             ),
             child: r == null
