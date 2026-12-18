@@ -12,6 +12,7 @@ import '../platform_info.dart';
 
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, HapticFeedback, TextCapitalization, TextInputAction, TextInputType, rootBundle;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 import 'interaction_motion.dart';
@@ -2123,39 +2124,47 @@ class InboxReactionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final side = t.lenOf('2.75rem');
-    return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(1)),
-      child: Wrap(spacing: t.space(1), runSpacing: t.space(1), alignment: WrapAlignment.center, children: [
-        for (final e in choices)
-          GlacierPressable(
-            onPressed: () => onPick(e),
-            semanticLabel: mine.contains(e) ? 'Take off $e' : 'React $e',
-            builder: (context, state) => Container(
-              width: side,
-              height: side,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: state.pressed ? t.color('app-paper-3') : null,
-                border: mine.contains(e) ? Border.all(color: t.color('app-accent'), width: 2) : null,
-              ),
-              child: Text(e, style: pageText(t, t.lenOf('1.45rem'), height: 1.1)),
-            ),
-          ),
-        if (onMore != null)
-          GlacierPressable(
-            key: const ValueKey('inbox-react-more'),
-            onPressed: onMore,
-            semanticLabel: 'More reactions'.t,
-            builder: (context, state) => Container(
-              width: side,
-              height: side,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed ? t.color('app-paper-3') : null),
-              child: AppIcon(Lucide.plus, size: 22, wash: false, color: t.color('app-ink-2')),
-            ),
-          ),
-      ]),
+    final scroll = ScrollConfiguration.of(context);
+    return ScrollConfiguration(
+      behavior: scroll.copyWith(scrollbars: false, dragDevices: {...scroll.dragDevices, PointerDeviceKind.mouse}),
+      child: Center(
+        heightFactor: 1,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(1)),
+          child: Row(spacing: t.space(1), mainAxisSize: MainAxisSize.min, children: [
+              for (final e in choices)
+                GlacierPressable(
+                  onPressed: () => onPick(e),
+                  semanticLabel: mine.contains(e) ? 'Take off $e' : 'React $e',
+                  builder: (context, state) => Container(
+                    width: side,
+                    height: side,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: state.pressed ? t.color('app-paper-3') : null,
+                      border: mine.contains(e) ? Border.all(color: t.color('app-accent'), width: 2) : null,
+                    ),
+                    child: Text(e, style: pageText(t, t.lenOf('1.45rem'), height: 1.1)),
+                  ),
+                ),
+              if (onMore != null)
+                GlacierPressable(
+                  key: const ValueKey('inbox-react-more'),
+                  onPressed: onMore,
+                  semanticLabel: 'More reactions'.t,
+                  builder: (context, state) => Container(
+                    width: side,
+                    height: side,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: state.pressed ? t.color('app-paper-3') : null),
+                    child: AppIcon(Lucide.plus, size: 22, wash: false, color: t.color('app-ink-2')),
+                  ),
+                ),
+          ]),
+        ),
+      ),
     );
   }
 }
