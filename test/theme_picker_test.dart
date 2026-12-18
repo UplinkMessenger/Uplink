@@ -93,6 +93,16 @@ void main() {
       expect(page.color('glacier-bg').toARGB32(), 0xff121418);
       expect(side.color('glacier-bg').toARGB32(), 0xff0d0f12);
       expect(rail.color('glacier-bg').toARGB32(), 0xff08090b);
+      final line = page.color('app-rule');
+      expect(line.a, closeTo(.07, .005));
+      expect(page.len('glacier-hairline'), 1);
+      expect(page.color('app-graphite-edge'), line);
+      expect(page.color('app-card-rule'), line);
+      expect(rail.color('app-rail-rule'), line);
+      for (final scope in [page, side, page.child(classes: {'settingsGraphiteList'})]) {
+        expect(scope.color('app-rule'), line);
+        expect(scope.color('glacier-border-subtle'), line);
+      }
       expect(page.color('app-graphite-compose').toARGB32(), 0xff1d2128);
       expect(page.color('app-bubble-mine').toARGB32(), 0xff33465f);
       for (final token in ['app-accent', 'app-pair-fill', 'glacier-focus-ring']) {

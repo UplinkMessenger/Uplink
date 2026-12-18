@@ -657,6 +657,7 @@ class IconTap extends StatelessWidget implements UsageLabeled {
       return DialupTool(icon: icon, label: label, onPressed: onPressed, size: size, color: color, box: t.lenOf('2.75rem'));
     }
     final motion = UiMotion.of(context);
+    final square = filled && t.graphite && icon != Lucide.send;
     return GlacierPressable(
       onPressed: onPressed,
       semanticLabel: label,
@@ -677,8 +678,8 @@ class IconTap extends StatelessWidget implements UsageLabeled {
               width: box,
               height: box,
               decoration: BoxDecoration(
-                shape: filled && t.graphite ? BoxShape.rectangle : BoxShape.circle,
-                borderRadius: filled && t.graphite ? BorderRadius.circular(7) : null,
+                shape: square ? BoxShape.rectangle : BoxShape.circle,
+                borderRadius: square ? BorderRadius.circular(7) : null,
                 color: filled
                     ? (off ? t.color('app-paper-3') : t.color('app-accent'))
                     : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),

@@ -154,6 +154,21 @@ void main() {
 
   tearDown(() => Inbox.instance = null);
 
+  testWidgets('Send stays circular as the draft becomes ready', (tester) async {
+    await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: telegram, chatId: '10'), AppState(),
+        size: const Size(1200, 820), platform: 'desktop', theme: 'dark');
+    final send = find.byKey(const ValueKey('composer-send'));
+    final size = tester.getSize(send);
+    expect(size.width, size.height);
+    for (final draft in ['', 'Hello']) {
+      await tester.enterText(find.byType(EditableText).last, draft);
+      await settle(tester);
+      final disc = find.descendant(of: send, matching: find.byWidgetPredicate(
+        (w) => w is Container && w.decoration is BoxDecoration && (w.decoration! as BoxDecoration).shape == BoxShape.circle));
+      expect(tester.getSize(disc), size);
+    }
+  });
+
   testWidgets('Graphite DMs use channel lines and match the draft to the posted text', (tester) async {
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, InboxChatScreen(network: telegram, chatId: '10'), AppState(),

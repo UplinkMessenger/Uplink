@@ -1278,8 +1278,10 @@ body:has(.app-headerPane) .app-statusScrim {
   --app-on-pair-fill: #121418;
   --app-online: #7DD3B0;
   --app-voice-mark: var(--app-ink-2);
-  --app-rule: transparent;
-  --app-card-rule: transparent;
+  --app-orbit-hairline: color-mix(in srgb, var(--app-orbit-primary) 7%, transparent);
+  --app-rule: var(--app-orbit-hairline);
+  --app-row-stroke: var(--app-orbit-hairline);
+  --app-card-rule: var(--app-orbit-hairline);
   --app-settings-group: plain;
   --app-control-border: #717D8D;
   --app-bubble-mine: #33465F;
@@ -1293,7 +1295,7 @@ body:has(.app-headerPane) .app-statusScrim {
   --app-graphite-count: #C0D5F0;
   --app-graphite-aside: #101216;
   --app-graphite-compose: #1D2128;
-  --app-graphite-edge: transparent;
+  --app-graphite-edge: var(--app-orbit-hairline);
   --app-compose-shape: pill;
   --app-compose-radius: 26px;
 }
@@ -1311,7 +1313,7 @@ body:has(.app-headerPane) .app-statusScrim {
   --app-paper: #08090B;
   --app-paper-2: #171A1F;
   --app-paper-3: #252B34;
-  --app-rail-rule: transparent;
+  --app-rail-rule: var(--app-orbit-hairline);
 }
 
 /* Mist: morning fog on pale water. A faintly aqua white page, deep-teal ink, deep-teal bubbles of your own. Light. */
