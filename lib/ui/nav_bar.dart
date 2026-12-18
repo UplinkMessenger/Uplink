@@ -14,9 +14,12 @@ import 'dialup/dialup.dart';
 
 /// One place the navigation pill goes to: one ring.
 class NavItem {
-  const NavItem({required this.id, required this.icon, required this.label, this.short, this.count = 0, this.menu, this.logo = false});
+  const NavItem({required this.id, required this.icon, required this.label, this.short, this.count = 0, this.menu, this.logo = false, this.disabled = false});
   final String id;
   final LucideIcon icon;
+
+  /// Whether this destination is visible but unavailable in the rail flyout.
+  final bool disabled;
 
   /// [icon] is a logo (Home, Uplink's mark): drawn bare, as wide as the ring's room, with no ring round it, shown or not
   /// (Matt, 2026-12-08: "the logo is too small cut out just the logo and make it fit the width of the allotted space and

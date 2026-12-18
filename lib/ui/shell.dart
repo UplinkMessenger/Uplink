@@ -1599,7 +1599,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       case 'plugins':
         plugins();
       case 'shop':
-        if (StoreBuild.on || (_showing == 'shop' && _open != null)) return;
+        if (StoreBuild.on || !AppState.of(context).flag('dev_mode', fallback: false) || (_showing == 'shop' && _open != null)) return;
         home();
         show(const ShopPage(key: ValueKey('shop-home')), showing: 'shop');
       case 'wallet':
@@ -1735,8 +1735,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                     if (r.id == 'contacts') ...[
                       ?files,
                       if (!StoreBuild.on) _railWallet,
-                      if (!StoreBuild.on) const NavItem(id: 'shop', icon: Lucide.store, label: 'Shop'),
                       if (!Sms.browser) NavItem(id: 'plugins', icon: pluginIcon, label: 'Plugins', count: MarketState.instance.updates.length),
+                      if (!StoreBuild.on) NavItem(id: 'shop', icon: Lucide.store, label: 'Shop', disabled: !AppState.of(context).flag('dev_mode', fallback: false)),
                     ],
                   ],
               ],
