@@ -24,6 +24,7 @@ import '../claude/claude_dm.dart';
 import 'assistant_tasks.dart';
 import '../claude/claude_network.dart';
 import '../claude/claude_runner.dart';
+import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
@@ -106,6 +107,7 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
             label: TaskLayout.of(n).label,
             hint: Text(TaskLayout.of(n).hint),
             value: Text('Change'.t),
+            pressIsMenu: t.desktopMenus,
             onPress: () => TaskLayout.choose(context, n),
           ),
         ],
@@ -158,9 +160,10 @@ class _ClaudeSettingsPaneState extends State<ClaudeSettingsPane> {
                 icon: _icon(Lucide.brain),
                 label: 'Model'.t,
                 value: Text(ClaudeNetwork.modelName(s.model)),
+                pressIsMenu: t.desktopMenus,
                 onPress: () => showChoices(context, title: 'Model'.t, choices: [
                   for (final m in Assistant.codexModels)
-                    Choice(m.name, m.id == s.model ? Lucide.check : Lucide.sparkles, () => set(n.setup.copyWith(model: m.id)), hint: m.blurb),
+                    Choice(m.name, m.id == s.model ? Lucide.check : Lucide.sparkles, () => set(n.setup.copyWith(model: m.id)), hint: m.blurb, selected: m.id == s.model),
                 ]),
               )
             else

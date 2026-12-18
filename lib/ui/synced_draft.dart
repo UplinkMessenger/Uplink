@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
 
 import '../art/lucide.g.dart';
+import '../kit/graphite.dart';
 import '../l10n/words.dart';
 import '../plugins/portable_sync.dart';
 import 'common.dart';
@@ -112,38 +114,43 @@ class _SyncedDraftState extends State<SyncedDraft> {
     final chat = widget.chat;
     final drafts = sync.draftsFor(chat);
     if (drafts.isEmpty) return const SizedBox.shrink();
-    return Semantics(
-      button: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => showChoices(
-          context,
-          title: 'Synced drafts',
-          choices: [
-            for (final d in drafts) ...[
-              Choice(d.text, Lucide.pencil, () {
-                if (!mounted ||
-                    widget.editing() ||
-                    _last.isNotEmpty ||
-                    chat != widget.chat ||
-                    !sync.draftsFor(chat).contains(d)) {
-                  return;
-                }
-                _loaded = d;
-                _last = d.text;
-                widget.restore(d.text);
-                setState(() {});
-              }),
-              Choice('Discard draft', Lucide.trash2, () {
-                if (mounted &&
-                    chat == widget.chat &&
-                    sync.draftsFor(chat).contains(d)) {
-                  sync.saveDraft(chat, '', previous: d);
-                }
-              }, danger: true),
-            ],
+    void open() {
+      showChoices(
+        context,
+        title: 'Synced drafts',
+        choices: [
+          for (final d in drafts) ...[
+            Choice(d.text, Lucide.pencil, () {
+              if (!mounted ||
+                  widget.editing() ||
+                  _last.isNotEmpty ||
+                  chat != widget.chat ||
+                  !sync.draftsFor(chat).contains(d)) {
+                return;
+              }
+              _loaded = d;
+              _last = d.text;
+              widget.restore(d.text);
+              setState(() {});
+            }),
+            Choice('Discard draft', Lucide.trash2, () {
+              if (mounted &&
+                  chat == widget.chat &&
+                  sync.draftsFor(chat).contains(d)) {
+                sync.saveDraft(chat, '', previous: d);
+              }
+            }, danger: true),
           ],
-        ),
+        ],
+      );
+    }
+
+    return GlacierPressable(
+      haptic: null,
+      onPressed: open,
+      onLongPress: context.tokens.desktopMenus ? open : null,
+      builder: (context, state) => GlacierFocusRing(
+        visible: state.focused,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Text('Resume a synced draft'.t),

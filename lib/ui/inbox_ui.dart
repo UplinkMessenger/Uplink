@@ -557,6 +557,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               GlacierPressable(
                 key: const ValueKey('task-layout'), semanticLabel: 'Task layout'.t,
                 onPressed: () => TaskLayout.choose(context, assistant),
+                onLongPress: t.desktopMenus ? () => TaskLayout.choose(context, assistant) : null,
                 builder: (_, state) => Container(
                   margin: const EdgeInsetsDirectional.only(end: 10), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(color: t.color(state.hovered || state.focused ? 'app-paper-3' : 'app-paper-2'), borderRadius: BorderRadius.circular(10)),
@@ -2773,14 +2774,24 @@ class InboxPicksRow extends StatelessWidget {
             key: ValueKey('pick-${p.id}'),
             label: p.label,
             chevron: true,
-            onTap: () => showChoices(context, title: p.title, choices: [
-              for (final o in p.options) Choice(o.$2, Lucide.check, () => p.pick(o.$1), mark: o.$1 == p.value ? null : const SizedBox(width: 18)),
-            ]),
+            onTap: () => showChoices(
+              context,
+              title: p.title,
+              anchorRight: Directionality.of(context) == TextDirection.rtl,
+              choices: [
+                for (final (value, label) in p.options)
+                  Choice(label, Lucide.check, () => p.pick(value),
+                    selected: value == p.value,
+                    mark: value == p.value ? null : SizedBox(width: t.desktopMenus ? 16 : 18),
+                  ),
+              ],
+            ),
           ),
         if (start case final onStart?)
           Builder(builder: (chip) => InboxChip(
             key: const ValueKey('uplink-prompts'),
             label: 'Uplink prompts'.t,
+            chevron: t.desktopMenus,
             onTap: () => UplinkStarter.choose(chip, onStart),
           )),
       ]),
@@ -2801,17 +2812,18 @@ class InboxChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final ink = on ? t.color('app-ink') : t.color('app-ink-2');
-    return Semantics(
-      button: true,
+    return GlacierPressable(
       selected: on,
-      label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
+      semanticLabel: label,
+      haptic: null,
+      onPressed: onTap,
+      onLongPress: chevron && t.desktopMenus ? onTap : null,
+      builder: (context, state) => GlacierFocusRing(
+        visible: state.focused,
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: t.space(2) + t.space(1) / 2, vertical: t.space(1)),
           decoration: BoxDecoration(
-            color: on ? t.color('app-paper-3') : null,
+            color: on || state.hovered || state.pressed ? t.color('app-paper-3') : null,
             border: Border.all(color: t.color('app-rule')),
             borderRadius: BorderRadius.circular(999),
           ),

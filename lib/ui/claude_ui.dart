@@ -17,6 +17,7 @@ import '../claude/assistant.dart';
 import '../plugins/company_marks.g.dart';
 import '../circles/claude_fix.dart';
 import '../plugins/notion.dart' show NotionCircle, NotionPlugin;
+import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
@@ -207,6 +208,7 @@ class _ClaudeCircleSectionState extends State<ClaudeCircleSection> {
             icon: ClaudeMark(size: 18, assistant: assistant),
             label: 'Model',
             value: Text(model.name),
+            pressIsMenu: context.tokens.desktopMenus,
             onPress: !edit
                 ? null
                 : () => showChoices(context, title: assistant.isCodex ? 'Codex answers with'.t : 'Claude answers with'.t, choices: [
@@ -214,7 +216,7 @@ class _ClaudeCircleSectionState extends State<ClaudeCircleSection> {
                         Choice(m.name, m.id == model.id ? Lucide.check : Lucide.sparkles, () async {
                           final ok = await ClaudeHost.of(assistant).setModel(c, m.id);
                           if (!ok && context.mounted) toast(context, 'Couldn\'t change the model');
-                        }, hint: m.blurb),
+                        }, hint: m.blurb, selected: m.id == model.id),
                     ]),
           ),
           // The feedback board Claude lists and files requests in, where the circle has Notion (lib/circles/claude_notion.dart).

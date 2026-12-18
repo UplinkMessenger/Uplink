@@ -39,7 +39,7 @@ Future<void> showEmojiPicker(BuildContext context, {required ValueChanged<String
 /// The picker for one reaction (GMFB-175: the + after the reactions offered): put away as soon as one is picked, which
 /// goes to [onPick].
 Future<void> pickReaction(BuildContext context, {required ValueChanged<String> onPick}) {
-  final navigator = Navigator.of(context, rootNavigator: !context.tokens.touchLayout);
+  final navigator = Navigator.of(context, rootNavigator: context.tokens.desktopMenus);
   var picked = false;
   return showEmojiPicker(context, onPick: (emoji) {
     if (picked) return;

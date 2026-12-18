@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/l10n/words.dart';
 import 'package:ghost_messaging/ui/assistant_tasks.dart';
 import 'package:ghost_messaging/ui/claude_settings.dart';
+import 'package:ghost_messaging/ui/common.dart' show RightClick;
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/settings.dart';
 
@@ -23,6 +25,7 @@ import 'support/list_harness.dart';
 
 void main() {
   setUpAll(() async {
+    RightClick.watch();
     for (final (family, file) in [('Inter Variable', 'InterVariable'), ('JetBrains Mono Variable', 'JetBrainsMonoVariable')]) {
       await (FontLoader(family)..addFont(File('assets/fonts/$file-latin.ttf').readAsBytes().then(ByteData.sublistView))).load();
     }
@@ -206,12 +209,102 @@ void main() {
     if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/assistant-layouts/settings.png'));
   });
 
+  final menu = find.byKey(const ValueKey('choice-menu'));
+  Finder keyed(String k) => find.byKey(ValueKey(k));
+
+  for (final a in Assistant.values) {
+    testWidgets('desktop agent ${a.name} opens model and effort above the composer, layout below the header', (tester) async {
+      final n = ClaudeNetwork.of(a);
+      await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: n, chatId: n.id), app,
+          size: const Size(980, 760), platform: 'desktop');
+      for (final pick in n.picksIn(n.id)) {
+        final chip = keyed('pick-${pick.id}');
+        final trigger = tester.getRect(chip);
+        await tester.tap(chip, kind: PointerDeviceKind.mouse);
+        await settle(tester);
+        expect(menu, findsOneWidget);
+        final popup = tester.getRect(menu);
+        expect(popup.bottom, closeTo(trigger.top - 5, 1));
+        expect(popup.left, closeTo(trigger.left, 1));
+        final option = pick.options.last;
+        await tester.tap(keyed('choice-${option.$2}'));
+        await settle(tester);
+        expect(menu, findsNothing);
+        expect(n.picksIn(n.id).singleWhere((p) => p.id == pick.id).value, option.$1);
+        expect(find.descendant(of: chip, matching: find.text(option.$2)), findsOneWidget);
+      }
+      final prompts = keyed('uplink-prompts');
+      await tester.tap(prompts, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(tester.getRect(menu).bottom, closeTo(tester.getRect(prompts).top - 5, 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(menu, findsNothing);
+      final layout = keyed('task-layout');
+      final button = tester.getRect(layout);
+      await tester.tap(layout, kind: PointerDeviceKind.mouse);
+      await settle(tester);
+      expect(tester.getRect(menu).top, closeTo(button.bottom + 5, 1));
+      await tester.tap(keyed('choice-Board'));
+      await settle(tester);
+      expect(n.layout, 'board');
+    });
+  }
+
+  testWidgets('desktop agent thread selectors support the keyboard and secondary clicks', (tester) async {
+    final n = ClaudeNetwork.codex;
+    await pumpScreen(tester, await loadSheet(tester), Align(
+      alignment: Alignment.bottomRight,
+      child: SizedBox(width: 500, child: InboxComposer(network: n, chatId: n.id, title: n.name, thread: 't0')),
+    ), app, size: const Size(960, 650), platform: 'desktop');
+    final chip = keyed('pick-model');
+    final trigger = tester.getRect(chip);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(tester.getRect(menu).bottom, closeTo(trigger.top - 5, 1));
+    expect(tester.getRect(menu).left, closeTo(trigger.left, 1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(menu, findsNothing);
+    expect(n.pickedModel, n.assistant.defaultModel, reason: 'Enter confirms the checked option');
+    await tester.tap(chip, kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await settle(tester);
+    expect(menu, findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+    expect(menu, findsNothing);
+    expect(n.pickedModel, n.assistant.defaultModel);
+  });
+
+  testWidgets('desktop agent settings anchor the model menu at its row', (tester) async {
+    addClaudeSettings();
+    addTearDown(() => SettingsSources.remove(claudeSettingsSections));
+    await pumpScreen(tester, await loadSheet(tester), const SettingsSectionScreen('codex'), app,
+        size: const Size(960, 1050), platform: 'desktop');
+    final row = keyed('codex-model');
+    await tester.ensureVisible(row);
+    await settle(tester);
+    final button = tester.getRect(row);
+    await tester.tap(row, kind: PointerDeviceKind.mouse);
+    await settle(tester);
+    final popup = tester.getRect(menu);
+    expect(popup.overlaps(button), isFalse);
+    expect(popup.right, closeTo(button.right, 1));
+    await tester.tap(keyed('choice-GPT-6 Luna'));
+    await settle(tester);
+    expect(ClaudeNetwork.codex.setup.model, 'gpt-6-luna');
+    expect(menu, findsNothing);
+  });
+
   testWidgets('the chat model menu changes the next task and survives restarting the plugin', (tester) async {
     final sheet = await loadSheet(tester);
     final n = ClaudeNetwork.codex;
     await pumpScreen(tester, sheet, InboxChatScreen(network: n, chatId: n.id), app, size: const Size(390, 844));
     await tester.tap(find.byKey(const ValueKey('pick-model')));
     await settle(tester);
+    expect(menu, findsNothing, reason: 'Phone taps keep the mobile sheet');
     for (final name in ['GPT-6.3 Astra', 'GPT-6.2 Sol', 'GPT-6.1 Terra', 'GPT-6 Luna']) {
       expect(find.text(name), findsOneWidget);
     }

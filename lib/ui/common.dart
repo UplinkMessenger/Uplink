@@ -648,18 +648,17 @@ class IconTap extends StatelessWidget implements UsageLabeled {
   Widget build(BuildContext context) {
     final label = this.label.t;
     final t = context.tokens;
-    final press = RightClick._fromButton(context, onPressed);
     final box = this.box ?? t.lenOf('2.75rem');
     // Dial-Up: the one main action (Send) is a raised button with its word on it; the composer's own buttons stand
     // up as raised squares (RetroIcons); every other is a flat tool button that sinks while held.
     if (isBevelChrome(t)) {
-      if (filled) return DialupSendButton(onPressed: press, label: DialupSendButton.wordFor(label), semanticLabel: label);
-      if (RetroIcons.of(context)) return RetroButton(onPressed: press, icon: icon, semanticLabel: label, padding: EdgeInsets.zero);
-      return DialupTool(icon: icon, label: label, onPressed: press, size: size, color: color, box: t.lenOf('2.75rem'));
+      if (filled) return DialupSendButton(onPressed: onPressed, label: DialupSendButton.wordFor(label), semanticLabel: label);
+      if (RetroIcons.of(context)) return RetroButton(onPressed: onPressed, icon: icon, semanticLabel: label, padding: EdgeInsets.zero);
+      return DialupTool(icon: icon, label: label, onPressed: onPressed, size: size, color: color, box: t.lenOf('2.75rem'));
     }
     final motion = UiMotion.of(context);
     return GlacierPressable(
-      onPressed: press,
+      onPressed: onPressed,
       semanticLabel: label,
       builder: (context, state) {
         final off = onPressed == null;
@@ -1093,7 +1092,7 @@ void toast(BuildContext context, String message, {GlacierToastTone tone = Glacie
 
 /// Desktop actions open at their button or pointer. Touch layouts retain the
 /// sheet unless a caller explicitly supplies a position or a secondary click.
-Future<void> showChoices(BuildContext context, {List<Choice> selectionExtras = const [], Offset? anchor, bool anchorRight = false, bool profile = false, bool stagger = false, String? title, Widget? header, required List<Choice> choices, Widget Function(Widget sheet)? frame}) {
+Future<void> showChoices(BuildContext context, {List<Choice> selectionExtras = const [], Offset? anchor, bool? anchorRight, bool profile = false, bool stagger = false, String? title, Widget? header, required List<Choice> choices, Widget Function(Widget sheet)? frame}) {
   final selection = RightClick.selected;
   final multiple = RightClick._multiple;
   final clicked = RightClick.take();
@@ -1105,7 +1104,7 @@ Future<void> showChoices(BuildContext context, {List<Choice> selectionExtras = c
     title = null;
     header = null;
   }
-  final desktop = !context.tokens.touchLayout;
+  final desktop = context.tokens.desktopMenus;
   final point = anchor ?? RightClick.inOverlay(context, clicked);
   if (desktop || (point != null && frame == null && !isBevelChrome(context.tokens))) {
     final origin = _MenuOrigin.capture(context, point: point, anchorRight: anchorRight);
@@ -1135,7 +1134,7 @@ Future<T?> showPanel<T>(
   int slideMs = 220,
   Color? scrim,
 }) {
-  final touch = context.tokens.touchLayout;
+  final touch = !context.tokens.desktopMenus;
   if (!touch && popover) {
     final point = RightClick.inOverlay(context, RightClick.take());
     return _pushMenu<T>(context, _MenuOrigin.capture(context, point: point), builder);
@@ -1161,7 +1160,7 @@ Future<T?> showPanel<T>(
   ));
 }
 
-Alignment panelAlignment(BuildContext context) => context.tokens.touchLayout ? Alignment.bottomCenter : Alignment.center;
+Alignment panelAlignment(BuildContext context) => context.tokens.desktopMenus ? Alignment.center : Alignment.bottomCenter;
 
 /// Pickers with a grid already manage their own scrolling.
 class PopoverBody extends StatelessWidget {
@@ -1172,7 +1171,7 @@ class PopoverBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    if (t.touchLayout) {
+    if (!t.desktopMenus) {
       return Align(
         alignment: Alignment.bottomCenter,
         child: Padding(
@@ -1235,30 +1234,13 @@ abstract final class RightClick {
     open();
   }
 
-  // A button callback can open a menu through several layers of shared code.
-  // Keep its box available synchronously, without retaining contexts between events.
-  static BuildContext? _button;
-
-  static VoidCallback? _fromButton(BuildContext context, VoidCallback? press) {
-    if (press == null || context.tokens.touchLayout) return press;
-    return () {
-      final previous = _button;
-      _button = context;
-      try {
-        press();
-      } finally {
-        _button = previous;
-      }
-    };
-  }
-
   static Offset? _primary;
   static DateTime? _primaryWhen;
 
   /// Desktop popovers can be launched from a row as well as a standalone icon.
   /// A keyboard command must not reuse the previous pointer position.
   static Offset? recentPress(BuildContext context) {
-    if (context.tokens.touchLayout || _primaryWhen == null ||
+    if (!context.tokens.desktopMenus || _primaryWhen == null ||
         DateTime.now().difference(_primaryWhen!) > const Duration(milliseconds: 850)) {
       return null;
     }
@@ -1484,7 +1466,8 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
     void dismiss() => close != null ? close!() : Navigator.of(context).pop();
     // Embedded controls such as a screen picker or safety number need more
     // room than a list of commands. The overlay still bounds narrow windows.
-    final width = t.lenOf(header != null && !t.touchLayout ? '25rem' : '18rem');
+    final width = t.lenOf(header != null && t.desktopMenus ? '25rem' : '18rem');
+    final initial = choices.where((c) => c.selected == true).firstOrNull ?? choices.firstOrNull;
     final menu = ConstrainedBox(
       constraints: BoxConstraints(minWidth: t.lenOf('12rem'), maxWidth: width),
       child: Container(
@@ -1512,7 +1495,8 @@ class _ChoiceMenu extends StatelessWidget implements UsagePage {
                 ...choiceRows(choices, dismiss, (_, c) =>
                   UsageName(c.label, child: GlacierPressable(
                     key: ValueKey('choice-${c.label}'),
-                    autofocus: close == null && identical(c, choices.first),
+                    selected: c.selected,
+                    autofocus: close == null && identical(c, initial),
                     onPressed: () {
                       if (choose != null) return choose!(c);
                       dismiss();
@@ -1576,11 +1560,11 @@ class _MenuOrigin {
   final Rect? control;
   final bool alignRight;
 
-  factory _MenuOrigin.capture(BuildContext context, {Offset? point, bool anchorRight = false}) {
-    if (point != null) return _MenuOrigin(point, alignRight: anchorRight);
+  factory _MenuOrigin.capture(BuildContext context, {Offset? point, bool? anchorRight}) {
+    if (point != null) return _MenuOrigin(point, alignRight: anchorRight ?? false);
     final recent = RightClick.recentPress(context);
     final focus = FocusManager.instance.primaryFocus;
-    final button = RightClick._button ?? (recent == null && focus is! FocusScopeNode ? focus?.context : null);
+    final button = GlacierPressable.activating ?? (recent == null && focus is! FocusScopeNode ? focus?.context : null);
     final box = button != null && button.mounted ? button.findRenderObject() : null;
     if (box is RenderBox && box.attached && box.hasSize && !box.size.isEmpty) {
       final rect = Rect.fromPoints(
@@ -1588,10 +1572,10 @@ class _MenuOrigin {
         RightClick.inOverlay(context, box.localToGlobal(box.size.bottomRight(Offset.zero)))!,
       );
       // Align the trailing edges so header menus open into their own pane.
-      final right = anchorRight || Directionality.of(context) == TextDirection.ltr;
+      final right = anchorRight ?? (Directionality.of(context) == TextDirection.ltr);
       return _MenuOrigin(right ? rect.bottomRight : rect.bottomLeft, control: rect, alignRight: right);
     }
-    return _MenuOrigin(recent, alignRight: anchorRight);
+    return _MenuOrigin(recent, alignRight: anchorRight ?? false);
   }
 }
 
@@ -1661,11 +1645,14 @@ class _MenuAt extends SingleChildLayoutDelegate {
 /// One row of [showChoices]: its words, its icon, and what pressing it does; [danger] draws it as something that
 /// removes or can't be undone.
 class Choice {
-  const Choice(this.label, this.icon, this.onPress, {this.danger = false, this.mark, this.hint, this.reminderAt});
+  const Choice(this.label, this.icon, this.onPress, {this.danger = false, this.mark, this.hint, this.reminderAt, this.selected});
   final String label;
   final LucideIcon icon;
   final VoidCallback onPress;
   final bool danger;
+
+  /// The current option receives keyboard focus. Commands have no selection.
+  final bool? selected;
 
   /// Drawn in the icon's place: a network's own mark (lib/ui/contacts.dart's "Message … with").
   final Widget? mark;

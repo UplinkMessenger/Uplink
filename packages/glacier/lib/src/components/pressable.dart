@@ -75,6 +75,11 @@ class GlacierPressable extends StatefulWidget {
   /// (lib/analytics). Given the control's own context, never what it says.
   static void Function(BuildContext context, {required bool long})? onAnyPress;
 
+  /// The control running its primary action, for menus opened indirectly by
+  /// that action. Only valid during the synchronous part of the callback.
+  static BuildContext? get activating => _activating;
+  static BuildContext? _activating;
+
   @override
   State<GlacierPressable> createState() => _GlacierPressableState();
 }
@@ -87,7 +92,13 @@ class _GlacierPressableState extends State<GlacierPressable> {
   void _activate() {
     if (_disabled) return;
     GlacierPressable.onAnyPress?.call(context, long: false);
-    widget.onPressed!();
+    final previous = GlacierPressable._activating;
+    GlacierPressable._activating = context;
+    try {
+      widget.onPressed!();
+    } finally {
+      GlacierPressable._activating = previous;
+    }
   }
 
   void _set(VoidCallback change) {

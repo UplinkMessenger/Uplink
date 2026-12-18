@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
@@ -18,6 +19,14 @@ extension GraphiteTokens on Tokens {
   bool get spaceTree => graphite || !attrs.containsKey('theme-preset');
 
   bool get touchLayout => attrs['platform'] == 'mobile';
+
+  // The browser switches to a single column in a narrow window. A desktop
+  // browser still needs the same menus as a wide window.
+  bool get desktopMenus => !touchLayout || (kIsWeb && switch (defaultTargetPlatform) {
+    TargetPlatform.macOS || TargetPlatform.windows || TargetPlatform.linux => true,
+    _ => false,
+  });
+
   double get treeRowHeight => touchLayout ? 44 : 32;
 
   TextStyle get sectionLabel => textAt(

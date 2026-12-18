@@ -9,6 +9,8 @@ import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart';
 import 'package:ghost_messaging/snooze.dart';
 
+import 'support/list_harness.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -21,9 +23,11 @@ void main() {
         ..setEnabled(PortableTopic.drafts, true);
       final text = TextEditingController();
       var editing = false;
-      await tester.pumpWidget(
-        Directionality(
-          textDirection: TextDirection.ltr,
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        Align(
+          alignment: Alignment.bottomCenter,
           child: SyncedDraft(
             chat: 'first',
             controller: text,
@@ -32,6 +36,9 @@ void main() {
             restore: (s) => text.text = s,
           ),
         ),
+        app,
+        platform: 'desktop',
+        size: const Size(850, 650),
       );
       text.text = 'unfinished';
       await tester.pump(const Duration(milliseconds: 500));
@@ -46,7 +53,17 @@ void main() {
       text.clear();
       await tester.pump(const Duration(milliseconds: 50));
       expect(sync.draftsFor('first').single.text, 'second copy');
-      expect(find.text('Resume a synced draft'), findsOneWidget);
+      final resume = find.text('Resume a synced draft');
+      expect(resume, findsOneWidget);
+      final button = tester.getRect(find.byType(SyncedDraft));
+      await tester.tap(resume);
+      await settle(tester);
+      final menu = find.byKey(const ValueKey('choice-menu'));
+      expect(tester.getRect(menu).bottom, closeTo(button.top - 5, 1));
+      await tester.tap(find.byKey(const ValueKey('choice-second copy')));
+      await settle(tester);
+      expect(text.text, 'second copy');
+      expect(menu, findsNothing);
       await tester.pumpWidget(const SizedBox());
       sync.dispose();
       text.dispose();

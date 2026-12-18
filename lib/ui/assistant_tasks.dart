@@ -9,6 +9,7 @@ import '../claude/claude_dm.dart';
 import '../claude/claude_network.dart';
 import '../inbox/inbox.dart';
 import '../inbox/threads.dart';
+import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
@@ -44,7 +45,7 @@ enum UplinkStarter {
   static String get hint => 'Includes repository locations, build steps and pull request guidance.'.t;
 
   static void choose(BuildContext chip, ValueChanged<UplinkStarter> start) {
-    final box = chip.findRenderObject();
+    final box = chip.tokens.desktopMenus ? null : chip.findRenderObject();
     final rtl = Directionality.of(chip) == TextDirection.rtl;
     final at = box is RenderBox && box.hasSize ? box.localToGlobal(Offset(rtl ? 0 : box.size.width, -5)) : null;
     showChoices(
@@ -84,7 +85,7 @@ enum TaskLayout {
   static void choose(BuildContext context, ClaudeNetwork n) => showChoices(
     context,
     title: 'Task layout'.t,
-    choices: [for (final layout in values) Choice(layout.label, layout == of(n) ? Lucide.check : layout.icon, () => n.layout = layout.name, hint: layout.hint)],
+    choices: [for (final layout in values) Choice(layout.label, layout == of(n) ? Lucide.check : layout.icon, () => n.layout = layout.name, hint: layout.hint, selected: layout == of(n))],
   );
 }
 
