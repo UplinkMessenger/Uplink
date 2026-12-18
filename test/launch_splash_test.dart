@@ -33,7 +33,7 @@ void main() {
       await filmShown(tester, find.descendant(of: find.byWidget(image.widget),
           matching: find.byWidgetPredicate((w) => w is RawImage && w.image != null)));
     }
-    final sky = find.byWidgetPredicate((w) => w is Image && w.fit == BoxFit.cover);
+    final sky = find.byKey(const ValueKey('launch-sky'));
     expect(tester.getRect(sky), const Rect.fromLTWH(30, 0, 300, 340));
     expect(tester.getCenter(find.byType(LoadingLogo)).dx, 180);
     expect(tester.getCenter(find.byType(GlacierProgressBar)).dx, 180);
@@ -83,6 +83,57 @@ void main() {
     });
   }
 
+  for (final reduced in [false, true]) {
+    testWidgets('Mac handoff fills the desktop before revealing it (reduced: $reduced)', (tester) async {
+      final ready = ValueNotifier(false);
+      final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
+      var completed = 0;
+      const desktop = ColoredBox(key: ValueKey('desktop'), color: Color(0xff292c34));
+      await pumpScreen(tester, await loadSheet(tester), ValueListenableBuilder<bool>(
+        valueListenable: ready,
+        builder: (context, show, _) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+          child: LaunchHandoff(
+            splash: (exit) => LaunchSplash(step: step, inset: 30, exit: exit),
+            app: show ? desktop : null,
+            onRevealed: () async { completed++; },
+          ),
+        ),
+      ), AppState(), size: const Size(360, 340), platform: 'desktop');
+      final splash = find.byType(LaunchSplash);
+      final original = tester.element(splash);
+      Rect sky() => tester.getRect(find.byKey(const ValueKey('launch-sky')).first);
+      expect(sky().width, 300);
+      tester.view.physicalSize = const Size(2048, 1280);
+      ready.value = true;
+      await tester.pump();
+      await tester.pump();
+      final app = tester.element(find.byKey(const ValueKey('desktop')));
+      if (!reduced) {
+        expect(tester.element(splash), same(original));
+        await tester.pump(const Duration(milliseconds: 210));
+        expect(sky().width, inExclusiveRange(300, 1024));
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(sky(), const Rect.fromLTWH(0, 0, 1024, 640));
+        final islands = find.image(const AssetImage('assets/art/orbit/launch-islands.webp'));
+        expect(islands, findsNWidgets(4));
+        final skyParts = find.image(const AssetImage('assets/art/orbit/launch-sky.webp'));
+        expect(skyParts, findsNWidgets(6));
+        final left = tester.getCenter(skyParts.at(3));
+        final right = tester.getCenter(skyParts.at(4));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(tester.getCenter(skyParts.at(3)).dx, lessThan(left.dx));
+        expect(tester.getCenter(skyParts.at(4)).dx, greaterThan(right.dx));
+        expect(find.image(const AssetImage('assets/art/orbit/launch-cloudbank.webp')), findsNWidgets(2));
+        await tester.pump(const Duration(milliseconds: 310));
+        await tester.pump();
+      }
+      expect(splash, findsNothing);
+      expect(completed, 1);
+      expect(tester.element(find.byKey(const ValueKey('desktop'))), same(app));
+    });
+  }
+
   for (final dark in [false, true]) {
     testWidgets('it says what it is doing, with a bar for a download (${dark ? 'dark' : 'light'})', (tester) async {
       final sheet = await loadSheet(tester);
@@ -107,10 +158,7 @@ void main() {
       expect(words.bottom, lessThanOrEqualTo(340 - 40), reason: 'the bar goes under the words');
       var drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
       drawn.keep('build/themes/launch-splash/checking-${dark ? 'dark' : 'light'}.png');
-      final sky = find.image(ResizeImage(const AssetImage('assets/art/orbit/sky-still.webp'),
-        height: (340 * tester.view.devicePixelRatio).ceil()));
-      expect(tester.getRect(sky), const Rect.fromLTWH(0, 0, 300, 340));
-      expect(tester.widget<Image>(sky).fit, BoxFit.cover);
+      expect(tester.getRect(find.byKey(const ValueKey('launch-sky'))), const Rect.fromLTWH(0, 0, 300, 340));
       for (final (name, width) in [('island', 105), ('east', 117)]) {
         expect(find.image(ResizeImage(AssetImage('assets/art/orbit/$name.webp'),
           width: (width * tester.view.devicePixelRatio).ceil())), findsOneWidget);

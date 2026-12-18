@@ -30,6 +30,20 @@ abstract final class DeskWindow {
     }
   }
 
+  /// Reserve the final frame while keeping the Mac margins transparent.
+  static Future<bool> expandSplash() async {
+    if (!supportsOrbit) return false;
+    try {
+      if (await _channel.invokeMethod<bool>('expandSplash') != true) return false;
+      _compact = false;
+      return true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Small ([on]) or the window's own size; said once for each change.
   static Future<void> compact(bool on) async {
     if (_compact == on || isUnderTest) return;

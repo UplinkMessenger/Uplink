@@ -2,8 +2,9 @@ part of 'orbit_scene.dart';
 
 /// The same island transforms as sign-in, scaled for the 300 x 340 launch panel.
 class OrbitLaunch extends StatefulWidget {
-  const OrbitLaunch({super.key, required this.inset});
-  final double inset;
+  const OrbitLaunch({super.key, required this.inset, required this.world, required this.grow, required this.progress});
+  final double inset, grow, progress;
+  final Size world;
 
   @override
   State<OrbitLaunch> createState() => _OrbitLaunchState();
@@ -32,16 +33,22 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    final inset = widget.inset;
-    final world = Size(300 + 2 * inset, 340);
-    final west = _Layer('island', inset > 0 ? inset - 24 : -12, 156 / 340, 105, 105 * 695 / 760,
-        _reduced ? 0 : .45, _west.phase, beacon: _west.beacon);
-    final east = _Layer('east', (inset > 0 ? 25 - inset : 18) - 117, 167 / 340, 117, 117 * 700 / 840,
-        _reduced ? 0 : .38, _east.phase, right: true, beacon: _east.beacon);
+    final OrbitLaunch(:world, :grow, :progress) = widget;
+    final inset = widget.inset * (1 - grow);
+    final scale = (world.height / 340).clamp(1.0, 1.95);
+    final westWidth = 105 * scale, eastWidth = 117 * scale;
+    double phase(double start, double end) =>
+        Interval(start, end, curve: Curves.easeInOutCubic).transform(progress);
+    final left = phase(.49, .71), right = phase(.53, .74);
+    final shore = .07 * grow * world.width;
+    final west = _Layer('island', (widget.inset > 0 ? inset - 24 : -12) + shore - left * (westWidth + .1 * world.width), 156 / 340 - left * .12,
+        westWidth, westWidth * 695 / 760, _reduced ? 0 : .45, _west.phase, beacon: _west.beacon);
+    final east = _Layer('east', (widget.inset > 0 ? 25 - inset : 18) - eastWidth - shore + right * (eastWidth + .1 * world.width), 167 / 340 + right * .15,
+        eastWidth, eastWidth * 700 / 840, _reduced ? 0 : .38, _east.phase, right: true, beacon: _east.beacon);
     final layers = [
-      if (inset > 0) ...[
-        _Layer('debris', inset - 23, 71 / 340, 36, 36, _reduced ? 0 : .4, .4, cell: Alignment.topLeft),
-        _Layer('debris', inset - 2, 49 / 340, 17, 17, _reduced ? 0 : .32, 2.4, cell: Alignment.bottomRight),
+      if (widget.inset > 0) ...[
+        _Layer('debris', inset - 23 + shore, 71 / 340 - .4 * phase(.4, .58), 36 * scale, 36 * scale, _reduced ? 0 : .4, .4, cell: Alignment.topLeft),
+        _Layer('debris', inset - 2 + shore, 49 / 340 - .25 * phase(.46, .62), 17 * scale, 17 * scale, _reduced ? 0 : .32, 2.4, cell: Alignment.bottomRight),
       ],
       west, east,
     ];
@@ -56,40 +63,128 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
         ));
       }
       final island = Image.asset('assets/art/orbit/${layer.asset}.webp',
-        fit: BoxFit.fill, cacheWidth: (layer.width * MediaQuery.devicePixelRatioOf(context)).ceil(),
+        fit: BoxFit.fill, cacheWidth: ((layer == west ? 105 : 117) * MediaQuery.devicePixelRatioOf(context)).ceil(),
         excludeFromSemantics: true);
       return layer == east && !_reduced
           ? CustomPaint(foregroundPainter: _Landmarks(_clock, _east), child: island)
           : island;
     }
 
+    final w = world.width - 2 * inset, h = world.height;
+    // One texture per atlas. Keep all cells mounted through the compact
+    // phase so the first frame of expansion doesn't wait on image decoding.
+    Widget sprite(int cell, double x, double y, double size, {bool island = false}) {
+      final cols = island ? 2 : 3;
+      final side = size * h;
+      final tile = ClipRect(child: OverflowBox(
+        alignment: Alignment((cell % cols) * 2 / (cols - 1) - 1, cell < cols ? -1 : 1),
+        minWidth: side * cols, maxWidth: side * cols,
+        minHeight: side * 2, maxHeight: side * 2,
+        child: Image.asset(island ? 'assets/art/orbit/launch-islands.webp' : 'assets/art/orbit/launch-sky.webp',
+          fit: BoxFit.fill, excludeFromSemantics: true),
+      ));
+      return Positioned(
+        left: x * w - side / 2, top: y * h - side / 2, width: side, height: side,
+        // Remove the sky atlas's low-alpha matte where adjacent cells meet.
+        child: island ? tile : ColorFiltered(
+          colorFilter: const ColorFilter.matrix([
+            1, 0, 0, 0, 0,
+            0, 1, 0, 0, 0,
+            0, 0, 1, 0, 0,
+            0, 0, 0, 1.125, -31.875,
+          ]),
+          child: tile,
+        ),
+      );
+    }
+
+    Widget haven(int cell, double x, double y, double size) {
+      final arrive = phase(.12 + .035 * cell, .39 + .025 * cell);
+      final depart = phase(.48 + .027 * cell, .68 + .027 * cell);
+      final direction = y < .5 ? -1 : 1;
+      return sprite(cell, x + (x - .5) * depart,
+        y + direction * (.5 * (1 - arrive) + .55 * depart), size, island: true);
+    }
+
+    // Let the trailing edge of a cloud front uncover the desktop. Clip the
+    // stars inside its solid core, well below the irregular transparent edge.
+    final sweep = const Interval(.47, 1, curve: Curves.easeInOutSine).transform(progress);
+    final front = -1.02 + 2.04 * sweep;
+    final bank = Image.asset('assets/art/orbit/launch-cloudbank.webp',
+        fit: BoxFit.fill, excludeFromSemantics: true);
     return Stack(children: [
       Positioned.fill(left: inset, right: inset, child: ClipRRect(
-        borderRadius: BorderRadius.circular(inset > 0 ? 16 : 0),
-        child: ColoredBox(color: const Color(0xff06091b), child: Stack(fit: StackFit.expand, children: [
-          Image.asset(
-            'assets/art/orbit/sky-still.webp', fit: BoxFit.cover,
-            alignment: Alignment.centerLeft,
-            cacheHeight: (340 * MediaQuery.devicePixelRatioOf(context)).ceil(),
-            excludeFromSemantics: true,
-          ),
-          if (!_reduced) CustomPaint(painter: _LaunchStars(_clock)),
-          const DecoratedBox(decoration: BoxDecoration(
+        key: const ValueKey('launch-sky'),
+        borderRadius: BorderRadius.circular(widget.inset > 0 ? 16 * (1 - grow) : 0),
+        child: Stack(fit: StackFit.expand, children: [
+          CustomPaint(painter: _NightSky((front + .52).clamp(0, 1))),
+          if (!_reduced && sweep == 0) CustomPaint(painter: _LaunchStars(_clock)),
+          sprite(0, .2 - .4 * phase(.39, .61), .16 - .21 * phase(.39, .61), .15),
+          sprite(1, .99 - .12 * grow + .45 * phase(.46, .66), .24, .27),
+          sprite(2, .025 - .33 * phase(.42, .63), .34, .28),
+          Positioned(left: -.08 * w, width: w * 1.16, height: h * .6,
+            top: h * (.54 + .52 * phase(.57, .84)), child: bank),
+          if (widget.inset > 0) ...[
+            haven(0, .30, .25, .21), haven(1, .69, .19, .16),
+            haven(2, .36, .72, .23), haven(3, .65, .68, .19),
+          ],
+          if (sweep > 0) Positioned(left: -.1 * w * sweep, width: w * 1.1,
+            top: h * front, height: h, child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [Color(0xffffffff), Color(0x00ffffff)], stops: [.56, .99],
+              ).createShader(rect),
+              child: bank,
+            )),
+          sprite(3, .02 - .55 * phase(.69, .94), .81 - .08 * phase(.51, .72), .51),
+          sprite(4, .92 + .63 * phase(.73, .98), .87 - .13 * phase(.54, .75), .55),
+          sprite(5, .54 - .23 * grow, 1.05 - .07 * grow + .48 * phase(.75, .96), .47),
+          Opacity(opacity: 1 - grow, child: const DecoratedBox(decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter, end: Alignment.bottomCenter,
               colors: [Color(0x00060f38), Color(0x38060f38), Color(0xa0081034), Color(0xb80b1036)],
               stops: [.61, .71, .82, 1],
             ),
-          )),
-        ])),
+          ))),
+        ]),
       )),
       Positioned.fill(child: Flow(
         delegate: _Islands(_clock, world, layers),
         children: [for (final layer in layers) art(layer)],
       )),
-      Positioned.fill(child: CustomPaint(painter: _BeaconLink(_clock, west, east, _reduced))),
+      Positioned.fill(child: Opacity(opacity: 1 - phase(.4, .51), child: CustomPaint(painter: _BeaconLink(_clock, west, east, _reduced)))),
     ]);
   }
+}
+
+class _NightSky extends CustomPainter {
+  const _NightSky(this.cutoff);
+  final double cutoff;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || cutoff == 1) return;
+    canvas.save();
+    canvas.clipRect(Rect.fromLTRB(0, size.height * cutoff, size.width, size.height));
+    final rect = Offset.zero & size;
+    canvas.drawRect(rect, Paint()..shader = const LinearGradient(
+      begin: Alignment.topCenter, end: Alignment.bottomCenter,
+      colors: [Color(0xff090e45), Color(0xff142a87), Color(0xff546ffa), Color(0xffd48af3)],
+      stops: [0, .49, .72, 1],
+    ).createShader(rect));
+    final random = math.Random(41);
+    final paint = Paint();
+    for (var i = 0; i < 450; i++) {
+      final point = Offset(random.nextDouble() * size.width, random.nextDouble() * size.height);
+      paint.color = const Color(0xffcbdfff).withValues(alpha: .2 + .8 * random.nextDouble());
+      canvas.drawCircle(point, i % 19 == 0 ? 1.15 : .55, paint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_NightSky old) => old.cutoff != cutoff;
 }
 
 class _LaunchStars extends CustomPainter {

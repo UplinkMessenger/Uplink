@@ -15,58 +15,135 @@ import '../window_size.dart';
 /// What the launch splash says, and how far a download has got (0 to 1; null for no bar).
 typedef SplashStep = ({String words, double? progress});
 
+/// Keep the original scene mounted while the Mac switches to the full
+/// transparent frame. Mount the real desktop once, behind the expanding sky.
+class LaunchHandoff extends StatefulWidget {
+  const LaunchHandoff({super.key, required this.splash, this.app, this.onRevealed});
+  final Widget Function(Animation<double>) splash;
+  final Widget? app;
+  final Future<void> Function()? onRevealed;
+
+  @override
+  State<LaunchHandoff> createState() => _LaunchHandoffState();
+}
+
+class _LaunchHandoffState extends State<LaunchHandoff> with SingleTickerProviderStateMixin {
+  late final _exit = AnimationController(vsync: this, duration: const Duration(milliseconds: 1450));
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.app != null) _afterLayout();
+  }
+
+  @override
+  void didUpdateWidget(LaunchHandoff oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.app == null && widget.app != null) _afterLayout();
+  }
+
+  void _afterLayout() {
+    // Start after desktop layout so first-frame work can't skip the animation.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_reveal());
+    });
+  }
+
+  Future<void> _reveal() async {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _exit.value = 1;
+    } else {
+      await _exit.forward();
+    }
+    if (!mounted) return;
+    setState(() => _done = true);
+    await widget.onRevealed?.call();
+  }
+
+  @override
+  void dispose() {
+    _exit.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    textDirection: TextDirection.ltr,
+    children: [
+      if (widget.app != null)
+        FadeTransition(opacity: _exit.drive(CurveTween(curve: const Interval(.42, .44))), child: widget.app),
+      if (!_done)
+        AbsorbPointer(key: const ValueKey('launch-overlay'), child: widget.splash(_exit)),
+    ],
+  );
+}
+
 /// The launch splash (Matt, 2026-11-20: "add a checking for updates splash window that shows before the app launches
 /// and load the app on this screen too similar to how discord does on launch"): a small window with the logo turning, which
 /// looks for a newer version first, brings it down and restarts into it where there is one, and otherwise loads the
 /// app, then gives the window its size back and opens the app in it (lib/desktop/main.dart). The window is made small
 /// by the Mac's and Windows' own halves (MainFlutterWindow.swift, splash.cpp) before anything is drawn.
 class LaunchSplash extends StatelessWidget {
-  const LaunchSplash({super.key, required this.step, this.inset = 0});
+  const LaunchSplash({super.key, required this.step, this.inset = 0, this.exit = kAlwaysDismissedAnimation});
 
   final ValueListenable<SplashStep> step;
   final double inset;
+  final Animation<double> exit;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     const white = Color(0xffffffff);
-    return ColoredBox(
-      color: inset > 0 ? const Color(0x00000000) : const Color(0xff06091b),
-      child: Center(child: FittedBox(
-        child: SizedBox(width: 300 + 2 * inset, height: 340, child: Stack(children: [
-          // Keep the landscape independent of progress ticks and the turning logo.
-          Positioned.fill(child: RepaintBoundary(child: OrbitLaunch(inset: inset))),
-          Positioned(top: 62, left: inset + 75.5, child: LoadingLogo(
-            key: const ValueKey('splash-logo'), width: 149, color: white, turning: !t.reducedMotion,
-          )),
-          Positioned(left: inset + 16, right: inset + 16, bottom: 28, child: ValueListenableBuilder<SplashStep>(
-            valueListenable: step,
-            builder: (context, now, _) {
-              final progress = now.progress;
-              return Column(mainAxisSize: MainAxisSize.min, children: [
-                SizedBox(height: 24, child: Center(child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(now.words, key: const ValueKey('splash-words'),
-                      style: pageText(t, 13, weight: 'semibold', color: white)),
-                    if (progress != null) ...[
-                      const SizedBox(width: 10),
-                      ExcludeSemantics(child: Text('${(progress * 100).round()}%',
-                        style: pageText(t, 12, weight: 'medium', color: const Color(0xffcdd6ff)))),
-                    ],
-                  ]),
+    return LayoutBuilder(builder: (context, box) => AnimatedBuilder(
+      animation: exit,
+      builder: (context, child) {
+        final grow = const Interval(0, .42, curve: Curves.easeInOutCubic).transform(exit.value);
+        final world = Size.lerp(Size(300 + 2 * inset, 340), box.biggest, grow)!;
+        final logo = 149 + 64 * grow;
+        return ColoredBox(
+          color: inset > 0 ? const Color(0x00000000) : const Color(0xff06091b),
+          child: Center(child: FittedBox(child: SizedBox.fromSize(size: world, child: Stack(children: [
+              Positioned.fill(child: RepaintBoundary(child: OrbitLaunch(
+                inset: inset, world: world, grow: grow, progress: exit.value,
+              ))),
+              Positioned(top: 62 + (world.height - 340) * .37 - (logo - 149) / LoadingLogo.shape / 2, left: (world.width - logo) / 2,
+                child: Transform.scale(scale: 1 - const Interval(.44, .60, curve: Curves.easeInOut).transform(exit.value), child: LoadingLogo(
+                  key: const ValueKey('splash-logo'), width: logo, color: white, turning: !t.reducedMotion,
                 ))),
-                const SizedBox(height: 10),
-                SizedBox(width: 198, height: 4, child: progress == null ? null : GlacierScope(
-                  classes: const {'launchProgress'},
-                  child: GlacierProgressBar(value: progress * 100, ariaLabel: 'Downloading the update'),
-                )),
-              ]);
-            },
-          )),
-        ])),
-      )),
-    );
+              Positioned(left: inset + 16, right: inset + 16, bottom: 28,
+                child: Opacity(opacity: 1 - const Interval(0, .24).transform(exit.value), child: child!)),
+            ]),
+          ))),
+        );
+      },
+      child: ValueListenableBuilder<SplashStep>(
+        valueListenable: step,
+        builder: (context, now, _) {
+          final progress = now.progress;
+          return Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(height: 24, child: Center(child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(now.words, key: const ValueKey('splash-words'),
+                  style: pageText(t, 13, weight: 'semibold', color: white)),
+                if (progress != null) ...[
+                  const SizedBox(width: 10),
+                  ExcludeSemantics(child: Text('${(progress * 100).round()}%',
+                    style: pageText(t, 12, weight: 'medium', color: const Color(0xffcdd6ff)))),
+                ],
+              ]),
+            ))),
+            const SizedBox(height: 10),
+            SizedBox(width: 198, height: 4, child: progress == null ? null : GlacierScope(
+              classes: const {'launchProgress'},
+              child: GlacierProgressBar(value: progress * 100, ariaLabel: 'Downloading the update'),
+            )),
+          ]);
+        },
+      ),
+    ));
   }
 }
 

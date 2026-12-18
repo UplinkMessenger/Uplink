@@ -220,7 +220,11 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // splash is done. Its record uses the same storage as the pairing's key.
   await lock;
   final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
-  runApp(_SplashApp(sheet: accents.of(state), state: state, step: step, inset: await DeskWindow.splashInset()));
+  final inset = await DeskWindow.splashInset();
+  final splashSheet = accents.of(state);
+  Widget splash(Animation<double> exit) =>
+      _SplashApp(sheet: splashSheet, state: state, step: step, inset: inset, exit: exit);
+  runApp(LaunchHandoff(splash: splash));
   // The app's own updates, looked for before anything else, as Discord does: a version found is brought down and
   // restarted into from the splash. Offline, or with nothing new, the app opens as it is and goes on looking every few
   // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from satellite.im, silently; Linux swaps in the
@@ -339,12 +343,14 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   }
   final welcome = alone && state.choice('me_username', '').isEmpty;
   DeskWindow.orbitWelcome.value = DeskWindow.supportsOrbit && welcome;
-  await leaveSplashWindow(compact: welcome);
+  final expand = !welcome && inset > 0 && state.motion != 'off' && await DeskWindow.expandSplash();
+  if (!expand) await leaveSplashWindow(compact: welcome);
   usernamePromptLive = true;
   // The title strip bare from the first frame where the app opens on signing up, or on linking a phone again (DeskHome
   // says so for itself after each frame).
   DeskTitleBar.setup.value = alone ? welcome : link.phone == null;
-  runApp(DesktopApp(review: alone ? review : null, sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents));
+  final desktop = DesktopApp(review: alone ? review : null, sheet: sheet, state: state, link: link, calls: calls, store: store, envPeers: envPeers, updates: macUpdates, accents: accents);
+  runApp(expand ? LaunchHandoff(splash: splash, app: desktop, onRevealed: leaveSplashWindow) : desktop);
   Analytics.instance.measureFirstFrame();
 }
 
@@ -862,15 +868,17 @@ class _DeskHomeState extends State<DeskHome> {
 
 /// The launch splash in the app's look, before the app itself is there (lib/desktop/ui/launch_splash.dart).
 class _SplashApp extends StatelessWidget {
-  const _SplashApp({required this.sheet, required this.state, required this.step, required this.inset});
+  const _SplashApp({required this.sheet, required this.state, required this.step, required this.inset, required this.exit});
 
   final TokenSheet sheet;
   final AppState state;
   final ValueListenable<SplashStep> step;
   final double inset;
+  final Animation<double> exit;
 
   @override
-  Widget build(BuildContext context) => AppScale(child: WidgetsApp(
+  Widget build(BuildContext context) {
+    final splash = WidgetsApp(
         title: 'Uplink',
         color: const Color(0xFF4F5BD5),
         debugShowCheckedModeBanner: false,
@@ -878,7 +886,9 @@ class _SplashApp extends StatelessWidget {
           sheet: sheet,
           attrs: ghostAttrs(state, 'desktop'),
           typography: ghostTypography(state.emoji),
-          child: LaunchSplash(step: step, inset: inset),
+          child: LaunchSplash(step: step, inset: inset, exit: exit),
         )),
-      ));
+      );
+    return inset > 0 ? splash : AppScale(child: splash);
+  }
 }
