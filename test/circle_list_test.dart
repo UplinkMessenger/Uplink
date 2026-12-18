@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/circles/circle.dart' show Circle;
 import 'package:ghost_messaging/kit/graphite.dart';
 import 'package:ghost_messaging/kit/settings_css.dart';
 import 'package:ghost_messaging/looks.dart';
@@ -98,6 +99,28 @@ void main() {
       }
     });
   }
+
+  testWidgets('a folded Circle group stays folded when reopened, without folding other Circles', (tester) async {
+    final app = AppState();
+    final other = Circle(seed: '6' * 64, owner: sampleCircle.owner, manifest: sampleCircle.manifest);
+    Future<void> open(Circle circle) => draw(tester, CircleList(view: sampleCircleView(circle: circle, canEdit: false)), state: app, size: const Size(412, 892));
+    await open(sampleCircle);
+    expect(find.text('Study room'), findsOneWidget);
+    await tester.tap(find.text('ROOMS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Study room'), findsNothing);
+    expect(find.text('Movie night'), findsOneWidget, reason: 'unread spaces stay visible');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await open(other);
+    expect(find.text('Study room'), findsOneWidget);
+    await open(sampleCircle);
+    expect(find.text('Study room'), findsNothing);
+    await tester.tap(find.text('ROOMS'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await open(sampleCircle);
+    expect(find.text('Study room'), findsOneWidget);
+  });
 
   testWidgets('the banner gives up its height as the list scrolls up, down to the header alone', (tester) async {
     // Matt, 2026-11-19: "When scrolling up in a sidebar collapse the header background image to only take up the space
