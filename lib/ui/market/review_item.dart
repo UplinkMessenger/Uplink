@@ -28,6 +28,8 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../market/market_api.dart';
+import '../../wallet/wallet.dart' show WalletError;
+import '../../wallet/chains.dart' show shortAddress;
 import '../../market/market_models.dart';
 import '../../market/market_state.dart';
 import '../../market/png_view.dart';
@@ -505,7 +507,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final signer = _api.signer;
     if (signer == null) return 'This device has no Uplink identity of its own: review from your phone.';
     final here = InstalledPlugins.instance;
-    if (!isReviewKey(signer.publicKey, keys: here.reviewKeys, retired: here.retiredKeys)) return 'This build doesn\'t trust this device\'s key for reviews: its approvals wouldn\'t install.';
+    if (_api.reviewer == null && !isReviewKey(signer.publicKey, keys: here.reviewKeys, retired: here.retiredKeys)) return 'This build doesn\'t trust this device\'s key for reviews: its approvals wouldn\'t install.';
     final pack = _pack;
     if (row == null || pack == null || (_parse?.errors.isNotEmpty ?? true) || _sha != row.view.sha256 || !_canonical || pack.id != row.plugin || pack.version != row.version) return 'The plugin has problems.';
     if (row.status != 'submitted' && row.status != 'in_review') return 'It isn\'t waiting for a decision.';
@@ -533,13 +535,31 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final note = _noteFor(MarketMost.decisionNote);
     if (note == null) return;
     final pack = _pack!, signer = _api.signer!, item = _item!;
-    // Signed over what the package itself says and the SHA-256 worked out here, by the key the request is signed with.
-    final approval = await signApproval(signer, plugin: pack.id, version: pack.version, sha256: _sha);
-    final previousSha = _previousSha;
-    final revokes = [
-      if (_revokePrevious && item.previous != null && previousSha != null) await signRevocation(signer, plugin: pack.id, sha256: previousSha, why: 'Replaced by ${pack.version}: update it from its page.'),
-    ];
-    await _decide(ReviewDecision('approve', note: note, approval: approval, revokes: revokes));
+    if (_deciding != null) return;
+    final reviewer = _api.reviewer;
+    final sha = _sha, previousSha = _previousSha;
+    final withdraw = _revokePrevious && item.previous != null && previousSha != null;
+    setState(() => _deciding = 'signing');
+    try {
+      final approval = reviewer == null
+          ? await signApproval(signer, plugin: pack.id, version: pack.version, sha256: sha)
+          : await reviewer.approve(pack.id, pack.version, sha);
+      if (!mounted || _item != item) return;
+      final why = 'Replaced by ${pack.version}: update it from its page.';
+      final revokes = <PackRevocation>[
+        if (withdraw)
+          reviewer == null
+              ? await signRevocation(signer, plugin: pack.id, sha256: previousSha, why: why)
+              : await reviewer.revoke(pack.id, previousSha, why),
+      ];
+      if (!mounted || _item != item) return;
+      _deciding = null;
+      await _decide(ReviewDecision('approve', note: note, approval: approval, revokes: revokes));
+    } on WalletError catch (e) {
+      if (mounted) toast(context, e.message, tone: GlacierToastTone.danger);
+    } finally {
+      if (mounted && _deciding == 'signing') setState(() => _deciding = null);
+    }
   }
 
   Future<void> _ask(String decision) async {
@@ -560,6 +580,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     try {
       final done = await _api.decide(widget.sid, d);
       _held = null;
+      if (_api.reviewer != null && d.decision == 'approve') unawaited(MarketState.instance.refresh(force: true));
       if (!mounted) return;
       toast(context, switch (d.decision) {
         'start' => 'Review started',
@@ -643,7 +664,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     // A withdrawal counts on a device only where that build pins its key (verifyRevocation), a retired one among them;
     // one signed by a key it doesn't pin switched nothing off, while the store took it, unlisted the plugin and
     // kept it as the one withdrawal of that version (review, 2026-11-20).
-    if (!InstalledPlugins.instance.reviewKeys.contains(base64Encode(signer.publicKey))) return 'This build doesn\'t trust this device\'s key: no app would take its withdrawal.';
+    if (_api.reviewer == null && !InstalledPlugins.instance.reviewKeys.contains(base64Encode(signer.publicKey))) return 'This build doesn\'t trust this device\'s key: no app would take its withdrawal.';
     if (_sha != row.view.sha256 || _idInPackage() != row.plugin) return 'This package isn\'t the one the store lists: it can\'t be withdrawn from here.';
     return null;
   }
@@ -656,8 +677,11 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     // The package as worked out here, in case it changed while the sheet was up.
     final plugin = _idInPackage(), sha = _sha;
     if (_revokeWhy != null || plugin == null) return;
-    final r = await signRevocation(signer, plugin: plugin, sha256: sha, why: words);
-    await _act(() => _api.revoke(plugin, r), '$name was withdrawn');
+    await _act(() async {
+      final reviewer = _api.reviewer;
+      final r = reviewer == null ? await signRevocation(signer, plugin: plugin, sha256: sha, why: words) : await reviewer.revoke(plugin, sha, words);
+      return _api.revoke(plugin, r);
+    }, '$name was withdrawn');
   }
 
   /// Blocks the developer from submitting (with their plugins unlisted too, where chosen), or lets them submit again.
@@ -692,9 +716,12 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     setState(() => _busy = true);
     try {
       await call();
+      if (_api.reviewer != null) unawaited(MarketState.instance.refresh(force: true));
       if (!mounted) return;
       toast(context, done, tone: GlacierToastTone.success);
       unawaited(_read());
+    } on WalletError catch (e) {
+      if (mounted) toast(context, e.message, tone: GlacierToastTone.danger);
     } on MarketError catch (e) {
       if (!mounted) return;
       if (e.code == 'not_admin') {
@@ -768,6 +795,7 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
     final body = pageText(t, t.fontSize('md'), height: 1.4, color: t.color('app-ink'));
     final mono = TextStyle(fontFamily: 'JetBrains Mono Variable', fontSize: t.fontSize('xs'), height: 1.45, color: t.color('app-ink-2'));
     final shaOk = _sha == row.view.sha256;
+    final reviewer = _api.reviewer;
     final previous = _previous;
     // What it can do on a phone, where it does the most, wherever it is reviewed: a computer's words leave out the
     // silencing and the marking read as texts come that every phone runs (review, 2026-11-20).
@@ -959,11 +987,14 @@ class _ReviewItemScreenState extends State<ReviewItemScreen> {
             SettingRow(
               key: const ValueKey('market-review-approve'),
               icon: const AppIcon(Lucide.circleCheck, size: 18),
-              label: _deciding == 'approve' ? 'Approving…' : 'Approve and list',
+              label: _deciding == 'signing' ? 'Signing…' : _deciding == 'approve' ? 'Approving…' : reviewer == null ? 'Approve and list' :
+                  row.view.list == 'later' || current?.listing == 'unlisted' ? 'Sign approval' : 'Sign and publish',
               // A plugin whose current version is off the Marketplace stays off it where its developer took it off: the
               // relay keeps their choice, whatever this version's list says (C.6), and only review's own unlisting lists
               // again with an approval.
-              hint: Text(row.view.list == 'later'
+              hint: Text(reviewer != null
+                  ? 'Sign ${row.version} with ${shortAddress(reviewer.address)}. ${row.view.list == 'later' ? 'The developer will publish it later.' : current?.listing == 'unlisted' ? 'The developer’s visibility choice stays in effect.' : 'This version will be public in the store.'}'
+                  : row.view.list == 'later'
                   ? 'Its developer asked to list it themselves once it\'s approved.'
                   : current?.listing == 'unlisted'
                       ? 'Signed here with this device\'s key, and listed, unless its developer took it off the Marketplace.'

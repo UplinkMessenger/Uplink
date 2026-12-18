@@ -37,6 +37,11 @@ github.com/InfamousVague/ghost-gmessages-sidecar).
 
 ## What it does
 
+- **Uplink 0.14.4** (2026-12-17, build 306). Discover has a User submitted category. Plugin settings
+  provides one-time codes for submissions at https://uplinkmessenger.com/plugins and an Admin panel for
+  Team Uplink reviewers. The app and relay check membership on Monad testnet. Reviewers sign each
+  version and file hash before it can appear in the public catalog.
+
 - **Uplink 0.14.3** (2026-12-17, build 305). Orbit is the default dark theme and desktop starts in dark mode.
   Saved themes and bubble colors take precedence. The desktop sign-in and account creation window now uses
   a 684 × 760 layout, with the Orbit scene around the form and a cool white primary button.

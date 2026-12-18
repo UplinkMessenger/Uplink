@@ -161,6 +161,15 @@
       "from": "0xb53c5610b320Aa6C87A31Dc698982FA5ab2A6528"
     }
   },
+  "teamUplink": {
+    "address": "0xd6748B835132Fb58c0cbf7f154BB92f930Cd35af",
+    "deployed": "2026-12-17",
+    "block": 89073153,
+    "tx": "0xfbb3825966bd9b35e284f14974dcd0aebd3fd75981f4cdd4a102215d5629e82e",
+    "owner": "0xe988F13E2819251e7D45a15454f6666a3CDee815",
+    "initialAdmins": ["0x4Da0e2113680004e1E2589eaA4Fd0Fb4E7105b14"],
+    "gas": 747100
+  },
   "relayProofs": {
     "address": "0xd6498684ACa291db64aF242a1A6F1A7Da0588F70",
     "deployed": "2026-12-13",

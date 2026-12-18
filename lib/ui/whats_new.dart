@@ -73,6 +73,9 @@ LucideIcon noteIcon(String note) {
 }
 
 final List<(List<String>, LucideIcon)> _noteIcons = [
+  (['find community plugins'], pluginIcon),
+  (['submit a plugin at'], Lucide.send),
+  (['team uplink reviewers'], Lucide.shieldCheck),
   (['orbit is now the default'], Lucide.palette),
   (['sign in or create an account in a wider'], Lucide.laptop),
   (['sign in with your username and password'], Lucide.smartphone),

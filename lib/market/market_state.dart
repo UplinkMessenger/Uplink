@@ -69,7 +69,7 @@ class MarketState extends ChangeNotifier {
           for (final c in checks)
             () {
               try {
-                return verifyApproval(c.approval, plugin: c.plugin, version: c.version, sha256: c.sha256, keys: c.keys, retired: c.retired);
+                return verifyMarketApproval(c.approval, plugin: c.plugin, version: c.version, sha256: c.sha256, keys: c.keys, retired: c.retired);
               } catch (_) {
                 return false;
               }
@@ -265,19 +265,20 @@ class MarketState extends ChangeNotifier {
   Future<void> _check(MarketApi api, Catalog catalog) async {
     final entries = [...catalog.plugins]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     final todo = entries.take(200).toList();
+    if (todo.any((e) => e.approval.v == 2)) await installed.team.refresh();
     final had = {for (final l in _listings) l.entry.sha256: l};
     final kept = <String, ListingPlugin>{};
     final fresh = <CatalogEntry>[];
     for (final e in todo) {
       final l = had[e.sha256];
       // Kept as checked, unless it has been withdrawn since or its key is no longer trusted.
-      if (l != null && l.entry.id == e.id && l.entry.version == e.version && !installed.isRevoked(e.id, e.sha256) && _approvalWords(e, installed.reviewKeys, installed.retiredKeys) == null) {
+      if (l != null && l.entry.id == e.id && l.entry.version == e.version && _markOf(l.entry.approval) == _markOf(e.approval) && !installed.isRevoked(e.id, e.sha256) && _approvalWords(e, installed.trustedReviewers, installed.retiredKeys) == null) {
         kept[e.sha256] = ListingPlugin(e, l.pack, this, needsNewerApp: l.needsNewerApp);
       } else {
         fresh.add(e);
       }
     }
-    final keys = installed.reviewKeys;
+    final keys = installed.trustedReviewers;
     final retired = installed.retiredKeys;
     // Judged without a byte fetched: its words and its key, whether it was withdrawn, then its signature.
     var tried = 0;
@@ -366,7 +367,7 @@ class MarketState extends ChangeNotifier {
   /// package than the entry, or a key this build doesn't trust.
   static String? _approvalWords(CatalogEntry e, List<String> keys, Set<String> retired) {
     final a = e.approval;
-    if (a.v != 1 || a.plugin != e.id || a.version != e.version || a.sha256 != e.sha256) return 'bad_approval';
+    if ((a.v != 1 && a.v != 2) || a.plugin != e.id || a.version != e.version || a.sha256 != e.sha256) return 'bad_approval';
     if (!keys.contains(a.key) || retired.contains(a.key)) return 'untrusted_key';
     return null;
   }
@@ -411,7 +412,7 @@ class MarketState extends ChangeNotifier {
   }
 
   /// What a verified signature is kept under in verified.json: the SHA-256 of its key, its signature and its words.
-  static String _markOf(PackApproval a) => sha256Hex(utf8.encode('${a.key}\n${a.sig}\n${approvalWords(a.plugin, a.version, a.sha256)}'));
+  static String _markOf(PackApproval a) => sha256Hex(utf8.encode('${a.v}\n${a.key}\n${a.sig}\n${approvalWords(a.plugin, a.version, a.sha256)}'));
 
   void _leaveOut(CatalogEntry e, String why) => _log('${e.id} left out: $why');
 

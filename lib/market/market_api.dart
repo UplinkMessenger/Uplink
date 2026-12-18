@@ -19,6 +19,9 @@ import '../platform_info.dart';
 import '../plugins/pack/pack.dart' show InstalledPlugins, PackIssue, PackLimits, PackRevocation, packHere, packIdPattern, sha256Hex;
 import '../web/http.dart' show pageHttp;
 import 'market_models.dart';
+import 'team_protocol.dart';
+import 'team_uplink.dart';
+import '../wallet/wallet.dart' show WalletError;
 import '../analytics/analytics.dart';
 import '../site.dart';
 
@@ -77,7 +80,7 @@ abstract final class MarketReads {
 /// withdrawals, packages and screenshots needs no identity; reporting, submitting and reviewing are signed by [signer].
 /// Every failure is a [MarketError].
 class MarketApi {
-  MarketApi({required this.hubUrl, this.signer, MarketTransport? transport, DateTime Function()? now})
+  MarketApi({required this.hubUrl, this.signer, this.reviewer, MarketTransport? transport, DateTime Function()? now})
       : _transport = transport ?? (PlatformInfo.isWeb ? pageHttp : _http),
         _now = now ?? DateTime.now;
 
@@ -90,6 +93,15 @@ class MarketApi {
 
   final String hubUrl;
   final NetSigner? signer;
+  final TeamReviewer? reviewer;
+  MarketApi forReview(TeamReviewer reviewer) => MarketApi(hubUrl: hubUrl, signer: signer, reviewer: reviewer, transport: _transport, now: _now);
+
+  Future<String> webCode() async {
+    final j = await _json('POST', const ['web-code'], body: const {}, who: _submitting);
+    final code = _text(j['code']);
+    if (!_hex32.hasMatch(code)) throw const MarketError('bad_request', 'No submission code was issued.');
+    return code;
+  }
   final MarketTransport _transport;
   final DateTime Function() _now;
 
@@ -149,13 +161,12 @@ class MarketApi {
   Future<Uint8List> submissionShot(String sid, int n) => _bytes('GET', ['submissions', _sid(sid), 'shots', '$n'], most: MarketReads.shot, who: _submitting);   // route 12
   Future<SubmissionView> withdraw(String sid) async => _submission(await _json('DELETE', ['submissions', _sid(sid)], who: _submitting));     // route 13
 
-  // --- the review (routes 14 to 21): the admin signed in on this device's hub, by its own key -----------------------
+  // Routes 14 to 21 use this device's hub key with a Team Uplink wallet delegation.
 
   Future<ReviewQueue> reviewQueue() async => ReviewQueue.fromJson(await _json('GET', const ['review'], who: _reviewing));                       // route 14
   Future<ReviewItem> reviewItem(String sid) async => ReviewItem.fromJson(await _json('GET', ['review', _sid(sid)], who: _reviewing));         // route 15
 
-  /// Route 16: start, approve, ask for changes or reject. An approval in [d] must be signed by this api's own signer,
-  /// the key the request is signed with (the relay wants the two to be one).
+  /// Route 16. Approvals must be signed by the wallet that delegated this request.
   Future<ReviewRow> decide(String sid, ReviewDecision d) async {
     final j = await _json('POST', ['review', _sid(sid)], body: d.toJson(), who: _reviewing);
     return ReviewRow.fromJson(j['submission'] is Map ? j['submission'] as Map : const {});
@@ -257,6 +268,9 @@ class MarketApi {
     if (j['ok'] == true) return j;
     final issues = <PackIssue>[for (final i in (j['issues'] is List ? j['issues'] as List : const [])) if (i is Map) PackIssue.fromJson(i)];
     final message = _text(j['message']);
+    if (reviewer != null && j['error'] == 'not_admin') {
+      throw const MarketError('review_denied', 'Reopen Admin with a Team Uplink wallet.', status: 403);
+    }
     throw MarketError(_text(j['error']).isEmpty ? 'broken' : _text(j['error']), message.isEmpty ? 'The Marketplace said no.' : message, status: r.status, issues: issues);
   }
 
@@ -271,6 +285,13 @@ class MarketApi {
       if (by == null) throw MarketError('no_identity', who);
       // Signed over what the relay sees: the method, the path as asked, the time and the body's hash (the empty body's
       // for a GET or a DELETE). A body says its hash and length too, so the relay checks all of it before reading any.
+      if (reviewer != null) {
+        try {
+          sent[TeamProtocol.header] = await reviewer!.proof(by, _now());
+        } on WalletError catch (e) {
+          throw MarketError('review_denied', e.message);
+        }
+      }
       final sha = sha256Hex(bytes);
       final time = _last = math.max(_now().millisecondsSinceEpoch, _last + 1);
       final sig = await by.sign(utf8.encode('ghost-market v1\n$method\n${url.path}\n$time\n$sha'));

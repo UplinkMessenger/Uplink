@@ -14,6 +14,7 @@ const highlights = [
   ['/security/', 'Private|by design.', 'vault', 'lock', 'Uplink Security'],
   ['/relays/', 'Uplink|relays.', 'stars', 'dish', 'Network'],
   ['/docs/developer/', 'Developer|docs.', 'night', 'terminal', 'Uplink Engineering'],
+  ['/plugins/', 'Uplink|plugins.', 'orbit', 'plug', 'Plugin marketplace'],
   ['/partners/', 'Partner|with Uplink.', 'garden', 'flight', 'Partnerships'],
   ['/about/', 'Uplink at|a glance.', 'sky', 'hello', 'About Uplink'],
   ['/provenance/', 'From Satellite.im|to Uplink.', 'sunset', 'scene', 'Provenance'],
