@@ -9,7 +9,7 @@
 /// The circles and workspaces are in the order the person put them, some in folders, as Discord's servers are (Matt,
 /// 2026-12-10; lib/ui/rail_order.dart, and lib/ui/rail_folders.dart for the moving and the folders).
 ///
-/// Contacts, My files, Wallet, Shop, Plugins and New are under them, the plus last, scrolling with them, and your face and Settings are a panel
+/// More (Contacts, My files, Wallet, Plugins and Shop) and New are under them, scrolling with them, and your face and Settings are a panel
 /// laid over the foot of the rail and the list together, as Discord's are (Matt, 2026-12-10: "also justify the +,
 /// friends buttons under the circles in the same sliding part of the navigation rail, make the profile render over the
 /// bottom of the sidebar like discord does ... but replace the notification bell with the settings button";
@@ -116,7 +116,7 @@ class NavRail extends StatelessWidget {
   /// The ring at its head: Home, the conversations.
   final NavItem home;
 
-  /// The app's own rings: Contacts, My files, Wallet, Shop, Plugins and New under the circles ([scrolled]), the rest at its foot (unless
+  /// The app's own rings: More and New under the circles ([scrolled]), the rest at its foot (unless
   /// [foot] is false).
   final List<NavItem> items;
 
@@ -290,21 +290,19 @@ class NavRail extends StatelessWidget {
   }
 
   /// Share the shell's platform and account checks, counts and routes.
-  /// Shop and New remain one press away.
+  /// New remains one press away.
   List<Widget> _places(BuildContext context) {
     final t = context.tokens;
-    final tools = [for (final item in items) if (scrolled.contains(item.id) && item.id != 'new' && item.id != 'shop') item];
-    final shop = items.where((item) => item.id == 'shop').firstOrNull;
+    final tools = [for (final item in items) if (scrolled.contains(item.id) && item.id != 'new') item];
     final plus = items.where((item) => item.id == 'new').firstOrNull;
-    if (tools.isEmpty && plus == null && shop == null) return const [];
+    if (tools.isEmpty && plus == null) return const [];
     return [
       if (t.graphite && (circles.isNotEmpty || workspaces.isNotEmpty))
         Center(child: Container(width: t.len('app-rail-ring') * 0.6, height: t.len('app-line'), margin: EdgeInsets.symmetric(vertical: t.space(2)), color: t.color('app-rule'))),
-      if (shop != null) Center(child: NavRing(key: const ValueKey('rail-shop'), item: shop, shown: active == shop.id, onPressed: () => onSelect(shop.id))),
-      if (tools.isNotEmpty) Padding(padding: EdgeInsets.only(top: shop == null ? 0 : t.space(2)), child: Center(child: _flyout(context, tools))),
+      if (tools.isNotEmpty) Center(child: _flyout(context, tools)),
       if (plus != null)
         Padding(
-          padding: EdgeInsets.only(top: tools.isEmpty && shop == null ? 0 : t.space(2)),
+          padding: EdgeInsets.only(top: tools.isEmpty ? 0 : t.space(2)),
           child: Center(child: NavRing(key: const ValueKey('rail-new'), item: plus, shown: active == plus.id, onPressed: () => onSelect(plus.id))),
         ),
     ];
@@ -346,6 +344,7 @@ class NavRail extends StatelessWidget {
               shortcut: item.count > 0
                   ? UnreadBadge(count: item.count, color: t.color('app-accent'), ink: t.color('app-on-accent'), compact: true)
                   : item.id == active ? const AppIcon(Lucide.check, size: 16) : null,
+              disabled: item.disabled,
               onSelect: () => onSelect(item.id),
               child: Tr(item.label),
             ),
