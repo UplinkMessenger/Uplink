@@ -1,3 +1,4 @@
+import 'sidebar_typing.dart';
 import 'dart:async';
 import 'command_palette.dart' show ChatSearch;
 import 'media_menu.dart';
@@ -166,6 +167,7 @@ class InboxChatRow extends StatelessWidget {
     // the secondary button, especially in pickers that mutate the account.
     return ConversationRow(
       conversation: c, selected: selected, badge: badge,
+      typing: network == null ? null : SidebarTyping.workspace(network, chat.id),
       onPress: onPress, onLongPress: onLongPress ?? onPress,
       onSecondary: onMenu ?? onLongPress ?? () {},
     );
