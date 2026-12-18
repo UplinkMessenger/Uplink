@@ -212,7 +212,23 @@ void main() {
   final menu = find.byKey(const ValueKey('choice-menu'));
   Finder keyed(String k) => find.byKey(ValueKey(k));
 
-  for (final a in Assistant.values) {
+  testWidgets('desktop local assistant opens the download picker instead of hosted controls', (tester) async {
+    final n = ClaudeNetwork.local;
+    app.setFlag(ClaudeNetwork.localFlag, true);
+    await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: n, chatId: n.id), app,
+        size: const Size(980, 760), platform: 'desktop');
+    expect(keyed('pick-effort'), findsNothing);
+    expect(keyed('uplink-prompts'), findsNothing);
+    await tester.tap(keyed('pick-local-model'), kind: PointerDeviceKind.mouse);
+    await settle(tester);
+    expect(find.text('Local models'), findsOneWidget);
+    expect(find.text('Qwen 3 · 0.6B'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+    expect(find.text('Local models'), findsNothing);
+  });
+
+  for (final a in Assistant.hosted) {
     testWidgets('desktop agent ${a.name} opens model and effort above the composer, layout below the header', (tester) async {
       final n = ClaudeNetwork.of(a);
       await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: n, chatId: n.id), app,
