@@ -98,7 +98,7 @@ class RecordCallPlugin extends UplinkPlugin {
       : const [(label: 'Record this call', icon: Lucide.circleDot, video: false)];
 
   /// Starts a recording, with video where [video], and says how it went: why not, or what everyone is being asked.
-  static Future<String> _start(bool video) async {
+  static Future<String> startRecording(bool video) async {
     final rec = CallRecorder.instance;
     final why = await rec.start(video: video);
     if (why != null) return why;
@@ -168,9 +168,9 @@ class RecordCallPlugin extends UplinkPlugin {
   @override
   List<String> get adds => const [
         'Record and Stop in the space\'s header while you\'re in its call',
-        'On a Mac, the call\'s cameras and shared screens too, as one video',
+        'On Mac and Windows, the call\'s cameras and shared screens too, as one video',
         'In a circle, saved into a folder of one of its Files spaces',
-        'A red line over the call for everyone while it records',
+        'Recording Studio beside the call, with live levels and markers',
         'Each person asked first; only those who say yes are in it',
         'Recordings kept on this device, to play, share or send to the space',
       ];
@@ -191,7 +191,7 @@ class RecordCallPlugin extends UplinkPlugin {
           return [
             // One button: the first way of starting, with video where the device can. The call's menu has the other.
             if (rec.recording == null)
-              for (final c in startChoices(video: CallRecorder.videoSupported).take(1)) PluginAction(label: c.label, icon: c.icon, run: (host) async => host.say(await _start(c.video)))
+              for (final c in startChoices(video: CallRecorder.videoSupported).take(1)) PluginAction(label: c.label, icon: c.icon, run: (host) async => host.say(await startRecording(c.video)))
             else
               PluginAction(label: 'Stop recording', icon: Lucide.circleStop, danger: true, run: (host) async => host.say(_stopped(await rec.stop()))),
           ];
@@ -201,7 +201,7 @@ class RecordCallPlugin extends UplinkPlugin {
           final rec = CallRecorder.instance;
           return [
             if (rec.recording == null && !rec.finishing)
-              for (final c in startChoices(video: CallRecorder.videoSupported)) PluginAction(label: c.label, icon: c.icon, run: (host) async => host.say(await _start(c.video)))
+              for (final c in startChoices(video: CallRecorder.videoSupported)) PluginAction(label: c.label, icon: c.icon, run: (host) async => host.say(await startRecording(c.video)))
             else if (rec.recording != null)
               PluginAction(
                 label: 'Stop recording',

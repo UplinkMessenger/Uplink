@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show RoomEvent;
 import 'package:ghost_messaging/ui/recording_float.dart';
-import 'package:ghost_messaging/ui/recording_ui.dart' show RecordingBanner;
+import 'package:ghost_messaging/ui/recording_ui.dart' show RecordingBanner, RecordingStudio;
 import 'package:ghost_messaging/ui/space_designs/space_design.dart' show CallBanners;
 import 'package:ghost_messaging/voice/channels.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -17,6 +17,8 @@ import 'package:ghost_messaging/voice/recorder.dart';
 import 'package:ghost_messaging/voice/recording_playback.dart';
 
 import 'support/list_harness.dart';
+import 'support/space_call_harness.dart';
+import 'package:ghost_messaging/ui/space_designs/telegram.dart';
 
 /// The recording over the app (lib/ui/recording_float.dart; Matt, 2026-11-20: "show the different audio tracks being
 /// recorded and the sound waves from each audio track, collapse it to a button that can be moved around the app when
@@ -423,7 +425,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the recording banner over the call has Mixer beside Stop, and Mixer opens the drawer', (tester) async {
+  testWidgets('Studio can give space back to a running call and reopen', (tester) async {
+    final v = Voice.instance;
+    v.session = VoiceSession(channel: VoiceChannel.make('Friday hang'), route: _NoRoute(), media: _NoMedia(), name: 'Matt');
+    addTearDown(() => v.session = null);
+    addTearDown(tester.view.reset);
+    final h = await SpaceHarness.load(tester);
+    final studio = RecordingStudio(enabled: true, visible: true, child: TelegramCall(call: h.call()));
+    await h.shoot(tester, studio, 'studio', size: SpaceHarness.computer, dark: true, dir: '../build/themes/recording');
+    final call = find.byType(TelegramCall);
+    final original = tester.getSize(call);
+    expect(find.text('Recording Studio'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Compact studio'));
+    await tester.pump();
+    expect(tester.getSize(call).width, greaterThan(original.width));
+    await tester.tap(find.bySemanticsLabel('Expand studio'));
+    await tester.pump();
+    expect(tester.getSize(call), original);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Studio reserves a side panel or a compact row without overlapping the call', (tester) async {
+    final v = Voice.instance;
+    final session = v.session = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: _NoMedia(), name: 'Matt');
+    addTearDown(() => v.session = null);
+    final sheet = await loadSheet(tester);
+    const call = SizedBox.expand(key: ValueKey('call-content'));
+    const studio = RecordingStudio(enabled: true, visible: true, child: call);
+    for (final size in [const Size(1100, 500), const Size(360, 640), const Size(640, 240)]) {
+      await pumpScreen(tester, sheet, studio, AppState(), size: size);
+      final panel = tester.getRect(find.byKey(const ValueKey('recording-studio')));
+      final page = tester.getRect(find.byWidget(call));
+      expect(panel.overlaps(page), isFalse);
+      expect(find.text('Record audio').hitTestable(), findsOneWidget);
+      expect(find.text('Record video'), CallRecorder.videoSupported ? findsOneWidget : findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+    session.members['kev'] = const VoiceMember('kev', name: 'Kevin', notices: true, recording: 'rec-1');
+    await pumpScreen(tester, sheet, const RecordingStudio(enabled: false, visible: true, child: call), AppState(), size: const Size(320, 640));
+    expect(find.text('Record audio'), findsNothing);
+    await tester.tap(find.text('Include me'));
+    await tester.pump();
+    expect(session.agreed, contains('rec-1'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the live studio has Mixer beside Stop, and Mixer opens the drawer', (tester) async {
     final v = Voice.instance;
     v.session = VoiceSession(channel: VoiceChannel.make('Lounge'), route: _NoRoute(), media: _NoMedia(), name: 'Matt')..recording = 'rec-1';
     addTearDown(() => v.session = null);

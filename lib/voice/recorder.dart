@@ -253,6 +253,21 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
   /// and shared screens too, where this device can ([videoSupported]) and the picture's file can be begun; otherwise
   /// the voices alone, and [recordingVideo] says which it was.
   Future<String?> start({bool video = false}) async {
+    if (starting) return 'A recording is already starting.';
+    _starting = true;
+    notifyListeners();
+    try {
+      return await _begin(video);
+    } finally {
+      _starting = false;
+      notifyListeners();
+    }
+  }
+
+  bool _starting = false;
+  bool get starting => _starting;
+
+  Future<String?> _begin(bool video) async {
     final v = Voice.instance;
     final s = v.session;
     if (s == null) return 'There is no call to record.';
@@ -297,7 +312,6 @@ class CallRecorder extends ChangeNotifier implements RecordingDesk {
       final now = _now;
       if (now != null) meter.read(_files(now));
     });
-    notifyListeners();
     return null;
   }
 

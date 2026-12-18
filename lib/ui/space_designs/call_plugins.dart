@@ -17,6 +17,7 @@ import '../../plugins/plugin.dart';
 import '../../plugins/soundboard.dart';
 import '../spotify_panel.dart';
 import '../../plugins/registry.dart';
+import '../../plugins/record_call.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
 import '../common.dart';
@@ -58,6 +59,13 @@ abstract final class CallPlugins {
 
   /// Whether plugin `id` is on in [c] as its circle says, in the shape the registry asks for.
   static bool? Function(String id) _circleOn(VoiceChannel c) => (id) => Circles.instance.pluginOnIn(c, id);
+
+  static bool recordingEnabled(VoiceChannel channel) {
+    final app = Voice.instance.app;
+    const plugin = RecordCallPlugin();
+    return app != null && PluginRegistry.instance.isOnIn(plugin, AppStore(app),
+        inCircle: channel.circle != null, circleOn: _circleOn(channel)(plugin.id));
+  }
 
   /// What the plugins that are on in this call have for its menu.
   static List<SpaceExtra> extras() {

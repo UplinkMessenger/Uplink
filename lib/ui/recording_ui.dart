@@ -1,7 +1,7 @@
 /// What a call shows of a recording, and the recordings kept on this device (lib/voice/recorder.dart; Matt, 2026-11-19:
 /// "a "record call" plugin where it records the call to an MP4 with multiple named audio tracks").
 ///
-/// The line over the call is drawn whatever plugins are on: everyone in a call being recorded is told, and asked
+/// The consent prompt is drawn whatever plugins are on: everyone in a call being recorded is told, and asked
 /// whether their voice may be in it; until they say yes it is not.
 library;
 
@@ -20,19 +20,61 @@ import '../files/files_store.dart';
 import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../voice/channels.dart';
+import '../plugins/record_call.dart';
 import '../plugins/scribe.dart' show ScribePlugin;
 import '../voice/recorder.dart';
 import '../voice/scribe.dart';
 import '../voice/voice.dart';
 import 'common.dart';
 import 'followed_topics.dart';
-import 'recording_float.dart' show showRecordingMixer, showRecordingPlayback;
+import 'recording_float.dart' show LevelMeter, showRecordingMixer, showRecordingPlayback;
 import 'video_screen.dart';
 import '../l10n/words.dart';
 
-/// The red line over a call that is being recorded: who records, whose voices are in it, and this device's answer.
+/// Reserve layout space for recording without covering call controls or shared screens.
+class RecordingStudio extends StatefulWidget {
+  const RecordingStudio({super.key, required this.visible, required this.enabled, required this.child});
+  final bool visible, enabled;
+  final Widget child;
+
+  @override
+  State<RecordingStudio> createState() => _RecordingStudioState();
+}
+
+class _RecordingStudioState extends State<RecordingStudio> {
+  bool compact = false;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+    final wide = box.maxWidth >= 820;
+    final side = wide && !compact;
+    final visible = widget.visible;
+    final t = context.tokens;
+    final panel = DecoratedBox(
+      key: const ValueKey('recording-studio'),
+      decoration: BoxDecoration(color: t.color('app-paper'), border: BorderDirectional(
+        start: side ? BorderSide(color: t.color('app-rule')) : BorderSide.none,
+        bottom: side ? BorderSide.none : BorderSide(color: t.color('app-rule')),
+      )),
+      child: SafeArea(bottom: side, child: SingleChildScrollView(
+        primary: false,
+        child: RecordingBanner(enabled: widget.enabled, side: side,
+            toggle: wide ? () => setState(() => compact = !compact) : null),
+      )),
+    );
+    return Flex(direction: side ? Axis.horizontal : Axis.vertical, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (visible && !side) ConstrainedBox(constraints: BoxConstraints(maxHeight: box.maxHeight * .36), child: panel),
+      Expanded(key: const ValueKey('studio-call'), child: MediaQuery.removePadding(context: context, removeTop: visible && !side, child: widget.child)),
+      if (visible && side) SizedBox(width: 286, child: panel),
+    ]);
+  });
+}
+
+/// Transport, track levels and participation controls for the current call.
 class RecordingBanner extends StatefulWidget {
-  const RecordingBanner({super.key});
+  const RecordingBanner({super.key, this.enabled = false, this.side = false, this.toggle});
+  final VoidCallback? toggle;
+  final bool enabled, side;
 
   static const red = Color(0xFFDD3A30);
 
@@ -50,7 +92,7 @@ class RecordingBanner extends StatefulWidget {
       toast(context, 'The recording couldn\'t be saved');
       return;
     }
-    toast(context, 'Recording saved', action: GlacierToastAction(label: 'Open', onPress: () => push(context, (_) => const RecordingsScreen())));
+    toast(context, CallRecorder.instance.savedTo ?? 'Recording saved', action: GlacierToastAction(label: 'Open', onPress: () => push(context, (_) => const RecordingsScreen())));
   }
 }
 
@@ -98,49 +140,105 @@ class _RecordingBannerState extends State<RecordingBanner> {
         final t = context.tokens;
         final rec = CallRecorder.instance;
         final lines = <Widget>[];
-        // [icon] before the words: Stop has its square (Matt, 2026-11-19: "use icons for starting and stopping recording").
-        Widget pill(String label, VoidCallback onPressed, {bool solid = false, LucideIcon? icon}) => Padding(
-              padding: EdgeInsetsDirectional.only(start: t.space(2)),
-              child: GlacierPressable(
-                onPressed: onPressed,
-                semanticLabel: label,
-                builder: (context, state) => Container(
-                  padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-                  decoration: BoxDecoration(color: solid ? const Color(0xFFFFFFFF) : const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(999)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (icon != null) ...[AppIcon(icon, size: 13, strokeWidth: 2.4, color: solid ? red : const Color(0xFFFFFFFF)), SizedBox(width: t.space(1))],
-                    Text(label, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: solid ? red : const Color(0xFFFFFFFF))),
-                  ]),
-                ),
+        final ink = t.color('app-ink');
+        final muted = t.color('app-ink-3');
+        final side = widget.side;
+        Widget button(String label, LucideIcon icon, VoidCallback run, {bool primary = false}) {
+          final color = primary ? const Color(0xFFFFFFFF) : ink;
+          return GlacierPressable(
+            semanticLabel: label,
+            onPressed: run,
+            builder: (context, state) => Container(
+              constraints: const BoxConstraints(minHeight: 38),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: primary ? (state.pressed || state.hovered ? const Color(0xFFAE2822) : const Color(0xFFC8322B))
+                    : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                borderRadius: BorderRadius.circular(t.radius('md')),
               ),
-            );
-        Widget line(String words, List<Widget> buttons, {String? key}) => Container(
-              key: key == null ? null : ValueKey(key),
-              margin: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-              padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2)),
-              decoration: BoxDecoration(color: red, borderRadius: BorderRadius.circular(t.radius('lg'))),
-              child: Row(children: [
-                const AppIcon(Lucide.circleDot, size: 16, strokeWidth: 2.4, color: Color(0xFFFFFFFF)),
-                SizedBox(width: t.space(2)),
-                Expanded(child: Text(words, maxLines: 2, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: const Color(0xFFFFFFFF)))),
-                ...buttons,
+              child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                AppIcon(icon, size: 16, color: color),
+                const SizedBox(width: 6),
+                Flexible(child: Text(label, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: color))),
               ]),
-            );
-        if (s.recording != null) {
-          final since = rec.since;
-          final clock = since == null ? '' : ' · ${_clock(DateTime.now().difference(since))}';
-          final names = rec.recordedNames;
-          final others = names.length <= 1 ? 'only your voice so far' : names.skip(1).join(', ');
-          // Mixer opens the tracks, their meters and faders full screen (Matt, 2026-11-20: "make the recording plugin
-          // banner have a button for "mixer" and have it open a drawer full screen with the audio tracks and whatnot").
-          // With the cameras and shared screens of those who said yes to both (GMFB-42).
-          lines.add(line('Recording${rec.recordingVideo ? ' with video' : ''}$clock · $others', [
-            pill('Mixer', () => unawaited(showRecordingMixer(context)), icon: Lucide.slidersHorizontal),
-            pill('Stop', () => _stop(context), solid: true, icon: Lucide.square),
-          ], key: 'recording-mine'));
-        } else if (rec.finishing) {
-          lines.add(line('Saving the recording…', const [], key: 'recording-saving'));
+            ),
+          );
         }
+        Widget wrap(List<Widget> children) => Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: children);
+        Widget note(String text) => Text(text, style: pageText(t, t.fontSize('sm'), color: muted));
+        final mine = s.recording != null;
+        final library = IconTap(icon: Lucide.folderOpen, label: 'Saved recordings', box: 40,
+            onPressed: () => push(context, (_) => const RecordingsScreen()));
+        final toggle = IconTap(icon: side ? Lucide.chevronRight : Lucide.panelLeft,
+            label: side ? 'Compact studio' : 'Expand studio', box: 38, onPressed: widget.toggle);
+        if (side) {
+          lines.add(Row(children: [
+            const AppIcon(Lucide.audioLines, size: 20, color: red),
+            const SizedBox(width: 10),
+            Expanded(child: Text('Recording Studio', style: pageText(t, t.fontSize('lg'), weight: 'bold', color: ink))),
+            if (widget.toggle != null) toggle,
+          ]));
+        }
+        if (rec.finishing || rec.starting) {
+          lines.add(Text(rec.finishing ? 'Saving the recording…' : 'Starting recording…',
+              key: ValueKey(rec.finishing ? 'recording-saving' : 'recording-starting'), style: pageText(t, t.fontSize('sm'), color: ink)));
+        } else if (mine) {
+          final since = rec.since;
+          final clock = since == null ? '0:00' : _clock(DateTime.now().difference(since));
+          lines.add(Container(
+            key: const ValueKey('recording-mine'),
+            child: wrap([
+              Row(mainAxisSize: side ? MainAxisSize.max : MainAxisSize.min, children: [
+                const AppIcon(Lucide.circleDot, size: 16, color: red),
+                const SizedBox(width: 6),
+                Text(clock, style: pageText(t, side ? 30 : 15, weight: 'bold', color: ink)
+                    .copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                if (rec.recordingVideo) ...[const SizedBox(width: 6), AppIcon(Lucide.video, size: 16, color: muted)],
+              ]),
+              if (!side && widget.toggle != null) toggle,
+              button('Mixer', Lucide.slidersHorizontal, () => unawaited(showRecordingMixer(context))),
+              button('Stop', Lucide.square, () => _stop(context), primary: true),
+              IconTap(icon: Lucide.flag, label: 'Add marker', box: 38, onPressed: () {
+                final at = rec.mark();
+                if (at != null) toast(context, 'Marked at ${_clock(Duration(seconds: at.floor()))}');
+              }),
+            ]),
+          ));
+          if (side) {
+            lines.add(note(rec.recordingVideo ? 'Recording voice and video' : 'Recording voice only'));
+            if (rec.markers.isNotEmpty) lines.add(note('Markers · ${rec.markers.map((m) => _clock(Duration(seconds: m.floor()))).join(' · ')}'));
+            for (final track in rec.tracks) {
+              lines.add(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(track.live ? track.name : '${track.name} · inactive', style: pageText(t, t.fontSize('sm'), color: track.live ? ink : muted)),
+                const SizedBox(height: 6),
+                LevelMeter(vertical: false, listenable: rec.meter,
+                  read: () => (track.live ? rec.meter.now[track.key] : null) ?? (peak: 0.0, rms: 0.0)),
+              ]));
+            }
+          }
+        } else if (widget.enabled) {
+          if (side) {
+            lines.add(Text(s.channel.name, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: ink)));
+            lines.add(note('Each person chooses whether to join the recording. Every voice gets its own track.'));
+          }
+          Future<void> start(bool video) async {
+            final message = await RecordCallPlugin.startRecording(video);
+            if (context.mounted) toast(context, message);
+          }
+          lines.add(wrap([
+            SizedBox(width: side ? double.infinity : null, child: button('Record audio', Lucide.circleDot, () => start(false), primary: true)),
+            if (CallRecorder.videoSupported) SizedBox(width: side ? double.infinity : null, child: button('Record video', Lucide.video, () => start(true))),
+            if (!side && widget.toggle != null) toggle,
+            if (!side) library,
+          ]));
+          if (side) lines.add(note(s.channel.circle == null ? 'Saved on this device' : 'Saved here and in circle Files when available'));
+        }
+        if (side && (widget.enabled || mine)) {
+          lines.add(Container(height: 1, color: t.color('app-rule')));
+          lines.add(button('Saved recordings', Lucide.folderOpen, () => push(context, (_) => const RecordingsScreen())));
+        }
+        if (!side && widget.toggle != null && !mine && !widget.enabled) lines.add(toggle);
+        var consentIndex = side ? 1 : 0;
         for (final e in s.recordingsByOthers.entries) {
           final who = v.nameOf(e.value);
           final yes = s.agreed.contains(e.key), no = s.declined.contains(e.key);
@@ -149,14 +247,30 @@ class _RecordingBannerState extends State<RecordingBanner> {
           final video = s.takesVideo(e.key);
           final what = (yes ? s.pictured.contains(e.key) : video) ? 'voice and video' : 'voice';
           final are = what == 'voice' ? 'is' : 'are', not = what == 'voice' ? 'isn\'t' : 'aren\'t';
-          if (!yes && !no) {
-            lines.add(line('$who is recording this call. Include your $what?', [pill('Leave me out', () => s.answerRecording(e.key, false)), pill('Include me', () => s.answerRecording(e.key, true), solid: true)], key: 'recording-ask'));
-          } else {
-            lines.add(line(yes ? '$who is recording · your $what $are in it' : '$who is recording · your $what $not in it', [pill(yes ? 'Leave me out' : 'Include me', () => s.answerRecording(e.key, !yes))], key: 'recording-other'));
-          }
+          final ask = !yes && !no;
+          lines.insert(consentIndex++, Semantics(liveRegion: true, child: Container(
+            key: ValueKey('recording-${ask ? 'ask' : 'other'}-${e.key}'),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(ask ? '$who is recording this call. Include your $what?' : '$who is recording · your $what ${yes ? are : not} in it',
+                  style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: ink)),
+              const SizedBox(height: 8),
+              wrap([
+                if (!no) button('Leave me out', Lucide.x, () => s.answerRecording(e.key, false)),
+                if (!yes) button('Include me', Lucide.check, () => s.answerRecording(e.key, true)),
+              ]),
+            ]),
+          )));
         }
         if (lines.isEmpty) return const SizedBox.shrink();
-        return Semantics(liveRegion: true, child: Column(mainAxisSize: MainAxisSize.min, children: lines));
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: side ? 16 : 10, vertical: side ? 12 : 6),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final line in lines) ...[
+              if (line != lines.first) SizedBox(height: side ? 14 : 8),
+              line,
+            ],
+          ]),
+        );
       },
     );
   }
@@ -192,7 +306,7 @@ class RecordingsScreen extends StatelessWidget implements UsagePage {
                   SettingsEmpty(
                     icon: AppIcon(Lucide.circleDot, size: 28, color: t.color('app-ink-3')),
                     title: 'No recordings yet',
-                    body: const Tr('Record a call from its menu. Each voice is a track of its own, named, and only the voices of people who say yes are in it.'),
+                    body: const Tr('Choose Record audio in a space call. Each voice is a track of its own, named, and only the voices of people who say yes are in it.'),
                   ),
                 ])
               : ListView(padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(2), t.space(4), t.space(8)), children: [

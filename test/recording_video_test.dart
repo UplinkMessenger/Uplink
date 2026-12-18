@@ -292,6 +292,15 @@ void main() {
       s.notifyListeners();
     }
 
+    test('overlapping starts create one recording', () async {
+      if (!CallRecorder.supported) return;
+      final first = CallRecorder.instance.start();
+      expect(await CallRecorder.instance.start(), isNotNull);
+      expect(await first, isNull);
+      expect(methods().where((m) => m == 'start'), hasLength(1));
+      expect(CallRecorder.instance.starting, isFalse);
+    });
+
     test('started without the choice it is the voices alone, as it always was', () async {
       if (!CallRecorder.supported) return;
       expect(await CallRecorder.instance.start(), isNull);
