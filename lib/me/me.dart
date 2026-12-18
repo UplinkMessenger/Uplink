@@ -449,6 +449,7 @@ class Me extends ChangeNotifier {
         _hints.clear();
         if (updates.contains(0)) unawaited(KeptLists.instance.pull().catchError((Object _) => false));
         if (updates.contains(1)) {
+          unawaited(KeptLists.instance.syncLinks());
           unawaited(PluginSync.instance.sync());
           unawaited(CurlSync.instance.pull());
           unawaited(syncOwnWords());
@@ -466,6 +467,7 @@ class Me extends ChangeNotifier {
         ready = true;
         _takeSouls(m);
         final syncing = Future.wait<void>([
+          KeptLists.instance.syncLinks(),
           KeptLists.instance.pull().then<void>((_) {}),
           CurlSync.instance.pull(),
           PluginSync.instance.sync(),

@@ -31,6 +31,79 @@ class KeptLists {
   Future<Map<String, Object?>?> Function() _read = () => Me.instance.kept(strict: true);
   Future<void> Function(Map<String, Object?>) _write = (what) => Me.instance.keep(what);
 
+  // The legacy lists key is generated per installation and may not yet
+  // have been backed up when another device signs in. Mirror only chat
+  // links in the account-encrypted document shared by signed-in devices.
+  Timer? _linksRetry;
+  Future<void>? _linkRun;
+  bool _again = false;
+  int _linkFailures = 0;
+
+  void linksChanged() {
+    if (_account.isEmpty) return;
+    _linksRetry?.cancel();
+    _linksRetry = Timer(const Duration(milliseconds: 350), () => unawaited(syncLinks()));
+  }
+
+  Future<void> syncLinks() {
+    if (_account.isEmpty) return Future.value();
+    if (_linkRun != null) {
+      _again = true;
+      return _linkRun!;
+    }
+    return _linkRun = _syncLinks().whenComplete(() {
+      _linkRun = null;
+      if (_again) {
+        _again = false;
+        linksChanged();
+      }
+    });
+  }
+
+  Future<void> _syncLinks() async {
+    final account = _account;
+    final state = app!;
+    final joined = state.choice('acct_joined', '');
+    bool valid() => identical(state, app) && account == _account && joined == state.choice('acct_joined', '');
+    _linksRetry?.cancel();
+    try {
+      if (!await Me.instance.curlReady() || !valid()) return;
+      await exchangeLinks(state, valid, () => Me.instance.curlKept(strict: true),
+          (next) => Me.instance.curlKeep(next, fromRead: true));
+      _linkFailures = 0;
+    } catch (_) {
+      if (valid()) {
+        final delay = 2 << min(7, _linkFailures++);
+        _linksRetry = Timer(Duration(seconds: delay), () => unawaited(syncLinks()));
+      }
+    }
+  }
+
+  @visibleForTesting
+  static Future<void> exchangeLinks(AppState state, bool Function() valid,
+      Future<Map<String, Object?>?> Function() read,
+      Future<void> Function(Map<String, Object?>) write) async {
+    for (var attempt = 0; attempt < 3 && valid(); attempt++) {
+      final doc = await read();
+      if (!valid() || (doc != null && doc['v'] != 1)) return;
+      final remote = doc?['chatLinks'] ?? '';
+      if (remote is! String) return;
+      final local = state.choice(ChatLinks.key, '');
+      final merged = ChatLinks.merge(local, remote);
+      if (merged != local) {
+        state.set(ChatLinks.key, merged);
+        ChatLinks.instance.heard();
+      }
+      if (!valid() || merged == remote) return;
+      try {
+        await write({'v': 1, 'entries': const <String, Object?>{}, ...?doc, 'chatLinks': merged});
+        return;
+      } on MeError catch (e) {
+        if (e.code != 'conflict' || attempt == 2) rethrow;
+      }
+    }
+  }
+
   /// The app's choices, which hold the networks' lists; set as the app starts (lib/main.dart), null in a test.
   AppState? app;
   Timer? _push;
@@ -121,7 +194,7 @@ class KeptLists {
         removed.addAll(old.difference(here));
         removed.removeAll(merged);
       }
-      final raw = merged.join(_sep);
+      final raw = k == ChatLinks.key ? ChatLinks.merge(local[k] ?? '', inbox[k] as String? ?? '') : merged.join(_sep);
       if (raw != (local[k] ?? '')) changes[k] = raw;
       inbox[k] = raw;
       if (removed.isNotEmpty || removals.containsKey(k)) removals[k] = removed.join(_sep);
@@ -142,7 +215,10 @@ class KeptLists {
       if (state.choice(e.key, '') != (local[e.key] ?? '')) continue;
       state.set(e.key, e.value);
       changed = true;
-      if (e.key == ChatLinks.key) ChatLinks.instance.heard();
+      if (e.key == ChatLinks.key) {
+        ChatLinks.instance.heard();
+        linksChanged();
+      }
     }
     if (writing && edits == _edits) state.keep('kept_pending_$account', '');
     if (!writing && state.choice('kept_pending_$account', '') == 'yes') _schedule();

@@ -52,6 +52,11 @@ class ChatLinks extends ChangeNotifier {
   Map<String, ({int at, String value})> get _now {
     final raw = _app?.choice(key, '') ?? '';
     if (raw == _raw) return _state;
+    _raw = raw;
+    return _state = _decode(raw);
+  }
+
+  static Map<String, ({int at, String value})> _decode(String raw) {
     final s = <String, ({int at, String value})>{};
     for (final item in raw.split(_items)) {
       final p = item.split(_parts);
@@ -62,8 +67,18 @@ class ChatLinks extends ChangeNotifier {
       // The newest wins; two written in the same microsecond, the larger value, so every device settles the same way.
       if (had == null || at > had.at || (at == had.at && p[2].compareTo(had.value) > 0)) s[p[1]] = (at: at, value: p[2]);
     }
-    _raw = raw;
-    return _state = s;
+    return s;
+  }
+
+  // Keep the winning entry per address, including unlinks. Stable ordering
+  // prevents two devices from continually rewriting the same choices.
+  static String merge(String local, String remote) {
+    final entries = _decode('$local$_items$remote').entries.toList()
+      ..sort((a, b) {
+        final byTime = a.value.at.compareTo(b.value.at);
+        return byTime != 0 ? byTime : a.key.compareTo(b.key);
+      });
+    return [for (final e in entries) '${e.value.at}$_parts${e.key}$_parts${e.value.value}'].join(_items);
   }
 
   /// The person [address] is linked to; null where it is linked to no one.
@@ -103,7 +118,7 @@ class ChatLinks extends ChangeNotifier {
   String link(String address, String other) {
     final a = personOf(address), b = personOf(other);
     final person = a ?? b ?? _newId();
-    final moving = <String>{address, other, if (a != null && a != person) ...membersOf(a), if (b != null && b != person) ...membersOf(b)};
+    final moving = <String>{if (a != person) address, if (b != person) other, if (a != null && a != person) ...membersOf(a), if (b != null && b != person) ...membersOf(b)};
     _write({for (final m in moving) 'm:$m': person});
     return person;
   }
@@ -139,11 +154,14 @@ class ChatLinks extends ChangeNotifier {
       if (v.at >= at) at = v.at + 1;
     }
     if (at <= _last) at = _last + 1;
-    _last = at;
-    final s = {..._now, for (final e in changes.entries) e.key: (at: at, value: e.value)};
+    // The first member supplies the title and avatar. Give members distinct
+    // times so merging on another device preserves the original selection.
+    final s = {..._now, for (final e in changes.entries) e.key: (at: at++, value: e.value)};
+    _last = at - 1;
     // Only each one's newest entry is written: what an older device brings back is outdone again by these.
     app.set(key, [for (final e in s.entries) '${e.value.at}$_parts${e.key}$_parts${e.value.value}'].join(_items));
     KeptLists.instance.changed();
+    KeptLists.instance.linksChanged();
     notifyListeners();
   }
 

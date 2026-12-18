@@ -8,6 +8,8 @@ import 'package:ghost_messaging/account/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/account_helper.dart';
 import 'package:ghost_messaging/inbox/curl_sync.dart';
+import 'package:ghost_messaging/inbox/chat_links.dart';
+import 'package:ghost_messaging/kept_lists.dart';
 import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/workspaces.dart';
 import 'package:ghost_messaging/plugins/portable_sync.dart';
@@ -242,6 +244,45 @@ void main() {
     expect(desk.draftsFor('room'), isEmpty);
     expect(desk.enabled(PortableTopic.connections),isFalse);
     expect(desk.listings,isEmpty);
+  });
+
+  test('Same person links cross the sealed account relay with independent install keys', () async {
+    final keys = NetKeys.generate();
+    final previous = HubCarrier.device;
+    addTearDown(() => HubCarrier.device = previous);
+    Future<Me> connect(String device) async {
+      HubCarrier.device = device;
+      final hub = HubCarrier(url: 'ws://127.0.0.1:$port/hub', signer: KeysSigner(keys));
+      addTearDown(hub.stop);
+      await hub.start();
+      await _until(() => hub.state.value == CarrierState.up);
+      final me = Me.forTest();
+      await me.start(MemoryMeStore(), ChangeNotifier(), () => hub);
+      me.wake();
+      await _until(() => me.syncV2);
+      return me;
+    }
+    final a = await connect('a' * 16), b = await connect('b' * 16);
+    addTearDown(() => ChatLinks.reset());
+    final desktop = AppState(), phone = AppState();
+    Future<void> exchange(Me me, AppState state) => KeptLists.exchangeLinks(state, () => true,
+        () => me.curlKept(strict: true), (doc) => me.curlKeep(doc, fromRead: true));
+    ChatLinks.reset(desktop);
+    final person = ChatLinks.instance.link('telegram:one', 'discord:two');
+    await exchange(a, desktop);
+    ChatLinks.reset(phone);
+    await exchange(b, phone);
+    expect(ChatLinks.instance.membersOf(person), ['telegram:one', 'discord:two']);
+    ChatLinks.instance.link('telegram:one', 'text:friend');
+    await exchange(b, phone);
+    ChatLinks.reset(desktop);
+    await exchange(a, desktop);
+    expect(ChatLinks.instance.membersOf(person), ['telegram:one', 'discord:two', 'text:friend']);
+    ChatLinks.instance.separate(person);
+    await exchange(a, desktop);
+    ChatLinks.reset(phone);
+    await exchange(b, phone);
+    expect(ChatLinks.instance.people, isEmpty);
   });
 
   test('sealed slots reject stale writes, signal a sibling, and survive a legacy edit', () async {

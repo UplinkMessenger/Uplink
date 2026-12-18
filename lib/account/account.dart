@@ -1008,6 +1008,7 @@ class Account extends ChangeNotifier {
     final p = profiles;
     final drive = p is AccountLeavesDrive ? (p as AccountLeavesDrive).leaveDrive().catchError((_) {}) : null;
     store.set('acct_address', '');
+    store.set('inbox_links', '');
     store.set('acct_sealed', '');
     store.set('acct_mode', '');
     store.set('acct_pw_auto', '');

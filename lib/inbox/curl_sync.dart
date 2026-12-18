@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../account/account.dart';
 import '../app_state.dart';
+import '../kept_lists.dart';
 import '../me/me.dart';
 import '../plugins/plugin_sync.dart';
 import '../sms.dart';
@@ -61,7 +62,10 @@ class CurlSync {
     var ticks = 0;
     if (a != null) {
       _every = Timer.periodic(const Duration(minutes: 2), (_) {
-        if (!_me().syncV2 || ++ticks % 5 == 0) unawaited(pull());
+        if (!_me().syncV2 || ++ticks % 5 == 0) {
+          unawaited(pull());
+          if (identical(KeptLists.instance.app, a)) unawaited(KeptLists.instance.syncLinks());
+        }
       });
     }
   }

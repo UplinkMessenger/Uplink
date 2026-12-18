@@ -254,6 +254,11 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   Keys.instance.start(state);
   // What game runs on this computer, told to friends and spaces while Game activity is added (lib/games).
   GamePresence.instance.start(state);
+  // Register linked chats before startPeople can receive the relay hello.
+  // Other inbox lists remain local on desktop.
+  ChatLinks.instance.app = state;
+  KeptLists.instance.shares = (key) => key == ChatLinks.key;
+  KeptLists.instance.app = state;
   // And the circles, whose rooms ride Voice's connection (lib/circles/circles.dart).
   // On its own it runs the app's network itself, as the phone does: the routes, friends, groups, then voice and circles
   // (lib/people.dart). Paired, those are the phone's, asked across the link.
@@ -315,15 +320,6 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // Sign-ins synced across the account (the browser extension's, and those made on another device): never set up on a
   // computer before, so none reached one (Matt, 2026-11-21: "the curl should automatically be applied to all devices").
   CurlSync.instance.app = state;
-  // One person's chats linked as one (lib/inbox/chat_links.dart) are kept in this computer's choices. They were kept
-  // only through KeptLists' choices, which the phone's start sets and a computer's never did, so on a computer "Same
-  // person as…" said the chats were one and kept nothing (GMFB-176, Matt, Mac 0.13.72: "says it's going through but it
-  // doesn't combine the chats in the UI").
-  ChatLinks.instance.app = state;
-  // And kept on the account, as a phone keeps them, for its other devices (GMFB-176, Matt, 2026-12-15: "yes", to links
-  // made on a computer syncing): only those. The computer's other lists of the networks stay its own, as they were.
-  KeptLists.instance.shares = (key) => key == ChatLinks.key;
-  KeptLists.instance.app = state;
   // And at once, as the computer starts (the relay's hello may have come before, or never, on a computer paired but
   // without the account), once its networks are up; and whenever the link to its phone comes up.
   final inboxUp = networksUp.then((_) => CurlSync.instance.pull()).catchError((Object error) {

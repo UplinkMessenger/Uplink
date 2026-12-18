@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/inbox/chat_links.dart';
 import 'package:ghost_messaging/kept_lists.dart';
+import 'package:ghost_messaging/me/me.dart' show MeError;
 
 /// GMFB-176 (Matt, 2026-12-15: "yes", to chats linked on a computer syncing to the account's other devices): a computer
 /// keeps its linked chats on the account as a phone keeps its lists (lib/kept_lists.dart), and only those. What it
@@ -85,6 +86,70 @@ void main() {
     await kept.pull();
     expect(app.choice('inbox_telegram_archived', ''), 't-old');
     expect(app.choice(ChatLinks.key, ''), phoneLinks);
+  });
+
+  test('links and reply choice converge across installs without sharing their lists key', () async {
+    final phone = AppState()..set('kept_key', 'phone');
+    final desktop = AppState()..set('kept_key', 'desktop');
+    var doc = <String, Object?>{'v': 1, 'entries': {'existing': 1}, 'future': true};
+    var writes = 0;
+    Future<void> sync(AppState state) => KeptLists.exchangeLinks(state, () => true, () async => doc, (next) async {
+      doc = next;
+      writes++;
+    });
+    ChatLinks.reset(phone);
+    final person = ChatLinks.instance.link('telegram:t', 'discord:d');
+    ChatLinks.instance.choose(person, 'telegram:t');
+    await sync(phone);
+    ChatLinks.reset(desktop);
+    var notifications = 0;
+    ChatLinks.instance.addListener(() => notifications++);
+    await sync(desktop);
+    expect(notifications, 1);
+    expect(ChatLinks.instance.membersOf(person), containsAll(['telegram:t', 'discord:d']));
+    expect(ChatLinks.instance.chosen(person)?.address, 'telegram:t');
+    ChatLinks.instance.link('telegram:t', 'text:kevin');
+    await sync(desktop);
+    ChatLinks.reset(phone);
+    await sync(phone);
+    expect(ChatLinks.instance.personOf('text:kevin'), person);
+    ChatLinks.instance.unlink('discord:d');
+    await sync(phone);
+    ChatLinks.reset(desktop);
+    await sync(desktop);
+    expect(ChatLinks.instance.personOf('discord:d'), isNull);
+    expect(ChatLinks.instance.membersOf(person), containsAll(['telegram:t', 'text:kevin']));
+    expect(doc['entries'], {'existing': 1});
+    expect(doc['future'], true);
+    expect(writes, 3);
+  });
+
+  test('a conflict re-reads unrelated changes and newer tombstones before writing', () async {
+    final state = AppState()..set(ChatLinks.key, phoneLinks);
+    var doc = <String, Object?>{'v': 1};
+    var writes = 0;
+    await KeptLists.exchangeLinks(state, () => true, () async => doc, (next) async {
+      if (++writes == 1) {
+        doc = {'v': 1, 'chatLinks': entry(22, 'm:discord:d-kev', ''), 'profile': 'latest'};
+        throw MeError('changed', code: 'conflict');
+      }
+      doc = next;
+    });
+    expect(writes, 2);
+    expect(doc['profile'], 'latest');
+    expect(doc['chatLinks'], isNot(contains(entry(11, 'm:discord:d-kev', 'p1'))));
+    expect(doc['chatLinks'], contains(entry(22, 'm:discord:d-kev', '')));
+    expect(doc['chatLinks'], contains('telegram:t-kev'));
+  });
+
+  test('no link crosses an account change while reading', () async {
+    final state = AppState();
+    var valid = true;
+    await KeptLists.exchangeLinks(state, () => valid, () async {
+      valid = false;
+      return {'v': 1, 'chatLinks': phoneLinks};
+    }, (_) async => fail('wrote after account change'));
+    expect(state.choice(ChatLinks.key, ''), isEmpty);
   });
 
   tearDown(ChatLinks.reset);
