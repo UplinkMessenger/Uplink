@@ -25,6 +25,11 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.10', '2026-12-18', [
+    'On desktop, choose and download an Ollama model to chat with AI on your computer.',
+    'The Send button is circular again, and subtle borders separate panels in the Orbit theme.',
+    'When a Team Uplink wallet is active, admins can now sign in to the hub to review sealed reports.',
+  ]),
   ReleaseNotes('0.14.9', '2026-12-18', [
     'Build and publish plugins with the new SDK. Add a custom soundboard or shared Spotify queue to a call, try tools before installing, and see what each plugin can access.',
     'Open the Stardust Shop from the rail to try a look before buying. Desktop menus now open beside their controls, and direct messages line up on the left.',
