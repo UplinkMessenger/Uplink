@@ -104,7 +104,7 @@ void main() {
     test('a translation swapped back says what the card holds, and Swap back', () {
       final s = TranslatePlugin.shownOf(_hola, const DeviceTranslation('done', text: _hello, from: 'es'), into: 'en')!;
       final view = ShownView('sms:1', s, flipped: true);
-      expect(view.card, _hello);
+      expect(view.shown.text, _hello);
       expect(view.heading, 'English translation', reason: 'it read "As sent, in Spanish" over the English');
       expect(view.word, 'Swap back');
     });
@@ -312,7 +312,7 @@ void main() {
       expect(shown.flipped('sms:1'), isTrue);
       final view = ShownView('sms:1', const ShownText(text: _hello, original: _hola, note: 'Translated from Spanish', flipNote: 'As sent, in Spanish'), flipped: true);
       expect(view.bubble, _hola);
-      expect(view.card, _hello);
+      expect(view.shown.text, _hello);
       expect(view.heading, 'As sent, in Spanish');
       expect(view.word, 'Show translation');
       // Still at work: nothing to swap.
@@ -346,8 +346,8 @@ void main() {
     });
   });
 
-  group('the card over a bubble', () {
-    testWidgets('says the language and Show original, the words dimmed; a tap swaps them', (tester) async {
+  group('inline translations', () {
+    testWidgets('shows one version and toggles in both directions', (tester) async {
       _quietChannel();
       PluginRegistry.textHost = FakeHost({_hola: const DeviceTranslation('done', text: _hello, from: 'es')});
       PluginRegistry.instance = PluginRegistry([const TranslatePlugin()]);
@@ -360,7 +360,7 @@ void main() {
           child: ShownWords(
             facts: _from(_hola),
             builder: (context, view) => Column(mainAxisSize: MainAxisSize.min, children: [
-              if (view != null) OriginalCard(view: view, maxWidth: 300),
+              if (view != null) TranslationMark(view: view, ink: const Color(0xff000000)),
               Text(view?.bubble ?? _hola, key: const ValueKey('bubble')),
             ]),
           ),
@@ -368,14 +368,15 @@ void main() {
         state,
       );
       expect(tester.widget<Text>(find.byKey(const ValueKey('bubble'))).data, _hello);
-      expect(find.textContaining('Translated from Spanish'), findsOneWidget);
-      expect(find.text('Show original'), findsOneWidget);
-      expect(find.text(_hola), findsOneWidget, reason: 'the words as they came, in the card');
-      await tester.tap(find.byType(OriginalCard));
+      expect(find.textContaining('Translated from Spanish'), findsNothing);
+      expect(find.text('Show original'), findsNothing);
+      expect(find.text(_hola), findsNothing);
+      await tester.tap(find.byType(TranslationMark));
       await settle(tester);
-      expect(tester.widget<Text>(find.byKey(const ValueKey('bubble'))).data, _hola);
-      expect(find.text('Swap back'), findsOneWidget);
-      expect(find.textContaining('English translation'), findsOneWidget, reason: 'the card says what it holds');
+      expect(find.text(_hola), findsOneWidget);
+      expect(find.text(_hello), findsNothing);
+      await tester.tap(find.byType(TranslationMark));
+      await settle(tester);
       expect(find.text(_hello), findsOneWidget);
     });
   });

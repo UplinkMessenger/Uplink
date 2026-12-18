@@ -1246,7 +1246,7 @@ class _HangoutChatState extends State<HangoutChat> {
                 onMention: _mentionPressed,
                 // Their name opens their profile card.
                 onNameTap: () => _openPerson(m.from),
-                original: shown == null ? null : OriginalLine(view: shown),
+                translation: shown,
                 // What went with it under the words, square, as the era's lines carry pictures (Matt, 2026-11-18).
                 media: [
                   if (pluginCardOf(m, mine: mine) case final pc?) PluginChatCardView(card: pc.card, plugin: pc.plugin, maxWidth: 320, ground: c.paper, ink: c.ink),
@@ -2046,7 +2046,7 @@ class _Message extends StatelessWidget {
 
     if (flat) return _hover(context, menu, react, _flat(context, shown, menu, reacted, react));
     final maxWidth = _SpaceRun.maxWidth(context);
-    final bubble = ConstrainedBox(
+    final words = ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
       child: _SpaceGround(
         mine: mine,
@@ -2065,7 +2065,6 @@ class _Message extends StatelessWidget {
     );
     // A sticker on the page with no bubble; files over the words, the words' bubble only where there are any (Matt,
     // 2026-11-18: "I also want full support for uploading attachements gifs stickers etc like we support in other chats").
-    final words = shown == null ? bubble : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [OriginalCard(view: shown, maxWidth: maxWidth), bubble]);
     final Widget body;
     final plugin = pluginCardOf(m, mine: mine);
     if (plugin != null) {
@@ -2151,7 +2150,6 @@ class _Message extends StatelessWidget {
           if (first && mine && _tag != null)
             Padding(padding: EdgeInsetsDirectional.only(end: t.space(1), bottom: 2), child: CircleTagChip(tag: _tag!, small: true)),
         ],
-        // The words as they came, dimmed, in a card over a translated bubble.
         child: stuck,
       ),
     ));
@@ -2192,6 +2190,7 @@ extension on _Message {
         // Changed by its writer since (Matt, 2026-11-20: "I'd like to be able to edit messages sent in circles").
         after: [
           if (message.edited != null) editedMark(style, ink),
+          if (shown != null) translationMark(shown, ink),
           // This person's own, held by the automod as it went: others see it once a moderator lets it through.
           if (room.heldOwn.contains(message.id)) heldMark(style, ink),
         ],
@@ -2302,7 +2301,6 @@ extension on _Message {
         SpaceChatFiles(channel: room.channel, message: m, mine: false, maxWidth: maxWidth, ground: theirBubble(t, onBackground: false), ink: ink, rim: t.messageStroke(false) ?? theirRim(t)),
         if (m.text.isNotEmpty) SizedBox(height: t.space(1)),
       ],
-      if (shown != null) OriginalCard(view: shown, maxWidth: maxWidth),
       if (m.text.isNotEmpty) _words(t, shown, pageText(t, t.chatTextSize, color: ink, height: 1.4), ink),
       // Notion links, opened out where the circle has Notion (lib/ui/notion_card.dart).
       ...notionCardsUnder(context, room.channel, m.text, maxWidth: math.min(maxWidth, t.lenOf('30rem'))),

@@ -12,6 +12,7 @@ import '../kit/settings_type.dart';
 import '../sms.dart' show Sms;
 import 'common.dart' show dayHeading;
 import 'dialup/bevel.dart';
+import 'translated_card.dart' show ShownView, translationMark;
 import 'thread.dart' show LinkedText;
 
 /// Messages as a chat room's transcript, for Dial-Up (lib/looks.dart; Matt, 2026-11-16: "base one of them heavily on
@@ -103,7 +104,7 @@ class MessageLine extends StatefulWidget {
     required this.nameColor,
     this.mine = false,
     this.body = '',
-    this.original,
+    this.translation,
     this.italic = false,
     this.concealed = false,
     this.onReveal,
@@ -131,10 +132,7 @@ class MessageLine extends StatefulWidget {
   final bool mine;
   final String body;
 
-  /// Under the words, before what went with them: the words as they came where a plugin shows them otherwise, a dim
-  /// italic line (lib/ui/translated_card.dart OriginalLine; Matt, 2026-11-17: "add a translate plugin which can
-  /// automatically translate texts when detected from another language").
-  final Widget? original;
+  final ShownView? translation;
 
   /// Drawn slanted: words standing in for ones that can't be shown (a sealed message this phone can't open).
   final bool italic;
@@ -214,6 +212,7 @@ class _MessageLineState extends State<MessageLine> {
     _nameTap.onSecondaryTap = w.onNameTap;
     final after = <InlineSpan>[
       if (w.edited != null) TextSpan(text: ' (${w.edited!.toLowerCase()})', style: small, recognizer: w.onEditedTap == null ? null : _editedTap),
+      if (w.translation case final view?) translationMark(view, ink),
       // Held together, so a time never breaks between "5:43" and "PM".
       if (w.status != null && !w.failed) TextSpan(text: '  ${w.status!.replaceAll(' ', '\u00A0')}', style: small),
     ];
@@ -270,7 +269,6 @@ class _MessageLineState extends State<MessageLine> {
     final maxMedia = math.min(MediaQuery.sizeOf(context).width * 0.7, 320.0);
     Widget line = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       words,
-      ?w.original,
       for (final m in w.media) Padding(padding: const EdgeInsets.only(top: 4, bottom: 2), child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxMedia), child: m)),
       for (final u in w.under) Padding(padding: const EdgeInsets.only(top: 4), child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxMedia), child: u)),
       ?reactions,

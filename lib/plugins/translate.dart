@@ -126,7 +126,7 @@ class TranslatePlugin extends UplinkPlugin {
   /// Messages translated by hand, from their menu, while translating by itself is off: by their id, for the session.
   static final Set<String> asked = {};
 
-  /// How long the card waits before asking again while a language's model is coming.
+  /// How long the app waits before asking again while a language's model is coming.
   static const fetchingAgain = Duration(seconds: 4);
   static const wifiAgain = Duration(seconds: 30);
 
@@ -135,7 +135,7 @@ class TranslatePlugin extends UplinkPlugin {
   static const retryAgain = Duration(seconds: 20);
 
   @override
-  String get description => 'Texts in another language are translated on device, with the words as they were sent shown dimmed above.';
+  String get description => tagline;
 
   @override
   LucideIcon get icon => LucideMore.languages;
@@ -148,16 +148,11 @@ class TranslatePlugin extends UplinkPlugin {
   List<String> get labels => const ['language'];
 
   @override
-  String get tagline => 'Texts in another language translated on device, the words as sent shown over them.';
-
-  // Whole on the featured card, which cut the tagline off at "the words as sent s…".
-  @override
-  String get pitch => 'Read messages in your language with the original text just above.';
+  String get tagline => 'Translate messages in place on your device.'.t;
 
   @override
-  List<String> get adds => const [
-        'The translation in the bubble, with the words as they were sent in a dimmed card over it',
-        'A tap on the card swaps the two',
+  List<String> get adds => [
+        'Tap the language icon to see the original.'.t,
         'Translate and Copy translation in a message\'s menu',
         'Incoming DMs across all networks, including Signal, plus texts and spaces',
       ];
@@ -216,7 +211,7 @@ class TranslatePlugin extends UplinkPlugin {
     return shownOf(words, answer, byHand: byHand, into: targetOf(prefs, host));
   }
 
-  /// What the card and the bubble say for what the device answered. [byHand]: the person asked for this one from its
+  /// What the message and its inline indicator show for what the device answered. [byHand]: the person asked for this one from its
   /// menu, so an answer of "nothing to do" is said rather than left unseen.
   static ShownText? shownOf(String words, DeviceTranslation answer, {bool byHand = false, String into = 'en'}) {
     final from = languageName(answer.from);
@@ -224,8 +219,6 @@ class TranslatePlugin extends UplinkPlugin {
       case 'done':
         final said = (answer.text ?? '').trim();
         if (said.isEmpty || said == words) return null;
-        // Swapped, the card holds the translation and its heading says so: it read "As sent, in Spanish" over English
-        // words, naming the bubble rather than the card it was on.
         final to = languageName(into);
         return ShownText(text: said, original: words, note: from == null ? 'Translated' : 'Translated from $from', flipNote: to == null ? 'Translation' : '$to translation', showShown: 'Swap back');
       case 'fetching':

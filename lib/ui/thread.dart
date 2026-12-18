@@ -2105,8 +2105,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         gone: _poofing.contains(m.key),
         side: m.outgoing && !flat ? AxisDirection.right : AxisDirection.left,
         onDone: () => _gone(m),
-        // What the plugins show its words as (a translation, lib/plugins/translate.dart): the bubble says that, and a
-        // dimmed card over it the words as they came.
+        // What the plugins show its words as (a translation, lib/plugins/translate.dart): drawn inline.
         child: _hover(m, ShownWords(
         facts: _wordsFacts(m),
         builder: (_, shown) => _Bubble(
@@ -2276,8 +2275,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
           nameColor: m.outgoing ? c.nameMine : (_group ? c.nameFor(m.address) : c.nameTheirs),
           mine: m.outgoing,
           body: unopened ? 'Encrypted message that can\'t be opened on this phone' : (shown?.bubble ?? sent.text),
-          // The words as they came, as a dim line under a translated one (lib/ui/translated_card.dart).
-          original: shown == null ? null : OriginalLine(view: shown),
+          translation: shown,
           italic: unopened,
           concealed: sent.bubble == BubbleEffect.invisibleInk && !_revealed.contains(m.key),
           onReveal: () => setState(() => _revealed.add(m.key)),
@@ -2809,8 +2807,7 @@ class _Bubble extends StatelessWidget {
   final Message message;
   final bool flat;
 
-  /// What a plugin shows its words as (lib/ui/translated_card.dart): the bubble says [ShownView.bubble], and a card
-  /// over it the words as they came.
+  /// What a plugin shows its words as (lib/ui/translated_card.dart): the bubble says [ShownView.bubble].
   final ShownView? shown;
   final bool top;
   final bool bottom;
@@ -2937,15 +2934,12 @@ class _Bubble extends StatelessWidget {
       // A picture message the carrier announced that is not here: coming down now, or it could not be, with a way to
       // ask for it again (Matt, 2026-11-13: "show the failed image with a retry if needed").
       if (m.state == 'downloading' || m.state == 'pending_download') _Undelivered(downloading: m.state == 'downloading', maxWidth: math.max(maxWidth, math.min(MediaQuery.sizeOf(context).width * 0.8, t.lenOf('26rem'))), ground: ground, ink: ink, onRetry: onRetryDownload),
-      // The words as they came, dimmed, in a card over a translated bubble (Matt, 2026-11-17: "show the original text
-      // dimmed in a card with the translated text for the actual message bubble").
       if (reply != null)
         Padding(
           key: ValueKey('thread-quote-${m.key}'),
           padding: EdgeInsets.only(bottom: t.space(1)),
           child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxWidth), child: FlatQuote(who: '', text: reply.quote, ink: t.color('app-ink'))),
         ),
-      if (shown != null && body.isNotEmpty && !jumbo && !unopened) OriginalCard(view: shown!, maxWidth: maxWidth, mine: out, scale: app.textScale * size),
       if (body.isNotEmpty && jumbo)
         // One to three emoji and nothing else: large, on the page, with no bubble.
         Padding(
@@ -2976,6 +2970,7 @@ class _Bubble extends StatelessWidget {
                   // An "@username" pressed opens who it is on Uplink (Matt, 2026-11-19: "when clicking on a @mention
                   // anywhere ... show this profile popup").
                   mentions: handleMentions(body),
+                  after: [if (shown != null) translationMark(shown!, ink)],
                   mentionStyle: mentionStyle(t, on: ink),
                   onMention: (m) => showProfile(context, subjectOfMention(m.id)),
                 ),

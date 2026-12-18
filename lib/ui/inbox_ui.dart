@@ -829,7 +829,7 @@ extension on _InboxChatScreenState {
                 onNameTap: !group || m.mine || m.senderId.isEmpty || !_n.hasProfiles ? null : () => showProfile(context, ProfileSubject.on(_n, id: m.senderId, name: m.sender)),
                 edited: group && m.edited ? 'Edited' : null,
                 onEditedTap: () => _showOriginal(m),
-                original: shown == null ? null : OriginalLine(view: shown),
+                translation: shown,
                 media: [for (final x in m.media) InboxMediaView(network: _n, media: x, mine: m.mine, ink: c.ink)],
                 // An app's cards (Slack's alerts), then a card for each link.
                 under: [...inboxCards(context, m), ..._linkCards(context, m)],
@@ -1077,7 +1077,7 @@ class InboxLine extends StatelessWidget {
       reactionsKey: ValueKey('reactions-${m.id}'),
       onReact: react ? onReact : null,
       onAddReaction: react ? onMenu : null,
-      body: (context, maxWidth) => Opacity(opacity: going ? 0.6 : 1, child: _body(context, shown, maxWidth)),
+      body: (context, maxWidth) => Opacity(opacity: going ? 0.6 : 1, child: _body(context, shown)),
       foot: !going && !failed
           ? null
           : Padding(
@@ -1088,7 +1088,7 @@ class InboxLine extends StatelessWidget {
   }
 
   /// What it says: the message it answers, what came with it, its words, and the cards of their links.
-  Widget _body(BuildContext context, ShownView? shown, double maxWidth) {
+  Widget _body(BuildContext context, ShownView? shown) {
     final t = context.tokens;
     final m = message;
     final ink = t.color('app-ink');
@@ -1107,10 +1107,8 @@ class InboxLine extends StatelessWidget {
           padding: EdgeInsets.only(bottom: i + 1 < m.media.length || text.isNotEmpty ? t.space(1) : 0),
           child: InboxMediaView(network: network, media: x, mine: m.mine, ink: ink, card: true),
         ),
-      // The words as they came, dimmed, over a translation.
-      if (shown != null) OriginalCard(view: shown, maxWidth: maxWidth),
       if (text.isNotEmpty)
-        _InboxWords(network: network, message: m, text: text, ink: ink, style: style, after: [?edited])
+        _InboxWords(network: network, message: m, text: text, ink: ink, style: style, after: [?edited, if (shown != null) translationMark(shown, ink)])
       else if (edited != null)
         Text.rich(TextSpan(children: [edited]), style: style),
       // An app's cards (Slack's alerts: lib/ui/inbox_cards.dart).
@@ -1152,8 +1150,6 @@ class _InboxBubble extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(top: first ? t.space(2) : 2),
       child: Column(crossAxisAlignment: m.mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-        // The words as they came, dimmed, over a translated bubble.
-        if (shown != null) OriginalCard(view: shown, maxWidth: maxWidth, mine: m.mine),
         // Its reactions over the bubble's lower edge, as under a text (lib/ui/thread.dart); the bar a computer's mouse
         // brings up by its top corner (lib/ui/message_hover_bar.dart).
         MessageHoverAnchor(mine: m.mine, child: _withReactions(context, m, onReactionsTap,
@@ -1191,6 +1187,7 @@ class _InboxBubble extends StatelessWidget {
                     text: text,
                     ink: m.mine ? mineInk : t.color('app-ink'),
                     style: pageText(t, t.chatTextSize, color: m.mine ? mineInk : t.color('app-ink'), height: 1.3),
+                    after: [if (shown != null) translationMark(shown, m.mine ? mineInk : t.color('app-ink'))],
                     mentionOn: m.mine ? mineInk : null,
                   ),
               ]),
