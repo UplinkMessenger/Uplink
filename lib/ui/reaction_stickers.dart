@@ -48,18 +48,20 @@ typedef StickerKind = ({String emoji, int count});
   return (x: (base + jitter(0.06)).clamp(-0.9, 0.9), y: 1.0, out: 0.0, down: down + jitter(0.06), turn: turn, scale: scale);
 }
 
+typedef ReactionLoaders = Map<String, Future<List<String>> Function()>;
+
 /// [bubble] with [kinds] stuck on it. [seed] names the message (its key), so each sticker keeps its place; [onTap] is a
 /// press on any of them.
 class ReactionStickers extends StatelessWidget {
-  const ReactionStickers({super.key, required this.bubble, required this.kinds, required this.seed, this.onTap, this.who = const {}});
+  const ReactionStickers({super.key, required this.bubble, required this.kinds, required this.seed, this.onTap, this.who = const {}, this.loadWho = const {}});
   final Widget bubble;
   final List<StickerKind> kinds;
   final String seed;
   final VoidCallback? onTap;
 
-  /// Who gave each emoji, by name, for [ReactionWhoHover]; nothing opens where it is empty (another app's chat, which
-  /// doesn't say).
+  /// Who gave each emoji, by name, for [ReactionWhoHover]; or [loadWho] for names fetched on demand.
   final Map<String, List<String>> who;
+  final ReactionLoaders loadWho;
 
   @override
   Widget build(BuildContext context) {
@@ -70,10 +72,9 @@ class ReactionStickers extends StatelessWidget {
     // multiple emoji's pinned on and around the message"): two hearts from two people are two hearts. Eight at most;
     // the last of those says how many more there are.
     const most = 8;
-    final each = [for (final k in kinds) for (var c = 0; c < k.count; c++) k.emoji];
     // Taken a kind at a time so every kind shows before any is shown twice.
     final order = <String>[];
-    for (var round = 0; order.length < each.length && order.length < most; round++) {
+    for (var round = 0; order.length < total && order.length < most; round++) {
       for (final k in kinds) {
         if (round < k.count && order.length < most) order.add(k.emoji);
       }
@@ -95,7 +96,12 @@ class ReactionStickers extends StatelessWidget {
                   child: FractionalTranslation(
                     translation: Offset(p.out, p.down),
                     child: ReactionWhoHover(
-                      who: [for (final k in kinds) (emoji: k.emoji, names: who[k.emoji] ?? const <String>[])],
+                      loadWho: loadWho,
+                      who: [
+                        for (final kind in kinds)
+                          if (loadWho.isEmpty || kind.emoji == k.emoji || k.count > 1)
+                            (emoji: kind.emoji, names: who[kind.emoji] ?? const <String>[]),
+                      ],
                       child: GlacierPressable(
                         onPressed: onTap,
                         excludeSemantics: true,
@@ -219,12 +225,13 @@ class ReactionPickRow extends StatelessWidget {
 /// reactions when not in DMs to be back in pill shape and make the pills have a bit more padding than before and
 /// slightly larger emoji").
 class ReactionChips extends StatelessWidget {
-  const ReactionChips({super.key, required this.kinds, required this.onToggle, this.onAdd, this.who = const {}});
+  const ReactionChips({super.key, required this.kinds, required this.onToggle, this.onAdd, this.who = const {}, this.loadWho = const {}});
   final List<({String emoji, int count, bool mine})> kinds;
   final ValueChanged<String>? onToggle;
 
   /// Who gave each emoji, by name: a pill rested on shows its own ([ReactionWhoHover]).
   final Map<String, List<String>> who;
+  final ReactionLoaders loadWho;
 
   /// The pill with a plus at the end, for another emoji; none where null.
   final VoidCallback? onAdd;
@@ -257,6 +264,7 @@ class ReactionChips extends StatelessWidget {
         for (final k in kinds)
           ReactionWhoHover(
             key: ValueKey(k.emoji),
+            loadWho: loadWho,
             who: [(emoji: k.emoji, names: who[k.emoji] ?? const <String>[])],
             child: MotionCue(
               cue: Cue.halo,
@@ -297,7 +305,8 @@ class ReactionChips extends StatelessWidget {
 /// "You" among them where it's yours. Gone as the pointer leaves. A pointer's alone: a touch presses the reaction as
 /// before. Nothing where no names are known.
 class ReactionWhoHover extends StatefulWidget {
-  const ReactionWhoHover({super.key, required this.who, required this.child});
+  const ReactionWhoHover({super.key, required this.who, required this.child, this.loadWho = const {}});
+  final ReactionLoaders loadWho;
   final List<({String emoji, List<String> names})> who;
   final Widget child;
 
@@ -316,15 +325,35 @@ class _ReactionWhoHoverState extends State<ReactionWhoHover> {
   final _link = LayerLink();
   Timer? _timer;
 
-  bool get _known => widget.who.any((w) => w.names.isNotEmpty);
+  final _loaded = <String, List<String>>{};
+  bool get _known => widget.who.any((w) => w.names.isNotEmpty || widget.loadWho.containsKey(w.emoji));
 
   void _enter(PointerEnterEvent _) {
     _timer?.cancel();
-    if (_known) _timer = Timer(ReactionWhoHover.wait, () => mounted ? _portal.show() : null);
+    _timer = Timer(ReactionWhoHover.wait, () async {
+      final hover = _timer;
+      for (final w in widget.who) {
+        final load = widget.loadWho[w.emoji];
+        if (load != null) {
+          final names = await load();
+          if (!mounted || hover != _timer) return;
+          _loaded[w.emoji] = names;
+        }
+        if ((_loaded[w.emoji] ?? w.names).isNotEmpty) {
+          if (_portal.isShowing) {
+            setState(() {});
+          } else {
+            _portal.show();
+          }
+        }
+      }
+    });
   }
 
   void _exit(PointerExitEvent _) {
     _timer?.cancel();
+    _timer = null;
+    _loaded.clear();
     if (_portal.isShowing) _portal.hide();
   }
 
@@ -356,7 +385,7 @@ class _ReactionWhoHoverState extends State<ReactionWhoHover> {
                 child: _WhoCard(
                   who: [
                     for (final w in widget.who)
-                      if (w.names.isNotEmpty) w,
+                      if ((_loaded[w.emoji] ?? w.names).isNotEmpty) (emoji: w.emoji, names: _loaded[w.emoji] ?? w.names),
                   ],
                 ),
               ),

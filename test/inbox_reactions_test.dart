@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
@@ -15,7 +16,8 @@ import 'support/list_harness.dart';
 /// Reacting to and replying to a Signal or Telegram message (Matt, 2026-11-17: "Id like to be able to reply to messages
 /// as well as react to telegram and signal messages if possible").
 class _Net extends InboxNetwork {
-  _Net({this.any = true});
+  _Net({this.any = true, this.group = false});
+  final bool group;
   final bool any;
   @override
   bool get anyReaction => any;
@@ -38,7 +40,7 @@ class _Net extends InboxNetwork {
   @override
   String? get account => null;
   @override
-  List<InboxChat> get chats => [InboxChat(network: 'signal', id: 'c1', title: 'Jo', date: DateTime(2026, 11, 17, 9, 1), snippet: 'yes!')];
+  List<InboxChat> get chats => [InboxChat(group: group, network: 'signal', id: 'c1', title: 'Jo', date: DateTime(2026, 11, 17, 9, 1), snippet: 'yes!')];
   @override
   List<InboxMessage> messagesOf(String chatId) => list;
   @override
@@ -82,6 +84,37 @@ void main() {
     expect(r.map((x) => (x.emoji, x.count, x.mine)), [('👍', 3, true)]);
     expect(Telegram().reactionChoices, isNot(contains('😂')), reason: 'Telegram has no 😂; 🤣 stands in');
   });
+
+  for (final group in [false, true]) {
+    testWidgets('hover resolves names only after resting on a ${group ? "chip" : "sticker"}', (tester) async {
+      final sheet = await loadSheet(tester);
+      var calls = 0;
+      final net = _Net(group: group)..list = [
+        InboxMessage(id: '1', text: 'Hi', date: DateTime(2026), mine: false, sender: 'Jo', reactions: [
+          InboxReaction(emoji: '🎉', count: 2, loadNames: () async {
+            calls++;
+            return ['Jo', 'Sam'];
+          }),
+        ]),
+      ];
+      await pumpScreen(tester, sheet, InboxChatScreen(network: net, chatId: 'c1'), AppState(),
+          size: group ? const Size(1200, 800) : const Size(412, 892), theme: group ? 'dark' : 'light');
+      await settle(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('🎉').first));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(calls, 0);
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump();
+      expect(calls, 1);
+      expect(find.text('Jo, Sam'), findsOneWidget);
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(find.text('Jo, Sam'), findsNothing);
+    });
+  }
 
   testWidgets('a long press reacts, or takes yours off; Reply quotes the message and sends as a reply', (tester) async {
     final sheet = await loadSheet(tester);

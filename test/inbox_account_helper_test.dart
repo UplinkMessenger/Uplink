@@ -133,6 +133,47 @@ void main() {
       return (n, helper);
     }
 
+    test('Slack resolves missing names on hover and identifies the signed-in user', () async {
+      final (n, helper) = await started(linked: true, service: slackService);
+      helper.event({...msg('t1', 'm1', 'hi'), 'reactions': [
+        {'from': 'user', 'emoji': '👍'}, {'from': 'me-1', 'emoji': '👍'},
+      ]});
+      await settle();
+      helper.answer = (r) => r['op'] == 'who' && r['who'] == 'user' ? {'id': 'user', 'name': 'Sam'} : null;
+      final reaction = n.messagesOf('t1').single.reactions.single;
+      expect((reaction.mine, reaction.count), (true, 2));
+      expect(await reaction.loadNames!(), ['You', 'Sam']);
+    });
+
+    test('Discord history includes others and resolves custom emoji by key on demand', () async {
+      final (n, helper) = await started(linked: true, service: discordService);
+      helper.event({...msg('t1', 'm1', 'hi'), 'reactions': [
+        {'from': '', 'emoji': ':wave:', 'key': 'wave:123', 'count': 2},
+      ]});
+      await settle();
+      final r = n.messagesOf('t1').single.reactions.single;
+      expect((r.mine, r.count), (false, 2));
+      expect(helper.asked.where((r) => r['op'] == 'reactors'), isEmpty);
+      helper.answer = (r) => r['op'] == 'reactors' && r['emoji'] == 'wave:123'
+          ? [{'id': 'x', 'name': 'Jo'}, {'id': 'y', 'name': 'Sam'}] : null;
+      expect(await r.loadNames!(), ['Jo', 'Sam']);
+    });
+
+    for (final service in [slackService, discordService]) {
+      test('${service.id} keeps multiple reactions per person and removes only the chosen emoji', () async {
+        final (n, helper) = await started(linked: true, service: service);
+        helper.event({...msg('t1', 'm1', 'hi', name: 'Jo'), 'reactions': [
+          {'from': 'jo-1', 'emoji': '👍'}, {'from': 'jo-1', 'emoji': '🎉'},
+        ]});
+        await settle();
+        expect(n.messagesOf('t1').single.reactions.map((r) => r.emoji), ['👍', '🎉']);
+        helper.event({'ev': 'reaction', 'chat': 't1', 'from': 'jo-1', 'target': 'm1', 'emoji': '👍', 'remove': true});
+        await settle();
+        expect(n.messagesOf('t1').single.reactions.single.emoji, '🎉');
+        expect(await n.messagesOf('t1').single.reactions.single.loadNames!(), ['Jo']);
+      });
+    }
+
     test('what a helper is signed in with is read back from its session.json, for the account\'s other devices', () async {
       File('${dir.path}/session.json').writeAsStringSync('{"me":"1","name":"Matt","token":"tok-abc","heartbeat":{"x":1}}');
       final (discord, _) = await started(linked: true, service: discordService);

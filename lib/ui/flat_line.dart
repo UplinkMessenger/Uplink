@@ -25,7 +25,7 @@ import 'dialup/bevel.dart' show isBevelChrome;
 import 'dialup/parts.dart' show DialupFace;
 import 'name_tags.dart' show NameTag, nameplateStyle;
 import 'plugin_note_card.dart' show NoteWords;
-import 'reaction_stickers.dart' show ReactionChips;
+import 'reaction_stickers.dart' show ReactionChips, ReactionLoaders;
 import '../l10n/words.dart';
 
 /// One message as a channel's line: the face in a gutter by a run's first message, the name and the time beside it, and
@@ -48,6 +48,7 @@ class FlatLine extends StatelessWidget {
     this.reactions = const [],
     this.reactionsKey,
     this.reactionWho = const {},
+    this.loadReactionWho = const {},
     this.onReact,
     this.onAddReaction,
     this.foot,
@@ -98,6 +99,7 @@ class FlatLine extends StatelessWidget {
 
   /// Who gave each emoji, by name, shown as a pill is rested on.
   final Map<String, List<String>> reactionWho;
+  final ReactionLoaders loadReactionWho;
   final ValueChanged<String>? onReact;
   final VoidCallback? onAddReaction;
 
@@ -199,6 +201,7 @@ class FlatLine extends StatelessWidget {
                             onToggle: onReact ?? (onMenu == null ? null : (_) => onMenu!()),
                             onAdd: onAddReaction,
                             who: reactionWho,
+                            loadWho: loadReactionWho,
                           ),
                         ]),
                 ),
