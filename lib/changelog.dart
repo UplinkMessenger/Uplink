@@ -26,6 +26,7 @@ class ReleaseNotes {
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
   ReleaseNotes('0.14.8', '2026-12-18', [
+    'Open the Stardust Shop from the navigation rail. Save favorites and try items together on your profile or in a chat preview before you buy.',
     'Direct messages now line up on the left with names and avatars. Only phone texts keep chat bubbles.',
     'On Mac, the startup window expands to reveal more floating islands. The clouds drift aside as your chats appear.',
   ]),

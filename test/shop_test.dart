@@ -83,14 +83,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 40));
     }
     expect(_key('shop-featured'), findsOneWidget);
-    expect(_key('shop-names'), findsOneWidget, reason: 'every kind, name effects first');
+    expect(_key('shop-all'), findsOneWidget, reason: 'the first grid mixes the available kinds');
+    expect(_key('shop-item-d-orbit'), findsOneWidget);
     expect(_key('shop-item-prism'), findsOneWidget);
     if (autoUpdateGoldenFiles) await h.again(tester, 'shop-market-loaded', dark: true);
     // One kind at a time.
     await _reveal(tester, 'shop-filter-decorations');
     await tester.tap(_key('shop-filter-decorations'));
     await _settle(tester);
-    expect(_key('shop-names'), findsNothing);
+    expect(_key('shop-all'), findsNothing);
     expect(_key('shop-decorations'), findsOneWidget);
     expect(_key('shop-item-d-fire-crown'), findsOneWidget);
     expect(find.byKey(const ValueKey('decoration-fire-crown')), findsWidgets, reason: 'shown round your picture');

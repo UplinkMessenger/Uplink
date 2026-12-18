@@ -79,6 +79,7 @@ import 'nav_bar.dart';
 import 'nav_rail.dart';
 import 'files_space/my_files.dart' show MyFilesScreen, myFilesHere;
 import 'wallet/wallet_home.dart' show WalletHome;
+import 'shop_page.dart' show ShopPage;
 import '../account/account.dart' show Account;
 import '../files/drive.dart' show Drive;
 import 'profile.dart' show openProfileEditor;
@@ -971,7 +972,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
   /// Whether the list can be put away or brought back now ([toggleSide]).
   bool get canToggleSide => _wide && _open != null && !_fullPage;
 
-  bool get _fullPage => _showing == 'wallet' || _showing == 'plugins';
+  bool get _fullPage => _showing == 'wallet' || _showing == 'plugins' || _showing == 'shop';
 
   /// Opens the conversation [by] rows below the one open (above, where negative) in the list as it is shown: the first
   /// or the last where none of the list's is open. False where there is no list or nothing in it.
@@ -1597,6 +1598,10 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         contacts();
       case 'plugins':
         plugins();
+      case 'shop':
+        if (StoreBuild.on || (_showing == 'shop' && _open != null)) return;
+        home();
+        show(const ShopPage(key: ValueKey('shop-home')), showing: 'shop');
       case 'wallet':
         // The wallet's own page (lib/ui/wallet/wallet_home.dart), as the rail's ring opens it.
         openWallet();
@@ -1730,6 +1735,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                     if (r.id == 'contacts') ...[
                       ?files,
                       if (!StoreBuild.on) _railWallet,
+                      if (!StoreBuild.on) const NavItem(id: 'shop', icon: Lucide.store, label: 'Shop'),
                       if (!Sms.browser) NavItem(id: 'plugins', icon: pluginIcon, label: 'Plugins', count: MarketState.instance.updates.length),
                     ],
                   ],

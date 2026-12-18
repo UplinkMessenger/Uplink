@@ -1,11 +1,5 @@
-/// The shop (Matt, 2026-11-30: "work on a shop area in the app that can be accessed from the profile page via a CTA
-/// button, include the upcoming name effects we're working on ... for sale via stardust names should be about 500
-/// stardust"): every piece of the catalog with a price (lib/me/cosmetics.dart, Cosmetic.price), shown as it would look
-/// on you, bought with Stardust (Me.buy: the relay takes its own price and keeps what you own), then put on from here
-/// or from Profile › Look. Name effects, the decorations round your picture and the effects over your card (Matt,
-/// 2026-12-01, the shader ones: lib/ui/shader_cosmetics.dart), laid out as a marketplace (Matt, 2026-12-01: "rework the
-/// store to be more like a marketplace"): a featured piece at the top, chips for each kind and for what is yours, and
-/// each kind a grid of cards, every piece playing as it would on you, a press opening it large.
+/// The Stardust shop shares the profile's cosmetic renderers and the existing
+/// per-item checkout. Only the fitting room holds a provisional look.
 library;
 
 import 'dart:async';
@@ -15,6 +9,8 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../analytics/analytics.dart';
+import '../app_state.dart';
+import '../art/lucide_more.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
@@ -26,10 +22,14 @@ import 'cosmetics_picker.dart' show wear;
 import 'cosmetics_ui.dart';
 import 'name_tags.dart' show NameTag;
 import 'profile_card.dart' show ProfileFace;
-import 'souls.dart' show SoulFlame, soulsCount;
+import 'souls.dart' show SoulFlame, soulsCount, showSouls;
+import 'special_badges.dart' show heartIcon;
 import '../store_build.dart';
 import '../stardust/stardust_here.dart';
 import '../stardust/stardust_v2.dart';
+
+part 'shop_browser.dart';
+part 'shop_fitting_room.dart';
 
 /// The call to the shop on the profile page: your Stardust, and a press into the shop.
 class ShopCta extends StatelessWidget {
@@ -86,14 +86,24 @@ List<(CosmeticKind, String, String, String)> get _kinds => [
     ];
 
 /// What the shop is showing: every kind, one kind, or what is yours.
-enum _Filter { all, names, decorations, effects, nameplates, frames, yours }
+enum _Filter { all, names, decorations, effects, nameplates, frames, yours, saved }
 
 /// A piece's key in the shop: a name effect's by its id, the other kinds' by kind too, since ids are shared (a Nebula
 /// name and a Nebula effect).
 String _keyOf(Cosmetic c) => c.kind == CosmeticKind.name ? c.id : '${c.kind.wire}-${c.id}';
 
+// Some sets give two different purchases the same name and price.
+String _itemName(Cosmetic c) {
+  if (!CosmeticCatalog.forSale.any((other) => other.label == c.label && other.kind != c.kind)) return c.label;
+  return switch (c.kind) {
+    CosmeticKind.decoration => '{name} border'.tf({'name': c.label}),
+    CosmeticKind.nameplate => '{name} nameplate'.tf({'name': c.label}),
+    _ => '${c.label} · ${c.kind.label.t}',
+  };
+}
+
 /// The shop itself.
-class ShopPage extends StatefulWidget implements UsagePage {
+class ShopPage extends StatelessWidget implements UsagePage {
   const ShopPage({super.key});
 
   /// What usage events call this page (lib/analytics).
@@ -101,155 +111,12 @@ class ShopPage extends StatefulWidget implements UsagePage {
   String get usagePage => 'shop';
 
   @override
-  State<ShopPage> createState() => _ShopPageState();
-}
-
-class _ShopPageState extends State<ShopPage> {
-  _Filter _filter = _Filter.all;
-
-  @override
   Widget build(BuildContext context) {
-    final t = context.tokens;
-    return GhostPage(
-      title: 'Shop'.t,
-      body: ListenableBuilder(
-        listenable: Me.instance,
-        builder: (context, _) {
-          final me = Me.instance;
-          // What's sold to this person, by kind: a piece of a pack they lack is not, though it has a price.
-          final sold = [for (final c in CosmeticCatalog.forSale) if (c.pack == null || c.pack!.heldBy(me.held)) c];
-          List<Cosmetic> of(CosmeticKind kind) => [for (final c in sold) if (c.kind == kind) c];
-          final yours = [for (final c in sold) if (c.openTo(me.held)) c];
-          // The featured piece: one of the newest kinds, a different one each day, one not yet yours where there is.
-          final newest = [for (final c in sold) if (c.kind != CosmeticKind.name) c];
-          final pool = newest.where((c) => !c.openTo(me.held)).toList();
-          final from = pool.isNotEmpty ? pool : (newest.isNotEmpty ? newest : sold);
-          final day = DateTime.now().difference(DateTime(2026)).inDays;
-          final featured = from.isEmpty ? null : from[day % from.length];
-          final pad = t.space(4);
-          final grid = SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: t.lenOf('12rem'), mainAxisSpacing: t.space(3), crossAxisSpacing: t.space(3), childAspectRatio: 0.72);
-          Widget section(String key, String title, String about, List<Cosmetic> pieces) => SliverMainAxisGroup(slivers: [
-                SliverPadding(
-                  padding: EdgeInsetsDirectional.fromSTEB(pad, t.space(6), pad, t.space(3)),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(key: ValueKey(key), crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        Expanded(child: Text(title, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink')))),
-                        Text('{n} items'.tf({'n': '${pieces.length}'}), style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-                      ]),
-                      SizedBox(height: t.space(1)),
-                      Text(about, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
-                    ]),
-                  ),
-                ),
-                SliverPadding(
-                  padding: EdgeInsetsDirectional.symmetric(horizontal: pad),
-                  sliver: SliverGrid.builder(gridDelegate: grid, itemCount: pieces.length, itemBuilder: (context, i) => _ShopCard(piece: pieces[i])),
-                ),
-              ]);
-          return CustomScrollView(
-            key: const ValueKey('shop-page'),
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsetsDirectional.fromSTEB(pad, t.space(3), pad, 0),
-                sliver: SliverToBoxAdapter(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    _Balance(souls: me.souls),
-                    if (featured != null) ...[SizedBox(height: t.space(4)), _Featured(piece: featured)],
-                    SizedBox(height: t.space(4)),
-                    // The kinds, and what is yours.
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(children: [
-                        for (final (f, label) in [(_Filter.all, 'All'.t), (_Filter.names, 'Name effects'.t), (_Filter.decorations, 'Picture borders'.t), (_Filter.effects, 'Profile effects'.t), (_Filter.nameplates, 'Nameplates'.t), (_Filter.frames, 'Profile frames'.t), (_Filter.yours, 'Yours'.t)])
-                          Padding(
-                            padding: EdgeInsetsDirectional.only(end: t.space(2)),
-                            child: _Chip(key: ValueKey('shop-filter-${f.name}'), label: label, on: _filter == f, onPressed: () => setState(() => _filter = f)),
-                          ),
-                      ]),
-                    ),
-                  ]),
-                ),
-              ),
-              if (sold.isEmpty)
-                SliverPadding(
-                  padding: EdgeInsets.all(pad),
-                  sliver: SliverToBoxAdapter(
-                    child: Row(key: const ValueKey('shop-soon'), children: [
-                      AppIcon(Lucide.sparkles, size: 20, color: t.color('app-ink-2')),
-                      SizedBox(width: t.space(3)),
-                      Expanded(child: Tr('New pieces are on their way. Check back soon.', style: pageText(t, t.fontSize('md'), color: t.color('app-ink-2')))),
-                    ]),
-                  ),
-                )
-              else if (_filter == _Filter.yours)
-                yours.isEmpty
-                    ? SliverPadding(
-                        padding: EdgeInsets.all(pad),
-                        sliver: SliverToBoxAdapter(child: Tr('Nothing here is yours yet. What you buy shows up here.', key: const ValueKey('shop-yours-none'), style: pageText(t, t.fontSize('md'), color: t.color('app-ink-2')))),
-                      )
-                    : section('shop-yours', 'Yours'.t, 'Put any of them on here or in Profile › Look.'.t, yours)
-              else
-                for (final (kind, key, title, about) in _kinds)
-                  if ((_filter == _Filter.all || _filter == {CosmeticKind.name: _Filter.names, CosmeticKind.decoration: _Filter.decorations, CosmeticKind.effect: _Filter.effects, CosmeticKind.nameplate: _Filter.nameplates, CosmeticKind.frame: _Filter.frames}[kind]) && of(kind).isNotEmpty)
-                    section(key, title, about, of(kind)),
-              SliverToBoxAdapter(child: SizedBox(height: t.space(8) + MediaQuery.paddingOf(context).bottom)),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Your Stardust, at the top of the shop.
-class _Balance extends StatelessWidget {
-  const _Balance({required this.souls});
-  final int souls;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Container(
-      key: const ValueKey('shop-stardust'),
-      padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(3)),
-      decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('xl'))),
-      child: Row(children: [
-        const SoulFlame(size: 26),
-        SizedBox(width: t.space(3)),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text('${soulsCount(souls)} ${'Stardust'.t}', style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
-            Tr('Earned from bug bounties and given by friends. Spend it here.', style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2'), height: 1.4)),
-          ]),
-        ),
-      ]),
-    );
-  }
-}
-
-/// A kind or what is yours, to show.
-class _Chip extends StatelessWidget {
-  const _Chip({super.key, required this.label, required this.on, required this.onPressed});
-  final String label;
-  final bool on;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return GlacierPressable(
-      onPressed: onPressed,
-      semanticLabel: label,
-      builder: (context, state) => Container(
-        padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-        decoration: BoxDecoration(
-          color: on ? t.color('app-ink') : t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
-          borderRadius: BorderRadius.circular(t.radius('full')),
-        ),
-        child: Text(label, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: on ? t.color('app-paper') : t.color('app-ink-2'))),
-      ),
-    );
+    if (StoreBuild.on) return const SizedBox.shrink();
+    return LayoutBuilder(builder: (context, box) => ListenableBuilder(
+      listenable: Me.instance,
+      builder: (context, _) => _ShopBrowser(key: ValueKey(Me.instance.username), wideBar: box.maxWidth >= 720),
+    ));
   }
 }
 
@@ -350,7 +217,7 @@ class _Look extends StatelessWidget {
   final mine = c.openTo(me.held);
   final worn = c.isWorn(me.cosmetics.of(c.kind));
   final level = c.levelIn(me.held);
-  final buys = StardustHere.spends;
+  final buys = !StoreBuild.on && StardustHere.spends;
   final next = buys && mine && c.levels.isNotEmpty && level < c.topLevel ? level + 1 : null;
   return (label: worn ? (next != null ? 'Level up'.t : 'Worn'.t) : (mine ? 'Put on'.t : (buys ? 'Buy'.t : '')), worn: worn, mine: mine, level: level, next: next);
 }
@@ -417,7 +284,7 @@ Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async 
   final me = Me.instance;
   final level = c.levelIn(me.held);
   final price = c.priceOfLevel(level);
-  if (level < 1 || price == null || !StardustHere.spends) return;
+  if (level < 1 || price == null || StoreBuild.on || !StardustHere.spends) return;
   if (me.souls < price) {
     toast(context, 'You need {n} more Stardust for that.'.tf({'n': soulsCount(price - me.souls)}));
     return;
@@ -426,15 +293,16 @@ Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async 
     var sure = false;
     await showChoices(
       context,
-      title: 'Take {name} to level {n} for {price} Stardust?'.tf({'name': c.label, 'n': '${level + 1}', 'price': soulsCount(price)}),
+      title: 'Take {name} to level {n} for {price} Stardust?'.tf({'name': _itemName(c), 'n': '${level + 1}', 'price': soulsCount(price)}),
       choices: [
-        Choice('Level up'.t, Lucide.sparkles, () => sure = true),
+        Choice('Level up'.t, Lucide.sparkles, () => sure = true, mark: const SoulFlame(size: 19)),
         Choice('Not now'.t, Lucide.x, () {}),
       ],
     );
     if (!sure || !context.mounted) return;
   }
   try {
+    if (c.levelIn(me.held) != level || StoreBuild.on || !StardustHere.spends) return;
     final done = await buyWithStardust(c.levelItem(level + 1), price);
     if (!done.done) {
       if (context.mounted) toast(context, 'Signed and on its way. It\'s yours once Monad makes it final, in a few seconds.'.t);
@@ -450,8 +318,8 @@ Future<void> levelUp(BuildContext context, Cosmetic c, {bool ask = true}) async 
 /// Buys [c] (asked first where [ask]): the relay takes its price and keeps it as theirs. Says how it went.
 Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true}) async {
   final me = Me.instance;
-  final price = c.price ?? 0;
-  if (!StardustHere.spends) return;
+  final price = c.price;
+  if (price == null || !_canBuy(c)) return;
   if (me.souls < price) {
     toast(context, 'You need {n} more Stardust for that.'.tf({'n': soulsCount(price - me.souls)}));
     return;
@@ -460,15 +328,16 @@ Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true}) async {
     var sure = false;
     await showChoices(
       context,
-      title: 'Buy {name} for {price} Stardust?'.tf({'name': c.label, 'price': soulsCount(price)}),
+      title: 'Buy {name} for {price} Stardust?'.tf({'name': _itemName(c), 'price': soulsCount(price)}),
       choices: [
-        Choice('Buy'.t, Lucide.sparkles, () => sure = true),
+        Choice('Buy'.t, Lucide.sparkles, () => sure = true, mark: const SoulFlame(size: 19)),
         Choice('Not now'.t, Lucide.x, () {}),
       ],
     );
     if (!sure || !context.mounted) return;
   }
   try {
+    if (!_canBuy(c)) return;
     final done = await buyWithStardust(c.shopId, price);
     if (context.mounted) toast(context, done.done ? 'It\'s yours: put it on here or in Profile › Look.'.t : 'Signed and on its way. It\'s yours once Monad makes it final, in a few seconds.'.t);
   } catch (e) {
@@ -477,11 +346,12 @@ Future<void> _buy(BuildContext context, Cosmetic c, {bool ask = true}) async {
 }
 
 /// [c] large, in a sheet: how it looks on you, what it is, and Buy or Put on.
-Future<void> _open(BuildContext context, Cosmetic c) {
+Future<void> _open(BuildContext context, Cosmetic c) async {
   final t = context.tokens;
   final s = _stateOf(c);
   final kind = _kinds.firstWhere((k) => k.$1 == c.kind);
-  return showChoices(
+  Future<void>? pending;
+  await showChoices(
     context,
     header: Padding(
       key: ValueKey('shop-open-${_keyOf(c)}'),
@@ -503,182 +373,16 @@ Future<void> _open(BuildContext context, Cosmetic c) {
       ]),
     ),
     choices: [
-      if (!s.mine && StardustHere.spends) Choice('Buy for {price} Stardust'.tf({'price': soulsCount(c.price ?? 0)}), Lucide.sparkles, () => _buy(context, c, ask: false)),
+      if (_canBuy(c)) Choice('Buy for {price} Stardust'.tf({'price': soulsCount(c.price!)}), Lucide.sparkles, () => pending = _buy(context, c, ask: false), mark: const SoulFlame(size: 19)),
       if (s.mine && !s.worn) Choice('Put on'.t, Lucide.check, () => wear(Me.instance.cosmetics.withKind(c.kind, Me.instance.wornIdOf(c)))),
       if (s.next case final n?)
-        Choice('Level up to {n} for {price} Stardust'.tf({'n': '$n', 'price': soulsCount(c.priceOfLevel(s.level) ?? 0)}), Lucide.chevronsUp, () => levelUp(context, c, ask: false)),
+        Choice('Level up to {n} for {price} Stardust'.tf({'n': '$n', 'price': soulsCount(c.priceOfLevel(s.level) ?? 0)}), Lucide.chevronsUp, () {
+          if (s.level == c.levelIn(Me.instance.held)) pending = levelUp(context, c, ask: false);
+        }),
       Choice(s.worn ? 'Close'.t : 'Not now'.t, Lucide.x, () {}),
     ],
   );
-}
-
-/// One piece for sale, as a card: how it looks on you, its name and kind, its price, and Buy (or Put on once it's yours,
-/// or Worn). A press anywhere else opens it large.
-class _ShopCard extends StatefulWidget {
-  const _ShopCard({required this.piece});
-  final Cosmetic piece;
-
-  @override
-  State<_ShopCard> createState() => _ShopCardState();
-}
-
-class _ShopCardState extends State<_ShopCard> {
-  bool _busy = false;
-
-  Future<void> _press() async {
-    final c = widget.piece;
-    final s = _stateOf(c);
-    if (s.worn && s.next == null) return;
-    if (s.mine && !s.worn) return wear(Me.instance.cosmetics.withKind(c.kind, Me.instance.wornIdOf(c)));
-    setState(() => _busy = true);
-    try {
-      await (s.mine ? levelUp(context, c) : _buy(context, c));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final c = widget.piece;
-    final key = _keyOf(c);
-    final s = _stateOf(c);
-    final action = (s.worn && s.next == null) || _busy ? null : _press;
-    // The price shown: the piece's till it's theirs, then while worn the next level's.
-    final price = !s.mine ? c.price : (s.worn && s.next != null ? c.priceOfLevel(s.level) : null);
-    return GlacierPressable(
-      key: ValueKey('shop-item-$key'),
-      onPressed: () => _open(context, c),
-      semanticLabel: '${c.label}, ${s.mine ? 'Yours'.t : '${soulsCount(c.price ?? 0)} ${'Stardust'.t}'}${s.mine && c.levels.isNotEmpty ? ', ${'Level {n}'.tf({'n': '${s.level}'})}' : ''}',
-      builder: (context, state) => Container(
-        padding: EdgeInsets.all(t.space(2)),
-        decoration: BoxDecoration(
-          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
-          borderRadius: BorderRadius.circular(t.radius('xl')),
-          border: Border.all(color: s.worn ? t.color('app-ink') : t.color('app-rule'), width: s.worn ? 2 : 1),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(color: t.color('app-paper'), borderRadius: BorderRadius.circular(t.radius('lg'))),
-              child: Stack(children: [
-                Positioned.fill(child: _Look(piece: c)),
-                if (s.mine)
-                  PositionedDirectional(
-                    top: t.space(1),
-                    end: t.space(1),
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
-                      decoration: BoxDecoration(color: t.color('app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
-                      child: Text((s.worn ? 'Worn' : 'Yours').t, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-paper'))),
-                    ),
-                  ),
-                if (s.mine && c.levels.isNotEmpty)
-                  PositionedDirectional(
-                    key: ValueKey('shop-level-$key'),
-                    top: t.space(1),
-                    start: t.space(1),
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: 2),
-                      decoration: BoxDecoration(color: t.color('app-paper-3'), borderRadius: BorderRadius.circular(t.radius('full'))),
-                      child: Text('Level {n}'.tf({'n': '${s.level}'}), style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink'))),
-                    ),
-                  ),
-              ]),
-            ),
-          ),
-          SizedBox(height: t.space(2)),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: t.space(1)),
-            child: Text(c.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold', color: t.color('app-ink'))),
-          ),
-          SizedBox(height: t.space(1)),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: t.space(1)),
-            child: Row(children: [
-              if (price != null) ...[
-                const SoulFlame(size: 13),
-                const SizedBox(width: 3),
-                Text(soulsCount(price), key: ValueKey('shop-price-$key'), style: pageText(t, t.fontSize('sm'), weight: 'bold', color: t.color('app-ink'))),
-              ],
-              const Spacer(),
-              if (s.label.isNotEmpty) GlacierPressable(
-                key: ValueKey('shop-action-$key'),
-                onPressed: action,
-                semanticLabel: '${s.label} ${c.label}',
-                builder: (context, state) => Container(
-                  padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-                  decoration: BoxDecoration(
-                    color: action == null ? t.color('app-paper-3') : t.color(state.pressed ? 'app-ink-2' : 'app-ink'),
-                    borderRadius: BorderRadius.circular(t.radius('full')),
-                  ),
-                  child: Text(s.label, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: action == null ? t.color('app-ink-3') : t.color('app-paper'))),
-                ),
-              ),
-            ]),
-          ),
-          SizedBox(height: t.space(1)),
-        ]),
-      ),
-    );
-  }
-}
-
-/// The featured piece, wide at the top of the shop: how it looks on you, what it is, its price, and Buy.
-class _Featured extends StatelessWidget {
-  const _Featured({required this.piece});
-  final Cosmetic piece;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final c = piece;
-    final s = _stateOf(c);
-    final kind = _kinds.firstWhere((k) => k.$1 == c.kind);
-    return GlacierPressable(
-      key: const ValueKey('shop-featured'),
-      onPressed: () => _open(context, c),
-      semanticLabel: '${'Featured'.t}: ${c.label}',
-      builder: (context, state) => Container(
-        height: t.lenOf('10rem'),
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(t.radius('xl')),
-          gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [c.accent.withValues(alpha: 0.28), (c.second ?? c.accent).withValues(alpha: 0.12)]),
-          border: Border.all(color: t.color('app-rule')),
-        ),
-        child: Row(children: [
-          AspectRatio(aspectRatio: 1, child: Padding(padding: EdgeInsets.all(t.space(2)), child: _Look(piece: c, large: true))),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(0, t.space(4), t.space(4), t.space(4)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-                Tr('Featured', style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-2'))),
-                SizedBox(height: t.space(1)),
-                Text(c.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xl'), weight: 'bold', color: t.color('app-ink'))),
-                Text(kind.$3, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'))),
-                SizedBox(height: t.space(3)),
-                Row(children: [
-                  if (!s.mine) ...[
-                    const SoulFlame(size: 16),
-                    const SizedBox(width: 4),
-                    Text(soulsCount(c.price ?? 0), style: pageText(t, t.fontSize('md'), weight: 'bold', color: t.color('app-ink'))),
-                    SizedBox(width: t.space(3)),
-                  ],
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-                    decoration: BoxDecoration(color: t.color('app-ink'), borderRadius: BorderRadius.circular(t.radius('full'))),
-                    child: Text(s.mine ? s.label : 'Take a look'.t, style: pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-paper'))),
-                  ),
-                ]),
-              ]),
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
+  await pending;
 }
 
 /// A piece's levels, one under another (Matt, 2026-12-02: "have them start at level 1 where it's just the galaxy
