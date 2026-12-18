@@ -117,24 +117,28 @@ void main() {
         expect(sky(), const Rect.fromLTWH(0, 0, 1024, 640));
         final islands = find.image(const AssetImage('assets/art/orbit/launch-islands.webp'));
         expect(islands, findsNWidgets(4));
-        final skyParts = find.descendant(of: find.byKey(const ValueKey('launch-sky')),
-          matching: find.image(const AssetImage('assets/art/orbit/launch-sky.webp')));
-        expect(skyParts, findsNWidgets(6));
+        final skyParts = find.image(const AssetImage('assets/art/orbit/launch-sky.webp'));
+        final bank = find.image(const AssetImage('assets/art/orbit/launch-cloudbank.webp'));
+        final originalBank = tester.element(bank);
         final left = tester.getCenter(skyParts.at(3));
         final right = tester.getCenter(skyParts.at(4));
-        final clouds = find.descendant(of: find.byKey(const ValueKey('launch-cloud-front')),
-          matching: find.byType(ClipRect));
-        expect(tester.getRect(clouds.first).bottom, lessThan(0));
-        await tester.pump(const Duration(milliseconds: 380));
-        expect(tester.getCenter(clouds.first).dy, inExclusiveRange(0, sky().height));
-        await tester.pump(const Duration(milliseconds: 120));
+        var top = tester.getTopLeft(bank).dy;
+        expect(top, greaterThan(sky().center.dy));
+        for (var frame = 0; frame < 19; frame++) {
+          await tester.pump(const Duration(milliseconds: 40));
+          // The same four clouds, moon and planet stay mounted. No new
+          // cloud row enters above them while the app becomes visible.
+          expect(skyParts, findsNWidgets(6));
+          expect(tester.element(bank), same(originalBank));
+          final next = tester.getTopLeft(bank).dy;
+          expect(next, greaterThanOrEqualTo(top));
+          top = next;
+        }
+        expect(top, greaterThan(sky().bottom));
         expect(tester.getCenter(skyParts.at(3)).dx, lessThan(left.dx));
         expect(tester.getCenter(skyParts.at(4)).dx, greaterThan(right.dx));
         expect(tester.getCenter(skyParts.at(3)).dy, greaterThan(left.dy));
         expect(tester.getCenter(skyParts.at(4)).dy, greaterThan(right.dy));
-        expect(find.image(const AssetImage('assets/art/orbit/launch-cloudbank.webp')), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 260));
-        expect(tester.getRect(clouds.first).top, greaterThan(sky().bottom));
         await tester.pump(const Duration(milliseconds: 50));
         await tester.pump();
       }

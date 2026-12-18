@@ -41,14 +41,14 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
         Interval(start, end, curve: Curves.easeInOutCubic).transform(progress);
     final left = phase(.61, .83), right = phase(.64, .86);
     final shore = .07 * grow * world.width;
-    final west = _Layer('island', (widget.inset > 0 ? inset - 24 : -12) + shore - left * (westWidth + .1 * world.width), 156 / 340 + left * .62,
+    final west = _Layer('island', (widget.inset > 0 ? inset - 24 : -12) + shore - left * (westWidth + .1 * world.width), 156 / 340 + left * .16,
         westWidth, westWidth * 695 / 760, _reduced ? 0 : .45, _west.phase, beacon: _west.beacon);
-    final east = _Layer('east', (widget.inset > 0 ? 25 - inset : 18) - eastWidth - shore + right * (eastWidth + .1 * world.width), 167 / 340 + right * .59,
+    final east = _Layer('east', (widget.inset > 0 ? 25 - inset : 18) - eastWidth - shore + right * (eastWidth + .1 * world.width), 167 / 340 + right * .14,
         eastWidth, eastWidth * 700 / 840, _reduced ? 0 : .38, _east.phase, right: true, beacon: _east.beacon);
     final layers = [
       if (widget.inset > 0) ...[
-        _Layer('debris', inset - 23 + shore, 71 / 340 + .87 * phase(.54, .88), 36 * scale, 36 * scale, _reduced ? 0 : .4, .4, cell: Alignment.topLeft),
-        _Layer('debris', inset - 2 + shore, 49 / 340 + .95 * phase(.52, .86), 17 * scale, 17 * scale, _reduced ? 0 : .32, 2.4, cell: Alignment.bottomRight),
+        _Layer('debris', inset - 23 + shore, 71 / 340 - .36 * phase(.49, .74), 36 * scale, 36 * scale, _reduced ? 0 : .4, .4, cell: Alignment.topLeft),
+        _Layer('debris', inset - 2 + shore, 49 / 340 - .26 * phase(.46, .71), 17 * scale, 17 * scale, _reduced ? 0 : .32, 2.4, cell: Alignment.bottomRight),
       ],
       west, east,
     ];
@@ -100,28 +100,15 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
 
     Widget haven(int cell, double x, double y, double size) {
       final arrive = phase(.12 + .035 * cell, .39 + .025 * cell);
-      final depart = phase(.57 + .035 * cell, .87 + .025 * cell);
+      final depart = phase(.53 + .04 * cell, .8 + .04 * cell);
       final direction = y < .5 ? -1 : 1;
       return sprite(cell, x + (x - .5) * depart,
-        y + direction * .5 * (1 - arrive) + (1.15 - y) * depart, size, island: true);
+        y + direction * .5 * (1 - arrive + depart), size, island: true);
     }
 
-    // A row of overlapping cutouts crosses the whole window. The sky
-    // ends inside the opaque bellies of the clouds, leaving both edges
-    // free to show their natural contours without an opacity ramp.
-    final sweep = const Interval(.44, 1, curve: Curves.easeInOutSine).transform(progress);
-    const diameter = .56;
-    final front = -.38 + 1.84 * sweep;
-    final count = (w / (diameter * h * .41)).ceil();
-    Widget billow(int i) {
-      final x = i / count;
-      final drift = math.sin(i * 1.7 + sweep * math.pi);
-      final size = diameter + .085 * math.cos(i * 2.15);
-      return sprite(3 + i % 3,
-        x + (i == 0 || i == count ? 0 : .07 * drift / count),
-        front - .06 + .04 * drift + .045 * (x - .5), size);
-    }
-
+    // Only the bare sky dissolves. The original clouds keep their positions
+    // through expansion and drift independently beyond the nearest edge.
+    final skyOpacity = 1 - phase(.59, .89);
     final bank = Image.asset('assets/art/orbit/launch-cloudbank.webp',
         fit: BoxFit.fill, excludeFromSemantics: true);
     return Stack(children: [
@@ -129,11 +116,13 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
         key: const ValueKey('launch-sky'),
         borderRadius: BorderRadius.circular(widget.inset > 0 ? 16 * (1 - grow) : 0),
         child: Stack(fit: StackFit.expand, children: [
-          CustomPaint(painter: _NightSky(front.clamp(0, 1))),
-          if (!_reduced && sweep == 0) CustomPaint(painter: _LaunchStars(_clock)),
-          sprite(0, .2 - .12 * phase(.54, .87), .16 + .98 * phase(.54, .87), .15),
-          sprite(1, .99 - .12 * grow + .14 * phase(.56, .89), .24 + .95 * phase(.56, .89), .27),
-          sprite(2, .025 - .11 * phase(.56, .86), .34 + .86 * phase(.56, .86), .28),
+          Opacity(opacity: skyOpacity, child: Stack(fit: StackFit.expand, children: [
+            const CustomPaint(painter: _NightSky()),
+            if (!_reduced) CustomPaint(painter: _LaunchStars(_clock)),
+          ])),
+          sprite(0, .2 - .1 * phase(.51, .79), .16 - .26 * phase(.51, .79), .15),
+          sprite(1, .99 - .12 * grow + .17 * phase(.53, .82), .24 - .41 * phase(.53, .82), .27),
+          sprite(2, .025 - .26 * phase(.55, .83), .34 + .09 * phase(.55, .83), .28),
           Positioned(left: -.08 * w, width: w * 1.16, height: h * .6,
             top: h * (.54 + .52 * phase(.68, .90)), child: bank),
           if (widget.inset > 0) ...[
@@ -157,25 +146,16 @@ class _OrbitLaunchState extends State<OrbitLaunch> with SingleTickerProviderStat
         children: [for (final layer in layers) art(layer)],
       )),
       Positioned.fill(child: Opacity(opacity: 1 - phase(.4, .51), child: CustomPaint(painter: _BeaconLink(_clock, west, east, _reduced)))),
-      if (sweep > 0) Positioned.fill(child: Stack(
-        key: const ValueKey('launch-cloud-front'),
-        children: [
-          for (var i = 0; i <= count; i++) billow(i),
-        ],
-      )),
     ]);
   }
 }
 
 class _NightSky extends CustomPainter {
-  const _NightSky(this.cutoff);
-  final double cutoff;
+  const _NightSky();
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || cutoff == 1) return;
-    canvas.save();
-    canvas.clipRect(Rect.fromLTRB(0, size.height * cutoff, size.width, size.height));
+    if (size.isEmpty) return;
     final rect = Offset.zero & size;
     canvas.drawRect(rect, Paint()..shader = const LinearGradient(
       begin: Alignment.topCenter, end: Alignment.bottomCenter,
@@ -189,11 +169,10 @@ class _NightSky extends CustomPainter {
       paint.color = const Color(0xffcbdfff).withValues(alpha: .2 + .8 * random.nextDouble());
       canvas.drawCircle(point, i % 19 == 0 ? 1.15 : .55, paint);
     }
-    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_NightSky old) => old.cutoff != cutoff;
+  bool shouldRepaint(_NightSky old) => false;
 }
 
 class _LaunchStars extends CustomPainter {
