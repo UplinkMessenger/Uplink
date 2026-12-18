@@ -11,6 +11,7 @@ import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
 import '../art/svg_path.dart' show svgPath;
 import '../art/lucide.g.dart';
+import '../art/lucide_more.dart';
 import '../circles/circles.dart';
 import '../circles/claude.dart';
 import '../claude/assistant.dart';
@@ -47,7 +48,7 @@ class ClaudeMark extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(key: ValueKey('${assistant.name}-mark'), size: Size.square(size), painter: _MarkPainter(color ?? assistantColor(assistant), assistant));
+  Widget build(BuildContext context) => assistant.isLocal ? AppIcon(LucideMore.cpu, size: size, color: color ?? const Color(0xFF168364)) : CustomPaint(key: ValueKey('${assistant.name}-mark'), size: Size.square(size), painter: _MarkPainter(color ?? assistantColor(assistant), assistant));
 }
 
 class _MarkPainter extends CustomPainter {
@@ -78,7 +79,7 @@ class ClaudeFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
-        label: assistant.isCodex ? 'Codex'.t : 'Claude'.t,
+        label: assistant.isLocal ? 'Local AI'.t : assistant.isCodex ? 'Codex'.t : 'Claude'.t,
         child: Container(
           key: ValueKey('${assistant.name}-face'),
           width: size,

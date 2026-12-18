@@ -46,7 +46,7 @@ void main() {
       ('Update the release notes', 'Drafted a summary of the new voice controls.', ClaudeTaskStatus.done, .18, 1550),
       ('Review the relay reconnect logic', 'The retry tests pass with the new backoff.', ClaudeTaskStatus.done, .67, 1660),
     ];
-    for (final a in Assistant.values) {
+    for (final a in Assistant.hosted) {
       final messages = <ClaudeMessage>[];
       final states = <ClaudeTaskState>[];
       for (final (i, (title, reply, status, cost, minutes)) in tasks.indexed) {
@@ -212,7 +212,7 @@ void main() {
   final menu = find.byKey(const ValueKey('choice-menu'));
   Finder keyed(String k) => find.byKey(ValueKey(k));
 
-  for (final a in Assistant.values) {
+  for (final a in Assistant.hosted) {
     testWidgets('desktop agent ${a.name} opens model and effort above the composer, layout below the header', (tester) async {
       final n = ClaudeNetwork.of(a);
       await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: n, chatId: n.id), app,
@@ -331,7 +331,7 @@ void main() {
     }
   });
 
-  for (final a in Assistant.values) {
+  for (final a in Assistant.hosted) {
     testWidgets('${a.label} starters fill the composer and preserve the draft until Send', (tester) async {
       final sheet = await loadSheet(tester);
       ClaudeNetwork.debugReset();
