@@ -465,7 +465,7 @@ extension _FileViews on _FilesSpaceScreenState {
             itemCount: _sorted.length,
             itemBuilder: (context, i) {
               final f = _sorted[i];
-              return FileTile(key: ValueKey('tile-${f.id}'), file: f, store: _store, onPressed: () => _openFile(f), onMenu: () => _menu(f));
+              return FileTile(key: ValueKey('tile-${f.id}'), channel: _c, file: f, store: _store, onPressed: () => _openFile(f), onMenu: () => _menu(f));
             },
           ),
         ),

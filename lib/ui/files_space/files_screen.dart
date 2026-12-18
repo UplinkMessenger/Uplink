@@ -58,6 +58,7 @@ import 'file_badge.dart';
 import 'file_preview.dart';
 import 'folder_sync_entry.dart';
 import 'send_to_chat.dart';
+import 'tile_picture.dart';
 import '../../l10n/words.dart';
 
 part 'files_views.dart';
@@ -888,8 +889,11 @@ class _BrowserEntry extends StatelessWidget {
 
 /// A file's tile in the grid: its picture or its kind's mark, its name and its size.
 class FileTile extends StatelessWidget {
-  const FileTile({super.key, required this.file, required this.store, required this.onPressed, required this.onMenu});
+  const FileTile({super.key, required this.file, required this.store, required this.onPressed, required this.onMenu, this.channel});
   final SpaceFile file;
+
+  /// The space the file is in, which its picture is brought down from; none in a skeleton's tile, which has none.
+  final VoiceChannel? channel;
   final FilesStore store;
   final VoidCallback onPressed;
   final VoidCallback onMenu;
@@ -913,7 +917,10 @@ class FileTile extends StatelessWidget {
               border: Border.all(color: d?.shadow ?? t.color(state.hovered ? 'app-ink-4' : 'app-rule'), width: bevel ? 1 : t.len('glacier-hairline')),
             ),
             child: Stack(fit: StackFit.expand, children: [
-              FileTilePicture(file: file),
+              if (channel case final c? when FileKind.drawsAsPicture(file.name, file.mime))
+                TilePicture(channel: c, file: file, store: store)
+              else
+                FileTilePicture(file: file),
               if (coming != null)
                 PositionedDirectional(start: t.space(2), end: t.space(2), bottom: t.space(2), child: GlacierProgressBar(value: coming.progress * 100, size: GlacierProgressBarSize.sm, ariaLabel: 'Coming down')),
               if (coming == null && store.cached(file) != null)

@@ -19,6 +19,8 @@ import 'package:ghost_messaging/ui/circles/circle_screen.dart' show circleSpaceP
 import 'package:ghost_messaging/ui/common.dart' show GhostPage, HeaderEnd, IconTap;
 import 'package:ghost_messaging/ui/files_space/file_preview.dart' show InspectorPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
+import 'package:ghost_messaging/ui/files_space/tile_picture.dart';
+import 'package:ghost_messaging/ui/space_chat_files.dart' show autoFetchMost;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
 
@@ -35,6 +37,24 @@ class _PictureStore extends Fake implements FilesStore {
 
   @override
   Future<String> fetch(VoiceChannel c, SpaceFile f) => (requests[f.id] = Completer<String>()).future;
+}
+
+/// A store that counts what the grid asks of it and answers when the test says.
+class _TileStore extends _PictureStore {
+  final here = <String, String>{};
+  final asked = <String>[];
+
+  @override
+  String? cached(SpaceFile f) => here[f.id];
+
+  @override
+  Transfer? downloading(SpaceFile f) => null;
+
+  @override
+  Future<String> fetch(VoiceChannel c, SpaceFile f) {
+    asked.add(f.id);
+    return super.fetch(c, f);
+  }
 }
 
 void main() {
@@ -112,6 +132,120 @@ void main() {
       images.browser = true;
       await select(file(3, 'large.png', 9 << 20, 3));
       expect(images.requests.length, 2);
+    });
+
+    // Matt, 2026-12-18: "grid view files should load full quality images".
+    group('a grid\'s picture tile', () {
+      const picture = 'assets/art/ghost-mark.png';
+      final small = File(picture).readAsBytesSync();
+      late _TileStore images;
+      setUp(() => images = _TileStore());
+      var made = 100;
+      // An id of its own each time: what the relay no longer has is remembered for as long as the app runs.
+      SpaceFile photo({String name = 'photo.png', int size = 300000, int width = 0, int height = 0}) => SpaceFile(
+          id: (made++).toRadixString(16).padLeft(32, '0'), name: name, size: size, mime: FileKind.mimeOf(name), sha: '', key: Uint8List(32), prefix: Uint8List(8), by: 'maya', byName: 'Maya', at: 1, thumb: small, width: width, height: height);
+      Widget tiles(List<SpaceFile> files) => Wrap(children: [
+            for (final f in files) SizedBox(key: ValueKey('box-${f.id}'), width: 160, height: 140, child: FileTile(channel: space, file: f, store: images, onPressed: () {}, onMenu: () {})),
+          ]);
+      Finder original(SpaceFile f) => find.byKey(ValueKey('tile-original-${f.id}'));
+      final preview = find.byWidgetPredicate((w) => w is Image && w.image is ResizeImage && (w.image as ResizeImage).imageProvider is MemoryImage);
+
+      testWidgets('shows its small picture, then the original decoded at the tile\'s size in the same place, asked for once', (tester) async {
+        final sheet = await loadSheet(tester);
+        final state = AppState();
+        final f = photo(width: 400, height: 100);
+        Future<void> draw() => pumpScreen(tester, sheet, tiles([f]), state);
+        await draw();
+        expect(images.asked, [f.id]);
+        expect(preview, findsOneWidget);
+        expect(original(f), findsNothing);
+        final before = tester.getRect(preview);
+        await draw();
+        expect(images.asked, [f.id], reason: 'a rebuild asks for nothing');
+        images.requests[f.id]!.complete(picture);
+        await settle(tester);
+        final image = tester.widget<Image>(original(f));
+        final sized = image.image as ResizeImage;
+        expect((sized.imageProvider as FileImage).file.path, picture);
+        expect(tester.getRect(original(f)), before);
+        // Four times as wide as it is high: wide enough to cover the tile, and no larger than a step over it.
+        final ratio = tester.view.devicePixelRatio;
+        expect(sized.height, inInclusiveRange(before.height * ratio, before.height * ratio + 128));
+        expect(sized.width, inInclusiveRange(before.height * ratio * 4, before.height * ratio * 4 + 128));
+        // Until it is decoded the small one stands in, then it alone is there.
+        expect(preview, findsOneWidget);
+        for (var i = 0; i < 100 && preview.evaluate().isNotEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump();
+        }
+        expect(preview, findsNothing);
+        expect(tester.widget<RawImage>(find.descendant(of: original(f), matching: find.byType(RawImage))).image, isNotNull);
+        await draw();
+        expect(images.asked, [f.id]);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('uses the copy on this device at once, whatever its size, and asks for nothing', (tester) async {
+        final f = photo(size: autoFetchMost * 2);
+        images.here[f.id] = picture;
+        await pumpScreen(tester, await loadSheet(tester), tiles([f]), AppState());
+        expect(original(f), findsOneWidget);
+        expect(images.asked, isEmpty);
+      });
+
+      testWidgets('keeps its small picture where the original can\'t be had, and asks for a removed one once', (tester) async {
+        final sheet = await loadSheet(tester);
+        final state = AppState();
+        final gone = photo(), offline = photo();
+        await pumpScreen(tester, sheet, tiles([gone, offline]), state);
+        images.requests[gone.id]!.completeError(FilesError(404, 'No such file.'));
+        images.requests[offline.id]!.completeError(FilesError(0, 'Not connected.'));
+        await settle(tester);
+        expect(preview, findsNWidgets(2));
+        expect(tester.takeException(), isNull);
+        await pumpScreen(tester, sheet, tiles([gone, offline]), state);
+        expect(images.asked, [gone.id, offline.id]);
+        // Scrolled away and back: only the one that was out of reach.
+        await pumpScreen(tester, sheet, const SizedBox(), state);
+        await pumpScreen(tester, sheet, tiles([gone, offline]), state);
+        expect(images.asked, [gone.id, offline.id, offline.id]);
+        images.requests[offline.id]!.completeError(FilesError(0, 'Not connected.'));
+        await settle(tester);
+      });
+
+      testWidgets('brings two down at a time, none for a tile gone before its turn, and no large or other file', (tester) async {
+        final sheet = await loadSheet(tester);
+        final state = AppState();
+        final files = [for (var i = 0; i < 4; i++) photo()];
+        final others = [photo(size: autoFetchMost + 1), photo(name: 'clip.mp4'), photo(name: 'mark.svg'), photo(name: 'paper.pdf')];
+        await pumpScreen(tester, sheet, tiles([...others, ...files]), state);
+        expect(images.asked, [files[0].id, files[1].id]);
+        await pumpScreen(tester, sheet, tiles([...others, files[0], files[1], files[3]]), state);
+        images.requests[files[0].id]!.complete(picture);
+        await settle(tester);
+        expect(images.asked, [files[0].id, files[1].id, files[3].id]);
+        // One that comes after its tile has gone is let be.
+        await pumpScreen(tester, sheet, const SizedBox(), state);
+        images.requests[files[1].id]!.complete(picture);
+        images.requests[files[3].id]!.complete(picture);
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(images.asked, hasLength(3));
+      });
+
+      testWidgets('in the space\'s own grid, on a phone and a computer', (tester) async {
+        final sheet = await loadSheet(tester);
+        final f = store.of(space).files.values.firstWhere((f) => f.name == 'b.png');
+        File(store.cachedPath(f))
+          ..parent.createSync(recursive: true)
+          ..writeAsBytesSync(small);
+        for (final (size, platform) in [(const Size(390, 844), 'android'), (const Size(1230, 810), 'desktop')]) {
+          await pumpScreen(tester, sheet, FilesSpaceScreen(key: ValueKey(platform), channel: space, store: store), AppState()..set('files_view', 'grid'), size: size, platform: platform);
+          expect(find.byType(TilePicture), findsOneWidget, reason: platform);
+          expect(original(f), findsOneWidget, reason: platform);
+        }
+        expect(store.transfers, isEmpty);
+      });
     });
 
     testWidgets('large folders keep the list lazy and count all descendants', (tester) async {
