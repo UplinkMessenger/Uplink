@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'files.dart';
 import 'files_roster.dart';
 import 'market_pack.dart';
+import 'market_effects.dart';
 import 'market_store.dart';
 import 'p256.dart';
 import 'replays.dart';
@@ -893,7 +894,8 @@ class Market {
       'ok': true,
       'market': 1,
       'format': packFormat,
-      'formats': [packFormat, formFormat],
+      'formats': [packFormat, formFormat, effectFormat],
+      'effectPermissions': [for (final p in EffectPermission.values) p.wire],
       'open': config.on,
       'limits': {'package': config.maxPackage, 'icon': PackLimits.iconChars, 'shot': config.maxShot, 'shotSide': PackLimits.shotMax, 'shots': config.maxShots, 'body': config.maxBody, 'notes': notesMost},
       'labels': packLabels,

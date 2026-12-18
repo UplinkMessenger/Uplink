@@ -381,6 +381,7 @@ class PluginRegistry with ChangeNotifier {
   /// Whether the person has [plugin] switched on; as the plugin starts ([GhostPlugin.onByDefault]) where they never
   /// chose.
   bool isOn(GhostPlugin plugin, PluginStore store) {
+    if (plugin is PackPlugin && plugin.pack.effects != null && !plugin.effectsGranted) return false;
     if (plugin is OwnSwitch) return (plugin as OwnSwitch).on;
     final value = store.read(switchKey(plugin));
     return value == null ? plugin.onByDefault : value == 'on';

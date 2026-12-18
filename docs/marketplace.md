@@ -9,7 +9,7 @@ description, plugin tags, etc".
 
 ## Current formats and review
 
-The [catalog](plugin-catalog.md) is generated from the shipping registry. Device settings, circle choices and connection controls retain their existing IDs. The [implementation guide](plugin-workspaces.md) covers the workspace host, form review, adapter delivery and verification. Text rules use `ghost-plugin/1`. The separate draft format `ghost-plugin/2` has no text classifiers. Both use the same review and signature envelope.
+The [catalog](plugin-catalog.md) is generated from the shipping registry. Device settings, circle choices and connection controls retain their existing IDs. The [implementation guide](plugin-workspaces.md) covers the workspace host, form review, adapter delivery and verification. Text rules use `ghost-plugin/1`. The separate draft format `ghost-plugin/2` has no text classifiers. Visual packs use `ghost-plugin/3` for [scoped typing effects](plugin-effects.md). All three formats use the same review and signature envelope.
 
 ## Original text pack design
 

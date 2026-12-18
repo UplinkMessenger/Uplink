@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'market_form.dart';
+import 'market_effects.dart';
 export 'market_form.dart' show formFormat;
 
 /// What the relay checks of a plugin pack, "ghost-plugin/1", for the Marketplace's submissions (market.dart; Matt,
@@ -394,7 +395,15 @@ bool developerOk(String name) => packUsernamePattern.hasMatch(name) && !name.con
   for (final k in pack.keys) {
     if (!packFields.contains(k)) add('unknown_field', '$k', '"$k" isn\'t a field of ghost-plugin/1.');
   }
-  if (pack['format'] == formFormat && pack['rules'] is Map && (pack['rules'] as Map).containsKey('form')) {
+  final visual = pack['format'] == effectFormat;
+  EffectPlan? plan;
+  if (visual) {
+    try {
+      plan = EffectPlan.parse(pack);
+    } on FormatException catch (e) {
+      add('bad_effect', 'rules.effects', e.message);
+    }
+  } else if (pack['format'] == formFormat && pack['rules'] is Map && (pack['rules'] as Map).containsKey('form')) {
     try {
       PackForm.parse(pack);
     } on FormatException catch (e) {
@@ -503,7 +512,7 @@ bool developerOk(String name) => packUsernamePattern.hasMatch(name) && !name.con
     return 'bad_label';
   });
   // Seven words, each once, is the most there can be: more is too_many, as the app's check says.
-  final permissions = list('permissions', needed: true, most: packPermissions.length, bad: (i, v) {
+  final permissions = visual ? [if (plan != null) for (final p in plan.permissions) p.wire] : list('permissions', needed: true, most: packPermissions.length, bad: (i, v) {
     if (v is String && packPermissions.contains(v)) return '';
     add('bad_permission', 'permissions[$i]', 'permissions[$i]: one of ${packPermissions.join(', ')}.');
     return 'bad_permission';

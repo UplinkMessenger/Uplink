@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'canonical.dart';
 import 'format.dart';
 import 'forms.dart';
+import 'effects.dart';
+export 'effects.dart';
 export 'forms.dart';
 import 'phrases.dart';
 import 'png.dart';
@@ -195,7 +197,7 @@ class PackRules {
 
 /// A pack that has been checked: everything it says, ready for its plugin (pack_plugin.dart) and its pages.
 class PluginPack {
-  const PluginPack({required this.id, required this.version, required this.name, required this.tagline, required this.description, this.symbol = 'puzzle', required this.hue, required this.shelf, this.icon, required this.labels, this.permissions = const {}, this.links = const [], this.shots = const [], this.developer, this.support, this.whatsNew, this.minApp, this.settings = const [], this.rules = const PackRules(), this.form, this.json = const {}});
+  const PluginPack({required this.id, required this.version, required this.name, required this.tagline, required this.description, this.symbol = 'puzzle', required this.hue, required this.shelf, this.icon, required this.labels, this.permissions = const {}, this.links = const [], this.shots = const [], this.developer, this.support, this.whatsNew, this.minApp, this.settings = const [], this.rules = const PackRules(), this.form, this.effects, this.json = const {}});
   final String id, version, name, tagline, description, symbol, hue, shelf;
   final Uint8List? icon;             // the decoded PNG; null for a pack loaded in developer mode without one
   final List<String> labels;
@@ -206,6 +208,8 @@ class PluginPack {
   final List<PackSetting> settings;
   final PackRules rules;
   final PackForm? form;
+  final EffectPlan? effects;
+  bool get sortsTexts => form == null && effects == null;
   final Map<String, Object?> json;   // the pack as parsed; anyone who changes it works on a deep copy (D.8)
   String get registryId => registryIdOf(id);
 }
@@ -429,7 +433,7 @@ class _Checker {
       return done();
     }
     final top = _keyed(json);
-    if (top['format'] != packFormat && !(top['format'] == formFormat && top['rules'] is Map && (top['rules'] as Map).containsKey('form'))) {
+    if (top['format'] != packFormat && top['format'] != effectFormat && !(top['format'] == formFormat && top['rules'] is Map && (top['rules'] as Map).containsKey('form'))) {
       error('format_unknown', 'format', top.containsKey('format') ? 'is "$packFormat" for this version of Uplink, not ${top['format'] is String ? '"${top['format']}"' : 'that'}.' : 'is needed: "$packFormat".');
       return done();
     }
@@ -605,7 +609,8 @@ class _Checker {
       if (!packLabels.containsKey(labels[i])) error('bad_label', 'labels[$i]', '"${labels[i]}" isn\'t a tag here: ${packLabels.keys.join(', ')}.');
     }
 
-    final permissionsRaw = list(top, 'permissions', '', required: true, max: PackPermission.values.length);
+    final visual = top['format'] == effectFormat;
+    final permissionsRaw = visual ? null : list(top, 'permissions', '', required: true, max: PackPermission.values.length);
     final permissionWords = permissionsRaw == null ? const <String>[] : strings(permissionsRaw, 'permissions');
     final permissions = <PackPermission>{};
     for (var i = 0; i < permissionWords.length; i++) {
@@ -668,8 +673,16 @@ class _Checker {
         error('bad_form', 'rules.form', e.message);
       }
     }
-    final rules = workspace ? const PackRules() : rulesMap == null ? null : _rules(rulesMap);
-    if (!workspace && rules != null) _permissions(rules, permissions, permissionWords);
+    EffectPlan? effects;
+    if (visual) {
+      try {
+        effects = EffectPlan.parse(top);
+      } on FormatException catch (e) {
+        error('bad_effect', 'rules.effects', e.message);
+      }
+    }
+    final rules = workspace || visual ? const PackRules() : rulesMap == null ? null : _rules(rulesMap);
+    if (!workspace && !visual && rules != null) _permissions(rules, permissions, permissionWords);
     if (issues.isNotEmpty || rules == null) return null;
     return PluginPack(
       id: id!,
@@ -692,6 +705,7 @@ class _Checker {
       settings: List.unmodifiable(settings),
       rules: rules,
       form: form,
+      effects: effects,
       json: _frozen(json) as Map<String, Object?>,
     );
   }

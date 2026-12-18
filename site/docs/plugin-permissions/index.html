@@ -51,7 +51,10 @@
     <div class="crumb"><span class="needle" aria-hidden="true"></span>Build a plugin</div>
     <h1>What a plugin may do</h1>
     <p class="lede">Permissions, what each one lets a plugin do, and what people are told before they add it.</p>
-    <p>A plugin's <code>permissions</code> list what it may do beyond reading texts to tag them. Each one a rule uses must be listed (<code>needs_permission</code>), and each one listed must be used (<code>permission_unused</code>), so the list is always exactly what the plugin does. People see it before they add a plugin, and on its page under <b>What it reads and keeps</b>, in lines the app makes from the file itself: never from the developer's own words, and never from anything the Marketplace's server says.</p>
+    <h2 id="visual">Typing effects</h2>
+<p>Visual packs request <code>perm.composer.typing</code> and <code>perm.renderer.write</code>. They list the permitted operations on <code>window.content</code>, particles and shake. The optional <code>perm.theme.read</code> scope covers the accent color alone. Uplink draws the effects locally. The pack receives no typed characters, drafts or messages. A broader update needs your approval on this device.</p>
+<h2 id="text">Text rules</h2>
+<p>A plugin's <code>permissions</code> list what it may do beyond reading texts to tag them. Each one a rule uses must be listed (<code>needs_permission</code>), and each one listed must be used (<code>permission_unused</code>), so the list is always exactly what the plugin does. People see it before they add a plugin, and on its page under <b>What it reads and keeps</b>, in lines the app makes from the file itself: never from the developer's own words, and never from anything the Marketplace's server says.</p>
 
 <h2 id="list">The permissions, and what people see</h2>
 <table>
@@ -139,7 +142,7 @@
     <nav class="prevnext"><a class="prev" href="/docs/plugin-phrases/"><small>Previous</small>Phrases and tokens</a><a class="next" href="/docs/plugin-testing/"><small>Next</small>Try it in Developer mode</a></nav>
     <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
-  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#list">The permissions, and what people see</a><a href="#consent">What people see before they add one</a><a href="#never">What no permission allows</a></nav>
+  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#visual">Typing effects</a><a href="#text">Text rules</a><a href="#list">The permissions, and what people see</a><a href="#consent">What people see before they add one</a><a href="#never">What no permission allows</a></nav>
 </div>
 <script src="/docs/docs.js" defer></script>
 <script src="/stats.js" defer></script>

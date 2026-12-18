@@ -583,6 +583,7 @@ class AppPluginSyncHost implements PluginSyncHost {
       if (on && p.connection?.enabled != true && p.connection?.helperName != null) return;
       return p.turn(on);
     }
+    if (p is PackPlugin && p.pack.effects != null && on) return;
     _registry.setOn(p, _store, on);
   }
 
@@ -601,6 +602,8 @@ class AppPluginSyncHost implements PluginSyncHost {
       return PackFetch.later;
     }
     if (l.needsNewerApp || !PluginSync.listingWillDo(l.pack.version, version)) return PackFetch.later;
+    // The local consent sheet must authorize a first install of a visual pack.
+    if (l.pack.effects != null) return PackFetch.never;
     final hash = l.entry.sha256;
     final previous = _tried[hash];
     if (previous != null && previous.after.isAfter(DateTime.now())) return PackFetch.later;

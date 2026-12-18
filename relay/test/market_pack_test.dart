@@ -68,6 +68,22 @@ String? bracketed(String src, int open) {
 List<String> stringsIn(String text) => [for (final m in RegExp(r"'([^'\\]*)'" '|' r'"([^"\\]*)"').allMatches(text)) m.group(1) ?? m.group(2)!];
 
 void main() {
+  test('effect scopes must match operations before review', () {
+    final visual = pack(drop: ['settings'], changes: {
+      'format': 'ghost-plugin/3',
+      'permissions': [
+        {'permission': 'perm.composer.typing'},
+        {'permission': 'perm.renderer.write', 'scope': {'surfaces': ['window.content'], 'operations': ['shake']}},
+      ],
+      'rules': {'effects': [
+        {'on': 'composer.typed', 'surface': 'window.content', 'operation': 'shake', 'durationMs': 90, 'amplitudeX': 2, 'amplitudeY': 1},
+      ]},
+    });
+    expect(issues(visual), isEmpty);
+    expect(checkPackTop(visual).top!.permissions, ['perm.composer.typing', 'perm.renderer.write']);
+    (visual['permissions'] as List).removeLast();
+    expect(issues(visual), contains(('bad_effect', 'rules.effects')));
+  });
   test('form schema matches the author kit and excludes SMS rules', () {
     expect(File('lib/market_form.dart').readAsStringSync(),
         File('../packages/uplink_plugin_kit/lib/forms.dart').readAsStringSync());

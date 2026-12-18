@@ -68,6 +68,68 @@ void main() {
   bool running(String registryId) => registry.plugins.any((p) => p.id == registryId);
   String pref(String key) => app.choice(key, '');
 
+  Map<String, Object?> visual({bool burst = false, String version = '1.0.0'}) => {
+    ...billsAt(id: 'pulse', name: 'Pulse', version: version),
+    'format': effectFormat,
+    'settings': [{'type': 'toggle', 'label': 'Motion', 'key': 'motion', 'default': true}],
+    'permissions': [
+      {'permission': 'perm.composer.typing'},
+      {'permission': 'perm.renderer.write', 'scope': {
+        'surfaces': ['window.content'], 'operations': ['shake', if (burst) 'particles'],
+      }},
+    ],
+    'rules': {'effects': [
+      {'on':'composer.typed', 'operation':'shake', 'surface':'window.content', 'durationMs':90, 'amplitudeX':3, 'amplitudeY':2, 'enabledBy':'motion'},
+      if (burst) {'on':'composer.typed', 'operation':'particles', 'surface':'window.content', 'durationMs':500, 'origin':'composer.caret', 'count':6, 'gravity':300},
+    ]},
+  };
+
+  test('visual packs need exact, bounded capabilities and no text rules', () {
+    final valid = parsePackJson(visual(), appVersion: '1.0.0');
+    expect(valid.ok, isTrue, reason: valid.issues.toString());
+    expect(PackPlugin(valid.pack!, source: PluginSource.dev).tuned, isEmpty);
+    for (final mutate in <void Function(dynamic)>[
+      (p) => p['permissions'].removeLast(),
+      (p) => p['permissions'][0]['permission'] = 'perm.current_chat.read',
+      (p) => p['permissions'][1]['scope']['surfaces'][0] = 'window.lock',
+      (p) => p['permissions'][1]['scope']['operations'].add('particles'),
+      (p) => p['rules']['effects'][0]['durationMs'] = 99999,
+      (p) => p['rules']['effects'][0]['enabledBy'] = 'unknown',
+      (p) => p['rules']['effects'][0]['code'] = 'custom',
+      (p) => p['rules']['tags'] = [],
+      (p) => p['rules']['effects'][0]['on'] = 'composer.changed',
+    ]) {
+      final pack = jsonDecode(jsonEncode(visual()));
+      mutate(pack);
+      expect(parsePackJson(pack, appVersion: '1.0.0').ok, isFalse);
+    }
+    expect(File('packages/uplink_plugin_kit/lib/effects.dart').readAsStringSync(), File('relay/lib/market_effects.dart').readAsStringSync());
+  });
+
+  test('a signature alone cannot grant new effects or broaden approved scopes', () async {
+    final (bytes, approval) = await reviewed(visual());
+    expect((await installed.installReviewed(bytes, approval)).code, 'needs_consent');
+    expect((await installed.installReviewed(bytes, approval, approvedEffects: approval.sha256)).ok, isTrue);
+    final (more, next) = await reviewed(visual(burst: true, version: '1.1.0'));
+    expect((await installed.installReviewed(more, next, approvedEffects: approval.sha256)).code, 'needs_consent');
+    expect((await installed.installReviewed(more, next, approvedEffects: next.sha256)).ok, isTrue);
+    final (less, last) = await reviewed(visual(version: '1.2.0'));
+    expect((await installed.installReviewed(less, last)).ok, isTrue);
+  });
+
+  test('a dev reload invalidates a stale prompt and a switch cannot grant access', () async {
+    app.set('dev_mode', 'on');
+    await installed.loadDev(canonicalBytes(visual()), const DevSource('paste'));
+    final old = installed.devOf('pulse')!.pack!;
+    final result = await installed.loadDev(canonicalBytes(visual(burst: true)), const DevSource('paste'));
+    final plugin = result.plugin!;
+    registry.setOn(plugin, AppStore(app), true);
+    expect(registry.isOn(plugin, AppStore(app)), isFalse);
+    expect((await installed.agreeDev('pulse', expected: old)).ok, isFalse);
+    expect((await installed.agreeDev('pulse', expected: installed.devOf('pulse')!.pack)).ok, isTrue);
+    expect(registry.isOn(plugin, AppStore(app)), isTrue);
+  });
+
   group('installReviewed', () {
     test('writes the files and the indexes, raises the floor, and puts it in the registry, on', () async {
       final (bytes, approval) = await reviewed(billsAt());
