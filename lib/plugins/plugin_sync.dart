@@ -578,6 +578,7 @@ class AppPluginSyncHost implements PluginSyncHost {
   Future<void> turn(String id, bool on) async {
     final p = _plugin(id);
     if (p == null) return;
+    if (p is PackPlugin && (p.source != PluginSource.reviewed || (on && p.pack.portable))) return;
     if (p is NetworkPlugin) {
       // A synced preference cannot opt this device into downloading a runtime.
       if (on && p.connection?.enabled != true && p.connection?.helperName != null) return;
@@ -601,6 +602,8 @@ class AppPluginSyncHost implements PluginSyncHost {
       unawaited(market.refresh());
       return PackFetch.later;
     }
+    // New SDK modules need a local review of their inputs and UI placements.
+    if (l.pack.portable) return PackFetch.never;
     if (l.needsNewerApp || !PluginSync.listingWillDo(l.pack.version, version)) return PackFetch.later;
     // The local consent sheet must authorize a first install of a visual pack.
     if (l.pack.effects != null) return PackFetch.never;

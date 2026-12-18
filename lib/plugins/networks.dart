@@ -14,21 +14,19 @@ library;
 
 import 'dart:async';
 
-import '../art/app_icon.dart' show LucideIcon;
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../inbox/inbox.dart';
-import 'plugin.dart';
 
 /// One network's card in the Marketplace. It keeps no switch of its own ([OwnSwitch]): on is the network's own
 /// switch, and turning it starts the network or signs it out.
-class NetworkPlugin extends GhostPlugin implements OwnSwitch {
-  const NetworkPlugin(this.network, this.name, {required this.hue, this.caution});
+class NetworkPlugin extends UplinkPlugin implements OwnSwitch {
+  const NetworkPlugin(this.network, String name, {required this.hue, this.caution})
+      : super(id: 'net$network', name: name, home: FeatureHome.connections, shelf: PluginShelf.networks);
 
   /// The network's id (InboxNetwork.id).
   final String network;
-
-  @override
-  final String name;
 
   @override
   final String hue;
@@ -40,9 +38,6 @@ class NetworkPlugin extends GhostPlugin implements OwnSwitch {
   InboxNetwork? get connection => Inbox.instance.named(network);
 
   @override
-  String get id => 'net$network';
-
-  @override
   String get description => 'Your $name chats among your texts in Messages, each marked with its logo, read and answered here.';
 
   @override
@@ -50,12 +45,6 @@ class NetworkPlugin extends GhostPlugin implements OwnSwitch {
 
   @override
   LucideIcon get icon => Lucide.messageSquare;
-
-  @override
-  bool get onByDefault => false;
-
-  @override
-  PluginShelf get shelf => PluginShelf.networks;
 
   @override
   List<String> get adds => ['Your $name chats in Messages, marked with its logo', 'A $name page in Settings › Connections, to sign in and out'];

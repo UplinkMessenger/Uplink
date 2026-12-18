@@ -13,21 +13,21 @@
 /// or not they have the cloner.
 library;
 
-import '../art/app_icon.dart' show LucideIcon;
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../ui/discord_cloner_screen.dart' show DiscordClonerRow;
-import 'plugin.dart';
 
-class DiscordClonerPlugin extends GhostPlugin {
-  const DiscordClonerPlugin();
+class DiscordClonerPlugin extends UplinkPlugin {
+  const DiscordClonerPlugin()
+      : super(
+          id: pluginId,
+          name: 'Discord cloner',
+          home: FeatureHome.optional,
+          shelf: PluginShelf.tools,
+        );
 
   static const pluginId = 'discordcloner';
-
-  @override
-  String get id => pluginId;
-
-  @override
-  String get name => 'Discord cloner';
 
   @override
   String get description => 'Copies a Discord server you\'re in into a new circle of yours: its categories, channels, roles and permissions, and its messages from a time you pick, kept as a read-only archive in each space.';
@@ -35,15 +35,8 @@ class DiscordClonerPlugin extends GhostPlugin {
   @override
   LucideIcon get icon => Lucide.copy;
 
-  // It reads a whole server through an account Discord doesn't allow other apps on, so it is chosen: off.
-  @override
-  bool get onByDefault => false;
-
   @override
   String get hue => 'indigo';
-
-  @override
-  PluginShelf get shelf => PluginShelf.tools;
 
   @override
   String get tagline => 'A Discord server, copied into a circle of your own.';

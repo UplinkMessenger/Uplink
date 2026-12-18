@@ -12,7 +12,10 @@ import 'package:flutter/widgets.dart';
 import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circles.dart';
+import '../../plugins/pack/call_media.dart';
 import '../../plugins/plugin.dart';
+import '../../plugins/soundboard.dart';
+import '../spotify_panel.dart';
 import '../../plugins/registry.dart';
 import '../../voice/channels.dart';
 import '../../voice/voice.dart';
@@ -89,7 +92,13 @@ abstract final class CallPlugins {
     final s = v.session;
     final place = CallPlugins.place();
     if (s == null || place == null) return const [];
-    return PluginRegistry.instance.widgetsIn(Slots.callBanner, context, place, AppStore(AppState.of(context)), inCircle: s.channel.circle != null, circleOn: _circleOn(s.channel));
+    final banners = PluginRegistry.instance.widgetsIn(Slots.callBanner, context, place, AppStore(AppState.of(context)), inCircle: s.channel.circle != null, circleOn: _circleOn(s.channel));
+    final media = CallMediaRuntime.current;
+    return [
+      ...banners,
+      if (media?.hasMusic == true && !banners.any((w) => w is MusicLine)) const MusicLine(),
+      if (media?.hasPads == true && !banners.any((w) => w is SoundPlayedLine)) const SoundPlayedLine(),
+    ];
   }
 }
 

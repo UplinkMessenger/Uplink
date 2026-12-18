@@ -31,9 +31,10 @@ class InboxAlert {
 /// nothing has its notification taken away. What was unread before Uplink started watching is never notified: the
 /// chats a network loads as it starts, and the messages Signal holds for it while it was closed, are not news.
 class InboxAlerts {
-  InboxAlerts({required this.notify, required this.cancel, required this.keepAlive, required this.inFront, DateTime Function()? now}) : _now = now ?? DateTime.now;
+  InboxAlerts({this.quiet, required this.notify, required this.cancel, required this.keepAlive, required this.inFront, DateTime Function()? now}) : _now = now ?? DateTime.now;
 
   final void Function(InboxAlert alert) notify;
+  final bool Function(InboxNetwork, String)? quiet;
   final void Function(String key) cancel;
 
   /// The names of the networks signed in, as they change: Android keeps Uplink running while there are any.
@@ -108,6 +109,7 @@ class InboxAlerts {
       }
       if (c.unread <= was || c.lastFromMe || c.muted || !c.date.isAfter(since)) continue;
       if (scamOf(c) != null) continue;
+      if (quiet?.call(n, c.id) == true) continue;
       if ((showing == key || _showingMerged(key)) && inFront()) continue;
       notify(InboxAlert(key: key, network: n.name, title: c.title, body: c.snippet, group: c.group, count: c.unread));
     }

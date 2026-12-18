@@ -1,0 +1,456 @@
+import 'package:flutter/widgets.dart';
+import 'package:glacier/glacier.dart';
+
+import '../../art/app_icon.dart';
+import '../../art/lucide.g.dart';
+import '../../kit/settings_type.dart';
+import '../../l10n/words.dart';
+import '../../ui/common.dart' show GhostPage, Choice, showChoices;
+import '../../voice/soundboard.dart';
+import '../../voice/spotify_queue.dart';
+import 'call_media.dart';
+import 'manifest.dart';
+
+/// Message content stays intact. The attribution, layout and typography
+/// belong to the app, including when a computed detail contains a URL.
+class PortableCard extends StatelessWidget {
+  const PortableCard({super.key, required this.name, required this.detail});
+  final String name, detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      margin: EdgeInsets.only(top: t.space(1)),
+      padding: EdgeInsets.all(t.space(3)),
+      decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('md'))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-2')),
+          ),
+          Text(
+            detail,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: pageText(t, t.fontSize('sm'), weight: 'semibold'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Without a host callback this is an isolated preview in the review,
+/// submission and development screens. It cannot copy to the real clipboard.
+class PortableToolPage extends StatefulWidget {
+  const PortableToolPage({super.key, required this.pack, this.active, this.copy, this.media});
+  final CallMediaGrant? media;
+  final PluginPack pack;
+  final bool Function()? active;
+  final ValueChanged<String>? copy;
+
+  @override
+  State<PortableToolPage> createState() => _PortableToolPageState();
+}
+
+class _PortableToolPageState extends State<PortableToolPage> {
+  late final session = ToolSession(widget.pack.tool!);
+  String? preview;
+  bool get active => widget.active?.call() ?? true;
+
+  String? notice;
+  bool busy = false;
+  Listenable? _changes;
+  bool previewPlaying = true;
+  final previewQueue = <String>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = widget.media?.changes;
+    _changes?.addListener(_changed);
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _changes?.removeListener(_changed);
+    super.dispose();
+  }
+
+  MusicSnapshot get snapshot =>
+      widget.media?.snapshot ??
+      MusicSnapshot(
+        title: 'Studio session',
+        artist: 'Sample artist',
+        live: true,
+        playing: previewPlaying,
+        waiting: previewQueue.length,
+      );
+
+  Future<void> _request(Future<String?> Function() request, String success) async {
+    if (!mounted || !active || busy) return;
+    setState(() {
+      busy = true;
+      notice = null;
+    });
+    String? why;
+    try {
+      why = await request();
+    } catch (_) {
+      why = 'The call could not complete this action.';
+    }
+    if (mounted) {
+      setState(() {
+        busy = false;
+        notice = why ?? success;
+      });
+    }
+  }
+
+  void _enqueue(int index, String shown) {
+    if (!active || session.queueText(index) != shown) return;
+    final id = songIn(shown).id;
+    if (id == null) return setState(() => notice = pasteASong);
+    final grant = widget.media;
+    if (grant == null) {
+      setState(() {
+        if (previewQueue.length < songsMost) previewQueue.add(id);
+        notice = 'Queue preview only';
+      });
+    } else {
+      _request(() => grant.add(shown), 'Added to the shared queue');
+    }
+  }
+
+  void _confirmSharing(CallMediaGrant grant) {
+    if (!grant.canStart || busy) return;
+    showChoices(
+      context,
+      title: 'Share Spotify audio with this call?',
+      choices: [
+        Choice('Start sharing', Lucide.play, () {
+          if (mounted && grant.canStart) _request(grant.start, 'Sharing Spotify audio until you stop or leave');
+        }, hint: 'People in the call will hear the Spotify app on this computer and speakers can control playback.'),
+        Choice('Cancel', Lucide.x, () {}),
+      ],
+    );
+  }
+
+  Widget _control(String label, LucideIcon icon, VoidCallback onPress, {String? key, bool pad = false}) {
+    final t = context.tokens;
+    return GlacierPressable(
+      key: key == null ? null : ValueKey(key),
+      semanticLabel: label,
+      onPressed: onPress,
+      builder: (context, state) => Container(
+        padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(pad ? 4 : 3)),
+        decoration: BoxDecoration(
+          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+          borderRadius: BorderRadius.circular(t.radius('lg')),
+          border: Border.all(color: t.color('app-ink').withValues(alpha: state.pressed ? 0.28 : 0.08)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppIcon(icon, size: pad ? 20 : 16, color: t.color('app-ink')),
+            SizedBox(width: t.space(2)),
+            Flexible(
+              child: Text(label, style: pageText(t, t.fontSize('sm'), weight: 'semibold')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pads() {
+    final t = context.tokens;
+    final grant = widget.media;
+    final pads = session.tool.pads;
+    final gap = t.space(2);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(height: t.space(4)),
+        Text(
+          grant == null ? 'Sound preview · only on this device' : 'Play for the call',
+          style: pageText(t, t.fontSize('md'), weight: 'semibold'),
+        ),
+        SizedBox(height: gap),
+        LayoutBuilder(
+          builder: (context, box) {
+            final columns = box.maxWidth < 290
+                ? 1
+                : box.maxWidth < 490
+                ? 2
+                : 3;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final (index, pad) in pads.indexed)
+                  SizedBox(
+                    width: (box.maxWidth - (columns - 1) * gap) / columns,
+                    child: _control(
+                      pad.label,
+                      Lucide.megaphone,
+                      () {
+                        if (!active) return;
+                        if (grant == null) {
+                          Soundboard.instance.audition(pad);
+                          setState(() => notice = 'Local preview · ${pad.label}');
+                        } else {
+                          final problem = grant.pad(index);
+                          setState(() => notice = problem ?? 'Played ${pad.label}');
+                        }
+                      },
+                      key: 'tool-pad-$index',
+                      pad: true,
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        if (grant != null) ...[
+          SizedBox(height: gap),
+          Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              _control(grant.quiet ? 'Unmute sounds here' : 'Mute sounds here', Lucide.megaphone, grant.mutePads),
+              _control('−', Lucide.megaphone, () => grant.changeSoundVolume(-10)),
+              Text('${grant.soundVolume}%', style: pageText(t, t.fontSize('sm'))),
+              _control('+', Lucide.megaphone, () => grant.changeSoundVolume(10)),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _music() {
+    final grant = widget.media;
+    final t = context.tokens;
+    final sound = snapshot;
+    final caption = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
+    final gap = t.space(2);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(height: t.space(4)),
+        Text(
+          grant == null ? 'Spotify · queue preview' : 'Spotify · shared queue',
+          style: pageText(t, t.fontSize('md'), weight: 'semibold'),
+        ),
+        SizedBox(height: gap),
+        if (sound.live) ...[
+          Text(
+            sound.title.isEmpty ? 'Waiting for a song' : [sound.title, if (sound.artist.isNotEmpty) sound.artist].join(' · '),
+            style: caption,
+          ),
+          SizedBox(height: gap),
+          Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              if (grant == null || grant.canChoose) ...[
+                _control(sound.playing ? 'Pause' : 'Play', sound.playing ? Lucide.pause : Lucide.play, () {
+                  if (grant == null) {
+                    setState(() => previewPlaying = !previewPlaying);
+                  } else {
+                    grant.toggle();
+                  }
+                }),
+                _control('Skip', Lucide.play, () {
+                  if (grant == null) {
+                    setState(() {
+                      if (previewQueue.isNotEmpty) previewQueue.removeAt(0);
+                    });
+                  } else {
+                    grant.skip();
+                  }
+                }),
+              ],
+              if (grant != null) ...[
+                _control('−', Lucide.megaphone, () => grant.changeVolume(-10)),
+                Text('${grant.volume}%', style: caption),
+                _control('+', Lucide.megaphone, () => grant.changeVolume(10)),
+                if (grant.mine) _control('Stop sharing', Lucide.x, grant.stop),
+              ],
+            ],
+          ),
+          if (grant != null && !grant.canChoose) Text('Only people with permission to speak can choose music.', style: caption),
+          if (grant == null)
+            for (final (i, id) in previewQueue.indexed) Text('${i + 1}. $id', style: caption)
+          else
+            for (final (i, song) in grant.queue.indexed)
+              Padding(
+                padding: EdgeInsets.only(top: gap),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text('${i + 1}. ${song.song.shown}', style: caption, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    ),
+                    if (grant.mine && i > 0) _control('Up', Lucide.chevronUp, () => grant.moveUp(song)),
+                    if (grant.mayRemove(song)) _control('Remove', Lucide.x, () => grant.remove(song)),
+                  ],
+                ),
+              ),
+        ] else if (grant != null && grant.canStart) ...[
+          Text(
+            'Starting shares audio from the Spotify app on this computer with the call. Only share music you have permission to share.',
+            style: caption,
+          ),
+          SizedBox(height: gap),
+          _control('Start sharing Spotify', Lucide.play, () => _confirmSharing(grant), key: 'call-music-start'),
+        ] else
+          Text('Waiting for someone with a supported desktop player to start sharing.', style: caption),
+      ],
+    );
+  }
+
+  void _press(int index) {
+    if (!active) return setState(() {});
+    final text = session.press(index);
+    if (text != null) widget.copy?.call(text);
+    setState(() => preview = widget.copy == null ? text : null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final tool = session.tool;
+    if (tool.music != null && active) session.updateMusic(snapshot);
+    final queueValues = {
+      for (final (i, b) in tool.buttons.indexed)
+        if (b.enqueue) i: session.queueText(i),
+    };
+    final caption = pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'));
+    final value = pageText(t, t.fontSize('md'), weight: 'semibold');
+    return GhostPage(
+      title: widget.pack.name,
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: ListView(
+            padding: EdgeInsets.all(t.space(4)),
+            children: [
+              if (!active)
+                Text('This plugin is no longer active.'.t, style: caption)
+              else ...[
+                Text(
+                  tool.usesCall
+                      ? widget.media == null
+                            ? 'Preview only. Music uses sample data and sounds play locally.'
+                            : 'Controls for this call. Closing the page clears the fields. Music continues until stopped.'
+                      : widget.copy == null
+                      ? 'Preview only. Copy buttons show the result here.'.t
+                      : 'This plugin uses only what you enter here. Close it to clear the values.'.t,
+                  style: caption,
+                ),
+                if (tool.pads.isNotEmpty) _pads(),
+                if (tool.music != null) _music(),
+                if (notice != null || busy)
+                  Padding(
+                    padding: EdgeInsets.only(top: t.space(2)),
+                    child: Semantics(liveRegion: true, child: Text(busy ? 'Working…' : notice!, style: caption)),
+                  ),
+                for (final field in tool.inputs.entries) ...[
+                  SizedBox(height: t.space(4)),
+                  Text(field.value, style: value),
+                  SizedBox(height: t.space(1)),
+                  GlacierInput(
+                    key: ValueKey('tool-input-${field.key}'),
+                    ariaLabel: field.value,
+                    autoCorrect: false,
+                    maxLength: ToolSession.inputLimit,
+                    onChange: (text) => setState(() {
+                      session.edit(field.key, text);
+                      preview = null;
+                    }),
+                  ),
+                ],
+                SizedBox(height: t.space(4)),
+                if (tool.lines.isNotEmpty)
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
+                    decoration: BoxDecoration(color: t.color('app-paper-2'), borderRadius: BorderRadius.circular(t.radius('lg'))),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final line in session.lines.entries)
+                          Padding(
+                            padding: EdgeInsets.symmetric(vertical: t.space(2)),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(line.key, style: caption),
+                                Text(line.value, style: value),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                for (final (index, button) in tool.buttons.indexed)
+                  Padding(
+                    padding: EdgeInsets.only(top: t.space(2)),
+                    child: GlacierPressable(
+                      key: ValueKey('tool-button-$index'),
+                      onPressed: () => button.enqueue ? _enqueue(index, queueValues[index]!) : _press(index),
+                      builder: (context, state) => Container(
+                        padding: EdgeInsets.all(t.space(3)),
+                        decoration: BoxDecoration(
+                          color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+                          borderRadius: BorderRadius.circular(t.radius('md')),
+                        ),
+                        child: Row(
+                          children: [
+                            AppIcon(button.target == null ? Lucide.copy : Lucide.play, size: 18, color: t.color('app-ink')),
+                            SizedBox(width: t.space(2)),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(button.label, style: value),
+                                  if (button.enqueue) ...[
+                                    Text('Add to shared Spotify queue', style: caption),
+                                    Text(
+                                      songIn(queueValues[index]!).id ?? 'Enter a Spotify track link',
+                                      style: caption,
+                                      textDirection: TextDirection.ltr,
+                                    ),
+                                  ],
+                                  if (button.target == null && widget.copy != null) ...[
+                                    Text('Copies to clipboard'.t, style: caption),
+                                    Text(session.copyText(index), style: caption, textDirection: TextDirection.ltr),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                if (preview != null) PortableCard(name: 'Clipboard preview'.t, detail: preview!),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

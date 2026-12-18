@@ -40,11 +40,11 @@ void main() {
   });
 
   test('a business is in nobody\'s contacts: what is sorted for someone unknown is for it too', () {
-    final facts = MessageFacts.conversation(chat({'address': standIn, 'name': null, 'photo': null, 'business': 'Acme Bank'}));
+    final facts = SmsFacts.conversation(chat({'address': standIn, 'name': null, 'photo': null, 'business': 'Acme Bank'}));
     expect(facts.contact, isFalse);
     expect(facts.senders, [standIn]);
     expect(facts.text, 'Your statement is ready');
     expect(facts.outgoing, isFalse, reason: 'the words are theirs');
-    expect(MessageFacts.conversation(chat({'address': '+15551230001', 'name': 'Maya Chen'})).contact, isTrue);
+    expect(SmsFacts.conversation(chat({'address': '+15551230001', 'name': 'Maya Chen'})).contact, isTrue);
   });
 }

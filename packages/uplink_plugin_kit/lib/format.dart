@@ -1,19 +1,15 @@
-/// The pack format "ghost-plugin/1": what a plugin from another developer is (Matt, 2026-11-20: "I would like users
-/// to be able to develop and submit their own plugins to our plugin marketplace and I'd like to be able to verify them
-/// for the store through a review process"). A pack is data, never code: one JSON object of rules the app compiles into
-/// the extension points its own plugins use (plugin.dart), matched with a phrase language of its own (phrases.dart)
-/// rather than regular expressions, and signed by the reviewer before the Marketplace lists it (review.dart).
-///
-/// This file holds the format's limits and vocabularies, how a pack's ids become the registry's, what a pack may see
-/// and act on, and the words its privacy card and "What it adds" are made of, always from the pack itself. The relay
-/// keeps its own copies of the vocabularies (relay/lib/market_pack.dart), held to these by a test that reads this file
-/// as text: keep each list on one line, its words in single quotes.
+/// The portable SDK envelope and legacy message and form formats.
+/// The host checks module semantics. The relay validates the shared
+/// metadata, size, and names for portable plugins. Keep legacy vocabulary
+/// lists on one line, as the relay compares them to its older validators.
 library;
 
 import 'dart:io';
 
-
 export 'names.dart' show reservedPluginNames;
+
+/// Stable envelope. The host interprets one named module under rules.
+const sdkFormat = 'uplink-plugin/1';
 
 const String packFormat = 'ghost-plugin/1';
 /// A plugin file's ending: .uplinkplugin, the app's own name (GMFB-114, tintin: ".ghostplugin file (needs to be changed
@@ -75,9 +71,11 @@ const List<String> packShelves = ['organise', 'safety', 'messages', 'tools'];
 const List<String> packSlots = ['row', 'list.conversation.menu', 'conversation.header', 'conversation.message.menu'];
 const List<String> packVerbs = ['say', 'copy', 'write', 'markread', 'move', 'link'];
 
-/// What a pack may do beyond reading texts to tag them. Every one a rule uses must be listed, and every one listed used.
+/// The exact capabilities used by the module. Legacy message filters have implicit SMS access.
 enum PackPermission {
-  sort('sort'), move('move'), markRead('markread'), mute('mute'), copy('copy'), write('write'), links('links');
+  sort('sort'), move('move'), markRead('markread'), mute('mute'), copy('copy'), write('write'), links('links'),
+  messages('sms.read'), card('ui.card'), tool('ui.tool'),
+  sounds('call.sounds'), music('call.music'), dj('call.dj'), spaces('ui.spaces');
 
   const PackPermission(this.wire);
   final String wire;

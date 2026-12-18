@@ -906,6 +906,13 @@ class InstalledPlugins extends ChangeNotifier {
     // through Remove and Add instead, its choices forgotten.
     if (had != null && (had.developer == null || had.developer != pack.developer)) return PackOutcome.failed('developer_changed', '${pack.name} is now by someone else. Remove it first, then add theirs.');
     final effects = pack.effects;
+    if (pack.portable && approvedEffects != sha256) {
+      final before = had?.pack;
+      if (before == null || !before.portable ||
+          !DevPack.consentLines(before).toSet().containsAll(DevPack.consentLines(pack))) {
+        return const PackOutcome.failed('needs_consent', 'Review the requested plugin permissions on this device first.');
+      }
+    }
     if (effects != null && approvedEffects != sha256 &&
         !(had?.plugin?.effectsGranted == true && effects.coveredBy(had?.pack?.effects))) {
       return const PackOutcome.failed('needs_consent', 'Review the requested effects on this device first.');
@@ -1050,7 +1057,8 @@ class InstalledPlugins extends ChangeNotifier {
         if (!jsonDepthOk(body)) continue;
         final json = jsonDecode(utf8.decode(body));
         if (json is! Map) continue;
-        final rules = json['rules'];
+        final modules = json['rules'];
+        final rules = json['format'] == sdkFormat && modules is Map ? modules['messages'] : modules;
         final incoming = rules is Map ? rules['incoming'] : null;
         final named = out ??= {};
         if (incoming is List) {

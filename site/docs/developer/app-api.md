@@ -560,7 +560,7 @@ curl -s http://localhost:8765/api/networks.send -H 'Authorization: Bearer <token
 
 #### `plugins.devInstall` (changes things)
 
-Loads a plugin you are making (a ghost-plugin/1 file) on this phone, unreviewed, as Settings › Developer › Plugins in development does. Developer mode only. dryRun checks it without loading it.
+Loads a plugin you are making (an .uplinkplugin file) on this phone, unreviewed, as Settings › Developer › Plugins in development does. Developer mode only. dryRun checks it without loading it.
 
 | Parameter | Type | Needed | What |
 | --- | --- | --- | --- |

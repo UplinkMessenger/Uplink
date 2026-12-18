@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../sms.dart';
 import '../ui/boned.dart';
@@ -16,7 +17,6 @@ import '../kit/settings_kit.dart';
 import '../kit/settings_type.dart';
 import '../ui/common.dart' show GhostPage, push;
 import 'codes.dart' show signInCode;
-import 'plugin.dart';
 import 'registry.dart';
 import 'shown_store.dart';
 import '../l10n/words.dart';
@@ -114,8 +114,14 @@ String _base(String tag) {
 /// read no language there is a model for, and Norwegian texts were translated into English.
 const Map<String, String> languageAliases = {'nb': 'no', 'nn': 'no', 'fil': 'tl', 'iw': 'he', 'in': 'id', 'ji': 'yi'};
 
-class TranslatePlugin extends GhostPlugin {
-  const TranslatePlugin();
+class TranslatePlugin extends UplinkPlugin {
+  const TranslatePlugin()
+      : super(
+          id: 'translate',
+          name: 'Translate',
+          home: FeatureHome.messages,
+          shelf: PluginShelf.messages,
+        );
 
   /// Messages translated by hand, from their menu, while translating by itself is off: by their id, for the session.
   static final Set<String> asked = {};
@@ -129,25 +135,13 @@ class TranslatePlugin extends GhostPlugin {
   static const retryAgain = Duration(seconds: 20);
 
   @override
-  String get id => 'translate';
-
-  @override
-  String get name => 'Translate';
-
-  @override
   String get description => 'Texts in another language are translated on device, with the words as they were sent shown dimmed above.';
 
   @override
   LucideIcon get icon => LucideMore.languages;
 
-  @override
-  bool get onByDefault => false;
-
   // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated
   // plugins page with a marketplace like look how ghostmd has").
-  @override
-  PluginShelf get shelf => PluginShelf.messages;
-
   // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
   // "plugin tags").
   @override

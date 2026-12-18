@@ -6,33 +6,31 @@
 /// Plugins). It changes only what this device plays: nothing is sent, and nobody else hears anything different.
 library;
 
-import '../art/app_icon.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../voice/channels.dart';
-import 'plugin.dart';
 import 'registry.dart';
 
 /// The plugin: what the Marketplace says of it, and whether it is on in the call there is.
-class AutoLevelerPlugin extends GhostPlugin {
-  const AutoLevelerPlugin();
+class AutoLevelerPlugin extends UplinkPlugin {
+  const AutoLevelerPlugin()
+      : super(
+          id: pluginId,
+          name: 'Auto leveler',
+          home: FeatureHome.calls,
+          settingsOrder: -1,
+          scopes: const {PluginScope.device, PluginScope.circle},
+        );
 
   static const pluginId = 'autoleveler';
-
-  @override
-  String get id => pluginId;
-
-  @override
-  String get name => 'Auto leveler';
 
   @override
   String get description => 'Everyone in a call at about the same loudness: the quiet ones brought up, the loud ones brought down, on this device.';
 
   @override
   LucideIcon get icon => Lucide.audioLines;
-
-  @override
-  bool get onByDefault => false;
 
   @override
   String get hue => 'teal';
@@ -54,9 +52,6 @@ class AutoLevelerPlugin extends GhostPlugin {
   List<PluginReach> get reaches => const [
         PluginReach(Lucide.audioLines, 'How loud each person arrives, on this device', 'Read from the call as the talking ripples are. Nothing is sent, kept or told to anyone.'),
       ];
-
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.device, PluginScope.circle};
 
   /// Whether it is on in the call there is now.
   static bool onInCall() {

@@ -51,16 +51,19 @@ String marketCut(String words, int most) {
 
 /// What the Marketplace is (route 1): its version, the format it takes, whether it is open, its limits and words.
 class MarketInfo {
-  const MarketInfo({this.market = 1, this.format = '', this.open = false, this.limits = const {}, this.labels = const [], this.shelves = const [], this.hues = const [], this.permissions = const []});
+  const MarketInfo({this.market = 1, this.format = '', this.formats = const [], this.open = false, this.limits = const {}, this.labels = const [], this.shelves = const [], this.hues = const [], this.permissions = const []});
   final int market;
   final String format;
   final bool open;
   final Map<String, int> limits;
-  final List<String> labels, shelves, hues, permissions;
+  final List<String> labels, shelves, hues, permissions, formats;
+
+  bool supports(String version) => formats.isEmpty ? version == format : formats.contains(version);
 
   factory MarketInfo.fromJson(Map j) => MarketInfo(
         market: _int(j['market'], 1),
         format: _text(j['format']),
+        formats: _texts(j['formats']),
         open: j['open'] == true,
         limits: {for (final e in (j['limits'] is Map ? j['limits'] as Map : const {}).entries) if (e.key is String && e.value is int) e.key as String: e.value as int},
         labels: _texts(j['labels']),
@@ -69,7 +72,7 @@ class MarketInfo {
         permissions: _texts(j['permissions']),
       );
 
-  Map<String, Object?> toJson() => {'market': market, 'format': format, 'open': open, 'limits': limits, 'labels': labels, 'shelves': shelves, 'hues': hues, 'permissions': permissions};
+  Map<String, Object?> toJson() => {'market': market, 'format': format, if (formats.isNotEmpty) 'formats': formats, 'open': open, 'limits': limits, 'labels': labels, 'shelves': shelves, 'hues': hues, 'permissions': permissions};
 }
 
 /// One listed plugin, its current version: only what its approval covers, or what nobody draws.

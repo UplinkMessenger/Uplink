@@ -73,7 +73,7 @@ class TagStore extends ChangeNotifier {
   /// Conversations that have just been read, the newest first.
   void take(Iterable<Conversation> fresh) {
     for (final c in fresh) {
-      final facts = MessageFacts.conversation(c);
+      final facts = SmsFacts.conversation(c);
       final mark = (c.date.millisecondsSinceEpoch, facts.contact, facts.text);
       final had = _held[c.id];
       if (had != null && had.mark == mark && !_waiting.containsKey(c.id)) {

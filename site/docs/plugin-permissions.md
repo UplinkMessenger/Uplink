@@ -2,19 +2,24 @@
 
 > Permissions, what each one lets a plugin do, and what people are told before they add it.
 
+## Call media
+
+Call tools require `ui.tool`. With `call.sounds`, a speaker can play a short sound for participants with that plugin enabled. Each listener can mute the board. With `call.music`, a plugin sees shared song details and provides queue controls to speakers in circle calls. `call.dj` also offers desktop sharing. Uplink asks before sharing Spotify audio and stops on disable or when you leave. Plugins cannot access the microphone, credentials or audio stream.
+
 ## Typing effects
 
 Visual packs request `perm.composer.typing` and `perm.renderer.write`. They list the permitted operations on `window.content`, particles and shake. The optional `perm.theme.read` scope covers the accent color alone. Uplink draws the effects locally. The pack receives no typed characters, drafts or messages. A broader update needs your approval on this device.
 
-## Text rules
-
-A plugin's `permissions` list what it may do beyond reading texts to tag them. Each one a rule uses must be listed (`needs_permission`), and each one listed must be used (`permission_unused`), so the list is always exactly what the plugin does. People see it before they add a plugin, and on its page under **What it reads and keeps**, in lines the app makes from the file itself: never from the developer's own words, and never from anything the Marketplace's server says.
+A plugin's `permissions` list the capabilities its module uses. Each one a rule uses must be listed (`needs_permission`), and each one listed must be used (`permission_unused`), so the list is always exactly what the plugin does. People see it before they add a plugin, and on its page under **What it reads and keeps**, in lines the app makes from the file itself: never from the developer's own words, and never from anything the Marketplace's server says.
 
 ## The permissions, and what people see
 
 | Permission | Needed for | The line people see |
 | --- | --- | --- |
-| (always) |  | **Reads texts from numbers not in your contacts**: Their words and who they're from, on this phone, to sort them. Never your contacts' texts, group texts, texts sent with Uplink's encryption, your own, chats on other networks, or circles and spaces. Nothing at all while Uplink can't read your contacts. |
+| `ui.tool` | an interactive tool | Runs a local tool with only its own fields and buttons. Closing it clears the values. |
+| `ui.card` | a message card | Shows a labeled card below matching texts. |
+| `write` | a workspace form | Prepares a workspace draft for you to preview and insert. You send it. |
+| `sms.read` | message rules, implicit in legacy filters | **Reads texts from numbers not in your contacts**: Their words and who they're from, on this phone, to sort them. Never your contacts' texts, group texts, texts sent with Uplink's encryption, your own, chats on other networks, or circles and spaces. Nothing at all while Uplink can't read your contacts. |
 | `sort` | any tab or kind | **Sorts texts into its own tabs and kinds**: They leave Messages for its tab while it's added. Remove it and they're back. Texts with a sign-in code in them are never sorted. |
 | `move` | a `move` button | **Moves a conversation when you ask**: Only when you press its button, into its own tabs or back to Messages. |
 | `markread` | a `markread` button, or an incoming rule that marks read | **Can mark texts as read**: Only the conversation you press it on, or texts in its own tabs and kinds as they come once you switch that on in its settings. A text marked read loses its notification. |
@@ -22,9 +27,9 @@ A plugin's `permissions` list what it may do beyond reading texts to tag them. E
 | `copy` | a `copy` button | **Copies to your clipboard when you ask**: Only when you press its button. |
 | `write` | a `write` button | **Writes a reply for you to send**: Only when you press its button. Nothing is sent until you send it. |
 | `links` | a `link` button | **Opens example.com in your browser**, with its link's own host: Only when you press its button. The address never changes, and nothing from your texts goes with it. |
-| (always) |  | **Can't reach the internet**: It has no way to send anything over the internet itself. A button you press can open its page in your browser or copy words to your clipboard. |
+| All message plugins |  | **Can't reach the internet**: It has no way to send anything over the internet itself. A button you press can open its page in your browser or copy words to your clipboard. |
 
-They're shown in that order. "This phone" is the device it's on: on a computer the first line says "on this computer", and on an iPhone "on this iPhone".
+Tools also list each location where they appear. Forms and tools have no access to texts. "This phone" is the device it's on: on a computer the first line says "on this computer", and on an iPhone "on this iPhone".
 
 ### On a computer or an iPhone
 

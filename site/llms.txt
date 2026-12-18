@@ -113,7 +113,7 @@
 
 - [Build a plugin](https://uplinkmessenger.com/docs/build-a-plugin.md): What a plugin of your own can do, what it is made of, and how it reaches the Marketplace.
 - [Your first plugin](https://uplinkmessenger.com/docs/plugin-quick-start.md): Load the Bills plugin in Developer mode, try it on a text, then change it.
-- [The plugin file](https://uplinkmessenger.com/docs/plugin-format.md): Every field of a ghost-plugin/1 file, with its limits.
+- [The plugin file](https://uplinkmessenger.com/docs/plugin-format.md): The SDK format, its modules, fields and limits.
 - [Tags, tabs and buttons](https://uplinkmessenger.com/docs/plugin-rules.md): Tags, tabs and kinds with their rows, buttons and menu lines, and what happens as texts arrive.
 - [Phrases and tokens](https://uplinkmessenger.com/docs/plugin-phrases.md): How a plugin finds words in a text: phrases, tokens like {digits:6}, and what a match gives it.
 - [What a plugin may do](https://uplinkmessenger.com/docs/plugin-permissions.md): Permissions, what each one lets a plugin do, and what people are told before they add it.

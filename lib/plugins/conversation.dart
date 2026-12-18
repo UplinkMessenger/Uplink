@@ -51,7 +51,7 @@ class ConversationPlugins {
   MessageFacts _conversation(Message? newest) {
     final all = people();
     if (newest != null) {
-      final facts = MessageFacts.message(newest, thread: thread, people: all);
+      final facts = SmsFacts.message(newest, thread: thread, people: all);
       // The conversation's facts, with its newest message's words: everyone in it, not that message's sender alone.
       return MessageFacts(thread: thread, senders: [for (final p in all) p.address], text: facts.text, contact: all.any((p) => p.name != null && p.name!.isNotEmpty), group: all.length > 1, date: facts.date, outgoing: facts.outgoing, encrypted: newest.encrypted, contactByName: true);
     }
@@ -110,7 +110,7 @@ class ConversationPlugins {
   /// What the plugins put under [m]'s bubble: a link's card, things to do with what it says.
   List<Widget> under(BuildContext context, Message m) {
     final store = AppStore(AppState.of(context));
-    final facts = MessageFacts.message(m, thread: thread, people: people());
+    final facts = SmsFacts.message(m, thread: thread, people: people());
     final tags = _tagsOf(m.key, facts, store);
     return registry.widgets(Slots.underMessage, context, MessagePlace(facts, tags), store);
   }
@@ -121,7 +121,7 @@ class ConversationPlugins {
   /// the person's own, one still going or drawn before the phone has it, a notice, one that could not be opened.
   MessageFacts? words(Message m, String text) {
     if (m.outgoing || m.notice != null || m.kind == 'pending' || m.state == 'sending' || m.state == 'waiting' || text.trim().isEmpty) return null;
-    return MessageFacts.message(m, thread: thread, people: people()).withText(text);
+    return SmsFacts.message(m, thread: thread, people: people()).withText(text);
   }
 
   /// Reserve the built-in suggestions' real height while reading. No plugin
@@ -155,7 +155,7 @@ class ConversationPlugins {
   /// The plugins' lines for the menu a message's long press brings up.
   List<Choice> message(BuildContext context, Message m) {
     final store = AppStore(AppState.of(context));
-    final facts = MessageFacts.message(m, thread: thread, people: people());
+    final facts = SmsFacts.message(m, thread: thread, people: people());
     final tags = _tagsOf(m.key, facts, store);
     return [
       for (final b in registry.actions(Slots.messageMenu, MessagePlace(facts, tags), store))
@@ -224,9 +224,11 @@ class _Host implements PluginHost {
   @override
   void write(String text) => owner.write?.call(text);
 
-  /// A conversation shows no plugin pages, deletes nothing for a plugin, and is read again as it goes.
+  /// Open an SDK page from a conversation action while its route is mounted.
   @override
-  void present(WidgetBuilder page) {}
+  void present(WidgetBuilder page) {
+    if (context.mounted) push<void>(context, page);
+  }
 
   @override
   Future<void> deleteThread(int thread) async {}

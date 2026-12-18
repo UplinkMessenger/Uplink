@@ -19,6 +19,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../ui/common.dart' show MenuTarget, linkMenu;
 import '../ui/boned.dart';
@@ -32,7 +33,6 @@ import '../net/net.dart';
 import '../net/relay_web.dart' show relayHttpAt;
 import '../sms.dart';
 import 'embed_marks.g.dart';
-import 'plugin.dart';
 
 /// A service a link can go to: its id (its mark in embed_marks.g.dart), its name and colour, and where it says what
 /// a link is.
@@ -342,14 +342,15 @@ abstract final class Embeds {
   }
 }
 
-class EmbedsPlugin extends GhostPlugin {
-  const EmbedsPlugin();
-
-  @override
-  String get id => 'embeds';
-
-  @override
-  String get name => 'Link previews';
+class EmbedsPlugin extends UplinkPlugin {
+  const EmbedsPlugin()
+      : super(
+          id: 'embeds',
+          name: 'Link previews',
+          home: FeatureHome.messages,
+          shelf: PluginShelf.messages,
+          onByDefault: true,
+        );
 
   @override
   String get description => 'A link to YouTube, Spotify and the like, or any web page, is shown as a card with its picture and title.';
@@ -359,9 +360,6 @@ class EmbedsPlugin extends GhostPlugin {
 
   // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
   // with a marketplace like look how ghostmd has").
-  @override
-  PluginShelf get shelf => PluginShelf.messages;
-
   @override
   String get tagline => 'A link in a message shown as a card, with its picture and title.';
 

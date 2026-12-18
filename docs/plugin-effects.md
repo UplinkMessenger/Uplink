@@ -1,15 +1,15 @@
 # Build a visual plugin
 
-Use `ghost-plugin/3` for effects in chat composers. The [Power Typing manifest](../plugins/power-typing/manifest.json) is a complete example. A pack is a JSON document. The app supplies the renderer, checks permissions and owns the animation clock.
+Use `ghost-plugin/3` for effects in chat composers. The [Power Typing manifest](https://github.com/UplinkMessenger/team-plugins/blob/main/power-typing/manifest.json) is a complete example. A pack is a JSON document. The app supplies the renderer, checks permissions and owns the animation clock.
 
 ## Try it locally
 
-Run these commands from the Uplink checkout with Dart dependencies available.
+Run these commands from the Uplink checkout with Dart dependencies available and [team-plugins](https://github.com/UplinkMessenger/team-plugins) cloned beside Uplink.
 
 ```sh
 kit=packages/uplink_plugin_kit/bin/uplink_plugin.dart
-dart "$kit" check plugins/power-typing/manifest.json
-dart "$kit" build plugins/power-typing/manifest.json /tmp/power-typing.uplinkplugin
+dart "$kit" check ../team-plugins/power-typing/manifest.json
+dart "$kit" build ../team-plugins/power-typing/manifest.json /tmp/power-typing.uplinkplugin
 ```
 
 Open **Settings → Developer → Plugins in development** on a build that supports external packs. Load the file and type in the sample field. The preview stays inside the sample. Review the permission sheet and switch the plugin on to try it in chat. You can edit the manifest, rebuild the file and reload it without restarting Uplink.

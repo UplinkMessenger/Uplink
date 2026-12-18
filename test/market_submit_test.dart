@@ -22,6 +22,7 @@ import 'package:ghost_messaging/ui/settings_panes.dart' show settingsSectionsOn;
 import 'package:glacier/glacier.dart' show GlacierSwitch;
 
 import 'support/list_harness.dart';
+import 'support/plugin_modules.dart';
 import 'support/market_fakes.dart';
 
 /// Marketplace › Submit a plugin (lib/ui/market/submit_screen.dart; Matt, 2026-11-20: "Add a submission area with a form
@@ -152,9 +153,32 @@ void main() {
     expect(relay.store.checks, 0, reason: 'nothing is asked of a server it won\'t be sent to');
   });
 
+  for (final id in ['stagecues', 'listeningroom']) {
+    testWidgets('$id can be submitted with the original SDK module and permission list', (tester) async {
+      final source = jsonDecode(File('plugins/examples/$id.uplinkplugin').readAsStringSync()) as Map<String, dynamic>;
+      final meta = billsJson();
+      final bytes = packFile({...source, 'developer': 'maya', 'support': meta['support'], 'icon': meta['icon']});
+      await named(tester, 'maya');
+      relay.answers['GET /market'] = (status: 200, body: {'ok': true, 'format': packFormat, 'formats': [packFormat, sdkFormat]});
+      await form(tester);
+      await paste(tester, bytes);
+      await agree(tester);
+      expect(sendable(tester), isTrue);
+      await tester.tap(_key('market-submit-send'));
+      await settle(tester);
+      expect(relay.asked.any((r) => r.method == 'GET' && r.url.path == '/market'), isTrue);
+      final sent = relay.asked.where((r) => r.method == 'POST' && r.url.path == '/market/submissions' &&
+          !(jsonDecode(utf8.decode(r.body)) as Map).containsKey('check')).single;
+      final package = jsonDecode(utf8.decode(base64Decode((jsonDecode(utf8.decode(sent.body)) as Map)['package'] as String))) as Map;
+      for (final key in ['format', 'permissions', 'rules']) {
+        expect(package[key], source[key]);
+      }
+    });
+  }
+
   for (final id in ['vault', 'drop', 'sharelocation']) {
   testWidgets('$id submission retains the exact canonical bytes for the matching account', (tester) async {
-    final bytes = File('plugins/$id/$id.uplinkplugin').readAsBytesSync();
+    final bytes = coreBytes(id);
     await named(tester, 'matt');
     await form(tester);
     await paste(tester, bytes);

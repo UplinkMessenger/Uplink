@@ -9,6 +9,7 @@ library;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -17,7 +18,6 @@ import '../kit/settings_type.dart';
 import '../sms.dart';
 import '../ui/common.dart';
 import 'codes.dart';
-import 'plugin.dart';
 
 /// One thing to do with a message.
 @immutable
@@ -167,17 +167,18 @@ List<MessageAction> actionsIn(String text, DateTime now, {bool fromContact = tru
   return out;
 }
 
-class ActionsPlugin extends GhostPlugin {
-  const ActionsPlugin({this.now});
+class ActionsPlugin extends UplinkPlugin {
+  const ActionsPlugin({this.now})
+      : super(
+          id: 'actions',
+          name: 'Quick actions',
+          home: FeatureHome.messages,
+          shelf: PluginShelf.messages,
+          onByDefault: true,
+        );
 
   /// The clock (a test's).
   final DateTime Function()? now;
-
-  @override
-  String get id => 'actions';
-
-  @override
-  String get name => 'Quick actions';
 
   @override
   String get description => 'A date, an address, a tracking number or a phone number in a message gets a button: Add to calendar, Open in Maps, Track, Call.';
@@ -187,9 +188,6 @@ class ActionsPlugin extends GhostPlugin {
 
   // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
   // with a marketplace like look how ghostmd has").
-  @override
-  PluginShelf get shelf => PluginShelf.messages;
-
   @override
   String get tagline => 'A button under a message for a date, an address or a number in it.';
 

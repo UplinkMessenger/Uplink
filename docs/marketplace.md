@@ -9,7 +9,9 @@ description, plugin tags, etc".
 
 ## Current formats and review
 
-The [catalog](plugin-catalog.md) is generated from the shipping registry. Device settings, circle choices and connection controls retain their existing IDs. The [implementation guide](plugin-workspaces.md) covers the workspace host, form review, adapter delivery and verification. Text rules use `ghost-plugin/1`. The separate draft format `ghost-plugin/2` has no text classifiers. Visual packs use `ghost-plugin/3` for [scoped typing effects](plugin-effects.md). All three formats use the same review and signature envelope.
+The [catalog](plugin-catalog.md) is generated from the shipping registry. Device settings, circle choices and connection controls retain their existing IDs. The [implementation guide](plugin-workspaces.md) covers the workspace host, form review, adapter delivery and verification. The [plugin SDK](plugin-sdk.md) uses `uplink-plugin/1` for message rules, workspace forms and interactive tools. Legacy `ghost-plugin/1` text rules and `ghost-plugin/2` draft forms still load. [Scoped typing effects](plugin-effects.md) and the three reserved core declarations use `ghost-plugin/3` and `ghost-plugin/4`. All use the same review and signature envelope.
+
+For SDK packages the relay checks the common envelope and stores the canonical file. The reviewing and installing apps validate the module, its declared capabilities and each program. `GET /market` advertises the supported formats. A module that needs a new host capability requires compatible clients before publication.
 
 ## Publishing plugins
 

@@ -92,12 +92,15 @@ String _bare(PackIssue i) => i.path.isNotEmpty && i.message.startsWith('${i.path
 
 /// A loaded pack in a few words: its id and version, then how many tag rules, tabs, kinds and buttons it has.
 String packSummary(PluginPack p) {
+  if (p.spaces.isNotEmpty) return '${p.id} · ${p.version} · Workspace collections';
   if (p.core != null) return '${p.id} · ${p.version} · Built-in ${p.name} feature';
   String n(int count, String one, String many) => '$count ${count == 1 ? one : many}';
   final tabs = p.rules.sections.where((s) => s.kind == 'tab').length, kinds = p.rules.sections.length - tabs;
   return [
     '${p.id} · ${p.version}',
-    [n(p.rules.tags.length, 'tag rule', 'tag rules'), if (tabs > 0) n(tabs, 'tab', 'tabs'), if (kinds > 0) n(kinds, 'kind', 'kinds'), if (p.rules.actions.isNotEmpty) n(p.rules.actions.length, 'button', 'buttons')].join(', '),
+    if (p.form case final form?) n(form.fields.length, 'form field', 'form fields')
+    else if (p.tool case final tool?) n(tool.slots.length, 'tool placement', 'tool placements')
+    else [n(p.rules.tags.length + p.rules.compute.length, 'tag rule', 'tag rules'), if (tabs > 0) n(tabs, 'tab', 'tabs'), if (kinds > 0) n(kinds, 'kind', 'kinds'), if (p.rules.actions.isNotEmpty) n(p.rules.actions.length, 'button', 'buttons')].join(', '),
   ].join(' · ');
 }
 
@@ -702,6 +705,9 @@ class _SubmitPluginScreenState extends State<SubmitPluginScreen> with WidgetsBin
       _refused = null;
     });
     try {
+      if (pack.portable && !(await _api.info()).supports(sdkFormat)) {
+        throw const MarketError('format_unknown', 'This marketplace does not support SDK packages yet.');
+      }
       final view = await _api.submit(SubmissionRequest(
         package: base64Encode(parse.canonical!),
         shots: [for (final s in _shots) s.kept ? ShotUpload.kept(s.sha) : ShotUpload.png(s.bytes!)],

@@ -9,37 +9,33 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../kit/settings_type.dart';
 import '../ui/soundboard_screen.dart';
 import '../voice/channels.dart';
 import '../voice/soundboard.dart';
-import 'plugin.dart';
 import 'registry.dart';
 
 /// The plugin: what the Marketplace says of it, and where it puts Soundboard in a call.
-class SoundboardPlugin extends GhostPlugin {
-  const SoundboardPlugin();
+class SoundboardPlugin extends UplinkPlugin {
+  const SoundboardPlugin()
+      : super(
+          id: pluginId,
+          name: 'Soundboard',
+          home: FeatureHome.optional,
+          scopes: const {PluginScope.device, PluginScope.circle},
+        );
 
   static const pluginId = 'soundboard';
-
-  @override
-  String get id => pluginId;
-
-  @override
-  String get name => 'Soundboard';
 
   @override
   String get description => 'Pads in a call that play a short sound for everyone in it: an air horn, applause, a sad trombone, or a circle\'s own.';
 
   @override
   LucideIcon get icon => Lucide.megaphone;
-
-  @override
-  bool get onByDefault => false;
 
   @override
   String get hue => 'amber';
@@ -58,9 +54,6 @@ class SoundboardPlugin extends GhostPlugin {
         PluginReach(Lucide.megaphone, 'Which pad was pressed, said in the call', 'No sound is sent: each device plays its own copy, at the loudness it chose, or not at all.'),
         PluginReach(Lucide.folderOpen, 'A circle\'s own sounds, sealed on the relay', 'Kept where the circle\'s banner is, and named in the circle\'s signed page: only those can be played.'),
       ];
-
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.device, PluginScope.circle};
 
   /// Whether it is on in the call there is now.
   static bool onInCall() {

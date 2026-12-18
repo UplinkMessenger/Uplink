@@ -71,7 +71,7 @@ export const sections = [
     pages: [
       { slug: 'build-a-plugin', icon: 'code', title: 'Build a plugin', summary: 'What a plugin of your own can do, what it is made of, and how it reaches the Marketplace.' },
       { slug: 'plugin-quick-start', icon: 'rocket', title: 'Your first plugin', summary: 'Load the Bills plugin in Developer mode, try it on a text, then change it.' },
-      { slug: 'plugin-format', icon: 'file-code', title: 'The plugin file', summary: 'Every field of a ghost-plugin/1 file, with its limits.' },
+      { slug: 'plugin-format', icon: 'file-code', title: 'The plugin file', summary: 'The SDK format, its modules, fields and limits.' },
       { slug: 'plugin-rules', icon: 'list-filter', title: 'Tags, tabs and buttons', summary: 'Tags, tabs and kinds with their rows, buttons and menu lines, and what happens as texts arrive.' },
       { slug: 'plugin-phrases', icon: 'text-search', title: 'Phrases and tokens', summary: 'How a plugin finds words in a text: phrases, tokens like {digits:6}, and what a match gives it.' },
       { slug: 'plugin-permissions', icon: 'shield-check', title: 'What a plugin may do', summary: 'Permissions, what each one lets a plugin do, and what people are told before they add it.' },

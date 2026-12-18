@@ -30,6 +30,7 @@ Besides the built-in plugins, the Marketplace (the plugins in **Settings › Plu
 
 - Their cards say who made them, **By @maya**, with the **Reviewed** mark; their pages say **Reviewed by Uplink**. Built-in plugins say **Built in**.
 - Adding one asks first, in a sheet that says everything it can do, made from the plugin itself: [what a plugin may do](https://uplinkmessenger.com/docs/plugin-permissions/).
+- Interactive tools use only what you enter on their page. Closing a tool clears its values. A workspace form previews a draft for you to insert.
 - Text filters only see texts from numbers not in your contacts, on the one device they're added on: **Reads texts from numbers not in your contacts**. Never your contacts' texts, group texts, encrypted texts, your own, chats on other networks, or circles and spaces, and nothing at all while Uplink can't read your contacts. And they **Can't reach the internet**: a button you press can open the plugin's page in your browser, or copy words to your clipboard.
 - They never act on a text with a sign-in code in it.
 - A visible conversation can also appear in an extra tab. It keeps its primary category and contributes to the unread count once.

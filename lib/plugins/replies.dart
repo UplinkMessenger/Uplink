@@ -23,6 +23,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../ui/interaction_motion.dart';
 import '../art/app_icon.dart';
@@ -36,7 +37,6 @@ import '../ui/dialup/dialup.dart';
 import '../ui/common.dart';
 import 'actions.dart' show whenIn, whenLabel;
 import 'conversation.dart' show PluginThread;
-import 'plugin.dart';
 
 /// Whether [text] asks something of whoever reads it.
 bool asksSomething(String text) {
@@ -115,15 +115,16 @@ List<({String label, DateTime at})> remindTimes(DateTime now) {
   ];
 }
 
-class RepliesPlugin extends GhostPlugin {
-  const RepliesPlugin({this.now});
+class RepliesPlugin extends UplinkPlugin {
+  const RepliesPlugin({this.now})
+      : super(
+          id: 'replies',
+          name: 'Replies',
+          home: FeatureHome.messages,
+          shelf: PluginShelf.messages,
+          onByDefault: true,
+        );
   final DateTime Function()? now;
-
-  @override
-  String get id => 'replies';
-
-  @override
-  String get name => 'Replies';
 
   @override
   String get description => 'Replies to choose from over the composer, smarter where the device has a small AI model of its own, and reminders to follow up.';
@@ -133,9 +134,6 @@ class RepliesPlugin extends GhostPlugin {
 
   // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
   // with a marketplace like look how ghostmd has").
-  @override
-  PluginShelf get shelf => PluginShelf.messages;
-
   // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
   // "plugin tags").
   @override

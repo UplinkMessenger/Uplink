@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:ghost_messaging/inbox/inbox.dart';
+import 'package:ghost_messaging/plugins/workspace_collections.dart';
+import 'package:ghost_messaging/ui/workspace/workspace_collections.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -15,6 +18,7 @@ import 'package:ghost_messaging/ui/workspace/workspace_tools.dart';
 import 'package:ghost_messaging/ui/workspace/workspace_pages.dart' show WorkspacePluginHost;
 
 import 'inbox_account_helper_test.dart' show FakeHelper, msg, settle;
+import 'support/plugin_modules.dart';
 import 'support/list_harness.dart' show loadSheet, pumpScreen;
 
 Map<String, dynamic> formPack() => {
@@ -316,6 +320,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<EditableText>(find.byType(EditableText).first).controller.text, 'Existing\nSubject Review\nCount');
     expect(helper.asked.where((a) => a['op'] == 'send'), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('space combines two providers, persists and respects disable', (tester) async {
+    await tester.runAsync(connect);
+    final slack = n;
+    await tester.runAsync(() => connect(discord: true));
+    final before = PluginRegistry.instance;
+    final plugin = PackPlugin(parsePack(canonicalBytes(collectionModule()), appVersion: '0.14.9').pack!, source: PluginSource.reviewed);
+    expect(plugin.tuned, isEmpty);
+    PluginRegistry.instance = PluginRegistry([plugin]);
+    Inbox.instance = Inbox.of([slack, n]);
+    addTearDown(() {
+      PluginRegistry.instance = before;
+      Inbox.instance = null;
+      slack.dispose();
+      n.dispose();
+    });
+    app.setFlag(PluginRegistry.switchKey(plugin), true);
+    final sheet = await loadSheet(tester);
+    final page = SpacesPage(plugin:plugin, authorized:PluginRegistry.instance.authorize(plugin,AppStore(app)));
+    await pumpScreen(tester, sheet, page, app);
+    Future<void> tap(String text) async {
+      await tester.tap(find.textContaining(text).first);
+      await tester.pumpAndSettle();
+    }
+    await tap('New space');
+    await tester.enterText(find.byType(EditableText).first, 'Launch');
+    await tap('Save');
+    await tap('Add channels');
+    await tap('Slack · One');
+    await tap('Discord · One');
+    await tap('Done');
+    await tap('Customise');
+    await tap('Silence alerts');
+    expect(WorkspaceCollection.read(app, plugin).single.channels, hasLength(2));
+    expect(spaceQuiet(app, slack, 'T1-C'), isTrue);
+    expect(spaceQuiet(app, n, 'T1-C'), isTrue);
+    expect(spaceQuiet(app, n, 'T2-C'), isFalse);
+    app.setFlag(PluginRegistry.switchKey(plugin), false);
+    await tester.pumpAndSettle();
+    expect(spaceQuiet(app, slack, 'T1-C'), isFalse);
+    expect(find.textContaining('Enable this plugin'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

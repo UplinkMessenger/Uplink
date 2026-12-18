@@ -10,21 +10,22 @@
 /// app as it sees them (an incoming rule), so their later texts arrive quietly too.
 library;
 
-import '../art/app_icon.dart';
-import '../art/lucide.g.dart';
-import 'plugin.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-class QuietPlugin extends GhostPlugin {
-  const QuietPlugin();
+import '../art/lucide.g.dart';
+
+class QuietPlugin extends UplinkPlugin {
+  const QuietPlugin()
+      : super(
+          id: 'quiet',
+          name: 'Quiet hours',
+          home: FeatureHome.notifications,
+          shelf: PluginShelf.safety,
+          onByDefault: true,
+        );
 
   /// The sections whose conversations are muted as they come: the kinds hidden as the app ships.
   static const hushed = {'spam', 'political', 'debt', 'sales'};
-
-  @override
-  String get id => 'quiet';
-
-  @override
-  String get name => 'Quiet hours';
 
   @override
   String get description => 'Texts from strangers are silent at night, and spam, political texts, debt collectors and sales never make a sound.';
@@ -34,9 +35,6 @@ class QuietPlugin extends GhostPlugin {
 
   // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
   // with a marketplace like look how ghostmd has").
-  @override
-  PluginShelf get shelf => PluginShelf.safety;
-
   // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
   // "plugin tags").
   @override

@@ -11,6 +11,8 @@ import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 
+import 'package:uplink_plugin_kit/sdk.dart' show starterTool, starterBoard, starterMusic;
+
 import 'support/test_plugins.dart';
 
 /// The packs on this device (lib/plugins/pack/installed.dart; Matt, 2026-11-20: "I would like users to be able to
@@ -128,6 +130,45 @@ void main() {
     expect((await installed.agreeDev('pulse', expected: old)).ok, isFalse);
     expect((await installed.agreeDev('pulse', expected: installed.devOf('pulse')!.pack)).ok, isTrue);
     expect(registry.isOn(plugin, AppStore(app)), isTrue);
+  });
+
+  test('a reviewed SDK program is bound to its signed bytes', () async {
+    final tool = {...starterTool('roundtable'), 'icon': fixture['icon'], 'support': fixture['support'], 'developer': 'yourname'};
+    final (bytes, approval) = await reviewed(tool);
+    final rules = (tool['rules'] as Map)['tool'] as Map;
+    rules['state'] = {'people': 3};
+    final altered = await installed.installReviewed(canonicalBytes(tool), approval);
+    expect(altered.ok, isFalse);
+    expect(running('xroundtable'), isFalse);
+    expect((await installed.installReviewed(bytes, approval)).code, 'needs_consent');
+    final result = await installed.installReviewed(bytes, approval, approvedEffects: approval.sha256);
+    expect(result.ok, isTrue, reason: result.message);
+    expect((result.plugin as PackPlugin).pack.tool!.initial['people'], 2);
+  });
+
+  test('signed third-party media tools require local consent and install without a built-in', () async {
+    for (final source in [starterBoard('stagecues'), starterMusic('listeningroom')]) {
+      final tool = {...source, 'icon': fixture['icon'], 'support': fixture['support'], 'developer': 'yourname'};
+      expect(parsePackJson(tool, appVersion: '0.14.8', submission: true).errors, isEmpty);
+      final (bytes, approval) = await reviewed(tool);
+      expect((await installed.installReviewed(bytes, approval, approvedEffects: 'other')).code, 'needs_consent');
+      final installedTool = await installed.installReviewed(bytes, approval, approvedEffects: approval.sha256);
+      expect(installedTool.ok, isTrue, reason: installedTool.message);
+      expect((installedTool.plugin as PackPlugin).pack.tool!.usesCall, isTrue);
+    }
+  });
+
+  test('expanding an SDK tool to a new slot needs fresh consent in development', () async {
+    app.set('dev_mode', 'on');
+    final tool = starterTool('roundtable');
+    Future<PackOutcome> load() => installed.loadDev(canonicalBytes(tool), const DevSource('paste'), on: true);
+    expect((await load()).needsConsent, isTrue);
+    expect((await installed.agreeDev('roundtable')).ok, isTrue);
+    expect((await load()).needsConsent, isFalse);
+    final rules = (tool['rules'] as Map)['tool'] as Map;
+    (rules['slots'] as List).add('list.header');
+    expect((await load()).needsConsent, isTrue);
+    expect(pref('plugin_xroundtable'), 'off');
   });
 
   group('installReviewed', () {

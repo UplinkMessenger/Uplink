@@ -16,25 +16,25 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 
-import '../art/app_icon.dart' show LucideIcon;
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
-import '../circles/circle.dart';
 import '../circles/circles.dart';
 import '../notion/notion.dart';
 import '../platform_info.dart';
 import '../voice/voice.dart' show VoiceChannel;
-import 'plugin.dart';
 
-class NotionPlugin extends GhostPlugin {
-  const NotionPlugin();
+class NotionPlugin extends UplinkPlugin {
+  const NotionPlugin()
+      : super(
+          id: pluginId,
+          name: 'Notion',
+          home: FeatureHome.optional,
+          shelf: PluginShelf.messages,
+          scopes: const {PluginScope.circle},
+        );
 
   static const pluginId = 'notion';
-
-  @override
-  String get id => pluginId;
-
-  @override
-  String get name => 'Notion';
 
   @override
   String get description => 'Links to Notion pages and boards open out under the message in a circle\'s spaces, for everyone in the circle, once the circle is given a Notion token.';
@@ -43,13 +43,7 @@ class NotionPlugin extends GhostPlugin {
   LucideIcon get icon => Lucide.fileText;
 
   @override
-  bool get onByDefault => false;
-
-  @override
   String get hue => 'slate';
-
-  @override
-  PluginShelf get shelf => PluginShelf.messages;
 
   @override
   String get tagline => 'Notion pages and boards, opened out in a circle\'s chats.';
@@ -70,8 +64,6 @@ class NotionPlugin extends GhostPlugin {
         PluginReach(Lucide.keyRound, 'The circle\'s Notion token, held by every member', 'Kept in the circle\'s own page. Anyone in the circle, or given its invite, can read what the integration was shared in Notion.'),
       ];
 
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.circle};
 }
 
 /// The circle's side of Notion: whether it is on in a space, the circle's token, and what reads Notion with it.

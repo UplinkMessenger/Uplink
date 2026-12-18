@@ -1,6 +1,6 @@
 # Uplink plugins, workspace actions and connections
 
-17 December 2026 · [Decisions](audit/plugin-release-plan.md) · [Feature catalog](plugin-catalog.md) · [Marketplace review](marketplace.md)
+17 December 2026 · [Decisions](audit/plugin-release-plan.md) · [Feature catalog](plugin-catalog.md) · [Plugin SDK](plugin-sdk.md) · [Marketplace review](marketplace.md)
 
 This is the implementation guide for the selected fixes, settings migration and six workspace capabilities. No pilot plugin is included. Channel Forms remains on hold. The other nine ideas remain in the backlog.
 
@@ -27,7 +27,7 @@ Choose **Save source on this device** or **Follow changes on this device** on an
 | P2 · Scoped permissions | A host grant binds one plugin instance, action and destination. It expires after 15 minutes, can be used once and is checked again on confirmation. Changing the account, disabling the plugin or losing access invalidates pending actions. |
 | P3 · Open, form and draft | The host shows the destination and previews the combined draft. It rechecks the composer and write access, including slow mode, before insertion. A changed composer or cancellation preserves the user's text. Sending is a separate user action. |
 | P4 · Private collections | Each plugin can keep 50 references per account and provider. Lists are scoped to the workspace. Records in the local provider cache contain IDs, a short label, status, expiry and recent revision hashes. Message bodies and grants are excluded. Entries expire after 90 days and clear on sign-out. The owner can inspect and remove them. |
-| P5 · Reviewed forms | A separate `ghost-plugin/2` pack requests only `write`. One template uses one to eight text, number or choice fields exactly once each. The kit, app and relay validate the format. The host renders literal text and reviewers can preview it. A form gets no history, SMS rules, provider handles, new network access or send action. |
+| P5 · Reviewed forms | The SDK form module and legacy `ghost-plugin/2` packs request only `write`. One template uses one to eight text, number or choice fields exactly once each. The kit and app validate the form. The relay checks the envelope and retains its legacy form validator. The host renders literal text and reviewers can preview it. A form gets no history, SMS rules, provider handles, new network access or send action. |
 | P6 · Selected changes | The host records status for explicitly followed items from events already received, including edits, reactions and Slack thread replies. It remembers up to eight revision hashes. Deletion is terminal. A restart or interrupted stream can leave gaps, shown as **Updates may be missing**. Following respects mutes and access. |
 
 Compiled tools can check for [WorkspaceActions](../lib/plugins/workspace_access.dart) on the [workspace host](../lib/ui/workspace/workspace_pages.dart). The [form UI](../lib/ui/workspace/workspace_tools.dart) keeps form packs separate from those compiled tools. Use the [author guide](../docs-src/pages/build-a-plugin.html) and **Developer → Plugins in development** for local review. Existing text packs use `ghost-plugin/1`.

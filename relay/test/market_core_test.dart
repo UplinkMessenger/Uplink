@@ -3,12 +3,24 @@ import 'dart:io';
 import 'package:ghost_relay/market_pack.dart';
 import 'package:test/test.dart';
 
+import 'market_fixtures.dart';
+
+Map<String, Object?> declaration(String id) => (jsonDecode(billsPack) as Map).cast<String, Object?>()
+  ..remove('settings')
+  ..remove('links')
+  ..['id'] = id
+  ..['developer'] = 'matt'
+  ..['version'] = '1.0.0'
+  ..['format'] = coreFormat
+  ..['minApp'] = id == 'vault' ? '0.14.5' : '0.14.6'
+  ..['name'] = {'vault': 'Vault', 'drop': 'Drop', 'sharelocation': 'Share Location'}[id]
+  ..['permissions'] = ['core.$id']
+  ..['rules'] = {'core': id};
+
 void main() {
   for (final id in ['drop', 'sharelocation']) {
     test('only the exact $id core permission passes review', () {
-      final pack =
-          jsonDecode(File('../plugins/$id/$id.uplinkplugin').readAsStringSync())
-              as Map;
+      final pack = declaration(id);
       expect(checkPackTop(pack).top!.permissions, ['core.$id']);
       for (final change in [
         {
@@ -26,15 +38,9 @@ void main() {
       }
     });
   }
-  final raw = File('../plugins/vault/vault.uplinkplugin').readAsStringSync();
-  final pack = jsonDecode(raw) as Map;
+  final pack = declaration('vault');
   test('the author kit and relay agree on the native boundary', () {
-    expect(
-      File('lib/market_core.dart').readAsStringSync(),
-      File(
-        '../packages/uplink_plugin_kit/lib/core_feature.dart',
-      ).readAsStringSync(),
-    );
+    expect(File('lib/market_core.dart').readAsStringSync(), File('../packages/uplink_plugin_kit/lib/core_feature.dart').readAsStringSync());
     final parsed = checkPackTop(pack);
     expect(parsed.issues, isEmpty);
     expect(parsed.top!.permissions, ['core.vault']);

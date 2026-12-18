@@ -6,31 +6,29 @@
 /// on; any other when it is added here.
 library;
 
-import '../art/app_icon.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../voice/channels.dart';
 import '../voice/recorder.dart';
-import 'plugin.dart';
 import 'registry.dart';
 
-class ScribePlugin extends GhostPlugin {
-  const ScribePlugin();
-
-  @override
-  String get id => 'scribe';
-
-  @override
-  String get name => 'Scribe';
+class ScribePlugin extends UplinkPlugin {
+  const ScribePlugin()
+      : super(
+          id: 'scribe',
+          name: 'Scribe',
+          home: FeatureHome.calls,
+          scopes: const {PluginScope.device, PluginScope.circle},
+          requirements: 'Requires a recording. Each circle controls availability in its own calls.',
+        );
 
   @override
   String get description => 'Write out a recorded call: every line with who said it and when, made on this device.';
 
   @override
   LucideIcon get icon => Lucide.scrollText;
-
-  @override
-  bool get onByDefault => false;
 
   @override
   String get hue => 'amber';
@@ -52,9 +50,6 @@ class ScribePlugin extends GhostPlugin {
   List<PluginReach> get reaches => const [
         PluginReach(Lucide.scrollText, 'Recordings, heard on this device', 'By the device\'s own speech recognition. Nothing is sent anywhere.'),
       ];
-
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.device, PluginScope.circle};
 
   @override
   List<PluginSetting> get settings => const [

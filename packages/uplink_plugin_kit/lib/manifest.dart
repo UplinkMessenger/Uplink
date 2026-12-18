@@ -12,11 +12,19 @@ import 'effects.dart';
 import 'core_feature.dart';
 export 'core_feature.dart';
 export 'effects.dart';
-export 'forms.dart';
-import 'phrases.dart';
-import 'png.dart';
 import 'lint.dart' show lintPack;
 import 'names.dart';
+import 'phrases.dart';
+import 'png.dart';
+import 'program.dart';
+import 'spaces.dart';
+import 'tool.dart';
+
+export 'forms.dart';
+export 'media.dart';
+export 'program.dart';
+export 'spaces.dart';
+export 'tool.dart';
 
 /// How much an issue matters: an error stops the pack, a warning is for the developer and the reviewer to look at.
 enum PackSeverity { error, warning }
@@ -190,16 +198,18 @@ class PackSetting {
 
 /// A pack's rules: what it tags, the sections it adds, its buttons, and what it does as texts come.
 class PackRules {
-  const PackRules({this.tags = const [], this.sections = const [], this.actions = const [], this.incoming = const []});
+  const PackRules({this.tags = const [], this.sections = const [], this.actions = const [], this.incoming = const [], this.compute = const {}, this.card});
   final List<PackTagRule> tags;
   final List<PackSection> sections;
   final List<PackAction> actions;
   final List<PackIncoming> incoming;
+  final Map<String, PluginProgram> compute;
+  final String? card; // name of the detail displayed under a matching message
 }
 
 /// A pack that has been checked: everything it says, ready for its plugin (pack_plugin.dart) and its pages.
 class PluginPack {
-  const PluginPack({required this.id, required this.version, required this.name, required this.tagline, required this.description, this.symbol = 'puzzle', required this.hue, required this.shelf, this.icon, required this.labels, this.permissions = const {}, this.links = const [], this.shots = const [], this.developer, this.support, this.whatsNew, this.minApp, this.settings = const [], this.rules = const PackRules(), this.form, this.effects, this.core, this.json = const {}});
+  const PluginPack({required this.id, required this.version, required this.name, required this.tagline, required this.description, this.symbol = 'puzzle', required this.hue, required this.shelf, this.icon, required this.labels, this.permissions = const {}, this.links = const [], this.shots = const [], this.developer, this.support, this.whatsNew, this.minApp, this.settings = const [], this.rules = const PackRules(), this.form, this.tool, this.spaces = const {}, this.effects, this.core, this.json = const {}});
   final String id, version, name, tagline, description, symbol, hue, shelf;
   final Uint8List? icon;             // the decoded PNG; null for a pack loaded in developer mode without one
   final List<String> labels;
@@ -212,7 +222,11 @@ class PluginPack {
   final PackForm? form;
   final EffectPlan? effects;
   final CoreFeature? core;
-  bool get sortsTexts => core == null && form == null && effects == null;
+  bool get sortsTexts => spaces.isEmpty && core == null && form == null && effects == null && tool == null;
+  final Set<String> spaces;
+  final PluginTool? tool;
+  bool get readsMessages => sortsTexts;
+  bool get portable => json['format'] == sdkFormat;
   final Map<String, Object?> json;   // the pack as parsed; anyone who changes it works on a deep copy (D.8)
   String get registryId => registryIdOf(id);
 }
@@ -230,7 +244,7 @@ class PackParse {
   Iterable<PackIssue> get warnings => issues.where((i) => !i.isError);
 }
 
-/// Checks [bytes] as a ghost-plugin/1 pack (A.1 to A.14) for an app at [appVersion]. Never throws: it runs
+/// Checks [bytes] as a portable or legacy pack for an app at [appVersion]. Never throws: it runs
 /// jsonDepthOk first (too_deep), then decodes, and catches anything thrown on the way, StackOverflowError included
 /// (an issue bad_json at "" with the error's words). [submission]: also require what the store requires (`icon`,
 /// `developer` and `support`, `missing` otherwise; an example's id is `id_example`), as the submission form and the
@@ -361,11 +375,16 @@ class _Checker {
   List<String> links = const [];
   var phraseCount = 0, anchorlessCount = 0;
 
+  bool _insideMessages = false;
+
   /// Any problem found means the pack doesn't load, so one past [packIssuesMost] is only counted.
   void error(String code, String path, String words) {
     if (issues.length >= packIssuesMost - 1) {
       _more++;
       return;
+    }
+    if (_insideMessages && (path == 'rules' || path.startsWith('rules.'))) {
+      path = path.replaceFirst('rules', 'rules.messages');
     }
     issues.add(PackIssue(code, path, path.isEmpty ? words : '$path: $words'));
   }
@@ -436,8 +455,12 @@ class _Checker {
       return done();
     }
     final top = _keyed(json);
-    if (top['format'] != packFormat && top['format'] != coreFormat && top['format'] != effectFormat && !(top['format'] == formFormat && top['rules'] is Map && (top['rules'] as Map).containsKey('form'))) {
-      error('format_unknown', 'format', top.containsKey('format') ? 'is "$packFormat" for this version of Uplink, not ${top['format'] is String ? '"${top['format']}"' : 'that'}.' : 'is needed: "$packFormat".');
+    if (canonical != null && canonical.length > PackLimits.packageBytes) {
+      error('too_large', '', 'Canonical package exceeds ${PackLimits.packageBytes} bytes.');
+      return done();
+    }
+    if (top['format'] != sdkFormat && top['format'] != effectFormat && top['format'] != coreFormat && top['format'] != packFormat && !(top['format'] == formFormat && top['rules'] is Map && (top['rules'] as Map).containsKey('form'))) {
+      error('format_unknown', 'format', 'Expected "$sdkFormat", "$packFormat" "$formFormat", "$effectFormat" or "$coreFormat".');
       return done();
     }
     return done(_pack(top, json));
@@ -612,7 +635,8 @@ class _Checker {
       if (!packLabels.containsKey(labels[i])) error('bad_label', 'labels[$i]', '"${labels[i]}" isn\'t a tag here: ${packLabels.keys.join(', ')}.');
     }
 
-    final visual = top['format'] == effectFormat;
+    final legacySpaces = top['format'] == spacesFormat && top['rules'] is Map && (top['rules'] as Map).containsKey('spaces');
+    final visual = !legacySpaces && top['format'] == effectFormat;
     final native = top['format'] == coreFormat;
     CoreFeature? core;
     if (native) {
@@ -624,12 +648,14 @@ class _Checker {
     } else if (CoreFeature.named(id) != null) {
       error('id_reserved', 'id', 'This ID requires a core feature declaration.');
     }
-    final permissionsRaw = visual || native ? null : list(top, 'permissions', '', required: true, max: PackPermission.values.length);
+    final portable = top['format'] == sdkFormat;
+    final available = PackPermission.values.where((p) => portable || !p.wire.contains('.')).toList();
+    final permissionsRaw = visual || native ? null : list(top, 'permissions', '', required: true, max: available.length);
     final permissionWords = permissionsRaw == null ? const <String>[] : strings(permissionsRaw, 'permissions');
     final permissions = <PackPermission>{};
     for (var i = 0; i < permissionWords.length; i++) {
       final p = PackPermission.byWire(permissionWords[i]);
-      p == null ? error('bad_permission', 'permissions[$i]', '"${permissionWords[i]}" isn\'t a permission: ${PackPermission.values.map((p) => p.wire).join(', ')}.') : permissions.add(p);
+      p == null || !available.contains(p) ? error('bad_permission', 'permissions[$i]', '"${permissionWords[i]}" isn\'t a permission: ${available.map((p) => p.wire).join(', ')}.') : permissions.add(p);
     }
 
     final linksRaw = list(top, 'links', '', max: PackLimits.links);
@@ -678,14 +704,44 @@ class _Checker {
 
     final rulesMap = top.containsKey('rules') ? object(top['rules'], 'rules', 'rules') : null;
     if (!top.containsKey('rules')) error('missing', 'rules', 'is needed: what it tags and sorts.');
+    if (rulesMap == null) return null;
     PackForm? form;
-    final workspace = top['format'] == formFormat;
-    if (workspace) {
+    Set<String> spaces = const {};
+    PluginTool? tool;
+    var rules = const PackRules();
+    // Legacy packages keep their original bytes and signatures. All versions
+    // compile to the same runtime types and use the same host boundaries.
+    if (portable && (rulesMap.length != 1 || !const {'messages', 'form', 'tool', 'spaces'}.contains(rulesMap.keys.first))) {
+      error('bad_module', 'rules', 'Choose exactly one module: messages, form, spaces or tool.');
+    } else if (legacySpaces || (portable && rulesMap.containsKey('spaces'))) {
       try {
-        form = PackForm.parse(top);
+        spaces = legacySpaces ? parseSpaces(top) : parseSpaceModule(top);
+      } on FormatException catch (e) {
+        error('bad_spaces', 'rules.spaces', e.message);
+      }
+    } else if (top['format'] == formFormat || (portable && rulesMap.containsKey('form'))) {
+      try {
+        form = PackForm.parse({...top, 'format': formFormat});
       } on FormatException catch (e) {
         error('bad_form', 'rules.form', e.message);
       }
+    } else if (portable && rulesMap.containsKey('tool')) {
+      if (top.containsKey('settings') || top.containsKey('links')) error('bad_tool', 'rules.tool', 'Tools cannot add settings or links.');
+      try {
+        tool = PluginTool.parse(rulesMap['tool']);
+        _permissions(rules, permissions, permissionWords, tool: tool);
+      } on FormatException catch (e) {
+        error('bad_tool', 'rules.tool', e.message);
+      }
+    } else if (!native && !visual) {
+      final messages = portable ? object(rulesMap['messages'], 'rules.messages', 'Messages') : rulesMap;
+      if (messages == null) return null;
+      _insideMessages = portable;
+      final compiled = _rules(messages, portable: portable);
+      _insideMessages = false;
+      if (compiled == null) return null;
+      rules = compiled;
+      _permissions(rules, permissions, permissionWords, messages: portable);
     }
     EffectPlan? effects;
     if (visual) {
@@ -695,9 +751,7 @@ class _Checker {
         error('bad_effect', 'rules.effects', e.message);
       }
     }
-    final rules = native || workspace || visual ? const PackRules() : rulesMap == null ? null : _rules(rulesMap);
-    if (!native && !workspace && !visual && rules != null) _permissions(rules, permissions, permissionWords);
-    if (issues.isNotEmpty || rules == null) return null;
+    if (issues.isNotEmpty) return null;
     return PluginPack(
       id: id!,
       version: version!,
@@ -721,6 +775,8 @@ class _Checker {
       form: form,
       effects: effects,
       core: core,
+      spaces: spaces,
+      tool: tool,
       json: _frozen(json) as Map<String, Object?>,
     );
   }
@@ -835,13 +891,13 @@ class _Checker {
 
   // --- rules (A.8) ---------------------------------------------------------------------------------------------------
 
-  PackRules? _rules(Map<String, Object?> m) {
-    known(m, 'rules', const {'tags', 'sections', 'actions', 'incoming'}, _notInRules);
+  PackRules? _rules(Map<String, Object?> m, {required bool portable}) {
+    known(m, 'rules', {'tags', 'sections', 'actions', 'incoming', if (portable) ...['compute', 'card']}, _notInRules);
     final tagsRaw = list(m, 'tags', 'rules', max: PackLimits.tagRules) ?? const [];
     final sectionsRaw = list(m, 'sections', 'rules', max: PackLimits.sections) ?? const [];
     final actionsRaw = list(m, 'actions', 'rules', max: PackLimits.actions) ?? const [];
     final incomingRaw = list(m, 'incoming', 'rules', max: PackLimits.incoming) ?? const [];
-    if (tagsRaw.isEmpty && sectionsRaw.isEmpty) error('empty_pack', 'rules', 'A plugin needs a tag rule or a section at least, or it does nothing.');
+    if (tagsRaw.isEmpty && sectionsRaw.isEmpty && !(portable && m.containsKey('compute'))) error('empty_pack', 'rules', 'A plugin needs a tag rule or a section at least, or it does nothing.');
 
     // What each rule names, read first, so a reference is judged against all of them, and one broken rule doesn't
     // make every rule that names it broken too.
@@ -864,6 +920,34 @@ class _Checker {
     if (phraseCount > PackLimits.phrases) error('too_many_phrases', 'rules.tags', 'has $phraseCount phrases in all: at most ${PackLimits.phrases}.');
     if (anchorlessCount > PackLimits.anchorless) error('too_many_anchorless', 'rules.tags', 'has $anchorlessCount phrases with no word of three letters or more in them: at most ${PackLimits.anchorless}, since each is looked for in every text.');
 
+    final compute = <String, PluginProgram>{};
+    if (portable && m.containsKey('compute')) {
+      final raw = object(m['compute'], 'rules.compute', 'Computed tags');
+      if (raw != null) {
+        if (raw.isEmpty || raw.length > 8) error('bad_program', 'rules.compute', 'Use one to eight computed tags.');
+        final bindings = <String, ValueType>{
+          'text': ValueType.text,
+          for (final tag in allTags) ...{'tag.$tag': ValueType.text, 'has.$tag': ValueType.flag},
+        };
+        for (final entry in raw.entries.take(8)) {
+          final key = entry.key;
+          if (!_tagName.hasMatch(key) || !allTags.add(key)) {
+            error('bad_key', 'rules.compute.$key', 'Use a new tag name.');
+            continue;
+          }
+          try {
+            // Computations depend only on phrase tags, never map order:
+            // canonical JSON sorts object keys when signing.
+            compute[key] = PluginProgram.compile(entry.value, bindings);
+          } on FormatException catch (e) {
+            error('bad_program', 'rules.compute.$key', e.message);
+          }
+        }
+      }
+    }
+    final card = portable ? string(m, 'card', 'rules') : null;
+    if (card != null && !allTags.contains(card)) error('unknown_tag', 'rules.card', 'Choose a tag whose detail the card will show.');
+
     final sections = <PackSection>[];
     final sectionKeys = <String>{};
     for (var i = 0; i < sectionsRaw.length; i++) {
@@ -884,7 +968,7 @@ class _Checker {
       final rule = _incoming(incomingRaw[i], 'rules.incoming[$i]');
       if (rule != null) incoming.add(rule);
     }
-    return PackRules(tags: List.unmodifiable(tags), sections: List.unmodifiable(sections), actions: List.unmodifiable(actions), incoming: List.unmodifiable(incoming));
+    return PackRules(compute: Map.unmodifiable(compute), card: card, tags: List.unmodifiable(tags), sections: List.unmodifiable(sections), actions: List.unmodifiable(actions), incoming: List.unmodifiable(incoming));
   }
 
   /// The phrases of the list [m]'s [key], compiled; each counts toward the pack's phrase caps whether it compiles or
@@ -1247,10 +1331,17 @@ class _Checker {
 
   // --- permissions (A.11): each used is listed, and each listed used ---------------------------------------------------
 
-  void _permissions(PackRules rules, Set<PackPermission> listed, List<String> words) {
+  void _permissions(PackRules rules, Set<PackPermission> listed, List<String> words, {bool messages = false, PluginTool? tool}) {
     final verbs = {for (final a in rules.actions) a.verb};
     final asks = {for (final r in rules.incoming) ...r.verbs};
     final used = <PackPermission, String>{
+      if (messages) PackPermission.messages: 'it runs on incoming texts',
+      if (rules.card != null) PackPermission.card: 'it draws a message card',
+      if (tool != null) PackPermission.tool: 'it opens a tool',
+      if (tool != null && tool.pads.isNotEmpty) PackPermission.sounds: 'it plays sound pads in a call',
+      if (tool?.music != null) PackPermission.music: 'it uses the shared music queue',
+      if (tool?.music?.host == true) PackPermission.dj: 'it offers the DJ broadcast control',
+      if (tool != null && tool.buttons.any((b) => b.target == null)) PackPermission.copy: 'a tool button copies',
       if (rules.sections.isNotEmpty) PackPermission.sort: 'it has a section',
       if (verbs.contains('move')) PackPermission.move: 'a button moves conversations',
       if (verbs.contains('markread') || asks.contains('markread')) PackPermission.markRead: verbs.contains('markread') ? 'a button marks texts read' : 'an incoming rule marks texts read',

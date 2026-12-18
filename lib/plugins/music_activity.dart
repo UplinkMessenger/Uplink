@@ -8,32 +8,26 @@
 /// of its own, and shows what friends are listening to whether or not this is added.
 library;
 
-import '../art/app_icon.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
-import 'plugin.dart';
 
-class MusicActivityPlugin extends GhostPlugin {
-  const MusicActivityPlugin();
-
-  @override
-  String get id => 'musicactivity';
-
-  @override
-  String get name => 'Music activity';
+class MusicActivityPlugin extends UplinkPlugin {
+  const MusicActivityPlugin()
+      : super(
+          id: 'musicactivity',
+          name: 'Music activity',
+          home: FeatureHome.presence,
+          shelf: PluginShelf.tools,
+          requirements: 'Sharing requires a Mac or Windows PC. Other devices can display activity.',
+        );
 
   @override
   String get description => 'Shows friends and the spaces you\'re in the song you\'re listening to on this computer, in Spotify, Deezer, Apple Music and other players.';
 
   @override
   LucideIcon get icon => LucideMore.music;
-
-  // What it says leaves this device, so it is chosen: off.
-  @override
-  bool get onByDefault => false;
-
-  @override
-  PluginShelf get shelf => PluginShelf.tools;
 
   @override
   String get hue => 'rose';

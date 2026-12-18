@@ -26,7 +26,8 @@ library;
 
 import 'dart:io';
 
-import '../art/app_icon.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../circles/circles.dart';
 import '../files/files_store.dart';
@@ -34,14 +35,20 @@ import '../net/file_seal.dart';
 import '../ui/recording_ui.dart';
 import '../voice/recorder.dart';
 import '../voice/voice.dart';
-import 'plugin.dart';
 import '../analytics/analytics.dart';
 
 /// Where a circle's recordings go: one of its Files spaces, and a folder in it.
 typedef RecordSaveTo = ({CircleSpace space, VoiceChannel channel, String folder});
 
-class RecordCallPlugin extends GhostPlugin {
-  const RecordCallPlugin();
+class RecordCallPlugin extends UplinkPlugin {
+  const RecordCallPlugin()
+      : super(
+          id: 'recordcall',
+          name: 'Record call',
+          home: FeatureHome.calls,
+          shelf: PluginShelf.tools,
+          scopes: const {PluginScope.device, PluginScope.circle},
+        );
 
   /// The folder a circle's recordings go into until it names one.
   static const defaultFolder = 'Recordings';
@@ -144,25 +151,13 @@ class RecordCallPlugin extends GhostPlugin {
   }
 
   @override
-  String get id => 'recordcall';
-
-  @override
-  String get name => 'Record call';
-
-  @override
   String get description => 'Record a call to one file with a track for each voice, named. Only people who say yes are in it.';
 
   @override
   LucideIcon get icon => Lucide.circleDot;
 
   @override
-  bool get onByDefault => false;
-
-  @override
   String get hue => 'coral';
-
-  @override
-  PluginShelf get shelf => PluginShelf.tools;
 
   @override
   String get tagline => 'A track for each voice, named, in one MP4.';
@@ -185,9 +180,6 @@ class RecordCallPlugin extends GhostPlugin {
         PluginReach(Lucide.mic, 'The voices in a call, on this device', 'Only of people whose own app said yes, and yours while you record.'),
         PluginReach(Lucide.hardDrive, 'Recordings kept on this device', 'In a circle, also saved to the Files space it chose, sealed for its members. Nothing else is uploaded unless you send it.'),
       ];
-
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.device, PluginScope.circle};
 
   @override
   List<SlotFill> get slots => [

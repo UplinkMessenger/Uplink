@@ -7,34 +7,30 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import '../voice/captions.dart';
 import '../voice/channels.dart';
-import 'plugin.dart';
 import 'registry.dart';
 import 'translate.dart';
 import 'translate_host.dart';
 
-class LiveCaptionsPlugin extends GhostPlugin {
-  const LiveCaptionsPlugin();
-
-  @override
-  String get id => 'captions';
-
-  @override
-  String get name => 'Live captions';
+class LiveCaptionsPlugin extends UplinkPlugin {
+  const LiveCaptionsPlugin()
+      : super(
+          id: 'captions',
+          name: 'Live captions',
+          home: FeatureHome.optional,
+          scopes: const {PluginScope.device, PluginScope.circle},
+        );
 
   @override
   String get description => 'A call\'s words shown as they are said, each written out on its speaker\'s own device and named.';
 
   @override
   LucideIcon get icon => Lucide.text;
-
-  @override
-  bool get onByDefault => false;
 
   @override
   String get hue => 'cyan';
@@ -52,9 +48,6 @@ class LiveCaptionsPlugin extends GhostPlugin {
   List<PluginReach> get reaches => const [
         PluginReach(Lucide.mic, 'Your voice, written out on this device', 'Only while someone in the call wants captions; only the words are sent, sealed, to the call.'),
       ];
-
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.device, PluginScope.circle};
 
   @override
   List<SlotFill> get slots => [

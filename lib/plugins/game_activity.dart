@@ -8,32 +8,26 @@
 /// app doesn't know can be named as a game.
 library;
 
-import '../art/app_icon.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
-import 'plugin.dart';
 
-class GameActivityPlugin extends GhostPlugin {
-  const GameActivityPlugin();
-
-  @override
-  String get id => 'gameactivity';
-
-  @override
-  String get name => 'Game activity';
+class GameActivityPlugin extends UplinkPlugin {
+  const GameActivityPlugin()
+      : super(
+          id: 'gameactivity',
+          name: 'Game activity',
+          home: FeatureHome.presence,
+          shelf: PluginShelf.tools,
+          requirements: 'Sharing requires a Mac or Windows PC. Other devices can display activity.',
+        );
 
   @override
   String get description => 'Shows friends and the spaces you\'re in which game you\'re playing on this computer, and for how long.';
 
   @override
   LucideIcon get icon => LucideMore.gamepad;
-
-  // What it says leaves this device, so it is chosen: off.
-  @override
-  bool get onByDefault => false;
-
-  @override
-  PluginShelf get shelf => PluginShelf.tools;
 
   @override
   String get hue => 'mint';

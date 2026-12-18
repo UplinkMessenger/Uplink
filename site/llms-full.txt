@@ -1546,6 +1546,7 @@ Besides the built-in plugins, the Marketplace (the plugins in **Settings › Plu
 
 - Their cards say who made them, **By @maya**, with the **Reviewed** mark; their pages say **Reviewed by Uplink**. Built-in plugins say **Built in**.
 - Adding one asks first, in a sheet that says everything it can do, made from the plugin itself: [what a plugin may do](https://uplinkmessenger.com/docs/plugin-permissions/).
+- Interactive tools use only what you enter on their page. Closing a tool clears its values. A workspace form previews a draft for you to insert.
 - Text filters only see texts from numbers not in your contacts, on the one device they're added on: **Reads texts from numbers not in your contacts**. Never your contacts' texts, group texts, encrypted texts, your own, chats on other networks, or circles and spaces, and nothing at all while Uplink can't read your contacts. And they **Can't reach the internet**: a button you press can open the plugin's page in your browser, or copy words to your clipboard.
 - They never act on a text with a sign-in code in it.
 - A visible conversation can also appear in an extra tab. It keeps its primary category and contributes to the unread count once.
@@ -2427,15 +2428,44 @@ Source: https://uplinkmessenger.com/docs/build-a-plugin/
 
 > What a plugin of your own can do, what it is made of, and how it reaches the Marketplace.
 
-A plugin of your own sorts texts the way you'd like them sorted: bills in a tab of their own with the amount on the row, a parcel's tracking number a press away, receipts marked read as they come. It's one file you write by hand that says what to look for in a text and what to do with it. You try it on your own device in Developer mode, then send it to the Marketplace, where it's reviewed before anyone else can add it.
+A plugin can put a meeting calculator in a call, turn a form into a workspace draft or show delivery details below a text. Each installable plugin is one `.uplinkplugin` file. Try it on your device in Developer mode before submitting it for Marketplace review.
 
-## Workspace forms in development
+## Start with the portable SDK
 
-Use `ghost-plugin/2` for a form that prepares a draft in the open Slack or Discord channel or thread. A form uses only the answers the person enters. Uplink shows the destination and the combined text before insertion. Sending is a separate step. This example is for local development.
+Use `uplink-plugin/1` with one module under `rules`. Choose `tool` for a local interactive page, `form` for a draft or `messages` for text rules. You can edit JSON or use the [Dart SDK](https://github.com/UplinkMessenger/uplink-plugin-kit) to build and check the file.
+
+From an Uplink checkout with dependencies installed, create a working meeting calculator.
+
+```
+dart packages/uplink_plugin_kit/bin/uplink_plugin.dart init standup standup.json
+dart packages/uplink_plugin_kit/bin/uplink_plugin.dart check standup.json
+dart packages/uplink_plugin_kit/bin/uplink_plugin.dart build standup.json standup.uplinkplugin
+```
+
+Load the file in **Settings › Developer › Plugins in development**, open **Try it**, enter 39 minutes and add one person. Each of the three speakers gets 13 minutes. Copy shows a preview until you enable the tool. See the [tool format](https://uplinkmessenger.com/docs/plugin-format/#tools) for inputs, state and programs.
+
+For trusted Flutter extensions with custom widgets or platform integrations, use the [Flutter SDK](https://github.com/UplinkMessenger/Uplink/tree/main/packages/uplink_plugin_sdk) in a build of the app. Downloaded plugins only run the checked instructions described in the portable format.
+
+## Make a soundboard or music queue
+
+Choose one starter, change the ID and customize the pads or song controls. The two files work independently of the built-in plugins.
+
+```
+dart packages/uplink_plugin_kit/bin/uplink_plugin.dart init stagecues stagecues.json --template=sounds
+dart packages/uplink_plugin_kit/bin/uplink_plugin.dart init listeningroom listeningroom.json --template=music
+```
+
+Download [Stage cues](https://uplinkmessenger.com/docs/examples/stagecues.uplinkplugin) or [Listening room](https://uplinkmessenger.com/docs/examples/listeningroom.uplinkplugin). In **Try it**, sounds play only for you and the music queue uses sample data. For a live circle call each participant enables the same file and an admin approves that version in **Circle settings › Plugins**. Approve the new file after an update.
+
+For publication add your developer username, support address and PNG icon and set `minApp` to `0.14.9`. Run `build source.json yourid.uplinkplugin --submission` with the CLI, then submit the output for review in Plugins or on the [web marketplace](https://uplinkmessenger.com/plugins/).
+
+## Workspace forms
+
+Use `rules.form` to prepare a draft in the open Slack or Discord channel or thread. The form uses only the answers the person enters. Uplink shows the destination and combined text before insertion. Sending is a separate step.
 
 ```
 {
-  "format": "ghost-plugin/2",
+  "format": "uplink-plugin/1",
   "id": "draftdemo",
   "version": "1.0.0",
   "name": "Example note",
@@ -2465,14 +2495,11 @@ Use `ghost-plugin/2` for a form that prepares a draft in the open Slack or Disco
 }
 ```
 
-Try it in **Settings › General › Developer › Plugins in development**. Use the sample preview without signing in. To test in a connected channel, enable the local pack, choose **Forms**, fill in the field and select **Preview draft**. Cancel to leave the original draft alone.
-
-Declare one to eight fields with unique lowercase IDs. The kinds are `text`, `number` and `choice`. A choice needs two to twelve distinct entries in `choices`. Fields are required unless `required` is false. Use each ID once in braces in the template. Only the `write` permission is allowed. Text rules, saved settings and link actions cannot be mixed with a form.
-
 ## What a text plugin can do
 
 - **Tag texts by their words**: "your bill is ready", "amount due $45.20", a tracking number. A tag can keep what it found, like the amount.
 - **Give texts a tab of their own** beside Messages and Codes, or a **kind** in the list's filter that people show or hide.
+- **Compute a detail** from a match and display it in a labeled card below a message.
 - **Draw its texts' rows**: a value large on the row (the amount, a tracking number), a short caption, a face with a letter and a colour, and a button at the row's end.
 - **Add buttons**: lines in a conversation's menu in the list, a button in a conversation's header, lines in a message's menu. A button can say something, copy words to the clipboard, write a reply for you to send, mark the conversation read, move it to one of the plugin's tabs or back to Messages, or open the plugin's own web page.
 - **Act as texts come**: mark texts in its own tabs and kinds as read, or take their notification away, but only behind a switch in its settings that starts off.
@@ -2480,19 +2507,19 @@ Declare one to eight fields with unique lowercase IDs. The kinds are `text`, `nu
 
 ## What it can't do
 
-- It can't reach the internet, and it isn't code: nothing in it runs. It's a description the app follows. A button you press can open its one web page in your browser, and that's all.
+- Programs run locally without network access. A permitted link button can open a single fixed address in your browser.
 - It never sees your contacts' texts, group texts, texts sent with Uplink's encryption, your own messages, chats on other networks (Telegram, Signal and the rest), or circles and spaces.
 - It never acts on a text with a sign-in code in it. It can tag one, but never sort it into a tab, mark it read or silence it.
 - It can't change the words of a message, or who a conversation is from: a row always keeps the conversation's own name.
 - It's for you alone, on one device. Plugins from other developers can't be turned on for a whole circle yet.
 
-## Text rules with ghost-plugin/1
+## Text rules
 
-A plugin is one file, `<id>.uplinkplugin`, of JSON in the **ghost-plugin/1** format: its name and description, its icon, what it may do, its settings, and its rules. It finds words in a text with [phrases](https://uplinkmessenger.com/docs/plugin-phrases/) like `amount due {amount}`, never with code or regular expressions, so no plugin can hang the app, and one that's slow is paused. Every field is on [The plugin file](https://uplinkmessenger.com/docs/plugin-format/).
+Use `rules.messages` to match [phrases](https://uplinkmessenger.com/docs/plugin-phrases/) such as `amount due {amount}`. This file needs `sms.read` to match texts and `sort` for a tab.
 
 ```
 {
-  "format": "ghost-plugin/1",
+  "format": "uplink-plugin/1",
   "id": "mybills",
   "version": "1.0.0",
   "name": "My bills",
@@ -2502,22 +2529,22 @@ A plugin is one file, `<id>.uplinkplugin`, of JSON in the **ghost-plugin/1** for
   "hue": "amber",
   "shelf": "organise",
   "labels": ["bills"],
-  "permissions": ["sort"],
-  "rules": {
+  "permissions": ["sms.read", "sort"],
+  "rules": {"messages": {
     "tags": [{"tag": "bill", "any": ["your bill is ready", "amount due {amount}"], "detail": {"from": "token"}}],
     "sections": [{"key": "bills", "label": "Bills", "icon": "calculator", "kind": "tab", "takes": {"tagged": ["bill"]}, "row": {"value": "{tag:bill}"}}]
-  }
+  }}
 }
 ```
 
-That's a whole plugin, as small as one can be: Developer mode loads it as it is. To submit it, it also needs an icon, your username and a help address ([the whole Bills file](https://uplinkmessenger.com/docs/plugin-format/#example) has them).
+Developer mode can load this file as it is. To submit it, it also needs an icon, your username and a help address ([the whole Bills file](https://uplinkmessenger.com/docs/plugin-format/#example) has them).
 
 ## Where it runs
 
 - **An Android phone**: everything, as your texts come.
 - **A computer paired with an Android phone**: it sorts the phone's texts there too, once it's added on the computer (plugins are added on each device on its own). Marking read and silencing as texts come happen on the phone only.
-- **A Mac or Windows PC on its own** has no texts, so a plugin does nothing there.
-- **iPhone**: plugins from other developers aren't on iPhone at all, because of the App Store's rules for apps that add other developers' features. Developer mode can still load your own there, to try it with **Try it**.
+- **A Mac or Windows PC on its own** can run tools and workspace forms without SMS access.
+- **iPhone**: the App Store build excludes installable plugins and developer loading.
 
 ## From an idea to the Marketplace
 
@@ -2539,10 +2566,13 @@ That's a whole plugin, as small as one can be: Developer mode loads it as it is.
 
 ## The examples
 
-Two complete plugins to start from, each one file:
+Five complete files to try in Developer mode.
 
 | Example | What it shows |
 | --- | --- |
+| [Meeting timer](https://uplinkmessenger.com/docs/examples/roundtable.uplinkplugin) | A local counter, a calculated time per speaker and a copy button in the workspace menu, text composer and call controls. |
+| [Example note](https://uplinkmessenger.com/docs/examples/draftdemo.uplinkplugin) | A one-field form that previews a workspace draft. |
+| [My Turn](https://uplinkmessenger.com/docs/examples/myturn.uplinkplugin) | A computed waitlist detail below a matching text. |
 | [Bills](https://uplinkmessenger.com/docs/examples/bills.uplinkplugin) | An amount found in a text and shown large on its row, a tab and a kind, a setting of the person's own words, and marking receipts read behind a switch. |
 | [Parcels](https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin) | Words between words, tracking codes, a choice setting, a reply to send, a link, moving a conversation back to Messages, and silencing behind a switch. |
 
@@ -2634,21 +2664,264 @@ From then on, each time you save the file, tap **Reload** on its page and try it
 
 Source: https://uplinkmessenger.com/docs/plugin-format/
 
-> Every field of a ghost-plugin/1 file, with its limits.
+> The SDK format, its modules, fields and limits.
+
+## Call tools
+
+Declare `call.controls` and optionally `space.header` as slots. Under `rules.tool` add `pads`, `music` or both. Media tools cannot open in other slots.
+
+Each of up to 16 pads has a label and either a stock sound ID or `pcm` in canonical base64. Use mono unsigned 8-bit PCM at 16 kHz and at most ten seconds in total. The package limit still applies. `SoundPad.stockIds` lists the stock sounds.
+
+Set `music` to `{"provider":"spotify"}` and optionally add `"host":true` inside it. Read `music.title`, `music.artist`, `music.playing`, `music.waiting` and `music.live`. A button targeting `music.add` takes an expression returning a Spotify track link or URI.
+
+```
+{
+  "id": "listeningroom",
+  "version": "1.0.0",
+  "name": "Listening room",
+  "tagline": "Build a shared playlist in a circle call",
+  "description": "Speakers can queue Spotify tracks and control playback. A DJ can explicitly share their desktop player with the call.",
+  "symbol": "play",
+  "hue": "green",
+  "shelf": "tools",
+  "labels": [
+    "events"
+  ],
+  "format": "uplink-plugin/1",
+  "permissions": [
+    "ui.tool",
+    "call.music",
+    "call.dj"
+  ],
+  "rules": {
+    "tool": {
+      "slots": [
+        "call.controls",
+        "space.header"
+      ],
+      "music": {
+        "provider": "spotify",
+        "host": true
+      },
+      "inputs": {
+        "track": "Spotify track link"
+      },
+      "lines": {
+        "On deck": [
+          [
+            "read",
+            "music.live"
+          ],
+          [
+            "read",
+            "music.waiting"
+          ],
+          [
+            "text"
+          ],
+          " waiting",
+          [
+            "concat"
+          ],
+          "Waiting for a DJ",
+          [
+            "if"
+          ]
+        ],
+        "Status": [
+          [
+            "read",
+            "music.playing"
+          ],
+          "Playing",
+          "Idle",
+          [
+            "if"
+          ]
+        ]
+      },
+      "buttons": {
+        "Request a song": {
+          "music.add": [
+            [
+              "read",
+              "track"
+            ],
+            [
+              "trim"
+            ]
+          ]
+        }
+      }
+    }
+  }
+}
+```
+
+## Workspace collections
+
+With `ui.spaces`, `rules.spaces.features` lists `channels` and optionally `pins`, `notes`, `tasks` and `quiet`. Uplink manages each collection locally. The plugin never receives the provider’s data. See [Personal Spaces](https://github.com/UplinkMessenger/team-plugins/blob/main/personal-spaces/personalspaces.uplinkplugin).
 
 ## Visual plugins
 
 Choose `ghost-plugin/3` for typing effects. A visual pack declares scoped permissions and a `rules.effects` array. The [visual plugin guide](https://github.com/UplinkMessenger/Uplink/blob/main/docs/plugin-effects.md) includes a complete example, a validator and instructions for trying your pack locally. Workspace forms use `ghost-plugin/2`.
 
-## Text plugins
+A plugin is one file of JSON, named `<id>.uplinkplugin`, in the **uplink-plugin/1** format. One object holds the fields below. It's at most 256 KB (262,144 bytes) and nested at most 8 deep. Numbers in it are whole numbers, and `null` appears only where a field says it may. A key the format doesn't have is a problem at any depth (`unknown_field`), so a reviewer sees everything a plugin holds. Developer mode loads any file name, and the file laid out however you like.
 
-A plugin is one file of JSON, named `<id>.uplinkplugin`, in the **ghost-plugin/1** format: one object holding the fields below. It's at most 256 KB (262,144 bytes) and nested at most 8 deep. Numbers in it are whole numbers, and `null` appears only where a field says it may. A key the format doesn't have is a problem at any depth (`unknown_field`), so a reviewer sees everything a plugin holds. Developer mode loads any file name, and the file laid out however you like.
+Existing `ghost-plugin/1` message filters and `ghost-plugin/2` forms still load. To migrate a copy, run `dart packages/uplink_plugin_kit/bin/uplink_plugin.dart migrate old.uplinkplugin new.json` from the app checkout. The command preserves your ID, version and settings. Increase the version and submit the new bytes for review before publishing an update.
+
+## Interactive tools
+
+Put these fields under `rules.tool`. Every tool requires `ui.tool`. Add `copy` only for a copy button. A tool receives no messages, account details or draft contents. Each open page starts fresh.
+
+- `slots` selects one or more distinct locations from `list.header`, `conversation.composer`, `workspace.menu`, `workspace.chat.header` and `call.controls`.
+- `inputs` maps IDs to field labels. `state` maps IDs to initial text, whole numbers or booleans. IDs start with a lowercase letter, followed by lowercase letters or digits, up to 24 characters total. Keep them unique. The state name `copy` is reserved.
+- `lines` maps labels to programs. Provide at least one. `buttons` maps labels to an object with one target and its program. The target is a state ID or `copy`. A state change keeps its original type. A copy must produce text.
+- Use up to six entries of each kind. Field and button labels have up to 40 characters. A field accepts up to 200 characters.
+
+### Programs
+
+A program has one to 64 steps and leaves one result. A string, whole number or boolean supplies a value. `["read","minutes"]` reads a named value. An operation consumes preceding values. For instance, `[["read","minutes"],["number"],2,["div"]]` gives half the time in whole minutes.
+
+Text operations are `upper lower trim concat length contains starts text`. Use `number add sub mul div mod` for whole numbers. Invalid decimal input and division by zero yield zero. Results are bounded to 2,000 UTF-16 units or ±90,000,000. Compare values with `eq gt lt` and combine conditions with `and or not`. A condition followed by two values of the same type and `["if"]` chooses the first value when true. Both values are evaluated.
+
+### A complete tool
+
+```
+{
+  "id": "roundtable",
+  "name": "Meeting timer",
+  "version": "1.0.0",
+  "tagline": "Split meeting time between speakers",
+  "description": "Enter a meeting length and adjust the number of people to see how many whole minutes each speaker has.",
+  "symbol": "clock",
+  "hue": "blue",
+  "shelf": "tools",
+  "labels": [
+    "work"
+  ],
+  "format": "uplink-plugin/1",
+  "permissions": [
+    "ui.tool",
+    "copy"
+  ],
+  "rules": {
+    "tool": {
+      "slots": [
+        "workspace.menu",
+        "call.controls",
+        "conversation.composer"
+      ],
+      "inputs": {
+        "minutes": "Minutes available"
+      },
+      "state": {
+        "people": 2
+      },
+      "lines": {
+        "People": [
+          [
+            "read",
+            "people"
+          ]
+        ],
+        "Time per person": [
+          [
+            "read",
+            "minutes"
+          ],
+          [
+            "number"
+          ],
+          [
+            "read",
+            "people"
+          ],
+          [
+            "div"
+          ],
+          [
+            "text"
+          ],
+          " min",
+          [
+            "concat"
+          ]
+        ]
+      },
+      "buttons": {
+        "Add person": {
+          "people": [
+            [
+              "read",
+              "people"
+            ],
+            1,
+            [
+              "add"
+            ]
+          ]
+        },
+        "Remove person": {
+          "people": [
+            [
+              "read",
+              "people"
+            ],
+            1,
+            [
+              "gt"
+            ],
+            [
+              "read",
+              "people"
+            ],
+            1,
+            [
+              "sub"
+            ],
+            1,
+            [
+              "if"
+            ]
+          ]
+        },
+        "Copy time": {
+          "copy": [
+            [
+              "read",
+              "minutes"
+            ],
+            [
+              "number"
+            ],
+            [
+              "read",
+              "people"
+            ],
+            [
+              "div"
+            ],
+            [
+              "text"
+            ],
+            " min",
+            [
+              "concat"
+            ]
+          ]
+        }
+      }
+    }
+  }
+}
+```
 
 ## The fields
 
 | Field | What it is | Rules |
 | --- | --- | --- |
-| `format` | The format | Required. Exactly `"ghost-plugin/1"`. |
+| `format` | The format | Use `"uplink-plugin/1"` for new plugins. |
 | `id` | Your plugin's id | Required. 3 to 24 lower-case letters and digits, starting with a letter; not one the app keeps ([below](https://uplinkmessenger.com/docs/plugin-format/#ids)). |
 | `version` | This version, like `1.0.0` | Required. Three whole numbers with dots between, each 0 to 99999 with no leading zero. Compared number by number: 1.10.0 is newer than 1.9.0. |
 | `name` | What it's called | Required. 1 to 32 characters, one line. Not a built-in plugin's name nor Uplink's. |
@@ -2659,15 +2932,15 @@ A plugin is one file of JSON, named `<id>.uplinkplugin`, in the **ghost-plugin/1
 | `hue` | Its colour | Required. One of the sixteen hues below. |
 | `shelf` | Its category in the Marketplace | Required. `organise`, `safety`, `messages` or `tools`. |
 | `labels` | Its tags in the Marketplace: on its card, on its page and in search | Required. 1 to 4 different ones from the sixteen below. |
-| `permissions` | What it may do beyond reading texts | Required, and may be `[]`. Each one a rule uses must be listed (`needs_permission`), and each one listed must be used (`permission_unused`). [What a plugin may do](https://uplinkmessenger.com/docs/plugin-permissions/). |
-| `links` | The one web page its buttons may open | 0 or 1 https address ([below](https://uplinkmessenger.com/docs/plugin-format/#addresses)), `[]` if left out. |
+| `permissions` | What it may do | Required. Each one a rule uses must be listed (`needs_permission`), and each one listed must be used (`permission_unused`). [What a plugin may do](https://uplinkmessenger.com/docs/plugin-permissions/). |
+| `links` | The one web page a message button may open | 0 or 1 https address ([below](https://uplinkmessenger.com/docs/plugin-format/#addresses)), `[]` if left out. |
 | `shots` | The SHA-256s of its screenshots, in order | 0 to 4. The submission form fills this in from the screenshots you add; leave it out. |
 | `developer` | Your username | Needed to submit it; the form puts yours in. 3 to 20 lower-case letters, digits, dots and underscores, starting with a letter or digit, with no `..` and none of uplink, ghost, gogho, official, verified or support in it. |
 | `support` | Where people get help with it | Needed to submit it. An https address or an email address ([below](https://uplinkmessenger.com/docs/plugin-format/#addresses)), at most 200 characters. Shown on its page for anyone to see. |
 | `whatsNew` | What this version changed | 0 to 500 characters; line breaks allowed. |
 | `minApp` | The oldest Uplink it works in | A version, as `version`. An older app refuses it (`needs_newer_app`). |
 | `settings` | Its own settings | 0 to 24 ([below](https://uplinkmessenger.com/docs/plugin-format/#settings)); `[]` if left out. |
-| `rules` | What it does | Required. `{"tags", "sections", "actions", "incoming"}`, each optional, with at least one tag rule or one section (`empty_pack`). [Tags, tabs and buttons](https://uplinkmessenger.com/docs/plugin-rules/). |
+| `rules` | What it does | One object containing exactly one of [tool](https://uplinkmessenger.com/docs/plugin-format/#tools), [form](https://uplinkmessenger.com/docs/build-a-plugin/#forms) or [messages](https://uplinkmessenger.com/docs/plugin-rules/). Only message modules can declare settings or links. |
 
 ### Hues
 
@@ -2772,7 +3045,7 @@ The example on this site, [bills.uplinkplugin](https://uplinkmessenger.com/docs/
 
 ```
 {
-  "format": "ghost-plugin/1",
+  "format": "uplink-plugin/1",
   "id": "bills",
   "version": "1.0.0",
   "name": "Bills",
@@ -2788,9 +3061,11 @@ The example on this site, [bills.uplinkplugin](https://uplinkmessenger.com/docs/
     "sorting"
   ],
   "permissions": [
+    "sms.read",
     "sort",
     "copy",
-    "markread"
+    "markread",
+    "ui.card"
   ],
   "developer": "yourname",
   "support": "https://example.com/plugins/bills",
@@ -2812,96 +3087,126 @@ The example on this site, [bills.uplinkplugin](https://uplinkmessenger.com/docs/
     }
   ],
   "rules": {
-    "tags": [
-      {
-        "tag": "bill",
-        "any": [
-          "your bill is ready",
-          "your statement is ready",
-          "amount due {amount}",
-          "amount due: {amount}",
-          "payment of {amount} is due",
-          "minimum payment due"
-        ],
-        "wordsFrom": "extra",
-        "detail": {
-          "from": "token"
-        }
-      },
-      {
-        "tag": "paid",
-        "any": [
-          "payment received",
-          "thank you for your payment",
-          "payment of {amount} received",
-          "we've received your payment"
-        ],
-        "detail": {
-          "from": "token"
-        }
-      }
-    ],
-    "sections": [
-      {
-        "key": "bills",
-        "label": "Bills",
-        "icon": "calculator",
-        "kind": "tab",
-        "takes": {
-          "tagged": [
-            "bill"
+    "messages": {
+      "tags": [
+        {
+          "tag": "bill",
+          "any": [
+            "your bill is ready",
+            "your statement is ready",
+            "amount due {amount}",
+            "amount due: {amount}",
+            "payment of {amount} is due",
+            "minimum payment due"
           ],
-          "untagged": [
-            "paid"
-          ]
+          "wordsFrom": "extra",
+          "detail": {
+            "from": "token"
+          }
         },
-        "row": {
-          "value": "{tag:bill}",
-          "caption": "A bill",
-          "end": "copyamount"
+        {
+          "tag": "paid",
+          "any": [
+            "payment received",
+            "thank you for your payment",
+            "payment of {amount} received",
+            "we've received your payment"
+          ],
+          "detail": {
+            "from": "token"
+          }
         }
+      ],
+      "sections": [
+        {
+          "key": "bills",
+          "label": "Bills",
+          "icon": "calculator",
+          "kind": "tab",
+          "takes": {
+            "tagged": [
+              "bill"
+            ],
+            "untagged": [
+              "paid"
+            ]
+          },
+          "row": {
+            "value": "{tag:bill}",
+            "caption": "A bill",
+            "end": "copyamount"
+          }
+        },
+        {
+          "key": "receipts",
+          "label": "Receipts",
+          "icon": "check-check",
+          "kind": "filter",
+          "takes": {
+            "tagged": [
+              "paid"
+            ]
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": "copyamount",
+          "label": "Copy the amount",
+          "icon": "copy",
+          "slots": [
+            "row",
+            "list.conversation.menu",
+            "conversation.message.menu"
+          ],
+          "when": {
+            "tagged": [
+              "bill"
+            ]
+          },
+          "do": "copy",
+          "text": "{tag:bill}",
+          "say": "Amount copied"
+        }
+      ],
+      "incoming": [
+        {
+          "in": "receipts",
+          "do": [
+            "markread"
+          ],
+          "setting": "autoread"
+        }
+      ],
+      "compute": {
+        "summary": [
+          [
+            "read",
+            "tag.bill"
+          ],
+          "",
+          [
+            "eq"
+          ],
+          [
+            "not"
+          ],
+          "Amount due · ",
+          [
+            "read",
+            "tag.bill"
+          ],
+          [
+            "concat"
+          ],
+          "",
+          [
+            "if"
+          ]
+        ]
       },
-      {
-        "key": "receipts",
-        "label": "Receipts",
-        "icon": "check-check",
-        "kind": "filter",
-        "takes": {
-          "tagged": [
-            "paid"
-          ]
-        }
-      }
-    ],
-    "actions": [
-      {
-        "id": "copyamount",
-        "label": "Copy the amount",
-        "icon": "copy",
-        "slots": [
-          "row",
-          "list.conversation.menu",
-          "conversation.message.menu"
-        ],
-        "when": {
-          "tagged": [
-            "bill"
-          ]
-        },
-        "do": "copy",
-        "text": "{tag:bill}",
-        "say": "Amount copied"
-      }
-    ],
-    "incoming": [
-      {
-        "in": "receipts",
-        "do": [
-          "markread"
-        ],
-        "setting": "autoread"
-      }
-    ]
+      "card": "summary"
+    }
   }
 }
 ```
@@ -2914,10 +3219,10 @@ Source: https://uplinkmessenger.com/docs/plugin-rules/
 
 > Tags, tabs and kinds with their rows, buttons and menu lines, and what happens as texts arrive.
 
-A plugin's `rules` say what it does: **tags** it gives texts by their words, **sections** (tabs and kinds) that take tagged texts, **actions** (buttons and menu lines) and **incoming** rules for texts as they come. Any of them can say when it applies with a condition. The examples here are from [Bills](https://uplinkmessenger.com/docs/examples/bills.uplinkplugin) and [Parcels](https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin).
+A text plugin's `rules.messages` say what it does: **tags** it gives texts by their words, **sections** (tabs and kinds) that take tagged texts, **actions** (buttons and menu lines) and **incoming** rules for texts as they come. Any of them can say when it applies with a condition. The examples here are from [Bills](https://uplinkmessenger.com/docs/examples/bills.uplinkplugin) and [Parcels](https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin).
 
 ```
-"rules": {
+"messages": {
   "tags": [],        // up to 32 tag rules
   "sections": [],    // up to 4 tabs and kinds
   "actions": [],     // up to 12 buttons and menu lines
@@ -2925,7 +3230,22 @@ A plugin's `rules` say what it does: **tags** it gives texts by their words, **s
 }
 ```
 
-(JSON has no comments: they're only to say what each is.) Each part may be left out, but a plugin needs at least one tag rule or one section (`empty_pack`).
+(JSON has no comments: they're only to say what each is.) Each part may be left out, but a plugin needs at least one phrase rule, computed tag or section (`empty_pack`).
+
+## Computed tags and cards
+
+Include `sms.read` for every message module. An optional `compute` object maps up to eight new tag names to [programs](https://uplinkmessenger.com/docs/plugin-format/#tools). Each program sees normalized `text`, the detail `tag.bill` and the flag `has.bill` for a phrase tag named `bill`. It cannot read other computed tags. The host skips computation on sign-in codes and conversations with a waiting code.
+
+True adds a tag, false omits it. A number or nonempty text supplies a detail. Use a tag name in `card` with the `ui.card` permission to display a detail below the original text. Uplink labels the card with your plugin’s name. A missing detail draws nothing.
+
+```
+"compute": {
+  "amount": [["read","has.bill"], "Due ", ["read","tag.bill"], ["concat"], "", ["if"]]
+},
+"card": "amount"
+```
+
+Older `ghost-plugin/1` files keep their phrase rules directly under `rules` and have no computed programs or cards.
 
 ## Conditions
 
@@ -3267,19 +3587,24 @@ Source: https://uplinkmessenger.com/docs/plugin-permissions/
 
 > Permissions, what each one lets a plugin do, and what people are told before they add it.
 
+## Call media
+
+Call tools require `ui.tool`. With `call.sounds`, a speaker can play a short sound for participants with that plugin enabled. Each listener can mute the board. With `call.music`, a plugin sees shared song details and provides queue controls to speakers in circle calls. `call.dj` also offers desktop sharing. Uplink asks before sharing Spotify audio and stops on disable or when you leave. Plugins cannot access the microphone, credentials or audio stream.
+
 ## Typing effects
 
 Visual packs request `perm.composer.typing` and `perm.renderer.write`. They list the permitted operations on `window.content`, particles and shake. The optional `perm.theme.read` scope covers the accent color alone. Uplink draws the effects locally. The pack receives no typed characters, drafts or messages. A broader update needs your approval on this device.
 
-## Text rules
-
-A plugin's `permissions` list what it may do beyond reading texts to tag them. Each one a rule uses must be listed (`needs_permission`), and each one listed must be used (`permission_unused`), so the list is always exactly what the plugin does. People see it before they add a plugin, and on its page under **What it reads and keeps**, in lines the app makes from the file itself: never from the developer's own words, and never from anything the Marketplace's server says.
+A plugin's `permissions` list the capabilities its module uses. Each one a rule uses must be listed (`needs_permission`), and each one listed must be used (`permission_unused`), so the list is always exactly what the plugin does. People see it before they add a plugin, and on its page under **What it reads and keeps**, in lines the app makes from the file itself: never from the developer's own words, and never from anything the Marketplace's server says.
 
 ## The permissions, and what people see
 
 | Permission | Needed for | The line people see |
 | --- | --- | --- |
-| (always) |  | **Reads texts from numbers not in your contacts**: Their words and who they're from, on this phone, to sort them. Never your contacts' texts, group texts, texts sent with Uplink's encryption, your own, chats on other networks, or circles and spaces. Nothing at all while Uplink can't read your contacts. |
+| `ui.tool` | an interactive tool | Runs a local tool with only its own fields and buttons. Closing it clears the values. |
+| `ui.card` | a message card | Shows a labeled card below matching texts. |
+| `write` | a workspace form | Prepares a workspace draft for you to preview and insert. You send it. |
+| `sms.read` | message rules, implicit in legacy filters | **Reads texts from numbers not in your contacts**: Their words and who they're from, on this phone, to sort them. Never your contacts' texts, group texts, texts sent with Uplink's encryption, your own, chats on other networks, or circles and spaces. Nothing at all while Uplink can't read your contacts. |
 | `sort` | any tab or kind | **Sorts texts into its own tabs and kinds**: They leave Messages for its tab while it's added. Remove it and they're back. Texts with a sign-in code in them are never sorted. |
 | `move` | a `move` button | **Moves a conversation when you ask**: Only when you press its button, into its own tabs or back to Messages. |
 | `markread` | a `markread` button, or an incoming rule that marks read | **Can mark texts as read**: Only the conversation you press it on, or texts in its own tabs and kinds as they come once you switch that on in its settings. A text marked read loses its notification. |
@@ -3287,9 +3612,9 @@ A plugin's `permissions` list what it may do beyond reading texts to tag them. E
 | `copy` | a `copy` button | **Copies to your clipboard when you ask**: Only when you press its button. |
 | `write` | a `write` button | **Writes a reply for you to send**: Only when you press its button. Nothing is sent until you send it. |
 | `links` | a `link` button | **Opens example.com in your browser**, with its link's own host: Only when you press its button. The address never changes, and nothing from your texts goes with it. |
-| (always) |  | **Can't reach the internet**: It has no way to send anything over the internet itself. A button you press can open its page in your browser or copy words to your clipboard. |
+| All message plugins |  | **Can't reach the internet**: It has no way to send anything over the internet itself. A button you press can open its page in your browser or copy words to your clipboard. |
 
-They're shown in that order. "This phone" is the device it's on: on a computer the first line says "on this computer", and on an iPhone "on this iPhone".
+Tools also list each location where they appear. Forms and tools have no access to texts. "This phone" is the device it's on: on a computer the first line says "on this computer", and on an iPhone "on this iPhone".
 
 ### On a computer or an iPhone
 
@@ -3344,6 +3669,10 @@ Source: https://uplinkmessenger.com/docs/plugin-testing/
 > Load your plugin from a file, a link or the clipboard, try it on a text, reload it, and read what went wrong.
 
 Developer mode loads a plugin you're making straight onto your own device, unreviewed, so you can try it, change it and load it again before anyone else sees it. Everything here is in **Settings › Developer › Plugins in development**, and on each plugin's own page there.
+
+Validate a file with `dart packages/uplink_plugin_kit/bin/uplink_plugin.dart check yours.uplinkplugin` from the app checkout. Add `--submission` for Marketplace metadata. Use `build yours.json yours.uplinkplugin` for the canonical bytes and hash.
+
+In **Try it**, tools have isolated fields and a clipboard preview. Exercise every button, including empty input and boundary cases. Forms preview a draft without inserting it. For message modules, check both matches and texts that should stay unchanged.
 
 ## Developer mode
 
@@ -3429,7 +3758,7 @@ Errors stop a plugin loading and being submitted, and its row counts them as pro
 | `too_deep` | It's nested more than 8 deep. |
 | `bad_utf8`, `bad_json` | It isn't UTF-8, or isn't JSON. |
 | `not_object` | The file, a rule, a setting or a condition isn't an object. |
-| `format_unknown` | `format` is missing, or isn't `ghost-plugin/1`. |
+| `format_unknown` | `format` is missing or unsupported in this build. Use `uplink-plugin/1` in an SDK-enabled build. |
 | `needs_newer_app` | `minApp` is newer than this app. |
 | `unknown_field` | A key the format doesn't have, anywhere (a row's `title`, a section's `hidden` and a condition's `group` among them). |
 | `missing` | A required field isn't there. To submit, that includes `icon`, `developer` and `support`. |
@@ -3649,11 +3978,12 @@ Source: https://uplinkmessenger.com/docs/plugin-guidelines/
 
 > What gets a plugin listed, what keeps one out, and how reports and withdrawals work.
 
-Plugins in the Marketplace read people's texts, so they're held to more than working. These are what review looks for. Sending a plugin means saying, in the form, "I made this plugin, and it follows the Marketplace guidelines".
+Review covers what a plugin reads, shows and does. These are what review looks for. Sending a plugin means saying, in the form, "I made this plugin, and it follows the Marketplace guidelines".
 
 ## What gets a plugin listed
 
 - **It does what it says.** Its name, short line and description say what it does, and it does that and nothing else.
+- **Its controls are clear.** Label copy buttons accurately, explain calculated results and avoid asking for sensitive information. Test every state change, field and preview with sample data.
 - **Its phrases are precise.** They match the texts it's for and not others. A phrase that's one short word, or a word like "your", catches far too much: **Try the samples** shows what yours catches, and a dinner plan or a sign-in code should come out untouched.
 - **What marks texts read or silences them is behind a setting**, off until the person switches it on. The file format makes sure of that, so it's only a matter of saying clearly, in the setting's words, what it does.
 - **Its help link or email works**, and reaches you.
@@ -7217,7 +7547,7 @@ curl -s http://localhost:8765/api/networks.send -H 'Authorization: Bearer <token
 
 #### `plugins.devInstall` (changes things)
 
-Loads a plugin you are making (a ghost-plugin/1 file) on this phone, unreviewed, as Settings › Developer › Plugins in development does. Developer mode only. dryRun checks it without loading it.
+Loads a plugin you are making (an .uplinkplugin file) on this phone, unreviewed, as Settings › Developer › Plugins in development does. Developer mode only. dryRun checks it without loading it.
 
 | Parameter | Type | Needed | What |
 | --- | --- | --- | --- |

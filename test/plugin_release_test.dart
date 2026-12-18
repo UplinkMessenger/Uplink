@@ -129,7 +129,7 @@ void main() {
     list.sort(rows);
     expect(list.pick(rows, id, searching: false), hasLength(5));
     list.shown = (_) => true;
-    r.move(MessageFacts.conversation(rows[1]), list.tags.of(2), null, AppStore(app));
+    r.move(SmsFacts.conversation(rows[1]), list.tags.of(2), null, AppStore(app));
     list.sort(rows);
     expect(list.pick(rows, id, searching: false), hasLength(6));
   });

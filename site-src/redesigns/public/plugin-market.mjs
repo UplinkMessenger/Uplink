@@ -30,7 +30,7 @@ function parse(bytes) {
   } catch {
     throw Error('Choose a valid UTF-8 JSON plugin file.');
   }
-  if (!['ghost-plugin/1','ghost-plugin/2','ghost-plugin/3','ghost-plugin/4'].includes(plugin?.format) ||
+  if (!['ghost-plugin/1','ghost-plugin/2','ghost-plugin/3','ghost-plugin/4','uplink-plugin/1'].includes(plugin?.format) ||
       !['id','name','version','tagline','description','icon'].every(k => typeof plugin[k] === 'string' && plugin[k]) ||
       !Array.isArray(plugin.permissions)) throw Error('Check the plugin format and include its name, ID, version, tagline, description, permissions and PNG icon.');
   const core = new Map([['vault',['Vault','0.14.5']],['drop',['Drop','0.14.6']],['sharelocation',['Share Location','0.14.6']]]).get(plugin.id);
@@ -88,7 +88,18 @@ export async function signedRequest(path, data) {
 // Visual plugins request scoped permissions. Show what the approved scope
 // allows in place of a raw object or a generic renderer permission.
 export function permissionLabel(item) {
-  if (typeof item === 'string') return item;
+  if (typeof item === 'string') {
+    switch (item) {
+      case 'ui.tool': return 'Open a local tool';
+      case 'ui.spaces': return 'Organize workspace channels on this device';
+      case 'ui.card': return 'Show cards below matching texts';
+      case 'sms.read': return 'Read eligible texts from unknown numbers';
+      case 'call.sounds': return 'Play sounds in a call';
+      case 'call.music': return 'View and control a shared music queue';
+      case 'call.dj': return 'Offer to share desktop Spotify audio';
+      default: return item;
+    }
+  }
   switch (item?.permission) {
     case 'perm.composer.typing': return 'React to typing';
     case 'perm.theme.read': return 'Read the accent color';

@@ -217,6 +217,19 @@ List<String> lookClosely(PluginPack pack) {
   }
   final out = <String>[];
   final rules = pack.rules;
+  final root = pack.portable ? 'rules.messages' : 'rules';
+  if (pack.tool case final tool?) {
+    for (final (i, pad) in tool.pads.indexed) {
+      out.add('rules.tool.pads[$i] · ${pad.label} · ${pad.stock ?? "${pad.samples} samples"}');
+    }
+    if (tool.music != null) out.add('rules.tool.music · Spotify queue${tool.music!.host ? " and desktop audio sharing" : ""}');
+    for (final b in tool.buttons) {
+      out.add('rules.tool.buttons.${b.label} · ${b.enqueue ? 'queues a track' : b.target == null ? 'copies a result' : 'updates ${b.target}'}');
+    }
+  }
+  for (final name in rules.compute.keys) {
+    out.add('rules.messages.compute.$name · reads ${rules.compute[name]!.reads.toSet().join(', ')}');
+  }
   String label(String key) => rules.sections.where((s) => s.key == key).firstOrNull?.label ?? key;
   void from(PackWhen? w, String path) {
     if (w == null || w.from.isEmpty) return;
@@ -225,24 +238,24 @@ List<String> lookClosely(PluginPack pack) {
   }
 
   for (final (i, r) in rules.tags.indexed) {
-    from(r.when, 'rules.tags[$i].when');
+    from(r.when, '$root.tags[$i].when');
     for (final (key, phrases) in [('any', r.any), ('all', r.all), ('none', r.none)]) {
       for (final (j, p) in phrases.indexed) {
-        if (p.anchorless) out.add('rules.tags[$i].$key[$j]: no anchor: "${p.source}"');
+        if (p.anchorless) out.add('$root.tags[$i].$key[$j]: no anchor: "${p.source}"');
       }
     }
   }
   for (final (i, s) in rules.sections.indexed) {
-    from(s.takes, 'rules.sections[$i].takes');
+    from(s.takes, '$root.sections[$i].takes');
   }
   for (final (i, a) in rules.actions.indexed) {
-    from(a.when, 'rules.actions[$i].when');
-    if (a.verb == 'write' || a.verb == 'copy') out.add('rules.actions[$i] (${a.verb}, "${a.label}"): "${a.text ?? ''}"');
-    if (a.verb == 'link') out.add('rules.actions[$i] (link, "${a.label}"): opens ${a.url ?? pack.links.firstOrNull ?? ''}');
+    from(a.when, '$root.actions[$i].when');
+    if (a.verb == 'write' || a.verb == 'copy') out.add('$root.actions[$i] (${a.verb}, "${a.label}"): "${a.text ?? ''}"');
+    if (a.verb == 'link') out.add('$root.actions[$i] (link, "${a.label}"): opens ${a.url ?? pack.links.firstOrNull ?? ''}');
   }
   for (final (i, r) in rules.incoming.indexed) {
-    from(r.when, 'rules.incoming[$i].when');
-    out.add('rules.incoming[$i]: ${r.verbs.map((v) => v == 'markread' ? 'marks read' : 'silences').join(' and ')} ${label(r.section)} texts as they come, once "${r.setting}" is on');
+    from(r.when, '$root.incoming[$i].when');
+    out.add('$root.incoming[$i]: ${r.verbs.map((v) => v == 'markread' ? 'marks read' : 'silences').join(' and ')} ${label(r.section)} texts as they come, once "${r.setting}" is on');
   }
   for (final (i, l) in pack.links.indexed) {
     out.add('links[$i]: $l');

@@ -186,7 +186,7 @@ void main() {
       PluginRegistry.instance = PluginRegistry(const [SpamPlugin()]);
       final listed = ListPhone(phone())..install();
       final sheet = await loadSheet(tester);
-      await pumpScreen(tester, sheet, const ConversationsScreen(), AppState()..setFlag('plugin_spam', false));
+      await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState()..setFlag('plugin_spam', false));
       // No section of a plugin's: the toggle has Messages and Voice alone (Voice is always a tab since 2026-11-15).
       expect(tester.widget<SectionTabs>(find.byType(SectionTabs)).sections, isEmpty);
       expect(find.byType(FilterButton), findsNothing);
@@ -198,7 +198,7 @@ void main() {
       PluginRegistry.instance = PluginRegistry(const [SpamPlugin()]);
       final listed = ListPhone(phone())..install();
       final sheet = await loadSheet(tester);
-      final state = AppState();
+      final state = classicListState();
       await pumpScreen(tester, sheet, const ConversationsScreen(), state);
 
       // Two look like spam and are from numbers: hidden, and said. Priya's, a contact's, stays. Spam is no tab.

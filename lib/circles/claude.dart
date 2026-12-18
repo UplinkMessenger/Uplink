@@ -39,15 +39,14 @@ import 'dart:math' show Random;
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:flutter/foundation.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/app_icon.dart' show LucideIcon;
 import '../art/lucide.g.dart';
 import '../claude/assistant.dart';
 import '../claude/openai.dart';
 import '../me/me.dart';
 import '../net/forward_secrecy.dart' show FsStore;
 import '../platform_info.dart';
-import '../plugins/plugin.dart';
 import '../sms.dart';
 import '../voice/hangout.dart';
 import '../voice/remote_call.dart' show thisDeviceWord;
@@ -65,14 +64,15 @@ const claudeMentionId = 'claude';
 /// What a message from Claude is called.
 const claudeName = 'Claude';
 
-class ClaudePlugin extends GhostPlugin {
-  const ClaudePlugin();
-
-  @override
-  String get id => ClaudeCircle.pluginId;
-
-  @override
-  String get name => 'Claude';
+class ClaudePlugin extends UplinkPlugin {
+  const ClaudePlugin()
+      : super(
+          id: ClaudeCircle.pluginId,
+          name: 'Claude',
+          home: FeatureHome.optional,
+          shelf: PluginShelf.messages,
+          scopes: const {PluginScope.device, PluginScope.circle},
+        );
 
   @override
   String get description => 'Claude as a chat of your own, which works on your code on your computer, several tasks at once, from any of your devices; and @Claude in a circle\'s spaces, which answers there with an Anthropic API key one of the circle\'s admins gives it.';
@@ -81,13 +81,7 @@ class ClaudePlugin extends GhostPlugin {
   LucideIcon get icon => Lucide.sparkles;
 
   @override
-  bool get onByDefault => false;
-
-  @override
   String get hue => 'amber';
-
-  @override
-  PluginShelf get shelf => PluginShelf.messages;
 
   @override
   String get tagline => 'Give Claude tasks from your phone, or ask it in a circle\'s chat.';
@@ -112,31 +106,27 @@ class ClaudePlugin extends GhostPlugin {
         PluginReach(Lucide.keyRound, 'An Anthropic API key, on that device alone', 'Kept in that device\'s keychain, never in the circle\'s page: the circle\'s members never hold it.'),
       ];
 
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.device, PluginScope.circle};
-
   /// An answer is drawn as words, under Claude's face: no card.
   @override
   PluginChatCard? card(PluginChatNote note, {required bool mine}) => null;
 }
 
-class CodexPlugin extends GhostPlugin {
-  const CodexPlugin();
+class CodexPlugin extends UplinkPlugin {
+  const CodexPlugin()
+      : super(
+          id: 'codex',
+          name: 'Codex',
+          home: FeatureHome.optional,
+          shelf: PluginShelf.messages,
+          scopes: const {PluginScope.device, PluginScope.circle},
+        );
 
-  @override
-  String get id => 'codex';
-  @override
-  String get name => 'Codex';
   @override
   String get description => 'Give Codex coding tasks from any device. Follow the work in a private thread, or ask @Codex in a circle with its own OpenAI API key.';
   @override
   LucideIcon get icon => Lucide.terminal;
   @override
-  bool get onByDefault => false;
-  @override
   String get hue => 'blue';
-  @override
-  PluginShelf get shelf => PluginShelf.messages;
   @override
   String get tagline => 'Start coding tasks in Messages or ask @Codex in a circle.';
   @override
@@ -154,8 +144,6 @@ class CodexPlugin extends GhostPlugin {
     PluginReach(Lucide.fileText, 'Connected Notion pages', 'Codex can read shared pages and file feedback on the board you choose.'),
     PluginReach(Lucide.keyRound, 'OpenAI API key', 'Each answering device keeps its key locally. API usage is billed to that key.'),
   ];
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.device, PluginScope.circle};
   @override
   PluginChatCard? card(PluginChatNote note, {required bool mine}) => null;
 }

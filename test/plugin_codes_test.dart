@@ -108,7 +108,7 @@ void main() {
       const people = [Person(address: '28849')];
       Message message(String body, {bool outgoing = false}) => Message(id: 1, kind: 'sms', address: outgoing ? '' : '28849', body: body, date: DateTime(2026), outgoing: outgoing, state: 'received');
       List<String> menu(Message m) {
-        final facts = MessageFacts.message(m, thread: 4, people: people);
+        final facts = SmsFacts.message(m, thread: 4, people: people);
         return [for (final b in registry.actions(Slots.messageMenu, MessagePlace(facts, registry.classify(facts, store)), store)) b.action.label];
       }
 
@@ -130,7 +130,7 @@ void main() {
     testWidgets('codes have a section of their own, the newest first, and a tap copies one', (tester) async {
       final listed = ListPhone(phone())..install();
       final sheet = await loadSheet(tester);
-      await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
+      await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState());
 
       // The app's own plugins, as it ships: Codes is on. The two codes from numbers have left the main list; Dad's
       // has not.
@@ -175,7 +175,7 @@ void main() {
         ListPhone.conversation(5, '+15551230007', 'Your package was delivered', minutes: 300),
       ]).install();
       final sheet = await loadSheet(tester);
-      await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
+      await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState());
       expect([for (final s in tester.widget<SectionTabs>(find.byType(SectionTabs)).sections) s.id], ['codes']);
       expect(find.byType(ConversationRow), findsNWidgets(2));
       await tester.tap(_chip('Codes').first);
@@ -190,7 +190,7 @@ void main() {
       // toggle". Codes came a moment after the first frame, between Messages and Circles, and moved Circles along.
       ListPhone(phone()).install();
       final sheet = await loadSheet(tester);
-      final state = AppState();
+      final state = classicListState();
       tester.view.physicalSize = const Size(824, 1784);
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.reset);
@@ -217,7 +217,7 @@ void main() {
     testWidgets('switched off in the person\'s choices, the list has no Codes', (tester) async {
       ListPhone(phone()).install();
       final sheet = await loadSheet(tester);
-      await pumpScreen(tester, sheet, const ConversationsScreen(), AppState()..setFlag('plugin_codes', false));
+      await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState()..setFlag('plugin_codes', false));
       // No section of a plugin's: the toggle has Messages and Voice alone (Voice is always a tab since 2026-11-15).
       expect(tester.widget<SectionTabs>(find.byType(SectionTabs)).sections, isEmpty);
       expect(find.byType(ConversationRow), findsNWidgets(5));

@@ -11,6 +11,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../analytics/analytics.dart';
 import '../art/app_icon.dart';
@@ -18,18 +19,18 @@ import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../kit/settings_type.dart';
 import '../sms.dart';
-import 'plugin.dart';
 import '../kit/semantic_colors.dart';
 import '../ui/common.dart' show panelAlignment;
 
-class CleanerPlugin extends GhostPlugin {
-  const CleanerPlugin();
-
-  @override
-  String get id => 'cleaner';
-
-  @override
-  String get name => 'Cleaner';
+class CleanerPlugin extends UplinkPlugin {
+  const CleanerPlugin()
+      : super(
+          id: 'cleaner',
+          name: 'Cleaner',
+          home: FeatureHome.storage,
+          shelf: PluginShelf.organise,
+          onByDefault: true,
+        );
 
   @override
   String get description => 'Delete conversations in bulk by kind: spam, codes, sales, deliveries and the rest.';
@@ -39,9 +40,6 @@ class CleanerPlugin extends GhostPlugin {
 
   // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
   // with a marketplace like look how ghostmd has").
-  @override
-  PluginShelf get shelf => PluginShelf.organise;
-
   // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
   // "plugin tags").
   @override
@@ -55,9 +53,6 @@ class CleanerPlugin extends GhostPlugin {
 
   @override
   List<PluginReach> get reaches => const [PluginReach(Lucide.trash2, 'Deletes whole conversations from the phone', 'Only the kinds you tick, after you say yes. It can\'t be undone.')];
-
-  @override
-  bool get onByDefault => true;
 
   @override
   List<SlotFill> get slots => [

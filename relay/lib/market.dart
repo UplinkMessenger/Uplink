@@ -916,7 +916,7 @@ class Market {
       'ok': true,
       'market': 1,
       'format': packFormat,
-      'formats': [packFormat, formFormat, effectFormat, coreFormat],
+      'formats': [packFormat, formFormat, effectFormat, coreFormat, sdkFormat],
       'effectPermissions': [for (final p in EffectPermission.values) p.wire],
       'open': config.on,
       'limits': {'package': config.maxPackage, 'icon': PackLimits.iconChars, 'shot': config.maxShot, 'shotSide': PackLimits.shotMax, 'shots': config.maxShots, 'body': config.maxBody, 'notes': notesMost},

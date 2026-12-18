@@ -33,7 +33,7 @@ import '../kit/settings_type.dart';
 import '../net/net.dart';
 import '../market/market_state.dart' show MarketState;
 import '../plugins/pack/pack.dart' show InstalledPlugins;
-import '../plugins/plugin.dart' show MessageFacts;
+import '../plugins/plugin.dart' show SmsFacts;
 import '../plugins/settings.dart' show pluginPagesGroup;
 import '../sms.dart';
 import 'common.dart';
@@ -183,7 +183,7 @@ class SettingsModel extends ChangeNotifier {
     }
 
     await Future.wait([
-      ask('status', () async => MessageFacts.heardStatus(status = await Sms.instance.status())),
+      ask('status', () async => SmsFacts.heardStatus(status = await Sms.instance.status())),
       ask('ownNumber', () async => ownNumber = await Sms.instance.ownNumber()),
       ask('update', () async => update = await Sms.instance.update()),
       ask('e2e', () async => e2e = await Sms.instance.e2eList()),

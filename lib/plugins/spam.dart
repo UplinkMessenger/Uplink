@@ -14,11 +14,10 @@
 library;
 
 import 'package:flutter/foundation.dart' show immutable;
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
-import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import 'codes.dart';
-import 'plugin.dart';
 import 'ui.dart';
 
 /// One sign that a text may be spam.
@@ -312,8 +311,15 @@ SpamVerdict judgeSpam(MessageFacts facts, {List<SpamRule> rules = spamRules, Spa
 /// Whether [facts] are a chat on another network (Signal's, Telegram's), by its number (ListPlugins.chatThread).
 bool isNetworkChat(MessageFacts facts) => facts.thread <= -(0x10000000000);
 
-class SpamPlugin extends GhostPlugin {
-  const SpamPlugin({this.rules = spamRules});
+class SpamPlugin extends UplinkPlugin {
+  const SpamPlugin({this.rules = spamRules})
+      : super(
+          id: 'spam',
+          name: 'Spam filter',
+          home: FeatureHome.safety,
+          shelf: PluginShelf.safety,
+          onByDefault: true,
+        );
 
   /// The signs it looks for. Another list stands in for the app's own.
   final List<SpamRule> rules;
@@ -325,12 +331,6 @@ class SpamPlugin extends GhostPlugin {
   static const section = 'spam';
 
   @override
-  String get id => 'spam';
-
-  @override
-  String get name => 'Spam filter';
-
-  @override
   String get description => 'Texts that look like spam, from numbers not in your contacts, go to a Spam section.';
 
   @override
@@ -338,9 +338,6 @@ class SpamPlugin extends GhostPlugin {
 
   // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
   // with a marketplace like look how ghostmd has").
-  @override
-  PluginShelf get shelf => PluginShelf.safety;
-
   // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
   // "plugin tags").
   @override
@@ -357,11 +354,6 @@ class SpamPlugin extends GhostPlugin {
         PluginReach(Lucide.messageSquare, 'Texts from numbers not in your contacts', 'Read on this phone to judge them. Nothing is sent, deleted or blocked.'),
         PluginReach(Lucide.contactRound, 'Your contacts, so theirs are never judged'),
       ];
-
-  /// On from the start, its kind hidden until shown (Matt, 2026-11-14: "a filter dropdown where showing spam, political
-  /// messages, and debt collectors are filtered out by default"): it was off until chosen, and a tab of its own.
-  @override
-  bool get onByDefault => true;
 
   /// Out of Spam for good; and, while "Learn from what you move" is on, their sender is never spam again.
   static PluginAction _notSpam(int thread, [List<String> senders = const []]) => PluginAction(

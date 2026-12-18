@@ -559,7 +559,7 @@ void main() {
         'ok': true,
         'market': 1,
         'format': 'ghost-plugin/1',
-        'formats': ['ghost-plugin/1','ghost-plugin/2','ghost-plugin/3','ghost-plugin/4'],
+        'formats': ['ghost-plugin/1','ghost-plugin/2','ghost-plugin/3','ghost-plugin/4','uplink-plugin/1'],
         'effectPermissions': ['perm.composer.typing','perm.renderer.write','perm.theme.read'],
         'open': true,
         'limits': {'package': 262144, 'icon': 48000, 'shot': 1048576, 'shotSide': 2400, 'shots': 4, 'body': 6291456, 'notes': 1000},
@@ -573,6 +573,34 @@ void main() {
   });
 
   group('submissions', () {
+    test('a portable tool survives submission, approval and public download byte for byte', () async {
+      final json = jsonDecode(utf8.decode(packOf(id: 'shout'))) as Map<String, dynamic>;
+      json.remove('settings');
+      json.remove('links');
+      json.addAll({
+        'name': 'Shout',
+        'format': sdkFormat,
+        'permissions': ['ui.tool', 'call.sounds', 'call.music', 'call.dj'],
+        'rules': {
+          'tool': {
+            'slots': ['call.controls'],
+            'pads': [{'label': 'Cue', 'stock': 'ding'}],
+            'music': {'provider': 'spotify', 'host': true},
+            'inputs': {'title': 'Title'},
+            'lines': {
+              'Uppercase': [['read', 'title'], ['upper']],
+            },
+          },
+        },
+      });
+      final bytes = canonicalBytes(json);
+      await approved(maya, bytes);
+      final fetched = await call('GET', '/market/packages/${shaOf(bytes)}');
+      expect(fetched.status, 200);
+      expect(fetched.bytes, bytes);
+    });
+
+
     test('a good one is 201, and in mine, with its notes and its screenshots', () async {
       final a = shotPng(1), b = shotPng(2);
       final package = packOf(shots: [shaOf(a), shaOf(b)]);

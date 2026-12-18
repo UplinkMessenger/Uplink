@@ -1,7 +1,5 @@
-/// The pack format "ghost-plugin/1" is in the uplink_plugin_kit package (packages/uplink_plugin_kit,
-/// UplinkMessenger/uplink-plugin-kit) since 2026-12-10: its limits, vocabularies, ids and checks. What stays here is
-/// the app's side of it: whether this is an App Store build, where the app is, what a pack is shown and may act on (the
-/// app's messages and its sign-in codes), and the lines its page draws.
+/// The author kit owns the portable and legacy formats. This file contains
+/// host policy, message eligibility and disclosures derived from checked rules.
 library;
 
 import 'package:uplink_plugin_kit/format.dart';
@@ -29,7 +27,7 @@ String packHere() => Sms.remote ? (PlatformInfo.isIOS ? 'iPhone' : 'computer') :
 /// encryption, another network's chat, or a circle's or a space's message.
 bool packSees(MessageFacts f) =>
     !f.contact &&                                   // never anyone in the phone's contacts
-    (!f.contactByName || MessageFacts.contactsReadable) && // and only where "not a contact" can be told: without Contacts no number has a name, so everyone would read as a stranger (review, 2026-11-20)
+    (!f.contactByName || SmsFacts.contactsReadable) && // and only where "not a contact" can be told: without Contacts no number has a name, so everyone would read as a stranger (review, 2026-11-20)
     f.outgoing == false &&                          // words known to be theirs: never the person's own, nor a list row whose words may be either
     !f.group &&                                     // never a group: its last words may be anyone's, and a sender who matches nobody reads as not a contact
     !f.encrypted &&                                 // never a text sent with Uplink's own encryption
@@ -52,6 +50,12 @@ bool packMayAct(MessageFacts f) => packSees(f) && !f.codeWaiting && signInCode(f
 /// rules do what it says; on a computer or an iPhone, where a pack's incoming rules never run, it says only what runs
 /// there.
 List<PluginReach> packReaches(PluginPack pack, {String? here}) {
+  if (pack.spaces.isNotEmpty) {
+    return [
+      const PluginReach(Lucide.bookmark, 'Private spaces on this device', 'Organise selected Slack and Discord channels locally. The plugin cannot read or send messages.'),
+      if (pack.spaces.contains('quiet')) const PluginReach(Lucide.bell, 'Mute notifications for channels you choose'),
+    ];
+  }
   if (pack.core == CoreFeature.drop) {
     return const [
       PluginReach(Lucide.clipboardPaste, 'Transfers you choose', 'Uplink reads clipboard text on request. You can allow one request from another signed-in device while Drop stays open.'),
@@ -78,6 +82,18 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
       if (plan.accent) const PluginReach(Lucide.palette, 'Read the theme accent color'),
     ];
   }
+  if (pack.tool case final tool?) {
+    return [
+      if (tool.usesCall) ...[
+        const PluginReach(Lucide.puzzle, 'Works in the current call', 'Requires local approval. In a circle, an admin must enable the exact same file. No microphone, account credentials or chat history.'),
+        if (tool.pads.isNotEmpty) const PluginReach(Lucide.megaphone, 'Plays short sounds for people in the call', 'Only when you press a pad. Each person needs the same plugin and can mute sounds.'),
+        if (tool.music != null) const PluginReach(Lucide.play, 'Uses the shared Spotify queue in a circle call', 'Shows the current song and queue, receives music, and lets speakers add songs and control playback. Uplink looks up track details through Spotify.'),
+        if (tool.music?.host == true) const PluginReach(Lucide.play, 'Offers to share audio from your desktop Spotify player', 'Only after you choose Start and confirm. Everyone connected to the music can hear it until you stop or leave.'),
+      ] else
+        const PluginReach(Lucide.puzzle, 'Runs a local tool', 'Uses only its own fields and buttons. Closing it clears the values. No chat history, account access or network.'),
+      if (tool.buttons.any((b) => b.target == null)) const PluginReach(Lucide.copy, 'Copies a result when you press a copy button'),
+    ];
+  }
   if (pack.form != null) {
     return const [
       PluginReach(Lucide.pencil, 'Prepares a workspace draft', 'Only in a channel or thread you choose. Preview before inserting. You send it.'),
@@ -92,6 +108,8 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
   return [
     // Without Contacts no number has a name, and a stranger can't be told from a contact: it then reads nothing.
     PluginReach(Lucide.eye, 'Reads texts from numbers not in your contacts', 'Their words and who they\'re from, on this $at, to sort them. Never your contacts\' texts, group texts, texts sent with Uplink\'s encryption, your own, chats on other networks, or circles and spaces. Nothing at all while Uplink can\'t read your contacts.'),
+    if (pack.rules.compute.isNotEmpty) const PluginReach(Lucide.calculator, 'Computes tags locally from eligible texts'),
+    if (pack.rules.card != null) const PluginReach(Lucide.messageSquare, 'Shows a labeled card below matching texts'),
     if (pack.rules.sections.isNotEmpty) PluginReach(Lucide.listFilter, 'Sorts texts into its own tabs and kinds',
       pack.rules.sections.any((s) => s.kind == 'tab' && !s.leavesMain)
           ? 'An extra tab can also show matches filed in a visible category. Codes and hidden texts stay private.'
@@ -113,10 +131,18 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
 /// places its buttons go, then what it does as texts come (on a phone; elsewhere one line says it doesn't run there),
 /// then its settings.
 List<String> packAdds(PluginPack pack, {String? here}) {
+  if (pack.spaces.isNotEmpty) return ['Workspace sidebar · ${pack.spaces.join(', ')}'];
   if (pack.core == CoreFeature.drop) return const ['Drop in Plugin settings', 'Drop in the friend attachment menu', 'Receive Drop keyboard shortcut'];
   if (pack.core == CoreFeature.sharelocation) return const ['Share Location pin in the friend chatbar', 'Recent pins in Plugin settings'];
   if (pack.core == CoreFeature.vault) return const ['Uplink Vault in Plugin settings', 'Share secret in a verified friend chat'];
   if (pack.effects != null) return const ['Typing effects in chats'];
+  if (pack.tool case final tool?) {
+    return [
+      for (final slot in tool.slots) 'A button in ${slot.label}',
+      if (tool.pads.isNotEmpty) '${tool.pads.length} sound pads',
+      if (tool.music != null) 'Shared music controls in circle calls',
+    ];
+  }
   if (pack.form case final form?) {
     return [
       'A Slack or Discord composer form',
@@ -134,6 +160,7 @@ List<String> packAdds(PluginPack pack, {String? here}) {
     if (at != 'phone' && pack.rules.incoming.isNotEmpty) 'On your phone it can also mark read or silence texts as they come; not on this $at.',
   ];
   return [
+    if (pack.rules.card != null) 'A card under matching messages',
     for (final s in sections)
       if (s.kind == 'tab') 'A ${s.label} tab in the list',
     for (final s in sections)

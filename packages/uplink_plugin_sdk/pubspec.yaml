@@ -1,0 +1,13 @@
+name: uplink_plugin_sdk
+description: Flutter extension points and typed plugin registration for Uplink.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: ^3.11.0
+dependencies:
+  flutter:
+    sdk: flutter
+  uplink_icons:
+    path: ../uplink_icons
+  uplink_plugin_kit:
+    path: ../uplink_plugin_kit

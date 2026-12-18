@@ -13,11 +13,12 @@ export 'package:uplink_plugin_kit/lint.dart' show lintPack;
 
 /// What [tryPack] found for one text.
 class PackTrial {
-  const PackTrial({required this.seen, this.tags = const {}, this.section, this.row, this.actions = const {}, this.incoming = const [], this.shadowedBy, required this.took});
+  const PackTrial({required this.seen, this.tags = const {}, this.section, this.row, this.card, this.actions = const {}, this.incoming = const [], this.shadowedBy, required this.took});
   final bool seen;                          // packSees held for these facts
   final Map<String, String?> tags;          // the pack's own tag names (no x<id>. prefix) → detail
   final String? section;                    // an own section key, or null
   final RowLook? row;
+  final String? card;
   final Map<String, List<String>> actions;  // slot name → labels offered there ('row' for end, word, tap)
   final List<String> incoming;              // 'markread' and/or 'mute' that would be asked for
 
@@ -63,6 +64,7 @@ PackTrial tryPack(PluginPack pack, {required String text, String from = '72975',
   final asked = registry.incoming(facts, tags, choices);
   return PackTrial(
     seen: pack.sortsTexts && packSees(facts),
+    card: plugin.cardFor(facts, tags),
     tags: {for (final n in tags.names) if (n.startsWith(prefix)) n.substring(prefix.length): tags.detail(n)},
     section: placed?.id.substring(sectionIdOf(pack.id, '').length),
     row: row,

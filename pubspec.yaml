@@ -1,7 +1,7 @@
 name: ghost_messaging
 description: "Uplink: an SMS and MMS app for Android, drawn with Glacier (Ghost.md's UI kit)."
 publish_to: 'none'
-version: 0.14.8+310
+version: 0.14.9+311
 
 environment:
   sdk: ^3.11.0
@@ -45,7 +45,9 @@ dependencies:
   # The carrier interface and the routes that need no internet: the local network and LoRa (UplinkMessenger/uplink-routes).
   uplink_routes:
     path: packages/uplink_routes
-  # The plugin format, reading and checking a plugin file, and the review signature (UplinkMessenger/uplink-plugin-kit).
+  # Trusted Flutter hooks and the portable authoring and validation kit.
+  uplink_plugin_sdk:
+    path: packages/uplink_plugin_sdk
   uplink_plugin_kit:
     path: packages/uplink_plugin_kit
   # The voice and video engine: the call's WebRTC, the microphone's processing, the screen's sound, the leveler's

@@ -11,7 +11,10 @@ final RegExp _run = RegExp(r'[\p{L}\p{N}]+', unicode: true);
 /// opens_links).
 List<PackIssue> lintPack(PluginPack pack) {
   final out = <PackIssue>[];
-  void warn(String code, String path, String words) => out.add(PackIssue(code, path, '$path: $words', severity: PackSeverity.warning));
+  void warn(String code, String path, String words) {
+    if (pack.portable && path.startsWith('rules.')) path = path.replaceFirst('rules.', 'rules.messages.');
+    out.add(PackIssue(code, path, '$path: $words', severity: PackSeverity.warning));
+  }
   final rules = pack.rules;
   for (var i = 0; i < rules.tags.length; i++) {
     final rule = rules.tags[i];
@@ -30,7 +33,12 @@ List<PackIssue> lintPack(PluginPack pack) {
   if (description.contains('http://') || description.contains('https://') || description.contains('www.')) {
     warn('description_link', 'description', 'holds a web address: put your page in "support", and a page a button opens in "links".');
   }
-  final used = <String>{};
+  final used = <String>{
+    ?rules.card,
+    for (final program in rules.compute.values)
+      for (final name in program.reads)
+        if (name.contains('.')) name.split('.').last,
+  };
   // A tag nothing asks for: [used] gathers every tag a condition or a template names, and each tag rule's is held
   // against it.
   void uses(PackWhen? w) {

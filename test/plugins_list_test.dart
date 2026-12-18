@@ -44,11 +44,22 @@ void main() {
   setUp(() => shipped = PluginRegistry.instance);
   tearDown(() => PluginRegistry.instance = shipped);
 
+  testWidgets('Orbit exposes and opens an SDK section in the split selector', (tester) async {
+    PluginRegistry.instance = PluginRegistry([TicketsPlugin()]);
+    ListPhone(_phone()).install();
+    final state = AppState()..set('theme', 'dark');
+    await pumpScreen(tester, await loadSheet(tester), const ConversationsScreen(), state, theme: 'dark');
+    await tester.tap(find.byKey(const ValueKey('selector-split-Tickets')));
+    await settle(tester);
+    expect(find.byType(PluginRow), findsNWidgets(2));
+    expect(find.text('Tickets wait here.'), findsOneWidget);
+  });
+
   testWidgets('with no plugin the list is as it was: no chips, every conversation in it', (tester) async {
     PluginRegistry.instance = PluginRegistry(const []);
     final phone = ListPhone(_phone())..install();
     final sheet = await loadSheet(tester);
-    await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
+    await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState());
     // No section of a plugin's: the toggle has Messages and Voice alone (Voice is always a tab since 2026-11-15).
       expect(tester.widget<SectionTabs>(find.byType(SectionTabs)).sections, isEmpty);
     expect(find.byType(ConversationRow), findsNWidgets(5));
@@ -60,7 +71,7 @@ void main() {
     PluginRegistry.instance = PluginRegistry([TicketsPlugin()]);
     final phone = ListPhone(_phone())..install();
     final sheet = await loadSheet(tester);
-    final state = AppState();
+    final state = classicListState();
     await pumpScreen(tester, sheet, const ConversationsScreen(), state);
 
     // The main list: the two tickets from numbers that are not contacts have left it; a contact's has not, and the
@@ -132,7 +143,7 @@ void main() {
     PluginRegistry.instance = PluginRegistry([TicketsPlugin()]);
     ListPhone(_phone()).install();
     final sheet = await loadSheet(tester);
-    await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
+    await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState());
     await tester.enterText(find.byType(EditableText).first, 'ticket');
     await settle(tester);
     expect(find.byType(ConversationRow), findsNWidgets(3));
@@ -153,7 +164,7 @@ void main() {
     all[2] = ListPhone.conversation(3, '+15551230005', 'Call me when you land', name: 'Dad', minutes: 50, unread: true);
     final phone = ListPhone(all)..install();
     final sheet = await loadSheet(tester);
-    await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
+    await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState());
     await settle(tester);
     // One segmented toggle holds the tabs, and Mark all read is at the title row's end with the main list's two
     // unread (Matt, 2026-11-14: "make the mark all read aligned to the right of the messages title row").
@@ -212,7 +223,7 @@ void main() {
     all[0] = ListPhone.conversation(1, '+15551230001', 'Sounds good, see you at 7', name: 'Maya Chen', minutes: 4, unread: true);
     final phone = ListPhone(all)..install();
     final sheet = await loadSheet(tester);
-    await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
+    await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState());
     await settle(tester);
     // No section of a plugin's: the toggle has Messages and Voice alone (Voice is always a tab since 2026-11-15).
       expect(tester.widget<SectionTabs>(find.byType(SectionTabs)).sections, isEmpty);
@@ -233,7 +244,7 @@ void main() {
     PluginRegistry.instance = PluginRegistry(const []);
     ListPhone([for (var i = 1; i <= 40; i++) ListPhone.conversation(i, '+155512300${i.toString().padLeft(2, '0')}', 'Message $i', name: 'Person $i', minutes: i)]).install();
     final sheet = await loadSheet(tester);
-    await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
+    await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState());
     await settle(tester);
     final search = tester.getTopLeft(find.byType(GlacierSearchField)).dy;
     final row = tester.getTopLeft(_markReadRow).dy;
@@ -249,7 +260,7 @@ void main() {
     PluginRegistry.instance = PluginRegistry([TicketsPlugin()]);
     final phone = ListPhone(_phone())..install();
     final sheet = await loadSheet(tester);
-    await pumpScreen(tester, sheet, const ConversationsScreen(), AppState());
+    await pumpScreen(tester, sheet, const ConversationsScreen(), classicListState());
     await tester.tap(_chip('Tickets'));
     await settle(tester);
     await tester.longPress(find.text('4411'));
@@ -269,7 +280,7 @@ void main() {
     PluginRegistry.instance = PluginRegistry([plugin]);
     ListPhone(_phone()).install();
     final sheet = await loadSheet(tester);
-    final state = AppState();
+    final state = classicListState();
     await pumpScreen(tester, sheet, const ConversationsScreen(), state);
     await tester.tap(_chip('Tickets'));
     await settle(tester);
@@ -293,7 +304,7 @@ void main() {
     PluginRegistry.instance = PluginRegistry([TicketsPlugin()]);
     final phone = ListPhone(_phone())..install();
     final sheet = await loadSheet(tester);
-    final state = AppState()
+    final state = classicListState()
       ..setFlag('plugin_tickets_read', true)
       ..setFlag('plugin_tickets_quiet', true);
     await pumpScreen(tester, sheet, const ConversationsScreen(), state);

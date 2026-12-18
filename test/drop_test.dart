@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -15,6 +14,7 @@ import 'package:ghost_messaging/plugins/pack/pack.dart';
 import 'package:ghost_messaging/plugins/plugin.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
 
+import 'support/plugin_modules.dart';
 import 'support/list_harness.dart';
 
 bool yes() => true;
@@ -183,7 +183,7 @@ void main() {
   for (final pin in [true, false]) {
     final id = pin ? 'sharelocation' : 'drop';
     final label = pin ? 'Share Location' : 'Drop';
-    final bytes = File('plugins/$id/$id.uplinkplugin').readAsBytesSync();
+    final bytes = coreBytes(id);
     test(
       '$label is versioned, requires review and cannot select the other feature',
       () {

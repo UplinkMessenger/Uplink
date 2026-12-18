@@ -5,20 +5,14 @@ import 'package:ghost_messaging/plugins/ui.dart';
 
 /// A plugin made up for the tests, using every extension point of the contract: texts that name a ticket ("ticket
 /// 4411") are tagged, and those not from a contact get a Tickets section whose rows show the number large.
-class TicketsPlugin extends GhostPlugin {
-  TicketsPlugin({this.onByDefault = true});
+class TicketsPlugin extends UplinkPlugin {
+  TicketsPlugin({super.onByDefault = true}) : super(id: 'tickets', name: 'Tickets');
 
   /// How many times its classifier has been asked.
   int asked = 0;
 
   @override
-  String get id => 'tickets';
-  @override
-  String get name => 'Tickets';
-  @override
   String get description => 'Texts with a ticket number get a section of their own.';
-  @override
-  final bool onByDefault;
 
   static final _ticket = RegExp(r'ticket (\d+)');
 

@@ -52,7 +52,7 @@ import 'net/p2p/node_factory.dart';
 import 'people.dart';
 import 'plugins/notify_hush.dart' show NotifyHush;
 import 'plugins/pack/pack.dart' show InstalledPlugins;
-import 'plugins/plugin.dart' show MessageFacts;
+import 'plugins/plugin.dart' show SmsFacts;
 import 'plugins/plugin_sync.dart' show PluginSync;
 import 'voice/channels.dart';
 import 'voice/mention_alerts.dart';
@@ -82,6 +82,7 @@ import 'ui/files_space/share_in.dart';
 import 'ui/sign_in_asks.dart';
 import 'first_start.dart';
 import 'inbox/alerts.dart';
+import 'plugins/workspace_collections.dart';
 import 'keep_running.dart';
 import 'plugins/human_check.dart' show startHumanCheck;
 import 'files/files_store.dart';
@@ -493,7 +494,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
     Analytics.instance.permissions(s.notifications, s.contacts, first ? 'startup' : 'foreground', requested: false);
     // Whether the phone's contacts can be read, before the list is drawn: without them plugins from other developers
     // see nothing, since a contact can't be told from a stranger (lib/plugins/pack/format.dart packSees).
-    MessageFacts.heardStatus(s);
+    SmsFacts.heardStatus(s);
     if (!mounted) return;
     // Texts may be passed by (Matt, 2026-11-20: "rework the onboarding on mobile so that SMS is not required and you
     // can 'skip this step'"): the app opens without them, and asks Android for none (Sms.textsOff).
@@ -544,6 +545,7 @@ class _HomeState extends State<_Home> with WidgetsBindingObserver {
       // where the person chose that (lib/keep_running.dart, GMFB-28).
       final running = KeepRunning.instance ??= (KeepRunning(keep: (names, {required calls}) => unawaited(Sms.instance.keepNetworks(names, calls: calls)))..follow(app));
       InboxAlerts.instance ??= InboxAlerts(
+        quiet: (network, chat) => spaceQuiet(app, network, chat),
         notify: (a) => Sms.instance.notifyInbox(a.key, network: a.network, title: a.title, body: a.body, group: a.group),
         cancel: Sms.instance.cancelInbox,
         keepAlive: running.networks,

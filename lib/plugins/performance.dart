@@ -9,32 +9,25 @@
 /// did there. Nothing it reads leaves the device unless the person copies the log and sends it.
 library;
 
-import '../art/app_icon.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
-import 'plugin.dart';
 
-class PerformancePlugin extends GhostPlugin {
-  const PerformancePlugin();
-
-  @override
-  String get id => 'performance';
-
-  @override
-  String get name => 'Performance';
+class PerformancePlugin extends UplinkPlugin {
+  const PerformancePlugin()
+      : super(
+          id: 'performance',
+          name: 'Performance',
+          home: FeatureHome.developer,
+          shelf: PluginShelf.tools,
+        );
 
   @override
   String get description => 'A small row under the title bar with how much of the processor and memory the app is using, a count of spikes, and a log you can copy.';
 
   @override
   LucideIcon get icon => Lucide.gauge;
-
-  // A tool for looking into the app, and it reads every two seconds while it is on: chosen, so off.
-  @override
-  bool get onByDefault => false;
-
-  @override
-  PluginShelf get shelf => PluginShelf.tools;
 
   @override
   String get hue => 'amber';

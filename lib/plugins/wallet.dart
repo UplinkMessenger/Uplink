@@ -14,22 +14,22 @@
 /// added, as what the friend says; added, a payment is looked up on its chain before a card says coins were sent.
 library;
 
-import '../art/app_icon.dart' show LucideIcon;
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../ui/wallet/wallet_screen.dart';
-import 'plugin.dart';
 
-class WalletPlugin extends GhostPlugin {
-  const WalletPlugin();
+class WalletPlugin extends UplinkPlugin {
+  const WalletPlugin()
+      : super(
+          id: pluginId,
+          name: 'Wallet',
+          home: FeatureHome.wallet,
+          shelf: PluginShelf.tools,
+        );
 
   static const pluginId = 'wallet';
-
-  @override
-  String get id => pluginId;
-
-  @override
-  String get name => 'Wallet';
 
   @override
   String get description => 'Send coins to a friend from a chat: MON and Stardust from your Uplink wallet, made from your account\'s recovery words and kept on this device; or MON and USDC on Monad from a wallet you connect over WalletConnect, which never gives Uplink its keys.';
@@ -37,15 +37,8 @@ class WalletPlugin extends GhostPlugin {
   @override
   LucideIcon get icon => LucideMore.circleDollarSign;
 
-  // It reaches outside services once used, so it is chosen: off.
-  @override
-  bool get onByDefault => false;
-
   @override
   String get hue => 'amber';
-
-  @override
-  PluginShelf get shelf => PluginShelf.tools;
 
   @override
   String get tagline => 'Send coins to a friend, from your own wallet.';

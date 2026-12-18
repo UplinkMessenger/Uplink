@@ -16,6 +16,7 @@ import 'package:ghost_messaging/desktop/system_vault.dart';
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/net/net.dart';
 import 'package:ghost_messaging/plugins/registry.dart';
+import 'support/plugin_modules.dart';
 import 'support/list_harness.dart';
 
 class _Buddies extends Fake implements Buddies {
@@ -63,9 +64,9 @@ void main() {
   });
 
   test(
-    'the exact canonical submission is inert, reviewed-only and version-gated',
+    'a canonical core declaration is inert, reviewed-only and version-gated',
     () {
-      final bytes = File('plugins/vault/vault.uplinkplugin').readAsBytesSync();
+      final bytes = coreBytes('vault');
       final parsed = parsePack(bytes, appVersion: '0.14.5', submission: true);
       expect(parsed.errors.map((i) => i.message), isEmpty);
       expect(parsed.canonical, bytes);
@@ -284,7 +285,7 @@ void main() {
     final friends = Buddies.instance, id = Net.instance.id;
     final device = _Biometrics();
     final account = newVaultId();
-    final bytes = File('plugins/vault/vault.uplinkplugin').readAsBytesSync();
+    final bytes = coreBytes('vault');
     final package = parsePack(bytes, appVersion: '0.14.5', submission: true);
     final p = PackPlugin(
       package.pack!,

@@ -812,8 +812,10 @@ const EXAMPLES = join(ROOT, 'plugins/examples');
 if (existsSync(EXAMPLES)) {
   for (const f of readdirSync(EXAMPLES).filter((f) => f.endsWith('.uplinkplugin')).sort()) {
     written.set(`examples/${f}`, readFileSync(join(EXAMPLES, f)));
-    // And under the ending they had before .uplinkplugin (GMFB-114), so a link to one saved or shared then still loads.
-    written.set(`examples/${f.replace(/\.uplinkplugin$/, '.ghostplugin')}`, readFileSync(join(EXAMPLES, f)));
+    // Bookmarked .ghostplugin links predate the SDK. Keep serving the
+    // original v1 bytes to clients that cannot read the new format.
+    const legacy = join(ROOT, 'test/fixtures/packs', f);
+    if (existsSync(legacy)) written.set(`examples/${f.replace(/\.uplinkplugin$/, '.ghostplugin')}`, readFileSync(legacy));
   }
 }
 

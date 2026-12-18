@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -13,13 +12,14 @@ import 'package:ghost_messaging/plugins/registry.dart';
 import 'package:ghost_messaging/ui/composer_box.dart';
 import 'package:ghost_messaging/ui/composer_effects.dart';
 
+import 'support/plugin_modules.dart';
 import 'support/list_harness.dart';
 
 void main() {
   final sparks = find.byKey(const ValueKey('typing-sparks'));
   final field = find.byType(EditableText);
-  const root = 'plugins/power-typing';
-  final bytes = File('$root/power-typing.uplinkplugin').readAsBytesSync();
+  final json = effectModule();
+  final bytes = canonicalBytes(json);
   final parsed = parsePack(bytes, appVersion: '1.0.0');
   late PackPlugin plugin;
   setUp(() {
@@ -31,10 +31,9 @@ void main() {
   });
 
   test('the installable file comes from the manifest and passes submission checks with a publisher', () {
-    final json = jsonDecode(File('$root/manifest.json').readAsStringSync()) as Map;
     expect(bytes, canonicalBytes(json));
-    expect(shippedPlugins.any((p) => p.id == 'powertyping'), isFalse);
-    expect(plugin.id, 'xpowertyping');
+    expect(shippedPlugins.any((p) => p.id == 'sparkdemo'), isFalse);
+    expect(plugin.id, 'xsparkdemo');
     final submission = parsePackJson({...json, 'developer': 'exampledev'}, appVersion: '1.0.0', submission: true);
     expect(submission.ok, isTrue, reason: submission.issues.toString());
   });

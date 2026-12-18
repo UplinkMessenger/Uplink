@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
 import '../../app_state.dart';
+import '../../plugins/workspace_collections.dart';
+import 'workspace_collections.dart';
 import '../../l10n/words.dart';
 import '../../kit/settings_type.dart';
 import '../../kit/semantic_colors.dart';
@@ -46,7 +48,16 @@ List<Choice> sourceChoices(BuildContext context, InboxNetwork n, String chat, In
     toast(context, _result(result == WorkspaceResult.cancelled ? WorkspaceResult.full : result));
   }
 
+  final app = AppState.of(context);
   return [
+    for (final p in spacePacks(app))
+      if (p.pack.spaces.contains('pins'))
+        Choice('Pin to ${p.name}', p.icon, () {
+          if (!context.mounted) return;
+          final allowed = PluginRegistry.instance.authorize(p, AppStore(app));
+          final pending = (n, ref, m.date.toLocal().toString().split('.').first);
+          push<void>(context, (_) => SpacesPage(plugin: p, authorized: allowed, pending: pending));
+        }),
     if (previous == null)
       Choice('Save source on this device', Lucide.bookmark, () => save(false))
     else

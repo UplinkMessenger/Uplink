@@ -1,5 +1,5 @@
 {
-  "format": "ghost-plugin/1",
+  "format": "uplink-plugin/1",
   "id": "bills",
   "version": "1.0.0",
   "name": "Bills",
@@ -15,9 +15,11 @@
     "sorting"
   ],
   "permissions": [
+    "sms.read",
     "sort",
     "copy",
-    "markread"
+    "markread",
+    "ui.card"
   ],
   "developer": "yourname",
   "support": "https://example.com/plugins/bills",
@@ -39,95 +41,125 @@
     }
   ],
   "rules": {
-    "tags": [
-      {
-        "tag": "bill",
-        "any": [
-          "your bill is ready",
-          "your statement is ready",
-          "amount due {amount}",
-          "amount due: {amount}",
-          "payment of {amount} is due",
-          "minimum payment due"
-        ],
-        "wordsFrom": "extra",
-        "detail": {
-          "from": "token"
-        }
-      },
-      {
-        "tag": "paid",
-        "any": [
-          "payment received",
-          "thank you for your payment",
-          "payment of {amount} received",
-          "we've received your payment"
-        ],
-        "detail": {
-          "from": "token"
-        }
-      }
-    ],
-    "sections": [
-      {
-        "key": "bills",
-        "label": "Bills",
-        "icon": "calculator",
-        "kind": "tab",
-        "takes": {
-          "tagged": [
-            "bill"
+    "messages": {
+      "tags": [
+        {
+          "tag": "bill",
+          "any": [
+            "your bill is ready",
+            "your statement is ready",
+            "amount due {amount}",
+            "amount due: {amount}",
+            "payment of {amount} is due",
+            "minimum payment due"
           ],
-          "untagged": [
-            "paid"
-          ]
+          "wordsFrom": "extra",
+          "detail": {
+            "from": "token"
+          }
         },
-        "row": {
-          "value": "{tag:bill}",
-          "caption": "A bill",
-          "end": "copyamount"
+        {
+          "tag": "paid",
+          "any": [
+            "payment received",
+            "thank you for your payment",
+            "payment of {amount} received",
+            "we've received your payment"
+          ],
+          "detail": {
+            "from": "token"
+          }
         }
+      ],
+      "sections": [
+        {
+          "key": "bills",
+          "label": "Bills",
+          "icon": "calculator",
+          "kind": "tab",
+          "takes": {
+            "tagged": [
+              "bill"
+            ],
+            "untagged": [
+              "paid"
+            ]
+          },
+          "row": {
+            "value": "{tag:bill}",
+            "caption": "A bill",
+            "end": "copyamount"
+          }
+        },
+        {
+          "key": "receipts",
+          "label": "Receipts",
+          "icon": "check-check",
+          "kind": "filter",
+          "takes": {
+            "tagged": [
+              "paid"
+            ]
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": "copyamount",
+          "label": "Copy the amount",
+          "icon": "copy",
+          "slots": [
+            "row",
+            "list.conversation.menu",
+            "conversation.message.menu"
+          ],
+          "when": {
+            "tagged": [
+              "bill"
+            ]
+          },
+          "do": "copy",
+          "text": "{tag:bill}",
+          "say": "Amount copied"
+        }
+      ],
+      "incoming": [
+        {
+          "in": "receipts",
+          "do": [
+            "markread"
+          ],
+          "setting": "autoread"
+        }
+      ],
+      "compute": {
+        "summary": [
+          [
+            "read",
+            "tag.bill"
+          ],
+          "",
+          [
+            "eq"
+          ],
+          [
+            "not"
+          ],
+          "Amount due · ",
+          [
+            "read",
+            "tag.bill"
+          ],
+          [
+            "concat"
+          ],
+          "",
+          [
+            "if"
+          ]
+        ]
       },
-      {
-        "key": "receipts",
-        "label": "Receipts",
-        "icon": "check-check",
-        "kind": "filter",
-        "takes": {
-          "tagged": [
-            "paid"
-          ]
-        }
-      }
-    ],
-    "actions": [
-      {
-        "id": "copyamount",
-        "label": "Copy the amount",
-        "icon": "copy",
-        "slots": [
-          "row",
-          "list.conversation.menu",
-          "conversation.message.menu"
-        ],
-        "when": {
-          "tagged": [
-            "bill"
-          ]
-        },
-        "do": "copy",
-        "text": "{tag:bill}",
-        "say": "Amount copied"
-      }
-    ],
-    "incoming": [
-      {
-        "in": "receipts",
-        "do": [
-          "markread"
-        ],
-        "setting": "autoread"
-      }
-    ]
+      "card": "summary"
+    }
   }
 }

@@ -2,11 +2,12 @@
 
 > What gets a plugin listed, what keeps one out, and how reports and withdrawals work.
 
-Plugins in the Marketplace read people's texts, so they're held to more than working. These are what review looks for. Sending a plugin means saying, in the form, "I made this plugin, and it follows the Marketplace guidelines".
+Review covers what a plugin reads, shows and does. These are what review looks for. Sending a plugin means saying, in the form, "I made this plugin, and it follows the Marketplace guidelines".
 
 ## What gets a plugin listed
 
 - **It does what it says.** Its name, short line and description say what it does, and it does that and nothing else.
+- **Its controls are clear.** Label copy buttons accurately, explain calculated results and avoid asking for sensitive information. Test every state change, field and preview with sample data.
 - **Its phrases are precise.** They match the texts it's for and not others. A phrase that's one short word, or a word like "your", catches far too much: **Try the samples** shows what yours catches, and a dinner plan or a sign-in code should come out untouched.
 - **What marks texts read or silences them is behind a setting**, off until the person switches it on. The file format makes sure of that, so it's only a matter of saying clearly, in the setting's words, what it does.
 - **Its help link or email works**, and reaches you.

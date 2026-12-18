@@ -20,7 +20,8 @@ import '../../kit/semantic_colors.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../platform_info.dart';
-import '../../plugins/plugin.dart' show PluginScope;
+import '../../plugins/pack/pack_plugin.dart' show PackPlugin;
+import '../../plugins/plugin.dart' show GhostPlugin, PluginScope;
 import '../../plugins/soundboard.dart' show SoundboardPlugin;
 import '../../voice/soundboard.dart' show circleSounds, boardCircleMost;
 import '../../plugins/notion.dart';
@@ -616,12 +617,14 @@ class _SectionBody extends StatelessWidget {
     final circles = Circles.instance;
     final edit = circles.can(c, CirclePerm.circle);
     final list = PluginRegistry.instance.circlePlugins;
-    bool enabled(String id) => c.manifest.pluginOn(id) ?? false;
-    final ordered = [...list.where((p) => enabled(p.id)), ...list.where((p) => !enabled(p.id))];
+    bool enabled(GhostPlugin p) => p is PackPlugin ? p.matchesCircle(c.manifest.plugins[p.id]) : c.manifest.pluginOn(p.id) ?? false;
+    final ordered = [...list.where(enabled), ...list.where((p) => !enabled(p))];
     return [
       PaneSection(
         title: 'For everyone in this circle',
-        description: const Tr("Turned on here, a plugin works in this circle's spaces for every member, without anyone adding it."),
+        description: Text(list.any((p) => p is PackPlugin)
+            ? 'For call plugins from developers, each member must also install and enable the same file. Approve updates here.'
+            : "Turned on here, a plugin works in this circle's spaces for every member, without anyone adding it.".t),
         children: [
           if (list.isEmpty) const SettingRowBox(child: Tr('No plugin works for a whole circle yet.')),
           for (final p in ordered) ...[
@@ -629,13 +632,14 @@ class _SectionBody extends StatelessWidget {
               key: ValueKey('circle-plugin-${p.id}'),
               icon: p.id == 'codex' ? const ClaudeMark(size: 18, assistant: Assistant.codex) : p.id == ClaudeCircle.pluginId ? const ClaudeMark(size: 18) : AppIcon(p.icon, size: 18),
               label: p.name,
-              hint: Text(p.scopes.contains(PluginScope.server) ? '${p.tagline} ${PluginScope.server.hint}.' : p.tagline),
+              hint: Text(p is PackPlugin ? '${p.version} · ${p.pack.permissions.map((e) => e.wire).join(', ')} · ${p.digest.substring(0, 12)}'
+                  : p.scopes.contains(PluginScope.server) ? '${p.tagline} ${PluginScope.server.hint}.' : p.tagline),
               control: GlacierSwitch(
-                checked: c.manifest.pluginOn(p.id) ?? false,
+                checked: enabled(p),
                 disabled: !edit,
                 ariaLabel: '${p.name} for everyone in ${c.name}',
                 onCheckedChange: (v) async {
-                  final ok = await circles.setPlugin(c, p.id, on: v);
+                  final ok = await circles.setPlugin(c, p.id, on: v, choices: p is PackPlugin ? {'digest': p.digest} : const {});
                   if (!ok && context.mounted) toast(context, 'Couldn\'t change ${p.name} for the circle');
                 },
               ),

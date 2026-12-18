@@ -12,9 +12,9 @@ const plugin = {
 const options = {...plugin,notes:'Test note',list:false,webCode:'0'.repeat(32)};
 
 test('the viewer represents the app’s optional built-in plugins', () => {
-  const source = readFileSync(new URL('../lib/plugins/catalog.dart',import.meta.url),'utf8');
+  const source = readFileSync(new URL('../docs/plugin-catalog.md',import.meta.url),'utf8');
   const viewer = readFileSync(new URL('../site-src/redesigns/public/plugins.js',import.meta.url),'utf8');
-  const optional = Array.from(source.matchAll(/'(\w+)': FeatureHome.optional/g),m => m[1]);
+  const optional = Array.from(source.matchAll(/^\| (\w+) \| [^|]+ \| Plugins \|/gm),m => m[1]);
   assert.ok(optional.length);
   assert.deepEqual(Array.from(viewer.matchAll(/^  \['(\w+)',/gm),m => m[1]).sort(),optional.sort());
 });
@@ -72,10 +72,21 @@ test('a published listing requires a matching approval and complete package hash
 });
 
 test('a visual plugin keeps its scoped permissions on upload and displays the operations',async () => {
-  const source = readFileSync(new URL('../plugins/power-typing/power-typing.uplinkplugin',import.meta.url));
-  const pack = await readFile(new File([source],'power-typing.uplinkplugin'));
+  const source = {...plugin,format:'ghost-plugin/3',permissions:[
+    {permission:'perm.composer.typing'},
+    {permission:'perm.renderer.write',scope:{surfaces:['window.content'],operations:['particles','shake']}},
+    {permission:'perm.theme.read',scope:{tokens:['accent']}},
+  ]};
+  const pack = await readFile(new File([JSON.stringify(source)],'visual.uplinkplugin'));
   const data = await submission(pack,[],options);
   const uploaded = JSON.parse(Buffer.from(data.package,'base64').toString());
   assert.deepEqual(uploaded.permissions,pack.permissions);
   assert.deepEqual(pack.permissions.map(permissionLabel), ['React to typing','Show particles · Shake window content','Read the accent color']);
+});
+
+test('a portable SDK plugin passes the browser envelope check', async () => {
+  const pack = {...plugin,format:'uplink-plugin/1',permissions:['ui.tool'],rules:{tool:{slots:['workspace.menu'],lines:{Example:['Welcome']}}}};
+  assert.deepEqual(await readFile(new File([JSON.stringify(pack)],'example.uplinkplugin')),pack);
+  assert.deepEqual(['ui.tool','ui.card','sms.read'].map(permissionLabel),
+    ['Open a local tool','Show cards below matching texts','Read eligible texts from unknown numbers']);
 });

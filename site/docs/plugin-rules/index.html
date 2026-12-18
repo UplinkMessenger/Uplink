@@ -51,14 +51,23 @@
     <div class="crumb"><span class="needle" aria-hidden="true"></span>Build a plugin</div>
     <h1>Tags, tabs and buttons</h1>
     <p class="lede">Tags, tabs and kinds with their rows, buttons and menu lines, and what happens as texts arrive.</p>
-    <p>A plugin's <code>rules</code> say what it does: <b>tags</b> it gives texts by their words, <b>sections</b> (tabs and kinds) that take tagged texts, <b>actions</b> (buttons and menu lines) and <b>incoming</b> rules for texts as they come. Any of them can say when it applies with a condition. The examples here are from <a href="/docs/examples/bills.uplinkplugin">Bills</a> and <a href="/docs/examples/parcels.uplinkplugin">Parcels</a>.</p>
-<pre><code>"rules": {
+    <p>A text plugin's <code>rules.messages</code> say what it does: <b>tags</b> it gives texts by their words, <b>sections</b> (tabs and kinds) that take tagged texts, <b>actions</b> (buttons and menu lines) and <b>incoming</b> rules for texts as they come. Any of them can say when it applies with a condition. The examples here are from <a href="/docs/examples/bills.uplinkplugin">Bills</a> and <a href="/docs/examples/parcels.uplinkplugin">Parcels</a>.</p>
+<pre><code>"messages": {
   "tags": [],        // up to 32 tag rules
   "sections": [],    // up to 4 tabs and kinds
   "actions": [],     // up to 12 buttons and menu lines
   "incoming": []     // up to 8 rules for texts as they come
 }</code></pre>
-<p>(JSON has no comments: they're only to say what each is.) Each part may be left out, but a plugin needs at least one tag rule or one section (<code>empty_pack</code>).</p>
+<p>(JSON has no comments: they're only to say what each is.) Each part may be left out, but a plugin needs at least one phrase rule, computed tag or section (<code>empty_pack</code>).</p>
+
+<h2 id="compute">Computed tags and cards</h2>
+<p>Include <code>sms.read</code> for every message module. An optional <code>compute</code> object maps up to eight new tag names to <a href="/docs/plugin-format/#tools">programs</a>. Each program sees normalized <code>text</code>, the detail <code>tag.bill</code> and the flag <code>has.bill</code> for a phrase tag named <code>bill</code>. It cannot read other computed tags. The host skips computation on sign-in codes and conversations with a waiting code.</p>
+<p>True adds a tag, false omits it. A number or nonempty text supplies a detail. Use a tag name in <code>card</code> with the <code>ui.card</code> permission to display a detail below the original text. Uplink labels the card with your plugin’s name. A missing detail draws nothing.</p>
+<pre><code>"compute": {
+  "amount": [["read","has.bill"], "Due ", ["read","tag.bill"], ["concat"], "", ["if"]]
+},
+"card": "amount"</code></pre>
+<p>Older <code>ghost-plugin/1</code> files keep their phrase rules directly under <code>rules</code> and have no computed programs or cards.</p>
 
 <h2 id="when">Conditions</h2>
 <p>A condition, a rule's <code>when</code> or a section's <code>takes</code>, is an object whose keys are all optional. Every one given must hold.</p>
@@ -226,7 +235,7 @@
     <nav class="prevnext"><a class="prev" href="/docs/plugin-format/"><small>Previous</small>The plugin file</a><a class="next" href="/docs/plugin-phrases/"><small>Next</small>Phrases and tokens</a></nav>
     <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
-  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#when">Conditions</a><a href="#tags">Tags</a><a href="#sections">Tabs and kinds</a><a href="#rows">Rows</a><a href="#actions">Buttons and menu lines</a><a href="#incoming">As texts arrive</a><a href="#templates">Templates</a><a href="#sees">What a plugin sees</a></nav>
+  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#compute">Computed tags and cards</a><a href="#when">Conditions</a><a href="#tags">Tags</a><a href="#sections">Tabs and kinds</a><a href="#rows">Rows</a><a href="#actions">Buttons and menu lines</a><a href="#incoming">As texts arrive</a><a href="#templates">Templates</a><a href="#sees">What a plugin sees</a></nav>
 </div>
 <script src="/docs/docs.js" defer></script>
 <script src="/stats.js" defer></script>

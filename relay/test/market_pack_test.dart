@@ -84,6 +84,23 @@ void main() {
     (visual['permissions'] as List).removeLast();
     expect(issues(visual), contains(('bad_effect', 'rules.effects')));
   });
+  test('SDK envelopes carry future modules and capabilities without a relay release', () {
+    final future = pack(changes: {
+      'format': sdkFormat,
+      'permissions': ['ui.future', 'audio.peek'],
+      'rules': {'widget': {'payload': [1, true, 'opaque']}},
+    });
+    expect(issues(future), isEmpty);
+    expect(checkPackTop(future).top!.permissions, ['ui.future', 'audio.peek']);
+    for (final rules in [{}, {'a': {}, 'b': {}}, {'widget': []}, {'bad/key': {}}]) {
+      expect(issues({...future, 'rules': rules}), contains(('bad_module', 'rules')));
+    }
+    expect(issues({...future, 'permissions': ['ui.*']}), contains(('bad_permission', 'permissions[0]')));
+    expect(issues({...future, 'permissions': [for (var i = 0; i < 33; i++) 'ui.cap$i']}), contains(('too_many', 'permissions')));
+    expect(issues({...future, 'format': packFormat}), contains(('bad_permission', 'permissions[0]')));
+  });
+
+
   test('form schema matches the author kit and excludes SMS rules', () {
     expect(File('lib/market_form.dart').readAsStringSync(),
         File('../packages/uplink_plugin_kit/lib/forms.dart').readAsStringSync());

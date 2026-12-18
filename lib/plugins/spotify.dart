@@ -7,33 +7,31 @@
 /// A plugin for a whole circle and nothing else: in a circle's spaces it is there when the circle has it on.
 library;
 
-import '../art/app_icon.dart' show LucideIcon;
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import '../circles/circles.dart';
 import '../ui/spotify_panel.dart';
 import '../voice/channels.dart';
-import 'plugin.dart';
 
-class SpotifyPlugin extends GhostPlugin {
-  const SpotifyPlugin();
+class SpotifyPlugin extends UplinkPlugin {
+  const SpotifyPlugin()
+      : super(
+          id: pluginId,
+          name: 'Spotify',
+          home: FeatureHome.optional,
+          scopes: const {PluginScope.circle},
+          requirements: 'Requires a circle admin and a supported desktop Spotify player.',
+        );
 
   static const pluginId = 'spotify';
-
-  @override
-  String get id => pluginId;
-
-  @override
-  String get name => 'Spotify';
 
   @override
   String get description => 'Queue songs in a call and hear them together, played from the Spotify app of someone in it on a Mac or a PC.';
 
   @override
   LucideIcon get icon => LucideMore.music;
-
-  @override
-  bool get onByDefault => false;
 
   @override
   String get hue => 'green';
@@ -59,9 +57,6 @@ class SpotifyPlugin extends GhostPlugin {
         PluginReach(Lucide.keyRound, 'The DJ\'s own Spotify account', 'Spotify\'s terms are for personal use and don\'t allow rebroadcasting, so this is for a small private call, and the DJ\'s account carries that risk.'),
         PluginReach(Lucide.globe, 'Spotify\'s servers, for what a song is and its cover', 'The device that adds a song asks Spotify its title, and each device in the call loads its cover.'),
       ];
-
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.circle};
 
   /// Whether it is on in the call there is now: in a circle's space, where the circle has it on.
   static bool onInCall() {

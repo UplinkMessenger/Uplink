@@ -230,14 +230,14 @@ void main() {
 
   group('what a plugin is shown', () {
     test('a conversation: its people, its last words, whether anyone is a contact', () {
-      final known = MessageFacts.conversation(_c(3, 'Call me', name: 'Dad', unread: true));
+      final known = SmsFacts.conversation(_c(3, 'Call me', name: 'Dad', unread: true));
       expect(known.thread, 3);
       expect(known.senders, ['+15550001003']);
       expect(known.text, 'Call me');
       expect(known.contact, isTrue);
       expect(known.unread, isTrue);
       expect(known.outgoing, isNull, reason: 'the list does not know whose the last words are');
-      expect(MessageFacts.conversation(_c(4, 'Hi')).contact, isFalse);
+      expect(SmsFacts.conversation(_c(4, 'Hi')).contact, isFalse);
       expect(known.toJson()['senders'], ['+15550001003']);
       expect(known.toJson().keys, containsAll(['thread', 'senders', 'text', 'contact', 'group', 'date', 'unread', 'muted', 'outgoing']));
     });
@@ -245,13 +245,13 @@ void main() {
     test('a message: who sent it, and whether they are a contact', () {
       const people = [Person(address: '+15550001111', name: 'Maya'), Person(address: '+15550002222')];
       Message message(String address, {bool outgoing = false}) => Message(id: 1, kind: 'sms', address: address, body: 'ticket 9', date: DateTime(2026), outgoing: outgoing, state: 'received');
-      final hers = MessageFacts.message(message('+15550001111'), thread: 5, people: people);
+      final hers = SmsFacts.message(message('+15550001111'), thread: 5, people: people);
       expect(hers.senders, ['+15550001111']);
       expect(hers.contact, isTrue);
       expect(hers.group, isTrue);
       expect(hers.outgoing, isFalse);
-      expect(MessageFacts.message(message('+15550002222'), thread: 5, people: people).contact, isFalse);
-      final mine = MessageFacts.message(message('', outgoing: true), thread: 5, people: people);
+      expect(SmsFacts.message(message('+15550002222'), thread: 5, people: people).contact, isFalse);
+      final mine = SmsFacts.message(message('', outgoing: true), thread: 5, people: people);
       expect(mine.outgoing, isTrue);
       expect(mine.senders, ['+15550001111', '+15550002222']);
     });

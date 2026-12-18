@@ -14,16 +14,15 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../app_state.dart';
-import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../inbox/human_check.dart';
 import '../inbox/inbox.dart';
 import '../kit/settings_type.dart';
 import '../ui/common.dart';
 import '../ui/inbox_ui.dart' show InboxChatRow, openInboxChat;
-import 'plugin.dart';
 import 'registry.dart';
 import 'ui.dart' show PluginNote;
 
@@ -39,8 +38,15 @@ void startHumanCheck(AppState app) {
   )..watch(Inbox.instance, choicesChanged: app);
 }
 
-class HumanCheckPlugin extends GhostPlugin {
-  const HumanCheckPlugin();
+class HumanCheckPlugin extends UplinkPlugin {
+  const HumanCheckPlugin()
+      : super(
+          id: pluginId,
+          name: 'Human check',
+          home: FeatureHome.optional,
+          shelf: PluginShelf.safety,
+          requirements: 'Choose connected accounts. Discord requests are reviewed locally.',
+        );
 
   /// The networks it can guard, by id and name, in Settings › Connections' order: written out, as the registry asks
   /// for a plugin's settings as the app starts and the networks are not to be made for that.
@@ -65,24 +71,12 @@ class HumanCheckPlugin extends GhostPlugin {
   static String netKey(String network) => 'net_$network';
 
   @override
-  String get id => pluginId;
-
-  @override
-  String get name => 'Human check';
-
-  @override
   String get description => 'A first message from someone new on the networks you choose waits out of sight, without a notification, until they answer a small question sent back automatically.';
 
   @override
   LucideIcon get icon => Lucide.shieldCheck;
 
   // It hides messages, so it is chosen (GhostPlugin.onByDefault).
-  @override
-  bool get onByDefault => false;
-
-  @override
-  PluginShelf get shelf => PluginShelf.safety;
-
   @override
   List<String> get labels => const ['safety', 'filters'];
 

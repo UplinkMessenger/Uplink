@@ -242,13 +242,13 @@ void main() {
 
     test('a list row says outgoing: false only where something was heard from a stranger', () {
       Conversation c({String? heard, String snippet = 'Your bill is ready'}) => Conversation.from({'id': 3, 'date': 1, 'people': [{'address': '72975'}], 'snippet': snippet, 'heard': heard});
-      expect(MessageFacts.conversation(c(heard: 'Your bill is ready')).outgoing, isFalse);
-      expect(MessageFacts.conversation(c()).outgoing, isNull, reason: 'its last words may be the person\'s own');
-      expect(packSees(MessageFacts.conversation(c())), isFalse);
-      expect(packSees(MessageFacts.conversation(c(heard: 'Your bill is ready'))), isTrue);
+      expect(SmsFacts.conversation(c(heard: 'Your bill is ready')).outgoing, isFalse);
+      expect(SmsFacts.conversation(c()).outgoing, isNull, reason: 'its last words may be the person\'s own');
+      expect(packSees(SmsFacts.conversation(c())), isFalse);
+      expect(packSees(SmsFacts.conversation(c(heard: 'Your bill is ready'))), isTrue);
       final encrypted = Conversation.from({'id': 3, 'date': 1, 'people': [{'address': '72975'}], 'snippet': 'x', 'heard': 'Your bill is ready', 'encrypted': true});
-      expect(MessageFacts.conversation(encrypted).encrypted, isTrue);
-      expect(MessageFacts.conversation(encrypted).toJson()['encrypted'], isTrue);
+      expect(SmsFacts.conversation(encrypted).encrypted, isTrue);
+      expect(SmsFacts.conversation(encrypted).toJson()['encrypted'], isTrue);
     });
 
     test('a conversation filed into its section by hand, whose sender became a contact, is in the main list and asks its rule nothing', () {
@@ -565,8 +565,8 @@ void main() {
       final was = Sms.calls;
       Sms.calls = _Computer();
       addTearDown(() => Sms.calls = was);
-      MessageFacts.contactsReadable = true;
-      addTearDown(MessageFacts.forgetContactsReadable);
+      SmsFacts.contactsReadable = true;
+      addTearDown(SmsFacts.forgetContactsReadable);
       for (final waiting in [false, true]) {
         final effects = FakeEffects();
         if (waiting) effects.codes.add(7);
@@ -688,49 +688,49 @@ void main() {
   });
 
   group('without the phone\'s contacts', () {
-    tearDown(MessageFacts.forgetContactsReadable);
+    tearDown(SmsFacts.forgetContactsReadable);
 
     test('a pack sees nothing of the phone\'s conversations and messages, while Try it and the API still say who a stranger is', () {
       // Without Contacts no number has a name, so every conversation read as a stranger's and a pack sorted, marked
       // read and silenced contacts' texts (review, 2026-11-20).
       final (registry, plugin, store) = alone(bills, prefs: {'autoread': 'on'});
       final row = Conversation.from({'id': 7, 'date': 1000, 'people': [{'address': '+15550100100'}], 'snippet': sample('s03'), 'heard': sample('s03'), 'unread': true});
-      final bubble = MessageFacts.message(Message.from({'id': 1, 'kind': 'sms', 'address': '+15550100100', 'body': sample('s03'), 'date': 1000}), thread: 7, people: const [Person(address: '+15550100100')]);
+      final bubble = SmsFacts.message(Message.from({'id': 1, 'kind': 'sms', 'address': '+15550100100', 'body': sample('s03'), 'date': 1000}), thread: 7, people: const [Person(address: '+15550100100')]);
       final before = registry.switches(store);
-      MessageFacts.contactsReadable = false;
+      SmsFacts.contactsReadable = false;
       expect(registry.switches(store), isNot(before), reason: 'everything is classified again when it changes');
-      for (final facts in [MessageFacts.conversation(row), bubble]) {
+      for (final facts in [SmsFacts.conversation(row), bubble]) {
         expect(packSees(facts), isFalse);
         final tags = registry.classify(facts, store);
         expect(tags.has('xbills.paid'), isFalse);
         expect(registry.sectionOf(facts, tags, store), isNull);
       }
-      expect(plugin.incoming.single(MessageFacts.conversation(row), registry.classify(MessageFacts.conversation(row), store), 'xbills0receipts', registry.prefsOf(plugin, store)), isEmpty);
+      expect(plugin.incoming.single(SmsFacts.conversation(row), registry.classify(SmsFacts.conversation(row), store), 'xbills0receipts', registry.prefsOf(plugin, store)), isEmpty);
       // Facts that say outright who is a stranger: Try it's, and the API's filters.classify.
       expect(packSees(textOf(sample('s03'))), isTrue);
       expect(tryPack(bills, text: sample('s03')).tags.keys, contains('paid'));
-      MessageFacts.contactsReadable = true;
-      expect(registry.classify(MessageFacts.conversation(row), store).has('xbills.paid'), isTrue);
+      SmsFacts.contactsReadable = true;
+      expect(registry.classify(SmsFacts.conversation(row), store).has('xbills.paid'), isTrue);
     });
 
     test('the phone\'s permissions say it; a computer, which can\'t ask, learns it from a name on a conversation', () {
-      MessageFacts.heardStatus(const SmsStatus(isDefault: true, contacts: false, notifications: true, phone: true));
-      expect(MessageFacts.contactsReadable, isFalse);
-      MessageFacts.heardStatus(const SmsStatus(isDefault: true, contacts: true, notifications: true, phone: true));
-      expect(MessageFacts.contactsReadable, isTrue);
-      MessageFacts.forgetContactsReadable();
+      SmsFacts.heardStatus(const SmsStatus(isDefault: true, contacts: false, notifications: true, phone: true));
+      expect(SmsFacts.contactsReadable, isFalse);
+      SmsFacts.heardStatus(const SmsStatus(isDefault: true, contacts: true, notifications: true, phone: true));
+      expect(SmsFacts.contactsReadable, isTrue);
+      SmsFacts.forgetContactsReadable();
       final was = Sms.calls;
       Sms.calls = _Computer();
       addTearDown(() => Sms.calls = was);
-      expect(MessageFacts.contactsReadable, isFalse, reason: 'a computer starts unsure');
-      MessageFacts.heardStatus(const SmsStatus(isDefault: true, contacts: true, notifications: true, phone: true));
-      expect(MessageFacts.contactsReadable, isFalse, reason: 'a computer\'s own answer says nothing of its phone\'s');
+      expect(SmsFacts.contactsReadable, isFalse, reason: 'a computer starts unsure');
+      SmsFacts.heardStatus(const SmsStatus(isDefault: true, contacts: true, notifications: true, phone: true));
+      expect(SmsFacts.contactsReadable, isFalse, reason: 'a computer\'s own answer says nothing of its phone\'s');
       final list = ListPlugins(changed: () {}, open: (_) {}, refresh: () async {}, registry: PluginRegistry([PackPlugin(bills, source: PluginSource.dev, now: _still)]), effects: FakeEffects());
       addTearDown(list.dispose);
       list.take([Conversation.from({'id': 7, 'date': 1000, 'people': [{'address': '+15550100100'}], 'snippet': 'hi', 'unread': false})]);
-      expect(MessageFacts.contactsReadable, isFalse);
+      expect(SmsFacts.contactsReadable, isFalse);
       list.take([Conversation.from({'id': 8, 'date': 1000, 'people': [{'address': '+15550100199', 'name': 'Ada'}], 'snippet': 'hi', 'unread': false})]);
-      expect(MessageFacts.contactsReadable, isTrue);
+      expect(SmsFacts.contactsReadable, isTrue);
     });
   });
 

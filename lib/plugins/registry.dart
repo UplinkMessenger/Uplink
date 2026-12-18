@@ -11,45 +11,14 @@ import 'package:flutter/widgets.dart';
 import '../analytics/analytics.dart';
 import '../app_state.dart';
 import '../sms.dart';
-import '../circles/claude.dart' show ClaudePlugin, CodexPlugin;
-import 'notion.dart';
-import 'actions.dart';
-import 'auto_leveler.dart';
-import 'codes.dart';
-import 'discord_cloner.dart';
-import 'cleaner.dart';
-import 'embeds.dart';
-import 'game_activity.dart';
-import 'music_activity.dart';
-import 'performance.dart';
-import 'human_check.dart';
-import 'kinds.dart';
-import 'live_captions.dart';
-import 'networks.dart';
+import '../store_build.dart';
+import 'bundled.dart';
 import 'pack/format.dart' show packMayAct;
 import 'pack/pack_plugin.dart' show PackPlugin;
-import 'quiet.dart';
-import 'record_call.dart';
-import 'scribe.dart';
-import 'replies.dart';
-import 'strangers.dart';
 import 'plugin.dart';
-import 'soundboard.dart';
-import 'spam.dart';
-import 'spotify.dart';
-import 'translate.dart';
 import 'translate_host.dart';
-import 'voice_changer.dart';
-import 'wallet.dart';
-import 'watch_together.dart';
-import '../store_build.dart';
 
-/// The plugins the app ships with, in the order Settings › Plugins lists them and their sections are asked: a text
-/// that is a sign-in code is in Codes whatever the spam filter makes of it.
-// Kinds before Spam: a text that is plainly political or a debt collector is that, whatever else it shows; the kinds
-// that are shown (deliveries, reminders) leave a text that looks like spam to Spam.
-// Translate last: it adds to a conversation and takes nothing from the list, and is off until it is added.
-const List<GhostPlugin> shippedPlugins = [CodesPlugin(), KindsPlugin(), SpamPlugin(), EmbedsPlugin(), ActionsPlugin(), RepliesPlugin(), QuietPlugin(), StrangersPlugin(), HumanCheckPlugin(), CleanerPlugin(), TranslatePlugin(), RecordCallPlugin(), ScribePlugin(), LiveCaptionsPlugin(), WatchTogetherPlugin(), SoundboardPlugin(), AutoLevelerPlugin(), VoiceChangerPlugin(), GameActivityPlugin(), MusicActivityPlugin(), PerformancePlugin(), NotionPlugin(), ClaudePlugin(), CodexPlugin(), SpotifyPlugin(), WalletPlugin(), DiscordClonerPlugin(), ...networkPlugins];
+export 'bundled.dart' show shippedPlugins;
 
 /// The person's choices as the plugins' side reads and writes them: the app's own ([AppStore]), or a map in a test.
 abstract interface class PluginStore {
@@ -110,8 +79,17 @@ class MemoryStore implements PluginStore {
 }
 
 /// One plugin's own choices: the person's, each read and written under the plugin's [prefix] (`plugin_<id>_`).
-class _Prefs implements PluginPrefs {
-  const _Prefs(this.store, this.prefix, {this.tunes = false});
+class _Prefs implements PluginSession {
+  _Prefs(this.registry, this.plugin, this.store, this.prefix, {this.tunes = false})
+      : generation = registry._scopeChanges[plugin.id];
+  final PluginRegistry registry;
+  final GhostPlugin plugin;
+  final int? generation;
+  @override
+  bool get deviceActive => generation == registry._scopeChanges[plugin.id] &&
+      plugin.scopes.contains(PluginScope.device) &&
+      registry._entries.any((entry) => identical(entry.plugin, plugin)) &&
+      registry.isOn(plugin, store);
   final PluginStore store;
   final String prefix;
 
@@ -244,6 +222,7 @@ class PluginRegistry with ChangeNotifier {
     final ids = <String>{};
     final sections = <String>{};
     for (final e in _entries) {
+      if (!_supported(e.plugin)) throw ArgumentError('Unsupported SDK version or scope for ${e.plugin.id}');
       if (!_name.hasMatch(e.plugin.id)) throw ArgumentError('A plugin\'s id is lower-case letters and digits: "${e.plugin.id}"');
       if (!ids.add(e.plugin.id)) throw ArgumentError('Two plugins are called "${e.plugin.id}"');
       for (final s in e.sections) {
@@ -263,6 +242,9 @@ class PluginRegistry with ChangeNotifier {
   /// (a pack's start with x: lib/plugins/pack/format.dart).
   static final Set<String> shippedIds = {for (final p in shippedPlugins) p.id};
   static final Set<String> shippedSectionIds = {for (final p in shippedPlugins) for (final s in p.sections) s.id};
+
+  static bool _supported(GhostPlugin plugin) => plugin is! UplinkPlugin ||
+      (plugin.apiVersion == UplinkPlugin.currentApi && plugin.scopes.isNotEmpty && !plugin.scopes.contains(PluginScope.server));
 
   static final _name = RegExp(r'^[a-z0-9]+$');
 
@@ -302,18 +284,19 @@ class PluginRegistry with ChangeNotifier {
 
   /// Adds [plugin] after every plugin here now, and tells listeners. Never throws: null when it is in, else why not:
   /// 'bad_id' (not ^[a-z0-9]{1,32}$), 'id_taken', 'bad_section' (not ^[a-z0-9]{1,48}$, or 'other'),
-  /// 'section_taken', 'threw' (a getter threw while its lists were read).
+  /// 'section_taken', 'unsupported_sdk', 'threw' (a getter threw while its lists were read).
   String? install(GhostPlugin plugin) {
     final String id;
     final _Entry entry;
     try {
+      if (!_supported(plugin)) return 'unsupported_sdk';
       id = plugin.id;
       entry = _Entry(plugin);
     } catch (_) {
       return 'threw';
     }
     if (!_installedName.hasMatch(id)) return 'bad_id';
-    if (_entries.any((e) => e.plugin.id == id)) return 'id_taken';
+    if (shippedIds.contains(id) || _entries.any((e) => e.plugin.id == id)) return 'id_taken';
     final refused = _sectionsRefused(entry, besides: null);
     if (refused != null) return refused;
     _entries.add(entry);
@@ -327,6 +310,7 @@ class PluginRegistry with ChangeNotifier {
     final String id;
     final _Entry entry;
     try {
+      if (!_supported(plugin)) return 'unsupported_sdk';
       id = plugin.id;
       entry = _Entry(plugin);
     } catch (_) {
@@ -337,6 +321,7 @@ class PluginRegistry with ChangeNotifier {
     if (at < 0) return 'missing';
     final refused = _sectionsRefused(entry, besides: _entries[at]);
     if (refused != null) return refused;
+    _invalidate(id);
     _entries[at] = entry;
     _changed();
     return null;
@@ -347,6 +332,7 @@ class PluginRegistry with ChangeNotifier {
     if (shippedIds.contains(id)) return false;
     final at = _entries.indexWhere((e) => e.plugin.id == id);
     if (at < 0) return false;
+    _invalidate(id);
     _entries.removeAt(at);
     _changed();
     return true;
@@ -387,7 +373,8 @@ class PluginRegistry with ChangeNotifier {
     return value == null ? plugin.onByDefault : value == 'on';
   }
 
-  final _scopeChanges = <String,int>{};
+  final _scopeChanges = <String, int>{};
+  void _invalidate(String id) => _scopeChanges[id] = (_scopeChanges[id] ?? 0) + 1;
 
   /// Bind a pending action to the current installation and scope. A switch
   /// off and back on invalidates the action even if the final value matches.
@@ -407,7 +394,7 @@ class PluginRegistry with ChangeNotifier {
 
   /// Switches [plugin] on or off: its choice in [store], or its own switch where it keeps one ([OwnSwitch]).
   void setOn(GhostPlugin plugin, PluginStore store, bool on) {
-    if (!on) _scopeChanges[plugin.id] = (_scopeChanges[plugin.id] ?? 0) + 1;
+    if (!on) _invalidate(plugin.id);
     Analytics.instance.capture(UsageEvent.pluginToggled, {'plugin': plugin.id, 'on': on});
     try {
       switched?.call(plugin, on);
@@ -418,12 +405,18 @@ class PluginRegistry with ChangeNotifier {
       return;
     }
     store.write(switchKey(plugin), on ? 'on' : 'off');
+    // Stop a live broadcast immediately, even with a non-listening store.
+    if (plugin is PackPlugin && plugin.pack.tool?.usesCall == true) notifyListeners();
   }
 
   /// Whether [plugin] is on where [circleOn] says what a circle has said of it: in a circle's space a plugin a circle
   /// may hold ([PluginScope.circle]) is on as the circle says (null: the circle has said nothing, so off), whatever this
   /// device's switch; anywhere else, and for any other plugin, as this device's switch says.
   bool isOnIn(GhostPlugin plugin, PluginStore store, {bool inCircle = false, bool? circleOn}) {
+    // A circle grant may restrict a locally installed pack, never turn one on.
+    if (plugin is PackPlugin && plugin.pack.tool?.usesCall == true) {
+      return isOn(plugin, store) && (inCircle ? circleOn == true : plugin.pack.tool!.music == null);
+    }
     if (inCircle && plugin.scopes.contains(PluginScope.circle)) return circleOn ?? false;
     return isOn(plugin, store);
   }
@@ -467,7 +460,7 @@ class PluginRegistry with ChangeNotifier {
   /// switch, so without it every conversation would keep the old copy's tags.
   /// Whether the phone's contacts can be read is in it too: a pack sees only strangers it can tell from contacts, so
   /// once that changes every conversation's tags are worked out again (lib/plugins/pack/format.dart packSees).
-  String switches(PluginStore store) => '$version:${MessageFacts.contactsReadable ? 'c' : 'n'}:${[for (final e in _entries) isOn(e.plugin, store) ? '1' : '0'].join()}:${store.read(tunedKey) ?? ''}';
+  String switches(PluginStore store) => '$version:${SmsFacts.contactsReadable ? 'c' : 'n'}:${[for (final e in _entries) isOn(e.plugin, store) ? '1' : '0'].join()}:${store.read(tunedKey) ?? ''}';
 
   /// What the text rules' answers are worked out from: which of their plugins are on, and those plugins' own choices.
   /// Not [PluginStore.stamp], which goes up for every plugin's every choice (a conversation filed, Spam's strictness,
@@ -487,7 +480,7 @@ class PluginRegistry with ChangeNotifier {
   static const tunedKey = 'plugins_tuned';
 
   /// The plugin's own choices, kept under its name (`plugin_<id>_<key>`).
-  PluginPrefs prefsOf(GhostPlugin plugin, PluginStore store) => _Prefs(store, 'plugin_${plugin.id}_', tunes: _entries.any((e) => identical(e.plugin, plugin) && e.tuned.isNotEmpty));
+  PluginSession prefsOf(GhostPlugin plugin, PluginStore store) => _Prefs(this, plugin, store, 'plugin_${plugin.id}_', tunes: _entries.any((e) => identical(e.plugin, plugin) && e.tuned.isNotEmpty));
 
   /// The rows a plugin gives its card on Settings › Plugins.
   List<PluginSetting> settingsOf(GhostPlugin plugin) => [for (final e in _entries) if (identical(e.plugin, plugin)) ...e.settings];

@@ -2,10 +2,10 @@
 
 > Tags, tabs and kinds with their rows, buttons and menu lines, and what happens as texts arrive.
 
-A plugin's `rules` say what it does: **tags** it gives texts by their words, **sections** (tabs and kinds) that take tagged texts, **actions** (buttons and menu lines) and **incoming** rules for texts as they come. Any of them can say when it applies with a condition. The examples here are from [Bills](https://uplinkmessenger.com/docs/examples/bills.uplinkplugin) and [Parcels](https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin).
+A text plugin's `rules.messages` say what it does: **tags** it gives texts by their words, **sections** (tabs and kinds) that take tagged texts, **actions** (buttons and menu lines) and **incoming** rules for texts as they come. Any of them can say when it applies with a condition. The examples here are from [Bills](https://uplinkmessenger.com/docs/examples/bills.uplinkplugin) and [Parcels](https://uplinkmessenger.com/docs/examples/parcels.uplinkplugin).
 
 ```
-"rules": {
+"messages": {
   "tags": [],        // up to 32 tag rules
   "sections": [],    // up to 4 tabs and kinds
   "actions": [],     // up to 12 buttons and menu lines
@@ -13,7 +13,22 @@ A plugin's `rules` say what it does: **tags** it gives texts by their words, **s
 }
 ```
 
-(JSON has no comments: they're only to say what each is.) Each part may be left out, but a plugin needs at least one tag rule or one section (`empty_pack`).
+(JSON has no comments: they're only to say what each is.) Each part may be left out, but a plugin needs at least one phrase rule, computed tag or section (`empty_pack`).
+
+## Computed tags and cards
+
+Include `sms.read` for every message module. An optional `compute` object maps up to eight new tag names to [programs](https://uplinkmessenger.com/docs/plugin-format/#tools). Each program sees normalized `text`, the detail `tag.bill` and the flag `has.bill` for a phrase tag named `bill`. It cannot read other computed tags. The host skips computation on sign-in codes and conversations with a waiting code.
+
+True adds a tag, false omits it. A number or nonempty text supplies a detail. Use a tag name in `card` with the `ui.card` permission to display a detail below the original text. Uplink labels the card with your plugin’s name. A missing detail draws nothing.
+
+```
+"compute": {
+  "amount": [["read","has.bill"], "Due ", ["read","tag.bill"], ["concat"], "", ["if"]]
+},
+"card": "amount"
+```
+
+Older `ghost-plugin/1` files keep their phrase rules directly under `rules` and have no computed programs or cards.
 
 ## Conditions
 

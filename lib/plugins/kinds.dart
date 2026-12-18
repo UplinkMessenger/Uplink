@@ -18,10 +18,10 @@
 /// for good.
 library;
 
-import '../art/app_icon.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
-import 'plugin.dart';
 import 'spam.dart';
 
 /// One kind of text.
@@ -383,8 +383,15 @@ const List<TextKind> textKinds = [
   ),
 ];
 
-class KindsPlugin extends GhostPlugin {
-  const KindsPlugin({this.kinds = textKinds, this.spam = spamRules});
+class KindsPlugin extends UplinkPlugin {
+  const KindsPlugin({this.kinds = textKinds, this.spam = spamRules})
+      : super(
+          id: 'kinds',
+          name: 'Kinds of text',
+          home: FeatureHome.messages,
+          shelf: PluginShelf.organise,
+          onByDefault: true,
+        );
 
   final List<TextKind> kinds;
 
@@ -395,12 +402,6 @@ class KindsPlugin extends GhostPlugin {
   static const tag = 'kind';
 
   @override
-  String get id => 'kinds';
-
-  @override
-  String get name => 'Kinds of text';
-
-  @override
   String get description => 'Texts from numbers not in your contacts are sorted by what they are about, for the filter beside the tabs.';
 
   @override
@@ -408,9 +409,6 @@ class KindsPlugin extends GhostPlugin {
 
   // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
   // with a marketplace like look how ghostmd has").
-  @override
-  PluginShelf get shelf => PluginShelf.organise;
-
   // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
   // "plugin tags").
   @override

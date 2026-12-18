@@ -13,6 +13,7 @@ import '../../art/lucide.g.dart';
 import '../../kit/settings_kit.dart';
 import '../../kit/settings_type.dart';
 import '../../plugins/pack/pack.dart';
+import '../../plugins/pack/portable_ui.dart';
 import '../common.dart' show push;
 import '../composer_box.dart' show ComposerField;
 import '../composer_effects.dart';
@@ -32,7 +33,9 @@ String _slotWords(String slot) => switch (slot) {
 /// What one trial came to, as lines: what it tagged, where the text went, its row, its buttons, what it would do as
 /// the text came, and what in this app would take it first.
 List<String> trialLines(PluginPack pack, PackTrial r) {
-  if (pack.core != null || pack.effects != null) return packAdds(pack);
+  if (pack.spaces.isNotEmpty || pack.core != null || pack.effects != null) return packAdds(pack);
+  if (pack.tool?.usesCall == true) return const ['Call preview uses sample data. No sound is shared.'];
+  if (pack.tool != null) return const ['This tool only uses its own fields.'];
   if (pack.form != null) return const ['This form only uses the fields you enter.'];
   final extra = pack.rules.sections.any((s) => s.key == r.section && s.kind == 'tab' && !s.leavesMain);
   if (!r.seen) return const ['It doesn\'t see this text: it reads texts from numbers not in your contacts, one to one, and nothing else.'];
@@ -40,6 +43,7 @@ List<String> trialLines(PluginPack pack, PackTrial r) {
   return [
     r.tags.isEmpty ? 'No tags' : 'Tags: ${[for (final e in r.tags.entries) e.value == null ? e.key : '${e.key}=${e.value}'].join(', ')}',
     r.section == null ? 'It stays in Messages' : extra ? 'Also shown in ${label(r.section!)} when visible' : 'It goes to ${label(r.section!)}',
+    if (r.card != null) 'Message card · ${r.card}',
     if (r.row != null && (r.row!.value != null || r.row!.caption != null)) 'Its row: ${[?r.row!.value, ?r.row!.caption].join(' · ')}',
     for (final e in r.actions.entries)
       if (e.value.isNotEmpty) '${_slotWords(e.key)}: ${e.value.join(', ')}',
@@ -122,6 +126,11 @@ class _TryPackSectionState extends State<TryPackSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.pack.spaces.isNotEmpty) {
+      return PaneSection(title: 'Local spaces', children: [
+        Text('Open this plugin from a Slack or Discord workspace. Includes ${widget.pack.spaces.join(', ')}.'),
+      ]);
+    }
     if (widget.pack.core != null) {
       return PaneSection(title: 'Core feature', children: [
         SettingRow(icon: AppIcon(Lucide.lock, size: 18), label: widget.pack.name, hint: Text('Only available after approval and installation. No access to real items in previews.')),
@@ -136,6 +145,12 @@ class _TryPackSectionState extends State<TryPackSection> {
             child: ComposerField(controller: _text, focusNode: _previewFocus, hint: 'Type a sample message', onSubmitted: () {}),
           ),
         )),
+      ]);
+    }
+    if (widget.pack.tool != null) {
+      return PaneSection(title: 'Try the tool', children: [
+        SettingRow(icon: const AppIcon(Lucide.play, size: 18), label: widget.pack.name,
+            onPress: () => push<void>(context, (_) => PortableToolPage(pack: widget.pack))),
       ]);
     }
     if (widget.pack.form != null) {

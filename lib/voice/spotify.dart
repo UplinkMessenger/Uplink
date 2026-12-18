@@ -56,6 +56,16 @@ class SpotifyMusic extends ChangeNotifier {
   /// Whether the plugin is on in the call there is (in a circle's space, as the circle says).
   bool Function() isOn = SpotifyPlugin.onInCall;
 
+  /// A portable tool can grant access to the shared queue without the
+  /// built-in plugin. Broadcasting still needs a separately bound grant.
+  bool Function()? canStartNative;
+  bool Function()? _broadcastAllowed;
+
+  void refreshAccess({bool requestState = false}) {
+    _callChanged();
+    if (requestState && isOn() && _dj == null) _session?.sayMusic({'k': 'hi'});
+  }
+
   /// Whether [id] may speak in the call's space, as its roles and mutes say: only they choose songs.
   bool Function(String id) maySpeak = _roomSays;
 
@@ -240,7 +250,7 @@ class SpotifyMusic extends ChangeNotifier {
     final here = s.members.keys.toSet();
     if (mine) {
       // Muted for everyone, or a role that may not speak: not heard, so neither is their music.
-      if (!maySpeak(s.route.me)) {
+      if (!maySpeak(s.route.me) || _broadcastAllowed?.call() == false) {
         unawaited(stop());
         return;
       }
@@ -345,9 +355,10 @@ class SpotifyMusic extends ChangeNotifier {
   // --- what this device's person asks ------------------------------------------------------------------------------------
 
   /// Adds the song [pasted] names. Why not, where it can't be.
-  Future<String?> add(String pasted) async {
+  Future<String?> add(String pasted, {bool Function()? allowed}) async {
     final s = _session;
-    if (s == null || !isOn() || _dj == null) return 'Nobody is playing music here yet.';
+    final target = _dj;
+    if (s == null || !isOn() || _dj == null || allowed?.call() == false) return 'Nobody is playing music here yet.';
     if (!maySpeak(s.route.me)) return 'Your role in this space can\'t speak, so it can\'t choose songs.';
     final p = songIn(pasted);
     if (p.id == null) return p.why;
@@ -356,7 +367,9 @@ class SpotifyMusic extends ChangeNotifier {
     if (q.where((x) => x.by == s.route.me).length >= songsEachMost) return 'That is $songsEachMost songs from you in the queue. One more when one of them has played.';
     final song = await lookUp(p.id!);
     // The call was left, or the music stopped, while Spotify was asked what the song is.
-    if (!identical(s, _session) || _dj == null) return 'The music stopped.';
+    if (!identical(s, _session) || _dj == null || _dj != target || !isOn() || !maySpeak(s.route.me) || allowed?.call() == false) {
+      return 'The music stopped.';
+    }
     if (mine) return _add(song, s.route.me);
     s.sayMusic({'k': 'do', 'to': _dj, 'w': 'add', 'x': song.toWire()});
     return null;
@@ -401,9 +414,12 @@ class SpotifyMusic extends ChangeNotifier {
   bool _polling = false;
 
   /// Becomes the DJ: only ever by this device's person pressing Start here. True where it did; else [startTrouble].
-  Future<bool> start() async {
+  Future<bool> start({bool Function()? allowed}) async {
     final s = _session;
-    if (s == null || !isOn() || mine || starting || _dj != null || !maySpeak(s.route.me)) return false;
+    if (s == null || mine || starting) return false;
+    final grant = allowed ?? canStartNative ?? isOn;
+    bool current() => identical(s, _session) && isOn() && grant() && _dj == null && maySpeak(s.route.me);
+    if (!current()) return false;
     final spotify = app(), source = this.source();
     if (spotify == null || source == null) return false;
     starting = true;
@@ -416,13 +432,16 @@ class SpotifyMusic extends ChangeNotifier {
       if (!able.installed && !able.running) throw const SpotifyRefused(MusicTrouble.absent);
       if (!able.running) throw const SpotifyRefused(MusicTrouble.closed);
       // Asked what it is doing first: this is where the system asks the person whether the app may.
+      if (!current()) throw const SpotifyRefused('');
       final now = await spotify.now();
+      if (!current()) throw const SpotifyRefused('');
       await source.begin();
       // Left, or someone else started, or the plugin was turned off, while the system asked.
-      if (!identical(s, _session) || !isOn() || _dj != null) {
+      if (!current()) {
         await source.end();
         why = '';
       } else {
+        _broadcastAllowed = grant;
         _begin(s, spotify, source, now);
       }
     } on SpotifyRefused catch (e) {
@@ -481,6 +500,7 @@ class SpotifyMusic extends ChangeNotifier {
   Future<void> _stopDj() async {
     final deck = _deck, source = _source, spotify = _spotify;
     _deck = null;
+    _broadcastAllowed = null;
     _source = null;
     _spotify = null;
     _poll?.cancel();
@@ -512,7 +532,7 @@ class SpotifyMusic extends ChangeNotifier {
     final deck = _deck, spotify = _spotify, source = _source;
     if (deck == null || spotify == null || source == null || _polling) return;
     // The role changed while this device's microphone was off already, or the circle turned the plugin off.
-    if (!isOn() || !maySpeak(me!)) return stop();
+    if (!isOn() || !maySpeak(me!) || _broadcastAllowed?.call() == false) return stop();
     _polling = true;
     try {
       final presses = _presses;

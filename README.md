@@ -110,8 +110,8 @@ and joins calls and spaces itself. It also runs with no phone at all, signed in 
   bubble colours, chat backgrounds and emoji set (your phone's own, Noto, Twemoji, OpenMoji or a clean outline).
   [Looks, colours and fonts](https://uplinkmessenger.com/docs/appearance/).
 - **Plugins.** The [Marketplace](https://uplinkmessenger.com/docs/plugins/) adds what you want and nothing you don't: a spam
-  filter, translation, a soundboard, a voice changer, Spotify and Notion, and more. A plugin is a small file anyone
-  can write: [build one](https://uplinkmessenger.com/docs/build-a-plugin/).
+  filter, translation, a soundboard, a voice changer, Spotify and Notion, and more. [Build an installable plugin](https://uplinkmessenger.com/docs/build-a-plugin/)
+  or explore the [Flutter and portable plugin SDKs](docs/plugin-sdk.md).
 
 ## Open source
 

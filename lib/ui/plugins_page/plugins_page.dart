@@ -87,7 +87,8 @@ typedef _Results = ({
   List<GhostPlugin> fromDevelopers, List<GhostPlugin> inDevelopment, List<GhostPlugin> circled,
 });
 
-bool _forCircles(GhostPlugin p) => p.scopes.contains(PluginScope.circle);
+// Installed media tools retain a local switch in addition to the administrator grant.
+bool _forCircles(GhostPlugin p) => p.source == PluginSource.builtIn && p.scopes.contains(PluginScope.circle);
 
 /// No plugins from other developers at all here: an iPhone (SPEC G.5), where InstalledPlugins never allows store packs.
 bool get marketOnIphone => !InstalledPlugins.instance.storeAllowed;

@@ -1,20 +1,263 @@
 # The plugin file
 
-> Every field of a ghost-plugin/1 file, with its limits.
+> The SDK format, its modules, fields and limits.
+
+## Call tools
+
+Declare `call.controls` and optionally `space.header` as slots. Under `rules.tool` add `pads`, `music` or both. Media tools cannot open in other slots.
+
+Each of up to 16 pads has a label and either a stock sound ID or `pcm` in canonical base64. Use mono unsigned 8-bit PCM at 16 kHz and at most ten seconds in total. The package limit still applies. `SoundPad.stockIds` lists the stock sounds.
+
+Set `music` to `{"provider":"spotify"}` and optionally add `"host":true` inside it. Read `music.title`, `music.artist`, `music.playing`, `music.waiting` and `music.live`. A button targeting `music.add` takes an expression returning a Spotify track link or URI.
+
+```
+{
+  "id": "listeningroom",
+  "version": "1.0.0",
+  "name": "Listening room",
+  "tagline": "Build a shared playlist in a circle call",
+  "description": "Speakers can queue Spotify tracks and control playback. A DJ can explicitly share their desktop player with the call.",
+  "symbol": "play",
+  "hue": "green",
+  "shelf": "tools",
+  "labels": [
+    "events"
+  ],
+  "format": "uplink-plugin/1",
+  "permissions": [
+    "ui.tool",
+    "call.music",
+    "call.dj"
+  ],
+  "rules": {
+    "tool": {
+      "slots": [
+        "call.controls",
+        "space.header"
+      ],
+      "music": {
+        "provider": "spotify",
+        "host": true
+      },
+      "inputs": {
+        "track": "Spotify track link"
+      },
+      "lines": {
+        "On deck": [
+          [
+            "read",
+            "music.live"
+          ],
+          [
+            "read",
+            "music.waiting"
+          ],
+          [
+            "text"
+          ],
+          " waiting",
+          [
+            "concat"
+          ],
+          "Waiting for a DJ",
+          [
+            "if"
+          ]
+        ],
+        "Status": [
+          [
+            "read",
+            "music.playing"
+          ],
+          "Playing",
+          "Idle",
+          [
+            "if"
+          ]
+        ]
+      },
+      "buttons": {
+        "Request a song": {
+          "music.add": [
+            [
+              "read",
+              "track"
+            ],
+            [
+              "trim"
+            ]
+          ]
+        }
+      }
+    }
+  }
+}
+```
+
+## Workspace collections
+
+With `ui.spaces`, `rules.spaces.features` lists `channels` and optionally `pins`, `notes`, `tasks` and `quiet`. Uplink manages each collection locally. The plugin never receives the provider’s data. See [Personal Spaces](https://github.com/UplinkMessenger/team-plugins/blob/main/personal-spaces/personalspaces.uplinkplugin).
 
 ## Visual plugins
 
 Choose `ghost-plugin/3` for typing effects. A visual pack declares scoped permissions and a `rules.effects` array. The [visual plugin guide](https://github.com/UplinkMessenger/Uplink/blob/main/docs/plugin-effects.md) includes a complete example, a validator and instructions for trying your pack locally. Workspace forms use `ghost-plugin/2`.
 
-## Text plugins
+A plugin is one file of JSON, named `<id>.uplinkplugin`, in the **uplink-plugin/1** format. One object holds the fields below. It's at most 256 KB (262,144 bytes) and nested at most 8 deep. Numbers in it are whole numbers, and `null` appears only where a field says it may. A key the format doesn't have is a problem at any depth (`unknown_field`), so a reviewer sees everything a plugin holds. Developer mode loads any file name, and the file laid out however you like.
 
-A plugin is one file of JSON, named `<id>.uplinkplugin`, in the **ghost-plugin/1** format: one object holding the fields below. It's at most 256 KB (262,144 bytes) and nested at most 8 deep. Numbers in it are whole numbers, and `null` appears only where a field says it may. A key the format doesn't have is a problem at any depth (`unknown_field`), so a reviewer sees everything a plugin holds. Developer mode loads any file name, and the file laid out however you like.
+Existing `ghost-plugin/1` message filters and `ghost-plugin/2` forms still load. To migrate a copy, run `dart packages/uplink_plugin_kit/bin/uplink_plugin.dart migrate old.uplinkplugin new.json` from the app checkout. The command preserves your ID, version and settings. Increase the version and submit the new bytes for review before publishing an update.
+
+## Interactive tools
+
+Put these fields under `rules.tool`. Every tool requires `ui.tool`. Add `copy` only for a copy button. A tool receives no messages, account details or draft contents. Each open page starts fresh.
+
+- `slots` selects one or more distinct locations from `list.header`, `conversation.composer`, `workspace.menu`, `workspace.chat.header` and `call.controls`.
+- `inputs` maps IDs to field labels. `state` maps IDs to initial text, whole numbers or booleans. IDs start with a lowercase letter, followed by lowercase letters or digits, up to 24 characters total. Keep them unique. The state name `copy` is reserved.
+- `lines` maps labels to programs. Provide at least one. `buttons` maps labels to an object with one target and its program. The target is a state ID or `copy`. A state change keeps its original type. A copy must produce text.
+- Use up to six entries of each kind. Field and button labels have up to 40 characters. A field accepts up to 200 characters.
+
+### Programs
+
+A program has one to 64 steps and leaves one result. A string, whole number or boolean supplies a value. `["read","minutes"]` reads a named value. An operation consumes preceding values. For instance, `[["read","minutes"],["number"],2,["div"]]` gives half the time in whole minutes.
+
+Text operations are `upper lower trim concat length contains starts text`. Use `number add sub mul div mod` for whole numbers. Invalid decimal input and division by zero yield zero. Results are bounded to 2,000 UTF-16 units or ±90,000,000. Compare values with `eq gt lt` and combine conditions with `and or not`. A condition followed by two values of the same type and `["if"]` chooses the first value when true. Both values are evaluated.
+
+### A complete tool
+
+```
+{
+  "id": "roundtable",
+  "name": "Meeting timer",
+  "version": "1.0.0",
+  "tagline": "Split meeting time between speakers",
+  "description": "Enter a meeting length and adjust the number of people to see how many whole minutes each speaker has.",
+  "symbol": "clock",
+  "hue": "blue",
+  "shelf": "tools",
+  "labels": [
+    "work"
+  ],
+  "format": "uplink-plugin/1",
+  "permissions": [
+    "ui.tool",
+    "copy"
+  ],
+  "rules": {
+    "tool": {
+      "slots": [
+        "workspace.menu",
+        "call.controls",
+        "conversation.composer"
+      ],
+      "inputs": {
+        "minutes": "Minutes available"
+      },
+      "state": {
+        "people": 2
+      },
+      "lines": {
+        "People": [
+          [
+            "read",
+            "people"
+          ]
+        ],
+        "Time per person": [
+          [
+            "read",
+            "minutes"
+          ],
+          [
+            "number"
+          ],
+          [
+            "read",
+            "people"
+          ],
+          [
+            "div"
+          ],
+          [
+            "text"
+          ],
+          " min",
+          [
+            "concat"
+          ]
+        ]
+      },
+      "buttons": {
+        "Add person": {
+          "people": [
+            [
+              "read",
+              "people"
+            ],
+            1,
+            [
+              "add"
+            ]
+          ]
+        },
+        "Remove person": {
+          "people": [
+            [
+              "read",
+              "people"
+            ],
+            1,
+            [
+              "gt"
+            ],
+            [
+              "read",
+              "people"
+            ],
+            1,
+            [
+              "sub"
+            ],
+            1,
+            [
+              "if"
+            ]
+          ]
+        },
+        "Copy time": {
+          "copy": [
+            [
+              "read",
+              "minutes"
+            ],
+            [
+              "number"
+            ],
+            [
+              "read",
+              "people"
+            ],
+            [
+              "div"
+            ],
+            [
+              "text"
+            ],
+            " min",
+            [
+              "concat"
+            ]
+          ]
+        }
+      }
+    }
+  }
+}
+```
 
 ## The fields
 
 | Field | What it is | Rules |
 | --- | --- | --- |
-| `format` | The format | Required. Exactly `"ghost-plugin/1"`. |
+| `format` | The format | Use `"uplink-plugin/1"` for new plugins. |
 | `id` | Your plugin's id | Required. 3 to 24 lower-case letters and digits, starting with a letter; not one the app keeps ([below](https://uplinkmessenger.com/docs/plugin-format/#ids)). |
 | `version` | This version, like `1.0.0` | Required. Three whole numbers with dots between, each 0 to 99999 with no leading zero. Compared number by number: 1.10.0 is newer than 1.9.0. |
 | `name` | What it's called | Required. 1 to 32 characters, one line. Not a built-in plugin's name nor Uplink's. |
@@ -25,15 +268,15 @@ A plugin is one file of JSON, named `<id>.uplinkplugin`, in the **ghost-plugin/1
 | `hue` | Its colour | Required. One of the sixteen hues below. |
 | `shelf` | Its category in the Marketplace | Required. `organise`, `safety`, `messages` or `tools`. |
 | `labels` | Its tags in the Marketplace: on its card, on its page and in search | Required. 1 to 4 different ones from the sixteen below. |
-| `permissions` | What it may do beyond reading texts | Required, and may be `[]`. Each one a rule uses must be listed (`needs_permission`), and each one listed must be used (`permission_unused`). [What a plugin may do](https://uplinkmessenger.com/docs/plugin-permissions/). |
-| `links` | The one web page its buttons may open | 0 or 1 https address ([below](https://uplinkmessenger.com/docs/plugin-format/#addresses)), `[]` if left out. |
+| `permissions` | What it may do | Required. Each one a rule uses must be listed (`needs_permission`), and each one listed must be used (`permission_unused`). [What a plugin may do](https://uplinkmessenger.com/docs/plugin-permissions/). |
+| `links` | The one web page a message button may open | 0 or 1 https address ([below](https://uplinkmessenger.com/docs/plugin-format/#addresses)), `[]` if left out. |
 | `shots` | The SHA-256s of its screenshots, in order | 0 to 4. The submission form fills this in from the screenshots you add; leave it out. |
 | `developer` | Your username | Needed to submit it; the form puts yours in. 3 to 20 lower-case letters, digits, dots and underscores, starting with a letter or digit, with no `..` and none of uplink, ghost, gogho, official, verified or support in it. |
 | `support` | Where people get help with it | Needed to submit it. An https address or an email address ([below](https://uplinkmessenger.com/docs/plugin-format/#addresses)), at most 200 characters. Shown on its page for anyone to see. |
 | `whatsNew` | What this version changed | 0 to 500 characters; line breaks allowed. |
 | `minApp` | The oldest Uplink it works in | A version, as `version`. An older app refuses it (`needs_newer_app`). |
 | `settings` | Its own settings | 0 to 24 ([below](https://uplinkmessenger.com/docs/plugin-format/#settings)); `[]` if left out. |
-| `rules` | What it does | Required. `{"tags", "sections", "actions", "incoming"}`, each optional, with at least one tag rule or one section (`empty_pack`). [Tags, tabs and buttons](https://uplinkmessenger.com/docs/plugin-rules/). |
+| `rules` | What it does | One object containing exactly one of [tool](https://uplinkmessenger.com/docs/plugin-format/#tools), [form](https://uplinkmessenger.com/docs/build-a-plugin/#forms) or [messages](https://uplinkmessenger.com/docs/plugin-rules/). Only message modules can declare settings or links. |
 
 ### Hues
 
@@ -138,7 +381,7 @@ The example on this site, [bills.uplinkplugin](https://uplinkmessenger.com/docs/
 
 ```
 {
-  "format": "ghost-plugin/1",
+  "format": "uplink-plugin/1",
   "id": "bills",
   "version": "1.0.0",
   "name": "Bills",
@@ -154,9 +397,11 @@ The example on this site, [bills.uplinkplugin](https://uplinkmessenger.com/docs/
     "sorting"
   ],
   "permissions": [
+    "sms.read",
     "sort",
     "copy",
-    "markread"
+    "markread",
+    "ui.card"
   ],
   "developer": "yourname",
   "support": "https://example.com/plugins/bills",
@@ -178,96 +423,126 @@ The example on this site, [bills.uplinkplugin](https://uplinkmessenger.com/docs/
     }
   ],
   "rules": {
-    "tags": [
-      {
-        "tag": "bill",
-        "any": [
-          "your bill is ready",
-          "your statement is ready",
-          "amount due {amount}",
-          "amount due: {amount}",
-          "payment of {amount} is due",
-          "minimum payment due"
-        ],
-        "wordsFrom": "extra",
-        "detail": {
-          "from": "token"
-        }
-      },
-      {
-        "tag": "paid",
-        "any": [
-          "payment received",
-          "thank you for your payment",
-          "payment of {amount} received",
-          "we've received your payment"
-        ],
-        "detail": {
-          "from": "token"
-        }
-      }
-    ],
-    "sections": [
-      {
-        "key": "bills",
-        "label": "Bills",
-        "icon": "calculator",
-        "kind": "tab",
-        "takes": {
-          "tagged": [
-            "bill"
+    "messages": {
+      "tags": [
+        {
+          "tag": "bill",
+          "any": [
+            "your bill is ready",
+            "your statement is ready",
+            "amount due {amount}",
+            "amount due: {amount}",
+            "payment of {amount} is due",
+            "minimum payment due"
           ],
-          "untagged": [
-            "paid"
-          ]
+          "wordsFrom": "extra",
+          "detail": {
+            "from": "token"
+          }
         },
-        "row": {
-          "value": "{tag:bill}",
-          "caption": "A bill",
-          "end": "copyamount"
+        {
+          "tag": "paid",
+          "any": [
+            "payment received",
+            "thank you for your payment",
+            "payment of {amount} received",
+            "we've received your payment"
+          ],
+          "detail": {
+            "from": "token"
+          }
         }
+      ],
+      "sections": [
+        {
+          "key": "bills",
+          "label": "Bills",
+          "icon": "calculator",
+          "kind": "tab",
+          "takes": {
+            "tagged": [
+              "bill"
+            ],
+            "untagged": [
+              "paid"
+            ]
+          },
+          "row": {
+            "value": "{tag:bill}",
+            "caption": "A bill",
+            "end": "copyamount"
+          }
+        },
+        {
+          "key": "receipts",
+          "label": "Receipts",
+          "icon": "check-check",
+          "kind": "filter",
+          "takes": {
+            "tagged": [
+              "paid"
+            ]
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": "copyamount",
+          "label": "Copy the amount",
+          "icon": "copy",
+          "slots": [
+            "row",
+            "list.conversation.menu",
+            "conversation.message.menu"
+          ],
+          "when": {
+            "tagged": [
+              "bill"
+            ]
+          },
+          "do": "copy",
+          "text": "{tag:bill}",
+          "say": "Amount copied"
+        }
+      ],
+      "incoming": [
+        {
+          "in": "receipts",
+          "do": [
+            "markread"
+          ],
+          "setting": "autoread"
+        }
+      ],
+      "compute": {
+        "summary": [
+          [
+            "read",
+            "tag.bill"
+          ],
+          "",
+          [
+            "eq"
+          ],
+          [
+            "not"
+          ],
+          "Amount due · ",
+          [
+            "read",
+            "tag.bill"
+          ],
+          [
+            "concat"
+          ],
+          "",
+          [
+            "if"
+          ]
+        ]
       },
-      {
-        "key": "receipts",
-        "label": "Receipts",
-        "icon": "check-check",
-        "kind": "filter",
-        "takes": {
-          "tagged": [
-            "paid"
-          ]
-        }
-      }
-    ],
-    "actions": [
-      {
-        "id": "copyamount",
-        "label": "Copy the amount",
-        "icon": "copy",
-        "slots": [
-          "row",
-          "list.conversation.menu",
-          "conversation.message.menu"
-        ],
-        "when": {
-          "tagged": [
-            "bill"
-          ]
-        },
-        "do": "copy",
-        "text": "{tag:bill}",
-        "say": "Amount copied"
-      }
-    ],
-    "incoming": [
-      {
-        "in": "receipts",
-        "do": [
-          "markread"
-        ],
-        "setting": "autoread"
-      }
-    ]
+      "card": "summary"
+    }
   }
 }
 ```

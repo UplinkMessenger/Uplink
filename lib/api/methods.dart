@@ -351,7 +351,7 @@ List<ApiMethod> appMethods(AppState app) {
     if (!packAppStoreBuild) ...[
       ApiMethod(
         name: 'plugins.devInstall',
-        summary: 'Loads a plugin you are making (a ghost-plugin/1 file) on this phone, unreviewed, as Settings › Developer › Plugins in development does. Developer mode only. dryRun checks it without loading it.',
+        summary: 'Loads a plugin you are making (an .uplinkplugin file) on this phone, unreviewed, as Settings › Developer › Plugins in development does. Developer mode only. dryRun checks it without loading it.',
         params: const [
           ApiParam('pack', 'object', 'The plugin file\'s JSON. Give this or text.'),
           ApiParam('text', 'string', 'The plugin file\'s words, as they are on disk. Give this or pack.'),

@@ -12,20 +12,28 @@ import '../../art/plugin_icon.dart';
 import '../../sms.dart';
 import '../plugin.dart';
 import '../registry.dart';
+import 'call_media.dart';
+import 'canonical.dart';
 import 'format.dart';
 import 'gated_host.dart';
 import 'manifest.dart';
 import 'phrases.dart';
+import 'portable_ui.dart';
 import 'review.dart';
 
-/// One checked pack as the registry holds it. Everything it gives is worked out from the pack's rules; nothing of the
-/// pack's runs as code.
-class PackPlugin extends GhostPlugin {
+/// Adapts checked modules to the same SDK contract as bundled plugins.
+/// Portable programs never receive a PluginHost, BuildContext or raw place.
+class PackPlugin extends UplinkPlugin {
   PackPlugin(this.pack, {required this.source, this.approval, void Function(PackPlugin plugin, Object error)? onError, this.onTrouble, Future<bool> Function(String url)? openLink, DateTime Function()? now, bool paused = false})
       : onError = onError ?? _toTheApp,
         _openLink = openLink,
         _now = now ?? DateTime.now,
-        _paused = paused {
+        _paused = paused,
+        super(
+          id: pack.registryId, name: pack.name, shelf: PluginShelf.values.byName(pack.shelf),
+          scopes: pack.tool?.usesCall == true ? const {PluginScope.device, PluginScope.circle} : const {PluginScope.device},
+          requirements: pack.tool?.usesCall == true ? 'Each member installs and enables this version. Circle admins approve the exact file in Circle settings → Plugins.' : null,
+        ) {
     // Every list is made here, once: the registry reads a plugin's lists when it takes it and matches plugins with
     // identical(), so each getter hands back these same instances.
     _settingsByKey = {for (final s in pack.settings) if (s.key != null) s.key!: s};
@@ -35,6 +43,19 @@ class PackPlugin extends GhostPlugin {
     _sections = List.unmodifiable([for (final s in pack.rules.sections) _section(s)]);
     final named = {for (final a in pack.rules.actions) ...a.slots};
     _slots = List.unmodifiable(<SlotFill>[
+      if (pack.rules.card != null) Slots.underMessage.fill((_, place, prefs) {
+        final detail = cardFor(place.facts, place.tags);
+        return [if (detail != null) PortableCard(name: name, detail: detail)];
+      }),
+      for (final slot in pack.tool?.slots ?? const <ToolSlot>[])
+        switch (slot) {
+          ToolSlot.list => Slots.listHeader.fill(_toolActions),
+          ToolSlot.composer => Slots.composer.fill(_toolActions),
+          ToolSlot.workspace => Slots.workspaceMenu.fill(_toolActions),
+          ToolSlot.channel => Slots.workspaceHeader.fill(_toolActions),
+          ToolSlot.call => Slots.callControls.fill(_toolActions),
+          ToolSlot.space => Slots.spaceHeader.fill((place, prefs) => place.voice && place.inCall ? _toolActions(place, prefs) : const []),
+        },
       if (named.contains('list.conversation.menu')) Slots.conversationMenu.fill((place, prefs) => _offered('list.conversation.menu', place.facts, place.tags, prefs, section: place.section, hasSection: true)),
       if (named.contains('conversation.header')) Slots.conversationHeader.fill((place, prefs) => _offered('conversation.header', place.facts, place.tags, prefs, section: place.section, hasSection: true)),
       if (named.contains('conversation.message.menu')) Slots.messageMenu.fill((place, prefs) => _offered('conversation.message.menu', place.facts, place.tags, prefs, hasSection: false)),
@@ -48,6 +69,8 @@ class PackPlugin extends GhostPlugin {
   static void _toTheApp(PackPlugin plugin, Object error) => PluginRegistry.instance.failed(plugin, error);
 
   final PluginPack pack;
+  late final String digest = sha256Hex(canonicalBytes(pack.json));
+  bool matchesCircle(Map? grant) => grant?['on'] == true && grant?['digest'] == digest;
   @override
   final PluginSource source;                                   // reviewed or dev, never builtIn
   final PackApproval? approval;                                // non-null for a reviewed pack
@@ -146,23 +169,16 @@ class PackPlugin extends GhostPlugin {
   // --- what it is -------------------------------------------------------------------------------------------------
 
   @override
-  String get id => pack.registryId;
-  @override
-  String get name => pack.name;
-  @override
   String get description => pack.description;
   @override
   LucideIcon get icon => Lucide.all[pack.symbol] ?? pluginIcon;
 
-  /// Nothing from outside is on until it is added.
-  @override
-  bool get onByDefault => false;
   @override
   List<TunedClassifier> get tuned => _tuned;                   // one classifier: A.8.2
   @override
   List<ListSection> get sections => _sections;                 // A.8.3, A.8.4
   @override
-  List<SlotFill> get slots => _slots;                          // A.8.5: Slots.conversationMenu, conversationHeader, messageMenu
+  List<SlotFill> get slots => _slots;
   @override
   List<IncomingRule> get incoming => _incoming;                // A.8.6: one rule
   @override
@@ -170,15 +186,11 @@ class PackPlugin extends GhostPlugin {
   @override
   String get hue => pack.hue;
   @override
-  PluginShelf get shelf => PluginShelf.values.byName(pack.shelf);
-  @override
   String get tagline => pack.tagline;
   @override
   List<String> get adds => _adds;
   @override
   List<PluginReach> get reaches => _reaches;
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.device};
   @override
   String? get developer => pack.developer;
   @override
@@ -311,6 +323,24 @@ class PackPlugin extends GhostPlugin {
         got[rule.tag] = detail;
       }
     }
+    if (pack.rules.compute.isNotEmpty && packMayAct(facts)) {
+      final inputs = <String, Object>{
+        'text': text.text,
+        for (final rule in pack.rules.tags) ...{
+          'tag.${rule.tag}': got[rule.tag] ?? '',
+          'has.${rule.tag}': got.containsKey(rule.tag),
+        },
+      };
+      for (final entry in pack.rules.compute.entries) {
+        final value = entry.value.run(inputs);
+        if (value is bool) {
+          if (value) got[entry.key] = null;
+        } else {
+          final detail = _tidy(value.toString());
+          if (detail != null && packTextOk(detail)) got[entry.key] = detail;
+        }
+      }
+    }
     return got;
   }
 
@@ -404,6 +434,33 @@ class PackPlugin extends GhostPlugin {
     return ellipsis ? '${_cut(s, limit - 1)}…' : _cut(s, limit);
   }
 
+  String? cardFor(MessageFacts facts, TagSet tags) {
+    final key = pack.rules.card;
+    if (key == null || _paused || !packMayAct(facts) || !pack.permissions.contains(PackPermission.card)) return null;
+    final text = tags.detail(tagNameOf(pack.id, key));
+    return text != null && text.isNotEmpty && packTextOk(text) ? text : null;
+  }
+
+  List<PluginAction> _toolActions(Object place, PluginPrefs prefs) {
+    if (_paused || prefs is! PluginSession || !pack.permissions.contains(PackPermission.tool)) return const [];
+    final usesCall = pack.tool!.usesCall;
+    final space = switch (place) {CallPlace(:final space) || SpacePlace(:final space) => space, _ => ''};
+    final grant = usesCall ? CallMediaRuntime.current?.bind(this, space, prefs) : null;
+    if (usesCall && grant == null) return const [];
+    bool active() => !_paused && prefs.deviceActive && (grant?.active() ?? true);
+    return [
+      PluginAction(label: name, icon: icon, run: (host) {
+        if (!active()) return;
+        // Only this fixed host renderer may be presented. No pack can supply
+        // a WidgetBuilder or get the original host through its session.
+        final gated = GatedHost(host, plugin: this, thread: -1);
+        host.present((_) => PortableToolPage(pack: pack, media: grant, active: active, copy: (text) {
+          if (active()) gated.copy(text, say: 'Copied');
+        }));
+      }),
+    ];
+  }
+
   // --- buttons (A.8.5) ---------------------------------------------------------------------------------------------
 
   /// Its buttons for [slot] that are offered for [facts], in the pack's order.
@@ -424,7 +481,11 @@ class PackPlugin extends GhostPlugin {
       if (copied == null) return null;
     }
     final thread = facts.thread;
-    return PluginAction(label: a.label, icon: Lucide.all[a.icon]!, run: (host) => _run(a, host, thread, copied));
+    return PluginAction(label: a.label, icon: Lucide.all[a.icon]!, run: (host) async {
+      if (_paused || (prefs is PluginSession && !prefs.deviceActive) || !packSees(facts)) return;
+      if ((a.verb == 'move' || a.verb == 'markread') && !packMayAct(facts)) return;
+      await _run(a, host, thread, copied);
+    });
   }
 
   /// A button pressed: its one verb, asked of the host through [GatedHost], which holds it to what the pack may do.

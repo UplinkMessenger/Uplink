@@ -4,6 +4,10 @@
 
 Developer mode loads a plugin you're making straight onto your own device, unreviewed, so you can try it, change it and load it again before anyone else sees it. Everything here is in **Settings › Developer › Plugins in development**, and on each plugin's own page there.
 
+Validate a file with `dart packages/uplink_plugin_kit/bin/uplink_plugin.dart check yours.uplinkplugin` from the app checkout. Add `--submission` for Marketplace metadata. Use `build yours.json yours.uplinkplugin` for the canonical bytes and hash.
+
+In **Try it**, tools have isolated fields and a clipboard preview. Exercise every button, including empty input and boundary cases. Forms preview a draft without inserting it. For message modules, check both matches and texts that should stay unchanged.
+
 ## Developer mode
 
 Turn it on with twelve taps on **Settings › About › Version** ([how](https://uplinkmessenger.com/docs/plugin-quick-start/#on)). Plugins in development load only in Developer mode, and run only while it's on: switch it off and they stop, switch it back on and they're there again. While one is on, the list of conversations says so in a quiet line: **A plugin in development is on · Settings › Developer**. They show in Plugins too, under **Settings › Plugins › In development** and as **In development · not reviewed** on their pages, so one never looks like a reviewed plugin.
@@ -88,7 +92,7 @@ Errors stop a plugin loading and being submitted, and its row counts them as pro
 | `too_deep` | It's nested more than 8 deep. |
 | `bad_utf8`, `bad_json` | It isn't UTF-8, or isn't JSON. |
 | `not_object` | The file, a rule, a setting or a condition isn't an object. |
-| `format_unknown` | `format` is missing, or isn't `ghost-plugin/1`. |
+| `format_unknown` | `format` is missing or unsupported in this build. Use `uplink-plugin/1` in an SDK-enabled build. |
 | `needs_newer_app` | `minApp` is newer than this app. |
 | `unknown_field` | A key the format doesn't have, anywhere (a row's `title`, a section's `hidden` and a condition's `group` among them). |
 | `missing` | A required field isn't there. To submit, that includes `icon`, `developer` and `support`. |

@@ -7,35 +7,32 @@
 /// for ElevenLabs until a key is pasted and a voice chosen; a call's voice made on the device never leaves it.
 library;
 
-import '../art/app_icon.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import '../ui/voice_changer_ui.dart';
 import '../voice/channels.dart';
 import '../voice/voice_changer.dart';
-import 'plugin.dart';
 import 'registry.dart';
 
 /// The plugin: what the Marketplace says of it, its page in Settings, and the line over a call while the voice is
 /// changed live.
-class VoiceChangerPlugin extends GhostPlugin {
-  const VoiceChangerPlugin();
+class VoiceChangerPlugin extends UplinkPlugin {
+  const VoiceChangerPlugin()
+      : super(
+          id: pluginId,
+          name: 'Voice changer',
+          home: FeatureHome.optional,
+          requirements: 'Requires your own ElevenLabs key.',
+        );
 
   static const pluginId = 'voicechanger';
-
-  @override
-  String get id => pluginId;
-
-  @override
-  String get name => 'Voice changer';
 
   @override
   String get description => 'Sound like someone else in calls, instantly: deeper, higher, a robot and more, made on your device. And send voice messages in a realistic voice with ElevenLabs.';
 
   @override
   LucideIcon get icon => Lucide.audioLines;
-
-  @override
-  bool get onByDefault => false;
 
   @override
   String get tagline => 'Your voice messages, in another voice, said the way you said them.';

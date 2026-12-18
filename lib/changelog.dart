@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.9', '2026-12-18', [
+    'Build and publish plugins with the new SDK. Add a custom soundboard or shared Spotify queue to a call, try tools before installing, and see what each plugin can access.',
+    'Open the Stardust Shop from the rail to try a look before buying. Desktop menus now open beside their controls, and direct messages line up on the left.',
+  ]),
   ReleaseNotes('0.14.8', '2026-12-18', [
     'Open the Stardust Shop from the navigation rail. Save favorites and try items together on your profile or in a chat preview before you buy.',
     'Direct messages now line up on the left with names and avatars. Only phone texts keep chat bubbles.',

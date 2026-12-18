@@ -9,11 +9,11 @@
 /// off the conversation's last words each time.
 library;
 
-import '../art/app_icon.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
+
 import '../art/lucide.g.dart';
 import 'companies.dart';
 import 'company_marks.g.dart';
-import 'plugin.dart';
 import '../inbox/inbox.dart';
 import '../sms.dart';
 
@@ -30,25 +30,26 @@ String? signInCode(String text) {
   return _codeDigits.firstMatch(text)?.group(0)!.replaceAll(_notDigit, '');
 }
 
-class CodesPlugin extends GhostPlugin {
+class CodesPlugin extends UplinkPlugin {
   /// A code copied: said.
   static void _copied(PluginHost host, String code) {
     host.copy(code, say: 'Copied $code');
   }
 
-  const CodesPlugin();
+  const CodesPlugin()
+      : super(
+          id: 'codes',
+          name: 'Codes',
+          home: FeatureHome.messages,
+          shelf: PluginShelf.organise,
+          onByDefault: true,
+        );
 
   /// The tag a text with a code is given; its detail is the code.
   static const tag = 'code';
 
   /// The section's id.
   static const section = 'codes';
-
-  @override
-  String get id => 'codes';
-
-  @override
-  String get name => 'Codes';
 
   @override
   String get description => 'Sign-in codes get a section of their own, newest first. Tap one to copy it.';
@@ -58,9 +59,6 @@ class CodesPlugin extends GhostPlugin {
 
   // Its card and page on the Plugins page (Matt, 2026-11-17: "redo how the plugins look with their own dedicated plugins page
   // with a marketplace like look how ghostmd has").
-  @override
-  PluginShelf get shelf => PluginShelf.organise;
-
   // Its tags in the Marketplace, so a search by tag finds it beside the plugins from other developers (Matt, 2026-11-20:
   // "plugin tags").
   @override

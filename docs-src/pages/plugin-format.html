@@ -1,12 +1,35 @@
+<h2 id="media">Call tools</h2>
+<p>Declare <code>call.controls</code> and optionally <code>space.header</code> as slots. Under <code>rules.tool</code> add <code>pads</code>, <code>music</code> or both. Media tools cannot open in other slots.</p>
+<p>Each of up to 16 pads has a label and either a stock sound ID or <code>pcm</code> in canonical base64. Use mono unsigned 8-bit PCM at 16 kHz and at most ten seconds in total. The package limit still applies. <code>SoundPad.stockIds</code> lists the stock sounds.</p>
+<p>Set <code>music</code> to <code>{"provider":"spotify"}</code> and optionally add <code>"host":true</code> inside it. Read <code>music.title</code>, <code>music.artist</code>, <code>music.playing</code>, <code>music.waiting</code> and <code>music.live</code>. A button targeting <code>music.add</code> takes an expression returning a Spotify track link or URI.</p>
+<example-file name="listeningroom"/>
+
+<h2 id="collections">Workspace collections</h2>
+<p>With <code>ui.spaces</code>, <code>rules.spaces.features</code> lists <code>channels</code> and optionally <code>pins</code>, <code>notes</code>, <code>tasks</code> and <code>quiet</code>. Uplink manages each collection locally. The plugin never receives the provider’s data. See <a href="https://github.com/UplinkMessenger/team-plugins/blob/main/personal-spaces/personalspaces.uplinkplugin">Personal Spaces</a>.</p>
 <h2 id="visual">Visual plugins</h2>
 <p>Choose <code>ghost-plugin/3</code> for typing effects. A visual pack declares scoped permissions and a <code>rules.effects</code> array. The <a href="https://github.com/UplinkMessenger/Uplink/blob/main/docs/plugin-effects.md">visual plugin guide</a> includes a complete example, a validator and instructions for trying your pack locally. Workspace forms use <code>ghost-plugin/2</code>.</p>
-<h2 id="text">Text plugins</h2>
-<p>A plugin is one file of JSON, named <code>&lt;id&gt;.uplinkplugin</code>, in the <b>ghost-plugin/1</b> format: one object holding the fields below. It's at most 256 KB (262,144 bytes) and nested at most 8 deep. Numbers in it are whole numbers, and <code>null</code> appears only where a field says it may. A key the format doesn't have is a problem at any depth (<code>unknown_field</code>), so a reviewer sees everything a plugin holds. Developer mode loads any file name, and the file laid out however you like.</p>
+<p>A plugin is one file of JSON, named <code>&lt;id&gt;.uplinkplugin</code>, in the <b>uplink-plugin/1</b> format. One object holds the fields below. It's at most 256 KB (262,144 bytes) and nested at most 8 deep. Numbers in it are whole numbers, and <code>null</code> appears only where a field says it may. A key the format doesn't have is a problem at any depth (<code>unknown_field</code>), so a reviewer sees everything a plugin holds. Developer mode loads any file name, and the file laid out however you like.</p>
+
+<p>Existing <code>ghost-plugin/1</code> message filters and <code>ghost-plugin/2</code> forms still load. To migrate a copy, run <code>dart packages/uplink_plugin_kit/bin/uplink_plugin.dart migrate old.uplinkplugin new.json</code> from the app checkout. The command preserves your ID, version and settings. Increase the version and submit the new bytes for review before publishing an update.</p>
+
+<h2 id="tools">Interactive tools</h2>
+<p>Put these fields under <code>rules.tool</code>. Every tool requires <code>ui.tool</code>. Add <code>copy</code> only for a copy button. A tool receives no messages, account details or draft contents. Each open page starts fresh.</p>
+<ul>
+  <li><code>slots</code> selects one or more distinct locations from <code>list.header</code>, <code>conversation.composer</code>, <code>workspace.menu</code>, <code>workspace.chat.header</code> and <code>call.controls</code>.</li>
+  <li><code>inputs</code> maps IDs to field labels. <code>state</code> maps IDs to initial text, whole numbers or booleans. IDs start with a lowercase letter, followed by lowercase letters or digits, up to 24 characters total. Keep them unique. The state name <code>copy</code> is reserved.</li>
+  <li><code>lines</code> maps labels to programs. Provide at least one. <code>buttons</code> maps labels to an object with one target and its program. The target is a state ID or <code>copy</code>. A state change keeps its original type. A copy must produce text.</li>
+  <li>Use up to six entries of each kind. Field and button labels have up to 40 characters. A field accepts up to 200 characters.</li>
+</ul>
+<h3>Programs</h3>
+<p>A program has one to 64 steps and leaves one result. A string, whole number or boolean supplies a value. <code>["read","minutes"]</code> reads a named value. An operation consumes preceding values. For instance, <code>[["read","minutes"],["number"],2,["div"]]</code> gives half the time in whole minutes.</p>
+<p>Text operations are <code>upper lower trim concat length contains starts text</code>. Use <code>number add sub mul div mod</code> for whole numbers. Invalid decimal input and division by zero yield zero. Results are bounded to 2,000 UTF-16 units or ±90,000,000. Compare values with <code>eq gt lt</code> and combine conditions with <code>and or not</code>. A condition followed by two values of the same type and <code>["if"]</code> chooses the first value when true. Both values are evaluated.</p>
+<h3>A complete tool</h3>
+<example-file name="roundtable"/>
 
 <h2 id="fields">The fields</h2>
 <table>
   <tr><th>Field</th><th>What it is</th><th>Rules</th></tr>
-  <tr><td><code>format</code></td><td>The format</td><td>Required. Exactly <code>"ghost-plugin/1"</code>.</td></tr>
+  <tr><td><code>format</code></td><td>The format</td><td>Use <code>"uplink-plugin/1"</code> for new plugins.</td></tr>
   <tr><td><code>id</code></td><td>Your plugin's id</td><td>Required. 3 to 24 lower-case letters and digits, starting with a letter; not one the app keeps (<a href="#ids">below</a>).</td></tr>
   <tr><td><code>version</code></td><td>This version, like <code>1.0.0</code></td><td>Required. Three whole numbers with dots between, each 0 to 99999 with no leading zero. Compared number by number: 1.10.0 is newer than 1.9.0.</td></tr>
   <tr><td><code>name</code></td><td>What it's called</td><td>Required. 1 to 32 characters, one line. Not a built-in plugin's name nor Uplink's.</td></tr>
@@ -17,15 +40,15 @@
   <tr><td><code>hue</code></td><td>Its colour</td><td>Required. One of the sixteen hues below.</td></tr>
   <tr><td><code>shelf</code></td><td>Its category in the Marketplace</td><td>Required. <code>organise</code>, <code>safety</code>, <code>messages</code> or <code>tools</code>.</td></tr>
   <tr><td><code>labels</code></td><td>Its tags in the Marketplace: on its card, on its page and in search</td><td>Required. 1 to 4 different ones from the sixteen below.</td></tr>
-  <tr><td><code>permissions</code></td><td>What it may do beyond reading texts</td><td>Required, and may be <code>[]</code>. Each one a rule uses must be listed (<code>needs_permission</code>), and each one listed must be used (<code>permission_unused</code>). <a href="/docs/plugin-permissions/">What a plugin may do</a>.</td></tr>
-  <tr><td><code>links</code></td><td>The one web page its buttons may open</td><td>0 or 1 https address (<a href="#addresses">below</a>), <code>[]</code> if left out.</td></tr>
+  <tr><td><code>permissions</code></td><td>What it may do</td><td>Required. Each one a rule uses must be listed (<code>needs_permission</code>), and each one listed must be used (<code>permission_unused</code>). <a href="/docs/plugin-permissions/">What a plugin may do</a>.</td></tr>
+  <tr><td><code>links</code></td><td>The one web page a message button may open</td><td>0 or 1 https address (<a href="#addresses">below</a>), <code>[]</code> if left out.</td></tr>
   <tr><td><code>shots</code></td><td>The SHA-256s of its screenshots, in order</td><td>0 to 4. The submission form fills this in from the screenshots you add; leave it out.</td></tr>
   <tr><td><code>developer</code></td><td>Your username</td><td>Needed to submit it; the form puts yours in. 3 to 20 lower-case letters, digits, dots and underscores, starting with a letter or digit, with no <code>..</code> and none of uplink, ghost, gogho, official, verified or support in it.</td></tr>
   <tr><td><code>support</code></td><td>Where people get help with it</td><td>Needed to submit it. An https address or an email address (<a href="#addresses">below</a>), at most 200 characters. Shown on its page for anyone to see.</td></tr>
   <tr><td><code>whatsNew</code></td><td>What this version changed</td><td>0 to 500 characters; line breaks allowed.</td></tr>
   <tr><td><code>minApp</code></td><td>The oldest Uplink it works in</td><td>A version, as <code>version</code>. An older app refuses it (<code>needs_newer_app</code>).</td></tr>
   <tr><td><code>settings</code></td><td>Its own settings</td><td>0 to 24 (<a href="#settings">below</a>); <code>[]</code> if left out.</td></tr>
-  <tr><td><code>rules</code></td><td>What it does</td><td>Required. <code>{"tags", "sections", "actions", "incoming"}</code>, each optional, with at least one tag rule or one section (<code>empty_pack</code>). <a href="/docs/plugin-rules/">Tags, tabs and buttons</a>.</td></tr>
+  <tr><td><code>rules</code></td><td>What it does</td><td>One object containing exactly one of <a href="#tools">tool</a>, <a href="/docs/build-a-plugin/#forms">form</a> or <a href="/docs/plugin-rules/">messages</a>. Only message modules can declare settings or links.</td></tr>
 </table>
 
 <h3>Hues</h3>

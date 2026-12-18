@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
+import 'package:uplink_plugin_sdk/uplink_plugin_sdk.dart';
 
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -17,26 +18,22 @@ import '../ui/video_screen.dart';
 import '../voice/channels.dart';
 import '../voice/voice.dart';
 import '../voice/watch_together.dart';
-import 'plugin.dart';
 import 'registry.dart';
 
-class WatchTogetherPlugin extends GhostPlugin {
-  const WatchTogetherPlugin();
-
-  @override
-  String get id => 'watch';
-
-  @override
-  String get name => 'Watch together';
+class WatchTogetherPlugin extends UplinkPlugin {
+  const WatchTogetherPlugin()
+      : super(
+          id: 'watch',
+          name: 'Watch together',
+          home: FeatureHome.optional,
+          scopes: const {PluginScope.device, PluginScope.circle},
+        );
 
   @override
   String get description => 'Play a video or a song from a Files space on everyone\'s device in a call, in step.';
 
   @override
   LucideIcon get icon => Lucide.film;
-
-  @override
-  bool get onByDefault => false;
 
   @override
   String get hue => 'purple';
@@ -54,9 +51,6 @@ class WatchTogetherPlugin extends GhostPlugin {
   List<PluginReach> get reaches => const [
         PluginReach(Lucide.film, 'The file, from its Files space', 'Each device reads it as it always does; only play, pause and where it is are said in the call.'),
       ];
-
-  @override
-  Set<PluginScope> get scopes => const {PluginScope.device, PluginScope.circle};
 
   /// Whether it is on in the call there is now.
   static bool onInCall() {

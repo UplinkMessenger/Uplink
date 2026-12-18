@@ -19,6 +19,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:uplink_plugin_kit/media.dart';
 
 import '../app_state.dart';
 import '../circles/circles.dart';
@@ -42,7 +43,7 @@ const boardWindow = Duration(seconds: 10);
 /// One pad.
 @immutable
 class BoardSound {
-  const BoardSound({required this.id, required this.name, required this.emoji, this.file});
+  const BoardSound({required this.id, required this.name, required this.emoji, this.file, this.pad});
 
   /// What is said in the call: the name of one of the app's own ("airhorn"), or a circle's clip's id on the relay.
   final String id;
@@ -52,7 +53,9 @@ class BoardSound {
   /// A circle's clip, as a Files space's entry names a file (with its key); null for one of the app's own.
   final SpaceFile? file;
 
-  bool get builtIn => file == null;
+  /// A checked local pad, never bytes or a filename from the room.
+  final SoundPad? pad;
+  bool get builtIn => file == null && pad == null;
 
   /// Where one of the app's own is, among the app's assets.
   String get asset => 'assets/soundboard/$id.wav';
@@ -196,6 +199,22 @@ class Soundboard extends ChangeNotifier {
     return [...builtInSounds, if (c != null) ...circleSounds(c)];
   }
 
+  /// Resolve only within this call's active, locally installed packages.
+  BoardSound? Function(String sender, String key)? resolvePad;
+
+  /// A developer or reviewer taps Listen in an isolated preview. It never
+  /// touches the room, last-played banner or another device.
+  void audition(SoundPad pad) {
+    if (_session?.deafened == true || quiet) return;
+    unawaited(_play(BoardSound(id: 'preview', name: pad.label, emoji: '🔊', pad: pad), null));
+  }
+
+  String? pressPad(String key) {
+    final sound = resolvePad?.call(_session?.route.me ?? '', key);
+    if (sound == null || _session == null) return 'This sound is unavailable in this call.';
+    return press(sound);
+  }
+
   /// A pad pressed: said to the call there is, and played here. Why not, where it was not: too many at once.
   String? press(BoardSound s) {
     final sess = _session;
@@ -206,7 +225,7 @@ class Soundboard extends ChangeNotifier {
     if (!_allowed('me')) return 'Give it a moment.';
     sess.saySound(s.id);
     _show((by: 'me', sound: s, at: DateTime.now()));
-    if (!sess.deafened) unawaited(_play(s, sess.channel));
+    if (!sess.deafened && (s.pad == null || !quiet)) unawaited(_play(s, sess.channel, by: sess.route.me));
     return null;
   }
 
@@ -217,12 +236,15 @@ class Soundboard extends ChangeNotifier {
   /// played too many, and this device hears the soundboard.
   void _heard(String from, String id) {
     final sess = _session;
-    if (sess == null || !isOn() || !_allowed(from)) return;
-    final s = soundsOf(sess.channel).where((x) => x.id == id).firstOrNull;
+    if (sess == null) return;
+    final portable = id.startsWith('pad:');
+    if (portable ? !sess.members.containsKey(from) : !isOn()) return;
+    if (!_allowed(from)) return;
+    final s = portable ? resolvePad?.call(from, id) : soundsOf(sess.channel).where((x) => x.id == id).firstOrNull;
     if (s == null) return;
     _show((by: from, sound: s, at: DateTime.now()));
     if (quiet || sess.deafened) return;
-    unawaited(_play(s, sess.channel));
+    unawaited(_play(s, sess.channel, by: from));
   }
 
   /// Whether [who] may play another now: no more than [boardBurst] in [boardWindow].
@@ -248,18 +270,40 @@ class Soundboard extends ChangeNotifier {
   }
 
   /// Plays [s] here at the soundboard's own loudness; not at all where that is nothing or [_atOnce] are playing.
-  Future<void> _play(BoardSound s, VoiceChannel? space) async {
+  Future<void> _play(BoardSound s, VoiceChannel? space, {String? by}) async {
+    final session = _session;
+    Directory? temporary;
     final loud = volume / 100;
     if (loud <= 0 || _playing >= _atOnce) return;
     _playing++;
     try {
       // A clip that is not here in a moment is not played late, out of nowhere; it goes on coming down for next time.
-      final path = await locate(s, space).timeout(const Duration(seconds: 4));
+      final pad = s.pad;
+      final String path;
+      if (pad != null && pad.stock == null) {
+        // Only generate audio from validated PCM. Never open an author-supplied container.
+        temporary = await Directory.systemTemp.createTemp('uplink-pad-');
+        path = (await File('${temporary.path}/pad.wav').writeAsBytes(pad.wave())).path;
+      } else {
+        final stock = pad == null ? s : builtInSounds.firstWhere((sound) => sound.id == pad.stock);
+        path = await locate(stock, space).timeout(const Duration(seconds: 4));
+      }
+      if (pad != null) {
+        if (quiet || _session?.deafened == true || !identical(session, _session)) return;
+        if (by != null && (session == null || resolvePad?.call(by, s.id) == null)) return;
+      }
       await player(path, loud);
     } catch (_) {
       // Not here, or no player on this device: the call goes on without it.
     } finally {
       _playing--;
+      if (temporary != null) {
+        try {
+          await temporary.delete(recursive: true);
+        } on FileSystemException {
+          // The platform also cleans temporary clip files.
+        }
+      }
     }
   }
 

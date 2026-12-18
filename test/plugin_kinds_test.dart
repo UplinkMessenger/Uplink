@@ -157,7 +157,7 @@ void main() {
       'snippet': 'No thanks, also I live in NC',
       'heard': 'Hi Matthew, want a free attic insulation, window, or gutter service quote before winter while we\'re in your area this week?',
     });
-    final facts = MessageFacts.conversation(c);
+    final facts = SmsFacts.conversation(c);
     expect(facts.text, startsWith('Hi Matthew'));
     final tags = const KindsPlugin().tuned.first(facts, PluginPrefs.none);
     expect(tags.single.detail, 'sales');

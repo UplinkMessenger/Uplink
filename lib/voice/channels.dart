@@ -34,6 +34,7 @@ import 'roles.dart';
 import 'leveler.dart';
 import 'live_changer.dart';
 import 'screen_sound.dart';
+import '../plugins/pack/call_media.dart';
 import 'soundboard.dart';
 import 'spotify.dart';
 import 'watch_together.dart';
@@ -1364,6 +1365,7 @@ class Voice extends ChangeNotifier {
       CallCaptions.instance.follow();
       // And what the call watches together (watch_together.dart).
       WatchTogether.instance.follow();
+      CallMediaRuntime.follow(s, _app);
       // And its soundboard (soundboard.dart).
       Soundboard.instance.follow();
       // And the music played to it (spotify.dart).
@@ -1461,6 +1463,7 @@ class Voice extends ChangeNotifier {
       Analytics.instance.capture(UsageEvent.callLeft, {if (since != null) 'seconds': DateTime.now().difference(since).inSeconds, 'screen': s.screen, 'video': s.video});
     }
     session = null;
+    CallMediaRuntime.follow(null, null);
     CallCaptions.instance.follow();
     WatchTogether.instance.follow();
     Soundboard.instance.follow();

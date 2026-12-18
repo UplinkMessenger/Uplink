@@ -16,6 +16,8 @@ import '../../kit/graphite.dart';
 import '../boned.dart';
 import '../skeleton.dart' show SkeletonPicture;
 import '../../app_state.dart';
+import '../../plugins/workspace_collections.dart';
+import 'workspace_collections.dart';
 import '../../art/app_icon.dart';
 import '../../analytics/analytics.dart' show UsagePage;
 import '../../art/lucide.g.dart';
@@ -45,7 +47,6 @@ import 'arrange_channels.dart';
 import 'discord_voice_rows.dart';
 import 'workspace_pages.dart';
 import 'workspace_tools.dart';
-import '../../plugins/workspace_access.dart';
 
 /// A workspace's own colour: its network's, as the network's rows have it (inbox_ui.dart): Slack's purple, Discord's
 /// indigo.
@@ -318,9 +319,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             if (!t.spaceTree && _w.offers(WorkspaceFeature.people))
               WorkspaceQuickRow(key: const ValueKey('workspace-people'), icon: Lucide.users, label: 'People'.t, onPress: () => openWorkspacePage(context, WorkspaceMembersPage(network: _n, workspace: ws.id), 'people:${ws.key}')),
             if (_n case final AccountHelper helper)
-              if (helper.sources.list(WorkspaceVault.personal, helper.id, ws.me, ws.id).isNotEmpty)
+              if (helper.sources.forOwner(helper.id, ws.me, ws.id).isNotEmpty)
                 WorkspaceQuickRow(icon: Lucide.bookmark, label: 'Saved sources',
                     onPress: () => push<void>(context, (_) => SavedSources(network: helper, team: ws))),
+            for (final p in spacePacks(app))
+              WorkspaceQuickRow(icon: p.icon, label: p.name, onPress: () {
+                final allowed = PluginRegistry.instance.authorize(p, AppStore(app));
+                push<void>(context, (_) => SpacesPage(plugin: p, authorized: allowed));
+              }),
             ...plugins,
             if (_error != null)
               Padding(
