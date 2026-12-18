@@ -40,6 +40,7 @@ import '../dialup/bevel.dart' show isBevelChrome;
 import '../inbox_ui.dart' show inboxMark, openInboxChat, openInboxSignIn;
 import '../screen_share.dart' show discordGoLiveChoice;
 import '../shell.dart';
+import '../sidebar_group_folding.dart';
 import '../sidebar_thread.dart';
 import '../sidebar_space.dart';
 import '../../voice/channels.dart' show Voice;
@@ -128,9 +129,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   bool _read = false;
   String? _error;
 
-  /// Groupings folded away, by heading.
-  final Set<String> _folded = {};
-
   @override
   void initState() {
     super.initState();
@@ -147,8 +145,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       unawaited(_list());
     }
   }
-
-  void _fold(String k) => setState(() => _folded.contains(k) ? _folded.remove(k) : _folded.add(k));
 
   /// The network as Discord's helper, where its servers have voice channels (lib/inbox/discord_voice.dart).
   AccountHelper? get _voiceHelper {
@@ -240,7 +236,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       }
     }
     final voice = {for (final v in _voiceHelper?.voiceChannels(ws.id) ?? const <DiscordVoiceChannel>[]) v.id: v};
-    final layouts = WorkspaceLayouts.of(AppState.of(context));
+    final app = AppState.of(context);
+    final layouts = WorkspaceLayouts.of(app);
+    final folding = SidebarGroupFolding.workspace(app, ws.key);
     final layout = layouts.layoutOf(ws.key);
     final items = [
       for (final c in arranged.values)
@@ -265,7 +263,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         if (_w.kindOf(c.id) == WorkspaceChatKind.dm || _w.kindOf(c.id) == WorkspaceChatKind.group) c,
     ]..sort((a, b) => b.date.compareTo(a.date));
     final place = WorkspacePlace(network: _n.id, workspace: ws.id, name: ws.name, url: ws.url, me: ws.me);
-    final app = AppState.of(context);
     final plugins = PluginRegistry.instance.widgetsIn(Slots.workspaceSidebar, context, place, AppStore(app));
     final foot = AppShell.pillRoom(context) + MediaQuery.paddingOf(context).bottom;
     final channelCount = arranged.length + voice.length;
@@ -347,24 +344,24 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 _Heading(
                   key: const ValueKey('workspace-heading-channels'),
                   name: 'Channels'.t,
-                  folded: _folded.contains('category:'),
-                  onFold: () => _fold('category:'),
+                  folded: folding.isFolded('category:'),
+                  onFold: () => folding.toggle('category:'),
                   onAdd: _w.offers(WorkspaceFeature.newChannel) ? () => askNewChannel(context, _n, ws.id) : null,
                   addLabel: 'New channel'.t,
                   onMenu: () => arrange.listMenu(context),
                 )
               else
-                arrange.heading(context, g, folded: _folded.contains('category:${g.id}'), onFold: () => _fold('category:${g.id}')),
+                arrange.heading(context, g, folded: folding.isFolded('category:${g.id}'), onFold: () => folding.toggle('category:${g.id}')),
               for (final id in g.items)
                 if (arranged[id] case final c?)
-                  ..._textRows(context, arrange, g, c, threads[id] ?? const [], selected)
+                  ..._textRows(context, arrange, g, c, threads[id] ?? const [], selected, folded: folding.isFolded('category:${g.id}'))
                 else if (voice[id] case final v?)
-                  if (!_folded.contains('category:${g.id}') || v.people.isNotEmpty || discordCallIn(ws.id, id) != null)
+                  if (!folding.isFolded('category:${g.id}') || v.people.isNotEmpty || discordCallIn(ws.id, id) != null)
                     _voiceRow(context, ws, arrange, g, v),
             ],
             if (channelCount == 0 && !_read)
               BonedList(label: 'Loading', count: 8, row: (context, i) => WorkspaceChatTile(network: _n.id, icon: Lucide.hash, name: boneWords(12, i), onPress: () {}))
-            else if (channelCount == 0 && _joined.isEmpty && !_folded.contains('category:'))
+            else if (channelCount == 0 && _joined.isEmpty && !folding.isFolded('category:'))
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
                 child: Text(_w.offers(WorkspaceFeature.browse) ? 'Not in any channels yet. Browse them to join one.'.t : 'No channels you can read here.'.t, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
@@ -373,17 +370,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _Heading(
               key: const ValueKey('workspace-heading-dms'),
               name: 'Direct messages'.t,
-              folded: _folded.contains('dms'),
-              onFold: () => setState(() => _folded.contains('dms') ? _folded.remove('dms') : _folded.add('dms')),
+              folded: folding.isFolded('dms'),
+              onFold: () => folding.toggle('dms'),
               onAdd: () => openWorkspacePage(context, WorkspaceMembersPage(network: _n, workspace: ws.id, toWrite: true), 'people:${ws.key}'),
               addLabel: 'New message'.t,
             ),
-            if (!_folded.contains('dms') && !_read && dms.isEmpty)
+            if (!folding.isFolded('dms') && !_read && dms.isEmpty)
               BonedList(label: 'Loading your conversations…', count: 4, row: (context, i) => WorkspaceChatTile(
                 network: _n.id, name: boneWords(13, i), line: boneWords(26, i), onPress: () {},
                 face: Avatar(people: [Person(address: '', name: boneWords(8, i))], size: t.lenOf('1.875rem'), presence: false),
               )),
-            if (!_folded.contains('dms'))
+            if (!folding.isFolded('dms'))
               for (final c in dms)
                 WorkspaceChatTile(
                   key: ValueKey('workspace-chat-${c.id}'),
@@ -411,8 +408,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 typedef _Chan = ({String id, String name, bool private, int unread, int mentions, bool muted, WorkspaceChannel? ch});
 
 extension on _WorkspaceScreenState {
-  Iterable<Widget> _textRows(BuildContext context, _Arrangement arrange, LayoutGroup g, _Chan c, List<_Chan> threads, bool Function(String) selected) sync* {
-    final folded = _folded.contains('category:${g.id}');
+  Iterable<Widget> _textRows(BuildContext context, _Arrangement arrange, LayoutGroup g, _Chan c, List<_Chan> threads, bool Function(String) selected, {required bool folded}) sync* {
     bool visible(_Chan item) => !folded || (item.unread > 0 && !item.muted) || selected(item.id);
     final children = folded ? threads.where(visible).toList() : threads;
     if (!visible(c) && children.isEmpty) return;
