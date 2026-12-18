@@ -144,8 +144,9 @@ class AppShell extends StatefulWidget {
   /// upright is 360 to 430; a folding phone opened out is 700 or more.
   static const wideAt = 640.0;
 
-  /// On Android the strip under the status bar is one tone across the whole window, the rail's ([_StatusStrip]);
-  /// elsewhere it is as it was. Asked of the target platform, which a test may set, and never in a browser.
+  /// On Android the strip under the status bar is one tone across the whole window, over every page ([_StatusStrip]);
+  /// on an iPhone a page open over the list has the bar for its own. Asked of the target platform, which a test may
+  /// set, and never in a browser.
   static bool get androidBar => !PlatformInfo.isWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// How much of a wide window the list takes: as the Mac's has it, less where the window is only just wide.
@@ -2018,8 +2019,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       // corner, with no strip: on a narrow screen every bit of width is the list's.
       // Dial-Up's taskbar is always a strip along the foot (NavPill), never stood up in a corner.
       final dialup = isBevelChrome(t);
-      // The body a card under the computer's title strip, beside the rail (UnderStrip).
-      final card = railed && !dialup && UnderStrip.of(context);
+      // The body a card beside the rail, under the computer's title strip (UnderStrip) or a phone's status bar.
+      final card = railed && !dialup && (UnderStrip.of(context) || edges.top > 0);
       final docked = !railed && !dialup && !wide && !Sms.computer && box.maxHeight - edges.vertical >= NavPill.railHeight(t, _rings) + t.lenOf('8rem');
       // A page that has finished sliding over the list covers all of it.
       final covered = !wide && _open != null && _open!.animation?.status == AnimationStatus.completed;
@@ -2030,6 +2031,50 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
       final panel = railed && !hidden && !Sms.followsPhone && !t.graphite;
       final panelRoom = panel ? ProfilePanel.roomOf(t) : 0.0;
       final filesSidebar = wide && !hidden ? _filesSidebar : null;
+      // The bar and the card's top edge stay over the pane beside the list, and over every page on Android, but for a
+      // call that fills a phone's screen, whose black ground runs under the bar with its light icons.
+      final barOver = wide || (AppShell.androidBar && !(_open != null && (_showing == 'voice' || _paneShowsCall)));
+      // The card's edge (Matt, 2026-12-12: "make the top corner of the app rounded so the main body of the app feels
+      // like it flows into a card like discord and slack do"; and on phones, 2026-12-18): its top corner rounded and
+      // its top edge drawn in the rail's line, over the list and the pane rather than clipped. On a phone the rail's
+      // tone runs on over the status bar, so the two are one ground with nothing drawn between them; over a page that
+      // covers the rail there the edge is the whole width, and the page slides over the corner.
+      final cardBar = [
+        if (card && edges.top > 0)
+          PositionedDirectional(
+            key: const ValueKey('shell-status-bar'),
+            start: 0,
+            end: 0,
+            top: 0,
+            height: edges.top,
+            child: IgnorePointer(child: _sideTone(rail: true, const _StatusStrip(rule: false))),
+          ),
+        if (card)
+          PositionedDirectional(
+            key: const ValueKey('shell-card-top'),
+            start: barOver && !wide && _open != null ? 0 : railW + UnderStrip.corner,
+            end: 0,
+            top: edges.top,
+            height: 1,
+            child: IgnorePointer(child: _sideTone(rail: true, Builder(builder: (context) => ColoredBox(color: context.tokens.color('app-rail-rule'))))),
+          ),
+      ];
+      final cardCorner = [
+        if (card && !covered)
+          PositionedDirectional(
+            key: const ValueKey('shell-card-corner'),
+            start: railW,
+            top: edges.top,
+            width: UnderStrip.corner,
+            height: UnderStrip.corner,
+            child: IgnorePointer(
+              child: _sideTone(
+                rail: true,
+                Builder(builder: (context) => CustomPaint(painter: _CardCorner(ground: context.tokens.color('glacier-bg'), line: context.tokens.color('app-rail-rule'), rtl: Directionality.of(context) == TextDirection.rtl))),
+              ),
+            ),
+          ),
+      ];
       return _ShellScope(
         shell: this,
         openingCircle: _landing != null,
@@ -2256,20 +2301,20 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                     ),
                   ),
                 ),
-              // Under a phone's or a tablet's status bar the bar is one colour across (Matt, 2026-12-03: "The navbar and
-              // sidebar color split bleeds into the top bar on android where the time and everything is"): beside an
-              // open page the page's, over the rail and the list, whose tones begin under it; on a folded phone the
-              // list's, which fills the rest of the bar. A computer's window has no status bar over it (no top padding),
-              // so its rail and list run the window's height.
+              // Without the rail there is no card: beside an open page the bar over the list is the page's tone, as the
+              // rest of it is (Matt, 2026-12-03: "The navbar and sidebar color split bleeds into the top bar on android
+              // where the time and everything is"). A computer's window has no status bar over it (no top padding).
               // On Android the bar is laid across the whole window instead, further up (AppShell.androidBar).
-              if (!dialup && edges.top > 0 && (railed || wide) && !AppShell.androidBar)
-                PositionedDirectional(key: const ValueKey('shell-status-bar'), start: 0, top: 0, height: edges.top, width: railW + (hidden ? 0 : side), child: IgnorePointer(child: _sideTone(on: !wide, Builder(builder: (context) => ColoredBox(color: context.tokens.color('glacier-bg')))))),
+              if (!dialup && edges.top > 0 && wide && !card && !AppShell.androidBar)
+                PositionedDirectional(key: const ValueKey('shell-status-bar'), start: 0, top: 0, height: edges.top, width: side, child: IgnorePointer(child: ColoredBox(color: t.color('glacier-bg')))),
               // The line between the list and the pane. Not under Dial-Up, where the list's own raised border ends it
               // (_SideFrame): the strip of teal desktop that stood there is gone (Matt, 2026-11-17: "remove the teal
               // divider line that we have on the dial up theme to the right of the sidebar, instead we should just use
               // the normal border here wrapping the whole sidebar in the standard border like we do for the rest of
               // elements").
               if (wide && !dialup && !hidden) PositionedDirectional(key: const ValueKey('shell-rule'), start: railW + side, top: 0, bottom: 0, width: 1, child: ColoredBox(color: t.color('app-rule'))),
+              if (!barOver && !covered) ...cardBar,
+              if (!wide) ...cardCorner,
               PositionedDirectional(
                 key: const ValueKey('shell-pane'),
                 start: wide ? railW + side + (dialup || hidden ? 0 : 1) : 0,
@@ -2397,14 +2442,15 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                     },
                   ),
                 ),
-              // Under Android's status bar one solid strip from edge to edge, over the list, the page and anything beside
-              // it, at every width (Matt, 2026-12-09: "make android top bar one solid color across the app (the dark
-              // color we use for the navigation rail) right now it is divided into two sections for the sidebar area and
-              // the main chat window"). The list's tone, with the list's hairline under it, not the rail's near-black
+              // Under Android's status bar, without the rail (beside it the card's: [cardBar]), one solid strip from edge
+              // to edge, over the list, the page and anything beside it, at every width (Matt, 2026-12-09: "make android
+              // top bar one solid color across the app (the dark color we use for the navigation rail) right now it is
+              // divided into two sections for the sidebar area and the main chat window"). The list's tone, with the
+              // list's hairline under it, not the rail's near-black
               // (Matt, 2026-12-10: "add a hairine border below the android titlebar and make it the middle dark color not
               // straight black (same color as the sidebar)"). Its icons follow the strip, light on a dark one. Not under
               // a call that fills a phone's screen, whose black ground runs under the bar with its light icons.
-              if (AppShell.androidBar && !dialup && edges.top > 0 && !(!wide && _open != null && (_showing == 'voice' || _paneShowsCall)))
+              if (AppShell.androidBar && !card && !dialup && edges.top > 0 && barOver)
                 PositionedDirectional(
                   key: const ValueKey('shell-status-bar'),
                   start: 0,
@@ -2413,33 +2459,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
                   height: edges.top,
                   child: IgnorePointer(child: _sideTone(const _StatusStrip())),
                 ),
-              // Under the computer's title strip, the body beside the rail is a card set into the rail's tone: its top
-              // corner rounded and its top edge drawn in the rail's line (UnderStrip, lib/ui/window_chrome.dart; Matt,
-              // 2026-12-12: "make the top corner of the app rounded so the main body of the app feels like it flows
-              // into a card like discord and slack do"). Over the list and the pane, drawn there rather than clipped.
-              if (card && !covered) ...[
-                PositionedDirectional(
-                  key: const ValueKey('shell-card-top'),
-                  start: railW + UnderStrip.corner,
-                  end: 0,
-                  top: 0,
-                  height: 1,
-                  child: IgnorePointer(child: _sideTone(rail: true, Builder(builder: (context) => ColoredBox(color: context.tokens.color('app-rail-rule'))))),
-                ),
-                PositionedDirectional(
-                  key: const ValueKey('shell-card-corner'),
-                  start: railW,
-                  top: 0,
-                  width: UnderStrip.corner,
-                  height: UnderStrip.corner,
-                  child: IgnorePointer(
-                    child: _sideTone(
-                      rail: true,
-                      Builder(builder: (context) => CustomPaint(painter: _CardCorner(ground: context.tokens.color('glacier-bg'), line: context.tokens.color('app-rail-rule'), rtl: Directionality.of(context) == TextDirection.rtl))),
-                    ),
-                  ),
-                ),
-              ],
+              if (barOver) ...cardBar,
+              if (wide) ...cardCorner,
               // The call's picture while its page is not on the screen (GMFB-64, lib/ui/call_float.dart): over the list
               // and the pane, under a call ringing.
               Positioned.fill(child: CallFloatLayer(onOpen: openCall)),
@@ -2674,10 +2695,13 @@ class _SideFrame extends StatelessWidget {
 }
 
 /// The strip under Android's status bar (AppShell.androidBar): the tone it is drawn in, the list's under Uplink's own
-/// look, a hairline of the list's rule along its foot, and the bar's icons light on it where it is dark and dark where
-/// it is light, whatever is under it.
+/// look, the rail's over the card beside it; a hairline of the list's rule along its foot ([rule]); and the bar's icons
+/// light on it where it is dark and dark where it is light, whatever is under it.
 class _StatusStrip extends StatelessWidget {
-  const _StatusStrip();
+  const _StatusStrip({this.rule = true});
+
+  /// Not over the card, whose own edge is the line under the bar.
+  final bool rule;
 
   @override
   Widget build(BuildContext context) {
@@ -2692,7 +2716,7 @@ class _StatusStrip extends StatelessWidget {
       child: ColoredBox(
         key: const ValueKey('shell-status-strip'),
         color: color,
-        child: Align(
+        child: !rule ? null : Align(
           alignment: Alignment.bottomCenter,
           child: SizedBox(key: const ValueKey('shell-status-rule'), height: 1, width: double.infinity, child: ColoredBox(color: context.tokens.color('app-rule'))),
         ),
