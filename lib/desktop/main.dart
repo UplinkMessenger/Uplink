@@ -333,7 +333,8 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // Loaded: the window its own size again, and the app in it; on its own with no username yet, the small window for
   // signing up or in (lib/desktop/window_size.dart; Matt, 2026-11-20: "make the sign up / sign in window smaller").
   // As soon as it is loaded, however little of the logo's film has played (Matt, 2026-12-12: "let's only show the
-  // loading screen as long as it's needed so we can speed things up").
+  // loading screen as long as it's needed so we can speed things up"), but for the Mac's scene, which is seen for a
+  // moment and always clears off the app in full (LaunchHandoff; Matt, 2026-12-18).
   if (firstSync) {
     await waitForDesktopSync(state, step, local: Future.wait<void>([peopleUp, inboxUp]), account: Me.instance.firstSync);
   }

@@ -83,6 +83,42 @@ void main() {
     });
   }
 
+  testWidgets('Mac handoff is seen for a moment and plays in full, whatever the app holds up', (tester) async {
+    final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
+    final up = ValueNotifier(false);
+    var completed = 0;
+    await pumpScreen(tester, await loadSheet(tester), ValueListenableBuilder<bool>(
+      valueListenable: up,
+      builder: (context, show, _) => !show ? const SizedBox() : LaunchHandoff(
+        splash: (exit) => LaunchSplash(step: step, inset: 30, exit: exit),
+        app: const ColoredBox(key: ValueKey('desktop'), color: Color(0xff292c34)),
+        onRevealed: () async { completed++; },
+      ),
+    ), AppState(), size: const Size(1024, 640), platform: 'desktop');
+    double sky() => tester.getRect(find.byKey(const ValueKey('launch-sky')).first).width;
+    double shown() => tester.widget<FadeTransition>(find.ancestor(of: find.byKey(const ValueKey('desktop')), matching: find.byType(FadeTransition)).first).opacity.value;
+    // Loaded at once: the scene is still seen for its moment, the app painted under it but not to be seen.
+    up.value = true;
+    await tester.pump();
+    final small = sky();
+    for (var at = 0; at < LaunchHandoff.hold.inMilliseconds - 50; at += 50) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(sky(), small);
+    expect(shown(), closeTo(1 / 255, 1e-9));
+    // Frames the app's own work holds up for a second each move the scene on by one step and no more, so it is drawn
+    // all the way through.
+    var frames = 0;
+    while (find.byType(LaunchSplash).evaluate().isNotEmpty && frames < 200) {
+      await tester.pump(const Duration(seconds: 1));
+      frames++;
+    }
+    expect(frames, greaterThanOrEqualTo(LaunchHandoff.reveal.inMilliseconds ~/ LaunchHandoff.longestStep.inMilliseconds));
+    expect(frames, lessThan(60));
+    expect(completed, 1);
+    expect(shown(), 1);
+  });
+
   for (final reduced in [false, true]) {
     testWidgets('Mac handoff fills the desktop before revealing it (reduced: $reduced)', (tester) async {
       final ready = ValueNotifier(false);
@@ -109,11 +145,21 @@ void main() {
       await tester.pump();
       await tester.pump();
       final app = tester.element(find.byKey(const ValueKey('desktop')));
+      Future<void> play(int ms) async {
+        for (var at = 0; at < ms; at += 10) {
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+      }
+
       if (!reduced) {
         expect(tester.element(splash), same(original));
-        await tester.pump(const Duration(milliseconds: 210));
+        // Through what is left of the scene's moment.
+        for (var at = 0; sky().width == 300 && at < 2000; at += 10) {
+          await play(10);
+        }
+        await play(200);
         expect(sky().width, inExclusiveRange(300, 1024));
-        await tester.pump(const Duration(milliseconds: 450));
+        await play(420);
         expect(sky(), const Rect.fromLTWH(0, 0, 1024, 640));
         final islands = find.image(const AssetImage('assets/art/orbit/launch-islands.webp'));
         expect(islands, findsNWidgets(4));
@@ -125,7 +171,7 @@ void main() {
         var top = tester.getTopLeft(bank).dy;
         expect(top, greaterThan(sky().center.dy));
         for (var frame = 0; frame < 19; frame++) {
-          await tester.pump(const Duration(milliseconds: 40));
+          await play(40);
           // The same four clouds, moon and planet stay mounted. No new
           // cloud row enters above them while the app becomes visible.
           expect(skyParts, findsNWidgets(6));
@@ -139,8 +185,7 @@ void main() {
         expect(tester.getCenter(skyParts.at(4)).dx, greaterThan(right.dx));
         expect(tester.getCenter(skyParts.at(3)).dy, greaterThan(left.dy));
         expect(tester.getCenter(skyParts.at(4)).dy, greaterThan(right.dy));
-        await tester.pump(const Duration(milliseconds: 50));
-        await tester.pump();
+        await play(80);
       }
       expect(splash, findsNothing);
       expect(completed, 1);

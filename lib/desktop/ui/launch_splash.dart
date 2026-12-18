@@ -17,23 +17,47 @@ typedef SplashStep = ({String words, double? progress});
 
 /// Keep the original scene mounted while the Mac switches to the full
 /// transparent frame. Mount the real desktop once, behind the expanding sky.
+///
+/// The scene always plays and clears (Matt, 2026-12-18: "the app doesn't wait for the animation to play and clear when
+/// loading it just all happens in a split second"). It stands for at least [hold], which a slow load uses up by
+/// itself, and the way out moves at most [longestStep] a frame: the app's first frames are its heaviest, and a clock
+/// that ran on through them left the clouds gone by the next frame drawn.
 class LaunchHandoff extends StatefulWidget {
   const LaunchHandoff({super.key, required this.splash, this.app, this.onRevealed});
   final Widget Function(Animation<double>) splash;
   final Widget? app;
   final Future<void> Function()? onRevealed;
 
+  /// How long the small scene is seen at the least, from its first frame.
+  static const hold = Duration(milliseconds: 1200);
+
+  /// How long the scene takes to grow over the window and clear off the app.
+  static const reveal = Duration(milliseconds: 1450);
+
+  /// The most the way out moves in one frame, however long that frame took.
+  static const longestStep = Duration(milliseconds: 34);
+
   @override
   State<LaunchHandoff> createState() => _LaunchHandoffState();
 }
 
-class _LaunchHandoffState extends State<LaunchHandoff> with SingleTickerProviderStateMixin {
-  late final _exit = AnimationController(vsync: this, duration: const Duration(milliseconds: 1450));
-  bool _done = false;
+class _LaunchHandoffState extends State<LaunchHandoff> with TickerProviderStateMixin {
+  late final _exit = AnimationController(vsync: this);
+  late final _ticker = createTicker(_tick);
+  Duration _last = Duration.zero, _played = Duration.zero;
+  Timer? _holding;
+  bool _held = false, _laidOut = false, _done = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _holding = Timer(LaunchHandoff.hold, () {
+        _held = true;
+        _reveal();
+      });
+    });
     if (widget.app != null) _afterLayout();
   }
 
@@ -46,23 +70,41 @@ class _LaunchHandoffState extends State<LaunchHandoff> with SingleTickerProvider
   void _afterLayout() {
     // Start after desktop layout so first-frame work can't skip the animation.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_reveal());
+      if (!mounted) return;
+      _laidOut = true;
+      _reveal();
     });
   }
 
-  Future<void> _reveal() async {
+  void _reveal() {
+    if (!_laidOut || _done || _ticker.isActive) return;
     if (MediaQuery.disableAnimationsOf(context)) {
       _exit.value = 1;
-    } else {
-      await _exit.forward();
+      unawaited(_finish());
+    } else if (_held) {
+      unawaited(_ticker.start());
     }
-    if (!mounted) return;
+  }
+
+  void _tick(Duration now) {
+    final step = now - _last;
+    _last = now;
+    _played += step < LaunchHandoff.longestStep ? step : LaunchHandoff.longestStep;
+    _exit.value = _played.inMicroseconds / LaunchHandoff.reveal.inMicroseconds;
+    if (_exit.value < 1) return;
+    _ticker.stop();
+    unawaited(_finish());
+  }
+
+  Future<void> _finish() async {
     setState(() => _done = true);
     await widget.onRevealed?.call();
   }
 
   @override
   void dispose() {
+    _holding?.cancel();
+    _ticker.dispose();
     _exit.dispose();
     super.dispose();
   }
@@ -73,7 +115,9 @@ class _LaunchHandoffState extends State<LaunchHandoff> with SingleTickerProvider
     textDirection: TextDirection.ltr,
     children: [
       if (widget.app != null)
-        FadeTransition(opacity: _exit.drive(CurveTween(curve: const Interval(.42, .44))), child: widget.app),
+        // Not quite nothing before the sky covers the window: at nothing it isn't painted at all, and its first
+        // painting then fell just as the clouds were to clear.
+        FadeTransition(opacity: _exit.drive(Tween(begin: 1 / 255, end: 1.0).chain(CurveTween(curve: const Interval(.42, .44)))), child: widget.app),
       if (!_done)
         AbsorbPointer(key: const ValueKey('launch-overlay'), child: widget.splash(_exit)),
     ],
