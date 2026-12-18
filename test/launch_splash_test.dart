@@ -25,7 +25,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
 
-  testWidgets('Mac splash keeps the panel centered and only islands cross its edges', (tester) async {
+  testWidgets('Mac splash keeps the panel centered with a cloud and islands crossing its edges', (tester) async {
     final step = ValueNotifier<SplashStep>((words: 'Downloading 0.14.7', progress: .64));
     await pumpScreen(tester, await loadSheet(tester), LaunchSplash(step: step, inset: 30),
         AppState(), platform: 'desktop', size: const Size(360, 340));
@@ -39,8 +39,11 @@ void main() {
     expect(tester.getCenter(find.byType(GlacierProgressBar)).dx, 180);
     final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
     drawn.keep('build/themes/launch-splash/mac.png');
+    expect(drawn.at(const Offset(22, 84)).a, greaterThan(.5));
+    expect(drawn.at(const Offset(342, 84)).a, 0);
+    expect(drawn.at(const Offset(2, 84)).a, 0);
     for (final x in [18.0, 342.0]) {
-      expect(drawn.at(Offset(x, 90)).a, 0);
+      expect(drawn.at(Offset(x, 50)).a, 0);
       expect(drawn.at(Offset(x, 300)).a, 0);
       expect(drawn.at(Offset(x, x < 180 ? 190 : 218)).a, greaterThan(.9));
     }

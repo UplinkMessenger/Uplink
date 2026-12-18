@@ -80,7 +80,7 @@ class _CloudSky extends StatelessWidget {
       cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
       excludeFromSemantics: true,
     );
-    // Only the islands paint in the clear Mac margins. Keep the sky and
+    // Only the islands and cloud paint in the clear Mac margins. Keep the sky and
     // contrast gradient clipped together to the original 300 x 340 panel.
     return Stack(children: [
       Positioned.fill(left: inset, right: inset, child: ClipRRect(
@@ -101,6 +101,19 @@ class _CloudSky extends StatelessWidget {
           )),
         ])),
       )),
+      // Fade the cropped edge of the login cloud into the transparent margin.
+      if (inset > 0)
+        Positioned(left: inset - 27, top: 42, width: 92, height: 80, child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) => const RadialGradient(
+            center: Alignment(0, .1), radius: .48,
+            colors: [Color(0xffffffff), Color(0x00ffffff)],
+            stops: [.59, 1],
+          ).createShader(rect),
+          child: Image.asset('assets/art/orbit/cirrus.webp',
+            fit: BoxFit.none, alignment: Alignment.bottomLeft,
+            scale: 6, excludeFromSemantics: true),
+        )),
       Positioned(top: 156, left: inset > 0 ? inset - 22 : -9, child: island('island', 83)),
       Positioned(top: 180, right: inset > 0 ? inset - 24 : -17, child: island('east', 94)),
     ]);
