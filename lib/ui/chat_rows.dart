@@ -292,6 +292,17 @@ class RowHeights {
   }
 }
 
+/// Keep one slot per original row for map navigation and scroll anchors. A
+/// folded message needs no bubble, attachment, or plugin work in that slot.
+class ChatRowOverrides extends InheritedWidget {
+  const ChatRowOverrides({super.key, required this.rows, required super.child});
+
+  final Map<int, Widget> rows;
+
+  @override
+  bool updateShouldNotify(ChatRowOverrides oldWidget) => rows != oldWidget.rows;
+}
+
 /// A chat's list: [ListView.builder] with rows it can go straight to ([RenderChatRows]). Drawn bottom up by the chats
 /// (`reverse: true`), so row 0 is the newest message and an offset of 0 the foot.
 class ChatListView extends ListView {
@@ -301,7 +312,7 @@ class ChatListView extends ListView {
     super.controller,
     super.physics,
     super.padding,
-    required super.itemBuilder,
+    required IndexedWidgetBuilder itemBuilder,
     super.findChildIndexCallback,
     super.itemCount,
     super.keyboardDismissBehavior,
@@ -309,7 +320,10 @@ class ChatListView extends ListView {
     this.idOf,
     this.sentAt,
     this.onMenu,
-  }) : super.builder();
+  }) : super.builder(itemBuilder: (context, index) {
+          final overrides = context.dependOnInheritedWidgetOfExactType<ChatRowOverrides>();
+          return overrides?.rows[index] ?? itemBuilder(context, index);
+        });
 
   /// Time of the first row, only if it is an outgoing message.
   final DateTime? sentAt;

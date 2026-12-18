@@ -140,6 +140,7 @@ void main() {
               controller: c,
               reverse: true,
               physics: physics,
+              padding: const EdgeInsets.only(left: 12, right: ChatRail.gutter),
               itemCount: m.length,
               // A message by its place from the oldest, as its row is keyed.
               idOf: (i) => m.length - i,
@@ -754,6 +755,7 @@ void main() {
       }
 
       final card = find.byKey(const ValueKey('chat-rail-preview'));
+      final fold = find.byKey(const ValueKey('chat-rail-fold'));
       final bookmark = find.byKey(const ValueKey('chat-rail-bookmark'));
 
       testWidgets('a summary replaces just the excerpt and is invalidated by a mid-section edit', (tester) async {
@@ -773,7 +775,7 @@ void main() {
             return ColoredBox(
               color: t.color('app-paper'),
               child: Padding(
-                padding: const EdgeInsets.only(left: 12, right: ChatRail.gutter),
+                padding: EdgeInsets.zero,
                 child: FlatLine(
                   name: mark.author,
                   at: DateTime.fromMillisecondsSinceEpoch(mark.at),
@@ -785,7 +787,7 @@ void main() {
             );
           });
         });
-        await hover(tester);
+        final mouse = await hover(tester);
         expect(card, findsOneWidget);
         final center = tester.getCenter(card);
         expect(find.text(summary), findsNothing);
@@ -796,13 +798,22 @@ void main() {
         expect(tester.getRect(card).right, lessThan(tester.getRect(rail).left));
         if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/summary.png'));
 
+        await mouse.moveTo(tester.getCenter(fold));
+        await settle(tester);
+        await tester.tap(fold);
+        await mouse.moveTo(const Offset(10, 10));
+        await settle(tester);
+        final folded = find.byKey(const ValueKey('fold-msg-12'));
+        expect(find.descendant(of: folded, matching: find.text(summary)), findsOneWidget);
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/folded.png'));
+
         final m = marks.value[24];
         marks.value = [...marks.value]..[24] = RailMark(id: m.id, at: m.at, who: m.who, mine: m.mine, name: m.name, text: 'an update about the dog');
         await tester.pump();
         expect(find.text(summary), findsNothing);
         await tester.pump(ChatTopics.settle);
         await settle(tester);
-        expect(find.text('Maya sent an update.'), findsOneWidget);
+        expect(find.descendant(of: folded, matching: find.text('Maya sent an update.')), findsOneWidget);
       });
 
       testWidgets('four bands, with one preview beside the active section', (tester) async {
@@ -871,6 +882,53 @@ void main() {
         expect(find.text('Maya Chen: unrelated but my dog ate a whole sock today'), findsOneWidget);
         expect(find.text('Sam Okafor: oh no is the dog ok'), findsOneWidget);
         expect(card, findsOneWidget);
+        expect(asked, isEmpty);
+      });
+
+      testWidgets('fold a topic into its existing summary and expand back to its messages', (tester) async {
+        final (controller, _) = await openNamed(tester);
+        final requests = asked.length;
+        final mouse = await hover(tester);
+        await mouse.moveTo(tester.getCenter(fold));
+        await settle(tester);
+        await tester.tap(fold);
+        await mouse.moveTo(const Offset(10, 10));
+        await settle(tester);
+        final folded = find.byKey(const ValueKey('fold-msg-12'));
+        expect(folded, findsOneWidget);
+        expect(find.descendant(of: folded, matching: find.text("Maya's dog")), findsOneWidget);
+        expect(find.text(topicTalk[15].$2), findsNothing);
+        expect(find.text(topicTalk[22].$2), findsOneWidget);
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/light.png'));
+        expect(asked.length, requests);
+        final extent = controller.position.maxScrollExtent;
+        await tester.tap(folded);
+        await settle(tester);
+        expect(folded, findsNothing);
+        expect(find.text(topicTalk[15].$2), findsOneWidget);
+        expect(controller.position.maxScrollExtent, greaterThan(extent));
+      });
+
+      testWidgets('offline fold survives a shift but opens for a new message in the section', (tester) async {
+        ChatTopics.debugOn = () => false;
+        final marks = ValueNotifier(_chat(each: 12));
+        await openOn(tester, marks, size: const Size(340, 540), theme: 'dark');
+        final mouse = await hover(tester, mark: 15);
+        await mouse.moveTo(tester.getCenter(fold));
+        await settle(tester);
+        await tester.tap(fold);
+        await mouse.moveTo(const Offset(10, 10));
+        await settle(tester);
+        final folded = find.byKey(const ValueKey('fold-1-11'));
+        expect(folded, findsOneWidget);
+        expect(find.text('You: day 1 line 1'), findsOneWidget);
+        if (autoUpdateGoldenFiles) await expectLater(find.byType(WidgetsApp), matchesGoldenFile('../build/chat-rail/narrow.png'));
+        marks.value = [RailMark(id: 'fresh', at: _now + _minute, who: 'me', mine: true, text: 'fresh'), ...marks.value];
+        await settle(tester);
+        expect(folded, findsOneWidget);
+        marks.value = [...marks.value]..insert(16, RailMark(id: 'added', at: marks.value[16].at, who: 'me', mine: true, text: 'added'));
+        await settle(tester);
+        expect(folded, findsNothing);
         expect(asked, isEmpty);
       });
 

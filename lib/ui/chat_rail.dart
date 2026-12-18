@@ -43,7 +43,7 @@ import 'dart:async' show Timer, unawaited;
 import 'dart:convert' show jsonDecode, jsonEncode;
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/gestures.dart' show Drag, GestureBinding, LongPressGestureRecognizer, PointerDeviceKind, PointerScrollEvent, PointerScrollInertiaCancelEvent, TapGestureRecognizer, VerticalDragGestureRecognizer, kPrimaryButton;
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -55,6 +55,7 @@ import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
 import '../chat_topics.dart';
 import '../kit/settings_type.dart' show pageText;
+import '../l10n/words.dart';
 import '../summaries.dart';
 import 'chat_rows.dart';
 import 'common.dart' show Choice, showChoices, IconTap, messageWhen;
@@ -308,6 +309,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       _rows = null;
     }
     if (old.chat != widget.chat) {
+      _folds.clear();
       _rows = null;
       _at = 0;
       _ticksOf = null;
@@ -419,6 +421,16 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     for (final section in _sections) {
       _sectionAt.fillRange(section.newest, section.oldest + 1, section);
     }
+    // Never sweep incoming messages into an existing fold. Keep a fold
+    // across paging or edits only while it represents the same messages.
+    if (_folds.isNotEmpty) {
+      final kept = <String>{};
+      for (final section in _sections) {
+        final id = m[section.oldest].id;
+        if (_folds.containsKey(id) && listEquals(_folds[id], _members(section))) kept.add(id);
+      }
+      _folds.removeWhere((id, _) => !kept.contains(id));
+    }
     _chunks = null;
     // While the pointer is on the card (or the finger has lifted), keep
     // its actions on the same message as the conversation moves under it.
@@ -436,6 +448,52 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
   List<TopicChunk>? _chunks;
   Map<int, RailTopic> _topicAt = const {};
   int _version = -1;
+
+  // Local to this open chat. Keep ids, not a second copy of the conversation.
+  final _folds = <String, List<String>>{};
+
+  List<String> _members(ChatSection section) => [
+    for (var i = section.oldest; i >= section.newest; i--)
+      if (!widget.marks[i].quiet) widget.marks[i].id,
+  ];
+
+  VoidCallback? _foldAction(ChatSection section) {
+    final id = widget.marks[section.oldest].id;
+    if (id.isEmpty || section.count < 2) return null;
+    final chat = widget.chat;
+    return () {
+      // A menu may have stayed open across a page load or chat switch.
+      if (!mounted || chat != widget.chat) return;
+      final current = _sections.where((s) => widget.marks[s.oldest].id == id).firstOrNull;
+      if (current == null || current.count < 2) return;
+      _showPreview(false);
+      setState(() {
+        if (_folds.remove(id) == null) _folds[id] = _members(current);
+      });
+      _goTo(current.oldest.toDouble());
+    };
+  }
+
+  Map<int, Widget> _foldRows() {
+    if (_folds.isEmpty) return const {};
+    final rows = <int, Widget>{};
+    for (final section in _sections) {
+      final opening = widget.marks[section.oldest];
+      if (!_folds.containsKey(opening.id)) continue;
+      for (var i = section.newest; i < section.oldest; i++) {
+        if (!widget.marks[i].quiet) rows[i + widget.lead] = const SizedBox.shrink();
+      }
+      rows[section.oldest + widget.lead] = _FoldedSection(
+        key: ValueKey('fold-${opening.id}'),
+        opening: opening,
+        count: section.count,
+        summary: _topicAt[section.oldest]?.label,
+        reply: section.reply(widget.marks),
+        expand: _foldAction(section)!,
+      );
+    }
+    return rows;
+  }
 
   void _topicLines() {
     final model = ChatTopics.instance;
@@ -574,6 +632,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
                       summary: summary,
                       reply: summary == null ? section.reply(widget.marks) : null,
                       saved: _bookmarks.contains(first.id),
+                      folded: _folds.containsKey(first.id),
+                      onFold: _foldAction(section),
                       onSave: canSave ? () => _bookmark(app, first.id) : null,
                       onJump: () {
                         _showPreview(false);
@@ -1104,6 +1164,8 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
     if (section == null) return;
     final id = widget.marks[section.oldest].id;
     final app = AppState.maybeOf(context);
+    final fold = _foldAction(section);
+    final folded = _folds.containsKey(id);
     _showPreview(false);
     showChoices(context, choices: [
       Choice('Jump to section', Lucide.arrowUp, () {
@@ -1111,6 +1173,7 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
         final at = id.isEmpty ? section.oldest : widget.marks.indexWhere((m) => m.id == id);
         if (at >= 0 && at < widget.marks.length) _goTo(at.toDouble());
       }),
+      if (fold != null) Choice(folded ? 'Expand section'.t : 'Fold section'.t, folded ? Lucide.chevronsUpDown : Lucide.chevronsDownUp, fold),
       if (app != null && widget.chat.isNotEmpty && id.isNotEmpty)
         Choice(_bookmarks.contains(id) ? 'Remove bookmark' : 'Bookmark', Lucide.bookmark, () {
           if (mounted) _bookmark(app, id);
@@ -1239,19 +1302,23 @@ class _ChatRailState extends State<ChatRail> with TickerProviderStateMixin {
       });
     }
     _shown = shown;
+    // A fold can make the whole chat fit, hiding the map. Its summary and
+    // expand action must still follow updates to the conversation.
+    if (shown || _folds.isNotEmpty) {
+      _readBookmarks(app);
+      _lines();
+      _topicLines();
+    }
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (_) {
         _measureSoon();
         return false;
       },
       child: Stack(children: [
-        widget.child,
+        ChatRowOverrides(rows: _foldRows(), child: widget.child),
         if (shown)
           Positioned.fill(
             child: LayoutBuilder(builder: (context, box) {
-              _readBookmarks(app);
-              _lines();
-              _topicLines();
               final ticks = _ticks, others = _others;
               final hues = [for (final h in _topicHues) t.colorOf(h)];
               final moves = Listenable.merge([_c, if (rows != null) rows.laid, _focus, _glide, _frame, _preview, _previewShown]);
@@ -1346,8 +1413,53 @@ class _PreviewPosition extends SingleChildLayoutDelegate {
   bool shouldRelayout(_PreviewPosition oldDelegate) => oldDelegate.y != y;
 }
 
+class _FoldedSection extends StatelessWidget {
+  const _FoldedSection({super.key, required this.opening, required this.reply, required this.summary, required this.count, required this.expand});
+
+  final RailMark opening;
+  final RailMark? reply;
+  final String? summary;
+  final int count;
+  final VoidCallback expand;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final secondary = t.color('app-ink-2');
+    final when = messageWhen(DateTime.fromMillisecondsSinceEpoch(opening.at));
+    final messages = '{n} messages'.tf({'n': count});
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: GlacierPressable(
+        onPressed: expand,
+        semanticLabel: '${'Expand section'.t} · $messages',
+        builder: (context, state) => Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: t.color(state.pressed || state.hovered ? 'app-paper-3' : 'app-paper-2'),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: state.focused ? t.color('app-accent') : secondary.withValues(alpha: .18)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              AppIcon(Lucide.chevronsUpDown, size: 16, wash: false, color: t.color('app-accent')),
+              const SizedBox(width: 8),
+              Expanded(child: Text('$messages  ·  $when', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 12, weight: 'semibold', color: secondary))),
+              if (summary != null) Semantics(label: 'On-device summary'.t, child: AppIcon(Lucide.sparkles, size: 14, wash: false, color: secondary)),
+            ]),
+            const SizedBox(height: 6),
+            Text(summary ?? '${opening.author}: ${opening.excerpt}', maxLines: summary == null ? 1 : 4, overflow: TextOverflow.ellipsis, style: pageText(t, 14, height: 1.4, color: t.color('app-ink'))),
+            if (summary == null && reply != null)
+              Text('${reply!.author}: ${reply!.excerpt}', maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, 14, height: 1.4, color: secondary)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 class _SectionPreview extends StatelessWidget {
-  const _SectionPreview({super.key, required this.opening, required this.count, required this.summary, required this.reply, required this.saved, required this.onSave, required this.onJump});
+  const _SectionPreview({super.key, required this.opening, required this.count, required this.summary, required this.reply, required this.saved, required this.folded, required this.onFold, required this.onSave, required this.onJump});
 
   final RailMark opening;
   final int count;
@@ -1356,6 +1468,8 @@ class _SectionPreview extends StatelessWidget {
   final bool saved;
   final VoidCallback? onSave;
   final VoidCallback onJump;
+  final bool folded;
+  final VoidCallback? onFold;
 
   @override
   Widget build(BuildContext context) {
@@ -1367,7 +1481,7 @@ class _SectionPreview extends StatelessWidget {
     final ink = t.color('app-ink');
     final secondary = t.color('app-ink-2');
     final heading = Padding(
-      padding: EdgeInsetsDirectional.only(end: onSave == null ? 0 : 24),
+      padding: EdgeInsetsDirectional.only(end: (onSave == null ? 0.0 : 28.0) + (onFold == null ? 0.0 : 40.0)),
       child: Text(title, maxLines: body == null ? 3 : 1, overflow: TextOverflow.ellipsis, style: pageText(t, 13.5, weight: 'semibold', color: ink, height: 1.35)),
     );
     return Stack(children: [
@@ -1376,6 +1490,7 @@ class _SectionPreview extends StatelessWidget {
         onPressed: onJump,
         onLongPress: () => showChoices(context, choices: [
           Choice('Jump to section', Lucide.arrowUp, onJump),
+          if (onFold != null) Choice(folded ? 'Expand section'.t : 'Fold section'.t, folded ? Lucide.chevronsUpDown : Lucide.chevronsDownUp, onFold!),
           if (onSave != null) Choice(saved ? 'Remove bookmark' : 'Bookmark', Lucide.bookmark, onSave!),
         ]),
         semanticLabel: 'Go to start of section',
@@ -1405,6 +1520,20 @@ class _SectionPreview extends StatelessWidget {
           ]),
         ),
       ),
+      if (onFold != null)
+        PositionedDirectional(
+          top: 0,
+          end: onSave == null ? 0 : 40,
+          child: IconTap(
+            key: const ValueKey('chat-rail-fold'),
+            label: folded ? 'Expand section'.t : 'Fold section'.t,
+            icon: folded ? Lucide.chevronsUpDown : Lucide.chevronsDownUp,
+            size: 16,
+            box: 40,
+            color: secondary,
+            onPressed: onFold,
+          ),
+        ),
       if (onSave != null)
         PositionedDirectional(
           top: 0,
