@@ -131,6 +131,23 @@ void main() {
     });
   }
 
+  // Matt, 2026-12-18: "the corners of the profile modal popup are rounded too much and don't bleed to the border". The
+  // card was cut rounder than the popover it hangs in, so its border stood off the banner at every corner. The panel's
+  // outline is one hairline stroke along its box, at the kit's radius: the card fills that box, cut to the same curve.
+  for (final dark in [false, true]) {
+    testWidgets('its card is cut to the popover\'s own outline at every corner (${dark ? 'dark' : 'light'})', (tester) async {
+      await frame(tester, platform: 'desktop', dark: dark);
+      await tester.tap(_key('rail-profile'));
+      await settle(tester);
+      final glass = find.ancestor(of: _key('profile-peek-all'), matching: find.byType(GlacierArrowGlass));
+      final cut = find.descendant(of: glass, matching: find.byType(ClipRRect)).first;
+      final t = tester.element(glass).tokens;
+      expect(tester.getRect(cut), tester.getRect(glass));
+      expect(tester.widget<GlacierArrowGlass>(glass).radius, isNull, reason: 'the kit\'s lg');
+      expect(tester.widget<ClipRRect>(cut).borderRadius, BorderRadius.circular(t.radius('lg')));
+    });
+  }
+
   // Drawn right to left the marks keep to the face's end corner, its bottom left there, as on anyone's face.
   for (final lang in ['ar', 'fa', 'he', 'ur']) {
     testWidgets('$lang: the marks at the bottom left of the face, right to left', (tester) async {

@@ -1779,7 +1779,7 @@ class _ChoiceSheet extends StatelessWidget implements UsagePage {
         // A sheet's width, where the window is wider than a phone: not a band across the whole of it.
         // And no taller than the screen: a long list of choices scrolls inside the sheet.
         child: ConstrainedBox(constraints: BoxConstraints(maxWidth: t.lenOf('30rem'), maxHeight: MediaQuery.sizeOf(context).height - pad.top - pad.bottom - t.space(8)), child: (frame ?? (sheet) => sheet)(ClipRRect(
-          borderRadius: BorderRadius.circular(t.radius('xl')),
+          borderRadius: BorderRadius.circular(t.radius(anchored ? 'lg' : 'xl')),
           child: ColoredBox(
             color: t.color('app-paper-2'),
             child: SingleChildScrollView(child: Column(

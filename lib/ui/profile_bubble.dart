@@ -211,7 +211,8 @@ class _ProfileBubbleState extends State<ProfileBubble> {
               ? CardFrame(id: me.cosmetics.frame, child: ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: math.max(t.lenOf('12rem'), screen.height - t.space(8))),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(t.radius(t.graphite ? 'xl' : 'lg')),
+                    // The popover's own corners (GlacierArrowGlass), so the banner meets its border all the way round.
+                    borderRadius: BorderRadius.circular(t.radius('lg')),
                     child: SingleChildScrollView(
                       child: _Peek(
                         host: context,

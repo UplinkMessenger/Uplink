@@ -19,6 +19,7 @@ import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/profile_card.dart';
 import 'package:ghost_messaging/ui/thread.dart';
 import 'package:ghost_messaging/voice/hangout.dart' show HangoutRoom;
+import 'package:glacier/glacier.dart' show GlacierContext;
 import 'package:image/image.dart' as img;
 
 import 'support/list_harness.dart';
@@ -151,6 +152,13 @@ void main() {
     final face = tester.getRect(_card);
     expect(banner.contains(face.topLeft) && banner.contains(face.bottomRight), isTrue);
     expect(banner.contains(tester.getCenter(_key('profile-name'))), isTrue);
+    // Cut to the corners of its border, a popover's own (Matt, 2026-12-18: "rounded too much").
+    final corners = BorderRadius.circular(tester.element(_card).tokens.radius('lg'));
+    expect(tester.widget<ClipRRect>(find.ancestor(of: _key('profile-content'), matching: find.byType(ClipRRect)).first).borderRadius, corners);
+    expect(find.ancestor(of: _key('profile-content'), matching: find.byWidgetPredicate((w) => w is Container && switch (w.foregroundDecoration) {
+      BoxDecoration(:final border?, :final borderRadius) => border.top.width > 0 && borderRadius == corners,
+      _ => false,
+    })), findsOneWidget);
     expect(_key('profile-copy'), findsOneWidget);
     expect(find.text('Open chat'), findsOneWidget);
     final primary = tester.getRect(_key('profile-primary')), dm = tester.getRect(_key('profile-dm'));

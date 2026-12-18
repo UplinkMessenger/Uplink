@@ -180,7 +180,8 @@ Future<void> showProfile(BuildContext context, ProfileSubject who, {List<Choice>
   final dress = ghost?.cosmetics ?? Cosmetics.none;
   Widget dressed(Widget sheet) {
     var s = sheet;
-    final corners = BorderRadius.circular(t.radius('xl'));
+    // As the sheet's own (showChoices): a popover's beside what was pressed, a sheet's at a phone's foot.
+    final corners = BorderRadius.circular(t.radius(t.desktopMenus ? 'lg' : 'xl'));
     if (graphite) {
       s = Container(
         decoration: BoxDecoration(borderRadius: corners, boxShadow: const [
