@@ -18,6 +18,18 @@ abstract final class DeskWindow {
   static const orbitMargin = 66.0;
   static bool extended = false;
 
+  /// The Mac leaves room for the islands unless Reduce Transparency is on.
+  static Future<double> splashInset() async {
+    if (!supportsOrbit) return 0;
+    try {
+      return await _channel.invokeMethod<double>('splashInset') ?? 0;
+    } on MissingPluginException {
+      return 0;
+    } on PlatformException {
+      return 0;
+    }
+  }
+
   /// Small ([on]) or the window's own size; said once for each change.
   static Future<void> compact(bool on) async {
     if (_compact == on || isUnderTest) return;

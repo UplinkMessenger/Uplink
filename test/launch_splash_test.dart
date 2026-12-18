@@ -25,6 +25,27 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
 
+  testWidgets('Mac splash keeps the panel centered and only islands cross its edges', (tester) async {
+    final step = ValueNotifier<SplashStep>((words: 'Downloading 0.14.7', progress: .64));
+    await pumpScreen(tester, await loadSheet(tester), LaunchSplash(step: step, inset: 30),
+        AppState(), platform: 'desktop', size: const Size(360, 340));
+    for (final image in find.byType(Image).evaluate()) {
+      await filmShown(tester, find.descendant(of: find.byWidget(image.widget),
+          matching: find.byWidgetPredicate((w) => w is RawImage && w.image != null)));
+    }
+    final sky = find.byWidgetPredicate((w) => w is Image && w.fit == BoxFit.cover);
+    expect(tester.getRect(sky), const Rect.fromLTWH(30, 0, 300, 340));
+    expect(tester.getCenter(find.byType(LoadingLogo)).dx, 180);
+    expect(tester.getCenter(find.byType(GlacierProgressBar)).dx, 180);
+    final drawn = await Drawn.of(tester, find.byType(WidgetsApp).evaluate().single);
+    drawn.keep('build/themes/launch-splash/mac.png');
+    for (final x in [18.0, 342.0]) {
+      expect(drawn.at(Offset(x, 90)).a, 0);
+      expect(drawn.at(Offset(x, 300)).a, 0);
+      expect(drawn.at(Offset(x, x < 180 ? 190 : 218)).a, greaterThan(.9));
+    }
+  });
+
   for (final dark in [false, true]) {
     testWidgets('it says what it is doing, with a bar for a download (${dark ? 'dark' : 'light'})', (tester) async {
       final sheet = await loadSheet(tester);

@@ -20,24 +20,25 @@ typedef SplashStep = ({String words, double? progress});
 /// app, then gives the window its size back and opens the app in it (lib/desktop/main.dart). The window is made small
 /// by the Mac's and Windows' own halves (MainFlutterWindow.swift, splash.cpp) before anything is drawn.
 class LaunchSplash extends StatelessWidget {
-  const LaunchSplash({super.key, required this.step});
+  const LaunchSplash({super.key, required this.step, this.inset = 0});
 
   final ValueListenable<SplashStep> step;
+  final double inset;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
     const white = Color(0xffffffff);
     return ColoredBox(
-      color: const Color(0xff06091b),
+      color: inset > 0 ? const Color(0x00000000) : const Color(0xff06091b),
       child: Center(child: FittedBox(
-        child: SizedBox(width: 300, height: 340, child: Stack(children: [
+        child: SizedBox(width: 300 + 2 * inset, height: 340, child: Stack(children: [
           // Keep the landscape independent of progress ticks and the turning logo.
-          const Positioned.fill(child: RepaintBoundary(child: _CloudSky())),
-          const Positioned(top: 78, left: 75.5, child: LoadingLogo(
+          Positioned.fill(child: RepaintBoundary(child: _CloudSky(inset))),
+          Positioned(top: 78, left: inset + 75.5, child: const LoadingLogo(
             key: ValueKey('splash-logo'), width: 149, color: white,
           )),
-          Positioned(left: 16, right: 16, bottom: 28, child: ValueListenableBuilder<SplashStep>(
+          Positioned(left: inset + 16, right: inset + 16, bottom: 28, child: ValueListenableBuilder<SplashStep>(
             valueListenable: step,
             builder: (context, now, _) {
               final progress = now.progress;
@@ -69,7 +70,8 @@ class LaunchSplash extends StatelessWidget {
 }
 
 class _CloudSky extends StatelessWidget {
-  const _CloudSky();
+  const _CloudSky(this.inset);
+  final double inset;
 
   @override
   Widget build(BuildContext context) {
@@ -78,22 +80,29 @@ class _CloudSky extends StatelessWidget {
       cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
       excludeFromSemantics: true,
     );
+    // Only the islands paint in the clear Mac margins. Keep the sky and
+    // contrast gradient clipped together to the original 300 x 340 panel.
     return Stack(children: [
-      Positioned.fill(child: Image.asset(
-        'assets/art/orbit/sky-still.webp', fit: BoxFit.cover,
-        alignment: Alignment.centerLeft,
-        cacheHeight: (340 * MediaQuery.devicePixelRatioOf(context)).ceil(),
-        excludeFromSemantics: true,
+      Positioned.fill(left: inset, right: inset, child: ClipRRect(
+        borderRadius: BorderRadius.circular(inset > 0 ? 16 : 0),
+        child: ColoredBox(color: const Color(0xff06091b), child: Stack(fit: StackFit.expand, children: [
+          Image.asset(
+            'assets/art/orbit/sky-still.webp', fit: BoxFit.cover,
+            alignment: Alignment.centerLeft,
+            cacheHeight: (340 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+            excludeFromSemantics: true,
+          ),
+          const DecoratedBox(decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter, end: Alignment.bottomCenter,
+              colors: [Color(0x00060f38), Color(0x38060f38), Color(0xa0081034), Color(0xb80b1036)],
+              stops: [.61, .71, .82, 1],
+            ),
+          )),
+        ])),
       )),
-      Positioned(top: 156, left: -9, child: island('island', 83)),
-      Positioned(top: 180, right: -17, child: island('east', 94)),
-      const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter, end: Alignment.bottomCenter,
-          colors: [Color(0x00060f38), Color(0x38060f38), Color(0xa0081034), Color(0xb80b1036)],
-          stops: [.61, .71, .82, 1],
-        ),
-      ))),
+      Positioned(top: 156, left: inset > 0 ? inset - 22 : -9, child: island('island', 83)),
+      Positioned(top: 180, right: inset > 0 ? inset - 24 : -17, child: island('east', 94)),
     ]);
   }
 }

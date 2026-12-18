@@ -220,7 +220,7 @@ Future<void> _startDesktop({List<Peer>? peers, String? folder, bool? bonjour, re
   // splash is done. Its record uses the same storage as the pairing's key.
   await lock;
   final step = ValueNotifier<SplashStep>((words: 'Starting Uplink', progress: null));
-  runApp(_SplashApp(sheet: accents.of(state), state: state, step: step));
+  runApp(_SplashApp(sheet: accents.of(state), state: state, step: step, inset: await DeskWindow.splashInset()));
   // The app's own updates, looked for before anything else, as Discord does: a version found is brought down and
   // restarted into from the splash. Offline, or with nothing new, the app opens as it is and goes on looking every few
   // hours. A Mac swaps in the Mac's zip; Windows runs the new installer from satellite.im, silently; Linux swaps in the
@@ -862,11 +862,12 @@ class _DeskHomeState extends State<DeskHome> {
 
 /// The launch splash in the app's look, before the app itself is there (lib/desktop/ui/launch_splash.dart).
 class _SplashApp extends StatelessWidget {
-  const _SplashApp({required this.sheet, required this.state, required this.step});
+  const _SplashApp({required this.sheet, required this.state, required this.step, required this.inset});
 
   final TokenSheet sheet;
   final AppState state;
   final ValueListenable<SplashStep> step;
+  final double inset;
 
   @override
   Widget build(BuildContext context) => AppScale(child: WidgetsApp(
@@ -877,7 +878,7 @@ class _SplashApp extends StatelessWidget {
           sheet: sheet,
           attrs: ghostAttrs(state, 'desktop'),
           typography: ghostTypography(state.emoji),
-          child: LaunchSplash(step: step),
+          child: LaunchSplash(step: step, inset: inset),
         )),
       ));
 }

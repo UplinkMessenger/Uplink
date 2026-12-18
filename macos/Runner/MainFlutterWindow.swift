@@ -75,6 +75,8 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
         if MainFlutterWindow.ownTopBar, let dark = a["dark"] as? Bool { self.appearance = NSAppearance(named: dark ? .darkAqua : .aqua) }
         self.placeLights()
         result(nil)
+      case "splashInset":
+        result(Double(self.splashInset))
       case "splash":
         if (call.arguments as? Bool) == false { self.leaveSplash() }
         result(nil)
@@ -265,7 +267,9 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     guard fullFrame == nil else { return }
     fullFrame = frame
     fullMin = minSize
-    let size = NSSize(width: 300, height: 340)
+    splashInset = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency ? 0 : 30
+    transparentScene(splashInset > 0)
+    let size = NSSize(width: 300 + 2 * splashInset, height: 340)
     minSize = size
     styleMask.remove(.resizable)
     for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { standardWindowButton(b)?.isHidden = true }
@@ -276,6 +280,7 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
 
   // The clear margin is part of the same Flutter view. The lake, the islands
   // and their moving landmarks therefore have just one pixel grid and clock.
+  private var splashInset: CGFloat = 0
   private var orbitWidth: CGFloat = 684
   private var orbitInset: CGFloat = 0
   private var normalBackground: NSColor?
