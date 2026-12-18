@@ -10,6 +10,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import '../app_state.dart';
 import '../desktop/store.dart';
 import '../sms.dart';
+import '../l10n/words.dart';
 import 'cookie_paste.dart';
 import 'discord_voice.dart';
 import 'helper_start.dart';
@@ -1001,7 +1002,10 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             had.remove('cards_only');
           }
         }
-        if (newMedia || newCards) {
+        final newReactions = _multiReact && page != null && m['reactions'] is List &&
+            jsonEncode(had['reactions']) != jsonEncode(m['reactions']);
+        if (newReactions) had['reactions'] = m['reactions'];
+        if (newMedia || newCards || newReactions) {
           if (page == null) {
             _save();
             notifyChat(chat);
@@ -1038,7 +1042,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       // The reactions it already has: who → which, or a list of `{"from", "emoji"}` as a helper's history gives them.
       if (m['reactions'] is Map) 'reactions': m['reactions'],
       if (m['reactions'] is List)
-        'reactions': {for (final r in m['reactions'] as List) if (r is Map && '${r['emoji'] ?? ''}'.isNotEmpty) '${r['from'] ?? ''}': '${r['emoji']}'},
+        'reactions': _multiReact ? m['reactions'] : {for (final r in m['reactions'] as List) if (r is Map && '${r['emoji'] ?? ''}'.isNotEmpty) '${r['from'] ?? ''}': '${r['emoji']}'},
     });
     if (page != null) {
       page.byId[list.last['id']] = list.last;
@@ -1054,18 +1058,116 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
 
   Map<String, Object?>? _find(String chatId, String messageId) => (_messages[chatId] ?? const []).where((x) => x['id'] == messageId).firstOrNull;
 
-  /// Sets or takes away one person's reaction to a message kept here: each person has one at most.
+  bool get _multiReact => id == 'slack' || id == 'discord';
+
+  String? _reactionMe(String chat) {
+    final member = id == 'slack' ? workspaceOf(chat)?.me : null;
+    return member != null && member.isNotEmpty ? member : _me;
+  }
+
+  // Keep the helper's list: one person can react with several emoji. Older caches
+  // have only one emoji per sender. Discord also supplies anonymous totals.
+  List<Map> _entries(Object? raw) => [
+    if (raw is Map) for (final e in raw.entries) {'from': e.key, 'emoji': e.value},
+    if (raw is List) ...raw.whereType<Map>(),
+  ];
+
+  List<InboxReaction> _reactions(String chat, Map<String, Object?> m) {
+    final raw = m['reactions'];
+    if (raw == null) return const [];
+    if (!_multiReact) return signalReactions(raw as Map?, me: _me);
+    final groups = <String, List<Map>>{};
+    for (final r in _entries(raw)) {
+      final emoji = '${r['emoji'] ?? ''}';
+      if (emoji.isNotEmpty) (groups[emoji] ??= []).add(r);
+    }
+    return groups.entries.map((group) {
+      final users = <String>{};
+      var anonymous = 0;
+      var key = group.key;
+      for (final r in group.value) {
+        final from = '${r['from'] ?? ''}';
+        if (from.isNotEmpty) users.add(from);
+        if (r['key'] is String) key = r['key'];
+        if (r['count'] is int) anonymous += (r['count'] as int) - (from.isEmpty ? 0 : 1);
+      }
+      return InboxReaction(
+        emoji: group.key, count: users.length + anonymous, mine: users.contains(_reactionMe(chat)),
+        loadNames: () => _reactors(chat, '${m['id']}', key, users),
+      );
+    }).toList();
+  }
+
+  Future<List<String>> _reactors(String chat, String message, String key, Set<String> users) async {
+    final generation = _faceGeneration;
+    final team = _teamOf(chat);
+    bool active() => !_disposed && generation == _faceGeneration && !_off.contains(team);
+    if (!active()) return const [];
+    final me = _reactionMe(chat);
+    final people = {for (final user in users) user: _names[user] ?? ''};
+    if (_state == InboxState.ready) {
+      if (id == 'discord') {
+        try {
+          final result = await _ask('reactors', {'to': chat, 'target': message, 'emoji': key});
+          if (result is List) {
+            for (final p in result.whereType<Map>()) {
+              if (p['id'] is String && p['name'] is String) people[p['id']] = p['name'];
+            }
+          }
+        } catch (_) { /* Older helpers only know live reactions. */ }
+      } else {
+        // Slack usually sends names alongside history. Resolve missing ones only on hover.
+        await Future.wait(users.where((u) => u != me && people[u]!.isEmpty).take(12).map((u) async {
+          try {
+            final p = await _ask('who', {'who': u, 'team': ?team});
+            if (active() && p is Map && p['id'] == u && p['name'] is String) {
+              people[u] = _names[u] = p['name'];
+            }
+          } catch (_) { /* Keep the other names. */ }
+        }));
+      }
+    }
+    if (!active()) return const [];
+    return [
+      if (people.containsKey(me)) 'You'.t,
+      for (final e in people.entries) if (e.key != me && e.value.isNotEmpty) e.value,
+    ];
+  }
+
   void _reaction(Map<String, Object?> m) {
     final msg = _find('${m['chat']}', '${m['target']}');
     if (msg == null) return;
     final from = '${m['from'] ?? ''}';
-    final reactions = Map<String, Object?>.from(msg['reactions'] as Map? ?? const {});
-    if (m['remove'] == true || '${m['emoji'] ?? ''}'.isEmpty) {
-      reactions.remove(from);
+    if (_multiReact) {
+      final entries = _entries(msg['reactions']);
+      final emoji = m['emoji'];
+      if (emoji is! String || emoji.isEmpty || from.isEmpty) return;
+      final i = entries.indexWhere((e) => e['from'] == from && e['emoji'] == emoji);
+      if (m['remove'] == true) {
+        if (i < 0 && from == _reactionMe('${m['chat']}')) return; // Echo of a local removal.
+        // A Discord history row can represent both me and unnamed people.
+        final index = i >= 0 ? i : entries.indexWhere((e) => e['emoji'] == emoji &&
+            (e['count'] ?? 0) > (e['from'] == '' ? 0 : 1));
+        if (index < 0) return;
+        final row = entries[index];
+        if ((row['count'] ?? 1) > 1) {
+          entries[index] = {...row, 'count': row['count'] - 1, if (i >= 0) 'from': ''};
+        } else {
+          entries.removeAt(index);
+        }
+      } else if (i < 0) {
+        entries.add({'from': from, 'emoji': emoji, if (m['key'] != null) 'key': m['key']});
+      }
+      msg['reactions'] = entries;
     } else {
-      reactions[from] = '${m['emoji']}';
+      final reactions = Map<String, Object?>.from(msg['reactions'] as Map? ?? const {});
+      if (m['remove'] == true || '${m['emoji'] ?? ''}'.isEmpty) {
+        reactions.remove(from);
+      } else {
+        reactions[from] = '${m['emoji']}';
+      }
+      msg['reactions'] = reactions;
     }
-    msg['reactions'] = reactions;
     _save();
     notifyChat(m['chat'].toString());
   }
@@ -1235,7 +1337,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
   Future<void> react(String chatId, String messageId, String emoji, {bool remove = false}) async {
     if (_state != InboxState.ready) throw StateError('${service.name} isn\'t connected');
     await _ask('react', {'to': chatId, 'target': messageId, 'emoji': emoji, 'remove': remove});
-    _reaction({'chat': chatId, 'target': messageId, 'from': _me ?? '', 'emoji': emoji, 'remove': remove});
+    _reaction({'chat': chatId, 'target': messageId, 'from': _reactionMe(chatId) ?? '', 'emoji': emoji, 'remove': remove});
   }
 
   @override
@@ -1490,7 +1592,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
             senderId: '${m['from'] ?? ''}',
             state: switch (m['state']) { 'sending' => 'sending', 'failed' => 'failed', _ => 'sent' },
             media: [for (final a in (m['media'] as List? ?? const [])) _media(a as Map)],
-            reactions: signalReactions(m['reactions'] as Map?, me: _me),
+            reactions: _reactions(chatId, m),
             replyTo: (m['quote'] as Map?)?['id']?.toString(),
             replyText: _quoted(chatId, m['quote'])?.text,
             replySender: _quoted(chatId, m['quote'])?.sender,
@@ -1519,7 +1621,7 @@ class AccountHelper extends InboxNetwork with HelperWatch implements InboxWorksp
       if (m['cards'] is List) 'cards': m['cards'],
       if (m['cards_only'] == true) 'cards_only': true,
       if (m['reactions'] is List)
-        'reactions': {for (final r in m['reactions'] as List) if (r is Map && '${r['emoji'] ?? ''}'.isNotEmpty) '${r['from'] ?? ''}': '${r['emoji']}'},
+        'reactions': _multiReact ? m['reactions'] : {for (final r in m['reactions'] as List) if (r is Map && '${r['emoji'] ?? ''}'.isNotEmpty) '${r['from'] ?? ''}': '${r['emoji']}'},
     });
   }
 

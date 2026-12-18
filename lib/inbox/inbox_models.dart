@@ -155,7 +155,9 @@ class InboxMedia {
 /// One kind of reaction on a message: the emoji, how many gave it, and whether you are one of them.
 @immutable
 class InboxReaction {
-  const InboxReaction({required this.emoji, this.count = 1, this.mine = false});
+  const InboxReaction({required this.emoji, this.count = 1, this.mine = false, this.loadNames});
+  /// Only called after a sustained hover; some services require a separate lookup.
+  final Future<List<String>> Function()? loadNames;
   final String emoji;
   final int count;
   final bool mine;

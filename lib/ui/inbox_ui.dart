@@ -1075,6 +1075,7 @@ class InboxLine extends StatelessWidget {
       onPerson: who == null ? null : () => showProfile(context, who),
       reactions: [for (final r in m.reactions) (emoji: r.emoji, count: r.count, mine: r.mine)],
       reactionsKey: ValueKey('reactions-${m.id}'),
+      loadReactionWho: _reactionLoaders(m),
       onReact: react ? onReact : null,
       onAddReaction: react ? onMenu : null,
       body: (context, maxWidth) => Opacity(opacity: going ? 0.6 : 1, child: _body(context, shown)),
@@ -2105,10 +2106,14 @@ class InboxSticker extends StatelessWidget {
   }
 }
 
+ReactionLoaders _reactionLoaders(InboxMessage m) => {
+  for (final r in m.reactions) if (r.loadNames != null) r.emoji: r.loadNames!,
+};
+
 /// [bubble] with [m]'s reactions stuck on it, as a text's are (lib/ui/reaction_stickers.dart).
 Widget _withReactions(BuildContext context, InboxMessage m, VoidCallback? onTap, Widget bubble) => m.reactions.isEmpty
     ? bubble
-    : ReactionStickers(bubble: bubble, seed: '${m.date.millisecondsSinceEpoch}:${m.id}', kinds: [for (final r in m.reactions) (emoji: r.emoji, count: r.count)], onTap: inboxMessageSent(m) ? onTap : null);
+    : ReactionStickers(bubble: bubble, loadWho: _reactionLoaders(m), seed: '${m.date.millisecondsSinceEpoch}:${m.id}', kinds: [for (final r in m.reactions) (emoji: r.emoji, count: r.count)], onTap: inboxMessageSent(m) ? onTap : null);
 
 /// The reactions offered over a network message's menu; yours ringed, and a press on one takes it off.
 class InboxReactionRow extends StatelessWidget {
