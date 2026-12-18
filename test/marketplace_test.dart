@@ -139,7 +139,7 @@ void main() {
   testWidgets('Plugins has a rail destination and stays in the Settings header for every navigation style', (tester) async {
     await frame(tester);
     expect(_key('rail-marketplace'), findsNothing);
-    for (final id in ['new', 'contacts', 'plugins', 'settings']) {
+    for (final id in ['new', 'more', 'settings']) {
       expect(_key('rail-$id'), findsOneWidget, reason: id);
     }
     for (final style in [NavStyle.dock, NavStyle.classic]) {
@@ -162,11 +162,13 @@ void main() {
     state.setTheme('dark');
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
         size: const Size(1280, 860), platform: 'desktop', theme: 'dark');
+    await tester.tap(_key('rail-more'));
+    await settle(tester);
     await tester.tap(_key('rail-plugins'));
     await settle(tester);
     expect(shell().settingsOpen, isFalse);
     expect(shell().canToggleSide, isFalse);
-    expect(tester.widget<NavRing>(_key('rail-plugins')).shown, isTrue);
+    expect(tester.widget<NavRing>(_key('rail-more')).shown, isTrue);
     expect(tester.getSize(_key('plugins-home')).width, greaterThan(1150));
     expect(find.byType(PluginSpotlight), findsOneWidget);
     expect(_key('plugins-pane'), findsNothing);
@@ -190,6 +192,8 @@ void main() {
     await tester.tap(_key('rail-home'));
     await settle(tester);
     expect(_key('plugins-home'), findsNothing);
+    await tester.tap(_key('rail-more'));
+    await settle(tester);
     await tester.tap(_key('rail-plugins'));
     await settle(tester);
     expect(find.byType(PluginSpotlight), findsOneWidget);
@@ -197,6 +201,8 @@ void main() {
 
   testWidgets('Spotlight search narrows the grid, opens a detail pane and keeps the query in Added', (tester) async {
     await frame(tester, size: _wide);
+    await tester.tap(_key('rail-more'));
+    await settle(tester);
     await tester.tap(_key('rail-plugins'));
     await settle(tester);
     final search = find.descendant(of: _key('market-search'), matching: find.byType(EditableText));
@@ -206,6 +212,8 @@ void main() {
     await settle(tester);
     expect(_key('plugins-detail-humancheck'), findsOneWidget);
     expect(find.byType(PluginSpotlight), findsNothing);
+    await tester.tap(_key('rail-more'));
+    await settle(tester);
     await tester.tap(_key('rail-plugins'));
     await settle(tester);
     expect(tester.widget<EditableText>(search).controller.text, 'Human check');
@@ -250,6 +258,8 @@ void main() {
   testWidgets('phone Spotlight stacks the recommendations and adds a plugin in place', (tester) async {
     await SpaceHarness.load(tester);
     await frame(tester, size: const Size(390, 844));
+    await tester.tap(_key('rail-more'));
+    await settle(tester);
     await tester.tap(_key('rail-plugins'));
     await settle(tester);
     expect(tester.getTopLeft(_key('plugins-card-voicechanger')).dy, greaterThan(tester.getBottomLeft(_key('plugins-card-humancheck')).dy));
@@ -265,7 +275,7 @@ void main() {
     expect(_key('plugins-detail-humancheck'), findsNothing);
     await tester.tap(find.bySemanticsLabel('Back').last);
     await settle(tester);
-    expect(_key('rail-plugins').hitTestable(), findsOneWidget);
+    expect(_key('rail-more').hitTestable(), findsOneWidget);
   });
 
   testWidgets('Spotlight reflows on a narrow RTL phone and opens plugin pages', (tester) async {
@@ -277,6 +287,8 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await pumpScreen(tester, await loadSheet(tester), const AppShell(), state,
         size: const Size(320, 780), direction: TextDirection.rtl);
+    await tester.tap(_key('rail-more'));
+    await settle(tester);
     await tester.tap(_key('rail-plugins'));
     await settle(tester);
     expect(_key('plugins-card-xbills'), findsOneWidget);
@@ -338,7 +350,7 @@ void main() {
     await relay.list(billsPack(version: '1.1.0'));
     await tester.runAsync(() => market.refresh(force: true));
     await frame(tester);
-    expect(tester.widget<NavRing>(_key('rail-plugins')).item.count, 1);
+    expect(tester.widget<NavRing>(_key('rail-more')).item.count, 1);
     expect(tester.widget<NavRing>(_key('rail-settings')).item.count, 0);
     await tester.tap(_key('rail-settings'));
     await settle(tester);
@@ -346,7 +358,7 @@ void main() {
     // Updated, nothing waits.
     expect((await market.update(market.updates.single.listing)).ok, isTrue);
     await settle(tester);
-    expect(tester.widget<NavRing>(_key('rail-plugins')).item.count, 0);
+    expect(tester.widget<NavRing>(_key('rail-more')).item.count, 0);
     expect(find.descendant(of: _pluginsRow(), matching: find.byWidgetPredicate((w) => w is Text && w.semanticsLabel != null)), findsNothing);
   });
 
@@ -368,7 +380,7 @@ void main() {
       }
       await tester.runAsync(() => market.refresh(force: true));
       await frame(tester);
-      expect(tester.widget<NavRing>(_key('rail-plugins')).item.count, ids.length);
+      expect(tester.widget<NavRing>(_key('rail-more')).item.count, ids.length);
       await tester.tap(_key('rail-settings'));
       await settle(tester);
       expect(find.descendant(of: _pluginsRow(), matching: find.byWidgetPredicate((w) => w is Text && w.semanticsLabel == line)), findsOneWidget);
@@ -882,7 +894,7 @@ void main() {
     await tester.sendKeyUpEvent(primary);
     await settle(tester);
     expect(shell().settingsOpen, isFalse);
-    expect(tester.widget<NavRing>(_key('rail-plugins')).shown, isTrue);
+    expect(tester.widget<NavRing>(_key('rail-more')).shown, isTrue);
     expect(find.byType(MarketplaceScreen), findsOneWidget);
   });
 

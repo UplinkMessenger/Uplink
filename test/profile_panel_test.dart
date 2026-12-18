@@ -20,7 +20,7 @@ import 'package:ghost_messaging/voice/voice.dart' show SpaceKind;
 import 'support/list_harness.dart';
 import 'support/profile_art.dart';
 
-/// New and Contacts under the circles, scrolling with them, and your profile and Settings as a panel over the foot of
+/// New and More under the circles, scrolling with them, and your profile and Settings as a panel over the foot of
 /// the rail and the list together (Matt, 2026-12-10: "also justify the +, friends buttons under the circles in the same
 /// sliding part of the navigation rail, make the profile render over the bottom of the sidebar like discord does in
 /// this screenshot but replace the notification bell with the settings button"; lib/ui/profile_bubble.dart's
@@ -67,28 +67,28 @@ void main() {
       Circles.instance.join(_circle(i));
     }
     state.set(NavStyle.pref, NavStyle.rail.name);
-    if (dark) state.setTheme('dark');
+    state.setTheme(dark ? 'dark' : 'light');
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), state, size: size, platform: 'desktop', direction: direction);
   }
 
   final circlesList = find.byKey(const PageStorageKey('rail-circles'));
 
-  testWidgets('Contacts and New are under the circles, in the part that scrolls, and scroll with them', (tester) async {
+  testWidgets('More and New are under the circles, in the part that scrolls, and scroll with them', (tester) async {
     await frame(tester, size: const Size(1000, 520), circles: 10);
-    // Ten circles fill the rail: Contacts and New are past them, out of sight until the rail is scrolled.
-    expect(_key('rail-contacts').hitTestable(), findsNothing);
-    await tester.dragUntilVisible(_key('rail-contacts'), circlesList, const Offset(0, -120));
+    // Ten circles fill the rail: More and New are past them, out of sight until the rail is scrolled.
+    expect(_key('rail-more').hitTestable(), findsNothing);
+    await tester.dragUntilVisible(_key('rail-more'), circlesList, const Offset(0, -120));
     await tester.pumpAndSettle();
-    for (final ring in ['rail-new', 'rail-contacts']) {
+    for (final ring in ['rail-new', 'rail-more']) {
       expect(find.descendant(of: circlesList, matching: _key(ring)), findsOneWidget, reason: '$ring scrolls with the circles');
     }
     // No circle's plus beside New's: New's plus starts a circle or joins one too.
     expect(_key('rail-add-circle'), findsNothing);
-    // Under the last circle, Contacts and then New's plus, at the very bottom (Matt, 2026-12-10: "move the + button to
+    // Under the last circle, More and then New's plus, at the very bottom (Matt, 2026-12-10: "move the + button to
     // the very bottom of the list of items in the navigation rail").
     final last = tester.getRect(_key('rail-circle-${_circle(9).seed}'));
-    final plus = tester.getRect(_key('rail-new')), friends = tester.getRect(_key('rail-contacts'));
+    final plus = tester.getRect(_key('rail-new')), friends = tester.getRect(_key('rail-more'));
     expect(friends.top, greaterThan(last.bottom - 1));
     expect(plus.top, greaterThan(friends.bottom - 1));
     // Scrolled to the end, the plus is clear of the panel over the rail's foot.
@@ -96,12 +96,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getRect(_key('rail-new')).bottom, lessThanOrEqualTo(tester.getRect(_key('profile-panel')).top));
     // And they go with the circles as the rail scrolls back.
-    final before = tester.getRect(_key('rail-contacts')).top;
+    final before = tester.getRect(_key('rail-more')).top;
     await tester.drag(circlesList, const Offset(0, 60));
     await tester.pumpAndSettle();
-    expect(tester.getRect(_key('rail-contacts')).top, greaterThan(before + 30));
-    // The friend requests' count stays on Contacts.
-    expect(tester.widget<NavRing>(_key('rail-contacts')).item.label, 'Contacts');
+    expect(tester.getRect(_key('rail-more')).top, greaterThan(before + 30));
+    // The flyout trigger scrolls with the circles.
+    expect(tester.widget<NavRing>(_key('rail-more')).item.label, 'More');
   });
 
   testWidgets('at rest the island is your face, your name and Settings at the rail\'s foot, and no wider than the three', (tester) async {

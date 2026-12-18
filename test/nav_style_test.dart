@@ -6,7 +6,9 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/me/me.dart' show MemoryMeStore;
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/ui/circles/circle_face.dart';
 import 'package:ghost_messaging/ui/nav_style.dart';
@@ -64,12 +66,50 @@ void main() {
       ]).install());
   tearDown(() async => Circles.instance.clear());
 
+  for (final (platform, size) in [('desktop', const Size(1100, 740)), ('mobile', const Size(360, 720))]) {
+    testWidgets('More opens beside the rail and dismisses after navigation on $platform', (tester) async {
+      final previous = Account.instance;
+      addTearDown(() => Account.instance = previous);
+      Account.instance = Account(
+        relay: HubAccountRelay(),
+        port: SmsAccountPort(),
+        store: MemoryMeStore()..kept['acct_address'] = '0x52908400098527886E0F7030069857D2E4169EE7',
+        profiles: AppAccountProfiles(),
+      );
+      Circles.instance.join(_owls);
+      final state = AppState()..set(NavStyle.pref, NavStyle.rail.name);
+      await pumpScreen(tester, await loadSheet(tester), const AppShell(), state, size: size, platform: platform, theme: 'dark');
+      await settle(tester);
+      final more = _key('rail-more'), contacts = _key('rail-contacts');
+      final plus = tester.getRect(_key('rail-new'));
+      expect(contacts, findsNothing);
+      await tester.tap(more);
+      await settle(tester);
+      expect(tester.getRect(contacts).left, greaterThan(tester.getRect(more).right));
+      expect(tester.getRect(contacts).height, greaterThanOrEqualTo(platform == 'mobile' ? 47.99 : 39.99));
+      expect(tester.getRect(_key('rail-new')), plus);
+      expect(_key('rail-files').hitTestable(), findsOneWidget);
+      expect(_key('rail-wallet').hitTestable(), findsOneWidget);
+      expect(_key('rail-plugins').hitTestable(), findsOneWidget);
+      await _keep(tester, 'flyout-$platform');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(contacts, findsNothing);
+      await tester.tap(more);
+      await settle(tester);
+      await tester.tap(contacts);
+      await settle(tester);
+      expect(contacts, findsNothing);
+      expect(_key('contacts'), findsOneWidget);
+    });
+  }
+
   for (final (size, at) in [('phone', const Size(412, 892)), ('wide', const Size(1000, 760))]) {
     for (final style in NavStyle.values) {
       testWidgets('${style.name} on a $size: the conversations and a circle', (tester) async {
         Circles.instance.join(_owls);
         Circles.instance.join(_alpha);
-        final state = AppState()..set(NavStyle.pref, style.name);
+        final state = AppState()..setTheme('light')..set(NavStyle.pref, style.name);
         final sheet = await loadSheet(tester);
         await pumpScreen(tester, sheet, const AppShell(), state, size: at);
         await settle(tester);
@@ -122,10 +162,10 @@ void main() {
           case NavStyle.rail:
             // No pill: the rail, its circles by their faces, and Home taking the circle away.
             expect(_key('nav-messages'), findsNothing);
-            // Contacts under the circles, then Settings, in the profile panel over the foot (Matt, 2026-12-10); no
+            // More under the circles, then Settings, in the profile panel over the foot (Matt, 2026-12-10); no
             // Archive, nor the Marketplace's ring (Matt, 2026-12-04: "remove archived from the navigation rail", and
             // "remove shop and rename it to plugins and place it under settings").
-            final contacts = tester.getTopLeft(_key('rail-contacts')).dy, settings = tester.getTopLeft(_key('rail-settings')).dy;
+            final contacts = tester.getTopLeft(_key('rail-more')).dy, settings = tester.getTopLeft(_key('rail-settings')).dy;
             expect(settings, greaterThan(contacts));
             expect(_key('rail-archive'), findsNothing);
             expect(_key('rail-marketplace'), findsNothing);
@@ -191,7 +231,7 @@ void main() {
     await mouse.addPointer(location: const Offset(600, 400));
     addTearDown(mouse.removePointer);
     final circle = find.descendant(of: _key('rail-circle-${_owls.seed}'), matching: find.byType(CircleFace));
-    final contacts = _key('rail-contacts');
+    final contacts = _key('rail-more');
     void checkRail() {
       expect(_key('rail-halo-${_owls.seed}'), findsNothing);
       expect(tester.widget<CircleFace>(circle).ringed, isFalse);
@@ -201,7 +241,7 @@ void main() {
       expect(marks.every((decoration) => decoration.border == null), isTrue);
     }
     checkRail();
-    for (final (item, name) in [(circle, 'Night Owls'), (contacts, 'Contacts')]) {
+    for (final (item, name) in [(circle, 'Night Owls'), (contacts, 'More')]) {
       final face = tester.getRect(item);
       await mouse.moveTo(face.center);
       await tester.pump(const Duration(milliseconds: 600));
@@ -235,7 +275,7 @@ void main() {
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(600, 400));
     addTearDown(mouse.removePointer);
-    for (final (ring, name) in [('rail-contacts', 'Contacts'), ('rail-new', 'New'), ('rail-settings', 'Settings')]) {
+    for (final (ring, name) in [('rail-more', 'More'), ('rail-new', 'New'), ('rail-settings', 'Settings')]) {
       expect(find.text(name), findsNothing, reason: '$name before the mouse is over it');
       await mouse.moveTo(tester.getCenter(_key(ring)));
       await tester.pump(const Duration(milliseconds: 600));
@@ -253,20 +293,20 @@ void main() {
   // defined on them now make it more subtle and don't show the hairline border on the space icons").
   testWidgets('the rail\'s marks are round with a soft ring, and a circle\'s face has no line', (tester) async {
     Circles.instance.join(_owls);
-    final state = AppState()..set(NavStyle.pref, NavStyle.rail.name);
+    final state = AppState()..setTheme('light')..set(NavStyle.pref, NavStyle.rail.name);
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), state, size: const Size(1000, 760), platform: 'desktop');
     await settle(tester);
     await _keep(tester, 'rail-round-marks');
-    final t = tester.element(_key('rail-contacts')).tokens;
+    final t = tester.element(_key('rail-more')).tokens;
     expect(t.raw('app-rail-marks')?.trim(), 'plain', reason: 'Uplink\'s own look');
     final rings = [
-      for (final c in tester.widgetList<Container>(find.descendant(of: _key('rail-contacts'), matching: find.byType(Container))))
+      for (final c in tester.widgetList<Container>(find.descendant(of: _key('rail-more'), matching: find.byType(Container))))
         if (c.decoration case BoxDecoration(border: final Border b, borderRadius: final BorderRadius r)) (b, r),
     ];
     expect(rings, isNotEmpty);
     final (border, radius) = rings.first;
-    final side = tester.getSize(_key('rail-contacts')).shortestSide;
+    final side = tester.getSize(_key('rail-more')).shortestSide;
     expect(radius.topLeft.x, greaterThanOrEqualTo(side / 2 - 1), reason: 'a circle, not a rounded square');
     expect(border.top.color, t.color('glacier-border'), reason: 'a step softer than the strong border');
     final faceLines = tester.widgetList<DecoratedBox>(find.descendant(of: _key('rail-circle-${_owls.seed}'), matching: find.byType(DecoratedBox))).where(

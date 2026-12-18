@@ -104,7 +104,7 @@ void _requestsMain() {
       await pumpScreen(tester, sheet, const AppShell(), app, platform: 'desktop', size: const Size(1100, 800));
       await later(tester);
       final shell = tester.state<AppShellState>(find.byType(AppShell));
-      final ring = _key(style == NavStyle.rail ? 'rail-contacts' : 'nav-contacts');
+      final ring = _key(style == NavStyle.rail ? 'rail-more' : 'nav-contacts');
       expect(ring, findsOneWidget);
 
       // On start: Sam's, not the one sent to Jo.
@@ -172,7 +172,7 @@ void _unreadMain() {
 
   Future<AppState> frame(WidgetTester tester, NavStyle style) async {
     final sheet = await loadSheet(tester);
-    final app = AppState()..set(NavStyle.pref, style.name);
+    final app = AppState()..setTheme('light')..set(NavStyle.pref, style.name);
     await pumpScreen(tester, sheet, const AppShell(), app, platform: 'desktop', size: const Size(1100, 800));
     await later(tester);
     return app;

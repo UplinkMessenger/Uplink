@@ -50,7 +50,7 @@ void main() {
     await tester.runAsync(() => Me.instance.start(store, ValueNotifier(0), () => null));
     addTearDown(() => tester.runAsync(() => Me.instance.start(MemoryMeStore(), ValueNotifier(0), () => null)));
     state.set(NavStyle.pref, NavStyle.rail.name);
-    if (dark) state.setTheme('dark');
+    state.setTheme(dark ? 'dark' : 'light');
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, const AppShell(), state, size: size, platform: platform, direction: direction);
   }
@@ -79,7 +79,7 @@ void main() {
     // In the profile panel over the foot of the rail and the list, Settings at its end (Matt, 2026-12-10: "make the
     // profile render over the bottom of the sidebar like discord does"; test/profile_panel_test.dart); Contacts under
     // the circles, above it.
-    final bubble = tester.getRect(_key('rail-profile')), settings = tester.getRect(_key('rail-settings')), contacts = tester.getRect(_key('rail-contacts'));
+    final bubble = tester.getRect(_key('rail-profile')), settings = tester.getRect(_key('rail-settings')), contacts = tester.getRect(_key('rail-more'));
     expect(bubble.top, greaterThan(contacts.bottom - 1));
     expect(bubble.right, lessThan(settings.left + 1));
     expect(settings.center.dy, closeTo(bubble.center.dy, 1));

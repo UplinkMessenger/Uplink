@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/account/account.dart';
 import 'package:ghost_messaging/account/account_crypto.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/app_icon.dart';
 import 'package:ghost_messaging/art/lucide.g.dart';
 import 'package:ghost_messaging/desktop/link/link.dart';
 import 'package:ghost_messaging/desktop/own_calls.dart';
@@ -253,7 +254,7 @@ void main() {
     Account account({String address = ''}) => Account(relay: HubAccountRelay(), port: SmsAccountPort(), store: MemoryMeStore()..kept['acct_address'] = address, profiles: AppAccountProfiles());
 
     for (final direction in TextDirection.values) {
-      testWidgets('a folder under Contacts, the plus under it, and no row under the search (${direction.name})', (tester) async {
+      testWidgets('a folder in More, the plus under More, and no row under the search (${direction.name})', (tester) async {
         final was = Account.instance;
         addTearDown(() => Account.instance = was);
         Account.instance = account();
@@ -261,27 +262,30 @@ void main() {
         AppState state() => AppState()..set(NavStyle.pref, NavStyle.rail.name);
         await pumpScreen(tester, sheet, const AppShell(), state(), size: const Size(1000, 760), platform: 'desktop', direction: direction);
         await settle(tester);
-        // No account: no drive, so no folder; Contacts and the plus as before, the plus last.
+        expect(tester.getRect(_key('rail-new')).top, greaterThan(tester.getRect(_key('rail-more')).bottom - 1));
+        await tester.tap(_key('rail-more'));
+        await settle(tester);
+        expect(_key('rail-contacts'), findsOneWidget);
         expect(_key('rail-files'), findsNothing);
-        expect(tester.getRect(_key('rail-new')).top, greaterThan(tester.getRect(_key('rail-contacts')).bottom - 1));
+        await tester.tap(_key('rail-more'));
+        await settle(tester);
 
         Account.instance = account(address: '0x52908400098527886E0F7030069857D2E4169EE7');
         await pumpScreen(tester, sheet, const AppShell(key: ValueKey('again')), state(), size: const Size(1000, 760), platform: 'desktop', direction: direction);
         await settle(tester);
         expect(_key('my-files'), findsNothing, reason: 'not under the search beside the rail');
-        final contacts = tester.getRect(_key('rail-contacts')), files = tester.getRect(_key('rail-files')), plus = tester.getRect(_key('rail-new'));
-        expect(files.top, greaterThan(contacts.bottom - 1), reason: 'My files under Contacts');
-        expect(plus.top, greaterThan(files.bottom - 1), reason: 'the plus at the very bottom');
+        expect(tester.widget<NavRing>(_key('rail-more')).shown, isFalse);
+        await tester.tap(_key('rail-more'));
+        await settle(tester);
+        final contacts = tester.getRect(_key('rail-contacts')), files = tester.getRect(_key('rail-files'));
+        expect(files.top, greaterThan(contacts.bottom - 1));
         expect((files.center.dx - contacts.center.dx).abs(), lessThan(1));
-        final ring = tester.widget<NavRing>(_key('rail-files'));
-        expect(ring.item.icon, Lucide.folder);
-        expect(ring.item.label, Drive.name);
-        expect(ring.shown, isFalse);
-
+        expect(tester.widget<AppIcon>(find.descendant(of: _key('rail-files'), matching: find.byType(AppIcon))).icon, Lucide.folder);
+        expect(find.descendant(of: _key('rail-files'), matching: find.text(Drive.name)), findsOneWidget);
         await tester.tap(_key('rail-files'));
         await settle(tester);
         expect(find.byType(MyFilesScreen), findsOneWidget);
-        expect(tester.widget<NavRing>(_key('rail-files')).shown, isTrue, reason: 'lit while My files is open');
+        expect(tester.widget<NavRing>(_key('rail-more')).shown, isTrue, reason: 'lit while My files is open');
         expect(tester.takeException(), isNull);
       });
     }
