@@ -25,6 +25,10 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.11', '2026-12-18', [
+    'Local AI now has the same Uplink starters as Claude and Codex: build a plugin, add a feature, fix a bug or use the SDK, with a guide to Uplink\'s code included.',
+    'Local AI\'s tabs, icons and labels are green to match it.',
+  ]),
   ReleaseNotes('0.14.10', '2026-12-18', [
     'On desktop, choose and download an Ollama model to chat with AI on your computer.',
     'The Send button is circular again, and subtle borders separate panels in the Orbit theme.',
