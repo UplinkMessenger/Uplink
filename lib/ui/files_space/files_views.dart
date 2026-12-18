@@ -58,26 +58,6 @@ class _ViewSwitcher extends StatelessWidget {
   );
 }
 
-class _FilesCover extends StatelessWidget {
-  const _FilesCover();
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      Image.asset(
-        'assets/art/profile-panorama.webp',
-        fit: BoxFit.cover,
-        cacheWidth: 1440,
-        errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFF243249)),
-      ),
-      const DecoratedBox(
-        decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xBA080A12), Color(0x66080A12), Color(0xAC080A12)])),
-      ),
-    ],
-  );
-}
-
 bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
 // Consecutive uploads by the same person in the same folder share an event header. Limit the number of

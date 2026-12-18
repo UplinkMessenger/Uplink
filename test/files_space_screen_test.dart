@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,10 +16,11 @@ import 'package:ghost_messaging/files/files_store.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart';
 import 'package:ghost_messaging/ui/circles/circle_screen.dart' show circleSpacePage;
-import 'package:ghost_messaging/ui/common.dart' show IconTap;
+import 'package:ghost_messaging/ui/common.dart' show GhostPage, HeaderEnd, IconTap;
 import 'package:ghost_messaging/ui/files_space/file_preview.dart' show InspectorPicture;
 import 'package:ghost_messaging/ui/files_space/files_screen.dart';
 import 'package:ghost_messaging/voice/voice.dart';
+import 'package:glacier/glacier.dart';
 
 import 'support/list_harness.dart';
 
@@ -295,6 +297,30 @@ void main() {
       expect(state.choice('files_view', ''), 'columns');
       expect(tester.takeException(), isNull);
     });
+
+    // Matt, 2026-12-18: "remove the image at the top of the grid view of files".
+    for (final (platform, size) in [('desktop', const Size(1230, 810)), ('mobile', const Size(412, 892))]) {
+      for (final theme in ['light', 'dark']) {
+        testWidgets('the header is the plain one, with no picture, in all three views: $platform $theme', (tester) async {
+          final state = AppState()..set('files_view', 'columns');
+          await pumpScreen(tester, await loadSheet(tester), FilesSpaceScreen(channel: space, store: store), state, size: size, platform: platform, theme: theme);
+          final page = find.byType(GhostPage), line = find.byKey(const ValueKey('files-line'));
+          final t = tester.element(page).tokens;
+          Color? ink(Finder text) => tester.renderObject<RenderParagraph>(find.descendant(of: text, matching: find.byType(RichText))).text.style?.color;
+          for (final mode in ['Grid', 'Activity', 'Column']) {
+            await tester.tap(find.bySemanticsLabel(mode));
+            await settle(tester);
+            final end = tester.getTopLeft(find.byType(HeaderEnd)).dy;
+            final pictures = find.byType(Image).evaluate().where((e) => tester.getRect(find.byWidget(e.widget)).top < end);
+            expect(pictures, isEmpty, reason: '$mode: nothing behind the header');
+            expect(end, GhostPage.barOf(t), reason: '$mode: as tall as any page\'s header');
+            expect(ink(find.descendant(of: page, matching: find.text(space.name)).first), t.color('app-ink'), reason: mode);
+            expect(ink(line), t.color('app-ink-3'), reason: mode);
+          }
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
 
     testWidgets('activity groups recent uploads and keeps the active folder and sort preference', (tester) async {
       final now = DateTime.now();

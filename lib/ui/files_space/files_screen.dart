@@ -374,8 +374,6 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
         final count = space.files.length;
         final line = count == 0 && _unread(space) ? null : count == 0 ? 'No files yet' : '$count ${count == 1 ? 'file' : 'files'} · ${fileSize(space.bytes)}';
         final view = _view(app);
-        final cover = !_chat && view == _FilesView.grid && !isBevelChrome(t);
-        final headerInk = cover ? const Color(0xFFFFFFFF) : null;
         final shell = t.attrs['platform'] == 'desktop' && !isBevelChrome(t) ? AppShell.maybeOf(context) : null;
         final headerSearch = (shell != null || box.maxWidth >= 700) && !isBevelChrome(t) && (count > 0 || space.hasFolders || _query.isNotEmpty);
         final actions = [
@@ -384,7 +382,6 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
               key: const ValueKey('files-search-open'),
               icon: Lucide.search,
               label: 'Search files',
-              color: headerInk,
               onPressed: () => shell.quickSwitch(search: ChatSearch.files(
                 context, _c, _store, folder: _folder, kind: _kind, openFolder: _go,
               )),
@@ -395,11 +392,11 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
               child: SizedBox(width: (box.maxWidth * .26).clamp(190, 340), child: _searchField(t)),
             ),
           // A deal room's links to this space's files (lib/ui/files_space/deal_room.dart), in My files too.
-          if (!_chat && !_hasSidebar) IconTap(color: headerInk, key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
+          if (!_chat && !_hasSidebar) IconTap(key: const ValueKey('files-deal-links'), icon: Lucide.link, label: 'Shared links', onPressed: () => openDealLinks(context, _c, store: _store)),
           if (!_mine) ...[
-            IconTap(color: headerInk, key: const ValueKey('files-chat'), icon: _chat ? Lucide.folder : LucideMore.messageCircle, label: _chat ? 'Show the files' : 'Chat', onPressed: () => setState(() => _chat = !_chat)),
-            if (room == null || room.can(Perm.invite)) IconTap(color: headerInk, icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, _c)),
-            if (room != null) IconTap(color: headerInk, icon: Lucide.shieldCheck, label: 'Space settings', onPressed: () => push(context, (_) => RolesScreen(room: room, settings: true))),
+            IconTap(key: const ValueKey('files-chat'), icon: _chat ? Lucide.folder : LucideMore.messageCircle, label: _chat ? 'Show the files' : 'Chat', onPressed: () => setState(() => _chat = !_chat)),
+            if (room == null || room.can(Perm.invite)) IconTap(icon: Lucide.userPlus, label: 'Invite people', onPressed: () => showSpaceInvite(context, _c)),
+            if (room != null) IconTap(icon: Lucide.shieldCheck, label: 'Space settings', onPressed: () => push(context, (_) => RolesScreen(room: room, settings: true))),
           ],
         ];
         if (room?.putOut != null) {
@@ -414,9 +411,6 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
           },
           child: GhostPage(
             title: _c.name,
-            headerInk: headerInk,
-            // Keep GhostPage's header geometry and the segmented control in place during a change of view.
-            headerBackground: _chat ? null : cover ? const _FilesCover() : const SizedBox.shrink(),
             subtitle: _chat ? 'Chat' : line ?? '',
             titleLeading: const TitleBarMark(icon: Lucide.folder, child: _SpaceMark(size: 18)),
             titleWidget: Row(children: [
@@ -424,11 +418,11 @@ class _FilesSpaceScreenState extends State<FilesSpaceScreen> with HoldsSpace<Fil
               SizedBox(width: t.space(2) + 2),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(_c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: headerInk)),
+                  Text(_c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold')),
                   if (!_chat && line == null)
                     BonedText('12 files · 48 MB', key: const ValueKey('files-line'), label: null, style: pageText(t, t.fontSize('xs')))
                   else
-                    Text(_chat ? 'Chat' : line!, key: const ValueKey('files-line'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: headerInk ?? t.color('app-ink-3'))),
+                    Text(_chat ? 'Chat' : line!, key: const ValueKey('files-line'), maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('xs'), color: t.color('app-ink-3'))),
                 ]),
               ),
             ]),
