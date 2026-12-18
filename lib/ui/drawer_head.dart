@@ -15,7 +15,7 @@ import 'dialup/bevel.dart' show isBevelChrome;
 
 /// The head itself: the face, the title over the name and a note, and Close at the end.
 class DrawerHead extends StatelessWidget {
-  const DrawerHead({super.key, required this.title, this.subtitle, this.face, this.note, this.closeKey});
+  const DrawerHead({super.key, required this.title, this.subtitle, this.face, this.note, this.small = false, this.closeKey});
   final String title;
 
   /// The space's or circle's name.
@@ -26,6 +26,9 @@ class DrawerHead extends StatelessWidget {
 
   /// A line under the name, where the drawer has more to say (whoever has a circle's link is in it).
   final String? note;
+
+  /// At a context menu's sizes, where the drawer is a popunder on a computer.
+  final bool small;
 
   /// The close button's key, for a test.
   final Key? closeKey;
@@ -38,17 +41,17 @@ class DrawerHead extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(gutter(t), t.space(3), t.space(2), 0),
+      padding: EdgeInsetsDirectional.fromSTEB(small ? t.space(3) : gutter(t), t.space(small ? 2 : 3), t.space(small ? 1 : 2), 0),
       child: Row(children: [
-        if (face != null) ...[face!, SizedBox(width: t.space(3))],
+        if (face != null) ...[small ? SizedBox.square(dimension: 28, child: FittedBox(child: face)) : face!, SizedBox(width: t.space(small ? 2 : 3))],
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('lg'), weight: 'bold', color: t.color('app-ink'))),
-            if (subtitle != null) Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
-            if (note != null) Text(note!, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize(small ? 'sm' : 'lg'), weight: small ? 'semibold' : 'bold', color: t.color('app-ink'))),
+            if (subtitle != null) Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize(small ? 'xs' : 'sm'), color: t.color('app-ink-3'))),
+            if (note != null) Text(note!, style: pageText(t, t.fontSize(small ? 'xs' : 'sm'), color: t.color('app-ink-3'))),
           ]),
         ),
-        IconTap(key: closeKey ?? const ValueKey('drawer-close'), icon: Lucide.x, label: 'Close', size: 18, onPressed: () => Navigator.of(context).maybePop()),
+        IconTap(key: closeKey ?? const ValueKey('drawer-close'), icon: Lucide.x, label: 'Close', size: small ? 14 : 18, box: small ? 28 : null, onPressed: () => Navigator.of(context).maybePop()),
       ]),
     );
   }

@@ -13,6 +13,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
@@ -31,6 +32,7 @@ import '../inbox/inbox.dart';
 import '../inbox/people.dart';
 import '../invites/invite_seal.dart';
 import '../invites/text_invites.dart';
+import '../kit/graphite.dart';
 import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../me/me.dart';
@@ -45,6 +47,14 @@ import 'drawer_head.dart';
 import 'ripple_avatar.dart';
 import 'shell.dart';
 import '../l10n/words.dart';
+
+/// The sheet's sizes: on a computer a context menu's (showChoices, lib/ui/common.dart), as it opens under its button
+/// there; on a phone, a finger's.
+extension on Tokens {
+  double get _nameSize => fontSize(desktopMenus ? 'sm' : 'md');
+  double get _lineSize => fontSize(desktopMenus ? 'xs' : 'sm');
+  double get _side => space(desktopMenus ? 3 : 4);
+}
 
 /// What people are being added to: a space or a circle, and how each kind of invite reaches them.
 class InviteTarget {
@@ -150,7 +160,8 @@ String inviterName([Me? me]) {
   return m.username == null ? '' : '@${m.username}';
 }
 
-/// Raises the sheet for [target] over everything. The rest are for a test or a picture; the app's own otherwise.
+/// Raises the sheet for [target]: under the button that asked for it on a computer, from the foot of the screen on a
+/// phone. The rest are for a test or a picture; the app's own otherwise.
 Future<void> showInvitePeople(
   BuildContext context,
   InviteTarget target, {
@@ -164,7 +175,7 @@ Future<void> showInvitePeople(
 }) {
   return showPanel<void>(context, (_) => InvitePeopleSheet(
     target: target, buddies: buddies, contacts: contacts, texts: texts, share: share, compose: compose, me: me, canText: canText,
-  ));
+  ), popover: true);
 }
 
 /// The circle's sheet, as showCircleInvite (lib/ui/circles/circle_invite.dart) is to raise it: friends sent the circle
@@ -237,6 +248,11 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
   bool _went = false;
   List<Someone>? _contacts;
   bool _contactsFailed = false;
+
+  /// The list's height before a search narrowed it, kept while there is one: a panel that shrank under the words being
+  /// typed could change sides of its button.
+  final _list = GlobalKey();
+  double _listHeight = 0;
 
   Buddies get _buddies => widget.buddies ?? Buddies.instance;
   bool get _canText => widget.canText ?? Sms.texts;
@@ -392,105 +408,142 @@ class _InvitePeopleSheetState extends State<InvitePeopleSheet> {
     final t = context.tokens;
     final pad = MediaQuery.paddingOf(context);
     final target = widget.target;
+    final menu = t.desktopMenus;
+    final content = ListenableBuilder(
+      listenable: Listenable.merge([_buddies, Voice.instance]),
+      builder: (context, _) {
+        final all = _candidates();
+        for (final c in all) {
+          if (c.typed) _typedNumbers[c.key] = c;
+        }
+        final inside = _inside;
+        final ghost = [for (final c in all) if (c.ghost) c];
+        final others = [for (final c in all) if (!c.ghost) c];
+        final friendless = _buddies.friends.isEmpty && _query.trim().isEmpty;
+        final rows = <Widget>[
+          if (ghost.isNotEmpty || friendless) const _Heading('On Uplink'),
+          if (friendless) ...[
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(t._side, 0, t._side, t.space(1)),
+              child: Text('No friends here yet. Add someone by their username and you can invite them in one press.', style: pageText(t, t._lineSize, color: t.color('app-ink-2'), height: 1.4)),
+            ),
+            _AddFriend(onPress: () {
+              final root = Navigator.of(context, rootNavigator: true).context;
+              Navigator.of(context).pop();
+              unawaited(showAddFriendDrawer(root));
+            }),
+          ],
+          for (final c in ghost)
+            _PersonRow(
+              key: ValueKey('invite-${c.key}'),
+              candidate: c,
+              inside: c.friend != null && inside.contains(c.friend!.id),
+              insideWord: 'In the ${target.kind}',
+              chosen: _chosen.contains(c.key),
+              onPress: () => _toggle(c),
+            ),
+          if (others.isNotEmpty) _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'),
+          for (final c in others) _PersonRow(key: ValueKey('invite-${c.key}'), candidate: c, chosen: _chosen.contains(c.key), onPress: () => _toggle(c)),
+          if (all.isEmpty && _contacts != null && !friendless) _Empty(query: _query, noContacts: _contactsFailed),
+          if (_contacts == null) ...[
+            if (others.isEmpty) _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'),
+            BonedList(
+              label: 'Reading your contacts…',
+              count: 8,
+              row: (context, i) => _PersonRow(candidate: InviteCandidate(key: 'bone-$i', name: boneWords(13, i), number: '+1 555 010 00${10 + i}'), chosen: false, onPress: () {}),
+            ),
+          ],
+        ];
+        final top = <Widget>[
+          _Top(target: target),
+          _Ways(target: target, qr: _qr, onQr: () => setState(() => _qr = !_qr), share: widget.share, compose: widget.compose),
+          if (_qr)
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(t._side, 0, t._side, t.space(2)),
+              child: Center(
+                child: Semantics(
+                  label: 'The invite link to ${target.name}, as a QR code',
+                  child: ExcludeSemantics(child: QrView(data: target.link, size: 168, radius: isBevelChrome(t) ? 0 : 14)),
+                ),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(t._side, t.space(1), t._side, t.space(1)),
+            child: GlacierSearchField(
+              key: const ValueKey('invite-search'),
+              placeholder: 'Search friends and contacts'.t,
+              size: menu ? GlacierFieldSize.sm : GlacierFieldSize.md,
+              autoFocus: menu,
+              onValueChange: (v) => setState(() {
+                if (_query.isEmpty) _listHeight = _list.currentContext?.size?.height ?? 0;
+                _query = v;
+              }),
+            ),
+          ),
+          Flexible(
+            child: ConstrainedBox(
+              key: _list,
+              constraints: BoxConstraints(minHeight: menu && _query.isNotEmpty ? _listHeight : 0),
+              child: _FadedFoot(
+                child: ListView(
+                  key: const ValueKey('invite-list'),
+                  shrinkWrap: rows.length < 14,
+                  padding: EdgeInsets.only(bottom: _FadedFoot.height(t)),
+                  children: rows,
+                ),
+              ),
+            ),
+          ),
+        ];
+        final foot = <Widget>[
+          // Nobody to choose at all (no friends, no contacts): no button to press for nobody.
+          if (all.isNotEmpty || _chosen.isNotEmpty || _contacts == null) ...[
+            Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
+            _asking ? _Ask(picked: _picked(), canText: _canText, words: inviteText(me: _me, name: target.name, link: target.link), sending: _sending, onBack: () => setState(() => _asking = false), onSend: _go) : _Send(picked: _picked(), inside: inside, sending: _sending, onSend: _go),
+          ] else
+            SizedBox(height: t.space(2)),
+        ];
+        Widget column(List<Widget> children) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+        if (!menu) return column([...top, ...foot]);
+        // Send is always in the panel; where the room left over it is too short for the list, all of that scrolls.
+        final least = MediaQuery.textScalerOf(context).scale(t.lenOf('15rem')) + (_qr ? 168 : 0);
+        return LayoutBuilder(
+          builder: (context, panel) => column([
+            Flexible(
+              child: LayoutBuilder(
+                builder: (context, room) => SingleChildScrollView(
+                  child: ConstrainedBox(constraints: BoxConstraints(maxHeight: math.max(room.maxHeight, least)), child: column(top)),
+                ),
+              ),
+            ),
+            ConstrainedBox(constraints: BoxConstraints(maxHeight: panel.maxHeight), child: column([...foot.take(foot.length - 1), Flexible(child: foot.last)])),
+          ]),
+        );
+      },
+    );
+    // Under its button (showPanel places it and keeps it inside the window); a press on the panel itself stays in it.
+    if (menu) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {},
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: t.lenOf('34rem')),
+          child: PopoverBody(child: content),
+        ),
+      );
+    }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => Navigator.of(context).pop(),
       child: Align(
-        alignment: panelAlignment(context),
+        alignment: Alignment.bottomCenter,
         child: GestureDetector(
           onTap: () {},
           child: Padding(
             padding: EdgeInsetsDirectional.fromSTEB(t.space(3), 0, t.space(3), pad.bottom + t.space(3)),
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: t.lenOf('30rem'), maxHeight: MediaQuery.sizeOf(context).height - pad.top - pad.bottom - t.space(8)),
-              child: _Frame(
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([_buddies, Voice.instance]),
-                  builder: (context, _) {
-                    final all = _candidates();
-                    for (final c in all) {
-                      if (c.typed) _typedNumbers[c.key] = c;
-                    }
-                    final inside = _inside;
-                    final ghost = [for (final c in all) if (c.ghost) c];
-                    final others = [for (final c in all) if (!c.ghost) c];
-                    final friendless = _buddies.friends.isEmpty && _query.trim().isEmpty;
-                    final rows = <Widget>[
-                      if (ghost.isNotEmpty || friendless) const _Heading('On Uplink'),
-                      if (friendless) ...[
-                        Padding(
-                          padding: EdgeInsetsDirectional.fromSTEB(t.space(4), 0, t.space(4), t.space(1)),
-                          child: Text('No friends here yet. Add someone by their username and you can invite them in one press.', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
-                        ),
-                        _AddFriend(onPress: () {
-                          final root = Navigator.of(context, rootNavigator: true).context;
-                          Navigator.of(context).pop();
-                          unawaited(showAddFriendDrawer(root));
-                        }),
-                      ],
-                      for (final c in ghost)
-                        _PersonRow(
-                          key: ValueKey('invite-${c.key}'),
-                          candidate: c,
-                          inside: c.friend != null && inside.contains(c.friend!.id),
-                          insideWord: 'In the ${target.kind}',
-                          chosen: _chosen.contains(c.key),
-                          onPress: () => _toggle(c),
-                        ),
-                      if (others.isNotEmpty) _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'),
-                      for (final c in others) _PersonRow(key: ValueKey('invite-${c.key}'), candidate: c, chosen: _chosen.contains(c.key), onPress: () => _toggle(c)),
-                      if (all.isEmpty && _contacts != null && !friendless) _Empty(query: _query, noContacts: _contactsFailed),
-                      if (_contacts == null) ...[
-                        if (others.isEmpty) _Heading(_canText ? 'Contacts · invited by text' : 'Contacts'),
-                        BonedList(
-                          label: 'Reading your contacts…',
-                          count: 8,
-                          row: (context, i) => _PersonRow(candidate: InviteCandidate(key: 'bone-$i', name: boneWords(13, i), number: '+1 555 010 00${10 + i}'), chosen: false, onPress: () {}),
-                        ),
-                      ],
-                    ];
-                    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      _Top(target: target),
-                      _Ways(target: target, qr: _qr, onQr: () => setState(() => _qr = !_qr), share: widget.share, compose: widget.compose),
-                      if (_qr)
-                        Padding(
-                          padding: EdgeInsetsDirectional.fromSTEB(t.space(4), 0, t.space(4), t.space(2)),
-                          child: Center(
-                            child: Semantics(
-                              label: 'The invite link to ${target.name}, as a QR code',
-                              child: ExcludeSemantics(child: QrView(data: target.link, size: 168, radius: isBevelChrome(t) ? 0 : 14)),
-                            ),
-                          ),
-                        ),
-                      Padding(
-                        padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), t.space(1)),
-                        child: GlacierSearchField(
-                          key: const ValueKey('invite-search'),
-                          placeholder: 'Search friends and contacts'.t,
-                          size: GlacierFieldSize.md,
-                          onValueChange: (v) => setState(() => _query = v),
-                        ),
-                      ),
-                      Flexible(
-                        child: _FadedFoot(
-                          child: ListView(
-                            key: const ValueKey('invite-list'),
-                            shrinkWrap: rows.length < 14,
-                            padding: EdgeInsets.only(bottom: _FadedFoot.height(t)),
-                            children: rows,
-                          ),
-                        ),
-                      ),
-                      // Nobody to choose at all (no friends, no contacts): no button to press for nobody.
-                      if (all.isNotEmpty || _chosen.isNotEmpty || _contacts == null) ...[
-                        Container(height: t.len('glacier-hairline'), color: t.color('app-rule')),
-                        _asking ? _Ask(picked: _picked(), canText: _canText, words: inviteText(me: _me, name: target.name, link: target.link), sending: _sending, onBack: () => setState(() => _asking = false), onSend: _go) : _Send(picked: _picked(), inside: inside, sending: _sending, onSend: _go),
-                      ] else
-                        SizedBox(height: t.space(2)),
-                    ]);
-                  },
-                ),
-              ),
+              child: _Frame(child: content),
             ),
           ),
         ),
@@ -523,7 +576,7 @@ class _Top extends StatelessWidget {
     final t = context.tokens;
     return Padding(
       padding: EdgeInsets.only(bottom: t.space(2)),
-      child: DrawerHead(title: 'Invite people', subtitle: target.name, face: target.face, note: target.line, closeKey: const ValueKey('invite-close')),
+      child: DrawerHead(title: 'Invite people', subtitle: target.name, face: target.face, note: target.line, small: context.tokens.desktopMenus, closeKey: const ValueKey('invite-close')),
     );
   }
 }
@@ -571,8 +624,8 @@ class _Ways extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(4), 0, t.space(4), t.space(2)),
-      child: Wrap(spacing: t.space(2), runSpacing: t.space(2), children: [
+      padding: EdgeInsetsDirectional.fromSTEB(t._side, 0, t._side, t.space(2)),
+      child: Wrap(spacing: t.space(t.desktopMenus ? 1 : 2), runSpacing: t.space(t.desktopMenus ? 1 : 2), children: [
         // A text is a phone's to send, and the share sheet a phone's or a computer's: neither in a browser (Sms.browser),
         // where the link is copied or shown as its QR code.
         if (compose != null && !Sms.browser)
@@ -630,16 +683,16 @@ class _Pill extends StatelessWidget {
       builder: (context, state) {
         final ink = bevel ? DialupColors.of(t).onChrome : t.color('app-ink');
         final words = Row(mainAxisSize: MainAxisSize.min, children: [
-          AppIcon(icon, size: 15, wash: false, color: ink),
+          AppIcon(icon, size: t.desktopMenus ? 13 : 15, wash: false, color: ink),
           SizedBox(width: t.space(1) * 1.5),
-          Text(label, style: pageText(t, t.fontSize('sm'), weight: 'medium', color: ink)),
+          Text(label, style: pageText(t, t._lineSize, weight: 'medium', color: ink)),
         ]);
-        final inner = EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1) * 1.5);
+        final inner = EdgeInsets.symmetric(horizontal: t.space(t.desktopMenus ? 2 : 3), vertical: t.space(1) * (t.desktopMenus ? 1 : 1.5));
         if (bevel) return Bevel(style: state.pressed || on ? BevelStyle.pressed : BevelStyle.raised, kind: BevelKind.button, padding: inner, child: words);
         return Container(
           padding: inner,
           decoration: BoxDecoration(
-            color: t.color(state.pressed || on ? 'app-paper-3' : 'app-paper'),
+            color: t.color(state.pressed || on || (t.desktopMenus && state.hovered) ? 'app-paper-3' : 'app-paper'),
             borderRadius: BorderRadius.circular(t.radius('full')),
             border: Border.all(color: t.color('app-rule')),
           ),
@@ -661,17 +714,41 @@ class _AddFriend extends StatelessWidget {
     return GlacierPressable(
       onPressed: onPress,
       semanticLabel: 'Add a friend',
-      builder: (context, state) => ColoredBox(
-        color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(3)),
-          child: Row(children: [
-            AppIcon(Lucide.userPlus, size: 20, color: t.color('app-ink')),
-            SizedBox(width: t.space(3)),
-            Text('Add a friend', style: pageText(t, t.fontSize('md'), weight: 'medium', color: t.color('app-ink'))),
-          ]),
-        ),
+      builder: (context, state) => _RowGround(
+        state: state,
+        vertical: t.space(3),
+        child: Row(children: [
+          AppIcon(Lucide.userPlus, size: t.desktopMenus ? 16 : 20, color: t.color('app-ink')),
+          SizedBox(width: t.space(t.desktopMenus ? 2 : 3)),
+          Text('Add a friend', style: pageText(t, t._nameSize, weight: 'medium', color: t.color('app-ink'))),
+        ]),
       ),
+    );
+  }
+}
+
+/// The ground of a row to press, lit as a context menu's are on a computer; on a phone [vertical] is its room above and
+/// below.
+class _RowGround extends StatelessWidget {
+  const _RowGround({required this.state, required this.vertical, required this.child});
+  final PressState state;
+  final double vertical;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    if (t.desktopMenus) {
+      return Container(
+        margin: EdgeInsets.symmetric(horizontal: t.space(1)),
+        padding: EdgeInsets.symmetric(horizontal: t.space(2), vertical: t.space(1) + 2),
+        decoration: BoxDecoration(color: state.focused || state.hovered || state.pressed ? t.color('app-paper-3') : null, borderRadius: BorderRadius.circular(t.radius('md'))),
+        child: child,
+      );
+    }
+    return ColoredBox(
+      color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
+      child: Padding(padding: EdgeInsets.symmetric(horizontal: t._side, vertical: vertical), child: child),
     );
   }
 }
@@ -685,8 +762,8 @@ class _Heading extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(3), t.space(4), t.space(1)),
-      child: Text(text, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.color('app-ink-3'))),
+      padding: EdgeInsetsDirectional.fromSTEB(t._side, t.space(t.desktopMenus ? 2 : 3), t._side, t.space(1)),
+      child: Text(text, style: pageText(t, t._lineSize, weight: 'semibold', color: t.color('app-ink-3'))),
     );
   }
 }
@@ -705,6 +782,8 @@ class _PersonRow extends StatelessWidget {
     final t = context.tokens;
     final c = candidate;
     final f = c.friend;
+    final menu = t.desktopMenus;
+    final face = menu ? 28.0 : 40.0;
     // A friend by number is drawn as a friend is (round, plain initials) and says how it reaches them: a text whose
     // link opens in the app they have. "By text" alone is for the contacts not on the app.
     final under = f != null
@@ -717,32 +796,30 @@ class _PersonRow extends StatelessWidget {
     return GlacierPressable(
       onPressed: inside ? null : onPress,
       semanticLabel: inside ? '${c.name}, ${insideWord.toLowerCase()}' : '${c.name}${c.ghost ? ', on Uplink' : ''}${chosen ? ', chosen' : ''}',
-      builder: (context, state) => ColoredBox(
-        color: state.pressed ? t.color('app-paper-3') : const Color(0x00000000),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: t.space(4), vertical: t.space(2)),
-          child: Row(children: [
-            if (f != null || c.typed || c.ghost)
-              RippleAvatar(name: c.name, level: 0, size: 40)
-            else
-              Avatar(people: [Person(address: c.number!, name: c.name, photo: c.photo)], size: 40, presence: false),
-            SizedBox(width: t.space(3)),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Row(children: [
-                  Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: t.color('app-ink')))),
-                  if (c.ghost) ...[
-                    SizedBox(width: t.space(1) * 1.5),
-                    Semantics(label: 'On Uplink', child: const ExcludeSemantics(child: GhostLogo(size: 16))),
-                  ],
-                ]),
-                Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+      builder: (context, state) => _RowGround(
+        state: state,
+        vertical: t.space(2),
+        child: Row(children: [
+          if (f != null || c.typed || c.ghost)
+            RippleAvatar(name: c.name, level: 0, size: face)
+          else
+            Avatar(people: [Person(address: c.number!, name: c.name, photo: c.photo)], size: face, presence: false),
+          SizedBox(width: t.space(menu ? 2 : 3)),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._nameSize, weight: menu ? 'medium' : 'semibold', color: t.color('app-ink')))),
+                if (c.ghost) ...[
+                  SizedBox(width: t.space(1) * 1.5),
+                  Semantics(label: 'On Uplink', child: ExcludeSemantics(child: GhostLogo(size: menu ? 13 : 16))),
+                ],
               ]),
-            ),
-            SizedBox(width: t.space(2)),
-            if (inside) Text(insideWord, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: t.online)) else _Check(on: chosen),
-          ]),
-        ),
+              Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._lineSize, color: t.color('app-ink-3'))),
+            ]),
+          ),
+          SizedBox(width: t.space(2)),
+          if (inside) Text(insideWord, style: pageText(t, t._lineSize, weight: 'semibold', color: t.online)) else _Check(on: chosen),
+        ]),
       ),
     );
   }
@@ -756,13 +833,14 @@ class _Check extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final size = t.lenOf('1.5rem');
+    final small = t.desktopMenus;
+    final size = t.lenOf(small ? '1.125rem' : '1.5rem');
     if (isBevelChrome(t)) {
       final d = DialupColors.of(t);
       return SizedBox(
         width: size,
         height: size,
-        child: Bevel(style: BevelStyle.sunken, color: d.paper, child: Center(child: on ? AppIcon(Lucide.check, size: 14, strokeWidth: 3, wash: false, color: d.ink) : null)),
+        child: Bevel(style: BevelStyle.sunken, color: d.paper, child: Center(child: on ? AppIcon(Lucide.check, size: small ? 11 : 14, strokeWidth: 3, wash: false, color: d.ink) : null)),
       );
     }
     return Container(
@@ -771,10 +849,10 @@ class _Check extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: on ? t.color('app-ink') : const Color(0x00000000),
-        border: Border.all(color: t.color(on ? 'app-ink' : 'app-ink-3'), width: 2),
+        border: Border.all(color: t.color(on ? 'app-ink' : 'app-ink-3'), width: small ? 1.5 : 2),
       ),
       alignment: Alignment.center,
-      child: on ? AppIcon(Lucide.check, size: 14, strokeWidth: 3, wash: false, color: t.color('app-paper')) : null,
+      child: on ? AppIcon(Lucide.check, size: small ? 11 : 14, strokeWidth: 3, wash: false, color: t.color('app-paper')) : null,
     );
   }
 }
@@ -794,8 +872,8 @@ class _Empty extends StatelessWidget {
                 ? 'Your contacts can\'t be read here. Share the link, or add a friend by their username.'
                 : 'No friends or contacts yet. Share the link with anyone.';
     return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(3), t.space(4), t.space(2)),
-      child: Text(words, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
+      padding: EdgeInsetsDirectional.fromSTEB(t._side, t.space(3), t._side, t.space(2)),
+      child: Text(words, style: pageText(t, t._lineSize, color: t.color('app-ink-2'), height: 1.4)),
     );
   }
 }
@@ -816,12 +894,12 @@ class _Send extends StatelessWidget {
     final label = n == 0 ? 'Send invites' : n == 1 ? 'Send invite' : 'Send $n invites';
     final hint = texts == 0 ? null : texts == n ? (texts == 1 ? 'By text' : 'By text, one each') : '${n - texts} in the app, $texts by text';
     return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(3), t.space(4), t.space(3)),
+      padding: EdgeInsetsDirectional.fromSTEB(t._side, t.space(t.desktopMenus ? 2 : 3), t._side, t.space(t.desktopMenus ? 2 : 3)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _Primary(key: const ValueKey('invite-send'), label: label, icon: Lucide.send, enabled: n > 0 && !sending, onPress: onSend),
         if (hint != null) ...[
           SizedBox(height: t.space(1) * 1.5),
-          Text(hint, textAlign: TextAlign.center, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
+          Text(hint, textAlign: TextAlign.center, style: pageText(t, t._lineSize, color: t.color('app-ink-3'))),
         ],
       ]),
     );
@@ -847,19 +925,25 @@ class _Ask extends StatelessWidget {
         ? '${Sms.paired ? 'Sent from your phone' : 'From your number'}, one text each${friends > 0 ? ', and $friends ${friends == 1 ? 'friend' : 'friends'} invited in the app' : ''}. Once they set up Uplink, the invite will be waiting.'
         : 'This phone can\'t send texts: the share sheet opens with the invite written, for you to send.';
     return Padding(
-      padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(3), t.space(4), t.space(3)),
+      padding: EdgeInsetsDirectional.fromSTEB(t._side, t.space(t.desktopMenus ? 2 : 3), t._side, t.space(t.desktopMenus ? 2 : 3)),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(question, key: const ValueKey('invite-ask'), style: pageText(t, t.fontSize('md'), weight: 'bold', color: t.color('app-ink'))),
-        SizedBox(height: t.space(1)),
-        Text(how, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-2'), height: 1.4)),
-        SizedBox(height: t.space(2)),
-        // The words as they will arrive.
-        Container(
-          padding: EdgeInsets.all(t.space(3)),
-          decoration: BoxDecoration(color: t.color('app-paper'), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('lg')), border: Border.all(color: t.color('app-rule'))),
-          child: Text(words, maxLines: 4, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink'), height: 1.4)),
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(question, key: const ValueKey('invite-ask'), style: pageText(t, t._nameSize, weight: 'bold', color: t.color('app-ink'))),
+              SizedBox(height: t.space(1)),
+              Text(how, style: pageText(t, t._lineSize, color: t.color('app-ink-2'), height: 1.4)),
+              SizedBox(height: t.space(2)),
+              // The words as they will arrive.
+              Container(
+                padding: EdgeInsets.all(t.space(t.desktopMenus ? 2 : 3)),
+                decoration: BoxDecoration(color: t.color('app-paper'), borderRadius: BorderRadius.circular(isBevelChrome(t) ? 0 : t.radius('lg')), border: Border.all(color: t.color('app-rule'))),
+                child: Text(words, maxLines: 4, overflow: TextOverflow.ellipsis, style: pageText(t, t._lineSize, color: t.color('app-ink'), height: 1.4)),
+              ),
+            ]),
+          ),
         ),
-        SizedBox(height: t.space(3)),
+        SizedBox(height: t.space(t.desktopMenus ? 2 : 3)),
         Row(children: [
           Expanded(child: _Primary(key: const ValueKey('invite-back'), label: 'Back', quiet: true, enabled: !sending, onPress: onBack)),
           SizedBox(width: t.space(2)),
@@ -894,10 +978,10 @@ class _Primary extends StatelessWidget {
         // on but muddy on a dark page (as the circle's invite sheet does).
         final ink = bevel ? (off ? DialupColors.of(t).disabled : DialupColors.of(t).onChrome) : t.color(off ? 'app-ink-3' : (quiet ? 'app-ink' : 'app-paper'));
         final words = Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          if (icon != null) ...[AppIcon(icon!, size: 16, wash: false, color: ink), SizedBox(width: t.space(2))],
-          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'bold', color: ink))),
+          if (icon != null) ...[AppIcon(icon!, size: t.desktopMenus ? 14 : 16, wash: false, color: ink), SizedBox(width: t.space(2))],
+          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t._nameSize, weight: 'bold', color: ink))),
         ]);
-        final inner = EdgeInsets.symmetric(vertical: t.space(3), horizontal: t.space(3));
+        final inner = EdgeInsets.symmetric(vertical: t.desktopMenus ? t.space(1) + 2 : t.space(3), horizontal: t.space(3));
         if (bevel) return Bevel(style: state.pressed && !off ? BevelStyle.sunken : BevelStyle.raised, kind: BevelKind.button, padding: inner, child: words);
         final fill = off ? 'app-paper-3' : quiet ? (state.pressed ? 'app-paper-3' : 'app-paper') : (state.pressed ? 'app-ink-2' : 'app-ink');
         return Container(

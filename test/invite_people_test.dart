@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -6,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
+import 'package:ghost_messaging/art/lucide.g.dart';
+import 'package:ghost_messaging/desktop/ui/qr.dart' show QrView;
 import 'package:ghost_messaging/friends/buddies.dart';
 import 'package:ghost_messaging/inbox/people.dart';
 import 'package:ghost_messaging/invites/invite_relay.dart';
@@ -20,12 +23,14 @@ import 'package:ghost_messaging/me/me.dart';
 import 'package:ghost_messaging/net/crypto.dart';
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner;
 import 'package:ghost_messaging/net/packet.dart';
-import 'package:ghost_messaging/ui/common.dart' show GhostLogo;
+import 'package:ghost_messaging/ui/common.dart';
 import 'package:ghost_messaging/ui/invite_people.dart';
 import 'package:ghost_messaging/ui/space_invite.dart';
 import 'package:ghost_messaging/voice/channels.dart' show Voice;
 import 'package:ghost_messaging/voice/voice.dart';
 import 'package:glacier/glacier.dart';
+
+import 'support/list_harness.dart' show loadSheet, pumpScreen, settle;
 
 // Adding people to a space or circle (lib/ui/invite_people.dart, lib/invites/; Matt, 2026-11-17: "when adding people
 // to the space we should have a suggested list of our contacts to add if they're not on ghost yet it should send them
@@ -551,6 +556,214 @@ void main() {
     });
   });
 
+  group('where it opens', () {
+    final panel = find.byKey(const ValueKey('action-popover'));
+    final send = find.byKey(const ValueKey('invite-send'));
+    final button = find.byKey(const ValueKey('opener'));
+
+    /// A page with one button that opens the invite, at [at], and the button pressed.
+    Future<void> page(
+      WidgetTester tester, {
+      String platform = 'desktop',
+      Size size = const Size(1100, 760),
+      Alignment at = const Alignment(0.6, -0.9),
+      TextDirection direction = TextDirection.ltr,
+      List<Someone>? contacts,
+      void Function(String words)? compose,
+      String theme = 'light',
+    }) async {
+      RightClick.watch();
+      await tester.runAsync(_fonts);
+      final buddies = Buddies(_KeptBuddies(_friends));
+      await tester.runAsync(buddies.start);
+      final state = AppState()..setTheme(theme);
+      await pumpScreen(
+        tester,
+        await loadSheet(tester),
+        Align(
+          alignment: at,
+          child: Builder(
+            builder: (context) => IconTap(
+              key: const ValueKey('opener'),
+              icon: Lucide.userPlus,
+              label: 'Invite people',
+              onPressed: () => showSpaceInvite(context, _channel, buddies: buddies, inSpace: const {}, contacts: () async => contacts ?? _contacts, compose: compose ?? (_) {}, canText: true, send: (_, _) async => const []),
+            ),
+          ),
+        ),
+        state,
+        size: size,
+        platform: platform,
+        direction: direction,
+      );
+      await tester.tap(button);
+      await settle(tester);
+    }
+
+    testWidgets('on a computer under its button, with nothing dimmed; a press outside and Escape close it', (tester) async {
+      await page(tester);
+      final by = tester.getRect(button), box = tester.getRect(panel);
+      expect(box.top, closeTo(by.bottom + 5, 1));
+      expect(box.right, closeTo(by.right, 1));
+      expect(box.width, lessThanOrEqualTo(400));
+      for (final b in tester.widgetList<ModalBarrier>(find.byType(ModalBarrier))) {
+        expect(b.color?.a ?? 0, 0, reason: 'the page behind is not dimmed');
+      }
+      // Typed into at once, and a press on the panel itself leaves it, and who is chosen, as they were.
+      expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+      await tester.tap(find.text('Maya Chen'));
+      await tester.pump();
+      await tester.tapAt(box.topLeft + const Offset(250, 14));
+      await settle(tester);
+      expect(find.text('Send invite'), findsOneWidget);
+      await tester.tapAt(const Offset(20, 700));
+      await settle(tester);
+      expect(panel, findsNothing);
+      await tester.tap(button);
+      await settle(tester);
+      expect(panel, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(panel, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('its rows are a context menu\'s, in size and weight', (tester) async {
+      await page(tester);
+      final name = tester.widget<Text>(find.text('Maya Chen')).style!, under = tester.widget<Text>(find.text('@maya · in the app')).style!;
+      final heading = tester.widget<Text>(find.text('On Uplink')).style!;
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      unawaited(showChoices(tester.element(button), title: 'Files', choices: [Choice('Copy link', Lucide.link, () {}, hint: 'For anyone')]));
+      await settle(tester);
+      TextStyle of(String words) => tester.widget<Text>(find.text(words)).style!;
+      expect((name.fontSize, name.fontWeight, name.color), (of('Copy link').fontSize, of('Copy link').fontWeight, of('Copy link').color));
+      expect((under.fontSize, under.color), (of('For anyone').fontSize, of('For anyone').color));
+      expect((heading.fontSize, heading.color), (of('Files').fontSize, of('Files').color));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('stays inside a small window, its list scrolled and Send in reach, the QR code and the question too', (tester) async {
+      final many = gather([for (var i = 0; i < 40; i++) PhoneContact(address: '+1555010${'$i'.padLeft(4, '0')}', name: 'Person ${'$i'.padLeft(2, '0')}')], const []);
+      for (final (size, at) in [(const Size(1100, 760), const Alignment(0.6, -0.9)), (const Size(480, 420), Alignment.topRight), (const Size(360, 460), Alignment.bottomLeft), (const Size(700, 460), Alignment.center)]) {
+        final why = '$size $at';
+        final window = Offset.zero & size;
+        void inside() {
+          expect(tester.takeException(), isNull, reason: why);
+          final box = tester.getRect(panel);
+          expect(window.contains(box.topLeft) && window.contains(box.bottomRight), isTrue, reason: '$why: $box');
+        }
+
+        await page(tester, size: size, at: at, contacts: many);
+        inside();
+        expect(window.contains(tester.getRect(send).bottomRight), isTrue, reason: why);
+        await tester.tap(find.byKey(const ValueKey('invite-qr')));
+        await settle(tester);
+        expect(find.byType(QrView), findsOneWidget, reason: '$why: shown in the panel, which stays');
+        inside();
+        await tester.ensureVisible(find.byKey(const ValueKey('invite-qr')));
+        await tester.tap(find.byKey(const ValueKey('invite-qr')));
+        await settle(tester);
+        // A number found by the search, the panel as tall as it was, then asked about.
+        final tall = tester.getRect(panel);
+        await tester.enterText(find.byType(EditableText), 'person 39');
+        await settle(tester);
+        expect(tester.getRect(panel), tall, reason: '$why: not moved under the words being typed');
+        await tester.ensureVisible(find.text('Person 39'));
+        await tester.tap(find.text('Person 39'));
+        await settle(tester);
+        await tester.tap(send);
+        await settle(tester);
+        inside();
+        expect(tester.getRect(find.byKey(const ValueKey('invite-confirm'))).bottom, lessThan(size.height), reason: why);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('read right to left it opens the other way', (tester) async {
+      await page(tester, direction: TextDirection.rtl, at: const Alignment(-0.6, -0.9));
+      expect(tester.getRect(panel).left, closeTo(tester.getRect(button).left, 1));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('from a menu\'s row, beside where the row was', (tester) async {
+      await page(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      final context = tester.element(button);
+      unawaited(showChoices(context, anchor: const Offset(200, 200), choices: [Choice('Invite people', Lucide.userPlus, () => showSpaceInvite(context, _channel, inSpace: const {}, contacts: () async => _contacts, canText: true))]));
+      await settle(tester);
+      final row = tester.getRect(find.byKey(const ValueKey('choice-Invite people')));
+      await tester.tap(find.byKey(const ValueKey('choice-Invite people')));
+      await settle(tester);
+      expect(tester.getRect(panel).top, closeTo(row.bottom + 5, 1));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Text an invite closes it and writes the text', (tester) async {
+      final texts = <String>[];
+      await page(tester, compose: texts.add);
+      await tester.tap(find.byKey(const ValueKey('invite-text')));
+      await settle(tester);
+      expect(texts, [spaceInviteWords(_channel)]);
+      expect(panel, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('on a phone still the sheet at the foot, over a dimmed page, at a finger\'s size', (tester) async {
+      await page(tester, platform: 'mobile', size: const Size(412, 892));
+      expect(panel, findsNothing);
+      expect(tester.widgetList<ModalBarrier>(find.byType(ModalBarrier)).any((b) => (b.color?.a ?? 0) > 0), isTrue);
+      expect(tester.getRect(send).bottom, greaterThan(800));
+      final t = tester.element(find.byType(InvitePeopleSheet)).tokens;
+      expect(tester.widget<Text>(find.text('Maya Chen')).style!.fontSize, t.fontSize('md'));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    // Beside a context menu, with THEME_SHOTS=1: build/invite_people/popunder-*.png.
+    testWidgets('drawn beside a context menu', (tester) async {
+      if (Platform.environment['THEME_SHOTS'] != '1') return;
+      for (final (name, theme, size, at, direction) in [
+        ('dark', 'dark', const Size(1000, 700), const Alignment(0.8, -0.95), TextDirection.ltr),
+        ('light', 'light', const Size(1000, 700), const Alignment(0.8, -0.95), TextDirection.ltr),
+        ('rtl-dark', 'dark', const Size(1000, 700), const Alignment(-0.8, -0.95), TextDirection.rtl),
+        ('small-dark', 'dark', const Size(480, 420), Alignment.topRight, TextDirection.ltr),
+      ]) {
+        await page(tester, theme: theme, size: size, at: at, direction: direction);
+        await tester.tap(find.text('Maya Chen'));
+        Future<void> shoot(String name) => tester.runAsync(() async {
+              final image = await captureImage(find.byType(WidgetsApp).evaluate().single);
+              final png = await image.toByteData(format: ui.ImageByteFormat.png);
+              image.dispose();
+              File('build/invite_people/popunder-$name.png')
+                ..parent.createSync(recursive: true)
+                ..writeAsBytesSync(png!.buffer.asUint8List());
+            });
+        if (size.width > 900) {
+          unawaited(showChoices(tester.element(button), title: 'Friday hang', anchor: Offset(direction == TextDirection.ltr ? 250 : 600, 90), choices: [
+            Choice('Invite people', Lucide.userPlus, () {}),
+            Choice('Copy link', Lucide.link, () {}, hint: 'For anyone who has it'),
+            Choice('Search', Lucide.search, () {}),
+            Choice('Leave', Lucide.x, () {}, danger: true),
+          ]));
+        }
+        await settle(tester);
+        await shoot(name);
+        if (name == 'small-dark' || name == 'dark') {
+          if (name == 'dark') {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await settle(tester);
+          }
+          await tester.tap(find.byKey(const ValueKey('invite-qr')));
+          await settle(tester);
+          await shoot('$name-qr');
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  });
+
   // The pictures: friends first, contacts, three chosen, and the question before the texts, in Uplink light and dark,
   // on a phone, a Fold open and a computer's window. Each drawn without an exception (an overflow is one).
   testWidgets('drawn in Uplink light and dark, at a phone\'s, a Fold\'s and a computer\'s width', (tester) async {
@@ -586,7 +799,7 @@ void main() {
                 typography: ghostTypography('noto'),
                 child: InkOverrides(child: GlacierToastProvider(child: child!)),
               ),
-              home: _Under(InvitePeopleSheet(
+              home: _Under(Center(child: InvitePeopleSheet(
                 target: target,
                 buddies: buddies,
                 contacts: () async => _contacts,
@@ -595,7 +808,7 @@ void main() {
                 canText: true,
                 chosen: chosen,
                 asking: asking,
-              )),
+              ))),
             ),
           ));
           for (var i = 0; i < 10; i++) {
