@@ -900,7 +900,7 @@ packages:
       path: "packages/uplink_plugin_kit"
       relative: true
     source: path
-    version: "0.13.59"
+    version: "0.14.9"
   uplink_plugin_sdk:
     dependency: "direct main"
     description:

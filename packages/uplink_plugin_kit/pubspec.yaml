@@ -1,6 +1,6 @@
 name: uplink_plugin_kit
 description: Portable plugin builders, validation, interpreter and Marketplace review tools for Uplink.
-version: 0.13.59
+version: 0.14.9
 repository: https://github.com/UplinkMessenger/uplink-plugin-kit
 publish_to: none
 
