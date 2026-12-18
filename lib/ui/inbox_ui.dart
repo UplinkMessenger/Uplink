@@ -935,7 +935,7 @@ List<Widget> _linkCards(BuildContext context, InboxMessage message) => linkCards
 /// Matt, 2026-11-17: "add a translate plugin which can automatically translate texts when detected from another
 /// language"): none for the person's own, or one still going.
 MessageFacts? inboxFacts(InboxNetwork network, String chatId, InboxMessage m) {
-  if (m.mine || m.state == 'sending' || m.state == 'failed' || m.text.trim().isEmpty) return null;
+  if (m.mine || m.event || m.state == 'sending' || m.state == 'failed' || m.shownText.trim().isEmpty) return null;
   return MessageFacts(thread: -1, senders: [m.sender], text: m.text, contact: false, outgoing: false, date: m.date, id: '${network.id}:$chatId:${m.id}', network: network.id);
 }
 

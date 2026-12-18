@@ -1,4 +1,8 @@
 import Foundation
+import NaturalLanguage
+#if canImport(Translation) && compiler(>=6.2)
+import Translation
+#endif
 #if canImport(FlutterMacOS)
 import FlutterMacOS
 #else
@@ -48,6 +52,14 @@ final class LocalAi: NSObject {
     channel.setMethodCallHandler { call, result in
       let args = call.arguments as? [String: Any] ?? [:]
       switch call.method {
+      case "translate":
+        let text = args["text"] as? String ?? ""
+        let target = args["to"] as? String ?? ""
+        let known = args["known"] as? [String] ?? []
+        Task {
+          let answer = await LocalAi.translate(text, to: target, known: known)
+          DispatchQueue.main.async { result(answer) }
+        }
       case "status":
         result(LocalAi.status())
       case "replies":
@@ -75,6 +87,40 @@ final class LocalAi: NSObject {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  // Only use installed packs. Opening a DM must never trigger a system download prompt.
+  static func translate(_ text: String, to target: String, known: [String]) async -> [String: String] {
+    #if canImport(Translation) && compiler(>=6.2)
+    if #available(macOS 26.0, iOS 26.0, *) {
+      let detector = NLLanguageRecognizer()
+      detector.processString(text)
+      let guesses = detector.languageHypotheses(withMaximum: 4)
+      guard let (language, confidence) = guesses.max(by: { $0.value < $1.value }),
+            confidence >= (text.count < 30 ? 0.7 : 0.5) else { return ["state": "und"] }
+      func base(_ lang: NLLanguage) -> String {
+        let code = String(lang.rawValue.prefix { $0 != "-" })
+        return ["nb": "no", "nn": "no", "fil": "tl"][code] ?? code
+      }
+      let from = base(language)
+      if guesses.contains(where: { $0.value >= 0.15 && (base($0.key) == target || known.contains(base($0.key))) }) {
+        return ["state": "same", "from": from]
+      }
+      let source = Locale.Language(identifier: language.rawValue)
+      let destination = Locale.Language(identifier: ["no": "nb", "tl": "fil"][target] ?? target)
+      switch await LanguageAvailability().status(from: source, to: destination) {
+      case .installed:
+        do {
+          let session = TranslationSession(installedSource: source, target: destination)
+          let answer = try await session.translate(text)
+          return ["state": "done", "from": from, "text": answer.targetText]
+        } catch { return ["state": "failed", "from": from] }
+      case .supported: return ["state": "needs-model", "from": from]
+      default: return ["state": "unsupported", "from": from]
+      }
+    }
+    #endif
+    return ["state": "unsupported"]
   }
 
   /// "available", "downloading" (the model is still coming), or "unavailable".

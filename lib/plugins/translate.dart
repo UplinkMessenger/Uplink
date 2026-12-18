@@ -1,16 +1,5 @@
-/// Translate: a text in another language is translated on the phone as it is shown, the translation in its bubble and
-/// the words as they came over it, dimmed, in a card of their own (Matt, 2026-11-17: "add a translate plugin which can
-/// automatically translate texts when detected from another language and show the original text dimmed in a card with
-/// the translated text for the actual message bubble").
-///
-/// The work is the phone's: its language identification says what language a text is in and how sure it is, and its
-/// on-device translation translates it (android/.../Translate.kt). A language's model, about 30 MB, is fetched once,
-/// the first time a text needs it; meanwhile the card says the language is being got ready. A computer, or an iPhone
-/// paired with a phone, asks the phone (lib/desktop/remote.dart); an iPhone on its own cannot translate yet, and says
-/// so. Only texts that came to the person are translated, never their own, and only ones with words enough to tell
-/// their language by (not a code, a link, an emoji or "ok lol": [TranslatePlugin.worth]).
-///
-/// Off until it is added: it fetches models.
+/// Incoming messages share one language detector per device across all inbox networks.
+/// The plugin is opt-in because Android may download language packs.
 library;
 
 import 'dart:async';
@@ -18,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:glacier/glacier.dart';
 
+import '../sms.dart';
 import '../ui/boned.dart';
 import '../art/app_icon.dart';
 import '../art/lucide.g.dart';
@@ -145,7 +135,7 @@ class TranslatePlugin extends GhostPlugin {
   String get name => 'Translate';
 
   @override
-  String get description => 'Texts in another language are translated on this phone, with the words as they were sent shown dimmed above.';
+  String get description => 'Texts in another language are translated on device, with the words as they were sent shown dimmed above.';
 
   @override
   LucideIcon get icon => LucideMore.languages;
@@ -164,7 +154,7 @@ class TranslatePlugin extends GhostPlugin {
   List<String> get labels => const ['language'];
 
   @override
-  String get tagline => 'Texts in another language translated on this phone, the words as sent shown over them.';
+  String get tagline => 'Texts in another language translated on device, the words as sent shown over them.';
 
   // Whole on the featured card, which cut the tagline off at "the words as sent s…".
   @override
@@ -175,20 +165,20 @@ class TranslatePlugin extends GhostPlugin {
         'The translation in the bubble, with the words as they were sent in a dimmed card over it',
         'A tap on the card swaps the two',
         'Translate and Copy translation in a message\'s menu',
-        'Texts, Telegram, Signal and spaces alike; on a computer, your phone translates',
+        'Incoming DMs across all networks, including Signal, plus texts and spaces',
       ];
 
   @override
   List<PluginReach> get reaches => const [
-        PluginReach(Lucide.messageSquare, 'Texts that came to you, read on this phone', 'To tell their language and translate them, on the phone, with Google\'s on-device translation (ML Kit). Never your own, and nothing is sent anywhere.'),
+        PluginReach(Lucide.messageSquare, 'Incoming messages', 'Language detection and translation run on this device or your linked Android phone. Your outgoing messages are skipped.'),
         PluginReach(Lucide.download, 'A language model for each language, about 30 MB', 'Downloaded once from Google, on Wi-Fi unless you say otherwise, the first time a text needs it.'),
       ];
 
   // --- what it shows --------------------------------------------------------------------------------------------------
 
   /// Whether [text] has words enough to tell its language by: not a code, a link, an address, an emoji or two, or a
-  /// couple of short words ("ok lol"), which language identification mistakes for anything. Three words of two or more
-  /// letters, or twelve letters, once links, addresses, handles, :shortcodes:, numbers and codes are taken out; four
+  /// couple of short words ("ok lol"), which language identification mistakes for anything. Three words, two words with eight letters in total,
+  /// or twelve letters, once links, addresses, handles, :shortcodes:, numbers and codes are taken out; four
   /// characters of a script written without spaces (Chinese, Japanese, Korean, Thai); and letters at least half of
   /// what is left.
   static bool worth(String text) {
@@ -207,7 +197,7 @@ class TranslatePlugin extends GhostPlugin {
     final unspaced = RegExp(r'[぀-ヿ㐀-䶿一-鿿가-힯฀-๿]').allMatches(s).length;
     if (unspaced >= 4) return true;
     final words = RegExp(r'\p{L}{2,}', unicode: true).allMatches(s).length;
-    return words >= 3 || letters >= 12;
+    return words >= 3 || (words >= 2 && letters >= 8 && !RegExp(r'\d').hasMatch(t)) || letters >= 12;
   }
 
   /// The language texts are translated into: the one chosen, else the device's own; English where neither has a model.
@@ -227,10 +217,7 @@ class TranslatePlugin extends GhostPlugin {
     final words = facts.text.trim();
     final byHand = asked.contains(ShownStore.keyOf(facts));
     if (!byHand && (!prefs.flag('auto') || !worth(words))) return null;
-    if (words.isEmpty) return null;
-    // A sign-in code's text is left as it came unless asked for: a translation can group the digits or move them
-    // about the words, and the code is what the text is for ("Tu código de verificación es 482913").
-    if (!byHand && signInCode(words) != null) return null;
+    if (words.isEmpty || (!byHand && signInCode(words) != null)) return null;
     final answer = await host.translate(words, to: targetOf(prefs, host), known: knownOf(prefs), fetch: true, wifiOnly: prefs.flag('wifi'));
     return shownOf(words, answer, byHand: byHand, into: targetOf(prefs, host));
   }
@@ -261,6 +248,7 @@ class TranslatePlugin extends GhostPlugin {
       'und' => 'Not sure which language this is',
       'unsupported' => from == null ? 'This language can\'t be translated yet' : '$from can\'t be translated yet',
       'unavailable' => 'Translation isn\'t available on this device',
+      'needs-model' => 'Download the translation languages in system settings',
       'offline' => 'Your phone is out of reach',
       _ => 'Couldn\'t translate this',
     };
@@ -288,7 +276,7 @@ class TranslatePlugin extends GhostPlugin {
       ];
     }
     if (held != null || asked.contains(id) || facts.text.trim().isEmpty) return const [];
-    if (prefs.flag('auto') && worth(facts.text)) return const [];
+    if (prefs.flag('auto') && worth(facts.text) && signInCode(facts.text.trim()) == null) return const [];
     return [
       PluginAction(label: 'Translate', icon: LucideMore.languages, run: (_) {
         asked.add(id);
@@ -308,7 +296,7 @@ class TranslatePlugin extends GhostPlugin {
   @override
   PluginSettingsPage? get settingsPage => PluginSettingsPage(
         hue: 'purple',
-        intro: 'Texts in other languages, translated on this phone into yours.',
+        intro: 'Automatically detect the language of incoming messages across all networks.',
         summary: (prefs) => 'Into ${languageName(targetOf(prefs, PluginRegistry.textHost)) ?? 'English'} · ${prefs.flag('auto') ? 'as they come' : 'from the menu'}',
       );
 
@@ -323,31 +311,30 @@ class TranslatePlugin extends GhostPlugin {
         PluginSetting.toggle(
           key: 'wifi',
           label: 'Get languages on Wi-Fi only',
-          hint: 'Each language is about 30 MB, fetched once, the first time a text needs it.',
+          hint: 'Android downloads each language once, about 30 MB, when first needed.',
           icon: Lucide.wifi,
         ),
         PluginSetting.note(
-          label: 'On this phone only',
-          hint: 'Texts are translated by on-device translation and are never sent anywhere. Each language\'s model is '
-              'downloaded once from Google, under Google\'s terms for on-device translation. On a computer, your phone '
-              'does the translating.',
+          label: 'On-device translation',
+          hint: 'All incoming DMs, including Signal and other integrations, use this device or your linked Android phone. Android downloads languages under Google’s terms for on-device translation. On macOS 26 and iOS 26 or later, install translation languages in system settings.',
           icon: Lucide.lock,
         ),
         PluginSetting.heading(label: 'Languages', hint: 'Texts are translated into your language. Ones in a language you also read are left as they are.'),
       ];
 }
 
-/// The plugin's own rows on its page ([Slots.settings]): your language, the others you read, the languages on the
-/// phone; or, on an iPhone on its own, why there is no translation here.
-List<Widget> _settingsRows(PluginPrefs prefs) => PluginRegistry.textHost.canTranslate
-    ? [_YourLanguage(prefs: prefs), _AlsoRead(prefs: prefs), _OnThePhone(prefs: prefs)]
-    : const [
-        SettingRow(
+List<Widget> _settingsRows(PluginPrefs prefs) => [
+      _YourLanguage(prefs: prefs),
+      _AlsoRead(prefs: prefs),
+      if (Sms.texts)
+        _OnThePhone(prefs: prefs)
+      else if (!PluginRegistry.textHost.canTranslate)
+        const SettingRow(
           icon: AppIcon(Lucide.info, size: 18),
-          label: 'Not on this device yet',
-          hint: Tr('Translation runs on an Android phone. Pair this iPhone with one to translate here.'),
+          label: 'Translation unavailable',
+          hint: Tr('Pair an Android phone to translate here.'),
         ),
-      ];
+    ];
 
 /// The language texts are translated into: this device's own unless one is chosen here.
 class _YourLanguage extends StatelessWidget implements PaneRow {

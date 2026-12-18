@@ -880,7 +880,7 @@ abstract interface class TextHost {
   /// The language the person reads, as its base subtag ("en"): the phone's (or the computer's) own.
   String get language;
 
-  /// Whether this device can translate at all (an iPhone on its own cannot yet).
+  /// Whether there is a translation provider on this device or a linked phone.
   bool get canTranslate;
 
   /// [text] in [to], unless it is in [to] or one of [known] already. [fetch] fetches a language's model where it is

@@ -61,6 +61,8 @@ void main() {
   group('worth asking about', () {
     test('a sentence or a few words of letters is', () {
       expect(TranslatePlugin.worth(_hola), isTrue);
+      expect(TranslatePlugin.worth('¿Cómo estás?'), isTrue);
+      expect(TranslatePlugin.worth('Buenos días'), isTrue);
       expect(TranslatePlugin.worth('Wo bist du gerade?'), isTrue);
       expect(TranslatePlugin.worth('Merci beaucoup pour hier soir'), isTrue);
       expect(TranslatePlugin.worth('明日の会議は何時ですか'), isTrue, reason: 'a script written without spaces counts its characters');
@@ -339,7 +341,7 @@ void main() {
     test('its settings name no brand but where the licence needs it', () {
       for (final s in const TranslatePlugin().settings) {
         final words = '${s.label} ${s.hint ?? ''}';
-        if (words.contains('Google')) expect(s.label, 'On this phone only', reason: 'only the licence and privacy note');
+        if (words.contains('Google')) expect(s.label, 'On-device translation', reason: 'only the licence and privacy note');
       }
     });
   });
