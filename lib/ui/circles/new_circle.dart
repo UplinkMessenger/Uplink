@@ -619,7 +619,7 @@ class CirclePerson {
   final String name;
   final bool owner, admin;
 
-  /// Their name's colour: their highest role's that has one (CircleManifest.nameHueOf); null for none.
+  /// Their highest coloured role's hue (CircleManifest.nameHueOf); null for none. Their name's colour is [circleRoleInk]'s.
   final String? hue;
 
   /// In the circle's room, or one of its spaces, now.
@@ -888,10 +888,14 @@ class CircleRoleTag extends StatelessWidget {
   }
 }
 
-/// The colour a circle member's name is drawn in: their highest coloured role's, as Discord does (Matt, 2026-11-18:
-/// "closer to discord server settings"); with none, the owner's and admins' red, as a space's admins
-/// (Role.defaultColor); null for a member with neither, the text's own.
-Color? circleRoleInk(Tokens t, CirclePerson p) => p.hue != null ? circleHueInk(t, p.hue!) : (p.owner || p.admin ? circleAdminInk(t) : null);
+/// The colour a name is drawn in, in a circle: its highest role's, as the members list's headings rank them
+/// ([circleMemberGroups]; Matt, 2026-12-18: "if users have multiple roles, their color should match the highest role
+/// they have"). The owner and admins stand over every custom role, so their red (Role.defaultColor) comes before
+/// [hue], the highest coloured role's (CircleManifest.nameHueOf: a role with no colour passes to the next, as
+/// Discord's does); null for a member with neither, the text's own.
+Color? circleNameInk(Tokens t, {required bool admin, String? hue}) => admin ? circleAdminInk(t) : (hue == null ? null : circleHueInk(t, hue));
+
+Color? circleRoleInk(Tokens t, CirclePerson p) => circleNameInk(t, admin: p.owner || p.admin, hue: p.hue);
 
 Color circleAdminInk(Tokens t) => t.colorOf(Role.defaultColor(Role.admin)!);
 

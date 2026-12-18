@@ -14,12 +14,11 @@ import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
 import '../../kit/settings_type.dart';
 import '../../l10n/words.dart';
-import '../../voice/roles.dart';
 import '../call_layouts.dart';
 import '../common.dart' show GhostPage, push;
 import '../connecting_banner.dart';
 import '../headset_line.dart';
-import '../hangout_screen.dart' show roleInk;
+import '../hangout_screen.dart' show callNameInk;
 import '../ripple_avatar.dart';
 import '../tile_grid.dart';
 import '../voice_screen.dart' show showDeviceChoices, TileTool, TileTools, ownVideoTools;
@@ -495,7 +494,6 @@ class _People extends StatelessWidget {
     final t = context.tokens;
     final videos = call.withVideo;
     final alone = call.others.isEmpty;
-    final roster = call.room?.roster;
     // A face of 38 whose ripples reach 1.85 times its radius (about 35 px) needs rows of about 70 for its rings to
     // stay inside its own row: 16 above and below (14 where the panel is docked and short).
     final rowPad = compact ? 14.0 : 16.0;
@@ -518,7 +516,7 @@ class _People extends StatelessWidget {
             _InviteRow(onPressed: call.onInvite == null ? null : () => call.onInvite!(context)),
             for (final p in call.people) ...[
               Container(height: 1, margin: const EdgeInsetsDirectional.only(start: _textStart), color: t.color('app-rule')),
-              _PersonRow(call: call, person: p, role: p.roleLabel(roster), pad: rowPad, last: identical(p, call.people.last)),
+              _PersonRow(call: call, person: p, pad: rowPad, last: identical(p, call.people.last)),
             ],
             // Those in the call who are not here yet, while it is being come into: in bones (SpaceCall.coming).
             if (call.coming > 0)
@@ -528,7 +526,7 @@ class _People extends StatelessWidget {
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   for (var i = 0; i < call.coming; i++) ...[
                     Container(height: 1, margin: const EdgeInsetsDirectional.only(start: _textStart), color: t.color('app-rule')),
-                    _PersonRow(call: call, person: SpacePerson(id: 'bone-$i', name: boneWords(10, i)), role: null, pad: rowPad),
+                    _PersonRow(call: call, person: SpacePerson(id: 'bone-$i', name: boneWords(10, i)), pad: rowPad),
                   ],
                 ]),
               ),
@@ -703,12 +701,9 @@ const double _textStart = _rowLeft + _faceSize + _faceGap;
 /// One person in the list: the face with its talking rings, the name, and what they are doing now ([_status]).
 /// Pressing or holding the row opens what can be done with them.
 class _PersonRow extends StatelessWidget {
-  const _PersonRow({required this.call, required this.person, required this.role, this.pad = 16, this.last = false});
+  const _PersonRow({required this.call, required this.person, this.pad = 16, this.last = false});
   final SpaceCall call;
   final SpacePerson person;
-
-  /// The role worth showing beside them (SpacePerson.roleLabel), shown as the app's RoleTag; null for none.
-  final String? role;
   final double pad;
   final bool last;
 
@@ -716,6 +711,7 @@ class _PersonRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.tokens;
     final p = person;
+    final ink = callNameInk(t, call, p) ?? t.color('app-ink');
     return GlacierPressable(
       onPressed: call.onPerson == null ? null : () => call.onPerson!(context, p),
       onLongPress: call.onPerson == null ? null : () => call.onPerson!(context, p),
@@ -739,7 +735,7 @@ class _PersonRow extends StatelessWidget {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     // Their role's colour, and the owner's crown, instead of a tag (Matt, 2026-11-17).
-                    Flexible(child: Text(p.shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: (role != null ? roleInk(t, p.role ?? _ownerRole) : null) ?? t.color('app-ink')))),
+                    Flexible(child: Text(p.shown, maxLines: 1, overflow: TextOverflow.ellipsis, style: pageText(t, t.fontSize('md'), weight: 'semibold', color: ink))),
                     // A guest as the app's call list shows one: the word, quiet, after the name.
                     if (p.guest) ...[SizedBox(width: t.space(2)), Text('guest', maxLines: 1, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))],
                     if (p.tag != null) ...[SizedBox(width: t.space(2)), Text(p.tag!, maxLines: 1, style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))],
@@ -758,9 +754,6 @@ class _PersonRow extends StatelessWidget {
     );
   }
 }
-
-/// RoleTag wants a role; an owner with none known reads as Owner all the same (RoleTag shows "Owner" for an owner).
-final _ownerRole = Role.defaults.first;
 
 /// The row's microphone, swelling a little with the voice.
 class _MicMark extends StatelessWidget {

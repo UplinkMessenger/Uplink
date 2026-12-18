@@ -325,7 +325,7 @@ class CallPanel extends StatelessWidget {
                             TextSpan(
                               text: p.name,
                               // Their role's colour, as Discord draws names (Matt, 2026-11-17).
-                              style: room == null ? null : TextStyle(color: roleInk(t, room.roster.roleOf(p.me ? room.me : p.id))),
+                              style: room == null ? null : TextStyle(color: spaceNameInk(t, room, p.me ? room.me : p.id)),
                             ),
                             if (p.guest) TextSpan(text: '  guest', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),
                             if (p.muted && (p.all || p.mine)) TextSpan(text: p.all ? '  muted for everyone' : '  muted for you', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3'))),

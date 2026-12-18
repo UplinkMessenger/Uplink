@@ -36,12 +36,11 @@ import '../kit/semantic_colors.dart';
 import '../kit/settings_type.dart';
 import '../l10n/words.dart';
 import '../looks.dart';
-import '../voice/roles.dart';
 import 'common.dart' show IconTap;
 import 'connecting_banner.dart';
 import 'flat_line.dart' show pictureOfSpace;
 import 'headset_line.dart';
-import 'hangout_screen.dart' show SpacePicture, roleInk;
+import 'hangout_screen.dart' show SpacePicture, callNameInk;
 import 'ripple_avatar.dart';
 import 'skeleton.dart';
 import 'space_designs/space_design.dart';
@@ -920,7 +919,7 @@ class _Face extends StatelessWidget {
 }
 
 /// The colour of someone's name: their role's where the space has roles worth showing, as the list draws it.
-Color _nameInk(Tokens t, SpaceCall call, SpacePerson p) => (p.roleLabel(call.room?.roster) != null ? roleInk(t, p.role ?? Role.defaults.first) : null) ?? t.color('app-ink');
+Color _nameInk(Tokens t, SpaceCall call, SpacePerson p) => callNameInk(t, call, p) ?? t.color('app-ink');
 
 /// Someone in the call as a tile: their camera's picture where it is on and has come, else their face in the middle,
 /// with their name on a chip at the foot (a red mark before it while they are not heard; after it, where there is

@@ -95,6 +95,42 @@ void main() {
     expect(groups.map((g) => g.people.single.id), ['a', 'b', 'c']);
   });
 
+  // Matt, 2026-12-18: "if users have multiple roles, their color should match the highest role they have".
+  testWidgets('a name is in its highest role\'s colour, as the heading it is under', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final owner = NetKeys.generate(), me = NetKeys.generate();
+    final key = NetCrypto.hex(owner.public);
+    final base = CircleManifest(owner: key, name: 'Night Owls', adminGrants: {'kevin': NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(key, 'kevin')))});
+    const leads = CircleRole(id: 'leads', name: 'Leads', hue: 'rose'), testers = CircleRole(id: 'testers', name: 'Testers', hue: 'amber');
+    final manifest = base.next(extra: base.withRoles(roles: [leads, testers], assignments: {
+      'kevin': [testers.id],
+      owner.id: [testers.id],
+      'sam': [testers.id, leads.id],
+      'zoe': [leads.id, testers.id],
+      'alex': [testers.id],
+    }));
+    final circles = Circles.instance..signerOverride = KeysSigner(me);
+    addTearDown(() async {
+      circles.signerOverride = null;
+      await circles.clear();
+    });
+    final c = circles.join(Circle(seed: 'af' * 32, owner: key, manifest: manifest));
+    circles.noteSeen(c, {'kevin': 'Kevin', owner.id: 'Jordan', 'sam': 'Sam', 'zoe': 'Zoe', 'alex': 'Alex', 'nina': 'Nina'});
+    await h.shoot(tester, CircleMembersList(seed: c.seed), 'circle-members-highest-role');
+    final t = tester.element(find.byType(CircleMembersList)).tokens;
+    Color? nameColor(String name) => tester.widget<Text>(find.text(name)).style!.color;
+    expect(nameColor('Kevin'), circleAdminInk(t), reason: 'an admin, whatever else they hold');
+    expect(nameColor('Jordan'), circleAdminInk(t), reason: 'the owner is listed among the admins');
+    expect(nameColor('Sam'), circleHueInk(t, leads.hue), reason: 'the higher role, though given second');
+    expect(nameColor('Zoe'), circleHueInk(t, leads.hue));
+    expect(nameColor('Alex'), circleHueInk(t, testers.hue), reason: 'one role, as before');
+    expect(nameColor('Nina'), isNot(anyOf(circleAdminInk(t), circleHueInk(t, leads.hue), circleHueInk(t, testers.hue))));
+
+    // A plate's lettering takes the same colour.
+    await h.shoot(tester, CircleMemberRow(person: const CirclePerson(id: 'kevin', name: 'Kevin', admin: true, here: true, hue: 'amber', nameplate: 'brackets'), onPress: () {}), 'circle-members-highest-role-plate');
+    expect(tester.widget<NameTag>(find.byType(NameTag)).textColor, circleAdminInk(tester.element(find.byType(CircleMemberRow)).tokens));
+  });
+
   testWidgets('the Circle roster combines role sections with real call state and searchable status lines', (tester) async {
     final h = await SpaceHarness.load(tester);
     final owner = NetKeys.generate(), me = NetKeys.generate();
@@ -323,7 +359,7 @@ void main() {
     expect(find.byKey(const ValueKey('circle-member-plate-a1')), findsOneWidget);
     final plate = find.byKey(const ValueKey('circle-member-plate-a1'));
     final name = find.descendant(of: plate, matching: find.byType(Text));
-    expect(tester.widgetList<Text>(name).last.style!.color, circleHueInk(tester.element(plate).tokens, 'indigo'));
+    expect(tester.widgetList<Text>(name).last.style!.color, circleAdminInk(tester.element(plate).tokens), reason: 'an admin before any other role');
     expect(find.byKey(const ValueKey('circle-member-plate-t1')), findsOneWidget);
     expect(find.byKey(const ValueKey('circle-member-plate-m1')), findsNothing);
     expect(find.byKey(const ValueKey('circle-member-plate-m2')), findsNothing, reason: 'a plate this build hasn\'t got: the name alone');

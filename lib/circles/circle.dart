@@ -707,7 +707,8 @@ class CircleManifest {
   /// How many people have [roleId].
   int holdersOf(String roleId) => roleAssignments.values.where((ids) => ids.contains(roleId)).length;
 
-  /// The hue [id]'s name is drawn in: their highest role's that has one (Discord's rule); null for none.
+  /// The hue of [id]'s highest role that has one (Discord's rule); null for none. The owner's and admins' names are the
+  /// admins' colour over it (circleNameInk, lib/ui/circles/new_circle.dart).
   String? nameHueOf(String id) => rolesOf(id).where((r) => r.hue != circleRoleNoHue && circleHues.contains(r.hue)).firstOrNull?.hue;
 
   // --- each space's overrides (Matt, 2026-11-18: "tri toggles for permissions") --------------------------------------

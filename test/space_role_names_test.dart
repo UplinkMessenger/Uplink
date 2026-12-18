@@ -6,9 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/circles/circles.dart';
 import 'package:ghost_messaging/net/crypto.dart' show NetKeys, NetCrypto;
 import 'package:ghost_messaging/net/hub_carrier.dart' show KeysSigner, RoomEvent;
-import 'package:ghost_messaging/ui/circles/new_circle.dart' show circleHueInk;
+import 'package:ghost_messaging/ui/circles/new_circle.dart' show circleAdminInk, circleHueInk;
 import 'package:ghost_messaging/ui/common.dart' show GhostPage;
 import 'package:ghost_messaging/ui/hangout_screen.dart';
+import 'package:ghost_messaging/ui/space_designs/space_design.dart' show SpaceCall, SpacePerson;
 import 'package:ghost_messaging/voice/hangout.dart';
 import 'package:ghost_messaging/voice/roles.dart';
 import 'package:ghost_messaging/voice/voice.dart';
@@ -92,6 +93,45 @@ void main() {
     Circles.instance.putForTest(Circle(seed: c.seed, owner: c.owner, manifest: next));
     await tester.pump();
     expect(_inkOf(tester, 'Sam Rivera'), circleHueInk(t, 'rose'));
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  // Matt, 2026-12-18: "if users have multiple roles, their color should match the highest role they have".
+  testWidgets('an admin who holds a lower coloured role too is in the admins\' colour, in the chat and in the call', (tester) async {
+    final h = await SpaceHarness.load(tester);
+    final me = NetKeys.generate(), owner = NetKeys.generate();
+    final ownerHex = NetCrypto.hex(owner.public);
+    Circles.instance.signerOverride = KeysSigner(me);
+    final leads = CircleRole.make('Leads', hue: 'rose'), readers = CircleRole.make('Readers', hue: 'amber');
+    final general = CircleSpace(seed: '7c' * 32, name: 'General', kind: SpaceKind.text);
+    final base = CircleManifest(owner: ownerHex, version: 1, name: 'Book club', spaces: [general], adminGrants: {_maya: NetCrypto.hex(NetCrypto.sign(owner, CircleManifest.grantMessage(ownerHex, _maya)))});
+    final manifest = base.next(extra: base.withRoles(roles: [leads, readers], assignments: {
+      _maya: [readers.id],
+      owner.id: [readers.id],
+      // Given the lower role first.
+      _theo: [readers.id, leads.id],
+      _sam: [readers.id],
+    }));
+    Circles.instance.join(Circle(seed: '8' * 64, owner: ownerHex, manifest: manifest));
+    final channel = Circles.instance.bySeed('8' * 64)!.channelOf(general);
+    final at = DateTime(2026, 12, 18, 9).millisecondsSinceEpoch;
+    final names = {_maya: 'Maya Chen', owner.id: 'Jordan Lee', _theo: 'Theo Park', _sam: 'Sam Rivera'};
+    final store = MemoryHangoutStore()
+      ..keepRoster(channel.chatRoom, Roster.first(channel.owner))
+      ..keepMessages(channel.chatRoom, [
+        for (final (i, e) in names.entries.indexed) HangoutMessage(id: '$i', from: e.key, name: e.value, text: 'Hi', at: at + i * 60000),
+      ]);
+    final room = HangoutRoom(channel: channel, route: _Route(me.id), name: 'Me', signer: KeysSigner(me), store: store);
+    await room.open();
+    await h.shoot(tester, GhostPage(title: '# general', body: HangoutChat(room: room)), 'space-role-names-admin');
+    final t = tester.element(find.byType(HangoutChat)).tokens;
+    final people = [for (final e in names.entries) SpacePerson(id: e.key, name: e.value)];
+    final call = SpaceCall(channel: channel, people: people, levels: ValueNotifier(const {}), changes: room, room: room);
+    final wanted = {_maya: circleAdminInk(t), owner.id: circleAdminInk(t), _theo: circleHueInk(t, 'rose'), _sam: circleHueInk(t, 'amber')};
+    for (final p in people) {
+      expect(_inkOf(tester, p.name), wanted[p.id], reason: '${p.name} in the chat');
+      expect(callNameInk(t, call, p), wanted[p.id], reason: '${p.name} in the call');
+    }
     await tester.pump(const Duration(seconds: 1));
   });
 }

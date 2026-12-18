@@ -58,7 +58,7 @@ import '../reaction_usage.dart';
 import '../reactions.dart' show reactionChoices;
 import 'reaction_stickers.dart' show ReactionChips, ReactionPickRow;
 import 'circles/circle_welcome.dart' show CircleGreetLine, CircleSystemLine, CircleWelcomeCard, greetWords, waveWords, ReadOnlyAdminLine, ReadOnlyFoot;
-import 'circles/new_circle.dart' show circleHueInk, circlePeople;
+import 'circles/new_circle.dart' show circleNameInk, circlePeople;
 import 'circles/members_drawer.dart' show CircleMemberFace, showMembersDrawer;
 import 'circles/circle_paid.dart' show PaidCircleCard;
 import '../wallet/wallet.dart' show Wallet;
@@ -2577,20 +2577,23 @@ class RoleTag extends StatelessWidget {
   }
 }
 
-/// The colour a role's people's names are drawn in; null where it is the text's own ([Role.shownColor]).
 /// The colour [id]'s name is drawn in, in [room]'s chat (Matt, 2026-11-19: "users names are not updating in chat to
-/// reflect their role status"): in a circle's space, their highest coloured role in the circle (CircleManifest.nameHueOf,
-/// as the members list and Discord colour a name), the owner and admins in the admins' colour where no role colours
-/// them; elsewhere, the space's own roles. The circle's roles had been ignored here: names kept the space's.
+/// reflect their role status"): in a circle's space, their highest role's in the circle, as the members list colours
+/// a name ([circleNameInk]); elsewhere, the space's own roles. The circle's roles had been ignored here: names kept the space's.
 Color? spaceNameInk(Tokens t, HangoutRoom room, String id) {
   final c = Circles.instance.circleOf(room.channel);
   if (c == null) return roleInk(t, room.roster.roleOf(id));
   final m = c.manifest;
   final who = Circles.instance.sameAs(id);
-  final hue = m.nameHueOf(who) ?? m.nameHueOf(id);
-  if (hue != null) return circleHueInk(t, hue);
-  if (m.ownerId == who || m.ownerId == id || m.granted(who) || m.granted(id)) return t.colorOf(Role.defaultColor(Role.admin)!);
-  return null;
+  return circleNameInk(t, admin: m.canSign(who) || m.canSign(id), hue: m.nameHueOf(who) ?? m.nameHueOf(id));
+}
+
+/// The colour of [p]'s name in [call]: in a circle's space as its chat has it ([spaceNameInk]); elsewhere their role's,
+/// where it is one worth showing ([SpacePerson.roleLabel]). Null for the text's own.
+Color? callNameInk(Tokens t, SpaceCall call, SpacePerson p) {
+  final room = call.room;
+  if (room != null && Circles.instance.circleOf(room.channel) != null) return spaceNameInk(t, room, p.me ? room.me : p.id);
+  return p.roleLabel(room?.roster) != null ? roleInk(t, p.role ?? Role.defaults.first) : null;
 }
 
 /// The colour a role's people's names are written in; null where the role has none and they are in the text's own.
