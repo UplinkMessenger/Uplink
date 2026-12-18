@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'dart:io' show Directory, File;
 
 import '../app_state.dart';
-import '../files/files_model.dart' show SpaceFile;
 import '../files/files_store.dart';
 import '../files/received_file.dart';
 import '../friends/file_card.dart';
@@ -341,7 +340,7 @@ class MergedChats extends InboxNetwork {
         final id = '${m.address}$_sep${x.id}';
         _originals[id] = x;
         // A text's files are numbered here already (fromText); a network's are numbered here now.
-        all.add(_as(x, id: id, via: via, address: m.address, renumber: m.network != null));
+        all.add(_as(x, id: id, via: m.network == null ? (x.via ?? via) : via, address: m.address, renumber: m.network != null));
       }
     }
     // Oldest first, by when each was written; one network's own order kept where two share a moment.
@@ -404,6 +403,8 @@ class MergedChats extends InboxNetwork {
 
     return InboxMessage(
       id: '${m.kind}${m.id}',
+      via: m.kind == 'net' || m.via == 'net' || address.startsWith('text:@') ? 'uplink'
+          : const {'sms', 'mms', 'rcs'}.contains(m.kind) ? 'sms' : null,
       // A card's words are where its files are, for an app that can't draw them: its files are drawn instead.
       text: card != null ? '' : m.body,
       date: m.date,

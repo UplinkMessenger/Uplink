@@ -28,8 +28,7 @@ import 'support/space_call_harness.dart';
 
 /// A group on another network is drawn as a circle's chat is (Matt, 2026-11-25: "For channels on slack and other groups
 /// please use the same chat UI without the bubbles we use with text channels on circles"): everyone on the left,
-/// yourself too, no bubbles, a run's face, name and time once (lib/ui/flat_line.dart); a chat with one person keeps its
-/// bubbles. Pictures: build/flat-groups/*.png (--update-goldens).
+/// yourself too, no bubbles, a run's face, name and time once (lib/ui/flat_line.dart); only phone texts keep bubbles. Pictures: build/flat-groups/*.png (--update-goldens).
 class _Net extends InboxNetwork {
   _Net(this.id, this.name, this._chats, this._messages, {this.ready = true});
   @override
@@ -196,25 +195,42 @@ void main() {
     expect(find.byType(ReactionStickers), findsNothing);
   });
 
-  testWidgets('a chat with one person keeps its bubbles: yours on the right', (tester) async {
-    await load(tester);
-    final said = [
-      InboxMessage(id: '1', text: 'are you coming tonight?', date: _at(0), mine: false, sender: 'Maya Chen', senderId: 'U1', reactions: const [InboxReaction(emoji: '❤️')]),
-      InboxMessage(id: '2', text: 'Yes, at eight', date: _at(1), mine: true, senderId: 'U9'),
-      InboxMessage(id: '3', text: 'see you there', date: _at(2), mine: false, sender: 'Maya Chen', senderId: 'U1'),
-    ];
-    for (final dark in [false, true]) {
-      for (final (size, label) in [(const Size(1280, 800), '1280'), (const Size(412, 900), '412')]) {
-        await _show(tester, InboxChatScreen(network: _slack(said: said, group: false), chatId: 'c'), size: size, dark: dark);
-        expect(find.byType(FlatLine), findsNothing);
-        expect(find.text('You'), findsNothing);
-        expect(tester.getRect(find.text('Yes, at eight')).left, greaterThan(tester.getRect(find.text('are you coming tonight?')).left + 40));
-        expect(_ground(find.text('Yes, at eight')), findsWidgets);
-        expect(find.byType(ReactionStickers), findsOneWidget, reason: 'reactions stuck on the bubble, as before');
-        await _keep('one-to-one-$label-${dark ? 'dark' : 'light'}');
+  for (final id in ['slack', 'discord', 'telegram', 'signal', 'sms']) {
+    testWidgets('$id direct messages use the network layout', (tester) async {
+      await load(tester);
+      final said = [
+        InboxMessage(id: '1', text: 'are you coming tonight?', date: _at(0), mine: false, senderId: 'U1', reactions: const [InboxReaction(emoji: '❤️')]),
+        InboxMessage(id: '2', text: 'Yes, at eight', date: _at(1), mine: true, senderId: 'U9'),
+        InboxMessage(id: '3', text: 'see you there', date: _at(2), mine: false, sender: 'Maya Chen', senderId: 'U1'),
+      ];
+      for (final dark in [false, true]) {
+        for (final size in [const Size(1280, 800), const Size(412, 900)]) {
+          final net = _Net(id, id, [InboxChat(network: id, id: 'c', title: 'Maya Chen', date: _at(2))], {'c': said});
+          await _show(tester, InboxChatScreen(network: net, chatId: 'c'), size: size, dark: dark);
+          final mine = find.text('Yes, at eight');
+          final theirs = find.text('are you coming tonight?');
+          if (id == 'sms') {
+            expect(find.byType(FlatLine), findsNothing);
+            expect(find.text('You'), findsNothing);
+            expect(tester.getRect(mine).left, greaterThan(tester.getRect(theirs).left + 40));
+            expect(_ground(mine), findsWidgets);
+            expect(find.byType(ReactionStickers), findsOneWidget);
+          } else {
+            expect(find.byType(FlatLine), findsNWidgets(3));
+            final incoming = find.ancestor(of: theirs, matching: find.byType(FlatLine));
+            expect(tester.widget<FlatLine>(incoming).name, 'Maya Chen');
+            expect(find.text('You'), findsOneWidget);
+            expect(tester.getRect(mine).left, tester.getRect(theirs).left);
+            expect(_ground(mine), findsNothing);
+            expect(_ground(theirs), findsNothing);
+            expect(find.byType(ReactionChips), findsOneWidget);
+            expect(find.byKey(const ValueKey('group-members')), findsNothing);
+          }
+          await _keep('$id-dm-${size.width.toInt()}-${dark ? 'dark' : 'light'}');
+        }
       }
-    }
-  });
+    });
+  }
 
   testWidgets('runs: the face, name and time once, until someone else, five minutes, a day, an event or the New messages line', (tester) async {
     await load(tester);
@@ -385,15 +401,15 @@ void main() {
     await _keep('slack-translated-412-light');
   });
 
-  testWidgets('while it loads, a group\'s shapes are a channel\'s lines; one person\'s are bubbles', (tester) async {
+  testWidgets('loading shapes match the chat layout', (tester) async {
     await load(tester);
-    for (final group in [true, false]) {
-      final net = _Net('slack', 'Slack', [InboxChat(network: 'slack', id: 'c', title: 'x', date: _at(0), group: group)], {}, ready: false);
+    for (final (id, group, flat) in [('slack', true, true), ('slack', false, true), ('discord', false, true), ('telegram', false, true), ('sms', false, false)]) {
+      final net = _Net(id, id, [InboxChat(network: id, id: 'c', title: 'x', date: _at(0), group: group)], {}, ready: false);
       await _show(tester, InboxChatScreen(network: net, chatId: 'c'));
-      expect(tester.widget<SkeletonChat>(find.byType(SkeletonChat)).group, group);
+      expect(tester.widget<SkeletonChat>(find.byType(SkeletonChat)).group, flat);
       final bones = [for (final e in find.byType(Bone).evaluate()) _rect(e)];
-      if (group) expect(bones.every((r) => r.right < 412 - 8), isTrue);
-      await _keep('loading-${group ? 'group' : 'one-to-one'}-412-light');
+      if (flat) expect(bones.every((r) => r.right < 412 - 8), isTrue);
+      await _keep('loading-$id-${group ? 'group' : 'one-to-one'}-412-light');
     }
     await tester.pump(const Duration(days: 2));
   });
@@ -403,7 +419,7 @@ void main() {
     await _show(tester, InboxChatScreen(network: _slack(), chatId: 'c'));
     expect(tester.widget<ChatRail>(find.byType(ChatRail)).face, isNotNull);
     await _show(tester, InboxChatScreen(network: _slack(group: false), chatId: 'c'));
-    expect(tester.widget<ChatRail>(find.byType(ChatRail)).face, isNull);
+    expect(tester.widget<ChatRail>(find.byType(ChatRail)).face, isNotNull);
   });
 
   testWidgets('narrow: nothing runs over', (tester) async {

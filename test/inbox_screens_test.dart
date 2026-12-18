@@ -16,6 +16,7 @@ import 'package:ghost_messaging/ui/common.dart' show IconTap, clock;
 import 'package:ghost_messaging/ui/composer_box.dart';
 import 'package:ghost_messaging/ui/contacts.dart';
 import 'package:ghost_messaging/ui/conversations.dart';
+import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/me.dart' show NetworkMark;
 import 'package:ghost_messaging/ui/settings.dart';
@@ -153,7 +154,7 @@ void main() {
 
   tearDown(() => Inbox.instance = null);
 
-  testWidgets('Graphite DMs use compact bubbles and match the draft to the posted text', (tester) async {
+  testWidgets('Graphite DMs use channel lines and match the draft to the posted text', (tester) async {
     final sheet = await loadSheet(tester);
     await pumpScreen(tester, sheet, InboxChatScreen(network: telegram, chatId: '10'), AppState(),
         size: const Size(1200, 820), platform: 'desktop', theme: 'dark');
@@ -163,8 +164,7 @@ void main() {
       final size = tester.element(body).tokens.lenOf('0.875rem');
       expect(tester.widget<LinkedText>(body).style.fontSize, size);
       expect(draft.style.fontSize, size);
-      final bubble = find.ancestor(of: body, matching: find.byType(Container)).first;
-      expect(tester.widget<Container>(bubble).padding, const EdgeInsets.symmetric(horizontal: 12, vertical: 6));
+      expect(find.ancestor(of: body, matching: find.byType(FlatLine)), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
   });
@@ -327,7 +327,7 @@ void main() {
     expect(tester.getTopLeft(find.text(clock(at))).dx, greaterThan(tester.getTopRight(find.text('Priya')).dx));
   });
 
-  testWidgets('a sticker, sent or received, is drawn on its own with no bubble behind it; a picture keeps its bubble', (tester) async {
+  testWidgets('a sticker, sent or received, is drawn on its own with no bubble behind it; a photo caption also sits on the page', (tester) async {
     // Matt, 2026-11-20: "stickers in telegram chat and others render inside chat bubbles instead of transparent
     // backgrounds when sent and when recieved".
     final sheet = await loadSheet(tester);
@@ -358,12 +358,12 @@ void main() {
       for (final e in find.byType(InboxSticker).evaluate()) {
         expect(find.ancestor(of: find.byWidget(e.widget), matching: find.byWidgetPredicate(bubble)), findsNothing, reason: 'no bubble behind a sticker');
       }
-      expect(find.ancestor(of: find.text('and a photo'), matching: find.byWidgetPredicate(bubble)), findsOneWidget, reason: 'words keep their bubble');
+      expect(find.ancestor(of: find.text('and a photo'), matching: find.byWidgetPredicate(bubble)), findsNothing, reason: 'captions use the same flat layout');
       await tester.pumpWidget(const SizedBox());
     }
   });
 
-  testWidgets('a group chat opened with unread messages marks where they begin; a chat with one person does not', (tester) async {
+  testWidgets('groups and DMs mark the first unread message', (tester) async {
     // Matt, 2026-11-16: "Add a "new messages" divider like discord has for all group chats across telegram signal and
     // RCS".
     final sheet = await loadSheet(tester);
@@ -384,7 +384,7 @@ void main() {
     expect(divider.bottom, lessThanOrEqualTo(tester.getTopLeft(find.text('tent is packed')).dy), reason: 'above the older of the two unread');
     expect(divider.top, greaterThanOrEqualTo(tester.getBottomLeft(find.text('I can')).dy - 0.01));
     await _shoot(tester, sheet, InboxChatScreen(network: crew, chatId: '21'), 'x-inbox-new-messages-one', dark: false);
-    expect(find.byKey(const ValueKey('new-messages')), findsNothing);
+    expect(find.byKey(const ValueKey('new-messages')), findsOneWidget);
   });
 
   testWidgets('signing in: Bluesky\'s page, and Telegram\'s steps', (tester) async {

@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ghost_messaging/app_state.dart';
 import 'package:ghost_messaging/sms.dart' show Person;
 import 'package:ghost_messaging/dm_reply.dart';
-import 'package:ghost_messaging/ui/flat_line.dart' show FlatQuote;
+import 'package:ghost_messaging/ui/flat_line.dart' show FlatQuote, FlatLine;
 import 'package:ghost_messaging/ui/thread.dart';
 
 import 'support/list_harness.dart';
@@ -57,6 +57,22 @@ void main() {
   });
 
   const maya = Person(address: '+15551230042', name: 'Maya Chen');
+
+  testWidgets('Uplink messages share a column and phone texts keep their bubbles in the same history', (tester) async {
+    _phone([
+      for (final (id, kind, outgoing) in [(1, 'sms', false), (2, 'net', true), (3, 'mms', true), (4, 'rcs', true), (5, 'sms', true)])
+        {'id': id, 'kind': kind, 'address': maya.address, 'body': 'Message $id', 'date': id * 1000,
+         'outgoing': outgoing, 'state': outgoing ? 'sent' : 'received', 'read': true, 'thread': 9, if (id == 1) 'via': 'net'},
+    ]);
+    await pumpScreen(tester, await loadSheet(tester), const ThreadScreen(thread: 9, people: [maya]), AppState());
+    await settle(tester);
+    expect(find.byType(FlatLine), findsNWidgets(2));
+    final left = tester.getRect(find.text('Message 1')).left;
+    expect(tester.getRect(find.text('Message 2')).left, left);
+    for (final id in [3, 4, 5]) {
+      expect(tester.getRect(find.text('Message $id')).left, greaterThan(left + 40));
+    }
+  });
 
   testWidgets('Reply on a message quotes it over the box and in what is sent; a reply shows its quote over the bubble', (tester) async {
     final sent = _phone([

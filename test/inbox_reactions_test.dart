@@ -6,6 +6,7 @@ import 'package:ghost_messaging/inbox/signal.dart';
 import 'package:ghost_messaging/inbox/telegram.dart';
 import 'package:ghost_messaging/reaction_usage.dart';
 import 'package:ghost_messaging/ui/emoji_picker.dart' show EmojiSheet;
+import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/reaction_stickers.dart';
 
@@ -87,11 +88,9 @@ void main() {
     final net = _Net();
     await pumpScreen(tester, sheet, InboxChatScreen(network: net, chatId: 'c1'), AppState());
     await settle(tester);
-    // Drawn: the reply's quote, and a heart for each of the two who gave one (Matt, 2026-11-17: "show multiple
-    // reactions as multiple emoji's pinned on and around the message").
-    expect(find.byType(InboxQuote), findsOneWidget);
-    expect(find.text('❤️'), findsNWidgets(2));
-    expect(find.text('2'), findsNothing);
+    expect(find.byType(FlatQuote), findsOneWidget);
+    expect(find.text('❤️'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
 
     await tester.longPress(find.text('are you coming tonight?').last);
     await settle(tester);
@@ -201,7 +200,7 @@ void main() {
     expect(six.map((p) => p.turn).toSet().length, greaterThan(3), reason: 'each leans its own way');
   });
 
-  testWidgets('stickers on messages with one, three and six reactions', (tester) async {
+  testWidgets('Signal DMs group reactions into chips below each message', (tester) async {
     final sheet = await loadSheet(tester);
     final net = _Net()
       ..list = [
@@ -213,9 +212,9 @@ void main() {
       ];
     await pumpScreen(tester, sheet, InboxChatScreen(network: net, chatId: 'c1'), AppState());
     await settle(tester);
-    expect(find.byType(ReactionStickers), findsNWidgets(3));
-    // Three laughs are three laughing faces on the second message, beside its heart and fire.
-    expect(find.descendant(of: find.byType(ReactionStickers).at(1), matching: find.text('😂')), findsNWidgets(3));
-    if (autoUpdateGoldenFiles) await expectLater(find.byType(InboxChatScreen), matchesGoldenFile('shots/x-reaction-stickers.png'));
+    expect(find.byType(ReactionStickers), findsNothing);
+    final chips = tester.widgetList<ReactionChips>(find.byType(ReactionChips));
+    expect(chips.map((c) => c.kinds.length), unorderedEquals([1, 3, 6]));
+    expect(chips.expand((c) => c.kinds).where((r) => r.emoji == '😂').map((r) => r.count), unorderedEquals([1, 3]));
   });
 }

@@ -218,9 +218,7 @@ void openInboxChat(BuildContext context, InboxNetwork network, InboxChat chat) {
 }
 
 /// A chat on another network: its messages, and a line to answer in. Sent from here, a message goes as the network's own
-/// app would send it. With one person its messages are bubbles; a group's (a Slack channel, a Telegram group) are lines
-/// on the page as a circle's are (lib/ui/flat_line.dart; Matt, 2026-11-25: "For channels on slack and other groups please
-/// use the same chat UI without the bubbles we use with text channels on circles").
+/// app would send it. Only phone texts use bubbles, including in linked chats.
 class InboxChatScreen extends StatefulWidget implements UsagePage {
   const InboxChatScreen({super.key, required this.network, required this.chatId, this.fallback, this.source});
   final WorkspaceRef? source;
@@ -483,9 +481,11 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
           _firstNewId = _findFirstNew(list);
         }
         final group = chat?.group ?? false;
-        final newAt = group ? _firstNewId : null;
+        // Layout is independent of membership. DMs still open a person's profile.
+        final flat = _n.id != 'sms';
+        final newAt = flat ? _firstNewId : null;
         // Which person here is oneself, as the network knows them: the face by one's own lines, and who a mention means.
-        final myId = group ? list.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '' : '';
+        final myId = flat ? list.where((m) => m.mine && m.senderId.isNotEmpty).firstOrNull?.senderId ?? '' : '';
         final (mineBg, mineInk) = myBubble(t, app);
         // The window is named for the chat while it is open (lib/ui/window_title.dart).
         // What the name brings up, held down or pressed with a mouse's other button: a group's drawer, or one to one
@@ -543,7 +543,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
         // One of the chat's own messages, in bones, while they are read.
         Widget bone(BuildContext context, StandIn b) {
           final m = InboxMessage(id: b.id, text: b.text, date: b.at, mine: b.mine, sender: b.mine ? '' : b.name);
-          return group
+          return flat
               ? InboxLine(network: _n, chatId: widget.chatId, message: m, first: b.first, myId: '', onMenu: () {}, onReact: (_) {}, onEditedTap: () {})
               : _InboxBubble(network: _n, chatId: widget.chatId, message: m, first: b.first, last: b.last, mineBg: mineBg, mineInk: mineInk);
         }
@@ -649,7 +649,7 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
               // every chat, before anything had been asked (lib/ui/skeleton.dart).
               ? SkeletonChat(
                   label: 'Loading messages…',
-                  group: group,
+                  group: flat,
                   row: bone)
               : list.isEmpty
               ? MenuTarget(open: chatMenu, child: Center(child: Text(_n.state != InboxState.ready ? 'Not signed in to ${_n.name}' : _n.filtersIn(widget.chatId).isNotEmpty && _n.filterIn(widget.chatId) != 'all' ? 'Nothing here'.t : 'No messages yet', style: pageText(t, t.fontSize('sm'), color: t.color('app-ink-3')))))
@@ -685,8 +685,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                         quiet: m.event,
                       ),
                   ],
-                  // In a group everyone's own face, as by their lines.
-                  face: group ? (who, name, mine, size) => InboxFace(network: _n, chat: widget.chatId, id: mine ? myId : (list.any((m) => m.senderId == who) ? who : ''), name: name, mine: mine, size: size) : null,
+                  // Match the faces beside the messages.
+                  face: flat ? (who, name, mine, size) => InboxFace(network: _n, chat: widget.chatId, id: mine ? myId : (list.any((m) => m.senderId == who) ? who : ''), name: name, mine: mine, size: size) : null,
                   // The list that can go straight to a row (lib/ui/chat_rows.dart).
                   child: ChatListView.builder(
                   onMenu: chatMenu,
@@ -698,8 +698,9 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                   idOf: (i) => i < list.length ? list[i].id : 'earlier',
                   itemCount: list.length + (_loadingOlder ? 1 : 0),
                   itemBuilder: (context, i) {
-                    if (i >= list.length) return SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: group, row: bone);
+                    if (i >= list.length) return SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: flat, row: bone);
                     final m = list[i];
+                    final asLine = flat && m.via != 'sms';
                     final older = i + 1 < list.length ? list[i + 1] : null;
                     final newer = i > 0 ? list[i - 1] : null;
                     // Something that happened (a join, a pin) ends a run of bubbles, as a day's turn does.
@@ -707,11 +708,11 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                     final firstOfRun = older == null || older.event || older.mine != m.mine || older.sender != m.sender || older.via != m.via || m.date.difference(older.date).inMinutes > 10;
                     final lastOfRun = newer == null || newer.event || newer.mine != m.mine || newer.sender != m.sender || newer.via != m.via || newer.date.difference(m.date).inMinutes > 10;
                     final newDay = older == null || older.date.day != m.date.day || older.date.month != m.date.month || older.date.year != m.date.year;
-                    // A group's runs are a circle's: someone else, another day, something that happened, a pause of five
+                    // Flat lines start a new run on: someone else, another day, something that happened, a pause of five
                     // minutes or the New messages line, and the face, name and time are shown again.
-                    final newRun = newDay || older.event || _whoOf(older) != _whoOf(m) || FlatLine.apart(older.date, m.date) || m.id == newAt;
+                    final newRun = newDay || older.event || older.via != m.via || _whoOf(older) != _whoOf(m) || FlatLine.apart(older.date, m.date) || m.id == newAt;
                     final row = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      if (newDay && group)
+                      if (newDay && flat)
                         DayTurn(dayHeading(m.date))
                       else if (newDay)
                         Padding(
@@ -731,10 +732,10 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                       Poof(
                         key: ValueKey('poof-${m.id}'),
                         gone: _poofing.containsKey(m.id),
-                        side: m.mine && !group ? AxisDirection.right : AxisDirection.left,
+                        side: m.mine && !asLine ? AxisDirection.right : AxisDirection.left,
                         onDone: () => _n.deleteMessage(widget.chatId, m.id, forEveryone: _poofing.remove(m.id) ?? false),
-                        child: _hover(m, group
-                            ? InboxLine(key: ValueKey(m.id), network: _n, chatId: widget.chatId, message: m, first: newRun, myId: myId, onMenu: () => _messageMenu(m), onReact: (emoji) => _react(m, emoji), onEditedTap: () => _showOriginal(m))
+                        child: _hover(m, asLine
+                            ? InboxLine(key: ValueKey(m.id), network: _n, chatId: widget.chatId, message: m, first: newRun, myId: myId, unnamed: group ? null : chat?.title, onMenu: () => _messageMenu(m), onReact: (emoji) => _react(m, emoji), onEditedTap: () => _showOriginal(m))
                             : GestureDetector(
                         onLongPress: () => _messageMenu(m),
                         onSecondaryTap: () => _messageMenu(m),
@@ -749,8 +750,8 @@ class _InboxChatScreenState extends State<InboxChatScreen> with WidgetsBindingOb
                           words: thread.last.text,
                           face: (size) => InboxFace(network: _n, chat: widget.chatId, id: thread.last.mine ? myId : thread.last.senderId, name: _nameIn(thread.last, unnamed: group ? null : chat?.title), mine: thread.last.mine, size: size),
                           at: thread.last.date,
-                          indent: group ? t.lenOf('1.75rem') + t.space(2) + t.space(3) : 0,
-                          end: !group && m.mine,
+                          indent: asLine ? FlatLine.wordsLeft(t) : 0,
+                          end: !asLine && m.mine,
                           open: openThreadId == m.id,
                           onOpen: () => _openThread(m),
                           onJump: () => _jump(m.id),
@@ -1060,12 +1061,14 @@ class InboxLine extends StatelessWidget {
     final react = network.canReact && inboxMessageSent(m);
     final name = _nameIn(m, unnamed: unnamed);
     // A card where the network says something of its people (InboxNetwork.hasProfiles); elsewhere a press does nothing.
-    final who = m.mine || m.senderId.isEmpty || !network.hasProfiles ? null : ProfileSubject.on(network, id: m.senderId, name: m.sender);
+    final who = m.mine || m.senderId.isEmpty || !network.hasProfiles ? null : ProfileSubject.on(network, id: m.senderId, name: name);
     return FlatLine(
       name: name,
       at: m.date,
       first: first,
       face: (size) => InboxFace(network: network, chat: chatId, id: m.mine ? myId : m.senderId, name: name, mine: m.mine, size: size),
+      badge: m.via == null ? null : (size) => KeyedSubtree(
+        key: ValueKey('via-${m.id}'), child: viaMark(context, m.via!, size: size)),
       mentionsMe: _mentionsMe,
       onMenu: onMenu,
       onPerson: who == null ? null : () => showProfile(context, who),

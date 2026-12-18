@@ -11,6 +11,7 @@ import 'package:ghost_messaging/inbox/inbox.dart';
 import 'package:ghost_messaging/inbox/merged_chats.dart';
 import 'package:ghost_messaging/sms.dart' show Conversation;
 import 'package:ghost_messaging/ui/conversations.dart';
+import 'package:ghost_messaging/ui/flat_line.dart';
 import 'package:ghost_messaging/ui/inbox_ui.dart';
 import 'package:ghost_messaging/ui/me.dart' show NetworkMark;
 
@@ -258,6 +259,26 @@ void main() {
       expect(merged.archivedChats.single.id, p);
       await merged.archive(p, false);
       expect(merged.chats.single.id, p);
+    });
+
+    testWidgets('linked chats keep only carrier texts in bubbles even for an Uplink friend', (tester) async {
+      final conv = ListPhone.conversation(7, 'kevin', 'later', name: 'Kevin', minutes: 1);
+      final phone = ListPhone([conv])..install();
+      phone.messages[7] = [
+        for (final id in [2, 1])
+          {'id': id, 'kind': 'sms', 'address': 'kevin', 'body': 'Route $id', 'date': ago(id).millisecondsSinceEpoch,
+           'outgoing': true, 'state': 'sent', if (id == 2) 'via': 'net'},
+      ];
+      final p = ChatLinks.instance.link('text:kevin', 'telegram:t-kev');
+      final merged = MergedChats.instance;
+      merged.noteTexts([_conversation(conv)]);
+      await merged.load(p);
+      await pumpScreen(tester, await loadSheet(tester), InboxChatScreen(network: merged, chatId: p), app);
+      await settle(tester);
+      expect(find.text('Route 1'), findsOneWidget);
+      expect(find.ancestor(of: find.text('Route 1'), matching: find.byType(FlatLine)), findsNothing);
+      expect(find.ancestor(of: find.text('Route 2'), matching: find.byType(FlatLine)), findsOneWidget);
+      expect(tester.getRect(find.text('Route 1')).left, greaterThan(tester.getRect(find.text('Route 2')).left));
     });
 
     test('a conversation kept with the phone\'s messages (an Uplink friend\'s) is one of the person\'s chats; words go to it over Uplink', () async {

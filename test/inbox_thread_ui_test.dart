@@ -426,19 +426,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('with one person the line is under the bubble, at its side', (tester) async {
+  testWidgets('Slack DM thread cards align with the message text on the left', (tester) async {
     final net = _Net(_channel(), group: false);
     await _page(tester, net);
     expect(find.text('Thanks, reading them'), findsNothing);
     final theirs = tester.getRect(find.byKey(const ValueKey('thread-line-1')));
     final mine = _Net(_channel()..add(InboxMessage(id: '3a', text: 'Done', date: _at(22), mine: false, sender: 'Maya Chen', senderId: 'U1', thread: '3')), group: false);
-    expect(theirs.top, greaterThanOrEqualTo(tester.getRect(find.text('Standup notes are up')).bottom));
+    expect(theirs.top, greaterThanOrEqualTo(tester.getRect(find.text('Standup notes are up')).bottom - .001));
     await _page(tester, mine);
-    final bubble = tester.getRect(find.text('Shipping the build now'));
+    final message = tester.getRect(find.text('Shipping the build now'));
     final line = tester.getRect(find.descendant(of: find.byKey(const ValueKey('thread-line-3')), matching: find.byKey(const ValueKey('thread-card'))));
-    expect(line.top, greaterThanOrEqualTo(bubble.bottom));
-    expect((line.right - bubble.right).abs(), lessThan(32), reason: 'under this person\'s own bubble, ending where it ends');
-    expect(line.right, greaterThan(300));
+    expect(line.top, greaterThanOrEqualTo(message.bottom - .001));
+    expect(line.left, closeTo(message.left, 1));
     // With one person, whoever the network gives no name is the chat's: in the line, and in the thread's lines.
     final nameless = _Net([
       InboxMessage(id: '1', text: 'Are you around?', date: _at(0), mine: true, senderId: 'U9'),

@@ -79,6 +79,7 @@ final List<(List<String>, LucideIcon)> _noteIcons = [
   (['orbit is now the default'], Lucide.palette),
   (['sign in or create an account in a wider'], Lucide.laptop),
   (['sign in with your username and password'], Lucide.smartphone),
+  (['direct messages now line up'], Lucide.messageSquare),
   (['floating islands'], Lucide.image),
   (['storage now lines up'], Lucide.hardDrive),
   (['give codex a coding task'], Lucide.bot),

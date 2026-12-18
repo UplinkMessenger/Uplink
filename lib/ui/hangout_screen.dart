@@ -1357,7 +1357,7 @@ class _HangoutChatState extends State<HangoutChat> {
                       last: b.last,
                       mineBg: mineBg,
                       mineInk: mineInk,
-                      flat: room.channel.circle != null,
+                      flat: true,
                     ),
                   ))
                 : rows.isEmpty && going.isEmpty
@@ -1436,9 +1436,6 @@ class _HangoutChatState extends State<HangoutChat> {
                         ]);
                       }
                       final m = row as HangoutMessage;
-                      // Laid out as a conversation of texts is (Matt, 2026-11-16: "update the chat inside spaces to match
-                      // the look and layout of the normal chats"): a run from one person is one stack of bubbles, the
-                      // name over its first, the face and the time by its last, and a day's heading where the day turns.
                       // The list runs newest first: [i + 1] is the message before, [i - 1] the one after.
                       final at = DateTime.fromMillisecondsSinceEpoch(m.at);
                       bool sameDay(HangoutMessage? o) {
@@ -1451,8 +1448,7 @@ class _HangoutChatState extends State<HangoutChat> {
                       final newDay = prev == null || prev is HangoutMessage ? !sameDay(before) : !_sameDay(_atOf(prev), m.at);
                       // In a circle's channel a pause of five minutes starts a new run, its name and time shown again,
                       // as Slack and Discord do (lib/ui/flat_line.dart).
-                      final flat = room.channel.circle != null;
-                      bool apart(HangoutMessage a, HangoutMessage b) => flat && FlatLine.apart(DateTime.fromMillisecondsSinceEpoch(a.at), DateTime.fromMillisecondsSinceEpoch(b.at));
+                      bool apart(HangoutMessage a, HangoutMessage b) => FlatLine.apart(DateTime.fromMillisecondsSinceEpoch(a.at), DateTime.fromMillisecondsSinceEpoch(b.at));
                       // A system line beside it (lib/circles/welcome.dart) ends the run as a day's turn does.
                       final first = newDay || before == null || before.from != m.from || apart(m, before);
                       final last = after == null || !sameDay(after) || after.from != m.from || apart(after, m);
@@ -1463,7 +1459,7 @@ class _HangoutChatState extends State<HangoutChat> {
                       // Drawn again only where something of its own changed: the message, its place in its run, its
                       // thread, its day; or anything told round the messages ([_around], HangoutRoom.changes).
                       final bubble = DrawnFor(
-                        of: [room, m, first, last, flat, day, thread?.count, thread?.last, thread == null ? null : ago(DateTime.fromMillisecondsSinceEpoch(thread.last.at)), open, sought, puffing, mineBg, mineInk, t, room.changes, _around],
+                        of: [room, m, first, last, day, thread?.count, thread?.last, thread == null ? null : ago(DateTime.fromMillisecondsSinceEpoch(thread.last.at)), open, sought, puffing, mineBg, mineInk, t, room.changes, _around],
                         builder: (context) {
                           final message = Poof(
                             key: ValueKey('poof-${m.id}'),
@@ -1473,7 +1469,7 @@ class _HangoutChatState extends State<HangoutChat> {
                               _poofing.remove(m.id);
                               room.delete(m);
                             },
-                            child: _Message(key: ValueKey(m.id), room: room, message: m, first: first, last: last, mineBg: mineBg, mineInk: mineInk, flat: flat, onDelete: () => setState(() => _poofing.add(m.id)), onEdit: () => _startEdit(m), onReply: () => _startReply(m), onThread: () => _openThread(m, write: true), onMention: _mentionPressed, onPerson: _openPerson),
+                            child: _Message(key: ValueKey(m.id), room: room, message: m, first: first, last: last, mineBg: mineBg, mineInk: mineInk, flat: true, onDelete: () => setState(() => _poofing.add(m.id)), onEdit: () => _startEdit(m), onReply: () => _startReply(m), onThread: () => _openThread(m, write: true), onMention: _mentionPressed, onPerson: _openPerson),
                           );
                           final shown = thread == null
                               ? message
@@ -3962,18 +3958,17 @@ Duration spaceSlowLeft(HangoutRoom room, {Circles? circles}) {
 /// A message with files on its way ([SpaceOutgoing]): at the right as your own are, or on the left under the
 /// messages' column where everyone's are there ([flat]: a circle's channel, and any thread).
 class SpaceGoing extends StatelessWidget {
-  const SpaceGoing({super.key, required this.room, required this.message, required this.uploads, this.flat});
+  const SpaceGoing({super.key, required this.room, required this.message, required this.uploads, this.flat = true});
   final HangoutRoom room;
   final OutgoingMessage message;
   final ChatUploads uploads;
 
-  /// On the left, as a channel's lines are; the room's own way where null.
-  final bool? flat;
+  /// Align pending uploads with posted messages.
+  final bool flat;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final flat = this.flat ?? room.channel.circle != null;
     final (mineBg, mineInk) = myBubble(t, AppState.of(context));
     final start = flat ? FlatLine.wordsLeft(t) : 0.0;
     return Padding(

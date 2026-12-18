@@ -30,7 +30,7 @@ import '../art/pixel_emoji.dart';
 import '../art/lucide_more.dart';
 import '../dm_reply.dart';
 import '../notes_to_self.dart';
-import 'flat_line.dart' show FlatQuote;
+import 'flat_line.dart' show FlatQuote, FlatLine, faceOfPicture;
 import 'picture_overlay.dart' show pictureEnding, pictureFile, showPictureOverlay;
 import '../backgrounds.dart';
 import '../effects.dart';
@@ -327,6 +327,11 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
 
   /// Written to by username (`@name`, lib/standalone): words alone go that way, no pictures, stickers or voice yet.
   bool get _byName => _people.isNotEmpty && _people.every((p) => p.address.startsWith('@'));
+
+  // Phone threads can also carry Uplink messages. Prefer each message's
+  // actual route so an SMS fallback still looks like a text.
+  bool get _flatChat => _byName || _isGhost;
+  bool _asLine(Message m) => _flatChat || m.kind == 'net' || m.via == 'net' || (m.kind == 'pending' && _friendId != null);
 
   /// Notes to self (GMFB-88, lib/notes_to_self.dart): words, pictures and files, kept and on your other devices.
   bool get _notes => _people.length == 1 && isNotes(_people.first.address);
@@ -1842,7 +1847,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         if (!background.isNone) Positioned.fill(child: ChatBackgroundLayer(background: background)),
         // Dial-Up writes the conversation as a chat room's transcript (lib/ui/message_line.dart); every other look draws
         // its bubbles, untouched.
-        Positioned.fill(child: _messages == null ? SkeletonChat(label: 'Loading messages…', group: _group, row: _bone) : (isDialup(context) ? _lines(t, background, title) : _list(t, background))),
+        Positioned.fill(child: _messages == null ? SkeletonChat(label: 'Loading messages…', group: _group || _flatChat, row: _bone) : (isDialup(context) ? _lines(t, background, title) : _list(t, background))),
         Positioned.fill(child: EffectLayer(key: _effects, style: pageText(t, 26, color: t.color('app-ink')))),
         // At the top: the group's call while others are in it (who, and Join), and messages back from a snooze, pinned
         // until shown (GMFB-36).
@@ -1898,8 +1903,9 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final from = Person(address: '', name: m.name);
     return _Bubble(
       message: Message(id: -1 - m.i, kind: 'sms', address: '', body: m.text, date: m.at, outgoing: m.mine, state: 'sent'),
+      flat: _flatChat,
       sender: _group && !m.mine && m.first ? m.name : null,
-      senderPerson: _group && !m.mine ? from : null,
+      senderPerson: (_flatChat || _group) && !m.mine ? from : null,
       showFace: _group && !m.mine && m.last,
       group: _group,
       top: m.first,
@@ -1927,7 +1933,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         ),
       // Older ones are read as the reader nears the oldest held: said at the top while they come.
       if (_older)
-        SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group, row: _bone),
+        SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group || _flatChat, row: _bone),
     ];
     // Each message's place by its key, so a row keeps what it holds (a bubble leaving, words shown) when a newer
     // message moves it down the list.
@@ -2003,9 +2009,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
     final busy = background.busy;
     final items = <Widget>[];
       final m = msgs[i];
+      final flat = _asLine(m);
       final newer = i > 0 ? msgs[i - 1] : null;
       final older = i < msgs.length - 1 ? msgs[i + 1] : null;
-      bool joins(Message? a, Message b) => a != null && !_isLine(a) && a.outgoing == b.outgoing && a.address == b.address && a.date.difference(b.date).inMinutes.abs() < 3;
+      bool joins(Message? a, Message b) => a != null && _asLine(a) == flat && !_isLine(a) && a.outgoing == b.outgoing && a.address == b.address && a.date.difference(b.date).inMinutes.abs() < 3;
       if (!_notes && m.body.startsWith('🔐 Shared login')) {
         final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
         if (card != null) {
@@ -2021,8 +2028,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         items.add(Padding(
           padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
           child: Align(
-            alignment: m.outgoing ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-            child: _fileCard(t, filed, m, maxWidth: MediaQuery.sizeOf(context).width * (AppShell.wideOf(context) ? 0.45 : 0.72), ground: m.outgoing ? mineBg : theirBubble(t, onBackground: !background.isNone), ink: m.outgoing ? mineInk : t.color('app-ink')),
+            alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+            child: _fileCard(t, filed, m, maxWidth: MediaQuery.sizeOf(context).width * (AppShell.wideOf(context) ? 0.45 : 0.72), ground: m.outgoing && !flat ? mineBg : theirBubble(t, onBackground: !background.isNone), ink: m.outgoing && !flat ? mineInk : t.color('app-ink')),
           ),
         ));
         if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
@@ -2033,7 +2040,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (souls != null) {
         items.add(Padding(
           padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-          child: Align(alignment: m.outgoing ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: _soulsCard(souls, msgs, i, maxWidth: MediaQuery.sizeOf(context).width * 0.8)),
+          child: Align(alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: _soulsCard(souls, msgs, i, maxWidth: MediaQuery.sizeOf(context).width * 0.8)),
         ));
         if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
         return items;
@@ -2044,7 +2051,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (coins != null) {
         items.add(Padding(
           padding: EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(1)),
-          child: Align(alignment: m.outgoing ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: coins),
+          child: Align(alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: coins),
         ));
         if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
         return items;
@@ -2086,17 +2093,17 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final under = m.state == 'sending' || m.state == 'waiting' ? const <Widget>[] : [?badge, ..._plugins.under(context, m)];
       if (under.isNotEmpty) {
         items.add(Padding(
-          padding: EdgeInsetsDirectional.only(start: m.outgoing ? t.lenOf('3rem') : t.space(3) + (_group ? t.lenOf('2.1rem') : 0), end: m.outgoing ? t.space(3) : t.lenOf('3rem'), top: t.space(1), bottom: t.space(1)),
+          padding: EdgeInsetsDirectional.only(start: flat ? FlatLine.wordsLeft(t) : m.outgoing ? t.lenOf('3rem') : t.space(3) + (_group ? t.lenOf('2.1rem') : 0), end: flat || m.outgoing ? t.space(3) : t.lenOf('3rem'), top: t.space(1), bottom: t.space(1)),
           child: Align(
-            alignment: m.outgoing ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-            child: OnBackground(busy: busy, child: Column(crossAxisAlignment: m.outgoing ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: under)),
+            alignment: m.outgoing && !flat ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+            child: OnBackground(busy: busy, child: Column(crossAxisAlignment: m.outgoing && !flat ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: under)),
           ),
         ));
       }
       items.add(Poof(
         key: ValueKey('poof-${m.key}'),
         gone: _poofing.contains(m.key),
-        side: m.outgoing ? AxisDirection.right : AxisDirection.left,
+        side: m.outgoing && !flat ? AxisDirection.right : AxisDirection.left,
         onDone: () => _gone(m),
         // What the plugins show its words as (a translation, lib/plugins/translate.dart): the bubble says that, and a
         // dimmed card over it the words as they came.
@@ -2105,13 +2112,16 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         builder: (_, shown) => _Bubble(
         message: m,
         shown: shown,
+        flat: flat,
         sender: _group && !m.outgoing && firstOfRun ? (_senders[m.address]?.label ?? m.address) : null,
-        senderPerson: _group && !m.outgoing ? _senders[m.address] : null,
+        senderPerson: flat && !m.outgoing
+            ? (_senders[m.address] ?? (_people.length == 1 ? _people.first : Person(address: m.address)))
+            : (_group && !m.outgoing ? _senders[m.address] : null),
         showFace: _group && !m.outgoing && lastOfRun,
         group: _group,
         top: firstOfRun,
         bottom: lastOfRun,
-        status: showStatus ? _statusText(m) : (lastOfRun ? messageWhen(m.date) : null),
+        status: showStatus ? _statusText(m) : (!flat && lastOfRun ? messageWhen(m.date) : null),
         onLongPress: (at) => _messageMenu(m, at),
         // A picture that could not be brought down: asked for again from here (the phone's to do, not a computer's).
         onRetryDownload: m.state == 'pending_download' && Sms.can('retryDownload')
@@ -2127,6 +2137,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
         onTapFailed: failed && _canRetry(m) ? () => _retry(m) : null,
         reactions: _folded.reactions[m.key] ?? const [],
         reactorName: _reactorName,
+        onReact: flat && _canInteract(m) ? (emoji) => _react(m, emoji) : null,
+        onAddReaction: flat && _canInteract(m) ? () => _moreReactions(m) : null,
         onReactionsTap: () => _showReactions(_folded.reactions[m.key] ?? const []),
         edited: m.edited ? (_corrected.contains(m.key) ? 'Edited · correction sent' : 'Edited') : null,
         onEditedTap: m.edited ? () => _showOriginal(m) : null,
@@ -2285,7 +2297,7 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
     }
     if (_older) {
-      items.add(SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group, row: _bone));
+      items.add(SkeletonChat(label: 'Loading earlier messages…', most: 3, shrink: true, group: _group || _flatChat, row: _bone));
     } else {
       // The top of the conversation, where the era's room said who you had walked in on.
       if (_e2e.on) items.add(const HostLine('Messages here are sealed end to end.'));
@@ -2773,12 +2785,15 @@ class _Bubble extends StatelessWidget {
     this.onRetryDownload,
     this.sender,
     this.senderPerson,
+    this.flat = false,
     this.showFace = false,
     this.status,
     this.onTapFailed,
     this.reactions = const [],
     this.reactorName,
     this.onReactionsTap,
+    this.onReact,
+    this.onAddReaction,
     this.edited,
     this.onEditedTap,
     this.highlighted = false,
@@ -2792,6 +2807,7 @@ class _Bubble extends StatelessWidget {
   });
 
   final Message message;
+  final bool flat;
 
   /// What a plugin shows its words as (lib/ui/translated_card.dart): the bubble says [ShownView.bubble], and a card
   /// over it the words as they came.
@@ -2811,6 +2827,8 @@ class _Bubble extends StatelessWidget {
   final VoidCallback? onRetryDownload;
   final List<Reaction> reactions;
   final VoidCallback? onReactionsTap;
+  final ValueChanged<String>? onReact;
+  final VoidCallback? onAddReaction;
 
   /// The name of who gave a reaction ([Reaction.by]), for the popover a reaction rested on opens; null where it isn't
   /// known (one the network keeps without saying who).
@@ -2866,15 +2884,15 @@ class _Bubble extends StatelessWidget {
     );
     // Your own bubbles: this conversation's colour, else everywhere's (Settings › Appearance).
     final (mine, onMine) = myBubble(t, app, thread);
-    final ground = out ? (failed ? t.failedGround : mine) : theirBubble(t, onBackground: onBackground);
-    final ink = out && !failed ? onMine : t.color('app-ink');
+    final ground = out && !flat ? (failed ? t.failedGround : mine) : theirBubble(t, onBackground: onBackground);
+    final ink = out && !flat && !failed ? onMine : t.color('app-ink');
     // A look that rims bubbles (Sharp) rims a failed one of yours in the failure's red, as its dark half's
     // near-black failed ground already got a rim and its light half's pink one did not.
     final failedRim = failed && theirRim(t) != null ? Border.all(color: t.danger, width: 1.5) : null;
     final rim = (failed ? null : t.messageStroke(out)) ??
         (out ? failedRim : theirRim(t)) ??
         (!onBackground && bubbleNeedsRim(ground, t.color('glacier-bg')) ? Border.all(color: t.color('app-rule')) : null);
-    final maxWidth = t.chatBubbleWidth(MediaQuery.sizeOf(context).width, desk ? 0.62 : 0.76);
+    final maxWidth = flat ? t.lenOf('34rem') : t.chatBubbleWidth(MediaQuery.sizeOf(context).width, desk ? 0.62 : 0.76);
     final faceSize = t.lenOf('1.75rem');
     final emojis = m.attachments.isEmpty && !unopened && app.bigEmoji ? emojiOnly(body) : 0;
     final jumbo = emojis >= 1 && emojis <= 3;
@@ -2937,13 +2955,13 @@ class _Bubble extends StatelessWidget {
       else if (body.isNotEmpty)
         BoneWhole(child: Container(
           constraints: BoxConstraints(maxWidth: maxWidth),
-          padding: t.graphite
+          padding: flat ? EdgeInsets.zero : t.graphite
               ? t.chatBubblePadding
               : desk
                   ? EdgeInsets.symmetric(horizontal: t.space(3), vertical: t.space(2) - 2)
                   : EdgeInsets.symmetric(horizontal: t.space(3) + 2, vertical: t.space(2)),
           // A bubble the page would swallow (white on the light page) wears a line round it.
-          decoration: BoxDecoration(color: ground, borderRadius: radius, border: rim),
+          decoration: flat ? null : BoxDecoration(color: ground, borderRadius: radius, border: rim),
           child: unopened
               ? Row(mainAxisSize: MainAxisSize.min, children: [
                   AppIcon(Lucide.lock, size: 14, strokeWidth: 2.2, wash: false, color: ink),
@@ -2969,7 +2987,7 @@ class _Bubble extends StatelessWidget {
     // 2026-11-26: "some RCS images are just displaying as "attachment"").
     if (content.isEmpty) content.add(_Pill(text: m.missing != null ? missingPill(m.missing!) : m.outgoing ? 'Picture or file, not kept on this phone' : 'Attachment', ground: ground, ink: ink));
 
-    Widget bubble = Column(crossAxisAlignment: out ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content);
+    Widget bubble = Column(crossAxisAlignment: out && !flat ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content);
     final ink0 = sent.bubble == BubbleEffect.invisibleInk && concealed;
     if (ink0) {
       // Invisible ink: blurred past reading until it is tapped.
@@ -3005,26 +3023,24 @@ class _Bubble extends StatelessWidget {
       );
     }
     // What a computer's mouse brings up goes by the bubble: its top right where received, its top left where sent.
-    bubble = MessageHoverAnchor(mine: out, child: bubble);
-    if (reactions.isNotEmpty) {
-      // Stickers on its lower edge and corners, each kind its own, a little askew (lib/ui/reaction_stickers.dart; Matt,
-      // 2026-11-17: "Make reactions pin at randomish places slightly askue so multiple reactions look like stickers").
-      final kinds = <String, int>{};
-      final who = <String, List<String>>{};
-      for (final r in reactions) {
-        kinds[r.emoji] = (kinds[r.emoji] ?? 0) + 1;
-        if (reactorName?.call(r.by) case final name?) (who[r.emoji] ??= []).add(name);
-      }
-      bubble = ReactionStickers(bubble: bubble, seed: message.key, kinds: [for (final e in kinds.entries) (emoji: e.key, count: e.value)], onTap: onReactionsTap, who: who);
+    bubble = MessageHoverAnchor(mine: out && !flat, child: bubble);
+    final counts = <String, int>{};
+    final who = <String, List<String>>{};
+    for (final r in reactions) {
+      counts[r.emoji] = (counts[r.emoji] ?? 0) + 1;
+      if (reactorName?.call(r.by) case final name?) (who[r.emoji] ??= []).add(name);
     }
-    final faceGap = group && !out ? faceSize + t.space(2) : 0.0;
+    if (!flat && reactions.isNotEmpty) {
+      bubble = ReactionStickers(bubble: bubble, seed: message.key, kinds: [for (final e in counts.entries) (emoji: e.key, count: e.value)], onTap: onReactionsTap, who: who);
+    }
+    final faceGap = !flat && group && !out ? faceSize + t.space(2) : 0.0;
 
-    return Padding(
-      padding: EdgeInsets.only(top: top ? t.space(2) : 2),
+    final row = Padding(
+      padding: EdgeInsets.only(top: flat ? 0 : (top ? t.space(2) : 2)),
       child: Column(
-        crossAxisAlignment: out ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: out && !flat ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
-          if (sender != null)
+          if (!flat && sender != null)
             Padding(
               // On the same left edge as the time under the bubble (Matt, 2026-11-16: "Make sure the username and the
               // timestamp are aligned on the same left side of the bubble").
@@ -3034,10 +3050,10 @@ class _Bubble extends StatelessWidget {
               child: OnBackground(busy: busy, child: Text(sender!, style: pageText(t, t.fontSize('xs'), weight: 'semibold', color: t.color('app-accent')))),
             ),
           Row(
-            mainAxisAlignment: out ? MainAxisAlignment.end : MainAxisAlignment.start,
+            mainAxisAlignment: out && !flat ? MainAxisAlignment.end : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (group && !out) ...[
+              if (!flat && group && !out) ...[
                 SizedBox(width: faceSize, child: showFace && senderPerson != null ? FaceToProfile(address: senderPerson!.address, child: Avatar(people: [senderPerson!], size: faceSize)) : null),
                 SizedBox(width: t.space(2)),
               ],
@@ -3066,7 +3082,7 @@ class _Bubble extends StatelessWidget {
                 // It came or went by the internet, between friends, not as a text.
                 if (m.via == 'net') ...[Semantics(label: 'Sent over the internet', child: AppIcon(Lucide.globe, size: 11, strokeWidth: 2.4, wash: false, color: t.color('app-ink-3'))), const SizedBox(width: 4)],
                 // Why a message did not go can run to two lines: it wraps under the bubble, where a time never needs to.
-                Flexible(child: Text(status!, textAlign: out ? TextAlign.end : TextAlign.start, style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3')))),
+                Flexible(child: Text(status!, textAlign: out && !flat ? TextAlign.end : TextAlign.start, style: pageText(t, t.fontSize('xs'), color: failed ? t.danger : t.color('app-ink-3')))),
                 // Your messages' ticks: a clock while it goes, one for sent, two for delivered, two in colour for read.
                 if (out && !failed) ...[
                   const SizedBox(width: 4),
@@ -3093,6 +3109,24 @@ class _Bubble extends StatelessWidget {
             ),
         ],
       ),
+    );
+    if (!flat) return row;
+    final person = senderPerson ?? const Person(address: '', name: 'You');
+    return FlatLine(
+      first: top,
+      at: m.date,
+      name: out ? 'You' : person.label,
+      face: (size) {
+        final face = Avatar(people: [person], size: size, presence: !out);
+        return out ? (faceOfPicture(context, Me.instance.pictureSharp, size) ?? face)
+            : FaceToProfile(address: person.address, child: face);
+      },
+      body: (_, _) => row,
+      reactionWho: who,
+      reactions: [for (final e in counts.entries)
+        (emoji: e.key, count: e.value, mine: reactions.any((r) => r.emoji == e.key && r.by.isEmpty))],
+      onReact: onReact,
+      onAddReaction: onAddReaction,
     );
   }
 }
