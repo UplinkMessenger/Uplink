@@ -74,9 +74,9 @@ class _StickerSheetState extends State<StickerSheet> {
     final app = AppState.of(context);
     final pad = MediaQuery.paddingOf(context);
     final screen = MediaQuery.sizeOf(context);
-    // The packs' lists are being read: as many tabs and stickers as they mostly have, in bones.
+    // Reserve the same grid while the Uplink artwork loads.
     final coming = _packs == null;
-    final packs = _packs ?? [for (var i = 0; i < 5; i++) StickerPack('coming-$i', boneWords(5, i), List.filled(24, ''))];
+    final packs = _packs ?? [StickerPack('coming', '', List.filled(24, ''))];
     Widget art(String asset, {double? side, int? cacheWidth, FilterQuality quality = FilterQuality.medium}) => coming
         ? SizedBox(width: side, height: side, child: const BoneWhole(child: SizedBox.expand()))
         : SizedBox(width: side, height: side, child: Image.asset(asset, frameBuilder: SkeletonPicture.localFrame, cacheWidth: cacheWidth, filterQuality: quality));
@@ -98,71 +98,74 @@ class _StickerSheetState extends State<StickerSheet> {
               child: bonedWhile(coming, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 // The packs: each a tab, named, with its first sticker for a face. Up to four share the sheet's width,
                 // so all are in reach on the narrowest screen; more than that and the row slides.
-                Padding(
-                  padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(1)),
-                  child: LayoutBuilder(builder: (context, box) {
-                    final all = packs;
-                    final gap = t.lenOf('0.4rem');
-                    final sliding = all.length > 4;
-                    Widget tab(StickerPack p) => GlacierPressable(
-                          onPressed: () {
-                            // A tab half off the edge slides into view as it is chosen.
-                            setState(() {
-                              _pack = p.id;
-                              _broughtIntoView = false;
-                            });
-                            app.set('sticker_pack', p.id);
-                          },
-                          semanticLabel: '${p.name} stickers',
-                          builder: (context, state) {
-                            final on = p.id == pack?.id;
-                            return Container(
-                              height: t.lenOf('2.4rem'),
-                              padding: EdgeInsets.symmetric(horizontal: t.lenOf(sliding ? '0.7rem' : '0.4rem')),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: on ? t.color('app-ink') : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
-                                borderRadius: BorderRadius.circular(t.lenOf('1.2rem')),
-                                border: Border.all(color: on ? t.color('app-ink') : t.color('app-rule')),
-                              ),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  art(p.stickers.first, side: t.lenOf('1.5rem'), cacheWidth: (t.lenOf('1.5rem') * dpr).round()),
-                                  SizedBox(width: t.space(1)),
-                                  Text(p.name, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: on ? t.color('app-paper') : t.color('app-ink'))),
-                                ]),
-                              ),
-                            );
-                          },
-                        );
-                    if (!sliding) {
-                      return Row(children: [
-                        for (final (i, p) in all.indexed) ...[if (i > 0) SizedBox(width: gap), Expanded(child: tab(p))],
-                      ]);
-                    }
-                    // The pack it opens on is brought into view, once: the last one used may be off to the right.
-                    if (!_broughtIntoView && pack != null) {
-                      _broughtIntoView = true;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        final there = _tabs[pack.id]?.currentContext;
-                        if (there != null) Scrollable.ensureVisible(there, alignment: 0.5);
-                      });
-                    }
-                    return SizedBox(
-                      width: box.maxWidth,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(children: [
-                          for (final (i, p) in all.indexed) ...[
-                            if (i > 0) SizedBox(width: gap),
-                            KeyedSubtree(key: _tabs.putIfAbsent(p.id, GlobalKey.new), child: tab(p)),
-                          ],
-                        ]),
-                      ),
-                    );
-                  }),
-                ),
+                if (packs.length > 1)
+                  Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(t.space(3), t.space(3), t.space(3), t.space(1)),
+                    child: LayoutBuilder(builder: (context, box) {
+                      final all = packs;
+                      final gap = t.lenOf('0.4rem');
+                      final sliding = all.length > 4;
+                      Widget tab(StickerPack p) => GlacierPressable(
+                            onPressed: () {
+                              // A tab half off the edge slides into view as it is chosen.
+                              setState(() {
+                                _pack = p.id;
+                                _broughtIntoView = false;
+                              });
+                              app.set('sticker_pack', p.id);
+                            },
+                            semanticLabel: '${p.name} stickers',
+                            builder: (context, state) {
+                              final on = p.id == pack?.id;
+                              return Container(
+                                height: t.lenOf('2.4rem'),
+                                padding: EdgeInsets.symmetric(horizontal: t.lenOf(sliding ? '0.7rem' : '0.4rem')),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: on ? t.color('app-ink') : (state.pressed ? t.color('app-paper-3') : const Color(0x00000000)),
+                                  borderRadius: BorderRadius.circular(t.lenOf('1.2rem')),
+                                  border: Border.all(color: on ? t.color('app-ink') : t.color('app-rule')),
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    art(p.stickers.first, side: t.lenOf('1.5rem'), cacheWidth: (t.lenOf('1.5rem') * dpr).round()),
+                                    SizedBox(width: t.space(1)),
+                                    Text(p.name, style: pageText(t, t.fontSize('sm'), weight: 'semibold', color: on ? t.color('app-paper') : t.color('app-ink'))),
+                                  ]),
+                                ),
+                              );
+                            },
+                          );
+                      if (!sliding) {
+                        return Row(children: [
+                          for (final (i, p) in all.indexed) ...[if (i > 0) SizedBox(width: gap), Expanded(child: tab(p))],
+                        ]);
+                      }
+                      // The pack it opens on is brought into view, once: the last one used may be off to the right.
+                      if (!_broughtIntoView && pack != null) {
+                        _broughtIntoView = true;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          final there = _tabs[pack.id]?.currentContext;
+                          if (there != null) Scrollable.ensureVisible(there, alignment: 0.5);
+                        });
+                      }
+                      return SizedBox(
+                        width: box.maxWidth,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(children: [
+                            for (final (i, p) in all.indexed) ...[
+                              if (i > 0) SizedBox(width: gap),
+                              KeyedSubtree(key: _tabs.putIfAbsent(p.id, GlobalKey.new), child: tab(p)),
+                            ],
+                          ]),
+                        ),
+                      );
+                    }),
+                  )
+                else
+                  SizedBox(height: t.space(3)),
                 if (widget.encrypted)
                   Padding(
                     padding: EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(1), t.space(4), 0),

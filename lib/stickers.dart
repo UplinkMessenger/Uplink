@@ -11,9 +11,9 @@ class StickerPack {
 }
 
 /// The packs' names, in the order they are offered. A pack with no pictures is not offered.
-const _names = {'uplink': 'Uplink', 'love': 'Love', 'party': 'Party', 'sweet': 'Sweet', 'mischief': 'Mischief'};
+const _names = {'uplink': 'Uplink'};
 
-/// Chats can reference stickers by name, including retired Ghost stickers.
+/// Chats can reference stickers by name, including retired packs such as Ghost and Love.
 /// Only the packs in [_names] are offered in the picker.
 final stickerAssets = _readAssets();
 

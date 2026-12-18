@@ -845,10 +845,10 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250)));
       await _shootAgain(tester, '1-conversations-none', dark: dark);
       expect(find.byType(GhostLogo), findsOneWidget);
-      // The stickers' sheet over a conversation: the first pack, then the pastel one, in an encrypted conversation.
+      // The stickers' sheet over a conversation: Uplink in ordinary and encrypted chats.
       final packs = (await tester.runAsync(stickerPacks))!;
-      expect(packs.map((p) => p.name), ['Uplink', 'Love', 'Party', 'Sweet', 'Mischief']);
-      for (final (pack, encrypted) in [('uplink', false), ('sweet', true), ('mischief', false)]) {
+      expect(packs.map((p) => p.name), ['Uplink']);
+      for (final (pack, encrypted) in [('uplink', false), ('uplink-encrypted', true)]) {
         await _shoot(
           tester,
           sheet,
@@ -859,7 +859,7 @@ void main() {
           ]),
           '4-stickers-$pack',
           dark: dark,
-          prefs: {'sticker_pack': pack},
+          prefs: {'sticker_pack': 'uplink'},
         );
         // The pictures are decoded off the fake clock.
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250)));
