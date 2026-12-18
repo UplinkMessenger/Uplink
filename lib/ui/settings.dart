@@ -1089,8 +1089,15 @@ class SettingsSectionRow extends StatelessWidget {
 
   Widget _navigation(BuildContext context, Tokens t) {
     final item = icon;
-    final accent = danger ? null : this.accent;
     final avatar = item is ProfileFace;
+    final accent = danger || avatar ? null : this.accent;
+    final glyph = item is AppIcon
+        ? SizedBox.square(
+            dimension: 18,
+            child: Center(child: AppIcon(settingsDesktop(t) ? settingsOutline(item.icon) : item.icon,
+                color: accent == null ? null : settingsIconInk(t, accent), size: 17, wash: false, strokeWidth: 1.8)),
+          )
+        : item;
     final ink = danger ? t.danger : t.color('app-ink');
     final secondary = danger ? t.danger : t.color('app-ink-3');
     final radius = settingsDesktop(t) ? 7.0 : lookCorner(t, '0.4375rem');
@@ -1118,13 +1125,13 @@ class SettingsSectionRow extends StatelessWidget {
                     child: Row(children: [
                       ExcludeSemantics(child: IconTheme.merge(
                         data: IconThemeData(color: highlighted ? ink : secondary),
-                        child: item is AppIcon ? Container(
-                          width: accent == null ? 18 : 28, height: accent == null ? 18 : 28,
+                        // Keep custom plugin artwork in the same slot as standard glyphs.
+                        child: accent == null ? glyph : Container(
+                          width: 28, height: 28,
                           alignment: Alignment.center,
-                          decoration: accent == null ? null : BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: selected ? .24 : .15)),
-                          child: AppIcon(settingsDesktop(t) ? settingsOutline(item.icon) : item.icon,
-                              color: accent == null ? null : settingsIconInk(t, accent), size: 17, wash: false, strokeWidth: 1.8),
-                        ) : item,
+                          decoration: BoxDecoration(shape: BoxShape.circle, color: accent.withValues(alpha: selected ? .24 : .15)),
+                          child: glyph,
+                        ),
                       ).onActivation(context, ControlEffect.settings, active)),
                       const SizedBox(width: 11),
                       Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

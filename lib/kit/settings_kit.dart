@@ -53,12 +53,12 @@ bool settingsGraphite(Tokens t) => t.graphite || (t.isDark && !t.attrs.containsK
 Color? settingsAccent(Tokens t, [String? destination]) {
   if (!settingsStandard(t)) return null;
   return switch (destination ?? t.attrs['settings-section']) {
-    'you' || 'conversations' || 'overview' => WalletHues.send,
-    'security' || 'members' || 'friends-joining' => WalletHues.deposit,
+    'you' || 'conversations' || 'overview' || 'codex' => WalletHues.send,
+    'security' || 'members' || 'friends-joining' || 'local' => WalletHues.deposit,
     'alerts' || 'wallet' || 'invite' => WalletHues.wallet,
     'voice' || 'spaces' || 'storage' => WalletHues.balances,
     'look' || 'plugins' => WalletHues.activity,
-    'devices' || 'automod' => WalletHues.withdraw,
+    'devices' || 'automod' || 'claude' => WalletHues.withdraw,
     'network' => WalletHues.network,
     'about-app' => WalletHues.send,
     final String id when id.startsWith('plugin-') => WalletHues.activity,
