@@ -2641,8 +2641,8 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           if (_editing == null && _files.isNotEmpty) _FilesStrip(files: _files, onRemove: (f) => setState(() => _files.remove(f))),
           if (widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(
-          // A newer Uplink is told over the chat's own box, once (UpdateTab), not over its thread's beside it.
-          carriesUpdate: widget.thread == null,
+          // Feedback is asked for over the chat's own box, once (FeedbackTab), not over its thread's beside it.
+          asksFeedback: widget.thread == null,
           typing: _text.text.isNotEmpty,
           plus: buttons.plus,
           ends: buttons.ends,

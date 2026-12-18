@@ -2026,7 +2026,8 @@ class _ConversationsScreenState extends State<ConversationsScreen> with WidgetsB
       // A newer version waiting: above the title and the search (Matt, 2026-11-14: "move the update banner on desktop
       // and mobile to show at the top of the sidebar above where it says messages and has the search bar").
       // Never in the App Store build (lib/store_build.dart), which the App Store updates.
-      top: widget.archived || StoreBuild.on ? null : const UpdateCard(),
+      // Nor on a computer, whose window says it across its top.
+      top: widget.archived || StoreBuild.on || UpdateUnder.of(context) ? null : const UpdateCard(),
       // While several are being chosen the bar counts them, and holds what can be done with them. Dial-Up's bar draws
       // its own words, so there the count is the title and the way out its first button.
       subtitle: dialup && _selecting ? '${_selected.length} selected' : null,

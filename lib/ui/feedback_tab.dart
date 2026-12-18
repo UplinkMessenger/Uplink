@@ -9,13 +9,12 @@ import '../art/lucide.g.dart';
 import '../kit/settings_type.dart';
 import 'common.dart' show IconTap;
 import 'feedback_screen.dart' show FeedbackButton;
-import 'update_banner.dart' show UpdateNotice, UpdateTab, updateGradient;
+import 'update_banner.dart' show updateGradient;
 
 // Share feedback over the compose box (Matt, 2026-12-03: "add a dismissable share feedback banner that shows up after
 // using the app for a few messages above the chatbar / compose bar"): once someone has sent a few messages, a strip
-// tucked behind the top of the box a message is written in, as a computer's update is ([UpdateTab]): Help us improve
-// Uplink, Share feedback, and a cross. Pressed either way it goes for good. Where the update is said over the same box,
-// the update goes first and this waits.
+// tucked behind the top of the box a message is written in: Help us improve Uplink, Share feedback, and a cross. Pressed
+// either way it goes for good.
 
 /// Counts the messages sent from here and says when the strip is due.
 class FeedbackNudge extends ChangeNotifier {
@@ -65,14 +64,10 @@ class FeedbackNudge extends ChangeNotifier {
   }
 }
 
-/// The strip itself round [child], the compose box; [child] alone until a few messages have been sent, and while the
-/// update is said over the same box ([updating]).
+/// The strip itself round [child], the compose box; [child] alone until a few messages have been sent.
 class FeedbackTab extends StatefulWidget {
-  const FeedbackTab({super.key, required this.child, this.updating = false});
+  const FeedbackTab({super.key, required this.child});
   final Widget child;
-
-  /// Whether this box carries the update's tab, which goes first while it shows.
-  final bool updating;
 
   @override
   State<FeedbackTab> createState() => _FeedbackTabState();
@@ -83,7 +78,6 @@ class _FeedbackTabState extends State<FeedbackTab> {
   void initState() {
     super.initState();
     FeedbackNudge.instance.addListener(_changed);
-    if (widget.updating) UpdateNotice.instance.addListener(_changed);
   }
 
   void _changed() {
@@ -93,7 +87,6 @@ class _FeedbackTabState extends State<FeedbackTab> {
   @override
   void dispose() {
     FeedbackNudge.instance.removeListener(_changed);
-    UpdateNotice.instance.removeListener(_changed);
     super.dispose();
   }
 
@@ -102,8 +95,9 @@ class _FeedbackTabState extends State<FeedbackTab> {
     final app = AppState.of(context);
     final nudge = FeedbackNudge.instance..attach(app);
     final t = context.tokens;
-    final show = nudge.due && !(widget.updating && UpdateNotice.instance.shownIn(app));
-    final overlap = UpdateTab.overlap(t);
+    final show = nudge.due;
+    // How far the box lies over the tab's foot.
+    final overlap = t.lenOf('1.375rem');
     final strip = t.lenOf('2.75rem');
     final radius = BorderRadius.vertical(top: Radius.circular(t.lenOf('1.375rem')));
     // A light wash of the update's indigo, violet and pink over the page: Uplink's own colours, quieter than the update.

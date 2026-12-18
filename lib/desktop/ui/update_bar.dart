@@ -1,7 +1,7 @@
 import '../updates.dart';
 
 /// What the Mac app says of its own updates in a line (lib/desktop/updates.dart), for its Settings. Over every page
-/// it is the phone's own banner that says so (lib/ui/update_banner.dart, fed by remote.dart `updateState`).
+/// it is the window's banner that says so (lib/ui/update_banner.dart, fed by remote.dart `updateState`).
 String updateLine(MacUpdates u) {
   final version = u.release?.version ?? '';
   return switch (u.phase) {

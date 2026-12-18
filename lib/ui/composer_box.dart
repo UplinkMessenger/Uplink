@@ -20,9 +20,8 @@ import '../art/lucide.g.dart';
 import '../art/lucide_more.dart';
 import 'common.dart' show Choice, editingMenu, RightClick, MenuTarget, showChoices, IconTap;
 import 'nav_bar.dart' show NavPill;
-import 'shell.dart' show AppShell, pillScrolledScale;
+import 'shell.dart' show pillScrolledScale;
 import 'feedback_tab.dart' show FeedbackTab;
-import 'update_banner.dart' show UpdateTab, updatesOverComposer;
 import '../sms.dart' show Sms;
 import '../platform_info.dart';
 import 'text_select_gestures.dart';
@@ -39,12 +38,12 @@ import 'text_select_gestures.dart';
 /// The buttons are held to the box's bottom corners, so as the words take more lines they stay on the last one.
 /// [field] keeps its place in the tree throughout, so the keyboard stays up.
 class ComposerBox extends StatefulWidget {
-  const ComposerBox({super.key, required this.field, required this.typing, this.plus, this.ends = const [], this.below = const [], this.ground, this.flush = false, this.carriesUpdate = false});
+  const ComposerBox({super.key, required this.field, required this.typing, this.plus, this.ends = const [], this.below = const [], this.ground, this.flush = false, this.asksFeedback = false});
   final Widget field;
 
-  /// The box of a conversation's or a space's own page: on a computer, a newer Uplink is told on a tab over it
-  /// ([UpdateTab]). Not a box set in a card or a drawer (a profile's).
-  final bool carriesUpdate;
+  /// The box of a conversation's or a space's own page: feedback is asked for on a tab over it once a
+  /// few messages have been sent ([FeedbackTab]). Not a box set in a card or a drawer (a profile's).
+  final bool asksFeedback;
 
   /// The box's colour where it stands on something already the composer's grey (a profile card's drawer); the
   /// look's composer colour where null.
@@ -92,11 +91,7 @@ class _ComposerBoxState extends State<ComposerBox> {
             ]);
           })
         : _box(context, plus, buttons);
-    // On a computer's wide window only: a narrow one has the list's card, as a phone has (its page keeps all its room).
-    final wide = AppShell.maybeOf(context) != null ? AppShell.wideOf(context) : MediaQuery.sizeOf(context).width >= AppShell.wideAt;
-    final updating = widget.carriesUpdate && updatesOverComposer && wide;
-    // A conversation's or a space's own box asks for feedback once a few messages have been sent (lib/ui/feedback_tab.dart).
-    return widget.carriesUpdate ? FeedbackTab(updating: updating, child: updating ? UpdateTab(child: box) : box) : box;
+    return widget.asksFeedback ? FeedbackTab(child: box) : box;
   }
 
   Widget _box(BuildContext context, Widget? plus, List<Widget> buttons) {

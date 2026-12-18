@@ -669,7 +669,7 @@ class _DesktopAppState extends State<DesktopApp> {
               // and all that is drawn from them, were made anew at every frame of the drag
               // (docs/performance-audit.md, finding 8).
               resizeSettle: deskResizeSettle,
-              // A newer version says so with the card the phone has, at the top of the list (lib/ui/update_banner.dart).
+              // A newer version says so in a banner across the window, under the title strip (lib/ui/update_banner.dart).
               // On the Mac, the window's own title strip over everything (lib/desktop/ui/desk_title_bar.dart).
               // Over all of it, the title strip and toasts too, the lock screen while the app is locked
               // (lib/ui/app_lock_ui.dart, GMFB-46), with a strip of its own to move the window by.
@@ -688,8 +688,8 @@ class _DesktopAppState extends State<DesktopApp> {
                           // An overlay of the window's own over the strip and the pages, so what the strip's
                           // buttons open under themselves (the relay pill's map, lib/ui/relay_pill.dart) is drawn
                           // over the pages: the strip stands above the app's navigator and its overlay.
-                          ? Overlay.wrap(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [DeskTitleBar(navigator: _navigator, onReviewSync: widget.review == null ? null : _reviewSync), Expanded(child: UnderStrip(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!))))]))
-                          : PerformanceUnder(navigator: _navigator, child: _recorded(child!)),
+                          ? Overlay.wrap(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [DeskTitleBar(navigator: _navigator, onReviewSync: widget.review == null ? null : _reviewSync), Expanded(child: UnderStrip(child: UpdateUnder(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!)))))]))
+                          : UpdateUnder(child: PerformanceUnder(navigator: _navigator, child: _recorded(child!))),
                     ),
                   ),
                 ),

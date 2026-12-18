@@ -28,7 +28,7 @@ void main() {
 
   Widget page() => Column(children: [
         const Spacer(),
-        ComposerBox(carriesUpdate: true, field: const Text('Message'), typing: false),
+        ComposerBox(asksFeedback: true, field: const Text('Message'), typing: false),
         const SizedBox(height: 16),
       ]);
 
