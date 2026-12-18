@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'market_form.dart';
+import 'market_core.dart';
+export 'market_core.dart' show coreFormat;
 import 'market_effects.dart';
 export 'market_form.dart' show formFormat;
 
@@ -397,7 +399,15 @@ bool developerOk(String name) => packUsernamePattern.hasMatch(name) && !name.con
   }
   final visual = pack['format'] == effectFormat;
   EffectPlan? plan;
-  if (visual) {
+  final native = pack['format'] == coreFormat;
+  if (!native && CoreFeature.named(pack['id']) != null) add('id_reserved', 'id', 'This ID requires a core feature declaration.');
+  if (native) {
+    try {
+      CoreFeature.parse(pack);
+    } on FormatException catch (e) {
+      add('bad_core', 'rules.core', e.message);
+    }
+  } else if (visual) {
     try {
       plan = EffectPlan.parse(pack);
     } on FormatException catch (e) {
@@ -512,7 +522,7 @@ bool developerOk(String name) => packUsernamePattern.hasMatch(name) && !name.con
     return 'bad_label';
   });
   // Seven words, each once, is the most there can be: more is too_many, as the app's check says.
-  final permissions = visual ? [if (plan != null) for (final p in plan.permissions) p.wire] : list('permissions', needed: true, most: packPermissions.length, bad: (i, v) {
+  final permissions = native ? ['core.$id'] : visual ? [if (plan != null) for (final p in plan.permissions) p.wire] : list('permissions', needed: true, most: packPermissions.length, bad: (i, v) {
     if (v is String && packPermissions.contains(v)) return '';
     add('bad_permission', 'permissions[$i]', 'permissions[$i]: one of ${packPermissions.join(', ')}.');
     return 'bad_permission';

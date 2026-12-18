@@ -25,6 +25,14 @@ class ReleaseNotes {
 
 /// Every release's entry, the newest first.
 const List<ReleaseNotes> changelog = [
+  ReleaseNotes('0.14.6', '2026-12-17', [
+    'Drop lets you send text, links, photos and files to connected devices and verified friends with the plugin enabled.',
+    'With Share Location enabled, use the pin in a friend chat to send a place or a wider area once. Choose whether to load a street map.',
+  ]),
+  ReleaseNotes('0.14.5', '2026-12-17', [
+    'Plugins can request a built-in Uplink feature. Check what it does on the review and installation screens.',
+    'With Vault installed, open Plugin settings to store secrets on this device. Choose Share secret in a verified friend chat to send a locked card.',
+  ]),
   ReleaseNotes('0.14.4', '2026-12-17', [
     'Find community plugins under User submitted in the plugin store. Open a listing to see what it does and what access it needs.',
     'Submit a plugin at uplinkmessenger.com/plugins with a one-time code from Plugin settings. Track feedback in My submissions.',

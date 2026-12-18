@@ -210,6 +210,11 @@ List<String> diffShown(List<String> diff, {int context = 2}) {
 /// for, every incoming rule and the toggle it waits for, every text a button writes or copies, its link, and every
 /// phrase with no anchor. One rule that acts can't hide among two hundred phrases.
 List<String> lookClosely(PluginPack pack) {
+  if (pack.core != null) {
+    return [
+      'rules.core enables ${pack.name}. Review the native implementation in the required app version. This package cannot read entries or run code.',
+    ];
+  }
   final out = <String>[];
   final rules = pack.rules;
   String label(String key) => rules.sections.where((s) => s.key == key).firstOrNull?.label ?? key;

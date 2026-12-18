@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
 	<!-- Not sandboxed, as the release is not (Release.entitlements says why): the two keep what they keep in the
 	     same places, and a debug build can be walked through an update of itself. -->
 	<key>com.apple.security.cs.allow-jit</key>

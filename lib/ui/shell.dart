@@ -1,3 +1,5 @@
+import '../drop/host.dart' show Transfers;
+import '../drop/screen.dart' show receiveDrop;
 import 'window_title.dart' show WindowTitle;
 import '../kit/semantic_colors.dart';
 import '../analytics/analytics.dart' show AnalyticsWatch, UsageLayer;
@@ -280,6 +282,18 @@ const double pillTopSlack = 4;
 class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin {
   /// The frame on the screen, for what has no context of its own to find it by (the API, lib/api/methods.dart).
   static AppShellState? live;
+  Transfers? _transfers;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = AppState.of(context);
+    if (!identical(_transfers?.app, app)) {
+      _transfers = Transfers.bind(app, (message) {
+        if (mounted) toast(context, message);
+      });
+    }
+  }
 
   /// The list's width as dragged, kept between runs (PaneWidth 'list'); null for the width it is made with.
   double? _dragged;
@@ -884,6 +898,8 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
         go('voice');
       case KeyCommand.settings:
         settings();
+      case KeyCommand.receiveDrop:
+        return receiveDrop(context);
       case KeyCommand.plugins:
         plugins();
       case KeyCommand.closePage:
@@ -1052,6 +1068,7 @@ class AppShellState extends State<AppShell> with SingleTickerProviderStateMixin 
 
   @override
   void dispose() {
+    _transfers?.dispose();
     FriendCalls.instance.ended.removeListener(_callEnded);
     _ringActions?.cancel();
     unawaited(_names?.cancel());

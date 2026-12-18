@@ -237,6 +237,7 @@ class FilePlatform {
   /// True while files are dragged over the window, with a Files space showing.
   static final ValueNotifier<bool> over = ValueNotifier(false);
   static final _dropped = StreamController<List<String>>.broadcast();
+  static void Function(List<String>, double, double)? recipientDrop;
   static int _targets = 0;
   static bool _listening = false;
 
@@ -251,7 +252,15 @@ class FilePlatform {
       _drop.setMethodCallHandler((call) async {
         final args = (call.arguments as Map?) ?? const {};
         if (call.method == 'over') over.value = args['on'] == true;
-        if (call.method == 'dropped') _dropped.add([for (final p in (args['paths'] as List? ?? const [])) '$p']);
+        if (call.method == 'dropped') {
+          final paths = [for (final p in (args['paths'] as List? ?? const [])) '$p'];
+          final recipient = recipientDrop;
+          if (recipient != null) {
+            recipient(paths, (args['x'] as num?)?.toDouble() ?? -1, (args['y'] as num?)?.toDouble() ?? -1);
+          } else {
+            _dropped.add(paths);
+          }
+        }
         return null;
       });
     }

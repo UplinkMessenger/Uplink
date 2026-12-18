@@ -20,6 +20,11 @@ import 'package:glacier/glacier.dart';
 
 import '../skeleton.dart' show SkeletonPicture;
 import '../../analytics/analytics.dart';
+import '../../vault/vault_screen.dart';
+import '../../drop/host.dart';
+import '../../drop/screen.dart';
+import '../../vault/host.dart';
+import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../art/lucide.g.dart';
 import '../../art/lucide_more.dart';
@@ -233,6 +238,12 @@ class PluginDetail extends StatelessWidget {
     final listing = p?.kind == PackKind.listing;
     final builtInSwitch = compact && p == null && added && !network;
     final buttons = <Widget>[
+      if (added && p?.kind == PackKind.store && pk?.core == CoreFeature.drop && transferPlugin(AppState.of(context)) != null)
+        MarketButton(label: 'Open Drop', icon: Lucide.send, onPress: () => openTransfer(context), large: true),
+      if (added && p?.kind == PackKind.store && pk?.core == CoreFeature.sharelocation && transferPlugin(AppState.of(context), location: true) != null)
+        MarketButton(label: 'Share Location', icon: Lucide.mapPin, onPress: () => openTransfer(context, pin: true), large: true),
+      if (added && p?.kind == PackKind.store && pk?.core == CoreFeature.vault && vaultPlugin(AppState.of(context)) != null)
+        MarketButton(label: 'Open Vault', icon: Lucide.lockKeyhole, onPress: () => openVault(context), large: true),
       // Dial-Up's head has no tags: whether it is added stands by its button, not on the title bar.
       if (bevel && added && !listing && !stuck) MarketAdded(key: const ValueKey('plugins-detail-status'), name: plugin.name),
       if (listing)

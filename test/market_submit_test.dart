@@ -152,6 +152,22 @@ void main() {
     expect(relay.store.checks, 0, reason: 'nothing is asked of a server it won\'t be sent to');
   });
 
+  for (final id in ['vault', 'drop', 'sharelocation']) {
+  testWidgets('$id submission retains the exact canonical bytes for the matching account', (tester) async {
+    final bytes = File('plugins/$id/$id.uplinkplugin').readAsBytesSync();
+    await named(tester, 'matt');
+    await form(tester);
+    await paste(tester, bytes);
+    await agree(tester);
+    expect(sendable(tester), isTrue);
+    await tester.tap(_key('market-submit-send'));
+    await settle(tester);
+    final sent = relay.asked.where((r) => r.method == 'POST' && r.url.path == '/market/submissions' && !(jsonDecode(utf8.decode(r.body)) as Map).containsKey('check')).single;
+    expect(base64Decode((jsonDecode(utf8.decode(sent.body)) as Map)['package'] as String), bytes);
+  });
+
+  }
+
   testWidgets('a pasted plugin fills the form, is checked with the Marketplace, and can be tried', (tester) async {
     await named(tester, 'Maya');
     await form(tester);

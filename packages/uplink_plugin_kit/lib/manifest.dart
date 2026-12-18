@@ -9,6 +9,8 @@ import 'canonical.dart';
 import 'format.dart';
 import 'forms.dart';
 import 'effects.dart';
+import 'core_feature.dart';
+export 'core_feature.dart';
 export 'effects.dart';
 export 'forms.dart';
 import 'phrases.dart';
@@ -197,7 +199,7 @@ class PackRules {
 
 /// A pack that has been checked: everything it says, ready for its plugin (pack_plugin.dart) and its pages.
 class PluginPack {
-  const PluginPack({required this.id, required this.version, required this.name, required this.tagline, required this.description, this.symbol = 'puzzle', required this.hue, required this.shelf, this.icon, required this.labels, this.permissions = const {}, this.links = const [], this.shots = const [], this.developer, this.support, this.whatsNew, this.minApp, this.settings = const [], this.rules = const PackRules(), this.form, this.effects, this.json = const {}});
+  const PluginPack({required this.id, required this.version, required this.name, required this.tagline, required this.description, this.symbol = 'puzzle', required this.hue, required this.shelf, this.icon, required this.labels, this.permissions = const {}, this.links = const [], this.shots = const [], this.developer, this.support, this.whatsNew, this.minApp, this.settings = const [], this.rules = const PackRules(), this.form, this.effects, this.core, this.json = const {}});
   final String id, version, name, tagline, description, symbol, hue, shelf;
   final Uint8List? icon;             // the decoded PNG; null for a pack loaded in developer mode without one
   final List<String> labels;
@@ -209,7 +211,8 @@ class PluginPack {
   final PackRules rules;
   final PackForm? form;
   final EffectPlan? effects;
-  bool get sortsTexts => form == null && effects == null;
+  final CoreFeature? core;
+  bool get sortsTexts => core == null && form == null && effects == null;
   final Map<String, Object?> json;   // the pack as parsed; anyone who changes it works on a deep copy (D.8)
   String get registryId => registryIdOf(id);
 }
@@ -433,7 +436,7 @@ class _Checker {
       return done();
     }
     final top = _keyed(json);
-    if (top['format'] != packFormat && top['format'] != effectFormat && !(top['format'] == formFormat && top['rules'] is Map && (top['rules'] as Map).containsKey('form'))) {
+    if (top['format'] != packFormat && top['format'] != coreFormat && top['format'] != effectFormat && !(top['format'] == formFormat && top['rules'] is Map && (top['rules'] as Map).containsKey('form'))) {
       error('format_unknown', 'format', top.containsKey('format') ? 'is "$packFormat" for this version of Uplink, not ${top['format'] is String ? '"${top['format']}"' : 'that'}.' : 'is needed: "$packFormat".');
       return done();
     }
@@ -610,7 +613,18 @@ class _Checker {
     }
 
     final visual = top['format'] == effectFormat;
-    final permissionsRaw = visual ? null : list(top, 'permissions', '', required: true, max: PackPermission.values.length);
+    final native = top['format'] == coreFormat;
+    CoreFeature? core;
+    if (native) {
+      try {
+        core = CoreFeature.parse(top);
+      } on FormatException catch (e) {
+        error('bad_core', 'rules.core', e.message);
+      }
+    } else if (CoreFeature.named(id) != null) {
+      error('id_reserved', 'id', 'This ID requires a core feature declaration.');
+    }
+    final permissionsRaw = visual || native ? null : list(top, 'permissions', '', required: true, max: PackPermission.values.length);
     final permissionWords = permissionsRaw == null ? const <String>[] : strings(permissionsRaw, 'permissions');
     final permissions = <PackPermission>{};
     for (var i = 0; i < permissionWords.length; i++) {
@@ -681,8 +695,8 @@ class _Checker {
         error('bad_effect', 'rules.effects', e.message);
       }
     }
-    final rules = workspace || visual ? const PackRules() : rulesMap == null ? null : _rules(rulesMap);
-    if (!workspace && !visual && rules != null) _permissions(rules, permissions, permissionWords);
+    final rules = native || workspace || visual ? const PackRules() : rulesMap == null ? null : _rules(rulesMap);
+    if (!native && !workspace && !visual && rules != null) _permissions(rules, permissions, permissionWords);
     if (issues.isNotEmpty || rules == null) return null;
     return PluginPack(
       id: id!,
@@ -706,6 +720,7 @@ class _Checker {
       rules: rules,
       form: form,
       effects: effects,
+      core: core,
       json: _frozen(json) as Map<String, Object?>,
     );
   }

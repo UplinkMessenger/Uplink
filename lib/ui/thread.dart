@@ -1,4 +1,8 @@
 import 'blocking.dart';
+import '../drop/host.dart';
+import '../drop/screen.dart';
+import '../vault/host.dart';
+import '../vault/vault_screen.dart';
 import 'dart:async';
 import 'command_palette.dart' show ChatSearch;
 import 'media_menu.dart';
@@ -1492,6 +1496,10 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       if (!StoreBuild.on && StardustHere.spends && !_notes) Choice('Send stardust', Lucide.sparkles, _sendSouls, hint: 'A little stardust to say thanks'),
       // With the Wallet plugin added: coins from the person's own wallet, and their address for a friend to send to.
       if (_walletFriend case final friend? when !_notes) ...walletChoices(context, friend),
+      if (_soulsFriend case final buddy? when !_notes && transferPlugin(AppState.of(context)) != null)
+        Choice('Drop', Lucide.send, () => openTransfer(context, friend: buddy), hint: 'Send text, photos or files'),
+      if (_soulsFriend case final buddy? when !_notes && vaultPlugin(AppState.of(context)) != null)
+        Choice('Share secret', Lucide.lockKeyhole, () => openVault(context, friend: buddy), hint: 'A locked card from Uplink Vault'),
     ];
   }
 
@@ -1998,6 +2006,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final newer = i > 0 ? msgs[i - 1] : null;
       final older = i < msgs.length - 1 ? msgs[i + 1] : null;
       bool joins(Message? a, Message b) => a != null && !_isLine(a) && a.outgoing == b.outgoing && a.address == b.address && a.date.difference(b.date).inMinutes.abs() < 3;
+      if (!_notes && m.body.startsWith('🔐 Shared login')) {
+        final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
+        if (card != null) {
+          items.add(card);
+          if (older == null || !_sameDay(older.date, m.date)) items.add(_DayHeading(date: m.date, busy: busy));
+          return items;
+        }
+      }
       // Pictures and files a friend sent, or you sent them (lib/friends/file_card.dart).
       final filed = _fileCardOf(m);
       if (filed != null) {
@@ -2153,6 +2169,14 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
       final m = msgs[i];
       final newer = i > 0 ? msgs[i - 1] : null;
       final older = i < msgs.length - 1 ? msgs[i + 1] : null;
+      if (!_notes && m.body.startsWith('🔐 Shared login')) {
+        final card = vaultMessage(context, m.body, _soulsFriend, m.outgoing);
+        if (card != null) {
+          items.add(card);
+          if (older == null || !_sameDay(older.date, m.date)) items.add(HostLine.day(m.date));
+          continue;
+        }
+      }
       // Pictures and files to or from a friend (lib/friends/file_card.dart), under the name of whoever sent them.
       final filed = _fileCardOf(m);
       if (filed != null) {
@@ -2606,6 +2630,8 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
               onSendMenu: editing || _replying != null || _attachments.isNotEmpty || _scheduleTarget == null || _text.text.trim().isEmpty ? null : _sendMenu,
               // The Wallet plugin's wallet, in a chat with a friend: its panel of balances, Send and Request.
               extra: [
+                if (_soulsFriend case final buddy? when !editing && !_notes && transferPlugin(AppState.of(context), location: true) != null)
+                  IconTap(key: const ValueKey('composer-share-location'), icon: Lucide.mapPin, label: 'Share Location', size: 19, box: t.lenOf('2.25rem'), color: t.color('app-ink-2'), onPressed: () => openTransfer(context, friend: buddy, pin: true)),
                 if (!editing && _walletFriend != null && walletOn(context))
                   IconTap(key: const ValueKey('composer-wallet'), icon: LucideMore.wallet, label: 'Wallet', size: 19, box: t.lenOf('2.25rem'), color: t.color('app-ink-2'), onPressed: _openWallet),
               ],

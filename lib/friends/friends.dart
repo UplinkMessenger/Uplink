@@ -185,6 +185,9 @@ class Friends extends ChangeNotifier {
   static Friends? get ifStarted => (_instance?._started ?? false) ? _instance : null;
 
   final FriendsPort _port;
+
+  /// Match a claimed device to a hub-authenticated sender, just as for history sync.
+  Future<String?> vouchOwn(String device, String hub) => _port.vouch(device, hub);
   AppState? _app;
 
   /// Where each person stands, by their number's [digits].

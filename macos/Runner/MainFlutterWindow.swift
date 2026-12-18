@@ -213,7 +213,10 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
     let paths = droppedPaths(sender)
     drops?.invokeMethod("over", arguments: ["on": false])
     guard dropTarget, !paths.isEmpty else { return false }
-    drops?.invokeMethod("dropped", arguments: ["paths": paths])
+    guard let view = contentView else { return false }
+    let point = view.convert(sender.draggingLocation, from: nil)
+    let y = view.isFlipped ? point.y : view.bounds.height - point.y
+    drops?.invokeMethod("dropped", arguments: ["paths": paths, "x": point.x, "y": y])
     return true
   }
 

@@ -30,9 +30,15 @@ function parse(bytes) {
   } catch {
     throw Error('Choose a valid UTF-8 JSON plugin file.');
   }
-  if (!['ghost-plugin/1','ghost-plugin/2','ghost-plugin/3'].includes(plugin?.format) ||
+  if (!['ghost-plugin/1','ghost-plugin/2','ghost-plugin/3','ghost-plugin/4'].includes(plugin?.format) ||
       !['id','name','version','tagline','description','icon'].every(k => typeof plugin[k] === 'string' && plugin[k]) ||
       !Array.isArray(plugin.permissions)) throw Error('Check the plugin format and include its name, ID, version, tagline, description, permissions and PNG icon.');
+  const core = new Map([['vault',['Vault','0.14.5']],['drop',['Drop','0.14.6']],['sharelocation',['Share Location','0.14.6']]]).get(plugin.id);
+  if (plugin.format === 'ghost-plugin/4') {
+    if (!core || plugin.name !== core[0] || plugin.minApp !== core[1] ||
+        canonical(plugin.rules) !== canonical({core:plugin.id}) || canonical(plugin.permissions) !== canonical(['core.'+plugin.id]) ||
+        'links' in plugin || 'settings' in plugin) throw Error('Check the core feature declaration. No extra rules, settings or links are allowed.');
+  } else if (core) throw Error('This ID requires a core feature declaration.');
   return plugin;
 }
 

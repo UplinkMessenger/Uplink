@@ -559,7 +559,7 @@ void main() {
         'ok': true,
         'market': 1,
         'format': 'ghost-plugin/1',
-        'formats': ['ghost-plugin/1','ghost-plugin/2','ghost-plugin/3'],
+        'formats': ['ghost-plugin/1','ghost-plugin/2','ghost-plugin/3','ghost-plugin/4'],
         'effectPermissions': ['perm.composer.typing','perm.renderer.write','perm.theme.read'],
         'open': true,
         'limits': {'package': 262144, 'icon': 48000, 'shot': 1048576, 'shotSide': 2400, 'shots': 4, 'body': 6291456, 'notes': 1000},

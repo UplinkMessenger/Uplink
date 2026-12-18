@@ -18,6 +18,10 @@ import '../../market/market_api.dart';
 import '../../market/team_uplink.dart';
 import '../../net/net.dart' show Net;
 import '../../wallet/wallet.dart';
+import '../../drop/host.dart';
+import '../../drop/screen.dart';
+import '../../vault/host.dart';
+import '../../vault/vault_screen.dart';
 import '../../wallet/chains.dart' show shortAddress;
 import '../../me/me.dart';
 import '../../plugins/pack/pack.dart' show InstalledPlugins;
@@ -300,6 +304,20 @@ class _PluginSettingsState extends State<_PluginSettings> {
                 Center(child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 680),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (vaultPlugin(app) != null || transferPlugin(app) != null || transferPlugin(app, location: true) != null) ...[
+                      PaneSection(title: 'Your plugins', children: [
+                        if (transferPlugin(app) != null)
+                          SettingRow(icon: const AppIcon(Lucide.send, size: 18), label: 'Drop',
+                            hint: const Text('Share with your devices or a verified friend'), onPress: () => openTransfer(context)),
+                        if (transferPlugin(app, location: true) != null)
+                          SettingRow(icon: const AppIcon(Lucide.mapPin, size: 18), label: 'Share Location',
+                            hint: const Text('Recent pins and one-time sharing'), onPress: () => openTransfer(context, pin: true)),
+                        if (vaultPlugin(app) != null)
+                          SettingRow(icon: const AppIcon(Lucide.lockKeyhole, size: 18), label: 'Uplink Vault',
+                          hint: const Text('Saved items, shared collections and access'), onPress: () => openVault(context)),
+                      ]),
+                      SizedBox(height: t.space(5)),
+                    ],
                     if (marketOffered('review', app)) ...[
                       PaneSection(title: 'Team Uplink', children: [
                         SettingRow(

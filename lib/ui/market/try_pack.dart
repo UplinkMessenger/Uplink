@@ -32,7 +32,7 @@ String _slotWords(String slot) => switch (slot) {
 /// What one trial came to, as lines: what it tagged, where the text went, its row, its buttons, what it would do as
 /// the text came, and what in this app would take it first.
 List<String> trialLines(PluginPack pack, PackTrial r) {
-  if (pack.effects != null) return packAdds(pack);
+  if (pack.core != null || pack.effects != null) return packAdds(pack);
   if (pack.form != null) return const ['This form only uses the fields you enter.'];
   final extra = pack.rules.sections.any((s) => s.key == r.section && s.kind == 'tab' && !s.leavesMain);
   if (!r.seen) return const ['It doesn\'t see this text: it reads texts from numbers not in your contacts, one to one, and nothing else.'];
@@ -122,6 +122,11 @@ class _TryPackSectionState extends State<TryPackSection> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.pack.core != null) {
+      return PaneSection(title: 'Core feature', children: [
+        SettingRow(icon: AppIcon(Lucide.lock, size: 18), label: widget.pack.name, hint: Text('Only available after approval and installation. No access to real items in previews.')),
+      ]);
+    }
     if (widget.pack.effects != null) {
       return PaneSection(title: 'Try typing effects', children: [
         ClipRect(child: ComposerEffects.preview(

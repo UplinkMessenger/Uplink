@@ -620,6 +620,7 @@ class GlacierFieldCoreState extends State<GlacierFieldCore> implements TextSelec
       focusNode: _focus,
       readOnly: widget.readOnly || widget.disabled,
       obscureText: widget.obscureText,
+      enableIMEPersonalizedLearning: !widget.obscureText,
       autocorrect: widget.autocorrect,
       enableSuggestions: widget.enableSuggestions,
       spellCheckConfiguration: widget.spellCheck == false ? const SpellCheckConfiguration.disabled() : null,

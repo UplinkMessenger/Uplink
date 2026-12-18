@@ -52,6 +52,24 @@ bool packMayAct(MessageFacts f) => packSees(f) && !f.codeWaiting && signInCode(f
 /// rules do what it says; on a computer or an iPhone, where a pack's incoming rules never run, it says only what runs
 /// there.
 List<PluginReach> packReaches(PluginPack pack, {String? here}) {
+  if (pack.core == CoreFeature.drop) {
+    return const [
+      PluginReach(Lucide.clipboardPaste, 'Transfers you choose', 'Uplink reads clipboard text on request. You can allow one request from another signed-in device while Drop stays open.'),
+      PluginReach(Lucide.lock, 'Encrypted delivery', 'Only connected devices and verified friends with Drop enabled can receive. Files are stored encrypted on the relay. Saving makes a local copy.'),
+    ];
+  }
+  if (pack.core == CoreFeature.sharelocation) {
+    return const [
+      PluginReach(Lucide.mapPin, 'One pin per send', 'Choose a place or request your current location once. Review the recipient and precision before sending. No background tracking.'),
+      PluginReach(Lucide.lock, 'Encrypted with your friend', 'The recipient can save the coordinates. Loading street tiles reveals the viewed area to OpenStreetMap. The plugin cannot read your location.'),
+    ];
+  }
+  if (pack.core == CoreFeature.vault) {
+    return const [
+      PluginReach(Lucide.lockKeyhole, 'Opens Uplink Vault', 'Uplink keeps encrypted items on this device. The plugin receives no credentials, messages or keys.'),
+      PluginReach(Lucide.shieldCheck, 'Shares with verified friends', 'While your Vault is open, Uplink answers requests for items you shared. A friend can keep a copy.'),
+    ];
+  }
   if (pack.effects case final plan?) {
     return [
       const PluginReach(Lucide.sparkles, 'Detect typing in message fields', 'No access to keystrokes, drafts, messages or the network.'),
@@ -95,6 +113,9 @@ List<PluginReach> packReaches(PluginPack pack, {String? here}) {
 /// places its buttons go, then what it does as texts come (on a phone; elsewhere one line says it doesn't run there),
 /// then its settings.
 List<String> packAdds(PluginPack pack, {String? here}) {
+  if (pack.core == CoreFeature.drop) return const ['Drop in Plugin settings', 'Drop in the friend attachment menu', 'Receive Drop keyboard shortcut'];
+  if (pack.core == CoreFeature.sharelocation) return const ['Share Location pin in the friend chatbar', 'Recent pins in Plugin settings'];
+  if (pack.core == CoreFeature.vault) return const ['Uplink Vault in Plugin settings', 'Share secret in a verified friend chat'];
   if (pack.effects != null) return const ['Typing effects in chats'];
   if (pack.form case final form?) {
     return [
