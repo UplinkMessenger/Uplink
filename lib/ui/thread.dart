@@ -69,7 +69,6 @@ import 'markdown_field.dart';
 import 'mention_field.dart' show mentionStyle;
 import 'profile_card.dart';
 import 'composer_box.dart';
-import 'power_typing.dart';
 import 'reaction_stickers.dart';
 import 'poof.dart';
 import 'shell.dart';
@@ -2555,7 +2554,6 @@ class _ThreadScreenState extends State<ThreadScreen> with WidgetsBindingObserver
                           child: ComposerNewLine(
                             controller: _text,
                             child: TextSelectGestures(editableKey: _field, child: EditableText(
-                          inputFormatters: PowerTypingLayer.formatters(context, _field),
                           key: _field,
                           // Its words chosen by mouse as in any field (GMFB-99): the gestures round it take the pointer.
                           rendererIgnoresPointer: true,

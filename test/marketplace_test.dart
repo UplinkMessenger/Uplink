@@ -177,24 +177,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Power Typing is optional and its settings are available after adding it', (tester) async {
-    await frame(tester, size: _wide);
-    shell().plugins();
-    await settle(tester);
-    final search = find.descendant(of: _key('market-search'), matching: find.byType(EditableText));
-    await tester.enterText(search, 'Power Typing');
-    await settle(tester);
-    await tester.tap(_key('plugins-add-powertyping'));
-    await settle(tester);
-    expect(state.choice('plugin_powertyping', 'off'), 'on');
-    await tester.tap(_key('plugins-card-powertyping'));
-    await settle(tester);
-    final settings = _key('plugins-detail-settings');
-    for (final label in ['Colorful sparks', 'Screen shake', 'Intensity', 'Color palette', 'Theme accent']) {
-      expect(find.descendant(of: settings, matching: find.text(label)), findsOneWidget);
-    }
-  });
-
   testWidgets('Spotlight filters the catalog and closes a detail when its category changes', (tester) async {
     await frame(tester, size: _wide);
     shell().plugins();

@@ -9,7 +9,7 @@ const Set<String> reservedPluginNames = {
   'codex', 'discordcloner',
   'fooddelivery', 'gameactivity', 'googlechat', 'humancheck', 'instagram', 'kindsoftext', 'likelyscams', 'linkpreviews',
   'livecaptions', 'matrix', 'messenger', 'microsoftteams', 'musicactivity', 'notificationsreceipts', 'notion', 'paymentreminders',
-  'performance', 'political', 'powertyping', 'quickactions', 'quiethours', 'recordcall', 'replies', 'salessolicitors', 'scribe', 'signal',
+  'performance', 'political', 'quickactions', 'quiethours', 'recordcall', 'replies', 'salessolicitors', 'scribe', 'signal',
   'slack', 'soundboard', 'spam', 'spamfilter', 'spotify', 'telegram', 'translate', 'unknownnumbers',
   'voicechanger', 'wallet', 'watchtogether', 'whatsapp', 'x',
 };
