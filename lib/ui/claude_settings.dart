@@ -22,6 +22,7 @@ import '../circles/claude.dart' show ClaudeError, ClaudeHost;
 import '../claude/assistant.dart';
 import '../claude/claude_dm.dart';
 import 'assistant_tasks.dart';
+import 'local_picker.dart';
 import '../claude/claude_network.dart';
 import '../claude/claude_runner.dart';
 import '../kit/graphite.dart';
@@ -40,7 +41,26 @@ Widget _icon(LucideIcon icon) => AppIcon(icon, size: 18);
 
 /// The section, while the plugin is on.
 List<SettingsSection> claudeSettingsSections() => [
-      for (final assistant in Assistant.values)
+      if (ClaudeNetwork.canRun)
+        SettingsSection(
+          id: 'local', label: 'Local AI', icon: _icon(LucideMore.cpu), hue: 'green', group: 'preferences',
+          summary: (_) => 'Chat with models on this computer'.t,
+          page: (context, m) {
+            final n = ClaudeNetwork.local;
+            final enabled = ClaudeNetwork.on(m.app, Assistant.local);
+            return [PaneSection(
+              title: 'Local AI'.t,
+              footer: Text('Install Ollama from ollama.com and start it on this computer. Downloads need internet. Text chats stay here, without file or command access.'.t),
+              children: [
+                SettingRow(label: 'Show Local AI in Messages'.t, control: GlacierSwitch(checked: enabled,
+                  onCheckedChange: (v) => m.app.setFlag(ClaudeNetwork.localFlag, v), ariaLabel: 'Show Local AI in Messages'.t)),
+                if (enabled) SettingRow(label: 'Local models'.t, value: Text(n.localPick.label),
+                  onPress: () => showLocalPicker(context, n.localPick, n.models)),
+              ],
+            )];
+          },
+        ),
+      for (final assistant in Assistant.hosted)
       SettingsSection(
         id: assistant.name,
         label: assistant.label,

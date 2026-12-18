@@ -783,6 +783,7 @@ class Inbox {
     // The Claude chat (lib/claude/claude_network.dart), the same.
     if (id == ClaudeNetwork.networkId) return ClaudeNetwork.instance;
     if (id == 'codex') return ClaudeNetwork.codex;
+    if (id == 'local') return ClaudeNetwork.local;
     return null;
   }
 

@@ -914,6 +914,7 @@ class _Face extends StatelessWidget {
   Widget build(BuildContext context) {
     // The Claude chat's face, and Claude's in it (lib/claude/claude_network.dart): its own mark, not a "C" (Matt,
     // 2026-12-10: "Claude does not show it's correct logo for the avatar image").
+    if (person.address == 'local:local') return ClaudeFace(size: size, square: square, assistant: Assistant.local);
     if (person.address == 'codex:codex') return ClaudeFace(size: size, square: square, assistant: Assistant.codex);
     if (person.address == ClaudeNetwork.address) return ClaudeFace(size: size, square: square);
     return GlacierScope(

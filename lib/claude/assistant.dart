@@ -2,7 +2,11 @@
 /// The original Claude identifiers are also the on-disk and wire format.
 enum Assistant {
   claude('Claude', 'Anthropic', 'console.anthropic.com', 'amber'),
-  codex('Codex', 'OpenAI', 'platform.openai.com', 'blue');
+  codex('Codex', 'OpenAI', 'platform.openai.com', 'blue'),
+  local('Local AI', 'Ollama', 'ollama.com', 'green');
+
+  static const hosted = [claude, codex];
+  bool get isLocal => this == local;
 
   const Assistant(this.label, this.company, this.console, this.hue);
   final String label, company, console, hue;
@@ -32,5 +36,5 @@ enum Assistant {
   static String? codexModelName(String id) => _codexNames[id];
   List<String> get models => isCodex ? _codexNames.keys.toList() : claudeModels;
   List<String> get efforts => isCodex ? const ['low', 'medium', 'high', 'xhigh'] : claudeEfforts;
-  String get defaultModel => isCodex ? codexDefault : 'opus';
+  String get defaultModel => isLocal ? '' : isCodex ? codexDefault : 'opus';
 }

@@ -52,6 +52,7 @@ import '../plugins/codes.dart' show signInCode;
 import 'link_cards.dart';
 import 'claude_ui.dart' show ClaudeFace;
 import 'assistant_tasks.dart';
+import 'local_picker.dart';
 import 'inbox_cards.dart';
 import '../plugins/plugin.dart' show MessageFacts;
 import 'chat_rail.dart';
@@ -2637,7 +2638,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
           if (_n.canSendEmoji) EmojiSuggestions(suggester: _shortcodes),
           // The network's choices for what is written next (the Claude chat's model and effort).
           if (_n.picksIn(widget.chatId, thread: widget.thread) case final picks when picks.isNotEmpty)
-            InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && widget.thread == null && _replying == null && _editing == null ? _startTask : null),
+            InboxPicksRow(picks: picks, start: _n is ClaudeNetwork && !(_n as ClaudeNetwork).assistant.isLocal && widget.thread == null && _replying == null && _editing == null ? _startTask : null),
           if (_editing == null && _files.isNotEmpty) _FilesStrip(files: _files, onRemove: (f) => setState(() => _files.remove(f))),
           if (widget.thread == null) ScheduledStrip(to: schedule),
           ComposerBox(
@@ -2666,7 +2667,7 @@ class InboxComposerState extends State<InboxComposer> with WidgetsBindingObserve
                   child: Stack(children: [
                     if (_text.text.isEmpty)
                       IgnorePointer(child: Text(widget.thread != null ? 'Reply in thread'.t : _n is ClaudeNetwork
-                          ? (_n as ClaudeNetwork).assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t
+                          ? (_n as ClaudeNetwork).assistant.isLocal ? 'Ask a local model'.t : (_n as ClaudeNetwork).assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t
                           : 'Message on ${_n.name}', style: style.copyWith(color: composerTokens(t).color('app-ink-3')), strutStyle: strut, textHeightBehavior: composerLeading)),
                     // A picture pasted on a computer goes with the message, as one added with + does
                     // (lib/ui/paste_images.dart; Matt, 2026-11-20: "pasting a screenshot into the compose bar
@@ -2777,18 +2778,20 @@ class InboxPicksRow extends StatelessWidget {
             key: ValueKey('pick-${p.id}'),
             label: p.label,
             chevron: true,
-            onTap: () => showChoices(
-              context,
-              title: p.title,
-              anchorRight: Directionality.of(context) == TextDirection.rtl,
-              choices: [
-                for (final (value, label) in p.options)
-                  Choice(label, Lucide.check, () => p.pick(value),
-                    selected: value == p.value,
-                    mark: value == p.value ? null : SizedBox(width: t.desktopMenus ? 16 : 18),
+            onTap: () => p.id == 'local-model'
+                ? showLocalPicker(context, p, ClaudeNetwork.local.models)
+                : showChoices(
+                    context,
+                    title: p.title,
+                    anchorRight: Directionality.of(context) == TextDirection.rtl,
+                    choices: [
+                      for (final (value, label) in p.options)
+                        Choice(label, Lucide.check, () => p.pick(value),
+                          selected: value == p.value,
+                          mark: value == p.value ? null : SizedBox(width: t.desktopMenus ? 16 : 18),
+                        ),
+                    ],
                   ),
-              ],
-            ),
           ),
         if (start case final onStart?)
           Builder(builder: (chip) => InboxChip(

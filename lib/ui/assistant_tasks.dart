@@ -150,7 +150,7 @@ class AssistantTasks extends StatelessWidget {
                 ClaudeMark(size: 42, assistant: network.assistant),
                 const SizedBox(height: 18),
                 Text(
-                  network.assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t,
+                  network.assistant.isLocal ? 'Ask a local model'.t : network.assistant.isCodex ? 'Give Codex a task'.t : 'Give Claude a task'.t,
                   textAlign: TextAlign.center,
                   style: pageText(t, 22, weight: 'semibold', tracking: -.6),
                 ),
@@ -158,7 +158,7 @@ class AssistantTasks extends StatelessWidget {
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 330),
                   child: Text(
-                    network.dm.ready
+                    network.assistant.isLocal ? 'Choose a model below. Each message starts a thread. Reply in that thread to keep the conversation going.'.t : network.dm.ready
                         ? 'Describe a change or attach a file. Each task starts a thread where you can follow the work.'.t
                         : network.assistant.isCodex
                         ? 'Open Uplink on your computer and add an OpenAI API key in Settings › Codex. Replies appear on every device.'.t
@@ -168,7 +168,7 @@ class AssistantTasks extends StatelessWidget {
                     style: pageText(t, 14, color: t.color('app-ink-2'), height: 1.5),
                   ),
                 ),
-                if (!network.dm.ready && ClaudeNetwork.canRun)
+                if (!network.assistant.isLocal && !network.dm.ready && ClaudeNetwork.canRun)
                   GlacierPressable(
                     onPressed: () => push<void>(context, (_) => SettingsSectionScreen(network.id)),
                     builder: (_, state) => Padding(
@@ -179,6 +179,7 @@ class AssistantTasks extends StatelessWidget {
                       ),
                     ),
                   ),
+                if (!network.assistant.isLocal) ...[
                 const SizedBox(height: 20),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 408),
@@ -214,6 +215,7 @@ class AssistantTasks extends StatelessWidget {
                     ],
                   ),
                 ),
+                ],
               ],
             ),
           ),

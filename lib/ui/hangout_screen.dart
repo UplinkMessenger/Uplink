@@ -1986,7 +1986,7 @@ class _Message extends StatelessWidget {
   }
 
   /// Claude's answer, written by the install its circle names (lib/circles/claude.dart): drawn with Claude's face.
-  Assistant? get _author => Assistant.values.where((a) => AssistantCircle(a).isAnswer(message, room.channel)).firstOrNull;
+  Assistant? get _author => Assistant.hosted.where((a) => AssistantCircle(a).isAnswer(message, room.channel)).firstOrNull;
   bool get _assistant => _author != null;
 
   /// Someone else's message that mentions you: drawn so it stands out, as other chat apps draw one.
@@ -3622,7 +3622,7 @@ class SpaceComposerState extends State<SpaceComposer> {
         people[had] = p;
       }
     }
-    for (final a in Assistant.values) {
+    for (final a in Assistant.hosted) {
       final config = AssistantCircle(a);
       final circle = config.answeringIn(room.channel);
       if (circle == null || !Circles.instance.allows(room.channel, config.permission)) continue;
