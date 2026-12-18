@@ -97,6 +97,20 @@ void main() {
     expect(find.text('Duo'), findsNothing);
     expect(find.text('chess'), findsNothing);
     expect(find.text('Lounge'), findsOneWidget, reason: 'occupied voice channels stay visible');
+    // Leave the server entirely, then reopen it. The layout and fold are both local choices.
+    final app = AppState.of(tester.element(find.byType(WorkspaceScreen)));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await h.shoot(tester, WorkspaceScreen(network: n, workspace: '100'), 'discord-reopened', choices: {...app.withPrefix('workspace_layout:'), ...app.withPrefix('sidebar_folded:')});
+    await tester.runAsync(settle);
+    await h.again(tester, 'discord-reopened');
+    expect(find.text('GAMES'), findsOneWidget);
+    expect(find.text('chess'), findsNothing);
+    expect(find.text('Duo'), findsNothing);
+    expect(find.text('Lounge'), findsOneWidget);
+    expect(find.text('sci-fi'), findsOneWidget);
+    await tester.tap(find.text('GAMES'));
+    await tester.pumpAndSettle();
+    expect(find.text('chess'), findsOneWidget);
     // Nothing of it went to Discord.
     expect(helper.ops.where((o) => RegExp('order|position|move|section|category').hasMatch(o)), isEmpty, reason: '${helper.ops}');
     await tester.pump(const Duration(seconds: 6));
@@ -175,6 +189,19 @@ void main() {
     expect(top(tester, 'WORK'), lessThan(top(tester, 'random')));
     expect(top(tester, 'random'), lessThan(top(tester, 'design')));
     expect(top(tester, 'design'), lessThan(top(tester, 'general')));
+    await tester.tap(find.text('WORK'));
+    await tester.pumpAndSettle();
+    expect(find.text('random'), findsNothing);
+    final app = AppState.of(tester.element(find.byType(WorkspaceScreen)));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await h.shoot(tester, WorkspaceScreen(network: n, workspace: 'T1'), 'slack-reopened', choices: {...app.withPrefix('workspace_layout:'), ...app.withPrefix('sidebar_folded:')});
+    await tester.runAsync(settle);
+    await h.again(tester, 'slack-reopened');
+    expect(find.text('random'), findsNothing);
+    expect(find.text('general'), findsOneWidget);
+    await tester.tap(find.text('WORK'));
+    await tester.pumpAndSettle();
+    expect(find.text('random'), findsOneWidget);
     // The Arrange channels page: every group's heading, none too, and its channels.
     await tester.longPress(find.text('WORK'));
     await tester.pumpAndSettle();

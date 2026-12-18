@@ -21,6 +21,7 @@ import '../skeleton.dart' show Bone, Skeleton, SkeletonPicture;
 
 import '../interaction_motion.dart';
 import '../../kit/graphite.dart';
+import '../../app_state.dart';
 import '../../art/app_icon.dart';
 import '../../circles/circle.dart';
 import '../../files/files_store.dart';
@@ -37,6 +38,7 @@ import '../dialup/parts.dart' show voiceCorner;
 import '../flat_line.dart' show pictureOfSpace;
 import '../hangout_screen.dart' show SpacePicture;
 import '../ripple_avatar.dart';
+import '../sidebar_group_folding.dart';
 import '../sidebar_voice.dart';
 import '../sidebar_space.dart';
 import '../spotify_panel.dart' show SongCover;
@@ -384,6 +386,10 @@ class CircleSpaceList extends StatelessWidget {
     final drawnFor = view.drawnFor ?? Object();
     final header = context.dependOnInheritedWidgetOfExactType<_CircleHeaderScope>()?.header;
     final padding = EdgeInsets.only(bottom: bevel ? t.space(2) : foot + t.space(4));
+    final app = AppState.maybeOf(context);
+    final folding = app == null ? null : SidebarGroupFolding.circle(app, view.circle.seed);
+    final sections = view.sections;
+    final folded = {for (final g in sections) if (g.name != null && folding?.isFolded(g.name!) == true) g.name!};
     final rows = <Widget>[
         // The list's top, where a space dropped goes first under no grouping.
         CircleDropZone(
@@ -393,7 +399,7 @@ class CircleSpaceList extends StatelessWidget {
           onDrop: (d, {required after}) => place!((d as CircleSpaceDrag).seed, null, before: view.sections.where((g) => g.name == null).firstOrNull?.spaces.firstOrNull?.seed),
           child: SizedBox(height: t.space(2)),
         ),
-        for (final g in view.sections) ...[
+        for (final g in sections) ...[
           if (g.name != null)
             CircleDraggable(
               enabled: drags && moveGrouping != null,
@@ -416,38 +422,41 @@ class CircleSpaceList extends StatelessWidget {
                 child: CircleSectionHeading(
                   key: ValueKey('circle-grouping-${g.name}'),
                   name: g.name!,
+                  folded: folded.contains(g.name),
+                  onFold: folding == null ? null : () => folding.toggle(g.name!),
                   onAdd: view.canEdit ? () => view.onNewSpace(section: g.name) : null,
                   onMenu: view.onGroupingMenu == null ? null : () => view.onGroupingMenu!(g.name!),
                 ),
               ),
             ),
           for (final (i, s) in g.spaces.indexed)
-            // The space, those in its call and its threads, drawn again only where something was said in it or the list
-            // itself is made anew (CircleView.drawnFor).
-            DrawnFor(
-              key: ValueKey('circle-rows-${s.seed}'),
-              of: [drawnFor, context.tokens, ...s.said],
-              builder: (context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                CircleDraggable(
-                  enabled: drags,
-                  data: CircleSpaceDrag(s.seed, g.name),
-                  label: s.name,
-                  child: CircleDropZone(
-                    takes: drags ? (d) => takesSpace(d, s.seed) : (_) => false,
-                    onDrop: (d, {required after}) {
-                      final seed = (d as CircleSpaceDrag).seed;
-                      final next = g.spaces.skip(i + 1).where((x) => x.seed != seed).firstOrNull?.seed;
-                      place!(seed, g.name, before: after ? next : s.seed);
-                    },
-                    child: CircleSpaceTile(space: s, selected: s.seed == view.selected, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s)),
+            if (!folded.contains(g.name) || s.seed == view.selected || s.unread > 0 || s.live || s.here)
+              // The space, those in its call and its threads, drawn again only where something was said in it or the list
+              // itself is made anew (CircleView.drawnFor).
+              DrawnFor(
+                key: ValueKey('circle-rows-${s.seed}'),
+                of: [drawnFor, context.tokens, ...s.said],
+                builder: (context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  CircleDraggable(
+                    enabled: drags,
+                    data: CircleSpaceDrag(s.seed, g.name),
+                    label: s.name,
+                    child: CircleDropZone(
+                      takes: drags ? (d) => takesSpace(d, s.seed) : (_) => false,
+                      onDrop: (d, {required after}) {
+                        final seed = (d as CircleSpaceDrag).seed;
+                        final next = g.spaces.skip(i + 1).where((x) => x.seed != seed).firstOrNull?.seed;
+                        place!(seed, g.name, before: after ? next : s.seed);
+                      },
+                      child: CircleSpaceTile(space: s, selected: s.seed == view.selected, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s)),
+                    ),
                   ),
-                ),
-                // Who is in its call, each a row under it.
-                if (s.people.isNotEmpty || s.music != null) CircleVoicePeople(space: s, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s)),
-                // Its latest threads, each a row under it (GMFB-102).
-                ..._threadRows(view, s),
-              ]),
-            ),
+                  // Who is in its call, each a row under it.
+                  if (s.people.isNotEmpty || s.music != null) CircleVoicePeople(space: s, onPress: () => view.onOpen(s), onLongPress: view.onSpaceMenu == null ? null : () => view.onSpaceMenu!(s)),
+                  // Its latest threads, each a row under it (GMFB-102).
+                  ..._threadRows(view, s),
+                ]),
+              ),
         ],
         if (view.loadingSpaces)
           _LoadingSpaces(circle: view.circle)
@@ -545,9 +554,10 @@ class _NewSpaceRow extends StatelessWidget {
 
 /// A heading of a circle's list, with a + where this device may add a space under it.
 class CircleSectionHeading extends StatelessWidget {
-  const CircleSectionHeading({super.key, required this.name, this.onAdd, this.onMenu});
+  const CircleSectionHeading({super.key, required this.name, this.folded = false, this.onFold, this.onAdd, this.onMenu});
   final String name;
-  final VoidCallback? onAdd;
+  final bool folded;
+  final VoidCallback? onFold, onAdd;
 
   /// Held, or pressed with a mouse's other button: the grouping's menu (GMFB-139).
   final VoidCallback? onMenu;
@@ -555,18 +565,27 @@ class CircleSectionHeading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final heading = _heading(t);
-    return onMenu == null ? heading : GestureDetector(behavior: HitTestBehavior.opaque, onSecondaryTap: onMenu, onLongPress: onMenu, child: heading);
-  }
-
-  Widget _heading(Tokens t) {
-    return Padding(
+    final label = Text(name.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.spaceTree ? t.sectionLabel : pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-3'), tracking: 0.6));
+    final heading = Padding(
       padding: t.spaceTree ? const EdgeInsetsDirectional.fromSTEB(21, 14, 12, 7) : EdgeInsetsDirectional.fromSTEB(t.space(4), t.space(4), t.space(2), t.space(1)),
       child: Row(children: [
-        Expanded(child: Text(name.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.spaceTree ? t.sectionLabel : pageText(t, t.fontSize('xs'), weight: 'bold', color: t.color('app-ink-3'), tracking: 0.6))),
+        Expanded(child: onFold == null ? label : Semantics(
+          expanded: !folded,
+          child: GlacierPressable(
+            onPressed: onFold,
+            onLongPress: onMenu,
+            semanticLabel: name,
+            builder: (context, _) => Row(children: [
+              Expanded(child: label),
+              SizedBox(width: t.space(1)),
+              AppIcon(folded ? (Directionality.of(context) == TextDirection.rtl ? Lucide.chevronLeft : Lucide.chevronRight) : Lucide.chevronDown, size: 14, color: t.color('app-ink-3')),
+            ]),
+          ),
+        )),
         if (onAdd != null) IconTap(icon: Lucide.plus, label: 'New space in $name', size: 16, box: t.spaceTree && !t.touchLayout ? 24 : null, onPressed: onAdd!),
       ]),
     );
+    return onMenu == null ? heading : GestureDetector(behavior: HitTestBehavior.opaque, onSecondaryTap: onMenu, onLongPress: onFold == null ? onMenu : null, child: heading);
   }
 }
 
