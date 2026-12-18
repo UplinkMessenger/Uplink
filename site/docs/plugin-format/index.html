@@ -51,7 +51,10 @@
     <div class="crumb"><span class="needle" aria-hidden="true"></span>Build a plugin</div>
     <h1>The plugin file</h1>
     <p class="lede">Every field of a ghost-plugin/1 file, with its limits.</p>
-    <p>A plugin is one file of JSON, named <code>&lt;id&gt;.uplinkplugin</code>, in the <b>ghost-plugin/1</b> format: one object holding the fields below. It's at most 256 KB (262,144 bytes) and nested at most 8 deep. Numbers in it are whole numbers, and <code>null</code> appears only where a field says it may. A key the format doesn't have is a problem at any depth (<code>unknown_field</code>), so a reviewer sees everything a plugin holds. Developer mode loads any file name, and the file laid out however you like.</p>
+    <h2 id="visual">Visual plugins</h2>
+<p>Choose <code>ghost-plugin/3</code> for typing effects. A visual pack declares scoped permissions and a <code>rules.effects</code> array. The <a href="https://github.com/UplinkMessenger/Uplink/blob/main/docs/plugin-effects.md">visual plugin guide</a> includes a complete example, a validator and instructions for trying your pack locally. Workspace forms use <code>ghost-plugin/2</code>.</p>
+<h2 id="text">Text plugins</h2>
+<p>A plugin is one file of JSON, named <code>&lt;id&gt;.uplinkplugin</code>, in the <b>ghost-plugin/1</b> format: one object holding the fields below. It's at most 256 KB (262,144 bytes) and nested at most 8 deep. Numbers in it are whole numbers, and <code>null</code> appears only where a field says it may. A key the format doesn't have is a problem at any depth (<code>unknown_field</code>), so a reviewer sees everything a plugin holds. Developer mode loads any file name, and the file laid out however you like.</p>
 
 <h2 id="fields">The fields</h2>
 <table>
@@ -294,7 +297,7 @@
     <nav class="prevnext"><a class="prev" href="/docs/plugin-quick-start/"><small>Previous</small>Your first plugin</a><a class="next" href="/docs/plugin-rules/"><small>Next</small>Tags, tabs and buttons</a></nav>
     <footer class="foot"><a href="/about/">About Uplink</a> · <a href="/docs/sdk/web/">Website chat widget</a> · <a href="https://github.com/UplinkMessenger/uplink-docs">Edit these docs on GitHub</a> · <a href="https://x.com/UplinkMessenger" rel="me noopener" target="_blank">@UplinkMessenger on X</a></footer>
   </main>
-  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#fields">The fields</a><a href="#ids">Ids, sections, tags and keys</a><a href="#icon">The icon</a><a href="#text">Words in a plugin</a><a href="#settings">Settings</a><a href="#canonical">The form it's sent in</a><a href="#example">The whole Bills file</a></nav>
+  <nav class="toc" aria-label="On this page"><div class="nav-title">On this page</div><a href="#visual">Visual plugins</a><a href="#text">Text plugins</a><a href="#fields">The fields</a><a href="#ids">Ids, sections, tags and keys</a><a href="#icon">The icon</a><a href="#text">Words in a plugin</a><a href="#settings">Settings</a><a href="#canonical">The form it's sent in</a><a href="#example">The whole Bills file</a></nav>
 </div>
 <script src="/docs/docs.js" defer></script>
 <script src="/stats.js" defer></script>

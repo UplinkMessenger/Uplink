@@ -1,0 +1,117 @@
+{
+  "format": "ghost-plugin/3",
+  "id": "powertyping",
+  "version": "1.0.0",
+  "name": "Power Typing",
+  "tagline": "Send sparks flying as you type",
+  "description": "Colorful particles burst from the cursor and the window shakes while you type a message. Choose either effect, the intensity and the palette. Both pause when motion is reduced.",
+  "symbol": "sparkles",
+  "hue": "purple",
+  "shelf": "messages",
+  "labels": [
+    "replies"
+  ],
+  "icon": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAABAklEQVR42u3awQ0CIRCF4enBg1dvtmAJVmAtNmMjnrxaFZKQ7EEF2ZV5w8BLpoD/C4EFoxz2J9cjBBBAAAFNJ1yuBIwHON4DAXMAYn2aloBYnwZWv8ogP7s/B1Bfb+hiBb7WVxps9kChuDwIQHicfa/ABoDuHlidsgnQ/hTCA7S+A0hAF5c5AkwBsT4NAW4Blm/ipR5pICBTDzOIXj3GMD2gkI5hCKBe1SCAdFWGYLr1JAJoVVWNuwJj7oFxTqFBvgO8SmRn97z5vo0aANq+BwgwfRPH+jQuAUt9paELwFt0bnz8Mme8Av8DjPdAE4DlKUQAAZ0A+I8tAggggAACJgG8AI3lZL3JcNY6AAAAAElFTkSuQmCC",
+  "support": "https://github.com/UplinkMessenger/Uplink/issues",
+  "permissions": [
+    {
+      "permission": "perm.composer.typing"
+    },
+    {
+      "permission": "perm.renderer.write",
+      "scope": {
+        "surfaces": [
+          "window.content"
+        ],
+        "operations": [
+          "particles",
+          "shake"
+        ]
+      }
+    },
+    {
+      "permission": "perm.theme.read",
+      "scope": {
+        "tokens": [
+          "accent"
+        ]
+      }
+    }
+  ],
+  "settings": [
+    {
+      "type": "toggle",
+      "key": "sparks",
+      "label": "Colorful sparks",
+      "default": true
+    },
+    {
+      "type": "toggle",
+      "key": "shake",
+      "label": "Screen shake",
+      "default": true
+    },
+    {
+      "type": "choice",
+      "key": "intensity",
+      "label": "Intensity",
+      "default": "normal",
+      "options": [
+        {
+          "value": "subtle",
+          "label": "Subtle"
+        },
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "extreme",
+          "label": "Extreme"
+        }
+      ]
+    },
+    {
+      "type": "choice",
+      "key": "palette",
+      "label": "Color palette",
+      "default": "rainbow",
+      "options": [
+        {
+          "value": "rainbow",
+          "label": "Rainbow"
+        },
+        {
+          "value": "accent",
+          "label": "Accent"
+        }
+      ]
+    }
+  ],
+  "rules": {
+    "effects": [
+      {
+        "on": "composer.typed",
+        "operation": "particles",
+        "surface": "window.content",
+        "enabledBy": "sparks",
+        "intensity": "intensity",
+        "durationMs": 520,
+        "origin": "composer.caret",
+        "gravity": 600,
+        "count": 9,
+        "palette": "palette"
+      },
+      {
+        "on": "composer.typed",
+        "operation": "shake",
+        "surface": "window.content",
+        "enabledBy": "shake",
+        "intensity": "intensity",
+        "durationMs": 90,
+        "amplitudeX": 3,
+        "amplitudeY": 2
+      }
+    ]
+  }
+}
